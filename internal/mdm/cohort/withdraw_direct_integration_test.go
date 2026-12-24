@@ -328,6 +328,14 @@ func TestWithdrawAllLeavesWhatAnOrdinaryProfileRemovalLeaves(t *testing.T) {
 	if result, _ := f.withdraw(t, f.profile); result.Withdrawn.Direct != len(directProfileStates)+2 {
 		t.Fatalf("withdrawn %+v", result.Withdrawn)
 	}
+	// Both individual and bulk withdrawals of a saved assignment are standing changes.
+	var total, personal int
+	if err := f.h.ApplicationPool().QueryRow(ctx, `SELECT count(*),count(*) FILTER (WHERE c.requested_by_user_id IS NOT NULL OR c.agent_use_id IS NOT NULL OR c.request_authority IS NOT NULL)
+ FROM mdm_enrolment_queue q JOIN mdm_commands c ON c.id=q.command_id JOIN mdm_profile_command_ownership o ON o.queue_id=q.id
+ JOIN mdm_profile_assignments a ON a.id=o.assignment_id AND a.generation=o.generation
+ WHERE NOT a.desired_present AND q.state='queued'`).Scan(&total, &personal); err != nil || total == 0 || personal != 0 {
+		t.Errorf("withdrawals %d, personal %d: %v", total, personal, err)
+	}
 	for _, state := range directProfileStates[:4] {
 		requireSameLeft(t, state.name, f.left(t, together[state.name]), f.left(t, alone[state.name]))
 	}

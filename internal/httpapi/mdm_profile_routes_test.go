@@ -24,6 +24,8 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	mdmcommand "github.com/m7kni/brewmdm-control-plane/internal/mdm/command"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/layercompose"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/profiles"
 	mdmschema "github.com/m7kni/brewmdm-control-plane/internal/mdm/schema"
 	appschema "github.com/m7kni/brewmdm-control-plane/internal/schema"
@@ -575,7 +577,7 @@ func TestMDMProfileRemovalUsesRealBrowserTransportAndRefusesAdmin(t *testing.T) 
 		{name: "admin", role: "admin", wantStatus: http.StatusForbidden, wantRows: 0},
 	} {
 		t.Run(candidate.name, func(t *testing.T) {
-			router, token, csrf, harness := productionMDMProfileRemovalRouter(t, candidate.role)
+			router, token, csrf, harness := profileRemovalRouter(t, candidate.role, true)
 			request := ownerLogRequestWithCredentials(http.MethodPost, "/api/v1/mdm/profiles/removals", bytes.NewBufferString(`{"enrolmentId":"33333333-3333-4333-8333-333333333333","payloadIdentifier":"com.example.enrolment"}`), token, csrf)
 			request.Header.Set("Content-Type", "application/json")
 			request.Header.Set("Origin", ownerEnrollmentTestOrigin)
@@ -597,6 +599,22 @@ func TestMDMProfileRemovalUsesRealBrowserTransportAndRefusesAdmin(t *testing.T) 
 			if commands != candidate.wantRows || audits != candidate.wantRows || outbox != candidate.wantRows {
 				t.Fatalf("transport effects commands=%d audits=%d outbox=%d, want %d", commands, audits, outbox, candidate.wantRows)
 			}
+			if candidate.wantRows == 1 {
+				ctx := t.Context()
+				if _, err := harness.MigrationPool().Exec(ctx, `UPDATE users SET state='disabled',disabled_at=now() WHERE id IN (SELECT user_id FROM sessions)`); err != nil {
+					t.Fatal(err)
+				}
+				queue := mdmcommand.NewPostgresQueue(harness.ApplicationPool())
+				result, err := queue.ReportAndNext(ctx, uuid.MustParse("33333333-3333-4333-8333-333333333333"), mdmcommand.Result{Status: "Idle"})
+				if err != nil || result.Command != nil {
+					t.Fatalf("unassigned removal after Owner left: sent=%t, %v", result.Command != nil, err)
+				}
+				var closed int
+				if err := harness.ApplicationPool().QueryRow(ctx, `SELECT count(*) FROM mdm_enrolment_queue q JOIN mdm_commands c ON c.id=q.command_id JOIN sessions s ON s.user_id=c.requested_by_user_id WHERE q.closed_reason='requester-ended' AND c.request_type='RemoveProfile'`).Scan(&closed); err != nil || closed != 1 {
+					t.Fatalf("closed Owner removals %d: %v", closed, err)
+				}
+			}
+
 		})
 	}
 }
@@ -673,6 +691,11 @@ func TestReservedLayerDirectHTTPConflictWithoutMutation(t *testing.T) {
 
 func productionMDMProfileRemovalRouter(t *testing.T, role string) (http.Handler, []byte, []byte, *testdb.Harness) {
 	t.Helper()
+	return profileRemovalRouter(t, role, false)
+}
+
+func profileRemovalRouter(t *testing.T, role string, layered bool) (http.Handler, []byte, []byte, *testdb.Harness) {
+	t.Helper()
 	harness := startMDMProfileRemovalHarness(t)
 	ctx := context.Background()
 	userID, sessionID := uuid.NewString(), uuid.NewString()
@@ -703,6 +726,9 @@ func productionMDMProfileRemovalRouter(t *testing.T, role string) (http.Handler,
 	service, err := profiles.NewService(profiles.NewPostgresStore(harness.ApplicationPool(), audit.NewPostgresAppender()), validator)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if layered {
+		service.SetLayerAdapter(layercompose.NewAuthoring(harness.ApplicationPool(), validator, nil))
 	}
 	router := chi.NewRouter()
 	if err := MountMDMProfileRoutes(router, MDMProfileRoutesConfig{Sessions: auth.NewStore(harness.ApplicationPool()), Service: service, ExpectedOrigin: ownerEnrollmentTestOrigin, UploadBytes: 4096}); err != nil {
