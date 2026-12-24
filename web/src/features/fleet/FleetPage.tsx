@@ -1087,60 +1087,57 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
   const [incrementalLoading, setIncrementalLoading] = useState(false)
   // Filter/cursor supersession is for results, not authority. A refusal from
   // an older view still applies to its session until the read scope retires.
-  const currentFleetRead = useCallback(
-    () =>
-      fleetRequest.current.sessionEpoch === sessionScope.epoch &&
-      readAccessRef.current.generation === readAccess.generation,
-    [sessionScope.epoch, readAccess.generation],
-  )
-  const retireFleetRead = useCallback(
-    (failure: ConsoleAPIError) => {
-      if (!currentFleetRead()) return
-      const next = {
-        generation: readAccess.generation + 1,
-        refusal: { sessionEpoch: sessionScope.epoch, failure },
+  const { currentFleetRead, retireFleetRead, readFleetEvidence } =
+    useMemo(() => {
+      const currentFleetRead = () =>
+        fleetRequest.current.sessionEpoch === sessionScope.epoch &&
+        readAccessRef.current.generation === readAccess.generation
+      const retireFleetRead = (failure: ConsoleAPIError) => {
+        if (!currentFleetRead()) return
+        const next = {
+          generation: readAccess.generation + 1,
+          refusal: { sessionEpoch: sessionScope.epoch, failure },
+        }
+        readAccessRef.current = next
+        setReadAccess(next)
+        fleetRequest.current.generation++
+        publishFleet(null)
+        setNextCursor(null)
+        livenessEvaluationRef.current = null
+        setLivenessEvaluation(null)
+        setSelection((current) => ({ ...current, keys: [] }))
+        setMDMTargetCache(new Map())
+        setBulkNotice(null)
+        setIncrementalLoading(false)
+        setFleetFailure(null)
+        setLoadState('failed')
       }
-      readAccessRef.current = next
-      setReadAccess(next)
-      fleetRequest.current.generation++
-      publishFleet(null)
-      setNextCursor(null)
-      livenessEvaluationRef.current = null
-      setLivenessEvaluation(null)
-      setSelection((current) => ({ ...current, keys: [] }))
-      setMDMTargetCache(new Map())
-      setBulkNotice(null)
-      setIncrementalLoading(false)
-      setFleetFailure(null)
-      setLoadState('failed')
-    },
-    [currentFleetRead, publishFleet, readAccess.generation, sessionScope.epoch],
-  )
-  // Only wrap reads whose routes share fleet.read. Group and Conformance
-  // grants are separate; their denials are local to those reads.
-  const readFleetEvidence = useCallback(
-    async <T,>(read: () => Promise<T>): Promise<T> => {
-      const current = () =>
+      // Only wrap reads whose routes share fleet.read. Group and Conformance
+      // grants are separate; their denials are local to those reads.
+      const mayReadEvidence = () =>
         currentFleetRead() &&
         readAccessRef.current.refusal?.sessionEpoch !== sessionScope.epoch
-      if (!current()) throw ConsoleAPIError.invalidResponse()
-      try {
-        const result = await read()
-        if (!current()) throw ConsoleAPIError.invalidResponse()
-        return result
-      } catch (error) {
-        const failure = toConsoleAPIError(error)
-        if (
-          current() &&
-          failure?.cause.kind === 'http-status' &&
-          (failure.cause.status === 401 || failure.cause.status === 403)
-        )
-          retireFleetRead(failure)
-        throw error
+      const readFleetEvidence = async <T,>(
+        read: () => Promise<T>,
+      ): Promise<T> => {
+        if (!mayReadEvidence()) throw ConsoleAPIError.invalidResponse()
+        try {
+          const result = await read()
+          if (!mayReadEvidence()) throw ConsoleAPIError.invalidResponse()
+          return result
+        } catch (error) {
+          const failure = toConsoleAPIError(error)
+          if (
+            mayReadEvidence() &&
+            failure?.cause.kind === 'http-status' &&
+            (failure.cause.status === 401 || failure.cause.status === 403)
+          )
+            retireFleetRead(failure)
+          throw error
+        }
       }
-    },
-    [currentFleetRead, retireFleetRead, sessionScope.epoch],
-  )
+      return { currentFleetRead, retireFleetRead, readFleetEvidence }
+    }, [publishFleet, readAccess.generation, sessionScope.epoch])
   // Each loaded agent page owns its own assignment read. Later agent pages
   // can load while an earlier assignment read is still in flight.
   const readAssignments = useCallback(
