@@ -126,7 +126,7 @@ func checkRenamePoll(t *testing.T, change string) {
 		cause, subject, wantReason = "access.user.device-scope.changed", actor.UserID, `"Cancelled by a device access change"`
 	}
 	publishRenameChange(t, h, owner, actor, change, root, "device_name")
-	if _, err := s.Enqueue(ctx, actor, id, renameRequest(), uuid.NewString()); !errors.Is(err, settings.ErrForbidden) {
+	if _, err := s.Enqueue(ctx, actor, id, scopedIPadRenameRequest(), uuid.NewString()); !errors.Is(err, settings.ErrForbidden) {
 		t.Errorf("fresh request after %s: %v", change, err)
 	}
 	for key, want := range map[string]string{sent: "in_flight", other.CommandUUID.String(): "queued", auto: "queued"} {
@@ -167,7 +167,7 @@ func checkRenamePoll(t *testing.T, change string) {
 	}
 }
 
-func renameRequest() settings.Request {
+func scopedIPadRenameRequest() settings.Request {
 	return settings.Request{Command: settings.CommandSettings, Item: settings.ItemDeviceName, DeviceName: "Office"}
 }
 
@@ -197,7 +197,7 @@ func TestAccessGroupAllowedIPadRename(t *testing.T) {
 				}
 				testdb.SetAccessRule(t, h, owner.UserID, theirs, hostname)
 			}
-			queued, err := s.Enqueue(ctx, actor, id, renameRequest(), uuid.NewString())
+			queued, err := s.Enqueue(ctx, actor, id, scopedIPadRenameRequest(), uuid.NewString())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -206,7 +206,7 @@ func TestAccessGroupAllowedIPadRename(t *testing.T) {
 				subject = other
 			}
 			publishRenameChange(t, h, owner, subject, change, theirs, "hostname")
-			if _, err := s.Enqueue(ctx, actor, id, renameRequest(), uuid.NewString()); err != nil {
+			if _, err := s.Enqueue(ctx, actor, id, scopedIPadRenameRequest(), uuid.NewString()); err != nil {
 				t.Fatalf("fresh iPad rename: %v", err)
 			}
 			reply, err := command.NewPostgresQueue(pool).ReportAndNext(ctx, id, command.Result{Status: "Idle"})
@@ -266,7 +266,7 @@ func TestAccessGroupApplySnapshotBeforeRename(t *testing.T) {
 	if _, err := tx.Exec(ctx, `SELECT pg_current_snapshot()`); err != nil {
 		t.Fatal(err)
 	}
-	receipt, err := s.Enqueue(ctx, actor, uuid.MustParse(settingsTestEnrolment), renameRequest(), uuid.NewString())
+	receipt, err := s.Enqueue(ctx, actor, uuid.MustParse(settingsTestEnrolment), scopedIPadRenameRequest(), uuid.NewString())
 	if err != nil {
 		t.Fatal(err)
 	}
