@@ -118,7 +118,7 @@ func (service *Service) SetDeviceGroupScope(ctx context.Context, session auth.Se
 			if _, err := tx.Exec(ctx, `INSERT INTO user_device_group_scope_groups (user_id,group_id) SELECT $1, group_id FROM unnest($2::uuid[]) AS requested(group_id)`, subjectID, groups); err != nil {
 				return mapWriteError(err)
 			}
-			if err := prior.CloseNewlyProtectedRenames(ctx, tx, actorID, now); err != nil {
+			if err := prior.CloseRenamesAfterScopeChange(ctx, tx, actorID, subjectID, now); err != nil {
 				return ErrUnavailable
 			}
 			if err := secrettarget.PublishAccessChange(ctx, tx); err != nil {

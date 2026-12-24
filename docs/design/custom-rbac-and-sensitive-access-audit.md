@@ -39,9 +39,12 @@ shown in the console. Browser writes here need fresh proof in the existing sessi
   Someone with permission to redact notes can still redact one if every affected access test keeps
   its result. Otherwise, someone with that permission and fleet-wide access must redact it.
 - **Activate a rule or a naming dependency.** Protection starts when the rule, scope assignment
-  or template is saved. Existing values stay in place. The same transaction cancels unsent manual
-  renames requested by people who then lack fleet-wide access. The audit timeline names the change
-  that cancelled each request. Fleet-wide requests and automatic renames stay in the queue.
+  or template is saved. Existing values stay in place. Assigning or narrowing a person's scope
+  rechecks their unsent manual renames against their current permissions, device groups and
+  protected facts. A new naming dependency also rechecks pending requests from other people.
+  The same transaction cancels requests that access rules now refuse. For example, a hostname
+  rule alone still allows an in-scope iPad rename. The audit timeline names the change that
+  cancelled each request. Fleet-wide requests and automatic renames stay in the queue.
   A template render needs no author check at delivery because its protected inputs either predate
   protection or come from an authorised writer. A command already sent is outside the server's
   control.

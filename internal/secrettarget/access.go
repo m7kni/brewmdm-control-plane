@@ -78,5 +78,11 @@ const AccessFieldHint = "This field is read-only because changing who can manage
 // NameRestricted covers a manual name and, on a Mac, the derived hostname.
 func NameRestricted(ctx context.Context, tx pgx.Tx, actor string, withHostname bool) (bool, error) {
 	facts, err := AccessFacts(ctx, tx, actor)
-	return facts["device_name"] || withHostname && facts[NameTemplateKey], err
+	return nameRestricted(facts, withHostname), err
+}
+
+// A manual rename supplies the device name. Only a Mac can receive the
+// derived host name. Use the same decision for new and queued requests.
+func nameRestricted(facts map[string]bool, withHostname bool) bool {
+	return facts["device_name"] || withHostname && facts[NameTemplateKey]
 }

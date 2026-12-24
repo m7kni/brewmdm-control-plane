@@ -445,6 +445,15 @@ func (s *Service) Enqueue(ctx context.Context, session auth.Session, enrolment u
 			return ErrConflict
 		}
 		if rename {
+			// A scope assignment may have committed since route admission.
+			// Recheck the enrolment after taking the same lease as that writer.
+			var admitted bool
+			if err := tx.QueryRow(ctx, `SELECT device_scope_admits_enrolment($1,$2)`, actor, enrolment).Scan(&admitted); err != nil {
+				return err
+			}
+			if !admitted {
+				return ErrForbidden
+			}
 			restricted, err := secrettarget.NameRestricted(ctx, tx, actor.String(), target.OS == "macOS")
 			if err != nil {
 				return err

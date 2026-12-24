@@ -2,12 +2,15 @@ package secrettarget
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
+	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 )
 
 // NameTemplateKey is shared with the runtime setting registry. The empty
@@ -63,37 +66,69 @@ func ReadNameProtection(ctx context.Context, tx pgx.Tx) (NameProtection, error) 
 	return NameProtection{inputs: names}, nil
 }
 
-// CloseNewlyProtectedRenames withdraws only manual requests never offered
-// to the device. The poll locks the same queue row before claiming it. Once
-// a claim wins, the conditional UPDATE leaves it alone, even after NotNow.
-// Automatic renders have no manual receipt. Pair each closed cancellation
-// audit with its cause using the activating event's actor and exact instant.
+// CloseNewlyProtectedRenames checks rule and template changes. Every
+// limited requester sees the same union of protected facts. These edits
+// leave the requester set and the published device rosters unchanged.
 func (before NameProtection) CloseNewlyProtectedRenames(ctx context.Context, tx pgx.Tx, actor uuid.UUID, at time.Time) error {
+	return before.closeRenames(ctx, tx, actor, at, uuid.Nil)
+}
+
+// CloseRenamesAfterScopeChange always rechecks the person whose scope was
+// assigned, even when every fact was already protected for other people.
+// The caller holds the group writer lease and the subject's user row.
+func (before NameProtection) CloseRenamesAfterScopeChange(ctx context.Context, tx pgx.Tx, actor, subject uuid.UUID, at time.Time) error {
+	return before.closeRenames(ctx, tx, actor, at, subject)
+}
+
+func (before NameProtection) closeRenames(ctx context.Context, tx pgx.Tx, actor uuid.UUID, at time.Time, subject uuid.UUID) error {
 	after, err := ReadNameProtection(ctx, tx)
 	if err != nil {
 		return err
 	}
+	var activated bool
 	for input, active := range after.inputs {
 		if active && !before.inputs[input] {
-			return cancelPendingRenames(ctx, tx, actor, at.UTC())
+			activated = true
+			break
 		}
 	}
-	return nil
-}
+	if !activated && subject == uuid.Nil {
+		return nil
+	}
 
-func cancelPendingRenames(ctx context.Context, tx pgx.Tx, actor uuid.UUID, at time.Time) error {
+	// Only the device-channel iPhone and iPad Settings operation is
+	// delegated. Scope assignments exclude Owners. Recheck the person's
+	// current grant once, independent of the session used to enqueue.
+	var mobileAllowed bool
+	if subject != uuid.Nil {
+		err := auth.RequireActiveUserCapability(ctx, tx, subject, authz.MDMRemoteOperations)
+		if err != nil && !errors.Is(err, auth.ErrSessionUnavailable) {
+			return err
+		}
+		mobileAllowed = err == nil
+	}
+
+	// A poll locks the same row before claiming it. Leave every offered
+	// command alone, even after NotNow. Automatic renders have no receipt.
+	// Pair each cancellation with the activating event's actor and instant.
+	at = at.UTC()
 	rows, err := tx.Query(ctx, `WITH requests AS (
  SELECT r.actor_user_id,convert_from(r.response_json,'UTF8')::jsonb AS receipt
- FROM mdm_settings_command_receipts r
+ FROM mdm_settings_command_receipts r WHERE $2::boolean OR r.actor_user_id=$3::uuid
  )
  UPDATE mdm_enrolment_queue q SET state='cancelled',updated_at=$1
  FROM mdm_commands c JOIN requests r ON r.receipt->>'commandUuid'=c.command_uuid
+ JOIN mdm_enrolment_validation_target target ON target.enrolment_id=(r.receipt->>'enrolmentId')::uuid
  WHERE c.id=q.command_id AND c.request_type='Settings' AND r.receipt->>'item'='DeviceName'
- AND r.receipt->>'enrolmentId'=q.enrolment_id::text
+ AND target.enrolment_id=q.enrolment_id
  AND q.state='queued' AND q.attempts=0 AND q.sent_at IS NULL
- AND (device_scope_restricts(r.actor_user_id) OR NOT EXISTS (
-   SELECT FROM users u WHERE u.id=r.actor_user_id AND u.state='active' AND u.removed_at IS NULL))
- RETURNING q.id,q.enrolment_id`, at)
+ AND (NOT EXISTS (
+   SELECT FROM users u WHERE u.id=r.actor_user_id AND u.state='active' AND u.removed_at IS NULL)
+   OR (device_scope_restricts(r.actor_user_id) AND
+     CASE WHEN target.operating_system='macOS' THEN $4::boolean ELSE $5::boolean END)
+   OR (r.actor_user_id=$3 AND (NOT $6::boolean OR target.operating_system IS DISTINCT FROM 'iOS'
+     OR NOT device_scope_admits_enrolment(r.actor_user_id,q.enrolment_id))))
+ RETURNING q.id,q.enrolment_id`, at, activated, subject, nameRestricted(after.inputs, true), nameRestricted(after.inputs, false), mobileAllowed)
 	if err != nil {
 		return err
 	}
