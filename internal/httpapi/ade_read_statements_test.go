@@ -248,3 +248,15 @@ func TestADEListStatementsDoNotGrowWithTheDevices(t *testing.T) {
 		}
 	})
 }
+
+func TestADEListIgnoresSupersededBrowser(t *testing.T) {
+	t.Parallel()
+	f := newADEReadFixture(t)
+	const serial = "ADE-SIBLING"
+	f.register(serial)
+	f.exec(`INSERT INTO mdm_ade_sign_in_attempts(id,server_id,serial_number,claimed_udid,profile_uuid,machineinfo_sha256,state,closed_reason,started_at,expires_at,abandoned_at)
+ VALUES(gen_random_uuid(),'read-server',$1,'private','profile',sha256('device'),'abandoned','another-issued',now()-interval '1 minute',now()+interval '5 minutes',now())`, serial)
+	if got := f.device(serial).SignIn; got != nil {
+		t.Fatalf("settled sibling shown as latest sign-in: %+v", got)
+	}
+}

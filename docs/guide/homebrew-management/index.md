@@ -19,14 +19,14 @@ for macOS and Linux on ARM64 and x86_64. The list uses the full tap and package
 name. Without it the console cannot look up the package.
 
 **No prebuilt binary** can still allow a build from source. **Unknown** means
-the list cannot answer. Neither tells you what is installed. Check the Mac's
+the list cannot answer. Neither tells you what is installed. Check the device's
 **Software** tab for that. The list does not override admission policy or
 enable cask installation.
 
 To check the list itself, open **Settings > System > Package availability
 index**. The [embedded index](../../embedded-availability-index.md#startup-publication)
-can answer before any Mac reports. The Packages list shows the packages
-your Macs have reported.
+can answer before any agent reports. The Packages list shows the packages
+your agents have reported.
 
 ## Decide what is allowed
 
@@ -37,7 +37,7 @@ An allowed package is not necessarily required, and listing a package as
 required expresses desired presence, not proof of installation. A prohibited
 entry is a restriction, not an uninstall request. Review the policy after
 activation and use the device's **Effective policy** view to check what applies
-to that Mac rather than assuming the fleet baseline is its final policy.
+to that device. Its policy may differ from the fleet baseline.
 
 The admission lists do not make every package operation available. In
 particular, allowing a cask does not enable remote cask installation. The

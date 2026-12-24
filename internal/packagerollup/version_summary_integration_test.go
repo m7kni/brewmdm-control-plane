@@ -56,8 +56,38 @@ func TestVersionSummariesShareAnEndpointScan(t *testing.T) {
 		if read == 0 || read > 4000 {
 			t.Fatalf("twenty version summaries visited %d endpoint rows for 2,000 Macs", read)
 		}
+		if err := tx.QueryRow(ctx, `SELECT seq_tup_read + idx_tup_fetch FROM pg_stat_xact_user_tables WHERE relname = 'device_homebrew_inventory_current_packages'`).Scan(&read); err != nil {
+			return err
+		}
+		t.Logf("visited %d package rows", read)
+		if read > 20*11*2 {
+			t.Fatalf("read %d package rows to return 20 first pages of 11 devices", read)
+		}
+		if err := tx.QueryRow(ctx, `SELECT seq_tup_read + idx_tup_fetch FROM pg_stat_xact_user_tables WHERE relname = 'homebrew_inventory_observations'`).Scan(&read); err != nil {
+			return err
+		}
+		t.Logf("visited %d observations", read)
+		if read > 20*11*2 {
+			t.Fatalf("read %d observations to return 20 first pages of 11 devices", read)
+		}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
+	}
+
+	// A package with only late matches needs the same first-page order and
+	// continuation decision, even if none appear in the first device pages.
+	if _, err := db.Exec(ctx, `INSERT INTO device_homebrew_inventory_current_packages(device_id,kind,tap_key,token,observation_id,first_observed_at,facts)
+ SELECT device_id,'cask','homebrew/cask','rare',observation_id,now(),jsonb_build_object('installedVersion',name)
+ FROM homebrew_inventory_observations o JOIN managed_endpoints e ON e.id=o.device_id
+ WHERE name >= 'Mac 1990'`); err != nil {
+		t.Fatal(err)
+	}
+	rare := []Package{{Identity: "homebrew/cask/rare"}}
+	if err := pgx.BeginFunc(ctx, h.ApplicationPool(), func(tx pgx.Tx) error { return service.summarizeVersions(ctx, tx, "cask", rare) }); err != nil {
+		t.Fatal(err)
+	}
+	if got := rare[0].VersionSummary; got == nil || !got.Truncated || len(got.Installed) != 10 || got.Installed[0].Version != "Mac 1990" || got.Installed[9].Version != "Mac 1999" {
+		t.Fatalf("rare summary=%+v", got)
 	}
 }

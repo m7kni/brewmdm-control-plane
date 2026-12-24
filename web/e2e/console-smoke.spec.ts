@@ -2288,6 +2288,7 @@ test('Homebrew commands keeps large runs compact and preserves their results', a
   const createDialog = page.getByRole('dialog', {
     name: 'New Homebrew command',
   })
+  await expect(createDialog).toContainText('only on Macs')
   await expect(
     createDialog.getByRole('button', { name: 'Run command' }),
   ).toBeVisible()
@@ -16020,8 +16021,12 @@ async function linuxFormulaConsole(
           asOf: activationAt,
         },
       })
-    if (path === '/api/v1/devices')
-      return route.fulfill({ json: { ...list, items: [linux] } })
+    if (path === '/api/v1/devices') {
+      const platform = new URL(request.url()).searchParams.get('platform')
+      return route.fulfill({
+        json: { ...list, items: platform === 'macos' ? [] : [linux] },
+      })
+    }
     if (path === '/api/v1/devices/' + linux.id)
       return route.fulfill({
         json: {
@@ -16179,6 +16184,24 @@ async function linuxFormulaConsole(
     },
   }
 }
+
+test('a Linux-only fleet sees why it cannot schedule a formula change', async ({
+  page,
+}) => {
+  await linuxFormulaConsole(page, true, true)
+  await page.route('**/api/v1/operation-schedules*', (route) =>
+    route.fulfill({ json: { items: [], nextCursor: null } }),
+  )
+  await openConsoleSection(page, 'Activity')
+  await page.getByRole('button', { name: 'Scheduled operations' }).click()
+  await page.getByRole('button', { name: 'New scheduled operation' }).click()
+  const drawer = page.getByRole('dialog', { name: 'New scheduled operation' })
+  await expect(drawer).toContainText('No active Macs found')
+  await expect(drawer).toContainText(
+    'Linux formula changes cannot be scheduled',
+  )
+  await expect(drawer).not.toContainText('enrol a device')
+})
 
 test('Linux formula actions from Devices open the ordinary operation result and history', async ({
   page,
