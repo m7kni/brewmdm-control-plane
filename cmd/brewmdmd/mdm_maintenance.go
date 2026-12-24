@@ -39,7 +39,7 @@ import (
 
 type periodicMDMMaintenanceRunner struct {
 	inactiveAlarms         mdm.EnrolmentRetries
-	subscriptions          mdm.EnrolmentRetries
+	subscriptions          declarative.StatusSubscriptionSweep
 	appConfigurations      mdm.EnrolmentRetries
 	verifications          mdm.EnrolmentRetries
 	queue                  *mdmcommand.PostgresQueue
@@ -319,8 +319,8 @@ func (runner *periodicMDMMaintenanceRunner) sweep(ctx context.Context) error {
 		return err
 	}
 	subscriptionErr := runner.recomputeStatusSubscriptions(ctx)
-	if subscriptionErr != nil && !errors.Is(subscriptionErr, declarative.ErrSubscriptionSweepIncomplete) {
-		return subscriptionErr
+	if ctx.Err() != nil {
+		return ctx.Err()
 	}
 	runner.reconcileAgentPackageInstall(ctx)
 	if runner.agentRollout != nil {
@@ -380,10 +380,11 @@ func (runner *periodicMDMMaintenanceRunner) sweep(ctx context.Context) error {
 	// Only a bare deferral can keep the normal cadence. A shared error in
 	// the same pass must still slow the worker down.
 	var deferred error
-	if subscriptionErr != nil {
+	if errors.Is(subscriptionErr, declarative.ErrSubscriptionSweepIncomplete) {
 		deferred = mdm.ErrTargetDeferred
+		subscriptionErr = nil
 	}
-	shared := errors.Join(acmeErr, accountDrivenErr, approvalExpiryErr, certificateErr, fleetCertificateErr, migrationWaveErr)
+	shared := errors.Join(subscriptionErr, acmeErr, accountDrivenErr, approvalExpiryErr, certificateErr, fleetCertificateErr, migrationWaveErr)
 	for _, err := range []error{inactiveErr, verificationErr, appConfigurationErr, rewakeErr, retentionErr, rotationErr, scheduleErr, identityRenewalErr, selfServiceErr, localAdminErr} {
 		if mdm.IsTargetDeferred(err) {
 			deferred = mdm.ErrTargetDeferred
@@ -397,14 +398,15 @@ func (runner *periodicMDMMaintenanceRunner) sweep(ctx context.Context) error {
 	return deferred
 }
 
-// recomputeStatusSubscriptions reconciles the DDM status subscriptions, which
-// ship on with MDM (#1566), as one observed tick. A failed scan ends the
-// sweep. Individual enrolment failures are reported after later jobs run.
+// Reserve half the minute for other maintenance even if a lock stalls the
+// subscription page. Later jobs use the original context.
 func (runner *periodicMDMMaintenanceRunner) recomputeStatusSubscriptions(ctx context.Context) error {
 	engine := declarative.NewPostgresEngine(runner.queue.Pool(), false).WithStatusSubscriptionsEnabled(true)
 	engine.WithOptionalPackageMaterialiser(runner.optionalPackages)
 	return observeStatusSubscriptionTick(ctx, func(ctx context.Context) (int, error) {
-		return engine.ReconcileStatusSubscriptionsWithRetries(ctx, &runner.subscriptions)
+		page, cancel := context.WithTimeout(ctx, mdmMaintenanceCadence/2)
+		defer cancel()
+		return engine.SweepStatusSubscriptions(page, &runner.subscriptions)
 	})
 }
 
