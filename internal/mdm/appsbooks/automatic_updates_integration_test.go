@@ -159,7 +159,7 @@ func TestInstalledAppGetsTheAutomaticUpdateChoiceOnce(t *testing.T) {
 		if err := withdrawRetiredDeclarations(f.ctx, pool, f.uid); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := appconfig.SweepPage(f.ctx, pool, uuid.Nil, 32, time.Now().Add(time.Hour), delivery, nil); err != nil {
+		if _, err := appconfig.SweepPage(f.ctx, pool, uuid.Nil, 32, time.Now().Add(time.Hour), delivery, nil, nil); err != nil {
 			t.Fatal(err)
 		}
 		gotRevision, got, gotToken := f.published(t)
@@ -239,7 +239,7 @@ func TestPinnedAppKeepsItsDeclaration(t *testing.T) {
 	before, _, _ := f.published(t)
 	pool := f.h.ApplicationPool()
 	delivery := &appconfig.DeclarativeDelivery{Envelope: &brewcrypto.InstanceDEKManager{}, Publisher: declarativeEngine(pool)}
-	if _, err := appconfig.SweepPage(f.ctx, pool, uuid.Nil, 32, time.Now().Add(time.Hour), delivery, nil); err != nil {
+	if _, err := appconfig.SweepPage(f.ctx, pool, uuid.Nil, 32, time.Now().Add(time.Hour), delivery, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	if after, updates, _ := f.published(t); after != before || updates != "" {

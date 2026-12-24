@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/config"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/checkin"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/profiles"
@@ -57,6 +58,10 @@ func (runner periodicMDMProfileRoutingRunner) Run(ctx context.Context) error {
 		}
 		switch {
 		case err == nil:
+			backoff.Succeeded()
+		case mdm.IsTargetDeferred(err):
+			tick.Failed(obs.WorkerCauseTaskFailed)
+			obs.Logger(ctx).WarnContext(ctx, "MDM Setup Assistant release deferred for an enrolment")
 			backoff.Succeeded()
 		case profiles.IsReconcileDeferred(err):
 			tick.Failed(obs.WorkerCauseTaskFailed)

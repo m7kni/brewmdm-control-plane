@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/customattribute"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/appconfig"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 )
@@ -51,13 +52,20 @@ func (queue *PostgresQueue) WithDeclarativeAppConfigurations(delivery *appconfig
 	return queue
 }
 
+// WithMaintenanceRetries attaches the two independent schedules to the
+// maintenance queue. Explicit command delivery never consults them.
+func (queue *PostgresQueue) WithMaintenanceRetries(apps, verification *mdm.EnrolmentRetries) *PostgresQueue {
+	queue.appRetries, queue.verificationRetries = apps, verification
+	return queue
+}
+
 // SweepAppConfigurationPage advances a bounded page of targets, scheduling
 // push through the existing Settings queue. A nil next cursor starts a new pass.
 func (queue *PostgresQueue) SweepAppConfigurationPage(ctx context.Context, after uuid.UUID, limit int) (uuid.UUID, error) {
 	if queue == nil || queue.pool == nil || limit <= 0 {
 		return after, ErrInvalidCommand
 	}
-	return appconfig.SweepPage(ctx, queue.pool, after, limit, queue.now().UTC().Add(DefaultCommandTTL), queue.declarativeApps, queue.serverApp)
+	return appconfig.SweepPage(ctx, queue.pool, after, limit, queue.now().UTC().Add(DefaultCommandTTL), queue.declarativeApps, queue.serverApp, queue.appRetries)
 }
 
 // WithServerAppConfiguration makes the queue build the management app's server

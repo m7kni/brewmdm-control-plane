@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/notification"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 )
@@ -105,7 +106,7 @@ func sweepSelfServiceFailurePage(ctx context.Context, pool *pgxpool.Pool, limit 
 	if err != nil {
 		return 0, errors.Join(append(failures, err)...)
 	}
-	return recorded, errors.Join(failures...)
+	return recorded, mdm.TargetFailures(errors.Join(failures...))
 }
 
 var errSelfServiceScanTaken = errors.New("self-service failure scan is taken by another pass")

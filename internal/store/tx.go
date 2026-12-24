@@ -138,6 +138,29 @@ func transactionCaller() string {
 	}
 }
 
+// QueryFailure maps a database error to a domain sentinel without losing a
+// cancelled query. Only a pure interruption survives the mapping. A joined
+// database fault must still reach the transaction failure recorder.
+func QueryFailure(err, unavailable error) error {
+	if cancellationOnly(err, context.Canceled) {
+		return interruptedQuery{unavailable, context.Canceled}
+	}
+	if cancellationOnly(err, context.DeadlineExceeded) {
+		return interruptedQuery{unavailable, context.DeadlineExceeded}
+	}
+	return unavailable
+}
+
+// Keep the public sentinel and its text. Unwrap only the interruption, so
+// requestCancellation can distinguish it from an independent joined error.
+type interruptedQuery struct {
+	error
+	cause error
+}
+
+func (q interruptedQuery) Is(target error) bool { return errors.Is(q.error, target) }
+func (q interruptedQuery) Unwrap() error        { return q.cause }
+
 func requestCancellation(ctx context.Context, err error) bool {
 	return ctx.Err() != nil && cancellationOnly(err, ctx.Err())
 }

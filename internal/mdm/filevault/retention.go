@@ -100,7 +100,9 @@ func SweepRetiredPRKs(ctx context.Context, pool *pgxpool.Pool, now time.Time, li
 		return 0, err
 	}
 	total := 0
+	var deferred error
 	for _, device := range devices {
+		shredded := 0
 		tx, beginErr := pool.Begin(ctx)
 		if beginErr != nil {
 			return total, beginErr
@@ -127,7 +129,7 @@ func SweepRetiredPRKs(ctx context.Context, pool *pgxpool.Pool, now time.Time, li
 					if err == nil {
 						err = shredAllPRKs(ctx, tx, device, "retention_expired", now)
 						if err == nil {
-							total += before
+							shredded = before
 						}
 					}
 				}
@@ -139,8 +141,13 @@ func SweepRetiredPRKs(ctx context.Context, pool *pgxpool.Pool, now time.Time, li
 			_ = tx.Rollback(ctx)
 		}
 		if err != nil {
-			return total, err
+			if ctx.Err() != nil {
+				return total, ctx.Err()
+			}
+			deferred = mdmboundary.ErrTargetDeferred
+			continue
 		}
+		total += shredded
 	}
-	return total, nil
+	return total, deferred
 }
