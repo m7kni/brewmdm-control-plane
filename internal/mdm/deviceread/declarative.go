@@ -41,6 +41,7 @@ type MDMDeclarative struct {
 	Channels []MDMDeclarativeChannel `json:"channels"`
 }
 type MDMDeclarativeChannel struct {
+	MaintenanceRetries      []string                        `json:"maintenanceRetries,omitempty"`
 	AgentPackages           []appinstall.AgentPackageStatus `json:"agentPackages"`
 	AgentPackagesTruncated  bool                            `json:"agentPackagesTruncated,omitempty"`
 	EnrolmentID             string                          `json:"enrolmentId"`

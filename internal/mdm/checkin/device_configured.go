@@ -300,6 +300,7 @@ const heldReleaseSweepLimit = 256
 // hold that settles or times out with nothing in flight needs this: the queued
 // DeviceConfigured is what schedules the push.
 type HeldReleaseSweeper struct {
+	retries mdmboundary.EnrolmentRetries
 	pool    *pgxpool.Pool
 	policy  releasePolicy
 	enabled func(context.Context) bool
@@ -346,9 +347,14 @@ func (sweeper *HeldReleaseSweeper) Sweep(ctx context.Context) error {
 	if sweeper == nil {
 		return nil
 	}
+	sweeper.retries.Advance(true)
 	awaitingRules := false
 	err := sweepHeldReleases(ctx, heldReleaseSweepLimit, sweeper.candidates, func(ctx context.Context, candidate heldReleaseCandidate) error {
+		if !sweeper.retries.Ready(candidate.enrolment) {
+			return nil
+		}
 		waiting, err := sweeper.release(ctx, candidate)
+		sweeper.retries.Record(candidate.enrolment, err != nil)
 		awaitingRules = awaitingRules || waiting
 		return err
 	})
@@ -384,7 +390,7 @@ func sweepHeldReleases(ctx context.Context, limit int, page func(ctx context.Con
 			}
 		}
 		if len(batch) < limit {
-			return errors.Join(failures...)
+			return mdmboundary.TargetFailures(errors.Join(failures...))
 		}
 		last := batch[len(batch)-1]
 		after = &last

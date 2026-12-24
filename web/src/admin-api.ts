@@ -968,7 +968,11 @@ export interface MDMDeclarative {
   readonly channels: readonly MDMDeclarativeChannel[]
 }
 
+const maintenanceJobs = ['status-subscriptions', 'app-configuration', 'enterprise-verification', 'push-rewake'] as const
+export type MaintenanceJob = typeof maintenanceJobs[number]
+
 export interface MDMDeclarativeChannel {
+  readonly maintenanceRetries?: readonly MaintenanceJob[]
  readonly agentPackages: readonly AgentPackageStatus[]
  readonly agentPackagesTruncated?: true
   readonly enrolmentId: string
@@ -4238,12 +4242,15 @@ function isMDMDeclarative(value: unknown): value is MDMDeclarative {
 
 function isMDMDeclarativeChannel(value: unknown): value is MDMDeclarativeChannel {
   try {
-    const record = responseRecord(value, ['enrolmentId', 'channel', 'enabled', 'enabledAt', 'enabledBy', 'enabledByDisplayName', 'supervisionKnown', 'supervised', 'preSyncRefusal', 'capabilities', 'manifestWithheld', 'manifestRecomputeFailedAt', 'assignedCount', 'lastReportAt', 'lastFullReportAt', 'drift', 'declarations', 'receipts', 'statusFacts', 'inventoryFacts', 'deviceFacts', 'agentPackages'], ['manifestEvaluationKind', 'agentPackagesTruncated', 'statusEntriesDropped'])
+    const record = responseRecord(value, ['enrolmentId', 'channel', 'enabled', 'enabledAt', 'enabledBy', 'enabledByDisplayName', 'supervisionKnown', 'supervised', 'preSyncRefusal', 'capabilities', 'manifestWithheld', 'manifestRecomputeFailedAt', 'assignedCount', 'lastReportAt', 'lastFullReportAt', 'drift', 'declarations', 'receipts', 'statusFacts', 'inventoryFacts', 'deviceFacts', 'agentPackages'], ['maintenanceRetries', 'manifestEvaluationKind', 'agentPackagesTruncated', 'statusEntriesDropped'])
     if (!isCanonicalUUID(record.enrolmentId) || (record.channel !== 'device' && record.channel !== 'user') || typeof record.enabled !== 'boolean' ||
         !isNullableTimestamp(record.enabledAt) || !isNullableString(record.enabledBy) || !isNullableString(record.enabledByDisplayName) || typeof record.supervisionKnown !== 'boolean' ||
         !isNullableBoolean(record.supervised) || !isMDMPreSyncRefusal(record.preSyncRefusal) ||
         (record.capabilities !== 'advertised' && record.capabilities !== 'not-reported' && record.capabilities !== 'unreadable') ||
         typeof record.manifestWithheld !== 'boolean' || !isNullableTimestamp(record.manifestRecomputeFailedAt) || !isCount(record.assignedCount) ||
+        (record.maintenanceRetries !== undefined && (!Array.isArray(record.maintenanceRetries) ||
+          record.maintenanceRetries.length === 0 || new Set(record.maintenanceRetries).size !== record.maintenanceRetries.length ||
+          !record.maintenanceRetries.every(job => maintenanceJobs.includes(job)))) ||
         (record.manifestEvaluationKind !== undefined && (record.manifestRecomputeFailedAt === null ||
           (record.manifestEvaluationKind !== 'stale-answer' && record.manifestEvaluationKind !== 'evaluation-failed'))) ||
         (record.agentPackagesTruncated !== undefined && record.agentPackagesTruncated !== true) ||

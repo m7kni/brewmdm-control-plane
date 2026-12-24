@@ -113,6 +113,7 @@ type UncorrelatedEnrolment struct {
 }
 
 type Service struct {
+	maintenanceRetries func(string) []string
 	pool               *pgxpool.Pool
 	enrolmentIdentity  ProfileIdentity
 	maximumItems       uint64
@@ -123,6 +124,18 @@ type Service struct {
 	settingsCommandsRuntime bool
 	destructiveRuntime      bool
 	userEnrolment           bool
+}
+
+// WithMaintenanceRetries adds the local worker's outstanding retries to
+// each authorised channel, separately from device-reported evidence.
+func (service *Service) WithMaintenanceRetries(read func(string) []string) {
+	service.maintenanceRetries = read
+}
+
+func (service *Service) attachRetries(channel *MDMDeclarativeChannel) {
+	if service.maintenanceRetries != nil {
+		channel.MaintenanceRetries = service.maintenanceRetries(channel.EnrolmentID)
+	}
 }
 
 func NewService(pool *pgxpool.Pool, enrolmentIdentity ProfileIdentity, maximumItems uint64) (*Service, error) {
@@ -290,6 +303,9 @@ func (service *Service) DeviceWithActions(ctx context.Context, session auth.Sess
 			return queryErr
 		}
 		result.MDM.Profiles = ProjectMDMProfiles(profiles, uploaded, service.enrolmentIdentity)
+		for i := range declarativeState.Channels {
+			service.attachRetries(&declarativeState.Channels[i])
+		}
 		result.MDM.Declarative = declarativeState
 		verdict, verdictErr := filevault.ReadVerdict(ctx, tx, channelID, time.Now().UTC())
 		if verdictErr != nil {
