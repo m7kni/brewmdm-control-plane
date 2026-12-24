@@ -107,11 +107,16 @@ const assignments = [id(3), id(4)].map((enrolmentId) => ({
   ownership: 'direct',
 }))
 const source = id(5)
-const revisedGroupProfile = id(36)
-const importedUUID = (contents: string) =>
-  contents.match(/<key>PayloadUUID<\/key><string>([^<]+)/u)?.[1]
+const profileRevisionIds = [source, id(36), id(37), id(38), id(39), id(40)]
+const profileUUIDs = (contents: string) =>
+  [...contents.matchAll(/<key>PayloadUUID<\/key><string>([^<]+)/gu)].map(
+    (match) => match[1],
+  )
 let groupProfileSource = source
-let importedGroupProfile = ''
+let groupProfileRevision = 1
+let competingRevision = false
+const failedDeliveryKeys = new Map<string, string>()
+const profileDeliveryAttempts: string[] = []
 let currentGroupProfile = ''
 const revision = id(6)
 const newPath = '/library/configuration/new'
@@ -119,7 +124,9 @@ const libraryPath = '/library?search=Fixture+profile'
 const editPath = `/library/configuration/declaration/${source}/edit`
 const sessionIdentity = {}
 const allDevicesScenario = fixtureMode === 'all-devices'
-const profileRevisions = fixtureMode === 'profile-revisions'
+const directProfileRetry = fixtureMode === 'direct-profile-retry'
+const profileRevisions =
+  fixtureMode === 'profile-revisions' || directProfileRetry
 const groupOnly =
   fixtureMode === 'group-only' ||
   fixtureMode === 'no-group-read' ||
@@ -320,6 +327,24 @@ window.fetch = async (input, init) => {
         },
       })
     case '/api/v1/mdm/builder/library':
+      if (profileRevisions && url.searchParams.has('configurationId')) {
+        retryEvidence.libraryRead =
+          url.searchParams.get('configurationId') ?? ''
+        return Response.json({
+          ...libraryResponse,
+          items: [
+            {
+              ...libraryResponse.items[0],
+              id: groupProfileSource,
+              revisionId: groupProfileSource,
+              revisionCount: groupProfileRevision,
+              libraryRevision: groupProfileRevision,
+              identifier,
+              payloadTypes: [profile.payloadType],
+            },
+          ],
+        })
+      }
       if (walk && !profilePublished) return Response.json(libraryResponse)
       if (!profilePublished || archived)
         return Response.json({ status: 'empty', readAt: date, items: [] })
@@ -519,6 +544,10 @@ window.fetch = async (input, init) => {
       }
       previewed = workloads
       if (groupOnly) retryEvidence.previewSource = workload.sourceId
+      if (profileRevisions && assigned.length > 0)
+        retryEvidence.reusedWorkload = String(
+          workload.id === (assigned[0] as { id: string }).id,
+        )
       return Response.json({
         id: id(14),
         asOf: date,
@@ -594,30 +623,40 @@ window.fetch = async (input, init) => {
         reconciledAt: null,
         observationUnknown: 2,
       })
-    case `/api/v1/mdm/profiles/library/${source}/revisions`: {
+    case `/api/v1/mdm/profiles/library/${source}/revisions`:
+    case `/api/v1/mdm/profiles/library/${id(36)}/revisions`:
+    case `/api/v1/mdm/profiles/library/${id(37)}/revisions`:
+    case `/api/v1/mdm/profiles/library/${id(38)}/revisions`:
+    case `/api/v1/mdm/profiles/library/${id(39)}/revisions`: {
       if (!groupOnly || init?.method !== 'POST') break
       const { profile, expectedRevision, reinstall } = JSON.parse(
         String(init.body),
       )
       const contents = atob(profile)
+      const uuids = profileUUIDs(contents)
+      const priorUUIDs = profileUUIDs(atob(currentGroupProfile))
+      if (competingRevision || expectedRevision !== groupProfileRevision)
+        return Response.json({ error: 'invalid-state' }, { status: 409 })
       if (
-        expectedRevision !== 1 ||
+        url.pathname !==
+          `/api/v1/mdm/profiles/library/${groupProfileSource}/revisions` ||
         reinstall !== false ||
-        !contents.includes('<string>Revised sign-in options</string>') ||
+        (groupProfileRevision === 1 &&
+          !contents.includes('<string>Revised sign-in options</string>')) ||
         !contents.includes('<string>example.test.targets</string>') ||
-        contents.match(/<key>PayloadUUID<\/key><string>[^<]+/u)?.[0] ===
-          importedGroupProfile.match(
-            /<key>PayloadUUID<\/key><string>[^<]+/u,
-          )?.[0]
+        uuids.length !== 2 ||
+        uuids.some((uuid, index) => uuid === priorUUIDs[index])
       )
         break
+      const previousProfileId = groupProfileSource
       currentGroupProfile = profile
-      groupProfileSource = revisedGroupProfile
+      groupProfileSource = profileRevisionIds[groupProfileRevision++]!
+      retryEvidence.savedRevision = String(groupProfileRevision)
       return Response.json(
         {
-          profileId: revisedGroupProfile,
-          revision: 2,
-          previousProfileId: source,
+          profileId: groupProfileSource,
+          revision: groupProfileRevision,
+          previousProfileId,
           reinstall: false,
           workloads: [],
           standingAssignments: [],
@@ -634,6 +673,7 @@ window.fetch = async (input, init) => {
         if ('enrolmentId' in body) {
           retryEvidence.directDelivery = 'true'
           if (profileRevisions) {
+            if (currentGroupProfile === '') currentGroupProfile = body.profile
             const matches = body.profile === currentGroupProfile
             retryEvidence.directProfile = matches
               ? 'saved-revision'
@@ -643,6 +683,24 @@ window.fetch = async (input, init) => {
                 { error: 'invalid-state', cause: 'profile-uuid-reused' },
                 { status: 409 },
               )
+            const attempt = `${groupProfileRevision}:${body.enrolmentId}`
+            profileDeliveryAttempts.push(attempt)
+            retryEvidence.directAttempts = JSON.stringify(
+              profileDeliveryAttempts,
+            )
+            if (
+              (directProfileRetry && groupProfileRevision === 1) ||
+              ((groupProfileRevision === 2 || groupProfileRevision === 3) &&
+                body.enrolmentId === id(2))
+            ) {
+              const key = headers.get('Idempotency-Key')
+              const failedKey = failedDeliveryKeys.get(attempt)
+              if (failedKey === undefined && key !== null) {
+                failedDeliveryKeys.set(attempt, key)
+                return Response.json({ error: 'unavailable' }, { status: 503 })
+              }
+              retryEvidence.retriedSameDelivery = String(key === failedKey)
+            }
           }
         }
       }
@@ -659,7 +717,6 @@ window.fetch = async (input, init) => {
           break
         profilePublished = true
         if (groupOnly) {
-          importedGroupProfile = atob(body.profile)
           currentGroupProfile = body.profile
         }
         return Response.json({ profileId: source }, { status: 201 })
@@ -676,7 +733,7 @@ window.fetch = async (input, init) => {
           profileId: profileRevisions ? groupProfileSource : source,
           profileIdentifier: identifier,
           profileUuid: profileRevisions
-            ? importedUUID(atob(currentGroupProfile))
+            ? profileUUIDs(atob(currentGroupProfile))[0]
             : revision,
           displayName: 'Fixture profile',
           commandUuid: null,
@@ -930,6 +987,11 @@ function render(identity: object) {
     </CapabilityProvider>,
   )
 }
+if (profileRevisions)
+  window.addEventListener('fixture-competing-revision', () => {
+    competingRevision = true
+  })
+
 const sessionClient = createAuthClient({ bindSearchReads: true })
 render(blockMode ? await sessionClient.getSession() : sessionIdentity)
 if (fixtureMode === 'block-session-replaced') {

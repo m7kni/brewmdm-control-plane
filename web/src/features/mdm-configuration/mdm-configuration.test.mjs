@@ -1678,20 +1678,164 @@ test(
         targetID(36),
       )
       await group.uncheck()
-      await (await targetDevice(page, 'Mac')).check()
-      await click('Publish to 1 device')
+      const mac = await targetDevice(page, 'Mac')
+      const ipad = await targetDevice(page, 'iPad')
+      await mac.check()
+      await ipad.check()
+      await click('Publish to 2 devices')
       await expect(evidence).toHaveAttribute(
         'data-direct-profile',
         'saved-revision',
+      )
+      await expect(page.getByRole('alert')).toContainText(
+        'saved and assigned to 1 device',
+      )
+      await expect(mac).toBeChecked()
+      await expect(ipad).toBeChecked()
+      await click('Publish to 2 devices')
+      await expect(evidence).toHaveAttribute(
+        'data-retried-same-delivery',
+        'true',
+      )
+      await expect(
+        page.getByRole('link', { name: 'View delivery evidence' }),
+      ).toHaveAttribute(
+        'href',
+        '/library/configuration/profile/' + targetID(36),
+      )
+
+      await mac.uncheck()
+      await click('‹ Configure')
+      await page.getByLabel('Name', { exact: true }).fill('Direct revision')
+      await click('Next: targets')
+      await click('Publish to 1 device')
+      await expect(page.getByRole('alert')).toContainText(
+        'No device delivery was confirmed',
+      )
+      await expect(evidence).toHaveAttribute('data-saved-revision', '3')
+      await expect(ipad).toBeChecked()
+      await click('Publish to 1 device')
+      await expect(
+        page.getByRole('link', { name: 'View delivery evidence' }),
+      ).toHaveAttribute(
+        'href',
+        '/library/configuration/profile/' +
+          targetID(37) +
+          '?enrolment=' +
+          targetID(2),
+      )
+      const attempts = JSON.stringify([
+        `2:${targetID(1)}`,
+        `2:${targetID(2)}`,
+        `2:${targetID(2)}`,
+        `3:${targetID(2)}`,
+        `3:${targetID(2)}`,
+      ])
+      await expect(evidence).toHaveAttribute('data-direct-attempts', attempts)
+      await expect(
+        page.getByRole('region', { name: 'Prior profile delivery requests' }),
+      ).toContainText(targetID(1))
+
+      await ipad.uncheck()
+      await group.check()
+      await click('‹ Configure')
+      await page.getByLabel('Name', { exact: true }).fill('Group revision')
+      await click('Next: targets')
+      await click('Save and preview group')
+      await expect(evidence).toHaveAttribute(
+        'data-preview-source',
+        targetID(38),
+      )
+      await expect(evidence).toHaveAttribute('data-direct-attempts', attempts)
+      await click('Publish to 1 device')
+      await expect(evidence).toHaveAttribute('data-publication-attempts', '1')
+      await click('‹ Configure')
+      await page
+        .getByLabel('Name', { exact: true })
+        .fill('Published group revision')
+      await click('Next: targets')
+      await click('Save and preview group')
+      await expect(evidence).toHaveAttribute(
+        'data-preview-source',
+        targetID(39),
+      )
+      await expect(evidence).toHaveAttribute('data-reused-workload', 'true')
+      await expect(evidence).toHaveAttribute('data-publication-attempts', '1')
+
+      await page.evaluate(() =>
+        window.dispatchEvent(new Event('fixture-competing-revision')),
+      )
+      await click('‹ Configure')
+      await page.getByLabel('Name', { exact: true }).fill('Conflicting edit')
+      await click('Next: targets')
+      await group.uncheck()
+      await mac.check()
+      await click('Publish to 1 device')
+      await expect(page.getByRole('alert')).toContainText('Nothing was saved')
+      await expect(evidence).toHaveAttribute('data-saved-revision', '5')
+      await expect(evidence).toHaveAttribute('data-direct-attempts', attempts)
+      await click('‹ Configure')
+      await expect(page.getByLabel('Name', { exact: true })).toHaveValue(
+        'Conflicting edit',
+      )
+    })
+  },
+)
+
+test(
+  'a directly saved profile looks up its own library revision before a group edit',
+  { timeout: 60_000 },
+  async () => {
+    await withTargetBuilder('?direct-profile-retry', async (page) => {
+      const click = (name) =>
+        page.getByRole('button', { name, exact: true }).click()
+      const evidence = page.locator('html')
+      await page.getByLabel('Search types').fill('com.apple.loginwindow')
+      await page.getByRole('button', { name: /Login Window/u }).click()
+      await page
+        .getByLabel('Identifier', { exact: true })
+        .fill('example.test.targets')
+      await click('Next: targets')
+      const mac = await targetDevice(page, 'Mac')
+      await mac.check()
+      await click('Publish to 1 device')
+      await expect(page.getByRole('alert')).toContainText('Nothing was saved')
+      await click('Publish to 1 device')
+      await expect(evidence).toHaveAttribute(
+        'data-retried-same-delivery',
+        'true',
+      )
+      await expect(evidence).toHaveAttribute(
+        'data-direct-attempts',
+        JSON.stringify([`1:${targetID(1)}`, `1:${targetID(1)}`]),
       )
       await expect(
         page.getByRole('link', { name: 'View delivery evidence' }),
       ).toHaveAttribute(
         'href',
         '/library/configuration/profile/' +
-          targetID(36) +
+          targetID(5) +
           '?enrolment=' +
           targetID(1),
+      )
+      await mac.uncheck()
+      await page
+        .getByRole('checkbox', { name: 'Pilot ring', exact: true })
+        .check()
+      await click('‹ Configure')
+      await page
+        .getByLabel('Name', { exact: true })
+        .fill('Revised sign-in options')
+      await click('Next: targets')
+      await click('Save and preview group')
+      await expect(evidence).toHaveAttribute('data-library-read', targetID(5))
+      await expect(evidence).toHaveAttribute(
+        'data-preview-source',
+        targetID(36),
+      )
+      await expect(evidence).toHaveAttribute(
+        'data-direct-attempts',
+        JSON.stringify([`1:${targetID(1)}`, `1:${targetID(1)}`]),
       )
     })
   },

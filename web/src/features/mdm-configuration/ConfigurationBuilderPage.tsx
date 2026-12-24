@@ -57,7 +57,12 @@ import {
 } from '../mdm-profiles/mdm-profiles-api'
 import { useOwnHeading } from '../../components/page-header-slot'
 import { NotFoundPage } from '../../app/NotFoundPage'
-import { readLibrary, readRevisions, type LibraryItem } from './builder-client'
+import {
+  readLibrary,
+  readLibraryEntry,
+  readRevisions,
+  type LibraryItem,
+} from './builder-client'
 import {
   devicesFailedMessage,
   groupsFailedMessage,
@@ -92,6 +97,7 @@ import {
   saveGeneratedProfile,
   uploadDeclarationFile,
   type DeclarationClass,
+  type ProfileIdentity,
 } from './builder-save'
 import {
   configurationReadCapability,
@@ -230,15 +236,6 @@ type TargetDraft = {
 }
 
 const emptyTargetDraft: TargetDraft = { include: [], exclude: [] }
-
-class PartialUpload extends Error {
-  constructor(
-    readonly sourceId: string | null,
-    readonly done: string[],
-  ) {
-    super('Profile upload stopped part way')
-  }
-}
 
 // These parameters choose which workspace is mounted.
 const workspaceIdentity = (query: URLSearchParams) =>
@@ -466,7 +463,9 @@ function FailureCard({
       return (
         <BuilderError
           message={withCode(
-            `Revision ${revisionText(failure.revisionId)} saved and assigned to ${deviceCountText(failure.assigned)}`,
+            failure.assigned === 0
+              ? `Revision ${revisionText(failure.revisionId)} saved. No device delivery was confirmed.`
+              : `Revision ${revisionText(failure.revisionId)} saved and assigned to ${deviceCountText(failure.assigned)}`,
             failure.code,
           )}
         />
@@ -849,18 +848,31 @@ export function ActivationPicker({
   )
 }
 
-interface Saved {
+interface SavedConfiguration {
   readonly sourceId: string
-  readonly kind: 'declaration' | 'profile'
-  readonly protectedRelay?: boolean
-  readonly libraryRevision?: number
   readonly revisionId: string | null
   readonly assigned: number
   readonly enrolmentIds: readonly string[]
-  // What was saved: an unchanged payload is never saved again (the server
-  // refuses a duplicate revision); new targets go through assignment.
   readonly fingerprint: string
+  readonly protectedRelay?: boolean
 }
+
+interface ProfileBody {
+  readonly identity: ProfileIdentity
+  readonly contents: string
+}
+
+interface SavedProfile extends SavedConfiguration {
+  readonly kind: 'profile'
+  readonly revisionId: string
+  readonly body: ProfileBody
+  readonly libraryRevision?: number
+  readonly previousSourceIds: readonly string[]
+  readonly previousEnrolmentIds: readonly string[]
+}
+
+type Saved =
+  (SavedConfiguration & { readonly kind: 'declaration' }) | SavedProfile
 
 function bodyFingerprint(
   identifier: string,
@@ -1361,84 +1373,135 @@ function BuilderWorkspace({
   }
 
   const canSaveProfile = hasCapability('software.manage')
-  const uploadProfiles = async (
+  const saveProfile = async (
+    profileType: BuilderType,
     enrolmentIds: readonly string[],
-  ): Promise<{
-    sourceId: string | null
-    done: string[]
-    libraryRevision?: number
-  }> => {
-    if (type === null) return { sourceId: null, done: [] }
-    const profileIdentity = {
+  ): Promise<SavedProfile | null> => {
+    const previous = saved?.kind === 'profile' ? saved : null
+    let current = previous?.fingerprint === fingerprint ? previous : null
+    const revisionKey = JSON.stringify([previous?.sourceId, fingerprint])
+    const profileIdentity = current?.body.identity ?? {
       identifier,
       displayName: displayNameValue || identifier,
-      ...identity,
+      profileUuid: stableKey('profile-uuid:' + revisionKey),
+      payloadUuid: stableKey('payload-uuid:' + revisionKey),
     }
-    // A group preview needs a saved profile. Save it to the library without
-    // assigning a device before the operator has reviewed the group.
-    const libraryRevision = saved?.libraryRevision
-    if (
-      enrolmentIds.length === 0 &&
-      canSaveProfile &&
-      (saved === null || libraryRevision !== undefined)
-    ) {
-      // Different bytes need new UUIDs. An exact retry uses the same bytes
-      // and key, scoped to the saved revision this edit replaces.
-      const revisionKey = JSON.stringify([saved?.sourceId, fingerprint])
-      const draftIdentity =
-        saved === null
-          ? profileIdentity
-          : {
-              ...profileIdentity,
-              profileUuid: stableKey('profile-uuid:' + revisionKey),
-              payloadUuid: stableKey('payload-uuid:' + revisionKey),
-            }
-      const contents = profilePlist(
-        type.payloadType,
+    const body = current?.body ?? {
+      identity: profileIdentity,
+      contents: profilePlist(
+        profileType.payloadType,
         payload,
-        draftIdentity,
-        type.fields,
-      )
-      const bytes = new TextEncoder().encode(contents)
-      if (saved !== null && libraryRevision !== undefined) {
+        profileIdentity,
+        profileType.fields,
+      ),
+    }
+    const remember = (
+      sourceId: string,
+      libraryRevision: number | undefined,
+      enrolmentId?: string,
+    ) => {
+      const from = current ?? previous
+      const enrolmentIds = [
+        ...(current?.enrolmentIds ?? []),
+        ...(enrolmentId === undefined ? [] : [enrolmentId]),
+      ]
+      const next: SavedProfile = {
+        kind: 'profile',
+        sourceId,
+        revisionId: sourceId,
+        libraryRevision,
+        body,
+        fingerprint,
+        enrolmentIds,
+        assigned: enrolmentIds.length,
+        previousSourceIds:
+          from !== null && from.sourceId !== sourceId
+            ? [from.sourceId, ...from.previousSourceIds]
+            : (from?.previousSourceIds ?? []),
+        previousEnrolmentIds:
+          current === null && previous !== null
+            ? [
+                ...new Set([
+                  ...previous.previousEnrolmentIds,
+                  ...previous.enrolmentIds,
+                ]),
+              ]
+            : (current?.previousEnrolmentIds ?? []),
+      }
+      setSaved(next)
+      return next
+    }
+    if (current === null && canSaveProfile) {
+      if (previous !== null) {
+        // Direct uploads name the stored file without its library number.
+        // Read the head only to confirm that number for the same saved file.
+        let expected = previous.libraryRevision
+        if (expected === undefined) {
+          const entry = await readLibraryEntry(previous.sourceId)
+          expected = entry.items.find(
+            (item) =>
+              item.kind === 'profile' && item.revisionId === previous.sourceId,
+          )?.libraryRevision
+          if (expected === undefined) {
+            setFailure({
+              kind: 'conflict',
+              cause:
+                'Open the current profile revision in the library before saving this draft again.',
+            })
+            return null
+          }
+        }
         const replacement = await replaceLibraryProfile(
-          saved.sourceId,
-          bytes,
-          libraryRevision,
+          previous.sourceId,
+          new TextEncoder().encode(body.contents),
+          expected,
           false,
           stableKey('profile-replacement:' + revisionKey),
         )
-        return {
-          sourceId: replacement.profileId,
-          done: [],
-          libraryRevision: replacement.revision,
-        }
+        current = remember(replacement.profileId, replacement.revision)
+      } else if (enrolmentIds.length === 0) {
+        const sourceId = await importMDMProfile(
+          new TextEncoder().encode(body.contents),
+          stableKey(body.contents),
+        )
+        current = remember(sourceId, 1)
       }
-      const sourceId = await importMDMProfile(bytes, stableKey(contents))
-      return { sourceId, done: [], libraryRevision: 1 }
     }
-    let sourceId: string | null = null
-    const done: string[] = []
+
+    // Capture the selected devices before recording a new revision with no
+    // deliveries. A partial failure must leave the unfinished targets ticked.
+    setTargetDraft((draft) =>
+      draft.devices === undefined ? { ...draft, devices: enrolmentIds } : draft,
+    )
     try {
       for (const enrolmentId of enrolmentIds) {
-        const input = {
-          payloadType: type.payloadType,
-          payload,
-          identity: profileIdentity,
+        if (current?.enrolmentIds.includes(enrolmentId)) continue
+        const sourceId = await saveGeneratedProfile(
           enrolmentId,
-          fields: type.fields,
-        }
-        const delivery = await saveGeneratedProfile(
-          input,
-          stableKey(JSON.stringify(input)),
+          body.contents,
+          body.identity.identifier,
+          stableKey(JSON.stringify([body.contents, enrolmentId])),
         )
-        sourceId = sourceId ?? delivery.profileId
-        done.push(enrolmentId)
+        current = remember(
+          sourceId,
+          current?.sourceId === sourceId ? current.libraryRevision : undefined,
+          enrolmentId,
+        )
       }
     } catch (error) {
-      throw Object.assign(new PartialUpload(sourceId, done), { cause: error })
+      if (current === null || current === previous) throw error
+      setFailure({
+        kind: 'partial',
+        revisionId: current.revisionId,
+        assigned: current.assigned,
+        code:
+          error instanceof ConsoleAPIError && error.cause.kind === 'http-status'
+            ? (error.cause.code ?? String(error.cause.status))
+            : undefined,
+      })
+      return null
     }
-    return { sourceId, done }
+    return current
   }
 
   // One key per request body: a retry after a partial failure replays what
@@ -1551,26 +1614,30 @@ function BuilderWorkspace({
       ...new Set([...previous, ...next]),
     ]
     try {
-      // Unchanged since the last save: no new revision. Only targets not yet
-      // assigned are added, through the assignment route.
-      if (saved !== null && saved.fingerprint === fingerprint) {
-        const added = enrolmentIds.filter(
-          (id) => !saved.enrolmentIds.includes(id),
-        )
-        if (added.length === 0) return saved
-        let result: Saved = saved
-        if (saved.kind === 'declaration') {
+      if (type.family === 'declaration') {
+        const savedDeclaration = saved?.kind === 'declaration' ? saved : null
+        // Unchanged since the last save: no new revision. Only targets not yet
+        // assigned are added, through the assignment route.
+        if (
+          savedDeclaration !== null &&
+          savedDeclaration.fingerprint === fingerprint
+        ) {
+          const added = enrolmentIds.filter(
+            (id) => !savedDeclaration.enrolmentIds.includes(id),
+          )
+          if (added.length === 0) return savedDeclaration
+          let result: Saved = savedDeclaration
           // Each success is kept in the saved state as it happens: a failure
           // part way never re-sends a device that was already assigned.
           let assignedNow = 0
           try {
             for (const enrolmentId of added) {
               await assignBaselineDeclaration(
-                saved.sourceId,
+                savedDeclaration.sourceId,
                 enrolmentId,
-                assignmentKey('assign', saved.sourceId, enrolmentId),
+                assignmentKey('assign', savedDeclaration.sourceId, enrolmentId),
               )
-              assignmentDone(saved.sourceId, enrolmentId)
+              assignmentDone(savedDeclaration.sourceId, enrolmentId)
               assignedNow += 1
               const assignedSoFar = union(result.enrolmentIds, [enrolmentId])
               result = {
@@ -1597,22 +1664,19 @@ function BuilderWorkspace({
           }
           return result
         }
-        await uploadProfiles(added)
-        const assigned = union(saved.enrolmentIds, added)
-        result = { ...saved, assigned: assigned.length, enrolmentIds: assigned }
-        setSaved(result)
-        return result
-      }
-      if (type.family === 'declaration') {
         // A new revision of a saved declaration keeps its assignments on the
         // server: only devices not already in the saved set are sent, so a
         // device another operator withdrew is not silently assigned again.
         const sent =
-          saved === null
+          savedDeclaration === null
             ? enrolmentIds
-            : enrolmentIds.filter((id) => !saved.enrolmentIds.includes(id))
+            : enrolmentIds.filter(
+                (id) => !savedDeclaration.enrolmentIds.includes(id),
+              )
         const input = {
-          ...(saved === null ? {} : { declarationId: saved.sourceId }),
+          ...(savedDeclaration === null
+            ? {}
+            : { declarationId: savedDeclaration.sourceId }),
           class: declarationClass ?? 'configuration',
           type: type.payloadType,
           identifier,
@@ -1623,7 +1687,7 @@ function BuilderWorkspace({
           enrolmentIds: sent,
           ...(publicAsset ||
           asset === null ||
-          saved !== null ||
+          savedDeclaration !== null ||
           !carriesUpload(type)
             ? {}
             : { asset: { contentType: assetContentType, bytes: asset.bytes } }),
@@ -1676,7 +1740,7 @@ function BuilderWorkspace({
         const protectedRelay = relayHeaders.length > 0
         const revisions = await readRevisions(declarationId).catch(() => null)
         const current = revisions?.revisions.find((r) => r.current)?.id ?? null
-        const assigned = union(saved?.enrolmentIds ?? [], sent)
+        const assigned = union(savedDeclaration?.enrolmentIds ?? [], sent)
         const result: Saved = {
           sourceId: declarationId,
           kind: 'declaration',
@@ -1693,19 +1757,7 @@ function BuilderWorkspace({
           setRelayDraft((current) => (current === stagedRelay ? null : current))
         return result
       }
-      const { sourceId, libraryRevision } = await uploadProfiles(enrolmentIds)
-      if (sourceId === null) throw ConsoleAPIError.invalidResponse()
-      const result: Saved = {
-        sourceId,
-        kind: 'profile',
-        revisionId: sourceId,
-        libraryRevision,
-        assigned: enrolmentIds.length,
-        enrolmentIds: [...enrolmentIds],
-        fingerprint,
-      }
-      setSaved(result)
-      return result
+      return await saveProfile(type, enrolmentIds)
     } catch (thrown) {
       if (stagedRelay !== null) {
         const status =
@@ -1725,45 +1777,8 @@ function BuilderWorkspace({
         }
         return null
       }
-      let error: unknown = thrown
-      if (thrown instanceof PartialUpload) {
-        error = thrown.cause
-        // Earlier uploads were accepted: say what was saved and assigned,
-        // never that nothing reached a device.
-        if (thrown.sourceId !== null && thrown.done.length > 0) {
-          // Keep what earlier saves of this same body already assigned.
-          const assigned = union(
-            saved !== null && saved.fingerprint === fingerprint
-              ? saved.enrolmentIds
-              : [],
-            thrown.done,
-          )
-          setSaved({
-            sourceId:
-              saved !== null && saved.fingerprint === fingerprint
-                ? saved.sourceId
-                : thrown.sourceId,
-            kind: 'profile',
-            revisionId: thrown.sourceId,
-            assigned: assigned.length,
-            enrolmentIds: assigned,
-            fingerprint,
-          })
-          setFailure({
-            kind: 'partial',
-            revisionId: thrown.sourceId,
-            assigned: thrown.done.length,
-            code:
-              error instanceof ConsoleAPIError &&
-              error.cause.kind === 'http-status'
-                ? (error.cause.code ?? String(error.cause.status))
-                : undefined,
-          })
-          return null
-        }
-      }
       setFailure(
-        saveFailure(error, {
+        saveFailure(thrown, {
           family: type.family,
           pppc: false,
           identifier,
@@ -1920,7 +1935,9 @@ function BuilderWorkspace({
             {
               identifier,
               displayName: displayNameValue || identifier,
-              ...identity,
+              ...(saved?.kind === 'profile' && !payloadDirty
+                ? saved.body.identity
+                : identity),
             },
             type.fields,
           )
@@ -2176,9 +2193,7 @@ function BuilderWorkspace({
                 className="font-mono"
                 value={identifier}
                 disabled={
-                  busy ||
-                  editId !== undefined ||
-                  saved?.libraryRevision !== undefined
+                  busy || editId !== undefined || saved?.kind === 'profile'
                 }
                 aria-invalid={identifierError !== null || undefined}
                 aria-describedby={
@@ -2665,7 +2680,11 @@ export function TargetsStep({
     saved === null || loadedChoices === null
       ? undefined
       : loadedChoices.workloads.find(
-          (w) => w.kind === kind && w.sourceId === saved.sourceId,
+          (w) =>
+            w.kind === kind &&
+            (w.sourceId === saved.sourceId ||
+              (saved.kind === 'profile' &&
+                saved.previousSourceIds.includes(w.sourceId))),
         )
   const [newWorkloadId] = useState(() => crypto.randomUUID())
   const workloadId = existing?.id ?? newWorkloadId
@@ -2703,7 +2722,8 @@ export function TargetsStep({
     !missingGroupInclude &&
     loadedChoices !== null &&
     saved !== null &&
-    !pending
+    !pending &&
+    !busy
   const computing = previewable && computingKey === previewKey
   const previewFailed =
     previewFailure?.key === previewKey ? previewFailure : null
@@ -2770,12 +2790,17 @@ export function TargetsStep({
     retainedDeclaration?.enrolmentIds.includes(id),
   )
   const hasNewDirect = devices.length > retained.length
-  const priorProfile =
-    saved?.kind === 'profile' &&
-    saved.enrolmentIds.length > 0 &&
-    (pending || saved.enrolmentIds.some((id) => !devices.includes(id)))
-      ? saved
-      : null
+  const priorProfileEnrolments =
+    saved?.kind === 'profile'
+      ? [
+          ...new Set([
+            ...saved.previousEnrolmentIds,
+            ...saved.enrolmentIds.filter(
+              (id) => pending || !devices.includes(id),
+            ),
+          ]),
+        ]
+      : []
   const reach =
     current === null
       ? devices.length
@@ -2815,6 +2840,7 @@ export function TargetsStep({
     // A refusal from an earlier click is not this click's outcome.
     onRetry()
     setWorking(true)
+    setPublished(null)
     let source = saved
     try {
       let savedNow = false
@@ -2862,7 +2888,7 @@ export function TargetsStep({
       if (current === null) return
       if (!current.preview.publishable && overrideReason === '') return
       await cohort.publish(current.preview.id, overrideReason)
-      onDraftChange({ ...draft, edited: false })
+      onDraftChange({ ...draft, seeded: workloadId, edited: false })
       setPublished({
         revision: source.revisionId,
         count: reach,
@@ -2901,7 +2927,7 @@ export function TargetsStep({
   const saveForGroup =
     grouped &&
     !missingGroupInclude &&
-    (saved === null || (pending && saved.libraryRevision !== undefined)) &&
+    (saved === null || (pending && saved.kind === 'profile')) &&
     devices.length === 0 &&
     type.family === 'profile' &&
     canSaveProfile
@@ -2954,7 +2980,9 @@ export function TargetsStep({
         back={
           <Button
             variant="ghost"
-            disabled={directOnly && (busy || working)}
+            disabled={
+              (directOnly || type.family === 'profile') && (busy || working)
+            }
             onClick={onBack}
           >
             {saved?.protectedRelay === true ? '‹ Configuration' : '‹ Configure'}
@@ -3047,7 +3075,11 @@ export function TargetsStep({
                 <input
                   type="checkbox"
                   checked={include.includes(group.id)}
-                  disabled={selectedAll && group.id !== cohort.allMacOSDevices}
+                  disabled={
+                    busy ||
+                    working ||
+                    (selectedAll && group.id !== cohort.allMacOSDevices)
+                  }
                   onChange={(event) =>
                     onDraftChange({
                       ...draft,
@@ -3107,6 +3139,7 @@ export function TargetsStep({
                   <input
                     type="checkbox"
                     checked={devices.includes(enrolment.enrolmentId)}
+                    disabled={busy || working}
                     onChange={(event) =>
                       onDraftChange({
                         ...draft,
@@ -3133,7 +3166,7 @@ export function TargetsStep({
           ) : null}
         </div>
       </div>
-      {priorProfile === null ? null : (
+      {priorProfileEnrolments.length === 0 ? null : (
         <section
           aria-labelledby="prior-profile-heading"
           className="flex flex-col gap-2 px-6 py-3"
@@ -3147,7 +3180,7 @@ export function TargetsStep({
             does not withdraw its earlier request.
           </p>
           <p className="m-0 break-words font-mono text-sm">
-            {priorProfile.enrolmentIds.join(', ')}
+            {priorProfileEnrolments.join(', ')}
           </p>
         </section>
       )}
