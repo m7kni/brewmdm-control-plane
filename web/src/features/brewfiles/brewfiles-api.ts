@@ -99,6 +99,7 @@ export function createBrewfilesApi(
     body?: unknown,
     expected = 200,
     idempotent = false,
+    signal?: AbortSignal,
   ): Promise<unknown> {
     const csrf = readCSRFCookie(cookies())
     if (!csrf) throw ConsoleAPIError.fromHTTPStatus(401)
@@ -111,6 +112,7 @@ export function createBrewfilesApi(
         method,
         headers,
         credentials: 'same-origin',
+        ...(signal && { signal }),
         redirect: 'error',
         body: body === undefined ? undefined : JSON.stringify(body),
       })
@@ -233,10 +235,17 @@ export function createBrewfilesApi(
         200,
         true,
       ),
-    async history(id: string): Promise<readonly BrewfileHistory[]> {
+    async history(
+      id: string,
+      signal?: AbortSignal,
+    ): Promise<readonly BrewfileHistory[]> {
       const value = await call(
         `/api/v1/brewfiles/${encodeURIComponent(id)}/history`,
         'GET',
+        undefined,
+        200,
+        false,
+        signal,
       )
       if (!record(value) || !Array.isArray(value.items))
         throw ConsoleAPIError.invalidResponse()

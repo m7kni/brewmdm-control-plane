@@ -1,8 +1,9 @@
 import { NativeSelect } from '@m7kni/ui'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { useCapability } from '../../auth/CapabilityContext'
 import { invalidProxy, ProxySettings, proxySummary } from './ProxySettings'
+import { tablePage, TablePageControls } from '../../components/local-table-page'
 import { TargetPicker } from '../../components/target-picker'
 import {
   Badge,
@@ -139,7 +140,6 @@ export function BrewConfigurationPage() {
     count: (read) => read.sets.length + read.states.length,
   })
   const endpointNames = useEndpointNames()
-  const groupNames = useGroupNames()
   const [publishError, setPublishError] = useState<string | null>(null)
   const [published, setPublished] = useState(false)
   const [publishing, setPublishing] = useState(false)
@@ -240,8 +240,11 @@ export function BrewConfigurationPage() {
 
   const search = parameters.get('search') ?? ''
   const needle = search.trim().toLocaleLowerCase()
-  const matches = (...fields: readonly string[]) =>
-    needle === '' || fields.join(' ').toLocaleLowerCase().includes(needle)
+  const matches = useCallback(
+    (...fields: readonly string[]) =>
+      needle === '' || fields.join(' ').toLocaleLowerCase().includes(needle),
+    [needle],
+  )
   const requestedState = parameters.get('endpointState')
   const stateFilter =
     requestedState === 'drifted' ||
@@ -265,6 +268,8 @@ export function BrewConfigurationPage() {
     // The browser URL can already reflect a previous filter change while
     // React is still rendering the old parameters. Merge into the live URL.
     const values = new URLSearchParams(window.location.search)
+    if ('search' in next || 'endpointState' in next || 'endpointSort' in next)
+      values.delete('endpointPage')
     for (const [key, value] of Object.entries(next))
       if (value === null || value === '') values.delete(key)
       else values.set(key, value)
@@ -274,42 +279,61 @@ export function BrewConfigurationPage() {
     query.state.status === 'ready' || query.state.status === 'partial'
       ? query.state.data
       : null
+  const groupNames = useGroupNames(
+    read?.sets.some((item) => item.targetGroup !== null) ?? false,
+  )
   const groupLabel = (groupId: string) => groupNames.get(groupId) ?? groupId
   const targetLabel = (item: BrewConfigurationSet) =>
     item.targetGroup === null
       ? 'Fleet'
       : `${groupLabel(item.targetGroup.groupId)} · revision ${item.targetGroup.revision}`
-  const displayedStates: readonly EndpointRow[] = [...(read?.states ?? [])]
-    .map((state) => ({
-      ...state,
-      effectiveProxy: state.effective
-        ? proxySummary(state.effective.proxy) || 'None'
-        : brewConfigurationStatus(state) === 'none'
-          ? 'None'
-          : 'Not reported',
-      attestations:
-        brewConfigurationStatus(state) === 'none'
-          ? 'not configured'
-          : state.attestations,
-      displayName: endpointNames.get(state.endpointId) ?? state.endpointId,
-    }))
-    .filter(
-      (state) =>
-        matches(state.displayName, state.endpointId) &&
-        (stateFilter === '' || brewConfigurationStatus(state) === stateFilter),
-    )
-    .sort((left, right) => {
-      const leftValue =
-        endpointSort === 'state'
-          ? brewConfigurationStatus(left)
-          : left.displayName
-      const rightValue =
-        endpointSort === 'state'
-          ? brewConfigurationStatus(right)
-          : right.displayName
-      const comparison = leftValue.localeCompare(rightValue)
-      return endpointDirection === 'ascending' ? comparison : -comparison
-    })
+  const displayedStates = useMemo(
+    () =>
+      (read?.states ?? [])
+        .map<EndpointRow>((state) => ({
+          ...state,
+          effectiveProxy: state.effective
+            ? proxySummary(state.effective.proxy) || 'None'
+            : brewConfigurationStatus(state) === 'none'
+              ? 'None'
+              : 'Not reported',
+          attestations:
+            brewConfigurationStatus(state) === 'none'
+              ? 'not configured'
+              : state.attestations,
+          displayName: endpointNames.get(state.endpointId) ?? state.endpointId,
+        }))
+        .filter(
+          (state) =>
+            matches(state.displayName, state.endpointId) &&
+            (stateFilter === '' ||
+              brewConfigurationStatus(state) === stateFilter),
+        )
+        .sort((left, right) => {
+          const leftValue =
+            endpointSort === 'state'
+              ? brewConfigurationStatus(left)
+              : left.displayName
+          const rightValue =
+            endpointSort === 'state'
+              ? brewConfigurationStatus(right)
+              : right.displayName
+          const comparison = leftValue.localeCompare(rightValue)
+          return endpointDirection === 'ascending' ? comparison : -comparison
+        }),
+    [
+      read?.states,
+      endpointNames,
+      matches,
+      stateFilter,
+      endpointSort,
+      endpointDirection,
+    ],
+  )
+  const devicePage = tablePage(
+    displayedStates.length,
+    parameters.get('endpointPage'),
+  )
   const displayedRevisions: readonly RevisionRow[] = (read?.sets ?? [])
     .map((item) => ({
       ...item,
@@ -708,10 +732,15 @@ export function BrewConfigurationPage() {
             </section>
             <section aria-labelledby="brew-endpoints-heading">
               <h2 id="brew-endpoints-heading">Effective state by device</h2>
+              <TablePageControls
+                page={devicePage}
+                label="Device state pages"
+                onChange={(page) => update({ endpointPage: String(page) })}
+              />
               <Table
                 caption="Effective Brew configuration state by device"
                 columns={endpointColumns}
-                rows={displayedStates}
+                rows={displayedStates.slice(devicePage.start, devicePage.end)}
                 rowKey={(state) => state.endpointId}
                 rowHref={(state) => endpointHref(state.endpointId)}
                 stickyHeader
@@ -771,7 +800,9 @@ export function BrewConfigurationPage() {
                   )
                 }
               >
-                Download visible CSV
+                {devicePage.last > 1
+                  ? 'Download all matching devices CSV'
+                  : 'Download visible CSV'}
               </Button>
             </section>
           </>
