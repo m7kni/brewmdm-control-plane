@@ -42,7 +42,8 @@ import (
 // contract. Each report/select sequence is one transaction, so a row lock
 // prevents more than one command becoming in-flight on one connection.
 type PostgresQueue struct {
-	pool *pgxpool.Pool
+	verificationRetries, appRetries *mdmboundary.EnrolmentRetries
+	pool                            *pgxpool.Pool
 	// now is the node's own clock. It decides when a queued command has
 	// expired and spaces verification retries, on the request path and in
 	// the maintenance pass alike. A node whose clock leads parks a command
@@ -1451,6 +1452,11 @@ type dueEnterpriseVerification struct {
 // RetryEnterpriseVerification schedules bounded, spaced queries for completed
 // observations that did not yet establish installation.
 func (queue *PostgresQueue) RetryEnterpriseVerification(ctx context.Context) error {
+	// One enrolment can occupy the entire batch. Leave its slots free
+	// while it waits, then recheck readiness within the batch in case
+	// another delivery for the same enrolment has just failed.
+	queue.verificationRetries.Advance(true)
+	paused := queue.verificationRetries.Paused()
 	now := queue.now().UTC()
 	rows, err := queue.pool.Query(ctx, `
 SELECT a.id,a.enrolment_id,a.verification_command_id FROM mdm_enrolment_queue q
@@ -1458,7 +1464,8 @@ JOIN mdm_enterprise_application_deliveries a ON a.enrolment_id=q.enrolment_id AN
 WHERE a.verification_state='acknowledged'
  AND a.verification_deadline>$1 AND q.state='acknowledged'
  AND q.updated_at<=$1::timestamptz-CASE WHEN a.verification_attempts<$2 THEN interval '30 seconds' ELSE $3::bigint*interval '1 second' END
-ORDER BY q.updated_at,a.id LIMIT $4`, now, enterpriseVerificationAttempts, int64(enterpriseVerificationLateSpacing/time.Second), enterpriseVerificationBatch)
+ AND a.enrolment_id <> ALL(COALESCE($5::uuid[], '{}'))
+ORDER BY q.updated_at,a.id LIMIT $4`, now, enterpriseVerificationAttempts, int64(enterpriseVerificationLateSpacing/time.Second), enterpriseVerificationBatch, paused)
 	if err != nil {
 		return err
 	}
@@ -1470,12 +1477,21 @@ ORDER BY q.updated_at,a.id LIMIT $4`, now, enterpriseVerificationAttempts, int64
 	if err != nil {
 		return err
 	}
+	var deferred error
 	for _, item := range due {
-		if err := queue.retryEnterpriseVerification(ctx, item); err != nil {
-			return err
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if !queue.verificationRetries.Ready(fromPGUUID(item.enrolmentID)) {
+			continue
+		}
+		err := queue.retryEnterpriseVerification(ctx, item)
+		queue.verificationRetries.Record(fromPGUUID(item.enrolmentID), err != nil)
+		if err != nil {
+			deferred = mdmboundary.ErrTargetDeferred
 		}
 	}
-	return nil
+	return deferred
 }
 
 // retryEnterpriseVerification locks the enrolment before the delivery, as result

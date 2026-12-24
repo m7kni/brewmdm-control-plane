@@ -531,26 +531,21 @@ type patchCoverageState struct {
 // and how many active Macs stopped reporting inventory.
 func patchCoverage(ctx context.Context, tx pgx.Tx, generatedAt time.Time, stoppedAfter time.Duration) (patchCoverageState, error) {
 	var coverage patchCoverageState
-	result, err := tx.Query(ctx, `
-SELECT reported.at
+	// PostgreSQL stores microseconds. Round the inclusive lower bound up so
+	// an observation even one nanosecond too old still counts as stale.
+	cutoff := generatedAt.Add(-stoppedAfter).UTC()
+	if cutoff.Nanosecond()%1000 != 0 {
+		cutoff = cutoff.Truncate(time.Microsecond).Add(time.Microsecond)
+	}
+	err := tx.QueryRow(ctx, `
+SELECT count(*), count(*) FILTER (WHERE recent.device_id IS NULL)
 FROM managed_endpoints endpoint
-LEFT JOIN (SELECT device_id,max(last_seen_accepted_at) AS at FROM homebrew_inventory_observations GROUP BY device_id) reported ON reported.device_id=endpoint.id
-WHERE endpoint.status = 'active'`)
+LEFT JOIN (
+    SELECT DISTINCT device_id FROM homebrew_inventory_observations
+    WHERE last_seen_accepted_at >= $1
+) recent ON recent.device_id = endpoint.id
+WHERE endpoint.status = 'active'`, cutoff).Scan(&coverage.devices, &coverage.stale)
 	if err != nil {
-		return coverage, err
-	}
-	defer result.Close()
-	for result.Next() {
-		var reported *time.Time
-		if err := result.Scan(&reported); err != nil {
-			return coverage, err
-		}
-		coverage.devices++
-		if reported == nil || generatedAt.Sub(*reported) > stoppedAfter {
-			coverage.stale++
-		}
-	}
-	if err := result.Err(); err != nil {
 		return coverage, err
 	}
 	var completed time.Time

@@ -554,3 +554,34 @@ func TestSweepHeldReleasesReachesCandidatesBeyondTheFirstPage(t *testing.T) {
 		}
 	}
 }
+
+func TestHeldReleasePacesOnlyAFailedEnrolment(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), 90*time.Second)
+	defer cancel()
+	graph, enrolment := newProfileHoldGraph(ctx, t, "", false)
+	assignHoldProfile(ctx, t, graph, enrolment, "com.example.hold.retry")
+	sendAwaiting(ctx, t, graph, "awaiting")
+	backdateHold(ctx, t, graph, enrolment, 31*time.Minute)
+	migration := graph.f.h.MigrationPool()
+	if _, err := migration.Exec(ctx, `CREATE FUNCTION fail_release() RETURNS trigger LANGUAGE plpgsql AS $$
+	BEGIN RAISE EXCEPTION 'injected failure'; END $$;
+	CREATE TRIGGER fail_release BEFORE INSERT ON mdm_commands FOR EACH ROW WHEN (NEW.request_type='DeviceConfigured') EXECUTE FUNCTION fail_release()`); err != nil {
+		t.Fatal(err)
+	}
+	sweeper := NewHeldReleaseSweeper(graph.f.h.ApplicationPool(), true, false)
+	for range 2 {
+		if err := sweeper.Sweep(ctx); err == nil {
+			t.Fatal("failed release went unreported")
+		}
+	}
+	if _, err := migration.Exec(ctx, `DROP TRIGGER fail_release ON mdm_commands`); err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range []int{0, 1} {
+		if err := sweeper.Sweep(ctx); err != nil {
+			t.Fatal(err)
+		}
+		requireDeviceConfigured(ctx, t, graph, want, []string{"during backoff", "after backoff"}[i])
+	}
+}

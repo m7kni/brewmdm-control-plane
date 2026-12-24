@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/command"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
@@ -29,6 +30,7 @@ type rewakeCandidate struct {
 // zero value starts a pass. Coalescing across runners uses the enrolment lock
 // and wake row, not the cursor.
 type RewakeSweeper struct {
+	Retries mdm.EnrolmentRetries
 	mu      sync.Mutex
 	after   rewakeCandidate
 	through time.Time
@@ -77,16 +79,26 @@ ORDER BY due_at,enrolment_id LIMIT $4`, s.after.dueAt, s.after.id, s.through, re
 	if err != nil {
 		return err
 	}
+	s.Retries.Advance(s.after.id == uuid.Nil)
+	var deferred error
 	for _, candidate := range candidates {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		s.after = candidate
-		if err := sweepRewake(ctx, pool, candidate, now); err != nil {
-			return err
+		if !s.Retries.Ready(candidate.id) {
+			continue
+		}
+		err := sweepRewake(ctx, pool, candidate, now)
+		s.Retries.Record(candidate.id, err != nil)
+		if err != nil {
+			deferred = mdm.ErrTargetDeferred
 		}
 	}
 	if len(candidates) < rewakeBatch {
 		s.after, s.through = rewakeCandidate{}, time.Time{}
 	}
-	return nil
+	return deferred
 }
 
 func withRewakeIndexPage(ctx context.Context, pool *pgxpool.Pool, read func(pgx.Tx) error) error {

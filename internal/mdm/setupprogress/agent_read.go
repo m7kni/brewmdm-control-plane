@@ -24,12 +24,15 @@ func (s *Service) ForAgentSession(ctx context.Context, token endpoint.SessionTok
 	err := store.WithTx(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, func(tx pgx.Tx) error {
 		session, err := deviceauthority.ResolveActiveSession(ctx, tx, token)
 		if errors.Is(err, deviceauthority.ErrUnauthorized) {
-			return ErrForbidden
+			return store.ExpectedRollback(ErrForbidden)
 		}
 		if err != nil {
 			return err
 		}
 		id, err := currentAgentEnrolment(ctx, tx, session)
+		if err == ErrForbidden || err == ErrNotFound { //nolint:errorlint // Only direct refusals are expected rollbacks.
+			return store.ExpectedRollback(err)
+		}
 		if err != nil {
 			return err
 		}

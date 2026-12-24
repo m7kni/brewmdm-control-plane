@@ -100,6 +100,39 @@ test('device declarations summarise stale answers and failed evaluations separat
   }
 })
 
+test('device declarations show only the maintenance retries for this enrolment', async () => {
+  for (const [field, expected, other] of [
+    ['status-subscriptions', /status subscriptions/u, /app configuration/u],
+    ['app-configuration', /app configuration/u, /status subscriptions/u],
+    ['push-rewake', /push reminder/u, /app configuration/u],
+    [
+      'enterprise-verification',
+      /app installation check/u,
+      /status subscriptions/u,
+    ],
+  ]) {
+    const body = structuredClone(deviceFixture)
+    body.mdm.declarative.channels[0].maintenanceRetries = [field]
+    const client = createOwnerApiClient({
+      cookies: () => '__Host-brewmdm-csrf=fixture-csrf',
+      fetch: async () =>
+        new Response(JSON.stringify(body), {
+          headers: { 'Content-Type': 'application/json' },
+        }),
+    })
+    const evidence = await client.getDeviceMDM(body.deviceId)
+    const markup = renderToStaticMarkup(
+      createElement(ChannelSummary, {
+        channel: evidence.mdm.declarative.channels[0],
+        reload: async () => {},
+      }),
+    )
+    assert.match(markup, expected)
+    assert.doesNotMatch(markup, other)
+    assert.match(markup, /retry automatically/u)
+  }
+})
+
 test('a parked declaration sync offers a retry labelled as transport recovery', async () => {
   const body = structuredClone(deviceFixture)
   const channel = body.mdm.declarative.channels[0]

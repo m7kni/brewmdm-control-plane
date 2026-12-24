@@ -1057,18 +1057,18 @@ test('operation reads accept only a closed positive campaign provenance shape', 
   }
 })
 
-test('endpoint selection requests active endpoints with a bounded server search and cursor', () => {
+test('schedule selection requests active Macs with a bounded server search and cursor', () => {
   assert.deepEqual(endpointListQuery('Build Mac', 'next/page'), {
     search: 'Build Mac',
     sort: 'name',
     direction: 'asc',
     cursor: 'next/page',
-    filters: { status: 'active' },
+    filters: { status: 'active', platform: 'macos' },
   })
   assert.deepEqual(endpointListQuery(''), {
     sort: 'name',
     direction: 'asc',
-    filters: { status: 'active' },
+    filters: { status: 'active', platform: 'macos' },
   })
 })
 
@@ -1382,6 +1382,7 @@ test('the New operation form selects targets through the shared target picker an
   )
   // The shared picker owns loading, search, empty and failure states.
   assert.match(markup, /aria-live="polite">Loading devices…<\/p>/)
+  assert.match(markup, /For Linux, open the device’s Software tab/u)
   assert.match(markup, /<legend>Operation devices<\/legend>/)
   assert.match(markup, /Search devices/)
   assert.match(

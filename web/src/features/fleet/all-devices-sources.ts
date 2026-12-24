@@ -5,7 +5,11 @@ import type {
 } from '../../admin-api'
 import { loadDeviceMDMIdentity } from '../mdm-configuration/load-device-mdm-identity'
 import type { ADEAPI, ADEDevice } from './ade-api'
-import type { DeviceGroup, DeviceGroupsAPI } from './device-groups-api'
+import type {
+  DeviceGroup,
+  DeviceGroupsAPI,
+  DeviceGroupRevision,
+} from './device-groups-api'
 import type { Fleet as PostureFleet } from '../mdm-posture/posture-api'
 import type {
   AllDevicesRow,
@@ -179,26 +183,40 @@ export async function loadGroupMembership(
   readLimit = groupReadLimit,
 ): Promise<GroupMembership> {
   const groups: DeviceGroup[] = []
+  // Each revision is pinned by the page that named it. Start it while
+  // the remaining directory pages are in flight, within the same read cap.
+  type Membership = { group: DeviceGroup; revision: DeviceGroupRevision }
+  const pending: Promise<PromiseSettledResult<Membership>[]>[] = []
+  let requested = 0
   let cursor: string | undefined
-  let truncated = true
+  let directoryTruncated = true
+  let truncated = false
   for (let page = 0; page < pageLimit; page++) {
     const next = await api.list(cursor === undefined ? {} : { cursor })
     groups.push(...next.items)
+    const populated = next.items.filter(wanted)
+    const batch = populated.slice(0, readLimit - requested)
+    if (batch.length < populated.length) truncated = true
+    requested += batch.length
+    pending.push(
+      Promise.allSettled(
+        batch.map(async (group) => ({
+          group,
+          revision: await api.readRevision(group.id, group.currentRevision),
+        })),
+      ),
+    )
     if (next.nextCursor === null) {
-      truncated = false
+      directoryTruncated = false
       break
     }
     cursor = next.nextCursor
   }
-  const directoryTruncated = truncated
-  const populated = groups.filter(wanted)
-  if (populated.length > readLimit) truncated = true
-  const revisions = await Promise.all(
-    populated.slice(0, readLimit).map(async (group) => ({
-      group,
-      revision: await api.readRevision(group.id, group.currentRevision),
-    })),
-  )
+  truncated ||= directoryTruncated
+  const revisions = (await Promise.all(pending)).flat().map((result) => {
+    if (result.status === 'rejected') throw result.reason
+    return result.value
+  })
   const byEndpoint = new Map<string, GroupReference[]>()
   const byEnrolment = new Map<string, GroupReference[]>()
   const add = (

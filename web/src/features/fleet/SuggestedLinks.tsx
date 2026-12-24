@@ -5,6 +5,7 @@ import {
   createOwnerApiClient,
   OwnerApiError,
   type MDMLinkRecord,
+  type MDMLinkSuggestionPage,
   type MDMLinkSuggestion,
 } from '../../admin-api'
 import { humanRoles, type SessionRole } from '../../auth-client'
@@ -27,16 +28,29 @@ export function mayReviewLinks(
   return !scoped && canManage && (ownerAuthority || role === humanRoles.Admin)
 }
 
-function useSuggestions(enabled = true) {
+function useSuggestions(
+  enabled: boolean,
+  deviceId?: string,
+  enrolmentId?: string,
+  cursor?: string,
+) {
   const [state, setState] = useState<
-    readonly MDMLinkSuggestion[] | 'loading' | 'failed' | 'disabled'
+    MDMLinkSuggestionPage | 'loading' | 'failed' | 'disabled'
   >('loading')
   const [revision, setRevision] = useState(0)
   useEffect(() => {
     if (!enabled) return
     let current = true
     void createOwnerApiClient()
-      .getMDMLinkSuggestions()
+      .getMDMLinkSuggestions(
+        deviceId
+          ? { deviceId }
+          : enrolmentId
+            ? { enrolmentId }
+            : cursor
+              ? { cursor }
+              : undefined,
+      )
       .then(
         (links) => {
           if (current) setState(links)
@@ -53,7 +67,7 @@ function useSuggestions(enabled = true) {
     return () => {
       current = false
     }
-  }, [revision, enabled])
+  }, [revision, enabled, deviceId, enrolmentId, cursor])
   return {
     state,
     refresh: () => {
@@ -92,7 +106,14 @@ const columns: readonly TableColumn<SuggestedRow>[] = [
 ]
 
 export function SuggestedLinksPage() {
-  const { state, refresh } = useSuggestions()
+  const [history, setHistory] = useState<string[]>([])
+  const { state, refresh } = useSuggestions(
+    true,
+    undefined,
+    undefined,
+    history.at(-1),
+  )
+  const next = typeof state === 'object' ? state.nextCursor : undefined
   return (
     <ListPage
       title="All devices"
@@ -112,13 +133,17 @@ export function SuggestedLinksPage() {
         </Panel>
       ) : state === 'disabled' ? (
         <p>MDM is unavailable.</p>
-      ) : !state.length ? (
-        <p>No suggested links need review.</p>
+      ) : !state.items.length ? (
+        <p>
+          {next || history.length
+            ? 'No suggested links on this page.'
+            : 'No suggested links need review.'}
+        </p>
       ) : (
         <Table
           caption="Suggested links"
           columns={columns}
-          rows={state.flatMap((link) =>
+          rows={state.items.flatMap((link) =>
             link.agents.map((agent) => ({
               ...agent,
               href:
@@ -132,6 +157,28 @@ export function SuggestedLinksPage() {
           rowKey={(row) => row.deviceId}
           layout="cards"
         />
+      )}
+      {history.length > 0 && (
+        <Button
+          variant="secondary"
+          onClick={() => {
+            refresh()
+            setHistory(history.slice(0, -1))
+          }}
+        >
+          Previous page
+        </Button>
+      )}
+      {next && (
+        <Button
+          variant="secondary"
+          onClick={() => {
+            refresh()
+            setHistory([...history, next])
+          }}
+        >
+          Next page
+        </Button>
       )}
     </ListPage>
   )
@@ -196,7 +243,11 @@ export function SuggestedLinkReview({
   readonly onResolved: () => void
 }) {
   const enabled = 'deviceId' in record || record.pending
-  const { state, refresh } = useSuggestions(enabled)
+  const { state, refresh } = useSuggestions(
+    enabled,
+    'deviceId' in record ? record.deviceId : undefined,
+    'enrolmentId' in record ? record.enrolmentId : undefined,
+  )
   const [outcome, setOutcome] = useState<
     'ready' | 'saving' | 'failed' | 'verified' | 'rejected'
   >('ready')
@@ -225,7 +276,7 @@ export function SuggestedLinkReview({
         </Button>
       </Panel>
     )
-  const link = state.find((item) =>
+  const link = state.items.find((item) =>
     'enrolmentId' in record
       ? item.enrolmentId === record.enrolmentId
       : item.agents.some((agent) => agent.deviceId === record.deviceId),

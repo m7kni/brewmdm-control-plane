@@ -10,8 +10,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/config"
 	brewcrypto "github.com/m7kni/brewmdm-control-plane/internal/crypto"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/accountdriven"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/activationlock"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/ade"
@@ -30,11 +32,16 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/lostmode"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/push"
+	"github.com/m7kni/brewmdm-control-plane/internal/nodes"
 	"github.com/m7kni/brewmdm-control-plane/internal/obs"
 	"github.com/m7kni/brewmdm-control-plane/internal/runtimesettings"
 )
 
 type periodicMDMMaintenanceRunner struct {
+	inactiveAlarms         mdm.EnrolmentRetries
+	subscriptions          mdm.EnrolmentRetries
+	appConfigurations      mdm.EnrolmentRetries
+	verifications          mdm.EnrolmentRetries
 	queue                  *mdmcommand.PostgresQueue
 	appConfigurationCursor uuid.UUID
 	recorder               *push.PostgresOutcomeRecorder
@@ -70,6 +77,7 @@ type periodicMDMMaintenanceRunner struct {
 	tlsPublisher     credentialalarm.Publisher
 	tlsProbeInterval time.Duration
 	lastTLSProbe     time.Time
+	localHealth      *nodes.LocalHealth
 	// appsBooksPublisher carries the Apps and Books token expiry alarm, nil
 	// where no notification publisher is composed. Its custody is the database.
 	appsBooksPublisher     credentialalarm.Publisher
@@ -132,6 +140,7 @@ func newMDMMaintenanceRuntimeWithOptionalPackages(process config.Config, pool *p
 		installedApplicationsCadence: installedApplicationsCadenceSource(settings), securityInfoCadence: securityInfoCadenceSource(settings),
 		inventorySettings: settings, localAdmin: localAdmin,
 	}
+	runner.queue.WithMaintenanceRetries(&runner.appConfigurations, &runner.verifications)
 	if optionalPackages != nil {
 		runner.optionalPackages = optionalPackages
 	}
@@ -187,7 +196,9 @@ func newMDMMaintenanceRuntimeWithOptionalPackages(process config.Config, pool *p
 		}
 	}
 	if publisher != nil && process.PublicOrigin != "" {
-		origins := []string{process.PublicOrigin}
+		// Check the device, enrolment and ACME endpoint first. The probe
+		// deduplicates it when the console or asset host also serves it.
+		origins := []string{process.MDMDeviceOrigin(), process.PublicOrigin}
 		if process.MDM.AssetOrigin != "" {
 			origins = append(origins, process.MDM.AssetOrigin)
 		}
@@ -200,9 +211,41 @@ func newMDMMaintenanceRuntimeWithOptionalPackages(process config.Config, pool *p
 	return runner, nil
 }
 
+// pendingRetries supplies only this server's scheduled work for the channel
+// the caller may read. A rollback can leave no stored manifest diagnostic.
+func (runner *periodicMDMMaintenanceRunner) pendingRetries(enrolmentID string) []string {
+	id, err := canonicalid.Read(enrolmentID)
+	if err != nil {
+		return nil
+	}
+	var pending []string
+	if runner.subscriptions.Pending(id) {
+		pending = append(pending, "status-subscriptions")
+	}
+	if runner.appConfigurations.Pending(id) {
+		pending = append(pending, "app-configuration")
+	}
+	if runner.verifications.Pending(id) {
+		pending = append(pending, "enterprise-verification")
+	}
+	if runner.rewakes.Retries.Pending(id) {
+		pending = append(pending, "push-rewake")
+	}
+	return pending
+}
+
 func (runner *periodicMDMMaintenanceRunner) Run(ctx context.Context) error {
 	if ctx == nil || runner == nil || runner.queue == nil || runner.recorder == nil || runner.cadence <= 0 || runner.logger == nil {
 		return errors.New("MDM maintenance dependencies are unavailable")
+	}
+	defer runner.inactiveAlarms.Clear()
+	defer runner.subscriptions.Clear()
+	defer runner.appConfigurations.Clear()
+	defer runner.verifications.Clear()
+	defer runner.rewakes.Retries.Clear()
+	if runner.localHealth != nil {
+		// This node stops observing TLS when the singleton lease moves.
+		defer runner.localHealth.TLSUnobserved.Store(false)
 	}
 	ticker := time.NewTicker(runner.cadence)
 	defer ticker.Stop()
@@ -212,16 +255,22 @@ func (runner *periodicMDMMaintenanceRunner) Run(ctx context.Context) error {
 			return nil
 		}
 		tick := obs.StartWorkerTick(ctx, obs.WorkerMDMMaintenance)
-		if err := runner.sweep(ctx); err != nil {
-			if ctx.Err() != nil {
-				return nil
-			}
+		err := runner.sweep(ctx)
+		if ctx.Err() != nil {
+			return nil
+		}
+		switch {
+		case err == nil:
+			backoff.Succeeded()
+		case mdm.IsTargetDeferred(err):
+			tick.Failed(obs.WorkerCauseTaskFailed)
+			runner.logger.WarnContext(ctx, "MDM maintenance deferred work for an enrolment")
+			backoff.Succeeded()
+		default:
 			// A fixed message: driver errors can carry row values.
 			tick.Failed(obs.WorkerCauseUnavailable)
 			runner.logger.WarnContext(ctx, "MDM maintenance sweep failed; retrying next tick")
 			backoff.Failed()
-		} else {
-			backoff.Succeeded()
 		}
 		if !backoff.Wait(ctx, ticker.C) {
 			return nil
@@ -246,18 +295,14 @@ func (runner *periodicMDMMaintenanceRunner) sweep(ctx context.Context) error {
 	if _, err := runner.queue.ParkExpired(ctx); err != nil {
 		return err
 	}
-	if _, err := runner.recorder.ReportInactive(ctx, checkin.InactivityThreshold); err != nil {
-		return err
-	}
+	_, inactiveErr := runner.recorder.ReportInactiveWithRetries(ctx, checkin.InactivityThreshold, &runner.inactiveAlarms)
 	if _, err := checkin.SweepBootstrapTokenAlarms(ctx, runner.queue.Pool(), checkin.BootstrapTokenGrace); err != nil {
 		return err
 	}
 	if _, err := appinstall.SweepVerificationDeadlines(ctx, runner.queue.Pool()); err != nil {
 		return err
 	}
-	if err := runner.queue.RetryEnterpriseVerification(ctx); err != nil {
-		return err
-	}
+	verificationErr := runner.queue.RetryEnterpriseVerification(ctx)
 	// Publish queued Settings intents even when a device has not polled on its
 	// own. Keep the cursor across ticks, including partial pages that failed.
 	nextAppConfiguration, appConfigurationErr := runner.queue.SweepAppConfigurationPage(ctx, runner.appConfigurationCursor, mdmAppConfigurationSweepBatch)
@@ -305,7 +350,10 @@ func (runner *periodicMDMMaintenanceRunner) sweep(ctx context.Context) error {
 	// Alert at 60/30/14/7 days before the annual push certificate expires and
 	// once expired, through the existing audit-to-notification bridge, once
 	// per (certificate expiry, window).
-	_, certificateErr := runner.recorder.ReportCertificateExpiring(ctx)
+	recorded, certificateErr := runner.recorder.ReportCertificateExpiring(ctx)
+	if certificateErr == nil && recorded {
+		runner.logger.WarnContext(ctx, "MDM push certificate renewal due. Check the expiry in Settings > Setup and renew the existing certificate with the same Apple Account.")
+	}
 	var identityRenewalErr error
 	if runner.identityRenewal != nil {
 		identityRenewalErr = runner.identityRenewal(ctx)
@@ -329,7 +377,24 @@ func (runner *periodicMDMMaintenanceRunner) sweep(ctx context.Context) error {
 	if runner.migrationWaveNotices != nil {
 		migrationWaveErr = runner.migrationWaveNotices(ctx)
 	}
-	return errors.Join(acmeErr, accountDrivenErr, subscriptionErr, retentionErr, approvalExpiryErr, rotationErr, rewakeErr, scheduleErr, certificateErr, fleetCertificateErr, identityRenewalErr, selfServiceErr, localAdminErr, appConfigurationErr, migrationWaveErr)
+	// Only a bare deferral can keep the normal cadence. A shared error in
+	// the same pass must still slow the worker down.
+	var deferred error
+	if subscriptionErr != nil {
+		deferred = mdm.ErrTargetDeferred
+	}
+	shared := errors.Join(acmeErr, accountDrivenErr, approvalExpiryErr, certificateErr, fleetCertificateErr, migrationWaveErr)
+	for _, err := range []error{inactiveErr, verificationErr, appConfigurationErr, rewakeErr, retentionErr, rotationErr, scheduleErr, identityRenewalErr, selfServiceErr, localAdminErr} {
+		if mdm.IsTargetDeferred(err) {
+			deferred = mdm.ErrTargetDeferred
+		} else if err != nil {
+			shared = errors.Join(shared, err)
+		}
+	}
+	if shared != nil {
+		return shared
+	}
+	return deferred
 }
 
 // recomputeStatusSubscriptions reconciles the DDM status subscriptions, which
@@ -337,7 +402,10 @@ func (runner *periodicMDMMaintenanceRunner) sweep(ctx context.Context) error {
 // sweep. Individual enrolment failures are reported after later jobs run.
 func (runner *periodicMDMMaintenanceRunner) recomputeStatusSubscriptions(ctx context.Context) error {
 	engine := declarative.NewPostgresEngine(runner.queue.Pool(), false).WithStatusSubscriptionsEnabled(true)
-	return observeStatusSubscriptionTick(ctx, engine.WithOptionalPackageMaterialiser(runner.optionalPackages).ReconcileStatusSubscriptionsCount)
+	engine.WithOptionalPackageMaterialiser(runner.optionalPackages)
+	return observeStatusSubscriptionTick(ctx, func(ctx context.Context) (int, error) {
+		return engine.ReconcileStatusSubscriptionsWithRetries(ctx, &runner.subscriptions)
+	})
 }
 
 // reconcileAgentPackageInstall revises agent-package declarations written
@@ -504,6 +572,13 @@ func (runner *periodicMDMMaintenanceRunner) reportTLSChainExpiry(ctx context.Con
 	}
 	runner.lastTLSProbe = now
 	recorded, err := credentialalarm.ReportTLSChainExpiry(ctx, runner.queue.Pool(), runner.tlsExpiry, runner.tlsPublisher)
+	if runner.localHealth != nil && ctx.Err() == nil {
+		if err == nil {
+			runner.localHealth.TLSUnobserved.Store(false)
+		} else if errors.Is(err, credentialalarm.ErrTLSChainUnverified) {
+			runner.localHealth.TLSUnobserved.Store(true)
+		}
+	}
 	if err == nil || ctx.Err() != nil {
 		return
 	}

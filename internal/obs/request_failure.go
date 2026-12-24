@@ -1,6 +1,11 @@
 package obs
 
-import "context"
+import (
+	"context"
+	"log/slog"
+	"runtime"
+	"strings"
+)
 
 // RequestFailureClass is the public failure class an HTTP boundary resolved a
 // failed request to. It mirrors the boundary's frozen precedence and is a
@@ -41,22 +46,61 @@ func ValidRequestFailureClass(class RequestFailureClass) bool {
 	return false
 }
 
-// RecordUncausedRequestFailure emits one warn record for a request the HTTP
-// boundary answered as dependency-unavailable without any closed cause. It
-// carries the class, the slot and the request correlation only: never the
-// error, its text or any request data. It reports whether it emitted.
-func RecordUncausedRequestFailure(ctx context.Context, slot RequestFailureSlot) bool {
+// DependencyCause describes the reason for a dependency response where the
+// domain supplied no refusal triple. Never use the driver's message.
+type DependencyCause string
+
+const (
+	DependencyReaderBusy     DependencyCause = "reader-pair-busy"
+	DependencyPolicy         DependencyCause = "policy-unavailable"
+	DependencySetupProgress  DependencyCause = "setup-progress-unavailable"
+	DependencyCommand        DependencyCause = "command-unavailable"
+	DependencyDeadline       DependencyCause = "deadline"
+	DependencyCancelled      DependencyCause = "cancelled"
+	DependencyQueryCancelled DependencyCause = "query-cancelled"
+	DependencySerialization  DependencyCause = "serialization"
+	DependencyDatabase       DependencyCause = "database"
+	DependencyUnclassified   DependencyCause = "unclassified"
+)
+
+// RecordUncausedRequestFailure names the caller even for an opaque dependency
+// error. A cancelled request already has an access record with status 499.
+func RecordUncausedRequestFailure(ctx context.Context, slot RequestFailureSlot, cause DependencyCause) bool {
 	if slot != RequestFailureSlotDependency && slot != RequestFailureSlotUnknown {
+		return false
+	}
+	level := slog.LevelWarn
+	switch cause {
+	case DependencyReaderBusy, DependencyPolicy, DependencySetupProgress, DependencyCommand, DependencyDeadline, DependencyQueryCancelled, DependencySerialization, DependencyDatabase, DependencyUnclassified:
+	case DependencyCancelled:
+		level = slog.LevelDebug
+	default:
 		return false
 	}
 	logger := loggerFromContext(ctx)
 	if logger == nil {
 		return false
 	}
-	logger.WarnContext(ctx, "brewmdm.http.failure.uncaused", requestAttributes(ctx, []any{
+	attributes := []any{
 		"event.kind", string(EventRequestFailureUncaused),
 		"brewmdm.failure.class", string(RequestFailureDependency),
 		"brewmdm.failure.slot", string(slot),
-	})...)
+		"error.type", string(cause),
+	}
+	// Skip the attribution helper and the generic response writer. Only a
+	// compiled Go symbol is eligible, never the raw URL or path parameters.
+	var pcs [4]uintptr
+	frames := runtime.CallersFrames(pcs[:runtime.Callers(2, pcs[:])])
+	for {
+		frame, more := frames.Next()
+		if !strings.HasSuffix(frame.Function, "/httpapi.attributeResolvedFailure") && !strings.HasSuffix(frame.Function, "/httpapi.writeFailure") {
+			attributes = append(attributes, "code.function.name", frame.Function)
+			break
+		}
+		if !more {
+			break
+		}
+	}
+	logger.Log(ctx, level, "brewmdm.http.failure.uncaused", requestAttributes(ctx, attributes)...)
 	return true
 }

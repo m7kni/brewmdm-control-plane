@@ -341,6 +341,7 @@ func enrolmentDeclarativeChannelSchema() map[string]any {
 		"preSyncRefusal":   closedOpenAPIObject([]string{"refused", "reason"}, map[string]any{"refused": boolean, "reason": nullableText}),
 		"capabilities":     map[string]any{"enum": []string{"advertised", "not-reported", "unreadable"}},
 		"manifestWithheld": boolean, "manifestRecomputeFailedAt": nullableTime,
+		"maintenanceRetries":     maintenanceRetriesSchema(),
 		"manifestEvaluationKind": map[string]any{"enum": []string{"stale-answer", "evaluation-failed"}},
 		"assignedCount":          map[string]any{"type": "integer", "minimum": 0},
 		"lastReportAt":           nullableTime, "lastFullReportAt": nullableTime,
@@ -357,4 +358,10 @@ func enrolmentDeclarativeChannelSchema() map[string]any {
 		"deviceFacts":    map[string]any{"$ref": "#/components/schemas/MDMTypedDeviceFacts"},
 		"agentPackages":  map[string]any{"type": "array", "maxItems": 0},
 	})
+}
+
+func maintenanceRetriesSchema() map[string]any {
+	return map[string]any{"type": "array", "minItems": 1, "uniqueItems": true,
+		"description": "Scheduled work that failed for this enrolment and will retry on this server. Only the maintenance lease holder reports pending retries. Omitted when none are known locally.",
+		"items":       map[string]any{"type": "string", "enum": []string{"status-subscriptions", "app-configuration", "enterprise-verification", "push-rewake"}}}
 }

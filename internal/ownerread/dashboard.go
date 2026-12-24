@@ -73,6 +73,7 @@ type DashboardManagementCounts struct {
 }
 
 type DashboardLiveness struct {
+	LinuxOnly           bool                       `json:"linuxOnly,omitempty"`
 	Current             int64                      `json:"current"`
 	Stale               int64                      `json:"stale"`
 	NeverSeen           *int64                     `json:"neverSeen"`

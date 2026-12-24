@@ -440,6 +440,20 @@ test('the nodes client reads the closed registry view and refuses anything else'
     await assert.rejects(readNodes(body), name)
 })
 
+test('the System page explains sign-in checks and what needs a host monitor', async () => {
+  const view = await readNodes({
+    ...singleNodeView,
+    warnings: ['sign-in-discovery-unavailable'],
+  })
+  const html = renderToStaticMarkup(
+    createElement(ControlPlaneNodesView, { view }),
+  )
+  assert.match(html, /sign-in provider/i)
+  assert.match(html, /DNS and TLS/)
+  assert.match(html, /backup/i)
+  assert.match(html, /free space/i)
+})
+
 test('one node shows one row and no warning', () => {
   const html = renderToStaticMarkup(
     createElement(ControlPlaneNodesView, { view: singleNodeView }),

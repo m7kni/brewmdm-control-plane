@@ -629,7 +629,10 @@ The device origin admits only the reviewed methods and paths in the
 device-host gate. It uses the existing
 device authentication. New claims on it require pre-authorised enrolment; an
 interactive claim must not write anonymously to the Owner approval queue from this
-origin. If the agent is bound to the separate device origin, the **Agent** method
+origin. For Linux, [enrol with a single-use token](guide/getting-started/index.md#enrol-a-linux-machine)
+at the origin bound to the agent API for this instance.
+
+If the Mac agent is bound to the separate device origin, the **Agent** method
 under **Devices > Add a device > Mac** explains the restriction. Configure
 [pre-authorised enrolment custody](#pre-authorised-enrolment-custody) first.
 As an Owner, go to **Devices > Enrolment > Pre-authorisations**, select **New authorisations**

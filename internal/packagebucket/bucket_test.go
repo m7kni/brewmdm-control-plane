@@ -64,8 +64,11 @@ func TestBucketKeepsOneIntactObjectForEachPackage(t *testing.T) {
 			if want := []string{"packages/brewmdm/packages/package-catalogue/" + hex.EncodeToString(digest[:])}; !slices.Equal(server.Names(), want) {
 				t.Fatalf("objects = %v, want %v", server.Names(), want)
 			}
-			if err := put(); err != nil || server.Stored() != 1 {
-				t.Fatalf("second publisher = %v after %d writes, want the first object kept", err, server.Stored())
+			putWithResult := func() (bool, error) {
+				return store.PutWithResult(digest, bytes.NewReader(content), int64(len(content)))
+			}
+			if wrote, err := putWithResult(); err != nil || wrote || server.Stored() != 1 {
+				t.Fatalf("second publisher = %v, wrote=%t after %d writes, want the first object kept", err, wrote, server.Stored())
 			}
 
 			// The same size, so only the digest can tell.
@@ -73,8 +76,8 @@ func TestBucketKeepsOneIntactObjectForEachPackage(t *testing.T) {
 			if _, err := get(store, content); !errors.Is(err, packagebucket.ErrDamaged) {
 				t.Fatalf("get a damaged package = %v", err)
 			}
-			if err := put(); err != nil {
-				t.Fatalf("replace a damaged package: %v", err)
+			if wrote, err := putWithResult(); err != nil || !wrote {
+				t.Fatalf("replace a damaged package: %v, wrote=%t", err, wrote)
 			}
 			if got, err := get(store, content); err != nil || !bytes.Equal(got, content) {
 				t.Fatalf("get after the repair = %d bytes, %v", len(got), err)

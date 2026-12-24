@@ -589,22 +589,33 @@ func (dispatcher *Dispatcher) mdmPushNotificationSourceDetails(ctx context.Conte
 		if cause == "provider-rejected" {
 			condition = "APNs rejected the certificate"
 		}
-		facts := []emailtmpl.Fact{{Label: "Credential", Value: "Push certificate"}, {Label: "Certificate expires", Value: emailtmpl.FormatAbsolute(expires)}, {Label: "Certificate condition", Value: condition}}
+		var window string
 		if cause == "renewal-window" {
 			// The recorder appends this fact with its claim's own instant, so
 			// the stored window is read back rather than recomputed. A fact
 			// recorded before window claims existed has none and omits it.
-			var window string
 			err := dispatcher.pool.QueryRow(ctx, `SELECT alarm_window FROM mdm_credential_expiry_alarms WHERE credential_kind='push-certificate' AND expires_at=$1 AND recorded_at=$2`, expires, occurredAt).Scan(&window)
 			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				return notificationSourceDetails{}, ErrUnavailable
 			}
-			if label, ok := credentialAlarmWindowLabels[window]; ok {
-				facts = append(facts, emailtmpl.Fact{Label: "Alarm window", Value: label})
+			if window == "expired" {
+				condition = "Expired"
 			}
 		}
+		facts := []emailtmpl.Fact{{Label: "Credential", Value: "Push certificate"}, {Label: "Certificate expires", Value: emailtmpl.FormatAbsolute(expires)}, {Label: "Certificate condition", Value: condition}}
+		if label, ok := credentialAlarmWindowLabels[window]; ok {
+			facts = append(facts, emailtmpl.Fact{Label: "Alarm window", Value: label})
+		}
+		var summary string
+		if cause == "renewal-window" {
+			summary = "The MDM push certificate needs renewal."
+			if window == "expired" {
+				summary = "The MDM push certificate has expired."
+			}
+			facts = append(facts, emailtmpl.Fact{Label: "Next step", Value: "Renew the existing push certificate with the same Apple Account and upload it in Settings > Setup."})
+		}
 		facts = append(facts, emailtmpl.Fact{Label: "Occurred", Value: occurred})
-		return notificationSourceDetails{Facts: facts, Link: link}, nil
+		return notificationSourceDetails{Summary: summary, Facts: facts, Link: link}, nil
 	default:
 		return notificationSourceDetails{}, ErrUnavailable
 	}

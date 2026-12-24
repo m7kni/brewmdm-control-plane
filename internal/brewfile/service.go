@@ -152,33 +152,31 @@ func (s *Service) List(ctx context.Context, session auth.Session) ([]Set, error)
 		if err := authorizeOwnershipReadTx(ctx, tx, session); err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT id,name,source,authoritative,target_group_id,target_group_revision,target_group_priority,target_device_id,compiled_policy_revision,created_at,updated_at ,configuration_revision FROM brewfiles ORDER BY created_at DESC,id DESC`)
+		rows, err := tx.Query(ctx, `SELECT id,name,source,authoritative,target_group_id,target_group_revision,target_group_priority,target_device_id,compiled_policy_revision,created_at,updated_at,configuration_revision,
+ CASE WHEN target_device_id IS NOT NULL THEN
+   (SELECT coalesce(max(baseline_revision),0) FROM policy_scoped_activations WHERE selector_kind='device' AND endpoint_id=b.target_device_id)
+ WHEN target_group_id IS NOT NULL THEN
+   (SELECT coalesce(max(baseline_revision),0) FROM policy_scoped_activations WHERE selector_kind='group' AND group_id=b.target_group_id)
+ ELSE (SELECT current_baseline_revision FROM policy_state WHERE singleton) END
+ FROM brewfiles b ORDER BY created_at DESC,id DESC`)
 		if err != nil {
 			return ErrUnavailable
 		}
 		defer rows.Close()
 		for rows.Next() {
-			set, err := scanSet(rows)
+			var head uint64
+			set, err := scanSet(rows, &head)
 			if err != nil {
 				return err
 			}
+			set.CurrentPolicyRevision = head
 			out = append(out, set)
 		}
 		if rows.Err() != nil {
 			return ErrUnavailable
 		}
 		rows.Close()
-		for i := range out {
-			out[i].CurrentPolicyRevision, err = currentPolicyRevisionTx(ctx, tx, out[i])
-			if err != nil {
-				return err
-			}
-			out[i].Ownership, err = setOwnership(ctx, tx, out[i])
-			if err != nil {
-				return ErrUnavailable
-			}
-		}
-		return nil
+		return attachBrewfileOwnership(ctx, tx, out)
 	})
 	if err != nil {
 		return nil, err
@@ -429,7 +427,7 @@ func loadSet(ctx context.Context, tx pgx.Tx, id string) (Set, error) {
 
 type scanner interface{ Scan(...any) error }
 
-func scanSet(row scanner) (Set, error) {
+func scanSet(row scanner, extra ...any) (Set, error) {
 	var id, groupID, deviceID pgtype.UUID
 	var name string
 	var source []byte
@@ -438,7 +436,7 @@ func scanSet(row scanner) (Set, error) {
 	var groupPriority pgtype.Int4
 	var created, updated pgtype.Timestamptz
 	var configuration int64
-	e := row.Scan(&id, &name, &source, &authoritative, &groupID, &groupRevision, &groupPriority, &deviceID, &compiled, &created, &updated, &configuration)
+	e := row.Scan(append([]any{&id, &name, &source, &authoritative, &groupID, &groupRevision, &groupPriority, &deviceID, &compiled, &created, &updated, &configuration}, extra...)...)
 	if errors.Is(e, pgx.ErrNoRows) {
 		return Set{}, ErrNotFound
 	}
