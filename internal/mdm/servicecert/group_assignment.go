@@ -3,6 +3,7 @@ package servicecert
 import (
 	"context"
 	"errors"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"sort"
 	"time"
 
@@ -248,7 +249,7 @@ func (s *Service) reconcileGroupAssignments(ctx context.Context) (int, error) {
 				return ErrUnavailable
 			}
 			a := current[0]
-			return s.queue(ctx, tx, a.configuration, a.revision, a.enrolment, "install", a.action, &a.actor, now)
+			return s.queue(ctx, tx, a.configuration, a.revision, a.enrolment, "install", a.action, &a.actor, commandorigin.Automatic("certificate assignment"), now)
 		})
 		switch {
 		case err == nil:

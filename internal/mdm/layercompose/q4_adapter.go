@@ -265,7 +265,7 @@ WHERE r.assignment_id=$1 AND r.revision=$2 AND r.state='claim'`, id, current).Sc
 					return profileAdapterError(err)
 				}
 				if source == "raw_upload" {
-					if err := profiles.RetryIdenticalLayerUploadTx(ctx, tx, scope, enrolment, id, current, session.UserID); err != nil {
+					if err := profiles.RetryIdenticalLayerUploadTx(ctx, tx, scope, enrolment, id, current, session); err != nil {
 						return err
 					}
 				}

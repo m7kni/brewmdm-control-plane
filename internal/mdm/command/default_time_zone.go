@@ -3,6 +3,7 @@ package command
 import (
 	"context"
 	"errors"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"time"
 
 	"github.com/google/uuid"
@@ -67,7 +68,7 @@ func (queue *PostgresQueue) enqueueDefaultTimeZone(ctx context.Context, tx pgx.T
 		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at) VALUES($1,$2,$3,$4,$5)`, commandID, commandUUID, timezone.Command, raw, now.Add(DefaultCommandTTL)); err != nil {
+		if err := commandorigin.Insert(ctx, tx, commandorigin.Automatic("default time zone"), commandID, commandUUID, timezone.Command, raw, now.Add(DefaultCommandTTL)); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO mdm_enrolment_queue(id,enrolment_id,command_id,queue_position,state) SELECT $1,$2,$3,COALESCE(MAX(queue_position),0)+1,'queued' FROM mdm_enrolment_queue WHERE enrolment_id=$2`, queueID, enrolment, commandID); err != nil {

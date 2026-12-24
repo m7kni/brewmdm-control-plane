@@ -14,6 +14,9 @@ const server = await createServer({
 })
 // Finish shared SSR loads before registering tests so a name-filtered run
 // cannot start teardown while module evaluation is still in progress.
+const { RevealedPasswordVersion } = await server.ssrLoadModule(
+  '/src/features/mdm-enrolments/revealed-password-version.tsx',
+)
 const { logicalNameState } = await server.ssrLoadModule(
   '/src/features/fleet/LogicalNameEditor.tsx',
 )
@@ -4769,4 +4772,20 @@ test('the grouped record tabs hold every section and link to each group', () => 
   )
   assert.match(owned, /id="record-group-profiles"/u)
   assert.doesNotMatch(owned, /record-group-recovery|On this tab/u)
+})
+
+test('a revealed password warns when the Mac has not confirmed a change', () => {
+  const render = (state, label) =>
+    renderToStaticMarkup(
+      createElement(RevealedPasswordVersion, {
+        version: 'example',
+        state,
+        label,
+      }),
+    )
+  const uncertain = render('uncertain', 'Uncertain')
+  assert.match(uncertain, /state uncertain/)
+  assert.match(uncertain, /Mac may hold either password/)
+  assert.doesNotMatch(uncertain, /state current/)
+  assert.doesNotMatch(render('current', 'Current'), /either password/)
 })

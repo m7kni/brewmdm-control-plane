@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"time"
 
 	"github.com/google/uuid"
@@ -112,7 +113,7 @@ func EnqueueEnrolmentInformation(ctx context.Context, tx pgx.Tx, enrolment uuid.
 
 func insertDeviceInformation(ctx context.Context, tx pgx.Tx, enrolment uuid.UUID, commandUUID string, raw []byte, now time.Time) error {
 	commandID := uuid.New()
-	if _, err := tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at) VALUES($1,$2,'DeviceInformation',$3,$4)`, commandID, commandUUID, raw, now.Add(commandTTL)); err != nil {
+	if err := commandorigin.Insert(ctx, tx, commandorigin.Automatic("enrolment inventory"), commandID, commandUUID, "DeviceInformation", raw, now.Add(commandTTL)); err != nil {
 		return err
 	}
 	_, err := tx.Exec(ctx, `INSERT INTO mdm_enrolment_queue(id,enrolment_id,command_id,queue_position,state) SELECT $1,$2,$3,COALESCE(MAX(queue_position),0)+1,'queued' FROM mdm_enrolment_queue WHERE enrolment_id=$2`, uuid.New(), enrolment, commandID)

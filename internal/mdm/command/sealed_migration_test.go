@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"io"
 	"io/fs"
 	"os"
@@ -124,13 +125,13 @@ func TestClosedSealedMigrationPreservesCustodyAndRefusesPlaintext(t *testing.T) 
 	enrol := seedQueueEnrolment(ctx, t, h, "migration-custody")
 	fetchUUID := uuid.NewString()
 	queue := NewPostgresQueue(h.ApplicationPool())
-	if err := queue.Enqueue(ctx, QueueCommand{EnrolmentID: enrol, UUID: fetchUUID, RequestType: activationLockBypassCodeKey, Raw: secretFreeActivationLockRequest(fetchUUID), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+	if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), QueueCommand{EnrolmentID: enrol, UUID: fetchUUID, RequestType: activationLockBypassCodeKey, Raw: secretFreeActivationLockRequest(fetchUUID), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	// The prior sealed table and FileVault placeholder must survive unchanged.
 	fvUUID := uuid.NewString()
 	fv := []byte(`<?xml version="1.0"?><dict><key>FileVaultUnlock</key><dict><key>Password</key><string>BREWMDM-SEALED</string></dict></dict>`)
-	if err := queue.Enqueue(ctx, QueueCommand{EnrolmentID: enrol, UUID: fvUUID, RequestType: "RotateFileVaultKey", Raw: fv, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+	if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), QueueCommand{EnrolmentID: enrol, UUID: fvUUID, RequestType: "RotateFileVaultKey", Raw: fv, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO mdm_sealed_command_bodies(queue_id,command_id,dek_generation,aad_version,nonce,ciphertext,tag) SELECT q.id,c.id,1,1,decode(repeat('01',12),'hex'),decode('010203','hex'),decode(repeat('02',16),'hex') FROM mdm_enrolment_queue q JOIN mdm_commands c ON c.id=q.command_id WHERE c.command_uuid=$1`, fvUUID); err != nil {

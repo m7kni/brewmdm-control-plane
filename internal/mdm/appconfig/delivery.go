@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"time"
 
 	"github.com/google/uuid"
@@ -121,7 +122,7 @@ DO UPDATE SET desired_revision=EXCLUDED.desired_revision,ddm_conflict=EXCLUDED.d
 		return err
 	}
 	command, commandUUID, queue := uuid.New(), uuid.New(), uuid.New()
-	if _, err := tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at) VALUES($1,$2,'Settings',$3,$4)`, command, commandUUID.String(), []byte(Placeholder), expires); err != nil {
+	if err := commandorigin.Insert(ctx, tx, commandorigin.Automatic("assigned app configuration"), command, commandUUID.String(), "Settings", []byte(Placeholder), expires); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO mdm_enrolment_queue(id,enrolment_id,command_id,queue_position,state)

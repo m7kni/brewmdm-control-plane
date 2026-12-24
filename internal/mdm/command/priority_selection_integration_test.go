@@ -4,6 +4,7 @@ package command
 
 import (
 	"context"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"slices"
 	"testing"
 	"time"
@@ -64,7 +65,7 @@ func (f *priorityFixture) enqueue(requestType string) string {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	if err := f.queue.Enqueue(f.ctx, QueueCommand{EnrolmentID: f.id, UUID: commandUUID, RequestType: requestType, Raw: raw, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+	if err := f.queue.Enqueue(f.ctx, commandorigin.Automatic("fixture"), QueueCommand{EnrolmentID: f.id, UUID: commandUUID, RequestType: requestType, Raw: raw, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		f.t.Fatalf("enqueue %s: %v", requestType, err)
 	}
 	return commandUUID

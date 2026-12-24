@@ -760,7 +760,7 @@ func (service *IngestService) failNotApplied(ctx context.Context, tx pgx.Tx, inp
 func (service *IngestService) failRotateSameKey(ctx context.Context, tx pgx.Tx, input IngestInput, current *prkRow) error {
 	var rotationID uuid.UUID
 	var fromGeneration int64
-	err := tx.QueryRow(ctx, `UPDATE mdm_filevault_rotations SET state='failed',acknowledged_at=$2,completed_at=$2 WHERE command_id=$1 AND state IN ('queued','in_flight') RETURNING id,from_prk_generation`, input.CommandID, input.ReceivedAt).Scan(&rotationID, &fromGeneration)
+	err := tx.QueryRow(ctx, `UPDATE mdm_filevault_rotations SET state='failed',acknowledged_at=$2,completed_at=$2 WHERE command_id=$1 AND state IN ('queued','in_flight','unknown_outcome') RETURNING id,from_prk_generation`, input.CommandID, input.ReceivedAt).Scan(&rotationID, &fromGeneration)
 	if err != nil {
 		return err
 	}

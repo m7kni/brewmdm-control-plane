@@ -2,6 +2,7 @@ package destructive_test
 
 import (
 	"context"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -32,7 +33,7 @@ func TestIdleRepeatChecksPersonalCommand(t *testing.T) {
 				t.Fatal("first send")
 			}
 			successor := uuid.NewString()
-			if err := q.Enqueue(t.Context(), mdmcommand.QueueCommand{EnrolmentID: id, UUID: successor, RequestType: "SecurityInfo", Raw: []byte("<plist/>"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+			if err := q.Enqueue(t.Context(), commandorigin.Automatic("fixture"), mdmcommand.QueueCommand{EnrolmentID: id, UUID: successor, RequestType: "SecurityInfo", Raw: []byte("<plist/>"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 				t.Fatal(err)
 			}
 			x.exec(t, `UPDATE users SET state='disabled',disabled_at=now() WHERE id=$1`, actor.UserID)
@@ -132,7 +133,7 @@ func TestIdleRepeatChecksDeliveryCredentialScope(t *testing.T) {
 	id, _ := x.enrol(t, mac)
 	q := mdmcommand.NewPostgresQueue(x.app)
 	wire := uuid.NewString()
-	if err := q.Enqueue(t.Context(), mdmcommand.QueueCommand{EnrolmentID: id, UUID: wire, RequestType: "Settings", Raw: []byte("<plist/>"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+	if err := q.Enqueue(t.Context(), commandorigin.Automatic("fixture"), mdmcommand.QueueCommand{EnrolmentID: id, UUID: wire, RequestType: "Settings", Raw: []byte("<plist/>"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	x.exec(t, `UPDATE mdm_commands SET requested_by_user_id=$1,request_authority='secret-owner',agent_use_id=$2 WHERE command_uuid=$3`, actor.UserID, use, wire)
@@ -150,7 +151,7 @@ func TestIdleRepeatChecksDeliveryCredentialScope(t *testing.T) {
 
 	// An older writer may have recorded only the admitted use.
 	legacy := uuid.NewString()
-	if err := q.Enqueue(t.Context(), mdmcommand.QueueCommand{EnrolmentID: id, UUID: legacy, RequestType: "SecurityInfo", Raw: []byte("<plist/>"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+	if err := q.Enqueue(t.Context(), commandorigin.Automatic("fixture"), mdmcommand.QueueCommand{EnrolmentID: id, UUID: legacy, RequestType: "SecurityInfo", Raw: []byte("<plist/>"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	x.exec(t, `UPDATE mdm_commands SET agent_use_id=$1 WHERE command_uuid=$2`, use, legacy)
@@ -169,7 +170,7 @@ func TestLateAnswerRequiresSentRequesterClosure(t *testing.T) {
 	for _, sent := range []bool{true, false} {
 		id, _ := x.enrol(t, mac)
 		wire := uuid.NewString()
-		if err := q.Enqueue(t.Context(), mdmcommand.QueueCommand{EnrolmentID: id, UUID: wire, RequestType: "SecurityInfo", Raw: []byte("<plist/>"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+		if err := q.Enqueue(t.Context(), commandorigin.Automatic("fixture"), mdmcommand.QueueCommand{EnrolmentID: id, UUID: wire, RequestType: "SecurityInfo", Raw: []byte("<plist/>"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 			t.Fatal(err)
 		}
 		if sent && x.deliver(t, q, id).Command == nil {

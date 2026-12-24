@@ -110,8 +110,8 @@ func TestOwnerOperationListSearchTreatsLikeMetacharactersLiterally(t *testing.T)
 		exec(`WITH source AS (
  INSERT INTO tap_operations(id,tap_name,git_remote_url,connection_trust,credential_handoff,target_snapshot_digest,target_snapshot_json,created_by_user_id,created_at,request_digest,request_json)
  VALUES($1,'owner/tools','https://git.example.com/owner/tools.git','https-system-pki-same-origin/v1','none',sha256('tap snapshot'),'{}',$2,now(),sha256('tap request'),'{}') RETURNING id)
- INSERT INTO tap_operation_targets(operation_id,endpoint_id,active_key_id,active_key_fingerprint,authority_version,policy_effective_revision,policy_envelope_digest,state,created_at,closed_reason)
- SELECT source.id,endpoint_id,active_key_id,active_key_fingerprint,authority_version,policy_effective_revision,policy_envelope_digest,'queued',now(),'requester-ended'
+ INSERT INTO tap_operation_targets(operation_id,endpoint_id,active_key_id,active_key_fingerprint,authority_version,policy_effective_revision,policy_envelope_digest,state,created_at,terminal_at,terminal_disposition,closed_reason)
+ SELECT source.id,endpoint_id,active_key_id,active_key_fingerprint,authority_version,policy_effective_revision,policy_envelope_digest,'failed',now(),now(),'failed','requester-ended'
  FROM source CROSS JOIN operation_targets t WHERE t.operation_id=$3`, tap, ownerID, evidenceOperationID)
 		request := ownerOperationRequest(http.MethodGet, "/api/v1/operations", "", sessionToken, csrfToken)
 		response := httptest.NewRecorder()

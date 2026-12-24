@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"slices"
 	"time"
 
@@ -205,19 +206,8 @@ func (s *Service) Status(ctx context.Context, session auth.Session, enrolment uu
 		if err != nil {
 			return err
 		}
-		// Versions are newest first. Until the device settles a sent
-		// change, neither possible password is known to be current.
-		uncertain := false
 		for _, v := range listed {
-			state := v.effective()
-			if v.fresh() && v.requesterClosed && (state == StatePending || state == StateUncertain || state == StateVerifying) {
-				uncertain = true
-				state = StateUncertain
-			}
-			if uncertain && state == StateCurrent && v.fresh() {
-				state = StateUncertain
-
-			}
+			state := v.disclosureState(listed)
 			out.Credentials = append(out.Credentials, Credential{CredentialID: v.id, Operation: v.operation, State: state, GenerationCurrent: v.fresh(), Revealable: v.revealable() && mayReveal(enrolment, facts, v), RequestedAt: v.requestedAt, ResolvedAt: v.resolvedAt})
 		}
 		return nil
@@ -638,7 +628,7 @@ func (s *Service) requestChange(ctx context.Context, actor, sessionID, enrolment
 	if prepared != nil {
 		credential = prepared.id
 	}
-	if err = enqueuePlaceholder(ctx, tx, enrolment, commandID, commandUUID, requestType, now, &actor); err != nil {
+	if err = enqueuePlaceholder(ctx, tx, enrolment, commandID, commandUUID, requestType, now, commandorigin.Personal(actor, auth.AdmittedUse(ctx), "secret-owner")); err != nil {
 		return Receipt{}, err
 	}
 	state := StatePending
@@ -732,8 +722,8 @@ func adoptable(ctx context.Context, tx pgx.Tx, facts deviceFacts, enrolment uuid
 
 // enqueuePlaceholder queues the exact sealed placeholder. The caller holds
 // the enrolment's target-mutation lock, which serialises queue positions.
-func enqueuePlaceholder(ctx context.Context, tx pgx.Tx, enrolment, commandID, commandUUID uuid.UUID, requestType string, now time.Time, actor *uuid.UUID) error {
-	if _, err := tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at,requested_by_user_id,request_authority,agent_use_id) VALUES($1,$2,$3,$4,$5,$6,CASE WHEN $6::uuid IS NOT NULL THEN 'secret-owner' END,CASE WHEN $6::uuid IS NOT NULL THEN $7::uuid END)`, commandID, commandUUID.String(), requestType, []byte("BREWMDM-SEALED:"+requestType), now.Add(mdmcommand.DefaultCommandTTL), actor, auth.AdmittedUse(ctx)); err != nil {
+func enqueuePlaceholder(ctx context.Context, tx pgx.Tx, enrolment, commandID, commandUUID uuid.UUID, requestType string, now time.Time, origin commandorigin.Origin) error {
+	if err := commandorigin.Insert(ctx, tx, origin, commandID, commandUUID.String(), requestType, []byte("BREWMDM-SEALED:"+requestType), now.Add(mdmcommand.DefaultCommandTTL)); err != nil {
 		return err
 	}
 	_, err := tx.Exec(ctx, `INSERT INTO mdm_enrolment_queue(id,enrolment_id,command_id,queue_position,state) SELECT $1,$2,$3,COALESCE(MAX(queue_position),0)+1,'queued' FROM mdm_enrolment_queue WHERE enrolment_id=$2`, uuid.New(), enrolment, commandID)
@@ -860,6 +850,9 @@ func (s *Service) Reveal(ctx context.Context, session auth.Session, enrolment, c
 		return Reveal{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err = mdmboundary.LockTargetMutationScope(ctx, tx, mdmboundary.TargetMutationPlan{EnrolmentIDs: []uuid.UUID{enrolment}}); err != nil {
+		return Reveal{}, err
+	}
 	if err = requireOwner(ctx, tx, actor, sessionID); err != nil {
 		return Reveal{}, err
 	}
@@ -871,7 +864,22 @@ func (s *Service) Reveal(ctx context.Context, session auth.Session, enrolment, c
 	if err != nil {
 		return Reveal{}, err
 	}
-	state := v.effective()
+	state := v.disclosureState(nil)
+	if v.fresh() && state == StateCurrent {
+		var channel string
+		if err = tx.QueryRow(ctx, `SELECT device_channel_id FROM mdm_enrolments WHERE id=$1`, enrolment).Scan(&channel); err != nil {
+			return Reveal{}, err
+		}
+		facts, err := readDeviceFacts(ctx, tx, channel)
+		if err != nil {
+			return Reveal{}, err
+		}
+		heldVersions, err := readVersions(ctx, tx, facts, maximumReadinessVersions, selectRelevant, false)
+		if err != nil {
+			return Reveal{}, err
+		}
+		state = v.disclosureState(heldVersions)
+	}
 	entry, err := audit.NewMDMRecoveryLockPasswordRevealed(actor, enrolment, credential, state, v.fresh(), reasonCode, now)
 	if err != nil {
 		return Reveal{}, err
@@ -949,4 +957,27 @@ func readVersionByID(ctx context.Context, tx pgx.Tx, facts deviceFacts, id uuid.
 		return version{}, ErrNotFound
 	}
 	return found[0], nil
+}
+
+// disclosureState is shared by the status, reveal and audit views. A change
+// that may have reached the Mac leaves either password possible.
+func (v version) disclosureState(versions []version) string {
+	state := v.effective()
+	if !v.fresh() {
+		return state
+	}
+	if v.requesterClosed && (state == StatePending || state == StateVerifying) {
+		return StateUncertain
+	}
+	if state == StateCurrent {
+		for _, other := range versions {
+			if other.fresh() && other.requesterClosed && !other.requestedAt.Before(v.requestedAt) {
+				switch other.effective() {
+				case StatePending, StateUncertain, StateVerifying:
+					return StateUncertain
+				}
+			}
+		}
+	}
+	return state
 }

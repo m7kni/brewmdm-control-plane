@@ -14,6 +14,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -297,7 +298,7 @@ func (x *harness) securityInfo(prk string) {
 	if err != nil {
 		x.t.Fatal(err)
 	}
-	if err = x.queue.Enqueue(x.ctx, mdmcommand.QueueCommand{EnrolmentID: x.enrolment, UUID: id, RequestType: "SecurityInfo", Raw: raw, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+	if err = x.queue.Enqueue(x.ctx, commandorigin.Automatic("fixture"), mdmcommand.QueueCommand{EnrolmentID: x.enrolment, UUID: id, RequestType: "SecurityInfo", Raw: raw, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		x.t.Fatal(err)
 	}
 	reply := x.deliver(x.queue)

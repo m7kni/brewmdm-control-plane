@@ -102,7 +102,7 @@ func (store *PostgresStore) WithdrawDirectAssignmentsTx(ctx context.Context, tx 
 	if err := recordProfileRouteAuditsTx(ctx, tx, "mdm.profile.intent-saved", actor, saved); err != nil {
 		return err
 	}
-	if err := queueWithdrawalCommands(ctx, tx, actor, devices, payloadIdentifier, now); err != nil {
+	if err := queueWithdrawalCommands(ctx, tx, actor, session.AgentUseID(), devices, payloadIdentifier, now); err != nil {
 		return err
 	}
 	return insertWithdrawalReceipts(ctx, tx, session, actor, sessionID, devices, sets, payloadIdentifier, operationKey, now)
@@ -270,7 +270,7 @@ FROM unnest($2::uuid[],$3::bigint[],$4::text[],$5::uuid[],$6::uuid[]) AS next(id
 // queueWithdrawalCommands queues the removal, or for a profile that arrived by
 // declaration the observation that precedes it, on every enrolment that can take
 // one and waits for no earlier command.
-func queueWithdrawalCommands(ctx context.Context, tx pgx.Tx, actor uuid.UUID, devices []*directWithdrawal, identifier string, now time.Time) error {
+func queueWithdrawalCommands(ctx context.Context, tx pgx.Tx, actor uuid.UUID, use uuid.NullUUID, devices []*directWithdrawal, identifier string, now time.Time) error {
 	var declarations []uuid.UUID
 	queued := []*directWithdrawal{}
 	for _, device := range devices {
@@ -339,8 +339,8 @@ func queueWithdrawalCommands(ctx context.Context, tx pgx.Tx, actor uuid.UUID, de
 		commands[i], commandUUIDs[i], payloads[i] = uuid.New(), commandUUID, payload
 		generations[i], held[i] = device.generation, device.named
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at)
-SELECT next.id,next.command_uuid,next.request_type,next.payload,$1 FROM unnest($2::uuid[],$3::text[],$4::text[],$5::bytea[]) AS next(id,command_uuid,request_type,payload)`, now.Add(mdmcommand.DefaultCommandTTL), commands, commandUUIDs, requestTypes, payloads); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at,requested_by_user_id,request_authority,agent_use_id)
+SELECT next.id,next.command_uuid,next.request_type,next.payload,$1,$6,'operations.create',$7 FROM unnest($2::uuid[],$3::text[],$4::text[],$5::bytea[]) AS next(id,command_uuid,request_type,payload)`, now.Add(mdmcommand.DefaultCommandTTL), commands, commandUUIDs, requestTypes, payloads, actor, use); err != nil {
 		return err
 	}
 	// The scope holds every enrolment row, so no other writer takes a position.

@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"time"
 
 	"github.com/google/uuid"
@@ -188,7 +190,11 @@ ON CONFLICT (enrolment_id,profile_identifier) DO UPDATE SET presentation=EXCLUDE
 	if _, err := tx.Exec(ctx, insertProfileRouteAction, actionID, assignmentID, generation, action, actionProfileID, nullableUUID(declarationID)); err != nil {
 		return Delivery{}, fmt.Errorf("persist profile route action: %w", err)
 	}
-	queueID, err := enqueueProfileCommand(ctx, store, tx, scope, enrolment, assignmentID, generation, actionID, actionProfileID, declarationID, commandUUID, requestType, payload, now)
+	right := authz.OperationsCreate
+	if source == "raw_upload" && (input.VisibleName != "" || !FromSettingsForm(profile.Raw)) {
+		right = authz.SoftwareManage
+	}
+	queueID, err := enqueueProfileCommand(ctx, store, tx, scope, commandorigin.Personal(actor, session.AgentUseID(), right), enrolment, assignmentID, generation, actionID, actionProfileID, declarationID, commandUUID, requestType, payload, now)
 	if err != nil {
 		return Delivery{}, err
 	}
@@ -250,7 +256,7 @@ func insertIntentReceipt(ctx context.Context, tx pgx.Tx, id uuid.UUID, idempoten
 	return nil
 }
 
-func enqueueProfileCommand(ctx context.Context, store *PostgresStore, tx pgx.Tx, scope *mdm.TargetMutationScope, enrolment, assignment uuid.UUID, generation int64, actionID, profileID, declarationID uuid.UUID, commandUUID, requestType string, payload []byte, now time.Time) (uuid.UUID, error) {
+func enqueueProfileCommand(ctx context.Context, store *PostgresStore, tx pgx.Tx, scope *mdm.TargetMutationScope, origin commandorigin.Origin, enrolment, assignment uuid.UUID, generation int64, actionID, profileID, declarationID uuid.UUID, commandUUID, requestType string, payload []byte, now time.Time) (uuid.UUID, error) {
 	if err := scope.Require(tx, []uuid.UUID{enrolment}); err != nil {
 		return uuid.Nil, err
 	}
@@ -266,7 +272,7 @@ func enqueueProfileCommand(ctx context.Context, store *PostgresStore, tx pgx.Tx,
 		return uuid.Nil, err
 	}
 	commandID, queueID := uuid.New(), uuid.New()
-	if err := queries.EnqueueMDMCommand(ctx, mdmdb.EnqueueMDMCommandParams{CommandID: toPGUUID(commandID), CommandUuid: commandUUID, RequestType: requestType, RawPayload: append([]byte(nil), payload...), ExpiresAt: toPGTime(now.Add(7 * 24 * time.Hour))}); err != nil {
+	if err := commandorigin.Insert(ctx, tx, origin, commandID, commandUUID, requestType, payload, now.Add(7*24*time.Hour)); err != nil {
 		return uuid.Nil, err
 	}
 	if err := queries.EnqueueMDMCommandForEnrolment(ctx, mdmdb.EnqueueMDMCommandForEnrolmentParams{QueueID: toPGUUID(queueID), EnrolmentID: toPGUUID(enrolment), CommandID: toPGUUID(commandID), QueuePosition: int64(position)}); err != nil {
@@ -333,3 +339,32 @@ func profilesForDeclarationsTx(ctx context.Context, tx pgx.Tx, declarations []uu
 }
 
 var _ = storepkg.DatabaseNow
+
+// profileActionOrigin follows the action across reconciliation. A manual
+// retry has its own actor. Direct changes inherit the intent receipt and
+// layer changes are owned by the published assignment.
+func profileActionOrigin(ctx context.Context, tx pgx.Tx, action uuid.UUID) (commandorigin.Origin, error) {
+	var retry, retryUse, actor, use uuid.NullUUID
+	var assigned, present, visible bool
+	var source string
+	var raw []byte
+	err := tx.QueryRow(ctx, `SELECT a.retry_requested_by,a.retry_agent_use_id,p.owner IN ('layer','patcher'),r.actor_user_id,r.agent_use_id,
+ p.desired_present,COALESCE(p.visible_name,'')<>'',f.source,f.raw_profile
+ FROM mdm_profile_route_actions a JOIN mdm_profile_assignments p ON p.id=a.assignment_id AND p.generation=a.generation
+ JOIN mdm_profile_intent_receipts r ON r.id=p.authority_receipt_id
+ JOIN mdm_profiles f ON f.id=a.profile_id WHERE a.id=$1`, action).Scan(&retry, &retryUse, &assigned, &actor, &use, &present, &visible, &source, &raw)
+	if err != nil {
+		return commandorigin.Origin{}, err
+	}
+	if retry.Valid {
+		return commandorigin.Personal(retry.UUID, retryUse, authz.OperationsCreate), nil
+	}
+	if assigned {
+		return commandorigin.Automatic("profile assignment"), nil
+	}
+	right := authz.OperationsCreate
+	if present && source == "raw_upload" && (visible || !FromSettingsForm(raw)) {
+		right = authz.SoftwareManage
+	}
+	return commandorigin.Personal(actor.UUID, use, right), nil
+}

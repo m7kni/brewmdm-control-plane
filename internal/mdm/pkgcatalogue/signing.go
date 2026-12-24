@@ -109,12 +109,11 @@ func PendingScripts(ctx context.Context, tx pgx.Tx, device uuid.UUID) ([]ScriptW
 	return work, nil
 }
 
-// holdCredentials holds the credential of each agent whose script needs it. A script
-// that completes a package that went needs none, and neither does a person's ask.
+// Hold every agent credential through signing, including post-install work.
 func holdCredentials(ctx context.Context, tx pgx.Tx, open []pendingScript) error {
 	var uses []uuid.UUID
 	for _, step := range open {
-		if step.agentUse.Valid && step.work.Stage != StagePostInstall {
+		if step.agentUse.Valid {
 			uses = append(uses, step.agentUse.UUID)
 		}
 	}

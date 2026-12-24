@@ -17,6 +17,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"slices"
 	"time"
 
@@ -242,17 +243,9 @@ func (s *Service) Status(ctx context.Context, session auth.Session, enrolment uu
 		}
 		listed := slices.Concat(held, failed)
 		newestFirst(listed)
-		// Versions are newest first. Until the device settles a sent
-		// change, neither possible password is known to be current.
-		uncertain := false
 		for _, v := range listed {
-			state := v.effective()
-			if v.fresh() && v.requesterClosed && (state == StatePending || state == StateUncertain) {
-				uncertain = true
-				state = StateUncertain
-			}
-			if uncertain && state == StateCurrent && v.fresh() {
-				state = StateUncertain
+			state := v.disclosureState(listed)
+			if state == StateUncertain && out.CredentialID != nil && *out.CredentialID == v.id {
 				out.CredentialID = nil
 			}
 			out.Credentials = append(out.Credentials, Credential{CredentialID: v.id, Operation: v.operation, State: state, GenerationCurrent: v.fresh(), Revealable: v.revealable(), RequestedAt: v.requestedAt, ResolvedAt: v.resolvedAt})
@@ -560,7 +553,13 @@ func (s *Service) queueRotation(ctx context.Context, tx pgx.Tx, facts deviceFact
 		return Receipt{}, err
 	}
 	commandID, commandUUID := uuid.New(), uuid.New()
-	if err = enqueuePlaceholder(ctx, tx, enrolment, commandID, commandUUID, commandSetAutoAdminPassword, now, actor); err != nil {
+	var origin commandorigin.Origin
+	if actor.Valid {
+		origin = commandorigin.Personal(actor.Bytes, auth.AdmittedUse(ctx), PasswordCapability)
+	} else {
+		origin = commandorigin.Automatic("scheduled password rotation")
+	}
+	if err = enqueuePlaceholder(ctx, tx, enrolment, commandID, commandUUID, commandSetAutoAdminPassword, now, origin); err != nil {
 		return Receipt{}, err
 	}
 	account := created.account
@@ -654,7 +653,7 @@ func (s *Service) Reveal(ctx context.Context, session auth.Session, enrolment, c
 	if err = requirePasswordAuthority(ctx, tx, actor, sessionID); err != nil {
 		return Reveal{}, err
 	}
-	v, _, err := revealableVersion(ctx, tx, enrolment, credential)
+	v, channel, err := revealableVersion(ctx, tx, enrolment, credential)
 	if err != nil {
 		return Reveal{}, err
 	}
@@ -662,7 +661,14 @@ func (s *Service) Reveal(ctx context.Context, session auth.Session, enrolment, c
 	if err != nil {
 		return Reveal{}, err
 	}
-	state := v.effective()
+	state := v.disclosureState(nil)
+	if v.fresh() && state == StateCurrent {
+		heldVersions, err := readVersions(ctx, tx, versionScope{channel: channel, enrolment: enrolment}, noLimit, selectHeld, uuid.Nil, false)
+		if err != nil {
+			return Reveal{}, err
+		}
+		state = v.disclosureState(heldVersions)
+	}
 	if v.fresh() && (state == StateCurrent || state == StatePending || state == StateUncertain) {
 		// Only a successful, audited reveal arms a timer. A pending command's
 		// marker only takes effect if it becomes current or uncertain.
@@ -707,4 +713,27 @@ func revealableVersion(ctx context.Context, tx pgx.Tx, enrolment, credential uui
 		return version{}, "", ErrConflict
 	}
 	return found[0], facts.Channel, nil
+}
+
+// disclosureState is shared by the status, reveal and audit views. A change
+// that may have reached the Mac leaves either password possible.
+func (v version) disclosureState(versions []version) string {
+	state := v.effective()
+	if !v.fresh() {
+		return state
+	}
+	if v.requesterClosed && (state == StatePending) {
+		return StateUncertain
+	}
+	if state == StateCurrent {
+		for _, other := range versions {
+			if other.fresh() && other.requesterClosed && !other.requestedAt.Before(v.requestedAt) {
+				switch other.effective() {
+				case StatePending, StateUncertain:
+					return StateUncertain
+				}
+			}
+		}
+	}
+	return state
 }

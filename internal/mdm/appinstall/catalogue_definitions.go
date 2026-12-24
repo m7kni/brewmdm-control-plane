@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -131,8 +132,7 @@ func (p *ScheduledCatalogueProducer) queuePatcherPackage(ctx context.Context, tx
 		bundle, expected = &pkg.identifier, &pkg.version
 	}
 	delivery, commandID, commandUUID := uuid.New(), uuid.New(), uuid.New()
-	if _, err := tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at)
- VALUES($1,$2,'InstallEnterpriseApplication',$3,$4)`, commandID, commandUUID.String(), HostedCommandBody(), now.Add(commandTTL)); err != nil {
+	if err := commandorigin.Insert(ctx, tx, commandorigin.Automatic("catalogue patch policy"), commandID, commandUUID.String(), "InstallEnterpriseApplication", HostedCommandBody(), now.Add(commandTTL)); err != nil {
 		return uuid.Nil, err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO mdm_enrolment_queue(id,enrolment_id,command_id,queue_position,state)

@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -103,7 +104,7 @@ func TestMDMEnrolmentSharedIPadRosterFleetRead(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := queue.Enqueue(ctx, command.QueueCommand{EnrolmentID: id, UUID: commandUUID, RequestType: "UserList", Raw: raw, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+		if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), command.QueueCommand{EnrolmentID: id, UUID: commandUUID, RequestType: "UserList", Raw: raw, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 			t.Fatal(err)
 		}
 		if deliver {

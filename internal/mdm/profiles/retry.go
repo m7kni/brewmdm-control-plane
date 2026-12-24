@@ -116,7 +116,11 @@ WHERE ownership.action_id=$1 AND (queue.state='failed' OR (queue.state='acknowle
 	if err != nil {
 		return err
 	}
-	queueID, err := enqueueProfileCommand(ctx, store, tx, scope, enrolment, assignment, owned.generation, owned.actionID, owned.profileID, owned.declarationID, commandUUID, requestType, payload, nowUTC())
+	origin, err := profileActionOrigin(ctx, tx, owned.actionID)
+	if err != nil {
+		return err
+	}
+	queueID, err := enqueueProfileCommand(ctx, store, tx, scope, origin, enrolment, assignment, owned.generation, owned.actionID, owned.profileID, owned.declarationID, commandUUID, requestType, payload, nowUTC())
 	if err != nil {
 		return err
 	}

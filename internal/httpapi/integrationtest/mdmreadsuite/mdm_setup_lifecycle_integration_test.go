@@ -2,6 +2,7 @@ package mdmreadsuite
 
 import (
 	"encoding/json"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"net/http"
 	"testing"
 	"time"
@@ -114,7 +115,7 @@ func (f agentRouteFixture) enqueueSetupProfile(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := command.NewPostgresQueue(f.h.ApplicationPool()).Enqueue(f.ctx, command.QueueCommand{EnrolmentID: uuid.MustParse(agentRouteEnrolment), UUID: id, RequestType: "InstallProfile", Raw: raw, ExpiresAt: time.Now().Add(24 * time.Hour)}); err != nil {
+	if err := command.NewPostgresQueue(f.h.ApplicationPool()).Enqueue(f.ctx, commandorigin.Automatic("fixture"), command.QueueCommand{EnrolmentID: uuid.MustParse(agentRouteEnrolment), UUID: id, RequestType: "InstallProfile", Raw: raw, ExpiresAt: time.Now().Add(24 * time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	return id

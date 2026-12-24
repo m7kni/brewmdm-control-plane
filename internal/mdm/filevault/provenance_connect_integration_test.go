@@ -10,6 +10,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"errors"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"io"
 	"math/big"
 	"net/http"
@@ -301,7 +302,7 @@ func (rig *provRig) enqueue(requestType string) (string, uuid.UUID) {
 	if requestType == "RotateFileVaultKey" {
 		raw = []byte(`<?xml version="1.0"?><dict><key>FileVaultUnlock</key><dict><key>Password</key><string>BREWMDM-SEALED</string></dict></dict>`)
 	}
-	if err := rig.queue.Enqueue(rig.ctx, command.QueueCommand{EnrolmentID: rig.enrolment, UUID: commandUUID, RequestType: requestType, Raw: raw, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+	if err := rig.queue.Enqueue(rig.ctx, commandorigin.Automatic("fixture"), command.QueueCommand{EnrolmentID: rig.enrolment, UUID: commandUUID, RequestType: requestType, Raw: raw, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		rig.t.Fatal(err)
 	}
 	var id uuid.UUID

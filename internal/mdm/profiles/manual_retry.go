@@ -171,24 +171,24 @@ WHERE e.id=$1 AND a.id=$2 AND p.transition_state<>'absent' FOR UPDATE OF a,p`, e
 				return err
 			}
 		}
-		return armProfileRetryTx(auditCtx, tx, store.appender, session.UserID, action, assignment, generation, route, failedPosition)
+		return armProfileRetryTx(auditCtx, tx, store.appender, session, action, assignment, generation, route, failedPosition)
 	})
 }
 
-func armProfileRetryTx(ctx context.Context, tx pgx.Tx, appender audit.Appender, actor string, action, assignment uuid.UUID, generation int64, route string, failedPosition int64) error {
+func armProfileRetryTx(ctx context.Context, tx pgx.Tx, appender audit.Appender, session auth.Session, action, assignment uuid.UUID, generation int64, route string, failedPosition int64) error {
 	now, err := storepkg.DatabaseNow(ctx, tx)
 	if err != nil {
 		return err
 	}
 	// Record which refusal has been consumed, not the process's clock. The
 	// worker still has to recheck the receipt, route, target and issued rights.
-	if _, err := tx.Exec(ctx, `UPDATE mdm_profile_route_actions SET manual_retry_from_position=$2,retry_count=0,retry_after=NULL,updated_at=$3 WHERE id=$1`, action, failedPosition, now); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE mdm_profile_route_actions SET retry_requested_by=$4,retry_agent_use_id=$5,manual_retry_from_position=$2,retry_count=0,retry_after=NULL,updated_at=$3 WHERE id=$1`, action, failedPosition, now, session.UserID, session.AgentUseID()); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE mdm_profile_assignments SET retry_after=NULL WHERE id=$1`, assignment); err != nil {
 		return err
 	}
-	entry, err := audit.NewMDMProfileIntentEvent(audit.MDMProfileDeliveryRetryRequested, actor, assignment.String(), generation, route, now)
+	entry, err := audit.NewMDMProfileIntentEvent(audit.MDMProfileDeliveryRetryRequested, session.UserID, assignment.String(), generation, route, now)
 	if err != nil {
 		return err
 	}

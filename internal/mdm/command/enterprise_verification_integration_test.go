@@ -4,6 +4,7 @@ package command
 
 import (
 	"context"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"testing"
 	"time"
 
@@ -35,7 +36,7 @@ func seedAcknowledgedEnterpriseDelivery(t *testing.T, name string) (*PostgresQue
 	queue := NewPostgresQueue(pool)
 	queue.now = func() time.Time { return now }
 	commandUUID := uuid.NewString()
-	if err := queue.Enqueue(ctx, QueueCommand{EnrolmentID: enrolment, UUID: commandUUID, RequestType: "InstallEnterpriseApplication", Raw: []byte("install"), ExpiresAt: now.Add(time.Hour)}); err != nil {
+	if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), QueueCommand{EnrolmentID: enrolment, UUID: commandUUID, RequestType: "InstallEnterpriseApplication", Raw: []byte("install"), ExpiresAt: now.Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	deliveryID := uuid.New()
@@ -146,7 +147,7 @@ func TestRequestedInventoryReevaluatesAwaitingDelivery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := queue.Enqueue(ctx, QueueCommand{EnrolmentID: enrolment, UUID: manual, RequestType: "InstalledApplicationList", Raw: raw, ExpiresAt: now.Add(time.Hour)}); err != nil {
+	if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), QueueCommand{EnrolmentID: enrolment, UUID: manual, RequestType: "InstalledApplicationList", Raw: raw, ExpiresAt: now.Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	// The Mac answers the verification query first, without the app yet.
@@ -214,7 +215,7 @@ func TestEnterpriseVerificationWaitsForInstallationToFinish(t *testing.T) {
 	queue := NewPostgresQueue(pool)
 	queue.now = func() time.Time { return now }
 	commandUUID := uuid.NewString()
-	if err := queue.Enqueue(ctx, QueueCommand{EnrolmentID: enrolment, UUID: commandUUID, RequestType: "InstallEnterpriseApplication", Raw: []byte("install"), ExpiresAt: now.Add(time.Hour)}); err != nil {
+	if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), QueueCommand{EnrolmentID: enrolment, UUID: commandUUID, RequestType: "InstallEnterpriseApplication", Raw: []byte("install"), ExpiresAt: now.Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	deliveryID := uuid.New()

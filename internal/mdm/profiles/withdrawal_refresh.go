@@ -50,7 +50,11 @@ FOR UPDATE OF action`, assignment).Scan(&action, &profile, &declaration, &genera
 	if _, err := tx.Exec(ctx, `UPDATE mdm_enrolment_queue queue SET state='parked',parked_at=clock_timestamp(),park_reason='profile_manifest_superseded',updated_at=clock_timestamp() FROM mdm_profile_command_ownership ownership WHERE ownership.queue_id=queue.id AND ownership.action_id=$1 AND queue.state='queued'`, action); err != nil {
 		return err
 	}
-	queue, err := enqueueProfileCommand(ctx, store, tx, scope, enrolment, assignment, generation, action, profile, declaration, commandUUID, "DeclarativeManagement", payload, nowUTC())
+	origin, err := profileActionOrigin(ctx, tx, action)
+	if err != nil {
+		return err
+	}
+	queue, err := enqueueProfileCommand(ctx, store, tx, scope, origin, enrolment, assignment, generation, action, profile, declaration, commandUUID, "DeclarativeManagement", payload, nowUTC())
 	if err != nil {
 		return err
 	}

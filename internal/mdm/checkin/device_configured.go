@@ -3,6 +3,7 @@ package checkin
 import (
 	"context"
 	"errors"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"time"
 
 	"github.com/google/uuid"
@@ -243,7 +244,7 @@ func enqueueDeviceConfiguredTx(ctx context.Context, tx pgx.Tx, enrolment uuid.UU
 		return uuid.Nil, err
 	}
 	commandID := uuid.New()
-	if err = queries.EnqueueMDMCommand(ctx, mdmdb.EnqueueMDMCommandParams{CommandID: pgUUID(commandID), CommandUuid: commandUUID.String(), RequestType: deviceConfiguredRequestType, RawPayload: body, ExpiresAt: pgTime(now.Add(deviceConfiguredTTL))}); err != nil {
+	if err = commandorigin.Insert(ctx, tx, commandorigin.Automatic("setup release"), commandID, commandUUID.String(), deviceConfiguredRequestType, body, now.Add(deviceConfiguredTTL)); err != nil {
 		return uuid.Nil, err
 	}
 	if err = queries.EnqueueMDMCommandForEnrolment(ctx, mdmdb.EnqueueMDMCommandForEnrolmentParams{QueueID: pgUUID(uuid.New()), EnrolmentID: id, CommandID: pgUUID(commandID), QueuePosition: int64(position)}); err != nil {

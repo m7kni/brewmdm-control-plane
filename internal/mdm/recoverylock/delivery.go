@@ -3,6 +3,7 @@ package recoverylock
 import (
 	"context"
 	"errors"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"time"
 
 	"github.com/google/uuid"
@@ -186,7 +187,7 @@ func (s *Service) ObserveSecretResult(ctx context.Context, tx pgx.Tx, r mdmcomma
 // mutation lock, which serialises queue positions.
 func (s *Service) queueVerification(ctx context.Context, tx pgx.Tx, id, enrolment uuid.UUID, operation string, now time.Time) error {
 	commandID, commandUUID := uuid.New(), uuid.New()
-	if err := enqueuePlaceholder(ctx, tx, enrolment, commandID, commandUUID, commandVerify, now, nil); err != nil {
+	if err := enqueuePlaceholder(ctx, tx, enrolment, commandID, commandUUID, commandVerify, now, commandorigin.Automatic("verify reported recovery lock")); err != nil {
 		return err
 	}
 	tag, err := tx.Exec(ctx, `UPDATE mdm_recovery_lock_custody SET state='verifying', verify_command_id=$2, updated_at=$3 WHERE id=$1 AND state='pending' AND operation=$4`, id, commandID, now, operation)

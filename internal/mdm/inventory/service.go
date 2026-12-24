@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"slices"
 	"time"
 
@@ -79,16 +80,13 @@ func (service *Service) Enqueue(ctx context.Context, session auth.Session, enrol
 		if err := requireCreate(ctx, tx, session); err != nil {
 			return err
 		}
-		var useID *uuid.UUID
-		if session.AgentGrant != nil {
-			useID = &session.AgentGrant.UseID
-		}
+		origin := commandorigin.Personal(uuid.MustParse(session.UserID), session.AgentUseID(), authz.OperationsCreate)
 		var err error
 		if refresh {
-			result, err = enqueueRefresh(ctx, tx, enrolment, useID, session.UserID)
+			result, err = enqueueRefresh(ctx, tx, enrolment, origin)
 			return err
 		}
-		result, err = enqueueTx(ctx, tx, enrolment, requestType, useID, session.UserID, false)
+		result, err = enqueueTx(ctx, tx, enrolment, requestType, origin, false)
 		return err
 	})
 	return result, err
@@ -102,7 +100,7 @@ func (service *Service) Enqueue(ctx context.Context, session auth.Session, enrol
 // locked the target scope first; target legality and the issued access-right mask
 // are rechecked here as for any query.
 func (service *Service) RequestInstalledApplicationsTx(ctx context.Context, tx pgx.Tx, scope *mdmboundary.TargetMutationScope, enrolment uuid.UUID) (bool, error) {
-	return service.requestInstalledApplicationsTx(ctx, tx, scope, enrolment, nil, "")
+	return service.requestInstalledApplicationsTx(ctx, tx, scope, enrolment, commandorigin.Automatic("catalogue inventory"))
 }
 
 // RequestInstalledApplicationsForActorTx preserves the caller's authority and
@@ -114,14 +112,11 @@ func (service *Service) RequestInstalledApplicationsForActorTx(ctx context.Conte
 	if err := requireCreate(ctx, tx, session); err != nil {
 		return false, err
 	}
-	var use *uuid.UUID
-	if session.AgentGrant != nil {
-		use = &session.AgentGrant.UseID
-	}
-	return service.requestInstalledApplicationsTx(ctx, tx, scope, enrolment, use, session.UserID)
+	origin := commandorigin.Personal(uuid.MustParse(session.UserID), session.AgentUseID(), authz.OperationsCreate)
+	return service.requestInstalledApplicationsTx(ctx, tx, scope, enrolment, origin)
 }
 
-func (service *Service) requestInstalledApplicationsTx(ctx context.Context, tx pgx.Tx, scope *mdmboundary.TargetMutationScope, enrolment uuid.UUID, use *uuid.UUID, user string) (bool, error) {
+func (service *Service) requestInstalledApplicationsTx(ctx context.Context, tx pgx.Tx, scope *mdmboundary.TargetMutationScope, enrolment uuid.UUID, origin commandorigin.Origin) (bool, error) {
 	if service == nil || enrolment == uuid.Nil || scope.Require(tx, []uuid.UUID{enrolment}) != nil {
 		return false, ErrInvalidRequest
 	}
@@ -130,13 +125,13 @@ func (service *Service) requestInstalledApplicationsTx(ctx context.Context, tx p
  WHERE queue.enrolment_id = $1 AND command.request_type = 'InstalledApplicationList' AND queue.state IN ('queued', 'in_flight'))`, enrolment).Scan(&open); err != nil || open {
 		return false, err
 	}
-	_, err := enqueueTx(ctx, tx, enrolment, "InstalledApplicationList", use, user, true)
+	_, err := enqueueTx(ctx, tx, enrolment, "InstalledApplicationList", origin, true)
 	return err == nil, err
 }
 
 // enqueueTx rechecks target legality and the issued rights, then inserts one
 // query. The caller locked the target scope and checked the requester.
-func enqueueTx(ctx context.Context, tx pgx.Tx, enrolment uuid.UUID, requestType string, useID *uuid.UUID, user string, keepTargetLocks bool) (Delivery, error) {
+func enqueueTx(ctx context.Context, tx pgx.Tx, enrolment uuid.UUID, requestType string, origin commandorigin.Origin, keepTargetLocks bool) (Delivery, error) {
 	var rights IssuedRights
 	query := `SELECT r.rights_kind,r.rights_mask FROM mdm_enrolments e
  JOIN mdm_devices d ON d.device_channel_id=e.device_channel_id
@@ -167,7 +162,7 @@ func enqueueTx(ctx context.Context, tx pgx.Tx, enrolment uuid.UUID, requestType 
 	if err := rights.eligible(requestType, target, false); err != nil {
 		return Delivery{}, err
 	}
-	return insertQuery(ctx, tx, enrolment, requestType, target, *rights.Mask, useID, user)
+	return insertQuery(ctx, tx, enrolment, requestType, target, *rights.Mask, origin)
 }
 
 // IssuedRights distinguishes fixed User Enrollment authority from a declared
@@ -219,7 +214,7 @@ func (rights IssuedRights) eligible(requestType string, target mdmschema.Target,
 	return nil
 }
 
-func enqueueRefresh(ctx context.Context, tx pgx.Tx, enrolment uuid.UUID, useID *uuid.UUID, user string) (Delivery, error) {
+func enqueueRefresh(ctx context.Context, tx pgx.Tx, enrolment uuid.UUID, origin commandorigin.Origin) (Delivery, error) {
 	var rights IssuedRights
 	err := tx.QueryRow(ctx, `SELECT rights.rights_kind,rights.rights_mask FROM mdm_enrolments e
  JOIN mdm_issued_access_rights rights ON rights.enrolment_id=e.id
@@ -255,7 +250,7 @@ func enqueueRefresh(ctx context.Context, tx pgx.Tx, enrolment uuid.UUID, useID *
  WHERE q.enrolment_id=$1 AND c.request_type=$2 AND q.state IN ('queued','in_flight') AND c.expires_at>$3
  ORDER BY q.queue_position LIMIT 1`, enrolment, requestType, now).Scan(&delivery.CommandUUID, &delivery.ExpiresAt)
 		if errors.Is(err, pgx.ErrNoRows) {
-			delivery, err = insertQuery(ctx, tx, enrolment, requestType, target, *rights.Mask, useID, user)
+			delivery, err = insertQuery(ctx, tx, enrolment, requestType, target, *rights.Mask, origin)
 		}
 		if err != nil {
 			return Delivery{}, err
@@ -304,11 +299,11 @@ func RequestUserListAfterUserCommandTx(ctx context.Context, tx pgx.Tx, enrolment
 	if queued {
 		return nil
 	}
-	_, err = insertQuery(ctx, tx, enrolment, "UserList", target, *rights.Mask, nil, "")
+	_, err = insertQuery(ctx, tx, enrolment, "UserList", target, *rights.Mask, commandorigin.Automatic("shared device roster"))
 	return err
 }
 
-func insertQuery(ctx context.Context, tx pgx.Tx, enrolment uuid.UUID, requestType string, target mdmschema.Target, rights int64, useID *uuid.UUID, user string) (Delivery, error) {
+func insertQuery(ctx context.Context, tx pgx.Tx, enrolment uuid.UUID, requestType string, target mdmschema.Target, rights int64, origin commandorigin.Origin) (Delivery, error) {
 	commandID, queueID, commandUUID := uuid.New(), uuid.New(), uuid.NewString()
 	raw, err := queryCommand(commandUUID, requestType, target, rights)
 	if err != nil {
@@ -322,7 +317,7 @@ func insertQuery(ctx context.Context, tx pgx.Tx, enrolment uuid.UUID, requestTyp
 	if err != nil {
 		return Delivery{}, err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at,agent_use_id,requested_by_user_id,request_authority) VALUES($1,$2,$3,$4,$5,$6,NULLIF($7::text,'')::uuid,CASE WHEN $7<>'' THEN $8::text END)`, commandID, commandUUID, requestType, raw, now.Add(commandTTL), useID, user, authz.OperationsCreate); err != nil {
+	if err := commandorigin.Insert(ctx, tx, origin, commandID, commandUUID, requestType, raw, now.Add(commandTTL)); err != nil {
 		return Delivery{}, err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO mdm_enrolment_queue(id,enrolment_id,command_id,queue_position,state) VALUES($1,$2,$3,$4,'queued')`, queueID, enrolment, commandID, position); err != nil {

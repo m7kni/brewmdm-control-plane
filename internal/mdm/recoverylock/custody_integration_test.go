@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"io/fs"
 	"os"
 	"strings"
@@ -925,7 +926,7 @@ func TestRecoveryLockSupportResolvesOnceDeviceInformationIsAnswered(t *testing.T
 		t.Fatalf("support before DeviceInformation = %q (%v), want unknown (hardware-unknown)", before.Support, before.Reason)
 	}
 	commandUUID := uuid.NewString()
-	if err := x.queue.Enqueue(ctx, mdmcommand.QueueCommand{EnrolmentID: enrolment, UUID: commandUUID, RequestType: "DeviceInformation", Raw: []byte("queued-command"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+	if err := x.queue.Enqueue(ctx, commandorigin.Automatic("fixture"), mdmcommand.QueueCommand{EnrolmentID: enrolment, UUID: commandUUID, RequestType: "DeviceInformation", Raw: []byte("queued-command"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	if reply := x.deliver(t, enrolment); reply.Command == nil || reply.Command.UUID != commandUUID {

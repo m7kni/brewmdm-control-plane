@@ -52,3 +52,12 @@ ALTER TABLE public.tap_operations ADD COLUMN agent_use_id uuid REFERENCES public
 -- The first notice of an irreversible enable still belongs to the server
 -- if the person's command closes before the device learns about it.
 ALTER TABLE public.mdm_automatic_declarative_sync_coverage ADD COLUMN first_enable boolean;
+
+-- Delayed work retains its own requester. A manual retry can be requested
+-- by someone other than the person who first uploaded the profile.
+ALTER TABLE public.mdm_profile_route_actions
+    ADD COLUMN retry_requested_by uuid REFERENCES public.users(id),
+    ADD COLUMN retry_agent_use_id uuid REFERENCES public.api_token_audit_events(id);
+GRANT UPDATE (retry_requested_by, retry_agent_use_id) ON public.mdm_profile_route_actions TO brewmdm_app;
+ALTER TABLE public.mdm_package_catalogue_mac_requests
+    ADD COLUMN requested_by_user_id uuid REFERENCES public.users(id);

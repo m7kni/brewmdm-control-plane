@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/xml"
 	"errors"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"io"
 	"net/url"
 	"strings"
@@ -351,7 +352,7 @@ func ReconcileServerTx(ctx context.Context, tx pgx.Tx, scope *mdmboundary.Target
 		return nil
 	}
 	command, commandUUID, queue := uuid.New(), uuid.New(), uuid.New()
-	if _, err := tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at) VALUES($1,$2,'Settings',$3,$4)`, command, commandUUID.String(), placeholder, expires); err != nil {
+	if err := commandorigin.Insert(ctx, tx, commandorigin.Automatic("server app configuration"), command, commandUUID.String(), "Settings", placeholder, expires); err != nil {
 		return err
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO mdm_enrolment_queue(id,enrolment_id,command_id,queue_position,state)

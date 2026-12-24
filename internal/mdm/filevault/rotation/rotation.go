@@ -15,6 +15,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"time"
 
 	"github.com/google/uuid"
@@ -85,6 +86,7 @@ func Request(ctx context.Context, pool *pgxpool.Pool, enabled bool, device strin
 // the device through the same locks, preconditions, sealed placeholder and
 // materialiser; only the authority and the audit fact differ.
 type requester interface {
+	origin(context.Context) commandorigin.Origin
 	// authorise re-proves the authority with the device locked; it runs
 	// after every lock and once more before commit.
 	authorise(ctx context.Context, tx pgx.Tx) error
@@ -254,11 +256,7 @@ func request(ctx context.Context, pool *pgxpool.Pool, device string, who request
 	if err != nil {
 		return Receipt{}, err
 	}
-	var actor *uuid.UUID
-	if owner, ok := who.(ownerRequester); ok {
-		actor = &owner.owner
-	}
-	if _, err = tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at,requested_by_user_id,request_authority,agent_use_id) VALUES($1,$2,$3,$4,$5,$6,CASE WHEN $6::uuid IS NOT NULL THEN 'secret-owner' END,CASE WHEN $6::uuid IS NOT NULL THEN $7::uuid END)`, commandID, commandUUID.String(), RequestType, Placeholder, expires, actor, auth.AdmittedUse(ctx)); err != nil {
+	if err = commandorigin.Insert(ctx, tx, who.origin(ctx), commandID, commandUUID.String(), RequestType, Placeholder, expires); err != nil {
 		return Receipt{}, err
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO mdm_enrolment_queue(id,enrolment_id,command_id,queue_position,state) VALUES($1,$2,$3,$4,'queued')`, uuid.New(), enrolment, commandID, int64(position)); err != nil {
@@ -321,4 +319,14 @@ func refreshStatus(ctx context.Context, tx pgx.Tx, device string, now time.Time)
 	}
 	_, err = tx.Exec(ctx, `UPDATE mdm_filevault_status SET state=$2,updated_at=$3 WHERE device_channel_id=$1`, device, verdict.State, now)
 	return err
+}
+
+func (r ownerRequester) origin(ctx context.Context) commandorigin.Origin {
+	return commandorigin.Personal(r.owner, auth.AdmittedUse(ctx), "secret-owner")
+}
+func (scheduledRequester) origin(context.Context) commandorigin.Origin {
+	return commandorigin.Automatic("scheduled key rotation")
+}
+func (revealedRequester) origin(context.Context) commandorigin.Origin {
+	return commandorigin.Automatic("rotate after reveal")
 }

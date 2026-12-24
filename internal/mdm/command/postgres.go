@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"errors"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"time"
 
 	"github.com/google/uuid"
@@ -301,7 +302,7 @@ func (queue *PostgresQueue) Pool() *pgxpool.Pool {
 	return queue.pool
 }
 
-func (queue *PostgresQueue) Enqueue(ctx context.Context, command QueueCommand) error {
+func (queue *PostgresQueue) Enqueue(ctx context.Context, origin commandorigin.Origin, command QueueCommand) error {
 	if queue == nil || queue.pool == nil || command.EnrolmentID == uuid.Nil || command.UUID == "" || command.RequestType == "" || len(command.Raw) == 0 || command.ExpiresAt.IsZero() || !validClosedQueuedPayload(command) {
 		return ErrInvalidCommand
 	}
@@ -325,10 +326,7 @@ func (queue *PostgresQueue) Enqueue(ctx context.Context, command QueueCommand) e
 		return err
 	}
 	commandID, queueID := uuid.New(), uuid.New()
-	if err := queries.EnqueueMDMCommand(ctx, mdmdb.EnqueueMDMCommandParams{
-		CommandID: toPGUUID(commandID), CommandUuid: command.UUID, RequestType: command.RequestType,
-		RawPayload: append([]byte(nil), command.Raw...), ExpiresAt: toPGTime(command.ExpiresAt),
-	}); err != nil {
+	if err := commandorigin.Insert(ctx, tx, origin, commandID, command.UUID, command.RequestType, command.Raw, command.ExpiresAt); err != nil {
 		return err
 	}
 	if err := queries.EnqueueMDMCommandForEnrolment(ctx, mdmdb.EnqueueMDMCommandForEnrolmentParams{
@@ -1625,7 +1623,7 @@ func enqueueEnterpriseVerification(ctx context.Context, tx pgx.Tx, enrolmentID, 
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at)VALUES($1,$2,'InstalledApplicationList',$3,$4)`, verificationID, verificationUUID, raw, now.Add(DefaultCommandTTL)); err != nil {
+	if err := commandorigin.Insert(ctx, tx, commandorigin.Automatic("inventory after install"), verificationID, verificationUUID, "InstalledApplicationList", raw, now.Add(DefaultCommandTTL)); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO mdm_enrolment_queue(id,enrolment_id,command_id,queue_position,state)VALUES($1,$2,$3,$4,'queued')`, uuid.New(), enrolmentID, verificationID, position); err != nil {

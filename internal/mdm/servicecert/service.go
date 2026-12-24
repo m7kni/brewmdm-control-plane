@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"io"
 	"strconv"
 	"strings"
@@ -993,7 +994,7 @@ JOIN LATERAL (SELECT revision,settings FROM mdm_service_certificate_revisions WH
 				return ErrAcknowledgementRequired
 			}
 		}
-		if err := s.queue(ctx, tx, configuration, revision, enrolment, "install", "", &actor, now); err != nil {
+		if err := s.queue(ctx, tx, configuration, revision, enrolment, "install", "", &actor, commandorigin.Personal(actor, session.AgentUseID(), deliveryCapability), now); err != nil {
 			return err
 		}
 		entry, entryErr := audit.NewMDMServiceCertificateDeliveryRequestedEvent(actor.String(), configuration.String(), revision, enrolment.String())
@@ -1271,7 +1272,7 @@ ORDER BY u.id LIMIT 2`, enrolment)
 // schema refuses for that target (its OS version or supervision) or a template
 // value the device does not report is refused here rather than parked at
 // delivery. Automatic delivery relies on the fetch-time render.
-func (s *Service) queue(ctx context.Context, tx pgx.Tx, configuration uuid.UUID, revision int64, enrolment uuid.UUID, reason, action string, actor *uuid.UUID, now time.Time) error {
+func (s *Service) queue(ctx context.Context, tx pgx.Tx, configuration uuid.UUID, revision int64, enrolment uuid.UUID, reason, action string, actor *uuid.UUID, origin commandorigin.Origin, now time.Time) error {
 	requestType, body := "InstallProfile", PlaceholderBody
 	if action == groupWithdraw {
 		requestType, body = "RemoveProfile", []byte(mdmcommand.ScopedServiceCertificateRemoval)
@@ -1341,7 +1342,7 @@ COALESCE((SELECT MAX(generation) FROM mdm_service_certificate_deliveries WHERE c
 		return ErrUnavailable
 	}
 	ttl := time.Duration(s.limits.CommandTTLSeconds) * time.Second // #nosec G115 -- bounded below MaxInt32 by the limits reader.
-	if _, err := tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at) VALUES($1,$2,$3,$4,$5)`, commandID, commandUUID, requestType, body, now.Add(ttl)); err != nil {
+	if err := commandorigin.Insert(ctx, tx, origin, commandID, commandUUID, requestType, body, now.Add(ttl)); err != nil {
 		return ErrUnavailable
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO mdm_enrolment_queue(id,enrolment_id,command_id,queue_position,state) VALUES($1,$2,$3,$4,'queued')`, queueID, enrolment, commandID, position); err != nil {

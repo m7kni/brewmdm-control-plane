@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"maps"
 	"slices"
 	"strings"
@@ -469,12 +470,14 @@ func QueueManagedAppRemoval(ctx context.Context, tx pgx.Tx, scope *mdm.TargetMut
 	if err := checkAppRemovalCoverage(ctx, tx, enrolment, bundle, requestID == uuid.Nil, source); err != nil {
 		return uuid.Nil, err
 	}
-	var owner appRequester
+	var owner commandorigin.Origin
 	if requestID != uuid.Nil {
 		if actor == uuid.Nil {
 			return uuid.Nil, ErrManagedAppRemovalIneligible
 		}
-		owner = appRequester{user: &actor, right: "assignment-removal", use: auth.AdmittedUse(ctx)}
+		owner = commandorigin.Personal(actor, auth.AdmittedUse(ctx), "assignment-removal")
+	} else {
+		owner = commandorigin.Automatic("assignment exit")
 	}
 	commandID, queueID, err := enqueueAppRemovalCommand(ctx, tx, enrolment, at.Add(DefaultCommandTTL), managedAppList, managedAppQuery(target, bundle), owner)
 	if err != nil {
@@ -612,11 +615,11 @@ func appRemovalPayload(request string, payload map[string]any) (uuid.UUID, []byt
 // Automatic withdrawals and assignment installs have none.
 type appRequester struct {
 	user  *uuid.UUID
-	right string
+	right authz.Capability
 	use   uuid.NullUUID
 }
 
-func enqueueAppRemovalCommand(ctx context.Context, tx pgx.Tx, enrolment uuid.UUID, expires time.Time, request string, payload map[string]any, owner appRequester) (uuid.UUID, uuid.UUID, error) {
+func enqueueAppRemovalCommand(ctx context.Context, tx pgx.Tx, enrolment uuid.UUID, expires time.Time, request string, payload map[string]any, origin commandorigin.Origin) (uuid.UUID, uuid.UUID, error) {
 	id, queueID := uuid.New(), uuid.New()
 	wireID, raw, err := appRemovalPayload(request, payload)
 	if err != nil {
@@ -627,8 +630,7 @@ func enqueueAppRemovalCommand(ctx context.Context, tx pgx.Tx, enrolment uuid.UUI
 	if err != nil {
 		return uuid.Nil, uuid.Nil, err
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at,requested_by_user_id,request_authority,agent_use_id)
- VALUES($1,$2,$3,$4,$5,$6,CASE WHEN $6::uuid IS NOT NULL THEN $7::text END,$8)`, id, wireID.String(), request, raw, expires, owner.user, owner.right, owner.use); err != nil {
+	if err = commandorigin.Insert(ctx, tx, origin, id, wireID.String(), request, raw, expires); err != nil {
 		return uuid.Nil, uuid.Nil, err
 	}
 	err = queries.EnqueueMDMCommandForEnrolment(ctx, mdmdb.EnqueueMDMCommandForEnrolmentParams{QueueID: toPGUUID(queueID), EnrolmentID: toPGUUID(enrolment), CommandID: toPGUUID(id), QueuePosition: int64(position)})
@@ -665,7 +667,13 @@ func (queue *PostgresQueue) settleAppRemovalCheck(ctx context.Context, tx pgx.Tx
 	} else if err != nil {
 		return err
 	}
-	_, removal, err := enqueueAppRemovalCommand(ctx, tx, enrolment, expires, removeApplication, map[string]any{"Identifier": bundle}, owner)
+	var origin commandorigin.Origin
+	if owner.user != nil {
+		origin = commandorigin.Personal(*owner.user, owner.use, owner.right)
+	} else {
+		origin = commandorigin.Automatic("automatic or legacy management check")
+	}
+	_, removal, err := enqueueAppRemovalCommand(ctx, tx, enrolment, expires, removeApplication, map[string]any{"Identifier": bundle}, origin)
 	if err != nil {
 		return err
 	}

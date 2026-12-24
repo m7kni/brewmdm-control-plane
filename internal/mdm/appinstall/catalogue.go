@@ -3,6 +3,7 @@ package appinstall
 import (
 	"context"
 	"errors"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -200,6 +201,7 @@ func (service *Service) CreateSelfServiceTx(ctx context.Context, tx pgx.Tx, scop
 // their own producer after checking the recorded offer, ask or standing
 // assignment. id is the delivery id that an earlier ask reserved, if any.
 type catalogueAuthority struct {
+	origin                                    commandorigin.Origin
 	checked, selfService, scheduled, assigned bool
 	id                                        uuid.UUID
 }

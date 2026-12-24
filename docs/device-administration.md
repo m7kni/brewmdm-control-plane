@@ -86,6 +86,12 @@ it must still be active and have the required scopes. These checks follow the ac
 it to a different sign-in provider. An agent operation, read-only command or tap keeps its current
 lease and needs a fresh check for the next attempt.
 
+Commands queued before this upgrade have no recorded personal requester. BrewMDM still sends
+them. Where a request already records an agent credential, its access checks still apply.
+
+These checks cover direct profile installs, retries and removals, certificate delivery and the
+scripts that run before or after a package install or on removal.
+
 When access ends, the server closes the request and records the reason in the audit log.
 Restoring access leaves it closed. This also applies to turning off Lost Mode, unlocking a user
 account and removing an app after a direct unassignment. Another person with the required access
@@ -98,10 +104,11 @@ also frees the device for a new request.
 A Mac may already have changed its FileVault key, Recovery Lock password or local administrator
 password. BrewMDM shows the change as uncertain and holds off another change until the Mac
 answers or the command expires. Expiry leaves the outcome unconfirmed. BrewMDM stores a valid
-returned FileVault key for confirmation.
+returned FileVault key for confirmation. A password reveal and its audit entry show when the
+password is uncertain.
 
-BrewMDM checks permission to publish an app assignment when you publish it. The assignment
-continues to install the app if you later lose access.
+BrewMDM checks permission to publish an app or profile assignment when you publish it. The
+assignment continues to apply if you later lose access.
 
 ## Managed scripts
 

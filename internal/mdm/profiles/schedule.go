@@ -109,7 +109,11 @@ FOR UPDATE OF assignment`, assignment, enrolment).Scan(&generation, &present, &r
 	if _, err := tx.Exec(ctx, insertProfileRouteAction, actionID, assignment, generation, action, profileID, nullableUUID(declarationID)); err != nil {
 		return err
 	}
-	queueID, err := enqueueProfileCommand(ctx, store, tx, scope, enrolment, assignment, generation, actionID, profileID, declarationID, commandUUID, requestType, payload, nowUTC())
+	origin, err := profileActionOrigin(ctx, tx, actionID)
+	if err != nil {
+		return err
+	}
+	queueID, err := enqueueProfileCommand(ctx, store, tx, scope, origin, enrolment, assignment, generation, actionID, profileID, declarationID, commandUUID, requestType, payload, nowUTC())
 	if err != nil {
 		return err
 	}

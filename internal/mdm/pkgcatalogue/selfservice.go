@@ -1117,6 +1117,13 @@ func (s *Service) fulfil(ctx context.Context, tx pgx.Tx, scope *mdmboundary.Targ
 		HostedOrigin:     s.hostedOrigin(&desired),
 	}
 	asked := macRequest{id: uuid.New(), item: item.id, revision: revision, enrolment: enrolment, generation: current, selfService: hostedUUID(request), agentUse: agentUseOf(session)}
+	if !selfService {
+		person, err := browserActor(session)
+		if err != nil {
+			return uuid.Nil, err
+		}
+		asked.user = hostedUUID(person.user)
+	}
 	if scripts.pre != nil {
 		return asked.id, recordInstall(ctx, tx, asked, scripts, now)
 	}
