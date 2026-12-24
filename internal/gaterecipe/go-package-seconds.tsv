@@ -9,6 +9,8 @@
 # Rows added on 23 December 2026 come from passing 12-shard nightly race runs: green run 51022528267 where it has
 # a time, otherwise run 51220288600, whose rows here passed. A push to main runs no full suite. A package cached or
 # absent in both is 1.0.
+# internal/httpapi was refreshed on 24 December 2026 from passing hosted run 51566316525. Its whole-fleet tests
+# share a two-minute fixture deadline and need a shard without other heavy packages.
 # schema:<part> and brewmdmd:<part> rows are internal/schema's and cmd/brewmdmd's processes, which test-go-shard
 # Each carries its measured part timing, and the package row holds their sum for test-go-scope.
 # test-go-scope still weighs each package by its own row.
@@ -100,7 +102,7 @@
 258.9	github.com/m7kni/brewmdm-control-plane/internal/gaterecipe
 109.8	github.com/m7kni/brewmdm-control-plane/internal/groups
 0.0	github.com/m7kni/brewmdm-control-plane/internal/homebrewapi
-145.9	github.com/m7kni/brewmdm-control-plane/internal/httpapi
+481.3	github.com/m7kni/brewmdm-control-plane/internal/httpapi
 121.2	github.com/m7kni/brewmdm-control-plane/internal/httpapi/integrationtest/fleetbrewfilesuite
 83.6	github.com/m7kni/brewmdm-control-plane/internal/httpapi/integrationtest/mdmcommandsuite
 38.1	github.com/m7kni/brewmdm-control-plane/internal/httpapi/integrationtest/mdmreadsuite

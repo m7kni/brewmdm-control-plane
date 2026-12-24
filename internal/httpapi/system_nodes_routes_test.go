@@ -212,7 +212,7 @@ func TestSystemNodesOpenAPIDescribesAClosedViewWithoutStoredSecrets(t *testing.T
 		t.Fatalf("required node members = %v, want every member", required)
 	}
 	warnings := view["properties"].(map[string]any)["warnings"].(map[string]any)["items"].(map[string]any)["enum"].([]string)
-	if want := []string{"mixed-release", "configuration-differs", "no-lease-holder", "superseded-waiting", "storage-not-verified"}; !slices.Equal(warnings, want) {
+	if want := []string{"mixed-release", "configuration-differs", "no-lease-holder", "superseded-waiting", "sign-in-discovery-unavailable", "storage-not-verified", "package-store-full", "package-store-unwritable", "database-disk-full", "clock-step", "device-path-unavailable", "issuer-renewal-due", "tls-unobserved"}; !slices.Equal(warnings, want) {
 		t.Fatalf("warning list = %v, want %v", warnings, want)
 	}
 }

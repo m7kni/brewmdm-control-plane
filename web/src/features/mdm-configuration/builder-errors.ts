@@ -224,7 +224,7 @@ export const capabilityMessage =
 export const pppcCapabilityMessage =
   'Privacy preferences changes need a recent sign-in confirmed with your identity provider. An API token does not count. Your edits are kept on this page.'
 export const hostUnavailableMessage =
-  'The profile host is not responding, so the profile could not be saved. Nothing was saved and nothing was sent to devices; there is no fallback.'
+  'The profile host could not confirm this request. Retry the save to check the outcome.'
 export const failedMessage = 'Nothing was saved.'
 // After some devices were assigned, "Nothing was saved" would be false.
 export function assignPartialMessage(assigned: number, failed: number): string {

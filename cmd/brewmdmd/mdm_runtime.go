@@ -220,6 +220,9 @@ func (reconciler adeReleaseReconciler) Reconcile(ctx context.Context) error {
 	if sweepErr == nil {
 		sweepErr = reconciler.sweeper.Sweep(ctx)
 	}
+	if mdm.IsTargetDeferred(sweepErr) && (profileErr == nil || profiles.IsReconcileDeferred(profileErr)) {
+		return mdm.ErrTargetDeferred
+	}
 	if profiles.IsReconcileDeferred(profileErr) {
 		// Emit the exact deferral outcome only if the sweep also succeeded.
 		if sweepErr == nil {

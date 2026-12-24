@@ -807,3 +807,57 @@ func TestPatchComplianceDigestAndExportsCarryTheSameWindowAndCounts(t *testing.T
 		}
 	}
 }
+
+// Count rows crossing the database boundary without relying on wall-clock timing.
+type coverageTracer struct {
+	statementCounter
+	rows int64
+}
+
+func (tr *coverageTracer) TraceQueryEnd(_ context.Context, _ *pgx.Conn, data pgx.TraceQueryEndData) {
+	tr.rows += data.CommandTag.RowsAffected()
+}
+
+func TestPatchCoverageReturnsOnlyTotalsAtReportingBoundary(t *testing.T) {
+	ctx := t.Context()
+	harness := startReportSchema(t)
+	f := seedPatchComplianceState(ctx, t, harness)
+	db := harness.ApplicationPool()
+	if _, err := db.Exec(ctx, `INSERT INTO managed_endpoints
+		(id, name, endpoint_update_variant, status, created_at, enrollment_approving_owner_user_id, platform, homebrew_prefix)
+		VALUES ($1, 'no-inventory', 'test', 'active', $2, $3, 'macos', '/opt/homebrew')`, uuid.New(), f.generatedAt, f.owner); err != nil {
+		t.Fatal(err)
+	}
+	tracer := &coverageTracer{}
+	config := db.Config().ConnConfig.Copy()
+	config.Tracer = tracer
+	conn, err := pgx.ConnectConfig(ctx, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(ctx) }()
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	// The grouped Mac last reported exactly two days ago. Its older observation
+	// must not count against it. One Mac has no inventory and one is stale.
+	for _, tc := range []struct {
+		offset time.Duration
+		stale  int64
+	}{{-time.Nanosecond, 2}, {0, 2}, {time.Nanosecond, 3}} {
+		tracer.rows = 0
+		got, err := patchCoverage(ctx, tx, f.generatedAt.Add(tc.offset), 2*day)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.devices != 4 || got.stale != tc.stale {
+			t.Errorf("offset %s: got %d active and %d stale, want 4 and %d", tc.offset, got.devices, got.stale, tc.stale)
+		}
+		if tracer.rows > 2 {
+			t.Errorf("coverage read %d rows, want at most one total row and one refresh", tracer.rows)
+		}
+	}
+}

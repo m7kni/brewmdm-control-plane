@@ -198,6 +198,7 @@ func addOwnerDashboardOpenAPI(document map[string]any) {
 	})
 	schemas["DashboardLivenessV1"] = closedOpenAPIObject([]string{"current", "stale", "neverSeen", "retired", "observedAt"}, map[string]any{
 		"current": count, "stale": count, "neverSeen": map[string]any{"type": []string{"integer", "null"}, "minimum": 0}, "retired": count, "observedAt": observedAt,
+		"linuxOnly":           map[string]any{"type": "boolean", "description": "True for a non-empty active fleet of Linux agents with no active MDM enrolments."},
 		"currentByManagement": ref("DashboardManagementCountsV1"), "staleByManagement": ref("DashboardManagementCountsV1"),
 	})
 	schemas["DashboardPolicyDeviceV1"] = closedOpenAPIObject([]string{"id", "name", "source", "homebrew", "mdm", "observedAt"}, map[string]any{

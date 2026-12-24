@@ -4,6 +4,10 @@ inputs:
   mode:
     description: race for tests, plain for builds, or none for other compiler settings.
     required: true
+  restore-fallback:
+    description: Restore the newest archive for this mode and Go version on an exact miss.
+    required: false
+    default: 'true'
 outputs:
   cache-key:
     description: Exact compiler key for the dedicated main writer.
@@ -35,7 +39,8 @@ runs:
           go env GOOS GOARCH GOAMD64 GOARM64 GOEXPERIMENT GOFLAGS CGO_ENABLED
           shasum -a 256 go.mod go.sum justfile
         } | shasum -a 256 | cut -d' ' -f1)
-        echo "key=go-compile-v1-$MODE-$(go env GOVERSION)-$digest" >> "$GITHUB_OUTPUT"
+        prefix="go-compile-v1-$MODE-$(go env GOVERSION)-"
+        printf 'key=%s%s\nprefix=%s\n' "$prefix" "$digest" "$prefix" >> "$GITHUB_OUTPUT"
     - name: Use a fresh build directory on the hosted runner
       if: ${{ inputs.mode != 'none' && runner.environment == 'github-hosted' }}
       shell: bash
@@ -46,11 +51,13 @@ runs:
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         key: ${{ steps.key.outputs.key }}
+        # Go's build cache is content-addressed, so stale entries are safe.
+        restore-keys: ${{ inputs.restore-fallback == 'true' && steps.key.outputs.prefix || '' }}
         path: ${{ runner.temp }}/go-compile
-    - name: Record compiler cache hit
+    - name: Record exact compiler cache hit
       if: ${{ inputs.mode != 'none' }}
       shell: bash
       env:
         MODE: ${{ inputs.mode }}
         HIT: ${{ steps.restore.outputs.cache-hit == 'true' }}
-      run: echo "Go compiler cache ($MODE) restored = $HIT" >> "$GITHUB_STEP_SUMMARY"
+      run: echo "Go compiler cache ($MODE) exact hit = $HIT" >> "$GITHUB_STEP_SUMMARY"

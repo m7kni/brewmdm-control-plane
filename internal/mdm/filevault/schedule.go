@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/schema"
 	"github.com/micromdm/plist"
 )
@@ -145,5 +146,5 @@ func SweepSecurityInfo(ctx context.Context, pool *pgxpool.Pool, now time.Time, l
 			count++
 		}
 	}
-	return count, failures
+	return count, mdm.TargetFailures(failures)
 }

@@ -11,7 +11,12 @@ import dependenciesResponse from './dependencies.fixture.json'
 import libraryResponse from './library.fixture.json'
 
 const mode = new URLSearchParams(location.search).get('state')
-const mobile = mode === 'profile-mobile-assign'
+const unsetPriority = mode === 'profile-group-unset'
+const groupPin =
+  mode === 'profile-group-pin' ||
+  mode === 'profile-group-scoped' ||
+  unsetPriority
+const mobile = mode === 'profile-mobile-assign' || groupPin
 let cohortRead =
   mode === 'declaration-tv-cohort-delayed'
     ? 'delayed'
@@ -206,7 +211,9 @@ window.fetch = async (input, init) => {
           download ||
           sweep ||
           targetRetry
-            ? profile
+            ? groupPin
+              ? { ...profile, libraryRevision: 2, worst: 'INFO' }
+              : profile
             : television
               ? {
                   ...item,
@@ -246,7 +253,7 @@ window.fetch = async (input, init) => {
                   description: null,
                   kind: 'static',
                   currentRevision: 1,
-                  memberCount: 1,
+                  memberCount: groupPin && !unsetPriority ? 4 : 1,
                   endpointCount: 0,
                   createdAt: assignedAt,
                   updatedAt: assignedAt,
@@ -256,6 +263,28 @@ window.fetch = async (input, init) => {
             : [],
         nextCursor: null,
       })
+    case `/api/v1/mdm/device-groups/${id(30)}/layer-priority`:
+      return Response.json({
+        groupId: id(30),
+        priority: unsetPriority ? null : 20,
+        priorityRevision: unsetPriority ? 0 : 1,
+        setInGit: false,
+      })
+    case '/api/v1/mdm/layer-assignments/group-preview': {
+      const body = JSON.parse(String(init?.body))
+      if (
+        body.libraryProfileId !== profile.revisionId ||
+        body.groupId !== id(30)
+      )
+        return new Response(null, { status: 400 })
+      return Response.json({
+        macos: 0,
+        iphone: unsetPriority ? 0 : 1,
+        ipad: unsetPriority ? 0 : 2,
+        ineligible: 1,
+        unlinked: 0,
+      })
+    }
     case '/api/v1/mdm/layer-assignments/mobile-preview': {
       if (!mobile || init?.method !== 'POST' || typeof init.body !== 'string')
         return new Response(null, { status: 400 })
@@ -278,6 +307,13 @@ window.fetch = async (input, init) => {
       if (!standing || init?.method !== 'POST' || typeof init.body !== 'string')
         return new Response(null, { status: 400 })
       const body = JSON.parse(init.body)
+      if (groupPin) {
+        document.documentElement.dataset.assignment = init.body
+        return Response.json(
+          { assignmentId: id(21), revision: 1, state: 'evaluation_pending' },
+          { status: 201 },
+        )
+      }
       if (
         body.authoringKind !==
           (declarationAssign ? 'native-declaration' : 'profile') ||
@@ -618,6 +654,7 @@ const router = createMemoryRouter(
 
 createRoot(document.getElementById('root')!).render(
   <CapabilityProvider
+    deviceGroupScoped={mode === 'profile-group-scoped'}
     role="custom"
     ownerAuthority={false}
     capabilities={

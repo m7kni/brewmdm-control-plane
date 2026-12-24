@@ -490,13 +490,18 @@ func (service *Service) RunNextDue(ctx context.Context) (bool, error) {
 	err := storepkg.WithTx(ctx, service.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		now, err := storepkg.DatabaseNow(ctx, tx)
 		if err != nil {
-			return ErrUnavailable
+			return errors.Join(ErrUnavailable, err)
 		}
+		// The supervisor needs the underlying database error to distinguish
+		// a demoted primary from a hard failure. Even an empty poll locks rows.
 		next, err := scheduledb.New(tx).LockNextDueOperationSchedule(ctx, pgtype.Timestamptz{Time: now, Valid: true})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
-		if err != nil || !next.ID.Valid || !next.CreatorUserID.Valid || !next.NotAfter.Valid {
+		if err != nil {
+			return errors.Join(ErrUnavailable, err)
+		}
+		if !next.ID.Valid || !next.CreatorUserID.Valid || !next.NotAfter.Valid {
 			return ErrUnavailable
 		}
 		id := uuid.UUID(next.ID.Bytes)

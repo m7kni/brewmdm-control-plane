@@ -15,6 +15,7 @@ export function operatorGuideHref(section: string): string {
 
 /** Connector guides, shared by Setup and the destination pages. */
 export const connectorGuideHrefs = {
+  accountDriven: `${controlPlaneDocs}guide/apple-mdm-onboarding/#account-driven-enrolment`,
   pushCertificate: `${appleSetup}#apple-push-certificate`,
   serviceCertificates: `${controlPlaneDocs}mdm-service-certificates/`,
   enrolmentIssuer: `${controlPlaneDocs}guide/self-hosting/external-enrolment-ca/`,

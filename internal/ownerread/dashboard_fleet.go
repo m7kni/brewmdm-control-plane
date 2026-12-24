@@ -40,18 +40,19 @@ activity AS (
                 WHEN endpoint.first_authoritative_activity_at IS NULL THEN 'never-seen'
                 ELSE 'observed' END AS state,
            CASE WHEN endpoint.first_authoritative_activity_at IS NOT NULL THEN endpoint.last_seen_at END AS seen,
-           CASE WHEN links.agent_device_id IS NULL THEN 'agent' ELSE 'dual' END AS management
+           CASE WHEN links.agent_device_id IS NULL THEN 'agent' ELSE 'dual' END AS management,
+           coalesce(endpoint.platform='linux',false) AS linux
     FROM managed_endpoints AS endpoint
     LEFT JOIN agent_links AS links ON links.agent_device_id = endpoint.id
     UNION ALL
-    SELECT 'observed', GREATEST(mdm.last_seen_at, contact.last_connect_at), 'mdm'
+    SELECT 'observed', GREATEST(mdm.last_seen_at, contact.last_connect_at), 'mdm', false
     FROM active_mdm AS mdm
     LEFT JOIN mdm_enrolment_connects AS contact ON contact.enrolment_id = mdm.id
     WHERE mdm.agent_device_id IS NULL
 ), classified AS (
     SELECT CASE WHEN state <> 'observed' THEN state
                 WHEN seen < statement_timestamp() - policy.stale_after THEN 'stale'
-                ELSE 'current' END AS state, seen, management
+                ELSE 'current' END AS state, seen, management, linux
     FROM activity CROSS JOIN endpoint_liveness_runtime_policy AS policy
 )
 SELECT count(*) FILTER (WHERE state = 'current' AND management = 'agent'),
@@ -62,10 +63,12 @@ SELECT count(*) FILTER (WHERE state = 'current' AND management = 'agent'),
        count(*) FILTER (WHERE state = 'stale' AND management = 'dual'),
        count(*) FILTER (WHERE state = 'never-seen'),
        count(*) FILTER (WHERE state = 'retired'),
-       max(seen) FILTER (WHERE state <> 'excluded')
+       max(seen) FILTER (WHERE state <> 'excluded'),
+       coalesce(bool_and(linux) FILTER (WHERE state NOT IN ('retired', 'excluded')), false)
+           AND NOT EXISTS (SELECT 1 FROM active_mdm)
 FROM classified`).QueryRow(func(row pgx.Row) error {
 		err := row.Scan(&current.AgentOnly, &current.MDMOnly, &current.DualChannel,
-			&stale.AgentOnly, &stale.MDMOnly, &stale.DualChannel, &tile.NeverSeen, &tile.Retired, &observed)
+			&stale.AgentOnly, &stale.MDMOnly, &stale.DualChannel, &tile.NeverSeen, &tile.Retired, &observed, &tile.LinuxOnly)
 		tile.Current = current.AgentOnly + current.MDMOnly + current.DualChannel
 		tile.Stale = stale.AgentOnly + stale.MDMOnly + stale.DualChannel
 		tile.ObservedAt = dashboardObservedAt(observed)

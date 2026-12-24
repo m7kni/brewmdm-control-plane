@@ -33,7 +33,10 @@ import {
   readFailureCause,
   type ConnectorRead,
 } from '../features/settings-setup/connector-status'
-import type { ControlPlaneNodes } from '../features/system/nodes-api'
+import {
+  localWarningMessages,
+  type ControlPlaneNodes,
+} from '../features/system/nodes-api'
 import {
   getAdvisoryProviderHealth,
   getControlPlaneNodes,
@@ -99,9 +102,9 @@ export function maintenanceHealthConditions(
     }))
 }
 
-// Of the registry's warnings, these two mean work is not being done. The
-// others describe an upgrade or a setting and stay on the System page.
+// Warnings about an upgrade or a setting stay on the System page.
 const nodeConditionMessages = {
+  ...localWarningMessages,
   'no-lease-holder': 'No control plane node is running scheduled work.',
   'superseded-waiting':
     'A control plane node on an older release is still serving.',
@@ -125,7 +128,10 @@ export function eligibleHealthSources(access: {
 export function nodeHealthConditions(
   view: Pick<ControlPlaneNodes, 'warnings'>,
 ): readonly PlatformHealthCondition[] {
-  return (['no-lease-holder', 'superseded-waiting'] as const)
+  const warnings = Object.keys(
+    nodeConditionMessages,
+  ) as (keyof typeof nodeConditionMessages)[]
+  return warnings
     .filter((warning) => view.warnings.includes(warning))
     .map((warning) => ({
       id: `nodes:${warning}`,

@@ -39,21 +39,46 @@ func (service *Service) summarizeVersions(ctx context.Context, tx pgx.Tx, kind s
 	if service.pageItems >= uint64(math.MaxInt64) {
 		return ErrUnavailable
 	}
-	rows, err := tx.Query(ctx, `WITH ranked AS (
-			SELECT listed.position, endpoint.id, endpoint.name, package.kind, package.tap_key, package.token,
-			       row_number() OVER (PARTITION BY listed.position ORDER BY endpoint.name, endpoint.id) AS rank
-			FROM unnest($2::text[], $3::text[]) WITH ORDINALITY AS listed(tap_key, token, position)
-			JOIN device_homebrew_inventory_current_packages AS package
-			  ON package.kind = $1 AND package.tap_key = listed.tap_key AND package.token = listed.token
-			JOIN managed_endpoints AS endpoint ON endpoint.id = package.device_id
+	// Check up to eight pages of devices in name order once for all titles.
+	// Common titles can stop after one page plus the continuation. If the
+	// prefix comes up short, read the title from its package index instead
+	// of probing the rest of the fleet. Both paths match the detail order.
+	// LIMIT 1 on unique keys keeps the planner from repeatedly scanning
+	// all observations or every other title installed on the same device.
+	rows, err := tx.Query(ctx, `WITH devices AS MATERIALIZED (
+			SELECT id, name FROM managed_endpoints ORDER BY name, id LIMIT $4::bigint * 8
 		)
-		SELECT ranked.position, ranked.id, ranked.name, package.facts, observation.accepted_at
-		FROM ranked
-		JOIN device_homebrew_inventory_current_packages AS package
-		  ON (package.device_id, package.kind, package.tap_key, package.token) = (ranked.id, ranked.kind, ranked.tap_key, ranked.token)
-		JOIN homebrew_inventory_observations AS observation ON (observation.device_id, observation.observation_id) = (package.device_id, package.observation_id)
-		WHERE ranked.rank <= $4
-		ORDER BY ranked.position, ranked.name, ranked.id`, kind, taps, tokens, int64(service.pageItems+1)) // #nosec G115 -- bounded above.
+		SELECT listed.position, ranked.id, ranked.name, ranked.facts, observation.accepted_at
+		FROM unnest($2::text[], $3::text[]) WITH ORDINALITY AS listed(tap_key, token, position)
+		CROSS JOIN LATERAL (
+			WITH first_page AS MATERIALIZED (
+				SELECT device.id, device.name, package.facts, package.observation_id
+				FROM devices AS device
+				CROSS JOIN LATERAL (
+					SELECT facts, observation_id FROM device_homebrew_inventory_current_packages
+					WHERE device_id = device.id AND kind = $1 AND tap_key = listed.tap_key AND token = listed.token
+					LIMIT 1
+				) AS package
+				ORDER BY device.name, device.id
+				LIMIT $4
+			)
+			SELECT * FROM first_page WHERE (SELECT count(*) FROM first_page) = $4
+			UNION ALL
+			(SELECT endpoint.id, endpoint.name, package.facts, package.observation_id
+			 FROM device_homebrew_inventory_current_packages AS package
+			 CROSS JOIN LATERAL (
+				SELECT id, name FROM managed_endpoints WHERE id = package.device_id LIMIT 1
+			 ) AS endpoint
+			 WHERE (SELECT count(*) FROM first_page) < $4
+			   AND package.kind = $1 AND package.tap_key = listed.tap_key AND package.token = listed.token
+			 ORDER BY endpoint.name, endpoint.id LIMIT $4)
+		) AS ranked
+		CROSS JOIN LATERAL (
+			SELECT accepted_at FROM homebrew_inventory_observations
+			WHERE device_id = ranked.id AND observation_id = ranked.observation_id
+			LIMIT 1
+		) AS observation
+		ORDER BY listed.position, ranked.name, ranked.id`, kind, taps, tokens, int64(service.pageItems+1)) // #nosec G115 -- bounded above.
 	if err != nil {
 		return fmt.Errorf("read package version summaries: %w", err)
 	}

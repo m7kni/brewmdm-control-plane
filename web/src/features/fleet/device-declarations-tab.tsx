@@ -12,6 +12,7 @@ import { Link } from 'react-router'
 import {
   createOwnerApiClient,
   OwnerApiError,
+  type MaintenanceJob,
   type MDMDeclarativeChannel,
   type MDMDeclarativeFact,
   type MDMDeclarationState,
@@ -259,6 +260,13 @@ function WholeReadUnavailable({
   )
 }
 
+const maintenanceJobLabels: Record<MaintenanceJob, string> = {
+  'status-subscriptions': 'status subscriptions',
+  'app-configuration': 'app configuration',
+  'enterprise-verification': 'app installation check',
+  'push-rewake': 'push reminder',
+}
+
 export function ChannelSummary({
   channel,
   reload,
@@ -370,6 +378,13 @@ export function ChannelSummary({
           <Badge tone="warn">WARN</Badge> {preSyncRefusalText(refusal)}
         </p>
       )}
+      {channel.maintenanceRetries?.map((job) => (
+        <p key={job} className="fleet-muted" role="status">
+          <Badge tone="warn">WARN</Badge> This server could not complete the{' '}
+          {maintenanceJobLabels[job]} for this enrolment. It will retry
+          automatically.
+        </p>
+      ))}
       {channel.manifestRecomputeFailedAt === null ? null : (
         <p className="fleet-muted" role="status">
           {channel.manifestEvaluationKind === 'stale-answer'

@@ -216,6 +216,12 @@ WHERE event_type='mdm.push.routing-failure'
 // start is the retained token-dead audit timestamp, so no second MDM alarm
 // store or mutable timer column is needed.
 func (recorder *PostgresOutcomeRecorder) ReportInactive(ctx context.Context, threshold time.Duration) (int, error) {
+	return recorder.ReportInactiveWithRetries(ctx, threshold, nil)
+}
+
+// ReportInactiveWithRetries lets the scheduler pace failed alarm transactions
+// while still reporting other inactive enrolments in the same pass.
+func (recorder *PostgresOutcomeRecorder) ReportInactiveWithRetries(ctx context.Context, threshold time.Duration, retries *mdm.EnrolmentRetries) (int, error) {
 	if recorder == nil || recorder.pool == nil || recorder.appender == nil || ctx == nil || threshold <= 0 {
 		return 0, ErrInvalidOutcomeRecorder
 	}
@@ -223,20 +229,31 @@ func (recorder *PostgresOutcomeRecorder) ReportInactive(ctx context.Context, thr
 	if err != nil {
 		return 0, err
 	}
+	retries.Advance(true)
+	var deferred error
 	reported := 0
 	for _, candidate := range rows {
+		if ctx.Err() != nil {
+			return reported, ctx.Err()
+		}
 		if !candidate.ID.Valid || !candidate.InactivityStartedAt.Valid {
 			return reported, ErrInvalidOutcomeRecorder
 		}
+		id := uuid.UUID(candidate.ID.Bytes)
+		if !retries.Ready(id) {
+			continue
+		}
 		inserted, err := recorder.recordInactive(ctx, candidate.ID, candidate.InactivityStartedAt.Time)
+		retries.Record(id, err != nil)
 		if err != nil {
-			return reported, err
+			deferred = mdm.ErrTargetDeferred
+			continue
 		}
 		if inserted {
 			reported++
 		}
 	}
-	return reported, nil
+	return reported, deferred
 }
 
 func (recorder *PostgresOutcomeRecorder) recordInactive(ctx context.Context, enrolmentID pgtype.UUID, startedAt time.Time) (bool, error) {

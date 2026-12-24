@@ -147,7 +147,7 @@ export const ownerApiExactKeyParserRegistry = [
   { parser: 'isMDMProviderProfile', exactCalls: 1, responseCalls: 0 },
   { parser: 'parseMDMUncorrelatedEnrolments', exactCalls: 1, responseCalls: 0 },
   { parser: 'isMDMUncorrelatedEnrolment', exactCalls: 1, responseCalls: 0 },
-  { parser: 'parseMDMLinkSuggestions', exactCalls: 3, responseCalls: 0 },
+  { parser: 'parseMDMLinkSuggestions', exactCalls: 2, responseCalls: 1 },
   { parser: 'isMDMCorrelation', exactCalls: 1, responseCalls: 0 },
   { parser: 'isMDMEvidence', exactCalls: 1, responseCalls: 0 },
   { parser: 'validDeviceDaemonPrivacyGrants', exactCalls: 1, responseCalls: 0 },

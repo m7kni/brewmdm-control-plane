@@ -20,6 +20,7 @@ You need no Apple-issued vendor material for these.
 | SCEP issuer | You create the hierarchy and hold the keys. Each device receives its signing identity from it, or from [a CA you already run](external-enrolment-ca.md). See [SCEP issuer](apple.md#scep-issuer). |
 | Wrapping keys and secrets | You generate and escrow them. See [credentials and tokens](credentials-and-tokens.md). |
 | TLS certificates | Publicly trusted certificates for the origins devices use. See [network and TLS](network-and-tls.md). |
+| The Linux agent package | [Enrol a Linux machine](../getting-started/index.md#enrol-a-linux-machine) with a single-use token. You need no Apple account. |
 | The macOS agent package | BrewMDM signs and notarises it. You do not need an Apple Developer account to deploy it. See [the overview](index.md#macos-agent-publishing-and-self-hosting). |
 
 ## What Apple issues to you

@@ -9,7 +9,7 @@ reader: operator
 background services in one Go process. PostgreSQL holds durable state, so work
 such as delivery can outlast the request and process that created it.
 
-![BrewMDM control plane system overview. Everything on the server runs in one Go process, brewmdmd. A browser calls the HTTP router on /api/v1, the macOS endpoint agent on /agent/v1 and Apple devices on /mdm/v1. The router serves the embedded console and calls the domain services, which store their data in PostgreSQL. Background workers also call the domain services, send notifications to recipients and ask the Apple push service to wake a device. The push only wakes the device; it carries no command. The process also exports OpenTelemetry data.](../../assets/diagrams/system-overview.svg)
+![BrewMDM control plane system overview. Everything on the server runs in one Go process, brewmdmd. A browser calls the HTTP router on /api/v1, Mac and Linux agents on /agent/v1 and Apple devices on /mdm/v1. The router serves the embedded console and calls the domain services, which store their data in PostgreSQL. Background workers also call the domain services, send notifications to recipients and ask the Apple push service to wake a device. The push only wakes the device; it carries no command. The process also exports OpenTelemetry data.](../../assets/diagrams/system-overview.svg)
 
 ## Entry point
 

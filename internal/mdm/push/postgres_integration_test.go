@@ -181,3 +181,30 @@ func startPushOutcomeSchema(t *testing.T) *testdb.Harness {
 	}
 	return testdb.StartWithSchema(t, source)
 }
+
+func TestPostgresInactiveAlarmContinuesPastFailedEnrolment(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	h := startPushOutcomeSchema(t)
+	pool := h.ApplicationPool()
+	recorder, err := NewPostgresOutcomeRecorder(pool, audit.NewPostgresAppender())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var second uuid.UUID
+	for _, name := range []string{"first", "second"} {
+		second = seedPushEnrolment(ctx, t, h, name, time.Now().UTC().Add(-time.Hour))
+		if err := recorder.Record(ctx, Enrolment{ID: second, Enabled: true, Topic: "com.apple.mgmt.instance", PushMagic: "magic", TokenHex: "aa"}, OutcomeTokenDead); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := h.MigrationPool().Exec(ctx, `CREATE FUNCTION fail_alarm() RETURNS trigger LANGUAGE plpgsql AS $$
+	BEGIN IF EXISTS (SELECT FROM mdm_enrolments WHERE device_channel_id='first' AND id=NEW.subject_id) THEN RAISE EXCEPTION 'injected failure'; END IF; RETURN NEW; END $$;
+	CREATE TRIGGER fail_alarm BEFORE INSERT ON audit_events FOR EACH ROW WHEN (NEW.event_type='mdm.enrolment.inactive') EXECUTE FUNCTION fail_alarm()`); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := recorder.ReportInactive(ctx, time.Microsecond); n != 1 || err == nil {
+		t.Fatalf("reported=%d err=%v, want one alarm and one failure", n, err)
+	}
+	assertPushAuditAndWakeup(ctx, t, pool, "mdm.enrolment.inactive", second, 1)
+}

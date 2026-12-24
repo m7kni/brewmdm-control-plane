@@ -12,13 +12,17 @@ inputs:
     description: Use race for Go tests, plain for builds, or none for different compiler settings.
     required: false
     default: race
+  restore-fallback:
+    description: Restore an older compiler archive when the exact key is missing.
+    required: false
+    default: 'true'
 
 outputs:
   cache-key:
     description: Exact Go compiler key.
     value: ${{ steps.compiler.outputs.cache-key }}
   cache-hit:
-    description: Whether this compiler archive was restored.
+    description: Whether an exact compiler archive was restored.
     value: ${{ steps.compiler.outputs.cache-hit }}
   testcontainers-session-id:
     description: Unique Testcontainers session for the caller's final container sweep.
@@ -78,6 +82,7 @@ runs:
       uses: ./.github/actions/go-build-cache
       with:
         mode: ${{ github.job == 'go-test-scope' && 'none' || inputs.cache-mode }}
+        restore-fallback: ${{ inputs.restore-fallback }}
     - name: Install just
       if: ${{ runner.environment == 'github-hosted' }}
       uses: rknightion/.github/.github/actions/setup-just@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0
@@ -92,6 +97,27 @@ runs:
     - name: Download Go modules
       shell: bash
       run: just _ci-go-deps </dev/null
+    # A schema test runs sqlc, and a GitHub-hosted runner does not have it. The justfile owns the
+    # version. SQLC_SHA256 is that release's linux_amd64 archive: a version bump changes both.
+    - name: Install the pinned sqlc
+      if: ${{ github.job != 'go-test-scope' && github.job != 'compile' }}
+      shell: bash
+      env:
+        SQLC_SHA256: 497ae4fcdfa64c5b0c311ffe4c2bd991e43991e82e5367792ed78bc2dca27354
+      run: |
+        set -euo pipefail
+        if command -v sqlc >/dev/null 2>&1; then exit 0; fi
+        version="$(just --evaluate sqlc_version)"
+        dir="$RUNNER_TEMP/pinned-sqlc"
+        mkdir -p "$dir"
+        curl --retry 5 --retry-all-errors --retry-delay 2 --fail --silent --show-error --location --max-time 120 \
+          --output "$dir/sqlc.tar.gz" \
+          "https://github.com/sqlc-dev/sqlc/releases/download/${version}/sqlc_${version#v}_linux_amd64.tar.gz"
+        echo "$SQLC_SHA256  $dir/sqlc.tar.gz" | sha256sum --check --strict - ||
+          { echo "::error::the sqlc $version archive does not match SQLC_SHA256 in go-test-env"; exit 1; }
+        tar -xzf "$dir/sqlc.tar.gz" -C "$dir" sqlc
+        sudo install -m 0755 "$dir/sqlc" /usr/local/bin/sqlc
+        sqlc version
     - name: Cache the test database image
       if: ${{ github.job != 'go-test-scope' && github.job != 'compile' }}
       shell: bash

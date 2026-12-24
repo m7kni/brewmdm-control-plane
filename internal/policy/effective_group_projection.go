@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/setupbinding"
+	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/policydb"
 	"github.com/m7kni/brewmdm-control-plane/internal/versionceiling"
 	"github.com/m7kni/brewmdm-control-plane/internal/versionlock"
@@ -25,8 +26,10 @@ import (
 func lockGroupReaderPair(ctx context.Context, tx pgx.Tx, session lockedPolicyDeviceSession) (setupbinding.Binding, error) {
 	binding, eligibility, err := setupbinding.SessionPair(ctx, tx, session.DeviceID, session.ID)
 	switch {
-	case err != nil || eligibility == setupbinding.Busy:
-		return setupbinding.Binding{}, ErrPolicyUnavailable
+	case err != nil:
+		return setupbinding.Binding{}, store.QueryFailure(err, ErrPolicyUnavailable)
+	case eligibility == setupbinding.Busy:
+		return setupbinding.Binding{}, ErrReaderPairBusy
 	case eligibility != setupbinding.Eligible:
 		return setupbinding.Binding{}, ErrPolicyUnauthorized
 	}

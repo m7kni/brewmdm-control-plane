@@ -1212,42 +1212,79 @@ export function loadFleet(signal?: AbortSignal): Promise<Fleet> {
   return readFleetPages(new URLSearchParams(), signal)
 }
 
+export const posturePageSize = adminLimits.pageItems
+
+export async function loadPosturePage(previous?: {
+  cursor: string
+  first: Fleet
+}) {
+  const cursor = previous?.cursor
+  const page = await request(
+    'GET',
+    cursor === undefined
+      ? devicesPath
+      : devicesPath + '?' + new URLSearchParams({ cursor }),
+    parseFleetPage,
+  )
+  if (
+    cursor !== undefined &&
+    page.nextCursor !== null &&
+    page.nextCursor <= cursor
+  )
+    return fail()
+  const counts = previous?.first.counts ?? page.counts
+  if (counts === null) return fail()
+  const { nextCursor, ...data } = page
+  return {
+    fleet:
+      previous === undefined
+        ? { ...data, counts }
+        : { ...previous.first, devices: data.devices },
+    nextCursor,
+  }
+}
+
 export type PostureTarget = ['deviceId' | 'enrolmentId', string]
 
 // A normal Devices view joins one agent page and one MDM page. Keep
 // subsequent batches within the same URL budget as those first two pages.
-const visibleBatch = Math.min(
-  adminLimits.pageItems * 2,
-  postureLimits.fleetDevices,
-)
 export async function loadVisiblePosture(
   targets: readonly PostureTarget[],
   signal?: AbortSignal,
 ) {
-  const batch = visibleBatch
-  const devices = new Map<string, Device>()
+  const batch = Math.min(adminLimits.pageItems * 2, postureLimits.fleetDevices)
+  // A compliance overview can span several directory pages. The sets
+  // are independent, but follow a shortened response's own cursor in order.
+  const reads: Promise<Fleet>[] = []
   for (let start = 0; start < targets.length; start += batch) {
     signal?.throwIfAborted()
-    const page = await readFleetPages(
-      new URLSearchParams(targets.slice(start, start + batch)),
-      signal,
+    reads.push(
+      readFleetPages(
+        new URLSearchParams(targets.slice(start, start + batch)),
+        signal,
+      ),
     )
+  }
+  const devices = new Map<string, Device>()
+  for (const page of await Promise.all(reads)) {
     if (!page.complete) return fail()
     for (const device of page.devices) devices.set(device.enrolmentId, device)
   }
   return { devices: [...devices.values()], complete: true }
 }
 
-// Compliance needs the first page's policy catalogue and history, but can
-// ask for just its bounded roster when a full fleet walk would cost more.
-export function loadCompliancePosture(roster: Promise<PostureTarget[]>) {
-  return readFleetPages(new URLSearchParams(), undefined, roster)
+// The first page owns fleet-wide counts, history and policies. Only the
+// detailed verdicts for the bounded compliance roster need further reads.
+export async function loadCompliancePosture(roster: Promise<PostureTarget[]>) {
+  const { fleet, nextCursor } = await loadPosturePage()
+  if (nextCursor === null) return fleet
+  const selected = await loadVisiblePosture(await roster)
+  return { ...fleet, ...selected }
 }
 
 async function readFleetPages(
   params: URLSearchParams,
   signal?: AbortSignal,
-  roster?: Promise<PostureTarget[]>,
 ): Promise<Fleet> {
   const path = () =>
     params.size === 0 ? devicesPath : `${devicesPath}?${params}`
@@ -1255,22 +1292,6 @@ async function readFleetPages(
   if (first.counts === null) return fail()
   const { nextCursor, ...fleet } = first
   if (nextCursor === null) return { ...fleet, counts: first.counts }
-  if (roster && first.devices.length > 0) {
-    const total = Object.values(first.counts).reduce(
-      (sum, count) => sum + count,
-      0,
-    )
-    const targets = await roster
-    // A device may have more than one enrolment. Re-read all matches for
-    // each selected ID so that an ambiguous correlation stays ambiguous.
-    if (
-      Math.ceil(targets.length / visibleBatch) <
-      Math.ceil(total / first.devices.length) - 1
-    ) {
-      const selected = await loadVisiblePosture(targets, signal)
-      return { ...fleet, ...selected, counts: countDevices(selected.devices) }
-    }
-  }
   const devices = [...first.devices]
   let { complete } = first
   let cursor: string | null = nextCursor

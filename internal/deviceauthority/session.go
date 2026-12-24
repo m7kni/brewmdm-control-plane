@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
+	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/devicedb"
 )
 
@@ -160,7 +161,7 @@ func classifyError(err error) error {
 	if errors.As(err, &postgresError) && (postgresError.Code == "40001" || postgresError.Code == "40P01") {
 		return errors.Join(ErrRetriable, err)
 	}
-	return ErrUnavailable
+	return store.QueryFailure(err, ErrUnavailable)
 }
 
 func classifyLookupError(err error) error {
