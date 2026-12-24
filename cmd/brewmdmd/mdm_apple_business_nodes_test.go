@@ -59,7 +59,7 @@ func TestAppleBusinessReadinessIsTheSameOnEveryNode(t *testing.T) {
 	}
 	syncing.runPass(ctx)
 	for name, node := range map[string]*appleBusinessRuntime{"syncing": syncing, "other": other} {
-		if got := row(ctx, node); got.State != runtimesettings.FeatureUnknown || !strings.Contains(got.Detail, "did not complete") {
+		if got := row(ctx, node); got.State != runtimesettings.FeatureUnknown || !strings.Contains(got.Detail, "tries again every hour") {
 			t.Fatalf("%s node row after a failed sync = %+v", name, got)
 		}
 	}

@@ -28,11 +28,11 @@ const (
 	schemaPkg   = "github.com/m7kni/brewmdm-control-plane/internal/schema"
 )
 
-// wholePkgs is empty: only part-split packages (cmd/brewmdmd, internal/schema) stay in
+// wholePkgs is empty: only part-split packages stay in
 // whole_go_packages; template-cloned suites run in the main -p pool.
 var wholePkgs []string
 
-var goPhases = []string{"main", "brewmdmd", "schema", "checkin"}
+var goPhases = []string{"main", "brewmdmd", "schema", "httpapi", "checkin"}
 
 // TestGoShardsPartitionTheSuite drives `just test-go` and `just test-go-shard`
 // against a stub `go` that lists the repository's
@@ -60,7 +60,7 @@ func TestGoShardsPartitionTheSuite(t *testing.T) {
 	for _, pkg := range strings.Fields(string(listed)) {
 		switch pkg {
 		case checkinPkg:
-		case schemaPkg, brewmdmdPkg:
+		case schemaPkg, brewmdmdPkg, httpapiPkg:
 			// test-go shards internal/schema and cmd/brewmdmd as their processes; split reports each one.
 		default:
 			wantPackages = append(wantPackages, pkg)
@@ -76,12 +76,14 @@ func TestGoShardsPartitionTheSuite(t *testing.T) {
 		t.Fatalf("unsharded run failed: %v\n%s", whole.err, whole.output)
 	}
 	wholePackages, wholePatterns := whole.split(t)
-	var wholeSchema, wholeBrewmdmd []string
+	var wholeSchema, wholeBrewmdmd, wholeHTTPAPI []string
 	for _, pkg := range wholePackages {
 		if strings.HasPrefix(pkg, schemaUnitPrefix) {
 			wholeSchema = append(wholeSchema, pkg)
 		} else if strings.HasPrefix(pkg, brewmdmdUnitPrefix) {
 			wholeBrewmdmd = append(wholeBrewmdmd, pkg)
+		} else if strings.HasPrefix(pkg, httpapiUnitPrefix) {
+			wholeHTTPAPI = append(wholeHTTPAPI, pkg)
 		}
 	}
 	if len(wholeSchema) != schemaParts(t) {
@@ -90,7 +92,10 @@ func TestGoShardsPartitionTheSuite(t *testing.T) {
 	if len(wholeBrewmdmd) != packageParts(t, "brewmdmd_parts") {
 		t.Fatalf("unsharded run: %d cmd/brewmdmd processes, want %d", len(wholeBrewmdmd), packageParts(t, "brewmdmd_parts"))
 	}
-	expectedWhole := append(append(wantPackages, wholeSchema...), wholeBrewmdmd...)
+	if len(wholeHTTPAPI) != packageParts(t, "httpapi_parts") {
+		t.Fatalf("unsharded run: %d internal/httpapi processes, want %d", len(wholeHTTPAPI), packageParts(t, "httpapi_parts"))
+	}
+	expectedWhole := slices.Concat(wantPackages, wholeSchema, wholeBrewmdmd, wholeHTTPAPI)
 	if !equalSets(wholePackages, expectedWhole) || len(wholePatterns) != len(lists) {
 		t.Fatalf("unsharded run: %d packages, %d checkin lists; want %d and %d", len(wholePackages), len(wholePatterns), len(expectedWhole), len(lists))
 	}
@@ -141,6 +146,7 @@ func TestGoShardsPartitionTheSuite(t *testing.T) {
 	}{
 		{"schema", schemaUnitPrefix, "schema_parts"},
 		{"brewmdmd", brewmdmdUnitPrefix, "brewmdmd_parts"},
+		{"httpapi", httpapiUnitPrefix, "httpapi_parts"},
 	} {
 		t.Run("CI matrix runs the "+tc.name+" processes on different shards", func(t *testing.T) {
 			t.Parallel()
@@ -240,15 +246,16 @@ func TestGoShardsPartitionTheSuite(t *testing.T) {
 // against 70+60); weighted, it runs alone.
 func TestGoShardsWeighSerialUnitsAboveMainPackages(t *testing.T) {
 	t.Parallel()
+	const wholePkg = "stub/whole"
 	dir := t.TempDir()
 	listedFile := filepath.Join(dir, "packages")
-	write(t, listedFile, "stub/a\nstub/b\nstub/c\n"+httpapiPkg+"\n")
+	write(t, listedFile, "stub/a\nstub/b\nstub/c\n"+wholePkg+"\n")
 	weights := filepath.Join(dir, "seconds.tsv")
-	write(t, weights, "# fixture weights\n100\t"+httpapiPkg+"\n70\tstub/a\n60\tstub/b\n50\tstub/c\n")
+	write(t, weights, "# fixture weights\n100\t"+wholePkg+"\n70\tstub/a\n60\tstub/b\n50\tstub/c\n")
 	var all []string
 	for _, index := range []string{"1", "2"} {
 		// test-go itself: test-go-shard starts a fresh just, which would drop the --set.
-		run := runGoRecipe(t, listedFile, []string{"--set", "go_package_seconds", weights, "--set", "whole_go_packages", httpapiPkg, "test-go", "", index + "/2"})
+		run := runGoRecipe(t, listedFile, []string{"--set", "go_package_seconds", weights, "--set", "whole_go_packages", wholePkg, "test-go", "", index + "/2"})
 		if !strings.Contains(run.output, "test-go: shard "+index+"/2 runs") {
 			t.Fatalf("shard %s/2 did not run as a shard\n%s", index, run.output)
 		}
@@ -257,11 +264,11 @@ func TestGoShardsWeighSerialUnitsAboveMainPackages(t *testing.T) {
 		}
 		packages, _ := run.split(t)
 		all = append(all, packages...)
-		if slices.Contains(packages, httpapiPkg) && len(packages) != 1 {
+		if slices.Contains(packages, wholePkg) && len(packages) != 1 {
 			t.Errorf("shard %s/2 runs the whole package beside main packages: %v", index, packages)
 		}
 	}
-	if !equalSets(all, []string{"stub/a", "stub/b", "stub/c", httpapiPkg}) || len(duplicates(all)) != 0 {
+	if !equalSets(all, []string{"stub/a", "stub/b", "stub/c", wholePkg}) || len(duplicates(all)) != 0 {
 		t.Errorf("the two shards ran %v, want each package once", all)
 	}
 }
@@ -323,13 +330,14 @@ func ciRaceShardIndices(t *testing.T) []int {
 func TestGoPhasesAndLifecycle(t *testing.T) {
 	t.Parallel()
 	listed := filepath.Join(t.TempDir(), "packages")
-	write(t, listed, "stub/main\n"+brewmdmdPkg+"\n"+schemaPkg+"\n"+checkinPkg+"\n")
+	write(t, listed, "stub/main\n"+brewmdmdPkg+"\n"+schemaPkg+"\n"+httpapiPkg+"\n"+checkinPkg+"\n")
 	lists, err := filepath.Glob(filepath.Join(repoRoot, "internal/mdm/checkin/testdata/shards/*.txt"))
 	if err != nil || len(lists) == 0 {
 		t.Fatalf("checkin lists: %v %v", lists, err)
 	}
 	brewmdmdCount := packageParts(t, "brewmdmd_parts")
 	schemaCount := schemaParts(t)
+	httpapiCount := packageParts(t, "httpapi_parts")
 	type lifecycleCase struct {
 		name, fail, interrupt       string
 		keepGoing, failWhileRunning bool
@@ -399,6 +407,10 @@ func TestGoPhasesAndLifecycle(t *testing.T) {
 					case "schema":
 						if tc.interrupt != phase && (tc.fail != phase || tc.keepGoing) {
 							want = schemaCount
+						}
+					case "httpapi":
+						if tc.interrupt != phase && (tc.fail != phase || tc.keepGoing) {
+							want = httpapiCount
 						}
 					case "checkin":
 						want = len(lists)
@@ -502,7 +514,7 @@ type goRun struct {
 func (r goRun) split(t *testing.T) (packages, patterns []string) {
 	t.Helper()
 	r.phases(t)
-	var schemaCalls, brewmdmdCalls []string
+	var schemaCalls, brewmdmdCalls, httpapiCalls []string
 	for _, call := range r.calls {
 		fields := strings.Fields(call)
 		if len(fields) == 0 || fields[0] != "test" {
@@ -517,6 +529,10 @@ func (r goRun) split(t *testing.T) (packages, patterns []string) {
 		}
 		if len(fields) > 1 && fields[1] == brewmdmdPkg {
 			brewmdmdCalls = append(brewmdmdCalls, call)
+			continue
+		}
+		if len(fields) > 1 && fields[1] == httpapiPkg {
+			httpapiCalls = append(httpapiCalls, call)
 			continue
 		}
 		if len(fields) > 1 && fields[1] == "./internal/mdm/checkin" {
@@ -544,6 +560,9 @@ func (r goRun) split(t *testing.T) (packages, patterns []string) {
 			if pkg == brewmdmdPkg {
 				t.Errorf("unfiltered brewmdmd escaped its own watchdogs: %s", call)
 			}
+			if pkg == httpapiPkg {
+				t.Errorf("unfiltered httpapi escaped its own watchdogs: %s", call)
+			}
 			if pkg == checkinPkg {
 				t.Errorf("whole checkin package escaped its exact-name lists: %s", call)
 			}
@@ -557,6 +576,7 @@ func (r goRun) split(t *testing.T) (packages, patterns []string) {
 	}
 	packages = append(packages, partUnits(t, schemaPkg, schemaCalls, "15m")...)
 	packages = append(packages, partUnits(t, brewmdmdPkg, brewmdmdCalls, "15m")...)
+	packages = append(packages, partUnits(t, httpapiPkg, httpapiCalls, "15m")...)
 	return packages, patterns
 }
 
@@ -564,6 +584,7 @@ func (r goRun) split(t *testing.T) (packages, patterns []string) {
 const (
 	schemaUnitPrefix   = schemaPkg + " -"
 	brewmdmdUnitPrefix = brewmdmdPkg + " -"
+	httpapiUnitPrefix  = httpapiPkg + " -"
 )
 
 // partUnits names each partitioned process a call runs, and fails on any invalid invocation.
@@ -834,6 +855,7 @@ phase=main
 case "$2" in
     */cmd/brewmdmd) phase=brewmdmd ;;
     */internal/schema) phase=schema ;;
+    */internal/httpapi) phase=httpapi ;;
     ./internal/mdm/checkin) phase=checkin ;;
 esac
 child=0

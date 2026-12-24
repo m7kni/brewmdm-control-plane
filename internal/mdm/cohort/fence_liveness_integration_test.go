@@ -132,7 +132,8 @@ func TestMovementLedgerIgnoresOnlyLastSeenAt(t *testing.T) {
  count(*) FILTER (WHERE EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid=('public.'||r.source_name)::regclass AND tgname='mdm_cohort_source_movement' AND tgtype=13 AND tgenabled='O' AND tgfoid='record_mdm_cohort_source_movement()'::regprocedure)
   AND EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid=('public.'||r.source_name)::regclass AND tgname='mdm_cohort_source_movement_update' AND tgtype=17 AND tgenabled='O' AND tgqual IS NOT NULL AND tgfoid='record_mdm_cohort_source_movement()'::regprocedure)),
  count(*) FILTER (WHERE EXISTS(SELECT 1 FROM pg_trigger WHERE tgrelid=('public.'||r.source_name)::regclass AND tgname='mdm_cohort_source_movement' AND tgtype=29 AND tgqual IS NULL AND tgenabled='O')),
- count(*) FILTER (WHERE r.source_name IN ('advisory_package_assessments','advisory_findings','posture_rule_result_states')
+ count(*) FILTER (WHERE r.source_name IN ('advisory_package_assessments','advisory_findings','posture_rule_result_states',
+  'mdm_commands','mdm_enrolment_queue','mdm_profile_command_ownership','mdm_profile_intent_receipts','mdm_profile_route_actions','mdm_profile_route_audit')
   AND 3=(SELECT count(*) FROM pg_trigger WHERE tgrelid=('public.'||r.source_name)::regclass AND tgenabled='O' AND tgqual IS NULL
    AND ((tgtype=17 AND tgname='mdm_cohort_source_movement' AND tgfoid='record_mdm_cohort_source_movement()'::regprocedure)
      OR (tgfoid=to_regprocedure('record_cohort_movement_batch()') AND
@@ -142,7 +143,7 @@ func TestMovementLedgerIgnoresOnlyLastSeenAt(t *testing.T) {
 		t.Fatal(err)
 	}
 	// managed_endpoints, mdm_enrolments and posture_verdict_states.
-	if split != 3 || batched != 3 || unsplit != sources-6 {
+	if split != 3 || batched != 9 || unsplit != sources-12 {
 		t.Fatalf("trigger shape: split=%d unsplit=%d batched=%d sources=%d", split, unsplit, batched, sources)
 	}
 }

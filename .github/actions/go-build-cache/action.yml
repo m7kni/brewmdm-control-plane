@@ -1,5 +1,5 @@
-name: Restore Go compiler output
-description: Set up Go on hosted runners and restore only the requested compiler mode.
+name: Restore the shared Go cache
+description: Set up Go on hosted runners and restore compiler output and tools for the requested mode.
 inputs:
   mode:
     description: race for tests, plain for builds, or none for other compiler settings.
@@ -22,7 +22,7 @@ runs:
     # Its save option would also publish downloaded modules and every tool
     # compiled later in the job. Only the dedicated compiler may save.
     - name: Set up Go without saving the job's caches
-      uses: rknightion/.github/.github/actions/setup-go@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0
+      uses: rknightion/.github/.github/actions/setup-go@296391240ac63a6a9b2d9a1682ff0fe0d96e04f6 # v1.65.0
       with:
         scope: modules-only
     - name: Identify the compiler inputs
@@ -38,21 +38,42 @@ runs:
         digest=$({
           go env GOOS GOARCH GOAMD64 GOARM64 GOEXPERIMENT GOFLAGS CGO_ENABLED
           shasum -a 256 go.mod go.sum justfile
+          if [[ "$MODE" == plain ]]; then
+            shasum -a 256 .golangci.yml
+            # Refresh exports and analysis of changing packages at most weekly.
+            date -u +%G-%V
+          fi
         } | shasum -a 256 | cut -d' ' -f1)
         prefix="go-compile-v1-$MODE-$(go env GOVERSION)-"
+        if [[ "$MODE" == plain ]]; then
+          # The previous archive has only compiler output. It can still help
+          # until the first main run has warmed the new format.
+          printf 'legacy-prefix=%s\n' "$prefix" >> "$GITHUB_OUTPUT"
+          prefix="go-compile-v2-plain-$(go env GOOS)-$(go env GOARCH)-$(go env GOVERSION)-"
+        fi
         printf 'key=%s%s\nprefix=%s\n' "$prefix" "$digest" "$prefix" >> "$GITHUB_OUTPUT"
     - name: Use a fresh build directory on the hosted runner
       if: ${{ inputs.mode != 'none' && runner.environment == 'github-hosted' }}
       shell: bash
-      run: echo 'GOCACHE=${{ runner.temp }}/go-compile' >> "$GITHUB_ENV"
+      env:
+        MODE: ${{ inputs.mode }}
+      run: |
+        echo 'GOCACHE=${{ runner.temp }}/go-compile' >> "$GITHUB_ENV"
+        if [[ "$MODE" == plain ]]; then
+          printf '%s\n' 'GO_CI_TOOLS=${{ runner.temp }}/go-compile/ci-tools' \
+            'GOLANGCI_LINT_CACHE=${{ runner.temp }}/go-compile/golangci-lint' >> "$GITHUB_ENV"
+        fi
     - name: Restore compiled packages
       id: restore
       if: ${{ inputs.mode != 'none' }}
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
       with:
         key: ${{ steps.key.outputs.key }}
-        # Go's build cache is content-addressed, so stale entries are safe.
-        restore-keys: ${{ inputs.restore-fallback == 'true' && steps.key.outputs.prefix || '' }}
+        # Go and golangci-lint key their own entries by content. Tool binaries
+        # live in versioned directories and are checked by the consumer.
+        restore-keys: |
+          ${{ inputs.restore-fallback == 'true' && steps.key.outputs.prefix || '' }}
+          ${{ inputs.restore-fallback == 'true' && steps.key.outputs.legacy-prefix || '' }}
         path: ${{ runner.temp }}/go-compile
     - name: Record exact compiler cache hit
       if: ${{ inputs.mode != 'none' }}

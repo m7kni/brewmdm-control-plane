@@ -184,9 +184,9 @@ func TestAvailabilityWorkflowKeepsTheTokenFromTheBuild(t *testing.T) {
 func TestAvailabilityRefreshPrecedesPublishedImage(t *testing.T) {
 	t.Parallel()
 	var workflow workflowFile
-	readYAML(t, ".github/workflows/ci.yml", &workflow)
+	readYAML(t, ".github/workflows/ci-image.yml", &workflow)
 	refresh, builds := 0, 0
-	for _, step := range workflow.Jobs["container"].Steps {
+	for _, step := range workflow.Jobs["image"].Steps {
 		if strings.Contains(step.Run, "just availability-index-refresh release") {
 			refresh++
 			if !strings.Contains(step.If, "env.PUBLISH == 'true'") {

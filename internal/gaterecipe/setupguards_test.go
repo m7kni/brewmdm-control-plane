@@ -25,37 +25,45 @@ func TestCheckStepsWaitForTheirSetup(t *testing.T) {
 		{
 			id: "go-checks",
 			setup: map[string]string{
-				"Verify just comes from the runner image": "verify-just",
-				"Download Go modules":                     "go-deps",
-				"Ensure the pinned Go tools":              "go-tools",
-				"Lint":                                    "go-lint",
+				"Set up Go and just":           "go-env",
+				"Ensure the pinned sqlc":       "sqlc",
+				"Ensure the pinned actionlint": "actionlint",
 			},
 			checks: map[string]string{
-				"Check Go and justfile formatting":     after("verify-just"),
-				"Build":                                after("go-deps"),
-				"Read memory before Go lint":           after("go-tools"),
-				"Lint":                                 after("go-tools"),
-				"Read memory after Go lint":            "${{ always() && steps.go-lint.outcome != 'skipped' }}",
-				"Verify generated artifacts":           after("go-tools"),
-				"Check Go third-party notices":         after("go-deps"),
-				"Check workflow policy":                after("go-tools"),
-				"Provision checksum-locked validators": after("go-deps"),
+				"Ensure the pinned actionlint":              after("go-env"),
+				"Check Go and justfile formatting":          after("go-env"),
+				"Verify migration custody as a squash push": "${{ !cancelled() && steps.go-env.outcome == 'success' && github.event_name == 'pull_request' && needs.changes.outputs.run_custody != 'false' }}",
+				"Vet the tagged Go packages":                after("go-env"),
+				"Check Go store imports":                    after("go-env"),
+				"Verify generated artifacts":                after("sqlc"),
+				"Check Go third-party notices":              after("go-env"),
+				"Check workflow policy":                     after("actionlint"),
+				"Provision checksum-locked validators":      after("go-env"),
+			},
+		},
+		{
+			id: "go-lint",
+			setup: map[string]string{
+				"Ensure the pinned golangci-lint": "golangci",
+				"Lint":                            "go-lint",
+			},
+			checks: map[string]string{
+				"Read memory before Go lint": after("golangci"),
+				"Lint":                       after("golangci"),
+				"Read memory after Go lint":  "${{ always() && steps.go-lint.outcome != 'skipped' }}",
 			},
 		},
 		{
 			id:    "web-checks",
 			setup: map[string]string{"Verify just comes from the runner image": "verify-just"},
 			checks: map[string]string{
-				"Check formatting":                          after("verify-just"),
-				"Typecheck SPA and test projects":           after("verify-just"),
-				"Typecheck worker":                          after("verify-just"),
-				"Test worker":                               after("verify-just"),
-				"Check console third-party notices":         after("verify-just"),
-				"Lint SPA":                                  after("verify-just"),
-				"Check worker formatting and lint":          after("verify-just"),
-				"Test SPA":                                  after("verify-just"),
-				"Download console bundle test dependencies": after("verify-just"),
-				"Check console bundle":                      after("console-bundle-go-deps"),
+				"Check formatting":                  after("verify-just"),
+				"Typecheck SPA and test projects":   after("verify-just"),
+				"Typecheck worker":                  after("verify-just"),
+				"Test worker":                       after("verify-just"),
+				"Check console third-party notices": after("verify-just"),
+				"Lint SPA":                          after("verify-just"),
+				"Check worker formatting and lint":  after("verify-just"),
 			},
 		},
 	} {
@@ -79,6 +87,34 @@ func TestCheckStepsWaitForTheirSetup(t *testing.T) {
 		if len(seen) != len(job.checks) {
 			t.Errorf("%s has %d of the %d listed checks", job.id, len(seen), len(job.checks))
 		}
+	}
+}
+
+func TestCIGoLintRunsEveryLeg(t *testing.T) {
+	t.Parallel()
+	const ci = ".github/workflows/ci.yml"
+	cmd := exec.CommandContext(t.Context(), "just", "--show", "lint-go")
+	cmd.Dir = repoRoot
+	cmd.Env = recipeEnv()
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("read lint-go dependencies: %v\n%s", err, out)
+	}
+	for _, leg := range []struct{ job, step, recipe string }{
+		{"go-checks", "Vet the tagged Go packages", "_lint-go-vet"},
+		{"go-lint", "Lint", "_lint-go-analysis"},
+		{"go-checks", "Check Go store imports", "_lint-go-store-imports"},
+	} {
+		step := ciStep(t, ci, leg.job, leg.step)
+		if step.Run != "just "+leg.recipe+" </dev/null" || !strings.Contains(string(out), leg.recipe) {
+			t.Errorf("%s must run the %s part of lint-go: %q, %q", leg.step, leg.recipe, step.Run, out)
+		}
+	}
+	read := ciStep(t, ci, "go-lint", "Lint")
+	write := ciStep(t, ".github/workflows/go-test-cache.yml", "compile", "Warm lint exports and analysis")
+	if read.Env["GOFLAGS"] != write.Env["GOFLAGS"] || !strings.Contains(read.Env["GOFLAGS"], "-p=2") ||
+		!strings.Contains(write.Run, "just _ci-go-lint-exports") || !strings.Contains(write.Run, "just lint-go") {
+		t.Error("the cache writer must warm the same full lint graph under the reader's compiler flags")
 	}
 }
 
@@ -116,8 +152,8 @@ func TestGoFastSetsUpOnlyWhenItHasTests(t *testing.T) {
 		{"full, unknown base", "full", "pull_request", "README.md", "UNKNOWN", true},
 		{"full dispatch has no tests here", "full", "workflow_dispatch", "README.md", "UNKNOWN", false},
 		{"targeted", "targeted", "pull_request", "README.md", "origin/main", true},
-		{"split", "split", "pull_request", "README.md", "origin/main", true},
-		{"deferred", "deferred", "push", "README.md", "origin/main", true},
+		{"split without ADE changes", "split", "pull_request", "README.md", "origin/main", false},
+		{"deferred on main", "deferred", "push", "README.md", "origin/main", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFastFixture(t, nil, true)

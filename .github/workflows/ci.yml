@@ -129,15 +129,111 @@ jobs:
           [[ -s "$scratch.outputs" ]] || fail_open_all
           cat "$scratch.outputs" >> "$GITHUB_OUTPUT"
 
-  # The Go and web checks run side by side. Each leg is its own step,
-  # so one failed check does not hide later failures.
-  go-checks:
-    name: Go checks
+  go-build:
+    name: Go build
     needs: [changes]
     if: ${{ needs.changes.outputs.docs_only != 'true' }}
     runs-on: ubuntu-24.04
-    # Lint's own limit (.golangci.yml, 15m) plus the slowest of every other step (about 12 minutes),
-    # so a slow lint reports its own timeout instead of the job being killed.
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        timeout-minutes: 4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go and just
+        id: go-env
+        timeout-minutes: 8
+        uses: ./.github/actions/go-test-env
+        with:
+          cache-mode: plain
+          test-runtime: 'false'
+      - name: Build
+        run: just build </dev/null
+
+  go-lint:
+    name: Go lint
+    needs: [changes]
+    if: ${{ needs.changes.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        timeout-minutes: 4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Go and just
+        id: go-env
+        timeout-minutes: 8
+        uses: ./.github/actions/go-test-env
+        with:
+          cache-mode: plain
+          test-runtime: 'false'
+      - name: Ensure the pinned golangci-lint
+        id: golangci
+        timeout-minutes: 16
+        run: just _ci-go-tool golangci-lint </dev/null
+      # Read-only diagnostics, separate from lint so its failure status is untouched.
+      - name: Read memory before Go lint
+        if: ${{ !cancelled() && steps.golangci.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          LINT_MEMORY_PHASE: before
+        run: |
+          relative=$(awk -F: '$1 == "0" && $2 == "" { print $3; exit }' /proc/self/cgroup 2>/dev/null || :)
+          cgroup=/sys/fs/cgroup$relative
+          if [ ! -r "$cgroup/memory.events" ]; then cgroup=/sys/fs/cgroup; fi
+          printf '[go-lint-memory] %s\n' "$LINT_MEMORY_PHASE"
+          for metric in memory.max memory.current memory.peak; do
+            if [ -r "$cgroup/$metric" ] && read -r value < "$cgroup/$metric"; then
+              printf '%s %s\n' "$metric" "$value"
+            fi
+          done
+          for counters in memory.events memory.events.local; do
+            if [ -r "$cgroup/$counters" ]; then
+              awk -v label="$counters" '$1 == "max" || $1 == "oom" || $1 == "oom_kill" { print label, $0 }' "$cgroup/$counters"
+            else
+              printf '%s unavailable\n' "$counters"
+            fi
+          done
+          awk '$1 == "MemAvailable:" { print; exit }' /proc/meminfo
+      - name: Lint
+        id: go-lint
+        if: ${{ !cancelled() && steps.golangci.outcome == 'success' }}
+        env:
+          # Limit Go build parallelism: the job cgroup killed two processes during lint.
+          GOFLAGS: -p=2 -mod=readonly -count=1
+        run: just _lint-go-analysis </dev/null
+      - name: Read memory after Go lint
+        if: ${{ always() && steps.go-lint.outcome != 'skipped' }}
+        continue-on-error: true
+        env:
+          LINT_MEMORY_PHASE: after
+        run: |
+          relative=$(awk -F: '$1 == "0" && $2 == "" { print $3; exit }' /proc/self/cgroup 2>/dev/null || :)
+          cgroup=/sys/fs/cgroup$relative
+          if [ ! -r "$cgroup/memory.events" ]; then cgroup=/sys/fs/cgroup; fi
+          printf '[go-lint-memory] %s\n' "$LINT_MEMORY_PHASE"
+          for metric in memory.max memory.current memory.peak; do
+            if [ -r "$cgroup/$metric" ] && read -r value < "$cgroup/$metric"; then
+              printf '%s %s\n' "$metric" "$value"
+            fi
+          done
+          for counters in memory.events memory.events.local; do
+            if [ -r "$cgroup/$counters" ]; then
+              awk -v label="$counters" '$1 == "max" || $1 == "oom" || $1 == "oom_kill" { print label, $0 }' "$cgroup/$counters"
+            else
+              printf '%s unavailable\n' "$counters"
+            fi
+          done
+          awk '$1 == "MemAvailable:" { print; exit }' /proc/meminfo
+
+  go-checks:
+    name: Go generated files and policy
+    needs: [changes]
+    if: ${{ needs.changes.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - name: Check out source
@@ -146,89 +242,29 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
-      - name: Check out protocol dependency
-        timeout-minutes: 4
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: m7kni/brewmdm-protocol
-          ref: 6db5c3cda055ebb513e7e8233df8672ff34fd1dc
-          path: .private-dependencies/protocol
-          persist-credentials: false
-      # A self-hosted runner can keep a cache on its host at this path. golangci-lint keeps its own analysis cache beside the Go one.
-      - name: Use the pool cache for Go and golangci-lint
-        id: pool-cache
-        if: ${{ runner.environment != 'github-hosted' }}
-        run: |
-          d=/opt/zoomies-cache/go
-          if mkdir -p "$d/mod" "$d/build" "$d/golangci-lint" 2>/dev/null && [ -w "$d/mod" ] && [ -w "$d/build" ] && [ -w "$d/golangci-lint" ]; then
-            printf '%s\n' "GOMODCACHE=$d/mod" "GOCACHE=$d/build" "GOLANGCI_LINT_CACHE=$d/golangci-lint" >> "$GITHUB_ENV"
-            echo "used=true" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Set up Go
-        if: ${{ steps.pool-cache.outputs.used == 'true' }}
-        timeout-minutes: 4
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: false
-      # Only the compiler on main saves this plain build cache.
-      - name: Set up Go with the shared build cache
-        if: ${{ steps.pool-cache.outputs.used != 'true' }}
+      - name: Set up Go and just
+        id: go-env
         timeout-minutes: 8
-        uses: ./.github/actions/go-build-cache
+        uses: ./.github/actions/go-test-env
         with:
-          mode: plain
-      # The checks below run after an unrelated failure, but each only when the last setup step it
-      # needs succeeded.
-      - name: Install just
-        if: ${{ runner.environment == 'github-hosted' }}
-        uses: rknightion/.github/.github/actions/setup-just@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0
-      - name: Verify just comes from the runner image
-        id: verify-just
-        run: |
-          command -v just >/dev/null 2>&1 || { echo "::error::just missing from the runner image"; exit 1; }
-          just_path="$(command -v just)"
-          [ "$RUNNER_ENVIRONMENT" = github-hosted ] || [ "$just_path" = /usr/local/bin/just ] || { echo "::error::just on PATH is ${just_path}, not the runner image's /usr/local/bin/just"; exit 1; }
-          just --version
-      - name: Download Go modules
-        id: go-deps
-        timeout-minutes: 5
-        run: just _ci-go-deps </dev/null
-      # golangci-lint, sqlc and actionlint may be missing from a runner, so a missing tool is
-      # built at the justfile's version. Either way the version on PATH must be the justfile's.
-      - name: Ensure the pinned Go tools
-        id: go-tools
+          cache-mode: plain
+          test-runtime: 'false'
+      - name: Ensure the pinned sqlc
+        id: sqlc
         timeout-minutes: 16
-        run: |
-          set -euo pipefail
-          bin="$RUNNER_TEMP/pinned-tools"
-          ensure() { # name module version
-            if ! command -v "$1" >/dev/null 2>&1; then
-              d="$bin/$1-$3"
-              if [ ! -x "$d/$1" ]; then
-                GOBIN="$d" CGO_ENABLED=0 timeout -k 10 300 go install "$2@$3" ||
-                  GOBIN="$d" CGO_ENABLED=0 timeout -k 10 300 go install "$2@$3"
-              fi
-              echo "$d" >> "$GITHUB_PATH"
-              PATH="$d:$PATH"
-            fi
-          }
-          same() { # name have want
-            [ "${2#v}" = "${3#v}" ] || { echo "::error::$1 ${2} on PATH, the justfile pins ${3}"; exit 1; }
-            echo "$1 ${2}"
-          }
-          golangci="$(just --evaluate golangci_version)"; sqlc="$(just --evaluate sqlc_version)"; actionlint="$(just --evaluate actionlint_version)"
-          ensure golangci-lint github.com/golangci/golangci-lint/v2/cmd/golangci-lint "$golangci"
-          ensure sqlc github.com/sqlc-dev/sqlc/cmd/sqlc "$sqlc"
-          ensure actionlint github.com/rhysd/actionlint/cmd/actionlint "$actionlint"
-          same golangci-lint "$(golangci-lint --version | awk '{print $4}')" "$golangci"
-          same sqlc "$(sqlc version)" "$sqlc"
-          same actionlint "$(actionlint -version | head -1)" "$actionlint"
-          just _install-go-licenses </dev/null
+        run: just _ci-go-tool sqlc </dev/null
+      - name: Ensure the pinned actionlint
+        id: actionlint
+        if: ${{ !cancelled() && steps.go-env.outcome == 'success' }}
+        timeout-minutes: 16
+        run: just _ci-go-tool actionlint </dev/null
+      - name: Check workflow policy
+        if: ${{ !cancelled() && steps.actionlint.outcome == 'success' }}
+        run: just lint-workflows </dev/null
       # Use the Go checks job's existing pinned toolchain and dependency mirror. The normal PR
       # merge checkout and gen-check stay in place; the squash view exists only in a temp worktree.
       - name: Verify migration custody as a squash push
-        if: ${{ github.event_name == 'pull_request' && needs.changes.outputs.run_custody != 'false' }}
+        if: ${{ !cancelled() && steps.go-env.outcome == 'success' && github.event_name == 'pull_request' && needs.changes.outputs.run_custody != 'false' }}
         env:
           PR_NUMBER: ${{ github.event.pull_request.number }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -285,84 +321,33 @@ jobs:
               '^(TestGateBatchStillRequiresMerge|TestGateAcceptsCleanHeadAgainstFirstParent)$' </dev/null
           )
       - name: Check Go and justfile formatting
-        if: ${{ !cancelled() && steps.verify-just.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.go-env.outcome == 'success' }}
         run: |
           set -euo pipefail
           just --fmt --check </dev/null
           unformatted="$(git ls-files -z --cached --others --exclude-standard -- '*.go' | while IFS= read -r -d '' f; do if [ -e "$f" ]; then printf '%s\0' "$f"; fi; done | xargs -0 -r gofmt -l -s --)"
           test -z "$unformatted" || { printf '%s\n' "$unformatted"; exit 1; }
-      - name: Build
-        if: ${{ !cancelled() && steps.go-deps.outcome == 'success' }}
-        run: just build </dev/null
-      # Read-only diagnostics, separate from lint so its failure status is untouched.
-      - name: Read memory before Go lint
-        if: ${{ !cancelled() && steps.go-tools.outcome == 'success' }}
-        continue-on-error: true
+      - name: Vet the tagged Go packages
+        if: ${{ !cancelled() && steps.go-env.outcome == 'success' }}
         env:
-          LINT_MEMORY_PHASE: before
-        run: |
-          relative=$(awk -F: '$1 == "0" && $2 == "" { print $3; exit }' /proc/self/cgroup 2>/dev/null || :)
-          cgroup=/sys/fs/cgroup$relative
-          if [ ! -r "$cgroup/memory.events" ]; then cgroup=/sys/fs/cgroup; fi
-          printf '[go-lint-memory] %s\n' "$LINT_MEMORY_PHASE"
-          for metric in memory.max memory.current memory.peak; do
-            if [ -r "$cgroup/$metric" ] && read -r value < "$cgroup/$metric"; then
-              printf '%s %s\n' "$metric" "$value"
-            fi
-          done
-          for counters in memory.events memory.events.local; do
-            if [ -r "$cgroup/$counters" ]; then
-              awk -v label="$counters" '$1 == "max" || $1 == "oom" || $1 == "oom_kill" { print label, $0 }' "$cgroup/$counters"
-            else
-              printf '%s unavailable\n' "$counters"
-            fi
-          done
-          awk '$1 == "MemAvailable:" { print; exit }' /proc/meminfo
-      - name: Lint
-        id: go-lint
-        if: ${{ !cancelled() && steps.go-tools.outcome == 'success' }}
-        env:
-          # Limit Go build parallelism: the job cgroup killed two processes during lint.
-          GOFLAGS: -p=2
-        run: just lint-go </dev/null
-      - name: Read memory after Go lint
-        if: ${{ always() && steps.go-lint.outcome != 'skipped' }}
-        continue-on-error: true
-        env:
-          LINT_MEMORY_PHASE: after
-        run: |
-          relative=$(awk -F: '$1 == "0" && $2 == "" { print $3; exit }' /proc/self/cgroup 2>/dev/null || :)
-          cgroup=/sys/fs/cgroup$relative
-          if [ ! -r "$cgroup/memory.events" ]; then cgroup=/sys/fs/cgroup; fi
-          printf '[go-lint-memory] %s\n' "$LINT_MEMORY_PHASE"
-          for metric in memory.max memory.current memory.peak; do
-            if [ -r "$cgroup/$metric" ] && read -r value < "$cgroup/$metric"; then
-              printf '%s %s\n' "$metric" "$value"
-            fi
-          done
-          for counters in memory.events memory.events.local; do
-            if [ -r "$cgroup/$counters" ]; then
-              awk -v label="$counters" '$1 == "max" || $1 == "oom" || $1 == "oom_kill" { print label, $0 }' "$cgroup/$counters"
-            else
-              printf '%s unavailable\n' "$counters"
-            fi
-          done
-          awk '$1 == "MemAvailable:" { print; exit }' /proc/meminfo
-      - name: Verify generated artifacts
-        if: ${{ !cancelled() && steps.go-tools.outcome == 'success' }}
-        run: just gen-check </dev/null
+          GOFLAGS: -p=2 -mod=readonly -count=1
+        run: just _lint-go-vet </dev/null
+      - name: Check Go store imports
+        if: ${{ !cancelled() && steps.go-env.outcome == 'success' }}
+        run: just _lint-go-store-imports </dev/null
       - name: Check Go third-party notices
-        if: ${{ !cancelled() && steps.go-deps.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.go-env.outcome == 'success' }}
         run: just notices-check-go </dev/null
-      - name: Check workflow policy
-        if: ${{ !cancelled() && steps.go-tools.outcome == 'success' }}
-        run: just lint-workflows </dev/null
       - name: Provision checksum-locked validators
         timeout-minutes: 20
-        if: ${{ !cancelled() && steps.go-deps.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.go-env.outcome == 'success' }}
         env:
           SBOM_ARCH: ${{ runner.arch == 'ARM64' && 'arm64' || 'amd64' }}
         run: just sbom-contract "$RUNNER_TEMP/sbom-validators" "$SBOM_ARCH" </dev/null
+      # Regeneration can leave modified files behind when it fails.
+      - name: Verify generated artifacts
+        if: ${{ !cancelled() && steps.sqlc.outcome == 'success' }}
+        run: just gen-check </dev/null
 
   web-checks:
     name: Web checks
@@ -391,15 +376,9 @@ jobs:
           cache-dependency-path: |
             web/pnpm-lock.yaml
             workers/email-inbound/pnpm-lock.yaml
-      - name: Set up Go
-        timeout-minutes: 4
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: false
       - name: Install just
         if: ${{ runner.environment == 'github-hosted' }}
-        uses: rknightion/.github/.github/actions/setup-just@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0
+        uses: rknightion/.github/.github/actions/setup-just@296391240ac63a6a9b2d9a1682ff0fe0d96e04f6 # v1.65.0
       - name: Verify just comes from the runner image
         id: verify-just
         run: |
@@ -410,7 +389,7 @@ jobs:
       - name: Check formatting
         timeout-minutes: 6
         if: ${{ !cancelled() && steps.verify-just.outcome == 'success' }}
-        run: just fmt-check-web </dev/null
+        run: just _fmt-check-spa </dev/null
       - name: Typecheck SPA and test projects
         timeout-minutes: 10
         if: ${{ !cancelled() && steps.verify-just.outcome == 'success' }}
@@ -435,23 +414,7 @@ jobs:
         timeout-minutes: 6
         if: ${{ !cancelled() && steps.verify-just.outcome == 'success' }}
         run: just lint-worker </dev/null
-      - name: Test SPA
-        timeout-minutes: 20
-        if: ${{ !cancelled() && steps.verify-just.outcome == 'success' }}
-        run: just test-web --with-deps 1/3 </dev/null
-      - name: Download console bundle test dependencies
-        id: console-bundle-go-deps
-        timeout-minutes: 5
-        if: ${{ !cancelled() && steps.verify-just.outcome == 'success' }}
-        run: just _ci-go-deps ./internal/webui console_bundle </dev/null
-      # Test SPA has just built the bundle; this proves the server embeds and serves it.
-      - name: Check console bundle
-        timeout-minutes: 16
-        if: ${{ !cancelled() && steps.console-bundle-go-deps.outcome == 'success' }}
-        run: just --no-deps bundle-check </dev/null
 
-  # The first shard shares the bundle build above. Each additional runner
-  # builds its own copy for tests that serve the compiled console.
   web-unit:
     name: Web unit tests (${{ matrix.shard }})
     needs: [changes]
@@ -461,7 +424,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ['2/3', '3/3']
+        shard: ['1/3', '2/3', '3/3']
     steps:
       - name: Check out source
         timeout-minutes: 4
@@ -485,7 +448,7 @@ jobs:
             workers/email-inbound/pnpm-lock.yaml
       - name: Install just
         if: ${{ runner.environment == 'github-hosted' }}
-        uses: rknightion/.github/.github/actions/setup-just@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0
+        uses: rknightion/.github/.github/actions/setup-just@296391240ac63a6a9b2d9a1682ff0fe0d96e04f6 # v1.65.0
       - name: Verify just comes from the runner image
         id: verify-just
         run: |
@@ -498,6 +461,24 @@ jobs:
         env:
           SHARD: ${{ matrix.shard }}
         run: just test-web --with-deps "$SHARD" </dev/null
+      - name: Set up Go
+        id: bundle-go
+        if: ${{ !cancelled() && startsWith(matrix.shard, '1/') && steps.verify-just.outcome == 'success' }}
+        timeout-minutes: 4
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Download console bundle test dependencies
+        id: console-bundle-go-deps
+        timeout-minutes: 5
+        if: ${{ !cancelled() && steps.bundle-go.outcome == 'success' }}
+        run: just _ci-go-deps ./internal/webui console_bundle </dev/null
+      # Test SPA has just built the bundle; this proves the server embeds and serves it.
+      - name: Check console bundle
+        timeout-minutes: 16
+        if: ${{ !cancelled() && steps.console-bundle-go-deps.outcome == 'success' }}
+        run: just --no-deps bundle-check </dev/null
 
   python-checks:
     name: Python checks
@@ -513,7 +494,7 @@ jobs:
           persist-credentials: false
       - name: Install just
         if: ${{ runner.environment == 'github-hosted' }}
-        uses: rknightion/.github/.github/actions/setup-just@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0
+        uses: rknightion/.github/.github/actions/setup-just@296391240ac63a6a9b2d9a1682ff0fe0d96e04f6 # v1.65.0
       - name: Verify just comes from the runner image
         run: |
           command -v just >/dev/null 2>&1 || { echo '::error::just missing from the runner image'; exit 1; }
@@ -521,7 +502,7 @@ jobs:
           [ "$RUNNER_ENVIRONMENT" = github-hosted ] || [ "$just_path" = /usr/local/bin/just ] || { echo "::error::just on PATH is ${just_path}, not the runner image's /usr/local/bin/just"; exit 1; }
       - name: Set up uv
         timeout-minutes: 4
-        uses: rknightion/.github/.github/actions/setup-uv@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0
+        uses: rknightion/.github/.github/actions/setup-uv@296391240ac63a6a9b2d9a1682ff0fe0d96e04f6 # v1.65.0
       - name: Sync the locked Python tools
         timeout-minutes: 4
         env:
@@ -557,7 +538,7 @@ jobs:
           cache-dependency-path: spec/pnpm-lock.yaml
       - name: Install just
         if: ${{ runner.environment == 'github-hosted' }}
-        uses: rknightion/.github/.github/actions/setup-just@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0
+        uses: rknightion/.github/.github/actions/setup-just@296391240ac63a6a9b2d9a1682ff0fe0d96e04f6 # v1.65.0
       - name: Verify just comes from the runner image
         run: |
           command -v just >/dev/null 2>&1 || { echo '::error::just missing from the runner image'; exit 1; }
@@ -593,7 +574,7 @@ jobs:
       - name: Check the docs
         if: ${{ !cancelled() }}
         timeout-minutes: 4
-        uses: rknightion/.github/.github/actions/docs-check@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0
+        uses: rknightion/.github/.github/actions/docs-check@296391240ac63a6a9b2d9a1682ff0fe0d96e04f6 # v1.65.0
       - name: Clean up Go test containers
         if: ${{ always() && steps.go-test-env.outputs.testcontainers-session-id != '' }}
         timeout-minutes: 1
@@ -698,6 +679,9 @@ jobs:
         id: go-test-env
         timeout-minutes: 8
         uses: ./.github/actions/go-test-env
+        with:
+          cache-mode: none
+          test-runtime: 'false'
       - name: Decide the Go test scope
         if: steps.classify.outputs.docs_only != 'true'
         id: scope
@@ -733,8 +717,7 @@ jobs:
           echo "base=$base" >> "$GITHUB_OUTPUT"
           echo "::notice::Go test scope: $mode"
 
-  # The fast Go set, on every pull request and main push: runs in parallel with go-test-race once
-  # go-test-scope decides the mode.
+  # Targeted race tests and ADE fixtures. The guard jobs run beside this job.
   go-test-fast:
     name: Go fast tests
     needs: [changes, go-test-scope]
@@ -751,12 +734,10 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-          # Full history: the change base must exist, and the published-revisions append-only test
-          # compares against main.
+          # Full history: the change base and main must both exist for the selected tests.
           fetch-depth: 0
-      # A full-mode run leaves the tests to the race shards. Only the ADE fixtures can still run here,
-      # on a pull request that touches their paths. A diff that cannot be read sets up, so that the
-      # fixture step fails on it.
+      # In non-targeted modes only the ADE fixtures can run here, on a pull request that touches
+      # their paths. A diff that cannot be read sets up so the fixture step fails on it.
       - name: Decide whether the fast tests have anything to run
         id: fast-env
         env:
@@ -765,7 +746,7 @@ jobs:
         run: |
           set -euo pipefail
           needed=true
-          if [ "$GO_MODE" = full ]; then
+          if [ "$GO_MODE" != targeted ]; then
             if [ "$EVENT" != pull_request ]; then
               needed=false
             elif changed="$(git diff --name-only --no-renames "$GO_FAST_BASE" HEAD -- \
@@ -779,19 +760,14 @@ jobs:
         if: steps.fast-env.outputs.needed != 'false'
         timeout-minutes: 8
         uses: ./.github/actions/go-test-env
-      - name: Run the fast Go tests
+      - name: Run the targeted Go race tests
         if: ${{ needs.go-test-scope.outputs.mode == 'targeted' }}
         env:
           # CI reports every failing package; only the gate stops at the first.
           GATE_FAIL_FAST: "0"
           BREWMDM_GO_QUARANTINE: "1"
           TESTCONTAINERS_SESSION_ID: ${{ steps.go-test-env.outputs.testcontainers-session-id }}
-        run: just test-go-fast </dev/null
-      - name: Run the guard tests
-        if: ${{ needs.go-test-scope.outputs.mode == 'split' || needs.go-test-scope.outputs.mode == 'deferred' }}
-        env:
-          TESTCONTAINERS_SESSION_ID: ${{ steps.go-test-env.outputs.testcontainers-session-id }}
-        run: just test-go-guards </dev/null
+        run: just test-go-scope-shard 1 1 </dev/null
       - name: Run the ADE fixture suites
         if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.go-test-env.outcome == 'success' }}
         env:
@@ -804,6 +780,45 @@ jobs:
           if [ -n "$changed" ]; then
             just test-go-ade-fixtures </dev/null
           fi
+      - name: Clean up Go test containers
+        if: ${{ always() && steps.go-test-env.outputs.testcontainers-session-id != '' }}
+        timeout-minutes: 1
+        uses: ./.github/actions/go-test-cleanup
+        with:
+          testcontainers-session-id: ${{ steps.go-test-env.outputs.testcontainers-session-id }}
+
+  go-test-guards:
+    name: Go guard tests (${{ matrix.shard }})
+    needs: [changes, go-test-scope]
+    if: >-
+      ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' && needs.go-test-scope.result == 'success' &&
+          contains(fromJSON('["targeted", "split", "deferred"]'), needs.go-test-scope.outputs.mode) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [server, schema, other]
+    env:
+      GO_TEST_TIMEOUT: 30m
+    steps:
+      - name: Check out source
+        timeout-minutes: 4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Full history: the change base must exist, and the published-revisions append-only test
+          # compares against main.
+          fetch-depth: 0
+      - name: Set up the Go test environment
+        id: go-test-env
+        timeout-minutes: 8
+        uses: ./.github/actions/go-test-env
+      - name: Run the guard tests
+        env:
+          SHARD: ${{ matrix.shard }}
+          TESTCONTAINERS_SESSION_ID: ${{ steps.go-test-env.outputs.testcontainers-session-id }}
+        run: just test-go-guards internal/gaterecipe/go-guard-tests.txt "$SHARD" </dev/null
       - name: Clean up Go test containers
         if: ${{ always() && steps.go-test-env.outputs.testcontainers-session-id != '' }}
         timeout-minutes: 1
@@ -887,230 +902,24 @@ jobs:
 
   container:
     name: Non-root container
-    # Gated on the compile only. Fanning this out behind every other job made a
-    # ~2 minute image build wait for the slowest job in the run before it even
-    # started; the other jobs still fail the run on their own.
-    needs: [changes, go-checks]
-    if: ${{ needs.changes.outputs.docs_only != 'true' }}
-    # One Buildx builder per job. The Dockerfile uses $BUILDPLATFORM and GOARCH to
-    # cross-compile both main-push platforms without emulation or a merge job.
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    needs: [changes]
+    if: ${{ needs.changes.outputs.docs_only != 'true' && github.event_name != 'push' }}
     permissions:
       contents: read
-      packages: write # push to ghcr.io/m7kni/brewmdm-control-plane
-    env:
-      PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-      PROTOCOL_REF: 6db5c3cda055ebb513e7e8233df8672ff34fd1dc
-      # Match the unpublished OCI rehearsal. Minimum provenance omits build argument values.
-      IMAGE_PROVENANCE: mode=min
-      IMAGE_SBOM: generator=docker.io/docker/buildkit-syft-scanner@sha256:a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430
-    steps:
-      - name: Check out source
-        timeout-minutes: 4
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+    uses: ./.github/workflows/ci-image.yml
 
-      - name: Set up Go for the availability list
-        if: ${{ env.PUBLISH == 'true' }}
-        timeout-minutes: 4
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: false
-      - name: Install just for the availability list
-        if: ${{ env.PUBLISH == 'true' && runner.environment == 'github-hosted' }}
-        uses: rknightion/.github/.github/actions/setup-just@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0
-      - name: Refresh availability for both platforms before publishing
-        if: ${{ env.PUBLISH == 'true' }}
-        timeout-minutes: 12
-        run: just availability-index-refresh release </dev/null
+  container-publish:
+    name: Publish non-root container
+    # Operators can pull the main tag, so publication waits for the compile, lint, generated
+    # files and policy. Two pull requests can each pass and fail together. The tests gate
+    # ci-success independently of the registry push.
+    needs: [changes, go-build, go-lint, go-checks]
+    if: ${{ needs.changes.outputs.docs_only != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/ci-image.yml
 
-      - name: Check out the protocol dependency
-        timeout-minutes: 4
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: m7kni/brewmdm-protocol
-          ref: ${{ env.PROTOCOL_REF }}
-          path: .private-dependencies/protocol
-          persist-credentials: false
-
-      - name: Assert the protocol dependency is at the pinned commit
-        env:
-          DEP_PATH: .private-dependencies/protocol
-          DEP_REF: ${{ env.PROTOCOL_REF }}
-        run: |
-          set -euo pipefail
-          # Check that the actual checkout matches the expected immutable commit.
-          actual=$(git -C "$GITHUB_WORKSPACE/$DEP_PATH" rev-parse HEAD)
-          if [ "$actual" != "$DEP_REF" ]; then
-            echo "::error::protocol dependency is at ${actual}, expected ${DEP_REF}"
-            exit 1
-          fi
-
-      - name: Compute image coordinates
-        id: coords
-        env:
-          REGISTRY: ghcr.io
-          REPOSITORY: ${{ github.repository }}
-          REF_NAME: ${{ github.ref_name }}
-          FULL_SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-
-          # GHCR requires a lowercase image name; slashes in refs are not legal in tags.
-          name=$(printf '%s' "$REPOSITORY" | tr '[:upper:]' '[:lower:]')
-          image="${REGISTRY}/${name}"
-          slug=$(printf '%s' "$REF_NAME" | tr -c 'A-Za-z0-9._-' '-')
-          short=$(printf '%s' "$FULL_SHA" | cut -c1-7)
-          commit_tag="${slug}-${short}"
-
-          {
-            echo "image=${image}"
-            echo "commit_tag=${commit_tag}"
-            echo "short_sha=${short}"
-          } >> "$GITHUB_OUTPUT"
-
-          if [ "$PUBLISH" = "true" ]; then
-            {
-              echo 'tags<<__TAGS__'
-              echo "${image}:${commit_tag}"
-              echo "${image}:${slug}"
-              echo '__TAGS__'
-              echo "provenance=$IMAGE_PROVENANCE"
-              echo "sbom=$IMAGE_SBOM"
-            } >> "$GITHUB_OUTPUT"
-          else
-            {
-              echo 'tags='
-              echo 'provenance=false'
-              echo 'sbom=false'
-            } >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Compute OCI labels
-        id: labels
-        env:
-          REPOSITORY: ${{ github.repository }}
-          SERVER_URL: ${{ github.server_url }}
-          FULL_SHA: ${{ github.sha }}
-          REF_NAME: ${{ github.ref_name }}
-          RUN_ID: ${{ github.run_id }}
-          SHORT_SHA: ${{ steps.coords.outputs.short_sha }}
-        run: |
-          set -euo pipefail
-          # Deploy verifies the full 40-character SHA, not the shortened tag suffix.
-          {
-            echo 'labels<<__LABELS__'
-            echo "org.opencontainers.image.revision=${FULL_SHA}"
-            echo "org.opencontainers.image.source=${SERVER_URL}/${REPOSITORY}"
-            echo "org.opencontainers.image.url=${SERVER_URL}/${REPOSITORY}"
-            echo "org.opencontainers.image.version=${REF_NAME}-${SHORT_SHA}"
-            echo "org.opencontainers.image.created=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-            echo "org.opencontainers.image.title=${REPOSITORY##*/}"
-            echo "org.opencontainers.image.vendor=brewmdm"
-            echo "com.github.actions.run-url=${SERVER_URL}/${REPOSITORY}/actions/runs/${RUN_ID}"
-            echo '__LABELS__'
-          } >> "$GITHUB_OUTPUT"
-
-      - name: Set up Buildx
-        id: builder
-        continue-on-error: true
-        timeout-minutes: 4
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-        with:
-          version: v0.39.1
-          cache-binary: false
-
-      - name: Retry Buildx setup
-        if: ${{ steps.builder.outcome != 'success' }}
-        timeout-minutes: 4
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-        with:
-          version: v0.39.1
-          cache-binary: false
-
-      - name: Log in to the registry
-        id: registry
-        continue-on-error: true
-        if: ${{ env.PUBLISH == 'true' }}
-        timeout-minutes: 4
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ github.token }}
-
-      - name: Retry registry login
-        if: ${{ env.PUBLISH == 'true' && steps.registry.outcome != 'success' }}
-        timeout-minutes: 4
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ github.token }}
-
-      - name: Build${{ env.PUBLISH == 'true' && ' and push' || '' }}
-        id: build
-        continue-on-error: true
-        timeout-minutes: 18
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: ./Dockerfile
-          build-contexts: protocol=./.private-dependencies/protocol
-          platforms: ${{ env.PUBLISH == 'true' && 'linux/amd64,linux/arm64' || 'linux/amd64' }}
-          labels: ${{ steps.labels.outputs.labels }}
-          tags: ${{ steps.coords.outputs.tags }}
-          # PR and manual builds run the full native amd64 build but export no image.
-          outputs: ${{ env.PUBLISH == 'true' && 'type=image,push=true' || 'type=cacheonly' }}
-          provenance: ${{ steps.coords.outputs.provenance }}
-          sbom: ${{ steps.coords.outputs.sbom }}
-          # Keep the Dockerfile's revision label and the label override above in agreement.
-          build-args: BREWMDM_BUILD_COMMIT_SHA=${{ github.sha }}
-
-      - name: Retry the image build on the same builder and tags
-        id: rebuild
-        if: ${{ steps.build.outcome == 'failure' }}
-        timeout-minutes: 18
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: ./Dockerfile
-          build-contexts: protocol=./.private-dependencies/protocol
-          platforms: ${{ env.PUBLISH == 'true' && 'linux/amd64,linux/arm64' || 'linux/amd64' }}
-          labels: ${{ steps.labels.outputs.labels }}
-          tags: ${{ steps.coords.outputs.tags }}
-          # PR and manual builds run the full native amd64 build but export no image.
-          outputs: ${{ env.PUBLISH == 'true' && 'type=image,push=true' || 'type=cacheonly' }}
-          provenance: ${{ steps.coords.outputs.provenance }}
-          sbom: ${{ steps.coords.outputs.sbom }}
-          # Keep the Dockerfile's revision label and the label override above in agreement.
-          build-args: BREWMDM_BUILD_COMMIT_SHA=${{ github.sha }}
-
-      - name: Summarise what was published
-        if: ${{ env.PUBLISH == 'true' }}
-        env:
-          IMAGE: ${{ steps.coords.outputs.image }}
-          COMMIT_TAG: ${{ steps.coords.outputs.commit_tag }}
-          DIGEST: ${{ steps.rebuild.outputs.digest || steps.build.outputs.digest }}
-          FULL_SHA: ${{ github.sha }}
-        run: |
-          set -euo pipefail
-          {
-            echo "### Published image"
-            echo
-            echo '| field | value |'
-            echo '| --- | --- |'
-            echo "| image | \`${IMAGE}\` |"
-            echo "| commit tag | \`${COMMIT_TAG}\` |"
-            echo "| digest | \`${DIGEST}\` |"
-            echo "| revision label | \`${FULL_SHA}\` |"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-  # Check release metadata without a registry login, a package write token or a release tag.
-  # Keep this on internal PRs only. It neither replaces nor feeds the edge publisher above.
   image-rehearsal:
     name: Private OCI image rehearsal
     needs: [changes]
@@ -1176,7 +985,7 @@ jobs:
 
       - name: Install just
         if: ${{ runner.environment == 'github-hosted' }}
-        uses: rknightion/.github/.github/actions/setup-just@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0
+        uses: rknightion/.github/.github/actions/setup-just@296391240ac63a6a9b2d9a1682ff0fe0d96e04f6 # v1.65.0
       - name: Build and verify an unpublished OCI index
         timeout-minutes: 38
         run: |
@@ -1222,6 +1031,8 @@ jobs:
     if: always()
     needs:
       - changes
+      - go-build
+      - go-lint
       - go-checks
       - web-checks
       - web-unit
@@ -1229,9 +1040,11 @@ jobs:
       - spec-checks
       - go-test-scope
       - go-test-fast
+      - go-test-guards
       - go-test-race
       - console-smoke
       - container
+      - container-publish
       - image-rehearsal
       - docs-tests
     steps:
@@ -1251,6 +1064,8 @@ jobs:
           DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
           RUN_WEB: ${{ needs.changes.outputs.run_web }}
           RUN_PYTHON: ${{ needs.changes.outputs.run_python }}
+          GO_BUILD: ${{ needs.go-build.result }}
+          GO_LINT: ${{ needs.go-lint.result }}
           GO_CHECKS: ${{ needs.go-checks.result }}
           WEB_UNIT: ${{ needs.web-unit.result }}
           WEB_CHECKS: ${{ needs.web-checks.result }}
@@ -1258,10 +1073,13 @@ jobs:
           SPEC_CHECKS: ${{ needs.spec-checks.result }}
           GO_SCOPE: ${{ needs.go-test-scope.result }}
           GO_FAST: ${{ needs.go-test-fast.result }}
+          GO_GUARDS: ${{ needs.go-test-guards.result }}
           GO_RACE: ${{ needs.go-test-race.result }}
           GO_MODE: ${{ needs.go-test-scope.outputs.mode }}
           CONSOLE_SMOKE: ${{ needs.console-smoke.result }}
           CONTAINER: ${{ needs.container.result }}
+          CONTAINER_PUBLISH: ${{ needs.container-publish.result }}
+          PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
           REHEARSAL_REQUIRED: ${{ needs.changes.outputs.image_rehearsal_required }}
           REHEARSAL: ${{ needs.image-rehearsal.result }}
           RUN_DOCS: ${{ needs.changes.outputs.run_docs }}
@@ -1286,20 +1104,31 @@ jobs:
             true:docs)
               [[ "$RUN_DOCS" = true && "$RUN_WEB" = false && "$RUN_PYTHON" = false ]]
               code=false
-              race=false ;;
-            false:targeted) code=true; race=false ;;
+              race=false; guards=false ;;
+            false:targeted) code=true; race=false; guards=true ;;
             false:deferred)
               [[ "${GITHUB_EVENT_NAME:-}" = push ]]
               code=true
-              race=false ;;
-            false:full|false:split) code=true; race=true ;;
+              race=false; guards=true ;;
+            false:full) code=true; race=true; guards=false ;;
+            false:split) code=true; race=true; guards=true ;;
             *) echo "::error::Missing or inconsistent classification and Go scope"; exit 1 ;;
           esac
+          check "Go build" "$code" "$GO_BUILD"
+          check "Go lint" "$code" "$GO_LINT"
           check "Go checks" "$code" "$GO_CHECKS"
           check "Go fast tests" "$code" "$GO_FAST"
+          check "Go guard tests" "$guards" "$GO_GUARDS"
           check "Go race tests" "$race" "$GO_RACE"
           check "formal specs" "$code" "$SPEC_CHECKS"
-          check container "$code" "$CONTAINER"
+          if [[ "$PUBLISH" == true ]]; then
+            check container false "$CONTAINER"
+            check "container publication" "$code" "$CONTAINER_PUBLISH"
+          else
+            [[ "$PUBLISH" == false ]]
+            check container "$code" "$CONTAINER"
+            check "container publication" false "$CONTAINER_PUBLISH"
+          fi
       # Read at completion, including a rerun after release. Workflow variables would
       # have captured the hold at dispatch. Never hold a maintainer's pull request.
       - name: Check Renovate queue ownership

@@ -1,0 +1,224 @@
+name: Non-root image
+
+on:
+  workflow_call:
+
+# The CI caller grants contents: read for the build and packages: write only
+# for the main push that publishes.
+jobs:
+  image:
+    name: Build image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      PROTOCOL_REF: 6db5c3cda055ebb513e7e8233df8672ff34fd1dc
+      # Match the unpublished OCI rehearsal. Minimum provenance omits build argument values.
+      IMAGE_PROVENANCE: mode=min
+      IMAGE_SBOM: generator=docker.io/docker/buildkit-syft-scanner@sha256:a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430
+    steps:
+      - name: Check out source
+        timeout-minutes: 4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go for the availability list
+        if: ${{ env.PUBLISH == 'true' }}
+        timeout-minutes: 4
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Install just for the availability list
+        if: ${{ env.PUBLISH == 'true' && runner.environment == 'github-hosted' }}
+        uses: rknightion/.github/.github/actions/setup-just@296391240ac63a6a9b2d9a1682ff0fe0d96e04f6 # v1.65.0
+      - name: Refresh availability for both platforms before publishing
+        if: ${{ env.PUBLISH == 'true' }}
+        timeout-minutes: 12
+        run: just availability-index-refresh release </dev/null
+
+      - name: Check out the protocol dependency
+        timeout-minutes: 4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: m7kni/brewmdm-protocol
+          ref: ${{ env.PROTOCOL_REF }}
+          path: .private-dependencies/protocol
+          persist-credentials: false
+
+      - name: Assert the protocol dependency is at the pinned commit
+        env:
+          DEP_PATH: .private-dependencies/protocol
+          DEP_REF: ${{ env.PROTOCOL_REF }}
+        run: |
+          set -euo pipefail
+          # Check that the actual checkout matches the expected immutable commit.
+          actual=$(git -C "$GITHUB_WORKSPACE/$DEP_PATH" rev-parse HEAD)
+          if [ "$actual" != "$DEP_REF" ]; then
+            echo "::error::protocol dependency is at ${actual}, expected ${DEP_REF}"
+            exit 1
+          fi
+
+      - name: Compute image coordinates
+        id: coords
+        env:
+          REGISTRY: ghcr.io
+          REPOSITORY: ${{ github.repository }}
+          REF_NAME: ${{ github.ref_name }}
+          FULL_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          # GHCR requires a lowercase image name; slashes in refs are not legal in tags.
+          name=$(printf '%s' "$REPOSITORY" | tr '[:upper:]' '[:lower:]')
+          image="${REGISTRY}/${name}"
+          slug=$(printf '%s' "$REF_NAME" | tr -c 'A-Za-z0-9._-' '-')
+          short=$(printf '%s' "$FULL_SHA" | cut -c1-7)
+          commit_tag="${slug}-${short}"
+
+          {
+            echo "image=${image}"
+            echo "commit_tag=${commit_tag}"
+            echo "short_sha=${short}"
+          } >> "$GITHUB_OUTPUT"
+
+          if [ "$PUBLISH" = "true" ]; then
+            {
+              echo 'tags<<__TAGS__'
+              echo "${image}:${commit_tag}"
+              echo "${image}:${slug}"
+              echo '__TAGS__'
+              echo "provenance=$IMAGE_PROVENANCE"
+              echo "sbom=$IMAGE_SBOM"
+            } >> "$GITHUB_OUTPUT"
+          else
+            {
+              echo 'tags='
+              echo 'provenance=false'
+              echo 'sbom=false'
+            } >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Compute OCI labels
+        id: labels
+        env:
+          REPOSITORY: ${{ github.repository }}
+          SERVER_URL: ${{ github.server_url }}
+          FULL_SHA: ${{ github.sha }}
+          REF_NAME: ${{ github.ref_name }}
+          RUN_ID: ${{ github.run_id }}
+          SHORT_SHA: ${{ steps.coords.outputs.short_sha }}
+        run: |
+          set -euo pipefail
+          # Deploy verifies the full 40-character SHA, not the shortened tag suffix.
+          {
+            echo 'labels<<__LABELS__'
+            echo "org.opencontainers.image.revision=${FULL_SHA}"
+            echo "org.opencontainers.image.source=${SERVER_URL}/${REPOSITORY}"
+            echo "org.opencontainers.image.url=${SERVER_URL}/${REPOSITORY}"
+            echo "org.opencontainers.image.version=${REF_NAME}-${SHORT_SHA}"
+            echo "org.opencontainers.image.created=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "org.opencontainers.image.title=${REPOSITORY##*/}"
+            echo "org.opencontainers.image.vendor=brewmdm"
+            echo "com.github.actions.run-url=${SERVER_URL}/${REPOSITORY}/actions/runs/${RUN_ID}"
+            echo '__LABELS__'
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Set up Buildx
+        id: builder
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          version: v0.39.1
+          cache-binary: false
+
+      - name: Retry Buildx setup
+        if: ${{ steps.builder.outcome != 'success' }}
+        timeout-minutes: 4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          version: v0.39.1
+          cache-binary: false
+
+      - name: Log in to the registry
+        id: registry
+        continue-on-error: true
+        if: ${{ env.PUBLISH == 'true' }}
+        timeout-minutes: 4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Retry registry login
+        if: ${{ env.PUBLISH == 'true' && steps.registry.outcome != 'success' }}
+        timeout-minutes: 4
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Build${{ env.PUBLISH == 'true' && ' and push' || '' }}
+        id: build
+        continue-on-error: true
+        timeout-minutes: 18
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ./Dockerfile
+          build-contexts: protocol=./.private-dependencies/protocol
+          platforms: ${{ env.PUBLISH == 'true' && 'linux/amd64,linux/arm64' || 'linux/amd64' }}
+          labels: ${{ steps.labels.outputs.labels }}
+          tags: ${{ steps.coords.outputs.tags }}
+          # PR and manual builds run the full native amd64 build but export no image.
+          outputs: ${{ env.PUBLISH == 'true' && 'type=image,push=true' || 'type=cacheonly' }}
+          provenance: ${{ steps.coords.outputs.provenance }}
+          sbom: ${{ steps.coords.outputs.sbom }}
+          # Keep the Dockerfile's revision label and the label override above in agreement.
+          build-args: BREWMDM_BUILD_COMMIT_SHA=${{ github.sha }}
+
+      - name: Retry the image build on the same builder and tags
+        id: rebuild
+        if: ${{ steps.build.outcome == 'failure' }}
+        timeout-minutes: 18
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ./Dockerfile
+          build-contexts: protocol=./.private-dependencies/protocol
+          platforms: ${{ env.PUBLISH == 'true' && 'linux/amd64,linux/arm64' || 'linux/amd64' }}
+          labels: ${{ steps.labels.outputs.labels }}
+          tags: ${{ steps.coords.outputs.tags }}
+          # PR and manual builds run the full native amd64 build but export no image.
+          outputs: ${{ env.PUBLISH == 'true' && 'type=image,push=true' || 'type=cacheonly' }}
+          provenance: ${{ steps.coords.outputs.provenance }}
+          sbom: ${{ steps.coords.outputs.sbom }}
+          # Keep the Dockerfile's revision label and the label override above in agreement.
+          build-args: BREWMDM_BUILD_COMMIT_SHA=${{ github.sha }}
+
+      - name: Summarise what was published
+        if: ${{ env.PUBLISH == 'true' }}
+        env:
+          IMAGE: ${{ steps.coords.outputs.image }}
+          COMMIT_TAG: ${{ steps.coords.outputs.commit_tag }}
+          DIGEST: ${{ steps.rebuild.outputs.digest || steps.build.outputs.digest }}
+          FULL_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          {
+            echo "### Published image"
+            echo
+            echo '| field | value |'
+            echo '| --- | --- |'
+            echo "| image | \`${IMAGE}\` |"
+            echo "| commit tag | \`${COMMIT_TAG}\` |"
+            echo "| digest | \`${DIGEST}\` |"
+            echo "| revision label | \`${FULL_SHA}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Check release metadata without a registry login, a package write token or a release tag.
+  # Keep this on internal PRs only. It neither replaces nor feeds the edge publisher above.
