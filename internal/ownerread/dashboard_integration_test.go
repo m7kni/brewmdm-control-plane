@@ -562,3 +562,44 @@ func TestDashboardIgnoresDeclarationReportFromEarlierAuthenticationGeneration(t 
 		t.Fatalf("new-generation report not rolled up: %+v, %v", renewed.MDMDeclarations, err)
 	}
 }
+
+func TestDashboardDistinguishesLinuxOnlyFromEmptyAndMixedFleets(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	h := startAuthoritativeOwnerReadSchema(t)
+	owner := seedOwnerReadSession(ctx, t, h, "owner", "general", "active", false)
+	service := newOwnerReadTestService(t, h, 10)
+	check := func(stage string, want bool) {
+		t.Helper()
+		result, err := service.Dashboard(ctx, owner)
+		if err != nil || result.Liveness == nil {
+			t.Fatalf("%s: missing liveness: %v", stage, err)
+		}
+		raw, err := json.Marshal(result.Liveness)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var tile struct {
+			LinuxOnly bool `json:"linuxOnly"`
+		}
+		if err := json.Unmarshal(raw, &tile); err != nil || tile.LinuxOnly != want {
+			t.Fatalf("%s: linuxOnly=%v, want %v: %v", stage, tile.LinuxOnly, want, err)
+		}
+	}
+	check("empty", false)
+	seedOwnerReadDeviceWithPlatform(ctx, t, h, owner.UserID, "Build", "lab", "linux", time.Now().UTC())
+	check("Linux before its first report", true)
+	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO mdm_devices(device_channel_id,platform,model_family,operating_system,authentication_generation)
+ VALUES('tablet','ios','iPad','iPadOS',gen_random_uuid());
+ INSERT INTO mdm_enrolments(id,normalised_id,device_channel_id,enrolment_type,last_seen_at,enabled,token_update_tally,topic,push_magic,token_hex)
+ VALUES(gen_random_uuid(),'tablet','tablet','device',now(),true,1,'topic','magic','aa')`); err != nil {
+		t.Fatal(err)
+	}
+	check("Linux and MDM", false)
+	if _, err := h.ApplicationPool().Exec(ctx, `UPDATE mdm_enrolments SET checked_out=true WHERE device_channel_id='tablet'`); err != nil {
+		t.Fatal(err)
+	}
+	check("Apple device checked out", true)
+	seedOwnerReadDevice(ctx, t, h, owner.UserID, "Studio", "lab", time.Now().UTC())
+	check("mixed agents", false)
+}

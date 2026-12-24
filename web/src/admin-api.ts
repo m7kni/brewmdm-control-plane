@@ -1570,6 +1570,7 @@ export interface FleetDashboard {
     readonly neverSeen: number | null
     readonly retired: number
     readonly observedAt: string | null
+    readonly linuxOnly?: boolean
     readonly currentByManagement?: DashboardManagementCounts
     readonly staleByManagement?: DashboardManagementCounts
   }
@@ -5301,7 +5302,8 @@ function parseFleetDashboard(value: unknown): FleetDashboard {
 		result.policyDeviation = tile as unknown as NonNullable<FleetDashboard['policyDeviation']>
 	}
 	if (record.liveness !== undefined) {
-		const tile = responseRecord(record.liveness, ['current', 'stale', 'neverSeen', 'retired', 'observedAt'], ['currentByManagement', 'staleByManagement'])
+		const tile = responseRecord(record.liveness, ['current', 'stale', 'neverSeen', 'retired', 'observedAt'], ['currentByManagement', 'staleByManagement', 'linuxOnly'])
+		if (tile.linuxOnly !== undefined && typeof tile.linuxOnly !== 'boolean') throw ConsoleAPIError.invalidResponse()
 		if (!isCount(tile.current) || !isCount(tile.stale) || !(tile.neverSeen === null || isCount(tile.neverSeen)) || !isCount(tile.retired) || !isNullableUTCTimestamp(tile.observedAt)) throw ConsoleAPIError.invalidResponse()
 		if (tile.currentByManagement !== undefined) validateDashboardManagementCounts(tile.currentByManagement, tile.current)
 		if (tile.staleByManagement !== undefined) validateDashboardManagementCounts(tile.staleByManagement, tile.stale)

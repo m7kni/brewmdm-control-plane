@@ -231,7 +231,15 @@ func (h *adeHTTPHandler) issue(w http.ResponseWriter, r *http.Request, claims ma
 	}
 	issuer.platformSSO = admission
 	issuer.signInAttempt = attempt
-	profile, platform, err := issuer.Issue(r.Context(), claims)
+	// Issue rechecks the authenticated attempt and rolls back its
+	// reservation before returning. Never replay the callback.
+	var profile Profile
+	var platform Platform
+	err = runADETransaction(r.Context(), attempt, func() error {
+		var issueErr error
+		profile, platform, issueErr = issuer.Issue(r.Context(), claims)
+		return issueErr
+	})
 	defer clear(profile.Payload)
 	defer clear(profile.Signed)
 	switch {

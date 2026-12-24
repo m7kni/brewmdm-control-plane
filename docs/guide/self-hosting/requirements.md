@@ -54,24 +54,26 @@ obtain or configure it.
 - For Apple MDM, an **asset origin** distinct from the others. The server needs it to start its MDM
   services. Declarative assets are served from it only if you run the asset listener.
 - Publicly trusted TLS certificates for every origin that devices use, meeting Apple's App Transport
-  Security baseline. Details in [network and TLS](network-and-tls.md).
+  Security baseline for Apple devices. Details in [network and TLS](network-and-tls.md).
 
 ## Outbound network access
 
 The control plane makes outbound HTTPS requests, apart from the exception below. Allow them from the
 host, and never route them through a proxy that rewrites TLS.
 
-- Apple: the device enrolment service, the Apple Business API and its token endpoint, the Apps and
+- For Apple MDM, the device enrolment service, the Apple Business API and its token endpoint, the Apps and
   Books service (`vpp.itunes.apple.com`) and its content metadata lookup
   (`uclient-api.itunes.apple.com`) if you use Apps and Books, the software update catalogue, and
   Apple's push service for waking devices. Without the content metadata lookup no app's bundle
   identifier is verified, so no assigned app is installed.
-- The vendor signing service used to sign the push certificate request (see [Apple setup](apple.md)).
+- For Apple MDM, the vendor signing service used to sign the push certificate request (see [Apple setup](apple.md)).
 - Your identity provider's discovery, authorisation, token and key endpoints.
 - Optional: the SCEP URL of your own certificate authority, if it issues device identities. This one can use
   plain HTTP and a private address. See [external enrolment CA](external-enrolment-ca.md#prepare-your-ca).
 - Optional: an OTLP telemetry endpoint, an email provider and the public vulnerability sources the
   advisory feature reads.
+
+For [Linux enrolment](../getting-started/index.md#enrol-a-linux-machine), the machine running the install commands also needs HTTPS access to GitHub to download and verify the release.
 
 ## Services and accounts
 

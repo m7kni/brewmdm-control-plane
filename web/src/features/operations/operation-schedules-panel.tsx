@@ -1014,7 +1014,11 @@ function CreateSchedulePanel({
               onChange={(event) => setNotAfter(event.target.value)}
             />
           </Field>
-          <Field id="schedule-target-mode" label="Target selection">
+          <Field
+            id="schedule-target-mode"
+            label="Target selection"
+            hint="Choose Macs only. A group that includes Linux devices cannot run a scheduled operation."
+          >
             <NativeSelect
               value={targetMode}
               disabled={busy}
@@ -1120,8 +1124,8 @@ function CreateSchedulePanel({
             ) : null}
             {endpointState === 'ready' && activeDevices.length === 0 ? (
               <EmptyState
-                title="No active devices found"
-                description="Change the search or enrol a device before creating a schedule."
+                title="No active Macs found"
+                description="Try another search or choose a group of Macs. Linux formula changes cannot be scheduled. Open the device’s Software tab to change one formula."
               />
             ) : null}
             {activeDevices.length > 0 ? (
