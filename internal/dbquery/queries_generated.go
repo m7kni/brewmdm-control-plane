@@ -3928,6 +3928,7 @@ var handwritten = map[digest]Metadata{
 	{0xd7687943735d4ae0, 0x258a6b00be82c44c}: {Name: "groups.Service.readEndpointVerdicts", Operation: "SELECT"},
 	{0xd76c528c965f0495, 0xc615072e240a91eb}: {Name: "onboarding.lockOnboarding", Operation: "SELECT"},
 	{0xd76c8d33a78e3c44, 0xb7c7d20a06727205}: {Name: "fleetsim.Fleet.seedPolicyFoundation", Operation: "INSERT"},
+	{0xd7733973e3b5e146, 0x46765fa64022dd06}: {Name: "layercompose.Authoring.PreviewGroupProfile", Operation: "SELECT"},
 	{0xd779d12ebf533096, 0x064f89b1feb90934}: {Name: "appsbooks.CatalogueService.readIOSApps", Operation: "SELECT"},
 	{0xd782d0b28674459c, 0x073fb6ed7664e4ea}: {Name: "applebusiness.ActivityService.submit#3", Operation: "INSERT"},
 	{0xd78387a99699b170, 0x1cc919b14f15dfa7}: {Name: "mirrormaterialization.postgresTransaction.AdmissibleOperation", Operation: "SELECT"},
