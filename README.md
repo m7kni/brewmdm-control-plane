@@ -83,4 +83,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the frozen seams and per-domain layou
 
 ## Licence
 
-See [LICENSE](LICENSE) for the control-plane source licence (GNU AGPLv3). Bundled third-party material may carry separate notices and terms. See the [ProfileManifests attribution](tools/profilemanifests/NOTICE.md) for the app settings catalogue.
+Copyright (C) 2026 The BrewMDM authors. See [LICENSE](LICENSE) for the control-plane source licence (GNU AGPLv3). Bundled third-party material may carry separate notices and terms. See the [ProfileManifests attribution](tools/profilemanifests/NOTICE.md) for the app settings catalogue.
