@@ -13,6 +13,7 @@ import {
   type TableSort,
 } from '../../components'
 import { consoleHref } from '../../lib/console-links'
+import { useAppliedDraft } from '../../lib/use-applied-draft'
 import { useConsoleQuery } from '../../lib/use-console-query'
 import {
   createRuntimeSettingsApi,
@@ -96,7 +97,10 @@ export function Directory({
   const { hasCapability } = useCapabilities()
   const [parameters, setParameters] = useSearchParams()
   const query = parameters.get('q') ?? ''
+  const [queryDraft, setQueryDraft] = useAppliedDraft(query)
   function setQuery(next: string) {
+    // Keep the input current while the router applies the search.
+    setQueryDraft(next)
     const search = new URLSearchParams(parameters)
     if (next === '') search.delete('q')
     else search.set('q', next)
@@ -175,7 +179,7 @@ export function Directory({
         <Field id="settings-directory-search" label="Find a setting">
           <Input
             type="search"
-            value={query}
+            value={queryDraft}
             placeholder="For example Lost Mode, quiet hours or sign-in"
             onChange={(event) => setQuery(event.currentTarget.value)}
           />

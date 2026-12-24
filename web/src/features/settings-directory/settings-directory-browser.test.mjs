@@ -145,12 +145,26 @@ test(
         return route.fulfill({ status: 404, json: { error: 'not-found' } })
       })
 
+      // Setup also reads runtime settings. Wait for the All settings read.
+      const waitForDirectoryRead = () =>
+        page.waitForResponse(
+          (response) =>
+            response.url() === `${origin}/api/v1/settings/runtime` &&
+            response.ok() &&
+            response.request().headers()['referer']?.split('?')[0] ===
+              `${origin}/settings/all`,
+        )
       await page.goto(`${origin}/settings`)
-      await page
-        .getByRole('link', { name: 'All settings', exact: true })
-        .click()
+      await Promise.all([
+        waitForDirectoryRead(),
+        page.getByRole('link', { name: 'All settings', exact: true }).click(),
+      ])
       await expect(
         page.getByRole('heading', { name: 'All settings' }),
+      ).toBeVisible()
+      // The proposal links can render before the runtime settings are read.
+      await expect(
+        page.getByRole('link', { name: editable.label, exact: true }),
       ).toBeVisible()
       const search = page.getByRole('searchbox', { name: 'Find a setting' })
       for (const term of ['package assignment', 'App Store assignment']) {
@@ -190,6 +204,19 @@ test(
         'Second fixture setting',
         'First fixture setting',
       ])
+
+      await search.fill('fixture setti')
+      await expect(search).toHaveValue('fixture setti')
+      // Deliver both text edits before the router can commit the first change.
+      await search.evaluate((input) => {
+        input.setSelectionRange(input.value.length, input.value.length)
+        document.execCommand('insertText', false, 'n')
+        document.execCommand('insertText', false, 'g')
+      })
+      await expect(page).toHaveURL(
+        (url) => url.searchParams.get('q') === 'fixture setting',
+      )
+      await expect(search).toHaveValue('fixture setting')
 
       await sortBy(enrolment, 'Setting').click()
       await expect(enrolmentLinks).toHaveText([
@@ -234,7 +261,7 @@ test(
         'First fixture setting',
         'Second fixture setting',
       ])
-      await page.reload()
+      await Promise.all([waitForDirectoryRead(), page.reload()])
       await expect(search).toHaveValue('fixture setting')
       await expect(
         enrolment.getByRole('columnheader', { name: 'Access' }),
