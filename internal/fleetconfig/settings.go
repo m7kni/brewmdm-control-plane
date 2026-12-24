@@ -318,7 +318,8 @@ func (service *ApplyService) applyPlatformDefault(ctx context.Context, tx pgx.Tx
 // a row that is sure to exist, so a row lock cannot show that one changed. Take them before the
 // apply's transaction opens: its snapshot then has every save that finished, and
 // a later save sees that Git owns the value. It never waits. The caller calls
-// release after the transaction has ended.
+// release after the transaction has ended. The naming template instead
+// versions the group lease inside the transaction to reject stale snapshots.
 func lockConsoleValues(ctx context.Context, conn *pgxpool.Conn, bundle ValidatedBundle) (release func(), err error) {
 	settings, wanted := []string{}, []string{}
 	for _, d := range bundle.Documents {

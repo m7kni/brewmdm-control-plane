@@ -30,6 +30,27 @@ shown in the console. Browser writes here need fresh proof in the existing sessi
   lists and searches, refuse outside targets and fleet-wide administration, and never widen an
   empty remaining group set to fleet-wide. An explicit scope change revokes minted tokens and is
   audited. See `internal/access/device_scope.go` and `internal/devicescope`.
+- **Edit a fact used for device access.** Only people with fleet-wide access can change a group
+  that limits access, its rules and members, or a fact that its rules read. This includes nested
+  groups, exclusions and inputs the server uses to derive a protected fact. For example, a rule
+  that reads a device name or hostname protects the naming template. If the template uses the
+  asset tag or assigned person, it also protects that field on the enrolment and the linked device.
+  The same checks apply to credentials, imports and changes from Git. Other fields remain editable.
+  Someone with permission to redact notes can still redact one if every affected access test keeps
+  its result. Otherwise, someone with that permission and fleet-wide access must redact it.
+- **Activate a rule or a naming dependency.** Protection starts when the rule, scope assignment
+  or template is saved. Existing values stay in place. Assigning or narrowing a person's scope
+  rechecks their unsent manual renames against their current permissions, device groups and
+  protected facts. A new naming dependency also rechecks pending requests from other people.
+  The same transaction cancels requests that access rules now refuse. For example, a hostname
+  rule alone still allows an in-scope iPad rename. The audit timeline names the change that
+  cancelled each request. Fleet-wide requests and automatic renames stay in the queue.
+  A template render needs no author check at delivery because its protected inputs either predate
+  protection or come from an authorised writer. A command already sent is outside the server's
+  control.
+- **Changes with indirect effects.** Installing an app, updating the operating system or assigning
+  a policy still requires the usual permissions. These actions can affect a later report without
+  choosing the reported value. Device reports, directory sync and scheduled work continue.
 - **Mint credentials.** Operator, Auditor and custom holders cannot delegate access or mint
   credentials. `access.mutate` is preset-only. Owner and Admin still need the requested token
   scopes' authority. Only an Owner can issue an agent grant. Changing to a custom role through

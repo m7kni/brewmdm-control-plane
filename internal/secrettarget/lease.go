@@ -2,9 +2,11 @@ package secrettarget
 
 import (
 	"context"
+	"errors"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // LockGroupWriter serialises protected target admission with graph and roster
@@ -13,6 +15,15 @@ import (
 func LockGroupWriter(ctx context.Context, tx pgx.Tx) error {
 	var singleton bool
 	return tx.QueryRow(ctx, `SELECT singleton FROM group_protected_target_lease WHERE singleton FOR UPDATE`).Scan(&singleton)
+}
+
+// PublishAccessChange gives the locked lease a new row version when a
+// scope or rule is assigned. Serializable applies take a snapshot before
+// locking enrolments. PostgreSQL must reject that snapshot if an assignment
+// committed meanwhile, even if no group roster changed. Hold LockGroupWriter.
+func PublishAccessChange(ctx context.Context, tx pgx.Tx) error {
+	var singleton bool
+	return tx.QueryRow(ctx, `UPDATE group_protected_target_lease SET singleton=true WHERE singleton RETURNING singleton`).Scan(&singleton)
 }
 
 // LockGroupDelivery holds protected target selection stable through commit.
@@ -31,4 +42,26 @@ func GroupEligible(ctx context.Context, tx pgx.Tx, groupID uuid.UUID) (bool, err
 		JOIN device_group_revisions r ON r.group_id=g.id AND r.revision=g.current_revision
 		WHERE g.id=$1`, groupID).Scan(&eligible)
 	return eligible, err
+}
+
+// TryGroupDelivery is for a caller already holding a correlation endpoint.
+// A group writer can need that endpoint, so roll back rather than wait here.
+func TryGroupDelivery(ctx context.Context, tx pgx.Tx) (bool, error) {
+	return tryGroupLock(ctx, tx, `SELECT singleton FROM group_protected_target_lease WHERE singleton FOR SHARE NOWAIT`)
+}
+
+// TryGroupWriter is the nonblocking writer variant for a caller already
+// holding the correlation endpoint.
+func TryGroupWriter(ctx context.Context, tx pgx.Tx) (bool, error) {
+	return tryGroupLock(ctx, tx, `SELECT singleton FROM group_protected_target_lease WHERE singleton FOR UPDATE NOWAIT`)
+}
+
+func tryGroupLock(ctx context.Context, tx pgx.Tx, query string) (bool, error) {
+	var held bool
+	err := tx.QueryRow(ctx, query).Scan(&held)
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) && pg.Code == "55P03" {
+		return false, nil
+	}
+	return held, err
 }

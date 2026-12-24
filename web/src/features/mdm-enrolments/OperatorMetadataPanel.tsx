@@ -4,6 +4,7 @@ import { useCapabilities } from '../../auth/CapabilityContext'
 import { Button, FactList, Field, Panel, Timestamp } from '../../components'
 import { ConsoleAPIError } from '../../lib/console-api-error'
 import { useDirectoryReadOwner } from '../directory-users/directory-read-owner'
+import { accessFieldHint } from '../fleet/device-details-api'
 import { DeviceDirectoryPanel } from '../fleet/device-directory-panel'
 import type { DirectoryChange } from '../fleet/device-directory-presentation'
 import {
@@ -61,6 +62,8 @@ function OperatorMetadataView({ id, active }: OperatorMetadataProps) {
         <p>Operator details are unavailable.</p>
       </Panel>
     ) : null
+  const locked = (field: string) =>
+    snapshot.readOnlyFields?.includes(field) === true
   const details = snapshot.details
   const directory =
     deviceGroupScoped || !hasCapability('fleet.read')
@@ -102,6 +105,7 @@ function OperatorMetadataView({ id, active }: OperatorMetadataProps) {
     const data = new FormData(event.currentTarget)
     const change: NativeDetailChange = {}
     for (const field of nativeDetailKeys) {
+      if (locked(field)) continue
       const value = data.get(field)
       if (typeof value !== 'string') return
       const next = value.trim() || null
@@ -130,7 +134,8 @@ function OperatorMetadataView({ id, active }: OperatorMetadataProps) {
     <>
       <DeviceDirectoryPanel
         directory={directory}
-        canManage={canWrite}
+        canManage={canWrite && !locked('directory')}
+        message={canWrite && locked('directory') ? accessFieldHint : ''}
         onChange={updateDirectory}
       />
       {message === '' ? null : <p role="alert">{message}</p>}
@@ -171,10 +176,12 @@ function OperatorMetadataView({ id, active }: OperatorMetadataProps) {
                 key={field}
                 id={`mdm-operator-${field}`}
                 label={labels[field]}
+                hint={locked(field) ? accessFieldHint : undefined}
               >
                 <Input
                   id={`mdm-operator-${field}`}
                   name={field}
+                  readOnly={locked(field)}
                   defaultValue={details[field].value ?? ''}
                   disabled={busy}
                 />

@@ -538,6 +538,7 @@ function SettingsPanel({
                   notice={notices[key]}
                   writable={
                     writable &&
+                    !(key === 'mdm.ade.deviceNameTemplate' && notices[key]) &&
                     hasCapability(runtimeSettingWriteCapability(key))
                   }
                   heldDraft={work.drafts[key]}

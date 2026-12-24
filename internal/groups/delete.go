@@ -54,7 +54,7 @@ func (service *Service) DeleteAt(ctx context.Context, user, session, group strin
 		if err := checkAuthority(); err != nil {
 			return err
 		}
-		if err := lockBrowserGroup(ctx, tx, groupID); err != nil {
+		if err := requireGroupEdit(ctx, tx, groupID, userID); err != nil {
 			return err
 		}
 		if expectedRevision != 0 {

@@ -592,3 +592,40 @@ SELECT 'many-'||n,'MANY'||lpad(n::text,4,'0'),now(),5,now() FROM generate_series
 		t.Fatalf("second page = %+v, %v", rest, err)
 	}
 }
+
+func TestAccessGroupMigrationWaveRoster(t *testing.T) {
+	f := newFixture(t)
+	owner, admin := f.session(t, "owner"), f.session(t, "admin")
+	wave := f.wave(t, owner, "Pilot", "SYN1")
+	other := f.wave(t, owner, "Other")
+	group := testdb.DeviceAccessGroup(t, f.h, owner.UserID, admin.UserID, "")
+	testdb.SetAccessRule(t, f.h, owner.UserID, group, `{"predicate":{"fact":"migration_wave","op":"not_equals","value":"`+wave.ID+`"}}`)
+	ctx := t.Context()
+	if _, err := f.service.AddDevices(ctx, admin, wave.ID, entries("SYN2"), false); !errors.Is(err, ErrForbidden) {
+		t.Errorf("add: %v", err)
+	}
+	if _, err := f.service.RemoveDevices(ctx, admin, wave.ID, []string{"SYN1"}); !errors.Is(err, ErrForbidden) {
+		t.Errorf("remove: %v", err)
+	}
+	if _, err := f.service.AddDevices(ctx, admin, other.ID, entries("SYN3"), false); err != nil {
+		t.Errorf("unrelated wave: %v", err)
+	}
+}
+
+func TestAccessGroupWaveLease(t *testing.T) {
+	f := newFixture(t)
+	owner := f.session(t, "owner")
+	wave := f.wave(t, owner, "Pilot", "SYN1")
+	if err := testdb.BehindGroupWriter(t, f.h, nil, func(ctx context.Context) error {
+		_, err := f.service.AddDevices(ctx, owner, wave.ID, entries("SYN2"), false)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := testdb.BehindGroupWriter(t, f.h, nil, func(ctx context.Context) error {
+		_, err := f.service.RemoveDevices(ctx, owner, wave.ID, []string{"SYN1"})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

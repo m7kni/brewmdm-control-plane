@@ -338,13 +338,6 @@ func (s *Service) SetSelfServiceOffer(ctx context.Context, session auth.Session,
 	var out Offer
 	created := false
 	err = storepkg.WithTx(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
-		if input.Approval == ApprovalNotRequired {
-			// Admission and group publication share the lease. Take it before
-			// any enrolment or authority locks used by the group writer.
-			if err := secrettarget.LockGroupWriter(ctx, tx); err != nil {
-				return err
-			}
-		}
 		var scope *mdmboundary.TargetMutationScope
 		if nativeEnrolment != uuid.Nil {
 			var err error
@@ -353,6 +346,13 @@ func (s *Service) SetSelfServiceOffer(ctx context.Context, session auth.Session,
 				return ErrNotFound
 			}
 			if err != nil {
+				return err
+			}
+		}
+		if input.Approval == ApprovalNotRequired {
+			// As with group exits, take any enrolment locks before the lease.
+			// Keep admission and group publication serialised through commit.
+			if err := secrettarget.LockGroupWriter(ctx, tx); err != nil {
 				return err
 			}
 		}

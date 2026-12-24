@@ -8,6 +8,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -16,7 +17,10 @@ func (service *Service) AssignRing(ctx context.Context, session auth.Session, de
 	if service == nil || service.pool == nil || service.appender == nil || ctx == nil || !ok || !knownRing(ring) {
 		return ErrInvalidInput
 	}
-	err := store.WithTx(ctx, service.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+	err := store.WithTx(ctx, service.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		if err := secrettarget.LockGroupDelivery(ctx, tx); err != nil {
+			return ErrUnavailable
+		}
 		now, err := databaseNow(ctx, tx)
 		if err != nil {
 			return err
@@ -35,6 +39,13 @@ func (service *Service) AssignRing(ctx context.Context, session auth.Session, de
 		}
 		if current == string(ring) {
 			return nil
+		}
+		facts, err := secrettarget.AccessFacts(ctx, tx, actor.String())
+		if err != nil {
+			return ErrUnavailable
+		}
+		if facts["ring"] {
+			return ErrForbidden
 		}
 		if tag, err := tx.Exec(ctx, `UPDATE managed_endpoints SET update_ring = $2 WHERE id = $1 AND status = 'active'`, device, ring); err != nil || tag.RowsAffected() != 1 {
 			return ErrUnavailable

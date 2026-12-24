@@ -2,6 +2,7 @@ package ownerread
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"testing"
 	"time"
@@ -9,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 )
 
 // A person scoped to a device group finds only that group's devices in the
@@ -218,5 +220,41 @@ func TestScopedPersonCombinesDeviceListWithTagWarrantyAndLeaseFilters(t *testing
 			"warrantyEndsWithinDays": "90",
 			"leaseEndsWithinDays":    "30",
 		}, ""), inLater, outMatch)
+	}
+}
+
+func TestAccessGroupListControls(t *testing.T) {
+	t.Parallel()
+	ctx := devicescope.WithNarrowed(t.Context())
+	h := startAuthoritativeOwnerReadSchema(t)
+	owner := seedOwnerReadSession(ctx, t, h, "owner", "general", "active", false)
+	actor := seedOwnerReadSession(ctx, t, h, "admin", "general", "active", false)
+	device := seedOwnerReadDevice(ctx, t, h, owner.UserID, "Scoped device", "lab", time.Now().UTC())
+	group := testdb.DeviceAccessGroup(t, h, owner.UserID, actor.UserID, device)
+	testdb.SetAccessRule(t, h, owner.UserID, group, `{"any":[{"predicate":{"fact":"operator.tags","op":"contains","value":"Team"}},{"predicate":{"fact":"ring","op":"equals","value":"broad"}}]}`)
+	service := newOwnerReadTestService(t, h, 10)
+	fields := func(session auth.Session) []string {
+		t.Helper()
+		page, err := service.ListDevicesQuery(ctx, session, ListQuery{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := json.Marshal(page)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var result struct {
+			Fields []string `json:"readOnlyFields"`
+		}
+		if err := json.Unmarshal(data, &result); err != nil {
+			t.Fatal(err)
+		}
+		return result.Fields
+	}
+	if got := fields(actor); !slices.Equal(got, []string{"tags", "updateRing"}) {
+		t.Errorf("scoped fields = %v", got)
+	}
+	if got := fields(owner); len(got) > 0 {
+		t.Errorf("fleet-wide fields = %v", got)
 	}
 }

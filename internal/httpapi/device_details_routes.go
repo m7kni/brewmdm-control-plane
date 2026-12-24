@@ -231,6 +231,13 @@ func (routes deviceDetailsRoutes) changeTags(writer http.ResponseWriter, request
 	routes.json(writer, http.StatusOK, receipt)
 }
 
+func deviceReadOnlyFieldsSchema(fields ...string) map[string]any {
+	return map[string]any{
+		"type": "array", "uniqueItems": true, "items": map[string]any{"type": "string", "enum": fields},
+		"description": "Fields that determine device access and require fleet-wide access to edit. Other permissions still apply.",
+	}
+}
+
 func addDeviceDetailsOpenAPI(document map[string]any) {
 	paths := make(map[string]any)
 	_, schemas := openAPIComponents(document)
@@ -266,7 +273,7 @@ func addDeviceDetailsOpenAPI(document map[string]any) {
 		"activationLockLocked": nullableBoolean, "activationLockType": nullableText, "migrationCapable": nullableBoolean, "migrationStatus": nullableText, "migrationDeadline": nullableDateTime, "detailObservedAt": nullableDateTime,
 	})
 	schemas["DeviceDetailsReadV1"] = closedOpenAPIObject([]string{"deviceId", "serialNumber", "details", "updatedAt", "updatedByUserId", "appleBusiness"}, map[string]any{
-		"deviceId": uuid, "serialNumber": nullableText, "details": ref("DeviceDetailsV1"), "updatedAt": nullableDateTime, "updatedByUserId": nullableText, "appleBusiness": ref("DeviceAppleBusinessFactsV1"),
+		"readOnlyFields": deviceReadOnlyFieldsSchema(append(slices.Clone(readable), "tags", "directory")...), "deviceId": uuid, "serialNumber": nullableText, "details": ref("DeviceDetailsV1"), "updatedAt": nullableDateTime, "updatedByUserId": nullableText, "appleBusiness": ref("DeviceAppleBusinessFactsV1"),
 	})
 	schemas["DeviceDetailsInputV1"] = closedOpenAPIObject(requiredEdit, inputProperties)
 	schemas["DeviceDetailsReceiptV1"] = closedOpenAPIObject([]string{"action", "deviceId", "subjectId", "recordedAt", "replayed"}, map[string]any{"action": map[string]any{"const": "details.set"}, "deviceId": uuid, "subjectId": uuid, "recordedAt": map[string]any{"type": "string", "format": "date-time"}, "replayed": map[string]any{"type": "boolean"}})

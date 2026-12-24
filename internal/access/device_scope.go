@@ -95,6 +95,10 @@ func (service *Service) SetDeviceGroupScope(ctx context.Context, session auth.Se
 				return ErrUnavailable
 			}
 		} else {
+			prior, err := secrettarget.ReadNameProtection(ctx, tx)
+			if err != nil {
+				return ErrUnavailable
+			}
 			var known int
 			if err := tx.QueryRow(ctx, `SELECT count(*) FROM device_groups g
 				JOIN device_group_revisions r ON r.group_id=g.id AND r.revision=g.current_revision
@@ -114,11 +118,17 @@ func (service *Service) SetDeviceGroupScope(ctx context.Context, session auth.Se
 			if _, err := tx.Exec(ctx, `INSERT INTO user_device_group_scope_groups (user_id,group_id) SELECT $1, group_id FROM unnest($2::uuid[]) AS requested(group_id)`, subjectID, groups); err != nil {
 				return mapWriteError(err)
 			}
+			if err := prior.CloseRenamesAfterScopeChange(ctx, tx, actorID, subjectID, now); err != nil {
+				return ErrUnavailable
+			}
+			if err := secrettarget.PublishAccessChange(ctx, tx); err != nil {
+				return ErrUnavailable
+			}
 			if err := apitoken.RevokeMintedTokensInTx(ctx, tx, actorID, subjectID, "", now); err != nil {
 				return ErrUnavailable
 			}
 		}
-		entry, err := audit.NewUserDeviceScopeChanged(actorID, subjectID, groups)
+		entry, err := audit.NewUserDeviceScopeChanged(actorID, subjectID, groups, now.UTC())
 		if err != nil {
 			return ErrInvalidInput
 		}

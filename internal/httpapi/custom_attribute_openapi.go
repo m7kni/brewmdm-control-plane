@@ -28,7 +28,7 @@ func addCustomAttributeOpenAPI(document map[string]any) {
 		"intervalSeconds": map[string]any{"type": "integer", "minimum": scriptLimits.IntervalMinimumSeconds, "maximum": scriptLimits.IntervalMaximumSeconds, "description": "Stored interval in seconds. Omitted or zero on input means the default, which follows the customAttributes.scriptIntervalSeconds setting. Any other interval is the script's own."},
 		"revision":        map[string]any{"type": "integer", "minimum": 1, "readOnly": true, "description": "The current script revision. Any change to the script publishes the next revision."},
 	})
-	ownerDefinition := closedOpenAPIObject(required, map[string]any{"definitionId": id, "name": name, "valueType": valueType, "adminSet": map[string]any{"type": "boolean", "default": false, "description": "An admin sets the value. An admin-set definition carries no script."}, "script": script})
+	ownerDefinition := closedOpenAPIObject(required, map[string]any{"definitionId": id, "name": name, "valueType": valueType, "readOnly": map[string]any{"type": "boolean", "readOnly": true, "description": "Changing this definition or its values requires fleet-wide access."}, "adminSet": map[string]any{"type": "boolean", "default": false, "description": "An admin sets the value. An admin-set definition carries no script."}, "script": script})
 	definitionArray := func(item map[string]any) map[string]any {
 		return map[string]any{"type": "array", "maxItems": protocol.CustomAttributesV1MaximumDefinitions, "items": item}
 	}

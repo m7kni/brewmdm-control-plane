@@ -192,7 +192,7 @@ func (service *Service) ReviseAt(ctx context.Context, input ReviseInput, expecte
 		if err := lockReceipt(ctx, tx, input.IdempotencyDigest); err != nil {
 			return err
 		}
-		if err := lockBrowserGroup(ctx, tx, groupID); err != nil {
+		if err := requireGroupEdit(ctx, tx, groupID, userID); err != nil {
 			return err
 		}
 		if err := requireCheckPolicyAuthority(ctx, tx, groupID, userID, sessionID); err != nil {
