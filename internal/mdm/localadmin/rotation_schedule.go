@@ -97,7 +97,9 @@ WHERE d.platform='macos' AND e.user_channel_id IS NULL AND e.enabled AND NOT e.c
     JOIN mdm_enrolment_queue q ON q.command_id=open.command_id AND q.enrolment_id=open.enrolment_id
     WHERE open.device_channel_id=c.device_channel_id AND open.enrolment_id=c.enrolment_id
       AND open.authentication_generation=c.authentication_generation AND open.state='pending'
-      AND q.state IN ('queued','in_flight')
+      AND (q.state IN ('queued','in_flight') OR
+        (q.closed_reason='requester-ended' AND q.attempts>0 AND EXISTS (
+          SELECT FROM mdm_commands m WHERE m.id=q.command_id AND m.expires_at>clock_timestamp())))
   )
 ORDER BY c.device_channel_id, c.enrolment_id LIMIT $5`
 

@@ -56,6 +56,7 @@ type RevalidationResolver func(context.Context, pgx.Tx, RevalidationCoordinates)
 // The caller must establish current actor authority in the same transaction
 // before calling Store.MaterializeAuthorizedInTx.
 type MaterializeInput struct {
+	Agent              *auth.Session
 	CreatorUserID      string
 	IdempotencyDigest  []byte
 	RequestFingerprint []byte
@@ -210,7 +211,16 @@ type TargetListFilter struct {
 	Cursor              string
 }
 
+// ClosedTap is the public summary of one permanently closed target.
+type ClosedTap struct {
+	OperationID string `json:"operationId"`
+	EndpointID  string `json:"endpointId"`
+	TapName     string `json:"tapName"`
+	Reason      string `json:"reason"`
+}
+
 type ListResult struct {
+	ClosedTaps      []ClosedTap
 	Operations      []OperationView
 	NextOperationID *string
 }

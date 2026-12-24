@@ -3,6 +3,7 @@ package inventory
 import (
 	"context"
 	"errors"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"time"
 
 	"github.com/google/uuid"
@@ -203,7 +204,7 @@ func enqueueScheduledInventory(ctx context.Context, pool *pgxpool.Pool, enrolmen
 		if err := tx.QueryRow(ctx, `SELECT COALESCE(MAX(queue_position),0)+1 FROM mdm_enrolment_queue WHERE enrolment_id=$1`, enrolment).Scan(&position); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at) VALUES($1,$2,$3,$4,$5)`, commandID, commandUUID, requestType, raw, now.Add(limits.commandTTL())); err != nil {
+		if err := commandorigin.Insert(ctx, tx, commandorigin.Automatic("scheduled inventory"), commandID, commandUUID, requestType, raw, now.Add(limits.commandTTL())); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO mdm_enrolment_queue(id,enrolment_id,command_id,queue_position,state) VALUES($1,$2,$3,$4,'queued')`, queueID, enrolment, commandID, position); err != nil {

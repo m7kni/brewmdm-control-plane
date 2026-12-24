@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"testing"
 	"time"
 
@@ -43,7 +44,7 @@ func TestPostgresQueueRedactsEveryResultSinkAndStatus(t *testing.T) {
 				observed = append(observed, append([]byte(nil), result.Raw...))
 				return nil
 			})
-			if err := queue.Enqueue(ctx, QueueCommand{EnrolmentID: enrolment, UUID: commandUUID, RequestType: tc.requestType, Raw: []byte("request"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+			if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), QueueCommand{EnrolmentID: enrolment, UUID: commandUUID, RequestType: tc.requestType, Raw: []byte("request"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 				t.Fatal(err)
 			}
 			served, err := queue.ReportAndNext(ctx, enrolment, Result{Status: "Idle"})

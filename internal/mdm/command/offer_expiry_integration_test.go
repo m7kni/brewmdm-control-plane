@@ -4,6 +4,7 @@ package command
 
 import (
 	"context"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -26,7 +27,7 @@ func TestOfferExpiresWhilePollWaitsForQueueLock(t *testing.T) {
 			clock.Store(&start)
 			f.queue.now = func() time.Time { return *clock.Load() }
 			first := uuid.NewString()
-			if err := f.queue.Enqueue(ctx, QueueCommand{EnrolmentID: f.id, UUID: first, RequestType: "ProfileList", Raw: []byte(first), ExpiresAt: expiry}); err != nil {
+			if err := f.queue.Enqueue(ctx, commandorigin.Automatic("fixture"), QueueCommand{EnrolmentID: f.id, UUID: first, RequestType: "ProfileList", Raw: []byte(first), ExpiresAt: expiry}); err != nil {
 				t.Fatal(err)
 			}
 			if state == "in_flight" {

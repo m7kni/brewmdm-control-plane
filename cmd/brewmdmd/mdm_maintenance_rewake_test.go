@@ -8,6 +8,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/config"
 	mdmcommand "github.com/m7kni/brewmdm-control-plane/internal/mdm/command"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 )
 
 func TestMDMMaintenancePromotesDuePushRewake(t *testing.T) {
@@ -23,7 +24,7 @@ VALUES ($1,'maintenance-rewake-device','maintenance-rewake-device','device',true
 		t.Fatal(err)
 	}
 	queue := mdmcommand.NewPostgresQueue(pool)
-	if err := queue.Enqueue(ctx, mdmcommand.QueueCommand{EnrolmentID: id, UUID: "maintenance-rewake-command", RequestType: "DeviceInformation", Raw: []byte("synthetic-command"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+	if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), mdmcommand.QueueCommand{EnrolmentID: id, UUID: "maintenance-rewake-command", RequestType: "DeviceInformation", Raw: []byte("synthetic-command"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	// Stand in for a push that the dispatcher accepted more than an hour ago.

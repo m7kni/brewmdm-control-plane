@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"time"
 
 	"github.com/google/uuid"
@@ -257,7 +258,7 @@ func (store *PostgresStore) withdrawDeclarationTx(ctx context.Context, tx pgx.Tx
 VALUES($1,$2,$3,'withdrawal_sync',$4,$5,$6,$7,$8,'pending')`, actionID, owned.assignmentID, owned.generation, owned.profileID, owned.declarationID, generation, token, digest[:]); err != nil {
 		return err
 	}
-	queueID, err := enqueueProfileCommand(ctx, store, tx, scope, enrolmentID, owned.assignmentID, owned.generation, actionID, owned.profileID, owned.declarationID, commandUUID, "DeclarativeManagement", payload, nowUTC())
+	queueID, err := enqueueProfileCommand(ctx, store, tx, scope, commandorigin.Automatic("standing profile assignment"), enrolmentID, owned.assignmentID, owned.generation, actionID, owned.profileID, owned.declarationID, commandUUID, "DeclarativeManagement", payload, nowUTC())
 	if err != nil {
 		return err
 	}
@@ -297,7 +298,7 @@ func (store *PostgresStore) advanceWithdrawalSync(ctx context.Context, tx pgx.Tx
 	if _, err := tx.Exec(ctx, `INSERT INTO mdm_profile_route_actions(id,assignment_id,generation,action,profile_id,declaration_id,manifest_witness_id,state) VALUES($1,$2,$3,'withdrawal_probe',$4,$5,$6,'pending')`, actionID, owned.assignmentID, owned.generation, owned.profileID, owned.declarationID, witness); err != nil {
 		return err
 	}
-	queueID, err := enqueueProfileCommand(ctx, store, tx, scope, enrolmentID, owned.assignmentID, owned.generation, actionID, owned.profileID, owned.declarationID, commandUUID, "ProfileList", payload, nowUTC())
+	queueID, err := enqueueProfileCommand(ctx, store, tx, scope, commandorigin.Automatic("profile observation"), enrolmentID, owned.assignmentID, owned.generation, actionID, owned.profileID, owned.declarationID, commandUUID, "ProfileList", payload, nowUTC())
 	if err != nil {
 		return err
 	}
@@ -394,7 +395,7 @@ WHERE withdrawn.presentation='interactive' AND head.status='rejected-compile-inv
 	if _, err := tx.Exec(ctx, `INSERT INTO mdm_profile_route_actions(id,assignment_id,generation,action,profile_id,state) VALUES($1,$2,$3,$5,$4,'pending')`, actionID, owned.assignmentID, owned.generation, desiredProfile, action); err != nil {
 		return err
 	}
-	if _, err := enqueueProfileCommand(ctx, store, tx, scope, enrolmentID, owned.assignmentID, owned.generation, actionID, desiredProfile, uuid.Nil, commandUUID, requestType, payload, nowUTC()); err != nil {
+	if _, err := enqueueProfileCommand(ctx, store, tx, scope, commandorigin.Automatic("standing profile assignment"), enrolmentID, owned.assignmentID, owned.generation, actionID, desiredProfile, uuid.Nil, commandUUID, requestType, payload, nowUTC()); err != nil {
 		return err
 	}
 	if !desiredPresent {

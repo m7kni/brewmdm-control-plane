@@ -58,6 +58,7 @@ const requestWindow = 7 * 24 * time.Hour
 const macRequestRows = 20
 
 type macRequest struct {
+	user                                              pgtype.UUID // The requester or approver of this work.
 	id, item, revision, enrolment, generation, device uuid.UUID
 	selfService, offer                                pgtype.UUID
 	agentUse                                          pgtype.UUID // the credential use that asked or approved, if an agent did
@@ -143,8 +144,8 @@ func insertMacRequest(ctx context.Context, tx pgx.Tx, r macRequest, now time.Tim
 	if err := settleAssignmentStep(ctx, tx, r.item, r.enrolment, now); err != nil {
 		return err
 	}
-	_, err := tx.Exec(ctx, `INSERT INTO mdm_package_catalogue_mac_requests(id,kind,item_id,revision_id,enrolment_id,authentication_generation,device_id,self_service_request_id,runs_postinstall,agent_use_id,created_at,checked_at)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11)`, r.id, r.kind, r.item, r.revision, r.enrolment, r.generation, r.device, r.selfService, r.postinstall, r.agentUse, now)
+	_, err := tx.Exec(ctx, `INSERT INTO mdm_package_catalogue_mac_requests(id,kind,item_id,revision_id,enrolment_id,authentication_generation,device_id,self_service_request_id,runs_postinstall,agent_use_id,created_at,checked_at,requested_by_user_id)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$11,$12)`, r.id, r.kind, r.item, r.revision, r.enrolment, r.generation, r.device, r.selfService, r.postinstall, r.agentUse, now, r.user)
 	return mapUnique(err)
 }
 
@@ -179,7 +180,7 @@ func (s *Service) auditScriptAsk(ctx context.Context, tx pgx.Tx, session auth.Se
 }
 
 const macRequestSelect = `SELECT r.id,r.kind,r.item_id,r.revision_id,r.enrolment_id,r.authentication_generation,r.device_id,r.self_service_request_id,ask.offer_id,
- v.target_version,r.runs_postinstall,r.created_at,r.closed_at,COALESCE(r.closed_reason,''),r.agent_use_id
+ v.target_version,r.runs_postinstall,r.created_at,r.closed_at,COALESCE(r.closed_reason,''),r.agent_use_id,COALESCE(r.requested_by_user_id,(SELECT actor_user_id FROM api_token_audit_events WHERE id=r.agent_use_id AND operation='use'))
  FROM mdm_package_catalogue_mac_requests r
  JOIN mdm_package_catalogue_revisions v ON v.item_id=r.item_id AND v.id=r.revision_id
  LEFT JOIN mdm_self_service_requests ask ON ask.id=r.self_service_request_id`
@@ -187,7 +188,7 @@ const macRequestSelect = `SELECT r.id,r.kind,r.item_id,r.revision_id,r.enrolment
 func scanMacRequest(row pgx.CollectableRow) (macRequest, error) {
 	var r macRequest
 	return r, row.Scan(&r.id, &r.kind, &r.item, &r.revision, &r.enrolment, &r.generation, &r.device, &r.selfService, &r.offer,
-		&r.version, &r.postinstall, &r.createdAt, &r.closedAt, &r.reason, &r.agentUse)
+		&r.version, &r.postinstall, &r.createdAt, &r.closedAt, &r.reason, &r.agentUse, &r.user)
 }
 
 // macRequestOpen reports whether a person's ask holds the item on this Mac. An
@@ -498,27 +499,36 @@ func (r macRequest) stepAllowed(ctx context.Context, tx pgx.Tx, item catalogueIt
 	if allowed, err := askAllowed(ctx, tx, item, r, sent); err != nil || !allowed {
 		return false, err
 	}
-	return r.credentialStands(ctx, tx, sent, lock)
+	return r.credentialStands(ctx, tx, lock)
 }
 
-// credentialStands reports whether an agent that asked could still ask now. The ask is
-// deferred work, so its first script and its package need the credential and its issuer
-// again. lock holds both until the caller's transaction ends. Once the package went, the
-// script that completes it is owed whatever became of the credential. An ask of a person,
-// or one that an offer without approval allowed, has no use to check.
-func (r macRequest) credentialStands(ctx context.Context, tx pgx.Tx, sent, lock bool) (bool, error) {
-	if !r.agentUse.Valid || sent && r.kind == MacInstall {
+// credentialStands applies the original install or uninstall right at
+// every handoff, including the post-install script. A device request
+// without an approver is authorised by its offer.
+func (r macRequest) credentialStands(ctx context.Context, tx pgx.Tx, lock bool) (bool, error) {
+	if !r.user.Valid && !r.agentUse.Valid {
 		return true, nil
 	}
 	capability := authz.OperationsCreate
 	if r.kind == MacUninstall {
 		capability = authz.SoftwareManage
 	}
-	err := auth.RequireAgentUse(ctx, tx, r.agentUse.Bytes, capability, lock)
-	if errors.Is(err, auth.ErrSessionUnavailable) {
-		return false, nil
+	if r.agentUse.Valid {
+		err := auth.RequireAgentUse(ctx, tx, r.agentUse.Bytes, capability, lock)
+		if errors.Is(err, auth.ErrSessionUnavailable) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
 	}
-	return err == nil, err
+	var person *auth.DeliveryPrincipal
+	var inScope bool
+	if err := tx.QueryRow(ctx, `SELECT device_scope_admits_enrolment(requester.user_id,$3),`+auth.DeliveryPrincipalSQL+`
+ FROM (SELECT $1::uuid AS user_id,$2::uuid AS agent_use_id,false AS secrets) requester`, r.user, r.agentUse, r.enrolment).Scan(&inScope, &person); err != nil {
+		return false, err
+	}
+	return inScope && person.Has(capability), nil
 }
 
 // install sends the package once its pre-install script has passed. That pass is
@@ -538,7 +548,7 @@ func (p *requestProgress) install(ctx context.Context, attached *ItemScripts) (s
 	} else if changed {
 		return MacRequestChanged, nil
 	}
-	if stands, err := p.r.credentialStands(ctx, p.tx, false, true); err != nil {
+	if stands, err := p.r.credentialStands(ctx, p.tx, true); err != nil {
 		return "", err
 	} else if !stands {
 		return MacRequestCredentialEnded, nil
@@ -643,7 +653,7 @@ func (p *requestProgress) runScript(ctx context.Context, stage string, script *I
 			return step, "", nil
 		}
 	}
-	if stands, err := p.r.credentialStands(ctx, p.tx, p.sent != nil, true); err != nil {
+	if stands, err := p.r.credentialStands(ctx, p.tx, true); err != nil {
 		return nil, "", err
 	} else if !stands {
 		return nil, MacRequestCredentialEnded, nil

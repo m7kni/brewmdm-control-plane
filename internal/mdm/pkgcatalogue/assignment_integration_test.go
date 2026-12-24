@@ -1304,3 +1304,22 @@ func TestReconcileFindsAnOlderDeliveryBehindManyTerminalOnes(t *testing.T) {
 		t.Fatalf("reconcile queued beside it: %+v", result)
 	}
 }
+
+func TestGroupAssignmentOwnsReconciledInstall(t *testing.T) {
+	f := newDeliveryFixture(t)
+	enrolment := f.mac(t, 8191)
+	assign(t, f, "group", f.group(t, enrolment), pkgcatalogue.PolicyFixed, f.first.ID)
+	if f.reconcile(t).InventoryRequested != 1 {
+		t.Fatal("no inventory request")
+	}
+	f.answerInventory(t, enrolment, apps())
+	if f.reconcile(t).Queued != 1 {
+		t.Fatal("no assignment install")
+	}
+	if got := f.count(t, `SELECT count(*) FROM mdm_commands c JOIN mdm_enrolment_queue q ON c.id=q.command_id
+ JOIN mdm_enterprise_application_deliveries d ON d.command_uuid=c.command_uuid
+ WHERE q.enrolment_id=$1 AND q.state='queued' AND c.request_type='InstallEnterpriseApplication'
+ AND c.requested_by_user_id IS NULL AND c.agent_use_id IS NULL AND d.requested_by_user_id=$2`, enrolment, f.owner.UserID); got != 1 {
+		t.Fatalf("assignment commands with publisher on receipt only: %d", got)
+	}
+}

@@ -78,6 +78,46 @@ earlier devices.
 - `POST /api/v1/directory-users/search` finds users by part of a name, or by a whole directory ID. The name goes in the
   body, so it is in no URL. `GET /api/v1/directory-users/{directoryUserId}` reads one user and their devices.
 
+## Who can send a device command
+
+Before sending a one-off MDM command, even on a repeat, BrewMDM checks that the requester still has an active
+account, the required permission and access to the device. If an agent credential made the request,
+it must still be active and have the required scopes. These checks follow the account if you link
+it to a different sign-in provider. An agent operation, read-only command or tap keeps its current
+lease and needs a fresh check for the next attempt.
+
+Upgrade every server node before relying on these checks. An older node can still queue or send
+commands without them. BrewMDM still sends commands queued before the upgrade without a recorded
+requester. Where a request already records an agent credential, its access checks still apply.
+
+One-off work includes removing an unassigned profile, sending a certificate directly and running
+scripts before or after a package install or on removal.
+
+When access ends, the server closes the request and records the reason in the audit log.
+Restoring access leaves it closed. This also applies to turning off Lost Mode, unlocking a user
+account and removing an app after a direct unassignment. Another person with the required access
+can submit a fresh request. **Operations** shows recent tap closures and the affected devices.
+
+If BrewMDM sent an MDM command before closing it because access ended, it records late replies
+and acts on the first final reply. The command stays closed. Closing a Return to Service erase
+also frees the device for a new request.
+
+A Mac may already have changed its FileVault key, Recovery Lock password or local administrator
+password. BrewMDM shows the change as uncertain and holds off another change until the Mac
+answers or the command expires. Expiry leaves the outcome unconfirmed. BrewMDM stores a valid
+returned FileVault key for confirmation. A password reveal and its audit entry show when the
+password is uncertain.
+
+A profile saved for one enrolment is standing configuration, just like a profile assigned to a group.
+This covers uploads and the privacy, FileVault and system extension editors. BrewMDM checks your
+permission and device scope when you save, withdraw or retry the profile. The audit log names the
+person who made the change. The server carries out the assignment or withdrawal even if that person
+later loses access. A retry leaves the assignment in charge of delivery. App assignments also continue
+after the publisher leaves.
+
+A source test checks which code can queue work on behalf of the server or an assignment.
+It runs during development. The server checks personal access at delivery.
+
 ## Managed scripts
 
 **Library**, then **Scripts** holds scripts that run on Macs, as root or as the signed-in user. Each saved change is a new

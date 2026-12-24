@@ -56,6 +56,7 @@ const commandText: Record<PackageDeliveryStatus['queued']['command'], string> =
     failed: 'The command failed',
     parked: 'Held in the queue',
     cancelled: 'Cancelled while pending',
+    'requester-ended': 'Closed because the requester no longer has access',
     unknown: 'Queue entry no longer held',
   }
 
@@ -204,6 +205,9 @@ export function verificationText(item: PackageDeliveryStatus): string {
       : ''
   switch (verification.state) {
     case 'not-started':
+      if (item.queued.command === 'requester-ended') {
+        return 'The request closed before the Mac could install the package.'
+      }
       return item.queued.command === 'cancelled'
         ? 'Not started: the pending command was cancelled'
         : 'Not started: waits for the acknowledgement'

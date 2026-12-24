@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"testing"
 	"time"
 
@@ -31,10 +32,10 @@ func TestVerifyRecoveryLockPlaintextRefused(t *testing.T) {
 	}
 	enrolment := seedQueueEnrolment(ctx, t, h, "verify-plaintext")
 	queue := NewPostgresQueue(h.ApplicationPool())
-	if err = queue.Enqueue(ctx, QueueCommand{EnrolmentID: enrolment, UUID: commandUUID, RequestType: "VerifyRecoveryLock", Raw: raw, ExpiresAt: time.Now().Add(time.Hour)}); !errors.Is(err, ErrInvalidCommand) {
+	if err = queue.Enqueue(ctx, commandorigin.Automatic("fixture"), QueueCommand{EnrolmentID: enrolment, UUID: commandUUID, RequestType: "VerifyRecoveryLock", Raw: raw, ExpiresAt: time.Now().Add(time.Hour)}); !errors.Is(err, ErrInvalidCommand) {
 		t.Fatalf("queue admitted a plaintext VerifyRecoveryLock body: %v", err)
 	}
-	if err = queue.Enqueue(ctx, QueueCommand{EnrolmentID: enrolment, UUID: commandUUID, RequestType: "VerifyRecoveryLock", Raw: sealedPlaceholder("VerifyRecoveryLock"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+	if err = queue.Enqueue(ctx, commandorigin.Automatic("fixture"), QueueCommand{EnrolmentID: enrolment, UUID: commandUUID, RequestType: "VerifyRecoveryLock", Raw: sealedPlaceholder("VerifyRecoveryLock"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatalf("placeholder refused: %v", err)
 	}
 	// With no materialiser the placeholder is never sent: it parks.
@@ -71,7 +72,7 @@ func TestSecretResultObserverReceivesRecoveryLockAnswers(t *testing.T) {
 	custody := &recordingCustody{}
 	queue := NewPostgresQueue(h.ApplicationPool()).WithSecretMaterialiser(SecretMaterialiserRoute{ByRequest: map[string]SecretMaterialiser{"VerifyRecoveryLock": custody}})
 	commandUUID := uuid.NewString()
-	if err := queue.Enqueue(ctx, QueueCommand{EnrolmentID: enrolment, UUID: commandUUID, RequestType: "VerifyRecoveryLock", Raw: sealedPlaceholder("VerifyRecoveryLock"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+	if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), QueueCommand{EnrolmentID: enrolment, UUID: commandUUID, RequestType: "VerifyRecoveryLock", Raw: sealedPlaceholder("VerifyRecoveryLock"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	reply, err := queue.ReportAndNext(ctx, enrolment, Result{Status: "Idle"})

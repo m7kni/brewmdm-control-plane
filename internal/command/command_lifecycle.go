@@ -210,7 +210,7 @@ func loadCommandFailures(ctx context.Context, tx pgx.Tx, values []CommandInvocat
 		ids[i] = values[i].ID
 		positions[values[i].ID] = i
 	}
-	rows, err := tx.Query(ctx, `SELECT target.invocation_id::text,target.endpoint_id::text,failure.failure_json,EXISTS(SELECT 1 FROM command_delivery_attempts attempt WHERE attempt.invocation_id=target.invocation_id AND attempt.endpoint_id=target.endpoint_id AND attempt.state='completed') FROM command_targets target LEFT JOIN command_failure_receipts failure ON failure.invocation_id=target.invocation_id AND failure.endpoint_id=target.endpoint_id WHERE target.invocation_id=ANY($1::uuid[]) AND target.state='failed' AND NOT EXISTS(SELECT 1 FROM command_results result WHERE result.invocation_id=target.invocation_id AND result.endpoint_id=target.endpoint_id) ORDER BY target.invocation_id,target.endpoint_id`, ids)
+	rows, err := tx.Query(ctx, `SELECT target.invocation_id::text,target.endpoint_id::text,target.closed_reason,failure.failure_json,EXISTS(SELECT 1 FROM command_delivery_attempts attempt WHERE attempt.invocation_id=target.invocation_id AND attempt.endpoint_id=target.endpoint_id AND attempt.state='completed') FROM command_targets target LEFT JOIN command_failure_receipts failure ON failure.invocation_id=target.invocation_id AND failure.endpoint_id=target.endpoint_id WHERE target.invocation_id=ANY($1::uuid[]) AND target.state='failed' AND NOT EXISTS(SELECT 1 FROM command_results result WHERE result.invocation_id=target.invocation_id AND result.endpoint_id=target.endpoint_id) ORDER BY target.invocation_id,target.endpoint_id`, ids)
 	if err != nil {
 		return ErrUnavailable
 	}
@@ -219,11 +219,14 @@ func loadCommandFailures(ctx context.Context, tx pgx.Tx, values []CommandInvocat
 		var invocationID, endpointID string
 		var raw []byte
 		var completed bool
-		if rows.Scan(&invocationID, &endpointID, &raw, &completed) != nil {
+		var closed *string
+		if rows.Scan(&invocationID, &endpointID, &closed, &raw, &completed) != nil {
 			return ErrUnavailable
 		}
 		reason := string(audit.OperationTerminalAttemptsExhausted)
-		if raw != nil {
+		if closed != nil {
+			reason = *closed
+		} else if raw != nil {
 			report, decodeErr := protocol.DecodeOperationFailureRequestV1(raw)
 			if decodeErr != nil {
 				return ErrUnavailable
@@ -370,7 +373,7 @@ func (s *Store) createCommand(ctx context.Context, session auth.Session, subcomm
 		if e != nil {
 			return ErrUnavailable
 		}
-		if _, e = tx.Exec(ctx, `INSERT INTO command_invocations(id,actor_user_id,subcommand,target_snapshot_json,request_digest,request_json,created_at)VALUES($1,$2,$3,$4,$5,$6,$7)`, result.ID, user, string(subcommand), snapshotRaw, requestDigest[:], requestRaw, now); e != nil {
+		if _, e = tx.Exec(ctx, `INSERT INTO command_invocations(id,actor_user_id,subcommand,target_snapshot_json,request_digest,request_json,created_at,agent_use_id)VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, result.ID, user, string(subcommand), snapshotRaw, requestDigest[:], requestRaw, now, session.AgentUseID()); e != nil {
 			return storeFault(e)
 		}
 		if _, e = tx.Exec(ctx, `INSERT INTO command_targets(invocation_id,endpoint_id,state) SELECT $1,unnest($2::uuid[]),'queued'`, result.ID, ids); e != nil {
@@ -541,7 +544,17 @@ func (s *Store) NextCommandOffer(ctx context.Context, endpointID string) (protoc
 		for {
 			var attemptRaw []byte
 			var current *uuid.UUID
-			e = tx.QueryRow(ctx, `SELECT target.invocation_id,invocation.request_json,invocation.target_snapshot_json,invocation.request_digest,target.current_delivery_attempt_id FROM command_targets target JOIN command_invocations invocation ON invocation.id=target.invocation_id WHERE target.endpoint_id=$1 AND target.state IN ('queued','offered') ORDER BY invocation.created_at LIMIT 1 FOR UPDATE OF target`, endpoint).Scan(&invocation, &requestRaw, &snapshotRaw, &requestDigest, &current)
+			var principal *auth.DeliveryPrincipal
+			var inScope bool
+			var trigger string
+			e = tx.QueryRow(ctx, `SELECT target.invocation_id,invocation.request_json,invocation.target_snapshot_json,
+ invocation.request_digest,target.current_delivery_attempt_id,coalesce(run.trigger,''),
+ device_scope_admits_endpoint(requester.user_id,target.endpoint_id),`+auth.DeliveryPrincipalSQL+`
+ FROM command_targets target JOIN command_invocations invocation ON invocation.id=target.invocation_id
+ CROSS JOIN LATERAL (SELECT invocation.actor_user_id AS user_id,invocation.agent_use_id,false AS secrets) requester
+ LEFT JOIN vetted_command_runs run ON run.command_invocation_id=invocation.id
+ WHERE target.endpoint_id=$1 AND target.state IN ('queued','offered')
+ ORDER BY invocation.created_at LIMIT 1 FOR UPDATE OF target`, endpoint).Scan(&invocation, &requestRaw, &snapshotRaw, &requestDigest, &current, &trigger, &inScope, &principal)
 			if errors.Is(e, pgx.ErrNoRows) {
 				if ended {
 					idle = true
@@ -552,32 +565,44 @@ func (s *Store) NextCommandOffer(ctx context.Context, endpointID string) (protoc
 			if e != nil {
 				return ErrUnavailable
 			}
-			if current == nil {
-				break
-			}
-			if e = tx.QueryRow(ctx, `SELECT offer_json FROM command_delivery_attempts WHERE id=$1 AND invocation_id=$2 AND endpoint_id=$3 AND state='offered'`, *current, invocation, endpoint).Scan(&attemptRaw); e != nil {
-				return ErrUnavailable
-			}
-			decoded, e := protocol.DecodeCommandOfferV1(attemptRaw)
-			if e != nil {
-				return ErrUnavailable
-			}
-			if decoded.LeaseExpiresAt > uint64(now.Unix()) { // #nosec G115 -- the non-negative database time check above bounds the conversion.
-				offer = decoded
-				return nil
-			}
-			var attempts uint64
-			if e = tx.QueryRow(ctx, `SELECT count(*) FROM command_delivery_attempts WHERE invocation_id=$1 AND endpoint_id=$2`, invocation, endpoint).Scan(&attempts); e != nil {
-				return ErrUnavailable
-			}
-			if attempts < protocol.OperationTransportMaximumDeliveryAttempts {
-				if _, e = tx.Exec(ctx, `UPDATE command_targets SET state='queued',current_delivery_attempt_id=NULL WHERE invocation_id=$1 AND endpoint_id=$2 AND current_delivery_attempt_id=$3`, invocation, endpoint, *current); e != nil {
+			if current != nil {
+				if e = tx.QueryRow(ctx, `SELECT offer_json FROM command_delivery_attempts WHERE id=$1 AND invocation_id=$2 AND endpoint_id=$3 AND state='offered'`, *current, invocation, endpoint).Scan(&attemptRaw); e != nil {
 					return ErrUnavailable
 				}
+				decoded, e := protocol.DecodeCommandOfferV1(attemptRaw)
+				if e != nil {
+					return ErrUnavailable
+				}
+				if decoded.LeaseExpiresAt > uint64(now.Unix()) { // #nosec G115 -- the non-negative database time check above bounds the conversion.
+					offer = decoded
+					return nil
+				}
+				var attempts uint64
+				if e = tx.QueryRow(ctx, `SELECT count(*) FROM command_delivery_attempts WHERE invocation_id=$1 AND endpoint_id=$2`, invocation, endpoint).Scan(&attempts); e != nil {
+					return ErrUnavailable
+				}
+				if attempts < protocol.OperationTransportMaximumDeliveryAttempts {
+					if _, e = tx.Exec(ctx, `UPDATE command_targets SET state='queued',current_delivery_attempt_id=NULL WHERE invocation_id=$1 AND endpoint_id=$2 AND current_delivery_attempt_id=$3`, invocation, endpoint, *current); e != nil {
+						return ErrUnavailable
+					}
+				} else {
+					if e = s.endExhaustedCommand(ctx, tx, invocation, endpoint, now); e != nil {
+						return e
+					}
+					ended = true
+					continue
+				}
+			}
+			if trigger == "scheduled" || (inScope && principal.Has(authz.CommandsRun) && (trigger == "" || principal.Has(authz.VettedCommandsRun))) {
 				break
 			}
-			if e = s.endExhaustedCommand(ctx, tx, invocation, endpoint, now); e != nil {
-				return e
+			if _, e = tx.Exec(ctx, `UPDATE command_targets SET state='failed',closed_reason='requester-ended',current_delivery_attempt_id=NULL
+ WHERE invocation_id=$1 AND endpoint_id=$2`, invocation, endpoint); e != nil {
+				return storeFault(e)
+			}
+			entry, e := audit.NewOperationTargetTerminal(audit.Server(), invocation.String(), endpoint.String(), audit.OperationTargetAuthorityRevoked, audit.OperationTerminalAuthorityRevoked, now)
+			if e != nil || s.appender.Append(ctx, tx, entry) != nil {
+				return ErrUnavailable
 			}
 			ended = true
 		}

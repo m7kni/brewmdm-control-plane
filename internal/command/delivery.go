@@ -12,6 +12,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
+	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/deviceliveness"
 	policyservice "github.com/m7kni/brewmdm-control-plane/internal/policy"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
@@ -106,6 +108,9 @@ func (service *Store) NextOffer(ctx context.Context, binding DeviceBinding) (pro
 		}
 		for {
 			var previousBlock string
+			var personal, inScope bool
+			var needsSoftware *bool
+			var principal *auth.DeliveryPrincipal
 			target := lockedTargetState{linux: linux}
 			var current *uuid.UUID
 			var campaignID *uuid.UUID
@@ -114,9 +119,13 @@ func (service *Store) NextOffer(ctx context.Context, binding DeviceBinding) (pro
 			target.authority_version, target.policy_effective_revision, target.policy_envelope_digest,
 			target.state, target.current_delivery_attempt_id, operation.expires_at,
 			operation.request_digest, operation.command_kind, operation.package_kind, operation.package_identity, operation.cask_upgrade_policy,
-			campaign_child.campaign_id,campaign_child.stage_number,coalesce(target.offer_block_reason,'')
+			campaign_child.campaign_id,campaign_child.stage_number,coalesce(target.offer_block_reason,''),target.requires_software_manage,
+ requester.user_id IS NOT NULL AND NOT EXISTS (SELECT FROM remediation_automatic_actions a WHERE a.operation_id=operation.id)
+ AND NOT EXISTS (SELECT FROM operation_schedules s WHERE s.operation_id=operation.id OR s.campaign_id=campaign_child.campaign_id),
+ device_scope_admits_endpoint(requester.user_id,target.endpoint_id), ` + auth.DeliveryPrincipalSQL + `
 		FROM operation_targets AS target
 		JOIN operations AS operation ON operation.id=target.operation_id
+ CROSS JOIN LATERAL (SELECT operation.creator_user_id AS user_id,target.agent_use_id,false AS secrets) requester
 		LEFT JOIN operation_campaign_children AS campaign_child ON campaign_child.operation_id=target.operation_id
 		LEFT JOIN operation_campaigns AS campaign ON campaign.id=campaign_child.campaign_id
 		WHERE target.endpoint_id=$1 AND target.state IN ('offered','acknowledged','queued')
@@ -137,7 +146,7 @@ func (service *Store) NextOffer(ctx context.Context, binding DeviceBinding) (pro
 				&target.operationID, &target.endpointID, &target.activeKeyID, &target.activeKeyFingerprint, &target.authorityVersion,
 				&target.policyRevision, &target.policyDigest, &target.state, &current, &target.expiresAt,
 				&target.requestDigest, &target.commandKind, &target.packageKind, &target.packageID, &target.caskUpgradePolicy,
-				&campaignID, &campaignStage, &previousBlock)
+				&campaignID, &campaignStage, &previousBlock, &needsSoftware, &personal, &inScope, &principal)
 			if errors.Is(err, pgx.ErrNoRows) {
 				committedError = ErrNotFound
 				return nil
@@ -189,17 +198,49 @@ func (service *Store) NextOffer(ctx context.Context, binding DeviceBinding) (pro
 			}
 			resume := target.state == TargetOffered || target.state == TargetAcknowledged
 			var attempt lockedAttemptState
+			var expiredLease bool
 			if resume {
 				attempt, err = lockAttempt(ctx, tx, target.operationID, endpointID, target.currentAttemptID)
 				if err != nil {
 					return err
 				}
-				if (attempt.state != "offered" && attempt.state != "acknowledged") || !attempt.leaseExpiresAt.After(now) {
-					if err := reclaimLockedLease(ctx, service, tx, target, attempt, now); err != nil {
+				expiredLease = !attempt.leaseExpiresAt.After(now) || (attempt.state != "offered" && attempt.state != "acknowledged")
+			}
+			if expiredLease {
+				if err := reclaimLockedLease(ctx, service, tx, target, attempt, now); err != nil {
+					return err
+				}
+				if attempt.attemptNumber >= int64(protocol.OperationTransportMaximumDeliveryAttempts) {
+					continue
+				}
+				target.currentAttemptID = uuid.Nil
+				target.state = TargetQueued
+			}
+			// A live lease already belongs to the device. A new attempt,
+			// including one after a lost lease, needs a current decision.
+			if (!resume || expiredLease) && personal {
+				allowed := inScope && principal.Has(authz.OperationsCreate)
+				if allowed && target.commandKind == "homebrew-install" && !principal.Has(authz.SoftwareManage) {
+					if needsSoftware == nil {
+						// An older writer recorded the person but not the extra right.
+						adds, err := InstallAddsTap(ctx, tx, protocol.HomebrewPolicyOperationV1Install, protocol.HomebrewPackageReferenceV1{Identity: target.packageID}, []uuid.UUID{endpointID})
+						if err != nil {
+							return ErrUnavailable
+						}
+						allowed = !adds
+					} else {
+						allowed = !*needsSoftware
+					}
+				}
+				if !allowed {
+					if err := terminalizeLockedTarget(ctx, service, tx, target, now, "requester-ended"); err != nil {
 						return err
 					}
 					continue
 				}
+			}
+			if expiredLease {
+				continue
 			}
 			if linux {
 				wait, err := target.linuxOfferBlocked(ctx, tx, previousBlock)
@@ -629,7 +670,11 @@ func terminalizeLockedTarget(ctx context.Context, service *Store, tx pgx.Tx, tar
 	if command.RowsAffected() != 1 {
 		return ErrConflict
 	}
-	entry, err := audit.NewOperationTargetTerminal(audit.Server(), target.operationID.String(), target.endpointID.String(), audit.OperationTargetAuthorityRevoked, audit.OperationTerminalDisposition(disposition), now)
+	auditReason := audit.OperationTerminalDisposition(disposition)
+	if disposition == "requester-ended" {
+		auditReason = audit.OperationTerminalAuthorityRevoked
+	}
+	entry, err := audit.NewOperationTargetTerminal(audit.Server(), target.operationID.String(), target.endpointID.String(), audit.OperationTargetAuthorityRevoked, auditReason, now)
 	if err != nil || service.appender.Append(ctx, tx, entry) != nil {
 		return ErrUnavailable
 	}

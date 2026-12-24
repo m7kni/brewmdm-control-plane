@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/obs"
@@ -160,7 +161,20 @@ func standingWork(ctx context.Context, tx pgx.Tx, device uuid.UUID, open []openR
 		}
 	}
 	if len(ended) > 0 {
-		if _, err := tx.Exec(ctx, `UPDATE managed_script_run_requests SET completed_at=clock_timestamp(),closed_reason='requester-ended' WHERE id=ANY($1::uuid[]) AND completed_at IS NULL`, ended); err != nil {
+		rows, err := tx.Query(ctx, `UPDATE managed_script_run_requests SET completed_at=clock_timestamp(),closed_reason='requester-ended'
+ WHERE id=ANY($1::uuid[]) AND completed_at IS NULL RETURNING id,completed_at`, ended)
+		if err != nil {
+			return nil, ErrUnavailable
+		}
+		entries, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (audit.Entry, error) {
+			var id uuid.UUID
+			var at time.Time
+			if err := row.Scan(&id, &at); err != nil {
+				return nil, err
+			}
+			return audit.NewOperationTargetTerminal(audit.Server(), id.String(), device.String(), audit.OperationTargetAuthorityRevoked, audit.OperationTerminalAuthorityRevoked, at.UTC())
+		})
+		if err != nil || audit.NewPostgresAppender().AppendSet(ctx, tx, entries) != nil {
 			return nil, ErrUnavailable
 		}
 	}

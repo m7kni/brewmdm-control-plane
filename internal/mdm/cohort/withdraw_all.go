@@ -416,6 +416,19 @@ func (w *Withdrawer) WithdrawAll(ctx context.Context, session auth.Session, requ
 			return ErrConflict
 		}
 
+		// A profile withdrawal is a standing change for the whole set.
+		// Check it together after the target locks, before retiring any intent.
+		if configuration.kind == audit.ConfigurationKindProfile {
+			var admitted bool
+			if err := tx.QueryRow(ctx, `SELECT NOT device_scope_restricts($1) OR NOT EXISTS (
+ SELECT FROM unnest($2::uuid[]) target(id) WHERE device_scope_admits_enrolment($1,target.id) IS NOT TRUE)`, actor, enrolments).Scan(&admitted); err != nil {
+				return err
+			}
+			if !admitted {
+				return ErrForbidden
+			}
+		}
+
 		deadlineBefore, err := updateenforcement.Read(ctx, tx, enrolments)
 		if err != nil {
 			return deadlineWithdrawalError(err)

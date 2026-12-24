@@ -38,6 +38,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/capture"
 	checkinpkg "github.com/m7kni/brewmdm-control-plane/internal/mdm/checkin"
 	mdmcommand "github.com/m7kni/brewmdm-control-plane/internal/mdm/command"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/declarative"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/enrol"
 	"github.com/micromdm/nanomdm/mdm"
@@ -562,7 +563,7 @@ func testMDMCompositionSCEPAndCommandLoop(t *testing.T, fixture captureCompositi
 		t.Fatal(err)
 	}
 	queue := mdmcommand.NewPostgresQueue(harness.ApplicationPool())
-	if err := queue.Enqueue(ctx, mdmcommand.QueueCommand{EnrolmentID: enrolmentID, UUID: commandUUID, RequestType: "DeviceInformation", Raw: commandRaw, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+	if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), mdmcommand.QueueCommand{EnrolmentID: enrolmentID, UUID: commandUUID, RequestType: "DeviceInformation", Raw: commandRaw, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	// Real transport and SQL, with the device-side simulator only producing messages.

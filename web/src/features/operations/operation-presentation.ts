@@ -281,6 +281,7 @@ const terminalDispositionLabels: Record<TerminalDisposition, string> = {
   succeeded: 'Completed successfully',
   failed: 'Failed',
   'authority-revoked': 'Target authority was revoked',
+  'requester-ended': 'Closed because the requester no longer has access',
   'authority-revoked-postcondition-unavailable':
     'Authority was revoked; the postcondition could not be verified',
   cancelled: 'Cancelled',

@@ -5,6 +5,7 @@ package command
 import (
 	"context"
 	"errors"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"testing"
 	"time"
 
@@ -56,7 +57,7 @@ func TestEnqueueRefusesUserEnrollmentForbiddenCommandBeforeQueueing(t *testing.T
 		return QueueCommand{EnrolmentID: enrolment, UUID: id, RequestType: requestType, Raw: raw, ExpiresAt: time.Now().Add(time.Hour)}
 	}
 	forbidden := command("EraseDevice")
-	err := queue.Enqueue(ctx, forbidden)
+	err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), forbidden)
 	if !errors.Is(err, userenrollment.ErrRefused) || !errors.Is(err, schema.ErrUserEnrollmentForbidden) {
 		t.Fatalf("EraseDevice on a User Enrollment: %v", err)
 	}
@@ -64,7 +65,7 @@ func TestEnqueueRefusesUserEnrollmentForbiddenCommandBeforeQueueing(t *testing.T
 		t.Fatalf("refused command left %d queue rows and %d commands", rows, commands)
 	}
 	allowed := command("DeviceInformation")
-	if err := queue.Enqueue(ctx, allowed); err != nil {
+	if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), allowed); err != nil {
 		t.Fatalf("an allowed command was refused: %v", err)
 	}
 	if rows, _ := queuedRows(ctx, t, h, enrolment, allowed.UUID); rows != 1 {
@@ -170,7 +171,7 @@ func TestSealedWriteRefusesUserEnrollmentBeforeQueueing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeErr := prepared.Write(ctx, tx)
+	writeErr := prepared.Write(ctx, tx, commandorigin.Automatic("fixture"))
 	_ = tx.Rollback(ctx)
 	if !errors.Is(writeErr, userenrollment.ErrRefused) || !errors.Is(writeErr, schema.ErrUserEnrollmentForbidden) {
 		t.Fatalf("SetRecoveryLock on a User Enrollment: %v", writeErr)

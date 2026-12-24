@@ -59,7 +59,7 @@ func (s *Service) UninstallFromMac(ctx context.Context, session auth.Session, it
 			return err
 		}
 		if open == nil {
-			asked := macRequest{id: uuid.New(), kind: MacUninstall, item: itemID, enrolment: enrolment, agentUse: agentUseOf(session)}
+			asked := macRequest{id: uuid.New(), kind: MacUninstall, item: itemID, enrolment: enrolment, user: hostedUUID(who.user), agentUse: agentUseOf(session)}
 			script, err := s.resolveUninstall(ctx, tx, item, &asked, limits)
 			if err != nil {
 				return err

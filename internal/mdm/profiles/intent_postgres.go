@@ -15,6 +15,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/declarative"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/userenrollment"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
@@ -188,7 +189,7 @@ ON CONFLICT (enrolment_id,profile_identifier) DO UPDATE SET presentation=EXCLUDE
 	if _, err := tx.Exec(ctx, insertProfileRouteAction, actionID, assignmentID, generation, action, actionProfileID, nullableUUID(declarationID)); err != nil {
 		return Delivery{}, fmt.Errorf("persist profile route action: %w", err)
 	}
-	queueID, err := enqueueProfileCommand(ctx, store, tx, scope, enrolment, assignmentID, generation, actionID, actionProfileID, declarationID, commandUUID, requestType, payload, now)
+	queueID, err := enqueueProfileCommand(ctx, store, tx, scope, commandorigin.Automatic("standing profile assignment"), enrolment, assignmentID, generation, actionID, actionProfileID, declarationID, commandUUID, requestType, payload, now)
 	if err != nil {
 		return Delivery{}, err
 	}
@@ -250,7 +251,7 @@ func insertIntentReceipt(ctx context.Context, tx pgx.Tx, id uuid.UUID, idempoten
 	return nil
 }
 
-func enqueueProfileCommand(ctx context.Context, store *PostgresStore, tx pgx.Tx, scope *mdm.TargetMutationScope, enrolment, assignment uuid.UUID, generation int64, actionID, profileID, declarationID uuid.UUID, commandUUID, requestType string, payload []byte, now time.Time) (uuid.UUID, error) {
+func enqueueProfileCommand(ctx context.Context, store *PostgresStore, tx pgx.Tx, scope *mdm.TargetMutationScope, origin commandorigin.Origin, enrolment, assignment uuid.UUID, generation int64, actionID, profileID, declarationID uuid.UUID, commandUUID, requestType string, payload []byte, now time.Time) (uuid.UUID, error) {
 	if err := scope.Require(tx, []uuid.UUID{enrolment}); err != nil {
 		return uuid.Nil, err
 	}
@@ -266,7 +267,7 @@ func enqueueProfileCommand(ctx context.Context, store *PostgresStore, tx pgx.Tx,
 		return uuid.Nil, err
 	}
 	commandID, queueID := uuid.New(), uuid.New()
-	if err := queries.EnqueueMDMCommand(ctx, mdmdb.EnqueueMDMCommandParams{CommandID: toPGUUID(commandID), CommandUuid: commandUUID, RequestType: requestType, RawPayload: append([]byte(nil), payload...), ExpiresAt: toPGTime(now.Add(7 * 24 * time.Hour))}); err != nil {
+	if err := commandorigin.Insert(ctx, tx, origin, commandID, commandUUID, requestType, payload, now.Add(7*24*time.Hour)); err != nil {
 		return uuid.Nil, err
 	}
 	if err := queries.EnqueueMDMCommandForEnrolment(ctx, mdmdb.EnqueueMDMCommandForEnrolmentParams{QueueID: toPGUUID(queueID), EnrolmentID: toPGUUID(enrolment), CommandID: toPGUUID(commandID), QueuePosition: int64(position)}); err != nil {

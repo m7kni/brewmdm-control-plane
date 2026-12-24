@@ -35,7 +35,7 @@ func addAppsCatalogueRemovalOpenAPI(document map[string]any) {
 		"responses": map[string]any{"200": map[string]any{"description": "Check and command outcomes", "content": removalOpenAPIContent(map[string]any{
 			"type": "array", "items": closedOpenAPIObject([]string{"enrolmentId", "state", "blocker"}, map[string]any{
 				"blocker":     map[string]any{"type": []string{"string", "null"}},
-				"enrolmentId": id, "state": map[string]any{"type": "string", "enum": []string{"checking", "check-incomplete", "not-confirmed-managed", "target-changed", "blocked", "removal-pending", "acknowledged", "failed", "parked", "cancelled"}},
+				"enrolmentId": id, "state": map[string]any{"type": "string", "enum": []string{"checking", "requester-ended", "check-incomplete", "not-confirmed-managed", "target-changed", "blocked", "removal-pending", "acknowledged", "failed", "parked", "cancelled"}},
 			}),
 		})}},
 	}
