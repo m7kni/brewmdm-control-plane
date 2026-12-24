@@ -289,7 +289,7 @@ test(
       await expect(overlaps).toContainText('This assignment: suppressed.')
       await expect(overlaps.getByRole('link', { name: id(1) })).toHaveAttribute(
         'href',
-        `/devices/enrolments/${id(1)}?tab=configuration`,
+        `/devices/enrolments/${id(1)}?tab=configuration#effective-configuration`,
       )
     }),
 )
@@ -324,7 +324,7 @@ test(
       await expect(overlaps).toContainText('MaximumVirtualDisplays')
       await expect(overlaps.getByRole('link', { name: id(1) })).toHaveAttribute(
         'href',
-        `/devices/enrolments/${id(1)}?tab=configuration`,
+        `/devices/enrolments/${id(1)}?tab=configuration#effective-configuration`,
       )
     }),
 )
@@ -615,7 +615,7 @@ test(
 )
 
 test(
-  'an iPhone and iPad standing target requires a fresh preview after selecting excluded groups',
+  'an iPad overlap warning opens the device evidence after a fresh standing target preview',
   { timeout: 60_000 },
   () =>
     withEvidence('profile-mobile-assign', async ({ page }) => {
@@ -640,6 +640,31 @@ test(
       await save.click()
       await expect(dialog).toBeHidden()
       await expect(page.getByText(/Standing assignment.*saved/u)).toBeVisible()
+      const warning = page.getByRole('status', { name: 'Overlapping settings' })
+      await expect(warning).toContainText(
+        'each carry the Notifications payload',
+      )
+      const visibleDevice = warning.getByRole('link', { name: 'Fixture iPad' })
+      const evidenceHref = (n) =>
+        `/devices/enrolments/${id(n)}?tab=configuration#effective-configuration`
+      await expect(visibleDevice).toHaveAttribute('href', evidenceHref(1))
+      await expect(warning.getByRole('link', { name: id(2) })).toHaveAttribute(
+        'href',
+        evidenceHref(2),
+      )
+      await visibleDevice.click()
+      const effective = page.getByRole('region', {
+        name: 'Effective configuration',
+        exact: true,
+      })
+      await expect(
+        effective.getByRole('heading', { name: 'Effective configuration' }),
+      ).toBeInViewport()
+      await expect(
+        effective.getByText(
+          /Device notifications each carry the Notifications payload/u,
+        ),
+      ).toBeVisible()
     }),
 )
 

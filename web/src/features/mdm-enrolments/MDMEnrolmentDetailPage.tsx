@@ -45,6 +45,7 @@ import {
   MigrationProgressPanel,
 } from '../fleet/migration-progress'
 import { DevicePostureSection } from '../mdm-posture/MDMPostureDevicePage'
+import { EffectiveConfigurationSection } from '../mdm-configuration/EffectiveConfigurationPage'
 import { EnrolmentProfileDelivery } from '../mdm-profiles/EnrolmentProfileDelivery'
 import { EnrolmentHistory } from './EnrolmentHistory'
 import { EnrolmentOverviewSide } from './enrolment-overview-side'
@@ -172,8 +173,13 @@ function CheckInWarning({
 
 export function EnrolmentRecord(props: EnrolmentRecordProps) {
   const { detail, busy, onRefresh } = props
-  const { role, ownerAuthority, hasCapability, deviceGroupScoped } =
-    useCapabilities()
+  const {
+    role,
+    ownerAuthority,
+    hasCapability,
+    deviceGroupScoped,
+    appleMDMDisabled,
+  } = useCapabilities()
   const location = useLocation()
   const [actionsAt, setActionsAt] = useState<{ locationKey: string } | null>(
     null,
@@ -182,7 +188,10 @@ export function EnrolmentRecord(props: EnrolmentRecordProps) {
   const actionsOpen = actionVisit !== null
   const actionsId = useId()
   const hardwareModel = useADEHardwareModel(detail)
-  const sections = enrolmentRecordSections(detail)
+  const canReadConfiguration = !appleMDMDisabled && hasCapability('fleet.read')
+  const sections = enrolmentRecordSections(detail).filter(
+    ({ id }) => id !== 'effective-configuration' || canReadConfiguration,
+  )
   const inventoryAvailable = detail.actions.some(
     ({ action, available }) => action === 'inventory' && available,
   )
@@ -386,6 +395,8 @@ function sectionBody(
   const { detail } = props
   const enrolmentId = detail.enrolment.enrolmentId
   switch (id) {
+    case 'effective-configuration':
+      return <EffectiveConfigurationSection enrolmentId={enrolmentId} />
     case 'ownership':
       return <PersonalOwnershipNotice />
     case 'details':
