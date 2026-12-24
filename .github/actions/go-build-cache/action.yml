@@ -22,7 +22,7 @@ runs:
     # Its save option would also publish downloaded modules and every tool
     # compiled later in the job. Only the dedicated compiler may save.
     - name: Set up Go without saving the job's caches
-      uses: rknightion/.github/.github/actions/setup-go@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0
+      uses: rknightion/.github/.github/actions/setup-go@296391240ac63a6a9b2d9a1682ff0fe0d96e04f6 # v1.65.0
       with:
         scope: modules-only
     - name: Identify the compiler inputs

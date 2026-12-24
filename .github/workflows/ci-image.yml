@@ -32,7 +32,7 @@ jobs:
           cache: false
       - name: Install just for the availability list
         if: ${{ env.PUBLISH == 'true' && runner.environment == 'github-hosted' }}
-        uses: rknightion/.github/.github/actions/setup-just@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0
+        uses: rknightion/.github/.github/actions/setup-just@296391240ac63a6a9b2d9a1682ff0fe0d96e04f6 # v1.65.0
       - name: Refresh availability for both platforms before publishing
         if: ${{ env.PUBLISH == 'true' }}
         timeout-minutes: 12

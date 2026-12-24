@@ -96,7 +96,7 @@ runs:
         restore-fallback: ${{ inputs.restore-fallback }}
     - name: Install just
       if: ${{ runner.environment == 'github-hosted' }}
-      uses: rknightion/.github/.github/actions/setup-just@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0
+      uses: rknightion/.github/.github/actions/setup-just@296391240ac63a6a9b2d9a1682ff0fe0d96e04f6 # v1.65.0
     - name: Verify just comes from the runner image
       if: ${{ runner.environment != 'github-hosted' }}
       shell: bash
