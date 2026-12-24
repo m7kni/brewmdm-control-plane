@@ -210,7 +210,7 @@ internal/mdm/localadmin/provision.go queueAccountConfiguration account provision
 internal/mdm/localadmin/service.go queueRotation scheduled password rotation
 internal/mdm/lostmode/service.go Enqueue insert mdm_commands
 internal/mdm/pkgcatalogue/reconcile.go reconcileOne CreateAssignedCatalogueTx
-internal/mdm/pkgcatalogue/scheduler.go requestInventory RequestInstalledApplicationsTx
+internal/mdm/pkgcatalogue/scheduler.go requestInventoryAfter RequestInstalledApplicationsTx
 internal/mdm/pkgcatalogue/selfservice.go askInventory RequestInstalledApplicationsTx
 internal/mdm/pkgcatalogue/selfservice.go fulfil CreateSelfServiceTx
 internal/mdm/pkgcatalogue/steps.go insertScriptStep QueueForCatalogue
