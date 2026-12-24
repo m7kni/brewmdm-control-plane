@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { chromium, expect } from '@playwright/test'
 import { createServer } from 'vite'
 import { browserLaunchOptions } from '../../../e2e/fixtures/browser-network-isolation.ts'
+import mdmEnrolmentDetail from '../../../../internal/httpapi/testdata/mdm-enrolment-read/detail.json' with { type: 'json' }
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const profileDetail =
@@ -23,6 +24,9 @@ async function withEvidence(state, run, theme) {
     })
     try {
       const page = await browser.newPage({ serviceWorkers: 'block' })
+      await page.addInitScript((detail) => {
+        window.mdmEnrolmentDetail = detail
+      }, mdmEnrolmentDetail)
       await page.goto(
         `${server.resolvedUrls.local[0]}src/features/mdm-configuration/delivery-evidence.fixture.html?state=${state}`,
       )

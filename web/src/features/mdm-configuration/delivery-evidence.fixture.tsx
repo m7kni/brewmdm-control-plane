@@ -1,6 +1,5 @@
 import { createRoot } from 'react-dom/client'
 import { createMemoryRouter, RouterProvider } from 'react-router'
-import mdmEnrolmentDetail from '../../../../internal/httpapi/testdata/mdm-enrolment-read/detail.json'
 import { CapabilityProvider } from '../../auth/CapabilityContext'
 import { DeviceRecordFrame } from '../device-record/DeviceRecordFrame'
 import { createDeviceRecordModel } from '../device-record/device-record-model'
@@ -12,6 +11,10 @@ import dependenciesResponse from './dependencies.fixture.json'
 import configurationResponse from './configuration.fixture.json'
 import libraryResponse from './library.fixture.json'
 
+// The test supplies the server's sample: the image build has no Go testdata.
+const { mdmEnrolmentDetail } = window as unknown as {
+  readonly mdmEnrolmentDetail: { readonly enrolment: object }
+}
 const mode = new URLSearchParams(location.search).get('state')
 const unsetPriority = mode === 'profile-group-unset'
 const groupPin =
