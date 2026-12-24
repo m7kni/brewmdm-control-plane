@@ -134,7 +134,7 @@ func appleBusinessFeatureStatus(ctx context.Context, process config.Config, sett
 		case succeeded:
 			row.State, row.Detail = runtimesettings.FeatureOn, "Apple Business sync succeeded. The key expiry and organisation devices are checked every hour."
 		default:
-			row.State, row.Detail = runtimesettings.FeatureUnknown, "Apple Business sync did not complete. Check the private key file, its version and Apple Business access."
+			row.State, row.Detail = runtimesettings.FeatureUnknown, "The last Apple Business sync did not finish. BrewMDM tries again every hour. If this message stays, check the private key file, its version and Apple Business access."
 		}
 	}
 	return row
