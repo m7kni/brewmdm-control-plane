@@ -2,6 +2,8 @@ package groups
 
 import (
 	"errors"
+	"github.com/google/uuid"
+	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	"testing"
 
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
@@ -42,5 +44,39 @@ func TestAccessGroupRulesAndMembers(t *testing.T) {
 	results, err := s.EvaluateScheduled(ctx)
 	if err != nil || len(results) != 1 || results[0].GroupID != root {
 		t.Fatalf("scheduled access group evaluation = %+v, %v", results, err)
+	}
+}
+
+func TestAccessGroupApplyTx(t *testing.T) {
+	ctx := t.Context()
+	h := startGroupSchema(t)
+	owner := seedGroupSession(ctx, t, h, "owner")
+	admin := seedGroupSession(ctx, t, h, "admin")
+	first := seedGroupEndpoint(ctx, t, h, owner.UserID, "first")
+	root := testdb.DeviceAccessGroup(t, h, owner.UserID, admin.UserID, first)
+	testdb.SetAccessRule(t, h, owner.UserID, root, `{"predicate":{"fact":"ring","op":"equals","value":"broad"}}`)
+	id := uuid.MustParse(root)
+	s := newGroupService(h)
+	for _, actor := range []string{admin.UserID, owner.UserID} {
+		for _, action := range []string{"rule", "members"} {
+			tx, err := h.ApplicationPool().Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := secrettarget.LockGroupWriter(ctx, tx); err != nil {
+				t.Fatal(err)
+			}
+			if action == "rule" {
+				err = s.SetRuleTx(ctx, tx, id, uuid.MustParse(actor), Rule{Predicate: &Predicate{Fact: "ring", Op: "equals", Value: "canary"}})
+			} else {
+				_, err = s.ReviseTx(ctx, tx, id, DefinitionTx{ActorUserID: uuid.MustParse(actor), Name: "Settings", EndpointIDs: []string{first}})
+			}
+			if rollback := tx.Rollback(ctx); rollback != nil {
+				t.Fatal(rollback)
+			}
+			if actor == admin.UserID && !errors.Is(err, ErrForbidden) || actor == owner.UserID && err != nil {
+				t.Errorf("%s limited=%v: %v", action, actor == admin.UserID, err)
+			}
+		}
 	}
 }

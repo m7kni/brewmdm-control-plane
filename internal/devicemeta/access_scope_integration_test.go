@@ -149,3 +149,76 @@ func TestAccessGroupWriteWaitsForScopeChange(t *testing.T) {
 		t.Fatalf("write after publication: %v", err)
 	}
 }
+
+func TestAccessGroupPublicationBlocksEveryMetadataWriter(t *testing.T) {
+	h := startDeviceMetadataSchema(t)
+	ctx := t.Context()
+	owner := seedDeviceMetadataSession(ctx, t, h, "owner")
+	device := seedDetailsDevice(ctx, t, h, owner.UserID)
+	seedSerial(ctx, t, h, device, "OFFICE")
+	s := newDetailsService(t, h)
+	native, _ := seedEnrolment(ctx, t, h, "NATIVE", "")
+	value := "Sales"
+	document := "serialNumber,department,location\nOFFICE,Sales,Elsewhere\n"
+	for name, op := range map[string]func(context.Context) error{
+		"tags": func(ctx context.Context) error {
+			_, err := s.ChangeTags(ctx, owner, TagsInput{DeviceIDs: []string{device}, Add: []string{"Team"}})
+			return err
+		},
+		"native": func(ctx context.Context) error {
+			_, err := s.SetNativeDetails(ctx, owner, native.String(), "native", map[string]*string{FieldDepartment: &value})
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if err := testdb.BehindGroupWriter(t, h, nil, op); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	preview := mustPreview(t, s, owner, document)
+	t.Run("import", func(t *testing.T) {
+		if err := testdb.BehindGroupWriter(t, h, nil, func(ctx context.Context) error {
+			_, err := s.ApplyImport(ctx, owner, "import", ImportInput{CSV: document, PlanDigest: preview.PlanDigest})
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	})
+}
+
+func TestAccessGroupNoteRedactionPreservesPredicates(t *testing.T) {
+	h := startDeviceMetadataSchema(t)
+	ctx := t.Context()
+	owner := seedDeviceMetadataSession(ctx, t, h, "owner")
+	admin := seedDeviceMetadataSession(ctx, t, h, "admin")
+	device := seedDetailsDevice(ctx, t, h, owner.UserID)
+	s := newDetailsService(t, h)
+	group := testdb.DeviceAccessGroup(t, h, owner.UserID, admin.UserID, device)
+	testdb.SetAccessRule(t, h, owner.UserID, group, `{"not":{"predicate":{"fact":"notes","op":"contains","value":"Office"}}}`)
+	create := func(body string) string {
+		receipt, err := s.CreateNote(ctx, owner, device, body, NoteCreateInput{Body: body})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return receipt.SubjectID
+	}
+	old := create("old")
+	other := create("remote")
+	current := create("Office-one")
+	newest := create("Office-two")
+	for _, note := range []string{old, newest} {
+		if _, err := s.RedactNote(ctx, admin, device, note, note); err != nil {
+			t.Errorf("unchanged predicate: %v", err)
+		}
+	}
+	if _, err := s.RedactNote(ctx, admin, device, current, current); !errors.Is(err, ErrForbidden) {
+		t.Errorf("changed predicate: %v", err)
+	}
+	if _, err := s.RedactNote(ctx, owner, device, current, "full"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.RedactNote(ctx, admin, device, other, other); !errors.Is(err, ErrForbidden) {
+		t.Errorf("unknown predicate: %v", err)
+	}
+}

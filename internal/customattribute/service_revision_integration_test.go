@@ -3,7 +3,9 @@ package customattribute
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 
@@ -274,5 +276,42 @@ func TestAccessGroupAdminValues(t *testing.T) {
 	}
 	if err := s.SetAdminValue(ctx, owner, change); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestAccessGroupDefinitionAndValueLease(t *testing.T) {
+	ctx := t.Context()
+	h, s, owner := startRevisionHarness(t)
+	actor := seedSession(ctx, t, h, "admin")
+	device := seedDevice(ctx, t, h, owner)
+	f := definition("Cost")
+	f.AdminSet = true
+	if _, err := s.Create(ctx, owner, 0, []Definition{f}); err != nil {
+		t.Fatal(err)
+	}
+	group := testdb.DeviceAccessGroup(t, h, owner.UserID, actor.UserID, device)
+	testdb.SetAccessRule(t, h, owner.UserID, group, `{"predicate":{"fact":"custom_attribute.`+f.DefinitionID+`","op":"equals","value":"Office"}}`)
+	defs, _, err := s.List(ctx, actor)
+	if err != nil || len(defs.Definitions) != 1 {
+		t.Fatalf("list: %v", err)
+	}
+	raw, err := json.Marshal(defs)
+	if err != nil || !strings.Contains(string(raw), `"readOnly":true`) {
+		t.Errorf("missing read-only definition: %s", raw)
+	}
+	change := AdminValueChange{SubjectKind: "endpoint", DeviceID: device, DefinitionID: f.DefinitionID, Value: []byte(`"Office"`)}
+	if err := testdb.BehindGroupWriter(t, h, nil, func(ctx context.Context) error { return s.SetAdminValue(ctx, actor, change) }); !errors.Is(err, ErrForbidden) {
+		t.Fatal(err)
+	}
+	changed := f
+	changed.AdminSet = false
+	if _, err := s.Create(ctx, actor, 1, []Definition{changed}); !errors.Is(err, ErrForbidden) {
+		t.Errorf("change source: %v", err)
+	}
+	if _, err := s.Create(ctx, actor, 1, []Definition{definition("Other")}); !errors.Is(err, ErrForbidden) {
+		t.Errorf("remove: %v", err)
+	}
+	if _, err := s.Create(ctx, actor, 1, []Definition{f, definition("Other")}); err != nil {
+		t.Errorf("unrelated: %v", err)
 	}
 }

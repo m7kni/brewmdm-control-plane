@@ -972,3 +972,23 @@ func TestMaintenanceSettingsSaveWithinProtocolBoundsAndSurviveRestart(t *testing
 		t.Fatalf("audit facts = %v", events)
 	}
 }
+
+func TestAccessGroupNameTemplate(t *testing.T) {
+	h := settingsHarness(t)
+	ctx := t.Context()
+	owner, admin := seedSession(ctx, t, h, "owner"), seedSession(ctx, t, h, "admin")
+	store := runtimesettings.NewStore(h.ApplicationPool(), runtimesettings.Shipped)
+	root := testdb.DeviceAccessGroup(t, h, owner.UserID, admin.UserID, "")
+	testdb.SetAccessRule(t, h, owner.UserID, root, `{"predicate":{"fact":"hostname","op":"equals","value":"Office"}}`)
+	key := runtimesettings.ADEDeviceNameTemplate.Key()
+	value := json.RawMessage(`"Office-{{SERIAL}}"`)
+	if _, err := store.Update(ctx, admin, key, value, 0); !errors.Is(err, runtimesettings.ErrForbidden) {
+		t.Errorf("scoped template: %v", err)
+	}
+	if _, err := store.Update(ctx, owner, key, value, 0); err != nil {
+		t.Fatalf("fleet-wide template: %v", err)
+	}
+	if _, err := store.Reset(ctx, admin, key, 1); !errors.Is(err, runtimesettings.ErrForbidden) {
+		t.Errorf("scoped reset: %v", err)
+	}
+}

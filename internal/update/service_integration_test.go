@@ -1178,3 +1178,13 @@ func TestAccessGroupRing(t *testing.T) {
 		t.Fatalf("fleet-wide assignment: %v", err)
 	}
 }
+
+func TestAccessGroupRingLease(t *testing.T) {
+	h := startEndpointUpdateServiceSchema(t)
+	owner := seedUpdateHumanSession(t.Context(), t, h, authz.Owner)
+	device := seedUpdateDevice(t.Context(), t, h)
+	s := NewService(h.ApplicationPool(), &updateAuditAppender{delegate: audit.NewPostgresAppender()}, acceptUpdateManifest, acceptUpdateRollback)
+	if err := testdb.BehindGroupWriter(t, h, nil, func(ctx context.Context) error { return s.AssignRing(ctx, owner, device.id, RingEarly) }); err != nil {
+		t.Fatal(err)
+	}
+}
