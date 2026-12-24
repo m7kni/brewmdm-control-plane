@@ -886,7 +886,7 @@ func TestClosedAdminChangeWaitsForDevice(t *testing.T) {
 	for _, expiry := range []bool{false, true} {
 		x := newHarness(t)
 		owner, other := x.session(t, "owner"), x.session(t, "owner")
-		id, _ := x.created(t, owner)
+		id, old := x.created(t, owner)
 		x.reportAccounts(t, id, "fleetadmin")
 		rotate := func(who auth.Session) (localadmin.Receipt, error) {
 			return x.service.RequestRotation(t.Context(), who, id, "local-admin-"+uuid.NewString())
@@ -912,6 +912,14 @@ func TestClosedAdminChangeWaitsForDevice(t *testing.T) {
 		if status.CredentialID != nil || len(status.Credentials) != 2 || status.Credentials[0].State != localadmin.StateUncertain || status.Credentials[1].State != localadmin.StateUncertain {
 			t.Error("both possible passwords must be uncertain")
 		}
+		revealed := x.reveal(t, other, id, old)
+		if revealed.State != "uncertain" {
+			t.Errorf("reveal state = %s", revealed.State)
+		}
+		var auditState string
+		if err := x.h.MigrationPool().QueryRow(t.Context(), `SELECT data->>'credentialState' FROM audit_events WHERE event_type='mdm.local-admin.password-revealed' AND actor_user_id=$1 ORDER BY occurred_at DESC LIMIT 1`, other.UserID).Scan(&auditState); err != nil || auditState != "uncertain" {
+			t.Errorf("audit state = %s: %v", auditState, err)
+		}
 		if expiry {
 			x.exec(t, `UPDATE mdm_commands SET expires_at=clock_timestamp()-interval '1 minute' WHERE command_uuid=$1`, r.CommandUUID.String())
 			if c, ok := credentialState(x.status(t, other, id), r.CredentialID); !ok || c.State != localadmin.StateUncertain {
@@ -923,5 +931,38 @@ func TestClosedAdminChangeWaitsForDevice(t *testing.T) {
 		if c, ok := credentialState(x.status(t, other, id), r.CredentialID); !ok || c.State != localadmin.StateCurrent {
 			t.Fatalf("late: %s", c.State)
 		}
+	}
+}
+
+func TestClosedUnsentAdminChangeSettles(t *testing.T) {
+	x := newHarness(t)
+	owner, other := x.session(t, "owner"), x.session(t, "owner")
+	id, old := x.created(t, owner)
+	x.reportAccounts(t, id, "fleetadmin")
+	rotate := func(who auth.Session) (localadmin.Receipt, error) {
+		return x.service.RequestRotation(t.Context(), who, id, "local-admin-"+uuid.NewString())
+	}
+	r, err := rotate(owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.exec(t, `UPDATE users SET state='disabled',disabled_at=now() WHERE id=$1`, owner.UserID)
+	if x.deliver(t, id).Command != nil {
+		t.Fatal("repeat")
+	}
+	if _, err := x.service.SweepRotations(t.Context(), time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+
+	status := x.status(t, other, id)
+	states := map[uuid.UUID]string{}
+	for _, c := range status.Credentials {
+		states[c.CredentialID] = c.State
+	}
+	if states[old] != "current" || states[r.CredentialID] != "failed" {
+		t.Errorf("unsent change old=%s proposed=%s", states[old], states[r.CredentialID])
+	}
+	if _, err := rotate(other); err != nil {
+		t.Fatalf("second change after unsent closure: %v", err)
 	}
 }

@@ -1014,10 +1014,12 @@ func TestClosedRecoveryChangeWaitsForDevice(t *testing.T) {
 		x := newHarness(t)
 		owner, other := x.session(t, "owner"), x.session(t, "owner")
 		id, _ := x.enrol(t, appleSiliconMac)
-		if _, err := x.service.RequestChange(t.Context(), owner, id, change(recoverylock.OperationSet), key()); err != nil {
+		oldReceipt, err := x.service.RequestChange(t.Context(), owner, id, change(recoverylock.OperationSet), key())
+		if err != nil {
 			t.Fatal(err)
 		}
 		x.complete(t, id, true)
+		old := oldReceipt.CredentialID
 		set := func(who auth.Session) (recoverylock.Receipt, error) {
 			return x.service.RequestChange(t.Context(), who, id, change(recoverylock.OperationRotate), key())
 		}
@@ -1045,6 +1047,14 @@ func TestClosedRecoveryChangeWaitsForDevice(t *testing.T) {
 		}
 		if len(status.Credentials) != 2 || status.Credentials[0].State != recoverylock.StateUncertain || status.Credentials[1].State != recoverylock.StateUncertain {
 			t.Error("both possible passwords must be uncertain")
+		}
+		revealed := x.reveal(t, other, id, old)
+		if revealed.State != "uncertain" {
+			t.Errorf("reveal state = %s", revealed.State)
+		}
+		var auditState string
+		if err := x.h.MigrationPool().QueryRow(t.Context(), `SELECT data->>'credentialState' FROM audit_events WHERE event_type='mdm.recovery-lock.password-revealed' AND actor_user_id=$1 ORDER BY occurred_at DESC LIMIT 1`, other.UserID).Scan(&auditState); err != nil || auditState != "uncertain" {
+			t.Errorf("audit state = %s: %v", auditState, err)
 		}
 		if expiry {
 			x.exec(t, `UPDATE mdm_commands SET expires_at=clock_timestamp()-interval '1 minute' WHERE command_uuid=$1`, r.CommandUUID.String())
@@ -1084,5 +1094,44 @@ func TestRecoveryChangeRecordsAdmittedUse(t *testing.T) {
 	var recorded uuid.UUID
 	if err := x.app.QueryRow(ctx, `SELECT agent_use_id FROM mdm_commands WHERE command_uuid=$1`, r.CommandUUID.String()).Scan(&recorded); err != nil || recorded != use {
 		t.Fatalf("recorded credential: %v", err)
+	}
+}
+
+func TestClosedUnsentRecoveryChangeSettles(t *testing.T) {
+	x := newHarness(t)
+	owner, other := x.session(t, "owner"), x.session(t, "owner")
+	id, _ := x.enrol(t, appleSiliconMac)
+	oldReceipt, err := x.service.RequestChange(t.Context(), owner, id, change(recoverylock.OperationSet), key())
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.complete(t, id, true)
+	old := oldReceipt.CredentialID
+	set := func(who auth.Session) (recoverylock.Receipt, error) {
+		return x.service.RequestChange(t.Context(), who, id, change(recoverylock.OperationRotate), key())
+	}
+	r, err := set(owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.exec(t, `UPDATE users SET state='disabled',disabled_at=now() WHERE id=$1`, owner.UserID)
+	if x.deliver(t, id).Command != nil {
+		t.Fatal("repeat")
+	}
+	if _, err := x.queue.ParkExpired(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	// RequestChange runs custody settlement before deciding on a second change.
+
+	status := x.status(t, other, id)
+	states := map[uuid.UUID]string{}
+	for _, c := range status.Credentials {
+		states[c.CredentialID] = c.State
+	}
+	if states[old] != "current" || states[r.CredentialID] != "failed" {
+		t.Errorf("unsent change old=%s proposed=%s", states[old], states[r.CredentialID])
+	}
+	if _, err := set(other); err != nil {
+		t.Fatalf("second change after unsent closure: %v", err)
 	}
 }

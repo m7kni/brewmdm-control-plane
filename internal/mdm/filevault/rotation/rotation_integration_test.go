@@ -1164,3 +1164,58 @@ func TestRotationRecordsAdmittedUse(t *testing.T) {
 		t.Fatalf("recorded credential: %v", err)
 	}
 }
+
+func TestClosedUnsentRotationSettles(t *testing.T) {
+	x := newHarness(t)
+	x.enrol(8191)
+	x.escrowed()
+	owner, session := x.session("owner", 0)
+	receipt, err := x.request(owner, session, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	x.exec(`UPDATE users SET state='disabled',disabled_at=now() WHERE id=$1`, owner)
+	if x.deliver(x.queue).Command != nil {
+		t.Fatal("sent after closure")
+	}
+	if _, err := rotation.Sweep(x.ctx, x.h.ApplicationPool(), 16); err != nil {
+		t.Fatal(err)
+	}
+	if got := x.rotationState(receipt.RotationID); got != "failed" {
+		t.Errorf("unsent rotation = %s", got)
+	}
+	if v := x.verdict(); !v.Recoverable || v.State != "escrowed_verified" {
+		t.Errorf("unsent verdict %s", v.State)
+	}
+}
+func TestExpiredClosedRotationSameKeyAllowsNextPoll(t *testing.T) {
+	x := newHarness(t)
+	x.enrol(8191)
+	x.escrowed()
+	owner, session := x.session("owner", 0)
+	receipt, err := x.request(owner, session, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if x.deliver(x.queue).Command == nil {
+		t.Fatal("missing rotation")
+	}
+	x.exec(`UPDATE users SET state='disabled',disabled_at=now() WHERE id=$1`, owner)
+	if x.deliver(x.queue).Command != nil {
+		t.Fatal("repeat")
+	}
+	x.exec(`UPDATE mdm_commands SET expires_at=clock_timestamp()-interval '1 minute' WHERE command_uuid=$1`, receipt.CommandUUID.String())
+	if _, err := rotation.Sweep(x.ctx, x.h.ApplicationPool(), 16); err != nil {
+		t.Fatal(err)
+	}
+	if got := x.rotationState(receipt.RotationID); got != "unknown_outcome" {
+		t.Fatalf("expired %s", got)
+	}
+	x.answer(receipt.CommandUUID.String(), "Acknowledged", map[string]any{"RotateResult": map[string]any{"EncryptedNewRecoveryKey": syntheticCMS(t, x.cert, []byte(oldPRK))}})
+	if got := x.rotationState(receipt.RotationID); got != "failed" {
+		t.Fatalf("same key %s", got)
+	}
+	x.securityInfo(oldPRK)
+}

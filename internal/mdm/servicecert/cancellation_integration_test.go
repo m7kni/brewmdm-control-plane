@@ -50,3 +50,31 @@ WHERE d.enrolment_id=$1 AND d.command_uuid=$2 AND q.state='cancelled'`, enrolmen
 		t.Fatalf("settled outcome=%q at cancellation=%t issuer fault=%t", outcome, recordedAtCancellation, issuerFault)
 	}
 }
+
+func TestDirectCertificateChecksTheRequesterOnEachSend(t *testing.T) {
+	for _, repeat := range []bool{false, true} {
+		f := newFixture(t)
+		enrolment := f.enrol(t, "direct-certificate", "macos", "Mac", "macOS")
+		const slug = "direct-network"
+		if _, err := f.service.Save(f.ctx, f.owner, slug, servicecert.Input{Settings: settings(), Challenge: []byte(canary), RecoveryBoundaryAcknowledged: true}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.service.Deliver(f.ctx, f.owner, slug, enrolment.String(), false); err != nil {
+			t.Fatal(err)
+		}
+		if repeat {
+			f.deliver(t, enrolment)
+		}
+		if _, err := f.h.MigrationPool().Exec(f.ctx, `UPDATE users SET state='disabled',disabled_at=now() WHERE id=$1`, f.owner.UserID); err != nil {
+			t.Fatal(err)
+		}
+		reply, err := f.queue.ReportAndNext(f.ctx, enrolment, mdmcommand.Result{Status: "Idle"})
+		if err != nil || reply.Command != nil {
+			t.Errorf("repeat=%t sent=%t err=%v", repeat, reply.Command != nil, err)
+		}
+		var closed bool
+		if err := f.h.ApplicationPool().QueryRow(f.ctx, `SELECT EXISTS(SELECT FROM mdm_enrolment_queue WHERE enrolment_id=$1 AND closed_reason='requester-ended')`, enrolment).Scan(&closed); err != nil || !closed {
+			t.Errorf("closed=%t err=%v", closed, err)
+		}
+	}
+}
