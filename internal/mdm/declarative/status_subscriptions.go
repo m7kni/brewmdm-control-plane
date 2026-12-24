@@ -221,6 +221,13 @@ var ErrSubscriptionSweepIncomplete = errors.New("status subscription sweep incom
 // ReconcileStatusSubscriptionsCount counts committed enrolment transactions.
 // A recorded failure diagnostic is work. A rolled-back transaction is not.
 func (engine *PostgresEngine) ReconcileStatusSubscriptionsCount(ctx context.Context) (int, error) {
+	return engine.ReconcileStatusSubscriptionsWithRetries(ctx, nil)
+}
+
+// ReconcileStatusSubscriptionsWithRetries paces scheduled work only. Explicit
+// reconciliation still attempts every enrolment immediately.
+func (engine *PostgresEngine) ReconcileStatusSubscriptionsWithRetries(ctx context.Context, retries *mdmboundary.EnrolmentRetries) (int, error) {
+	retries.Advance(true)
 	if engine == nil || engine.pool == nil {
 		return 0, errors.New("declarative store is unavailable")
 	}
@@ -240,9 +247,17 @@ func (engine *PostgresEngine) ReconcileStatusSubscriptionsCount(ctx context.Cont
 			return committed, sweepErr
 		}
 		for _, id := range ids {
-			if err := storepkg.WithTx(ctx, engine.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+			if ctx.Err() != nil {
+				return committed, ctx.Err()
+			}
+			after = id
+			enrolment := uuid.UUID(id.Bytes)
+			if !retries.Ready(enrolment) {
+				continue
+			}
+			diagnostic := false
+			err := storepkg.WithTx(ctx, engine.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 				queries := mdmdb.New(engine.pool).WithTx(tx)
-				enrolment := uuid.UUID(id.Bytes)
 				scope, err := mdmboundary.LockTargetMutationScope(ctx, tx, mdmboundary.TargetMutationPlan{EnrolmentIDs: []uuid.UUID{enrolment}})
 				if err != nil {
 					return err
@@ -261,13 +276,16 @@ func (engine *PostgresEngine) ReconcileStatusSubscriptionsCount(ctx context.Cont
 					if err := queries.MarkMDMDeclarationStatusManifestRecomputeFailure(ctx, id); err != nil {
 						return err
 					}
+					diagnostic = true
 					return queries.RecordMDMDeclarationManifestEvaluationFailure(ctx, id)
 				}
 				if err := nested.Commit(ctx); err != nil {
 					return err
 				}
 				return engine.renewOptionalPackageLinks(ctx, tx, scope, enrolment)
-			}); err != nil {
+			})
+			retries.Record(enrolment, err != nil || diagnostic)
+			if err != nil {
 				// One broken enrolment must not stop expiry/verification maintenance
 				// or prevent a later bounded-page candidate from being processed.
 				obs.Logger(ctx).WarnContext(ctx, "status subscription enrolment transaction failed")
@@ -275,7 +293,6 @@ func (engine *PostgresEngine) ReconcileStatusSubscriptionsCount(ctx context.Cont
 			} else {
 				committed++
 			}
-			after = id
 		}
 	}
 }
