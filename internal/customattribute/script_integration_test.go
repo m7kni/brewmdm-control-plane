@@ -392,3 +392,22 @@ func TestActiveScriptsListEveryCurrentRevisionByScriptID(t *testing.T) {
 		t.Fatalf("active scripts = %+v, err = %v", scripts, err)
 	}
 }
+
+func TestAccessGroupDefinitionScript(t *testing.T) {
+	ctx := t.Context()
+	h, s, owner := startRevisionHarness(t)
+	admin := seedSession(ctx, t, h, "admin")
+	f := scripted("Location", "string", "echo Lab")
+	if _, err := s.Create(ctx, admin, 0, []Definition{f}); err != nil {
+		t.Fatal(err)
+	}
+	group := testdb.DeviceAccessGroup(t, h, owner.UserID, admin.UserID, "")
+	testdb.SetAccessRule(t, h, owner.UserID, group, `{"predicate":{"fact":"custom_attribute.`+f.DefinitionID+`","op":"equals","value":"Lab"}}`)
+	f.Script.Body = "echo Office"
+	if _, err := s.Create(ctx, admin, 1, []Definition{f}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("scoped script change: %v", err)
+	}
+	if _, err := s.Create(ctx, owner, 1, []Definition{f}); err != nil {
+		t.Fatal(err)
+	}
+}

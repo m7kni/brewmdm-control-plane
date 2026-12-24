@@ -22,8 +22,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/micromdm/plist"
-
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
@@ -36,8 +34,10 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/timezone"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/validationtarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/raster"
+	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
+	"github.com/micromdm/plist"
 )
 
 var (
@@ -382,11 +382,26 @@ func (s *Service) Enqueue(ctx context.Context, session auth.Session, enrolment u
 		}
 		return e
 	}
-	// Match retirement/profile ordering. Authority rows stay locked through commit.
-	if err = requireAuthority(); err != nil {
-		return Receipt{}, err
-	}
-	if err = requireAuthority(); err != nil {
+	// A rename takes the lifecycle prefix, then the group lease, then
+	// locks the current authority. Check admission without locks up front.
+	rename := r.Kind() == ItemDeviceName
+	if rename {
+		now, err := store.DatabaseNow(ctx, tx)
+		if err != nil {
+			return Receipt{}, err
+		}
+		switch {
+		case session.AgentGrant != nil:
+			err = auth.RequireAgentGrant(ctx, tx, session, "", false)
+		case useCapability:
+			err = auth.RequireActorCapabilityRead(ctx, tx, session, now, authz.MDMRemoteOperations)
+		default:
+			err = auth.RequireOIDCOwnerSessionRead(ctx, tx, actor, sessionID, now)
+		}
+		if err != nil {
+			return Receipt{}, ErrForbidden
+		}
+	} else if err = requireAuthority(); err != nil {
 		return Receipt{}, err
 	}
 	var scopeErr error
@@ -397,6 +412,19 @@ func (s *Service) Enqueue(ctx context.Context, session auth.Session, enrolment u
 	}
 	if scopeErr != nil && !errors.Is(scopeErr, pgx.ErrNoRows) {
 		return Receipt{}, scopeErr
+	}
+	if rename {
+		if r.ExpectedDeviceID != "" {
+			held, err := secrettarget.TryGroupWriter(ctx, tx)
+			if err != nil {
+				return Receipt{}, err
+			}
+			if !held {
+				return Receipt{}, ErrConflict
+			}
+		} else if err := secrettarget.LockGroupWriter(ctx, tx); err != nil {
+			return Receipt{}, err
+		}
 	}
 	if err = requireAuthority(); err != nil {
 		return Receipt{}, err
@@ -416,7 +444,23 @@ func (s *Service) Enqueue(ctx context.Context, session auth.Session, enrolment u
 		if r.ExpectedDeviceID != "" && (target.OS != "macOS" || target.Platform != "macos" || target.ModelFamily != "Mac") {
 			return ErrConflict
 		}
-		if r.Kind() == ItemDeviceName {
+		if rename {
+			// A scope assignment may have committed since route admission.
+			// Recheck the enrolment after taking the same lease as that writer.
+			var admitted bool
+			if err := tx.QueryRow(ctx, `SELECT device_scope_admits_enrolment($1,$2)`, actor, enrolment).Scan(&admitted); err != nil {
+				return err
+			}
+			if !admitted {
+				return ErrForbidden
+			}
+			restricted, err := secrettarget.NameRestricted(ctx, tx, actor.String(), target.OS == "macOS")
+			if err != nil {
+				return err
+			}
+			if restricted {
+				return ErrForbidden
+			}
 			// A manual rename always sends DeviceName and, on supported Macs,
 			// the corresponding HostName when it is a valid DNS label.
 			fields = devicename.DriftFields(target, r.DeviceName, "", "")
@@ -459,6 +503,13 @@ func (s *Service) Enqueue(ctx context.Context, session auth.Session, enrolment u
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return Receipt{}, err
+	}
+	// A serializable Git apply can take its snapshot before waiting on
+	// the lease. Make it retry if it cannot see this new manual receipt.
+	if rename {
+		if err := secrettarget.PublishAccessChange(ctx, tx); err != nil {
+			return Receipt{}, err
+		}
 	}
 	commandID, commandUUID := uuid.New(), uuid.New()
 	raw, err := plist.Marshal(map[string]any{"CommandUUID": commandUUID.String(), "Command": fields})

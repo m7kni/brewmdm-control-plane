@@ -19,13 +19,13 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/applebusiness"
+	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -205,6 +205,11 @@ type actor struct {
 // that authority through commit. READ COMMITTED lets each statement see what
 // a write it waited for has committed.
 func (s *Service) withWrite(ctx context.Context, session auth.Session, operation func(pgx.Tx, actor) error) error {
+	return s.writeWave(ctx, session, uuid.Nil, operation)
+}
+
+// A rule reads the named wave's roster, even after the wave closes.
+func (s *Service) writeWave(ctx context.Context, session auth.Session, roster uuid.UUID, operation func(pgx.Tx, actor) error) error {
 	if !s.valid() || ctx == nil {
 		return ErrInvalid
 	}
@@ -213,6 +218,11 @@ func (s *Service) withWrite(ctx context.Context, session auth.Session, operation
 		return ErrForbidden
 	}
 	return known(store.WithTx(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		if roster != uuid.Nil {
+			if err := secrettarget.LockGroupDelivery(ctx, tx); err != nil {
+				return err
+			}
+		}
 		now, err := store.DatabaseNow(ctx, tx)
 		if err != nil {
 			return err
@@ -226,6 +236,17 @@ func (s *Service) withWrite(ctx context.Context, session auth.Session, operation
 			return refused(ErrForbidden)
 		} else if err != nil {
 			return err
+		}
+		if roster != uuid.Nil {
+			predicates, err := secrettarget.AccessPredicates(ctx, tx, user.String(), "migration_wave")
+			if err != nil {
+				return err
+			}
+			for _, p := range predicates {
+				if p.Value == roster.String() {
+					return refused(ErrForbidden)
+				}
+			}
 		}
 		return refused(operation(tx, actor{user: user, session: sessionID, grant: session.AgentGrant, now: now}))
 	}))

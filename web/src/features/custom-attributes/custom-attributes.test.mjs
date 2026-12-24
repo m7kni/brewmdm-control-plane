@@ -440,3 +440,26 @@ test('the script editor shows the current script and links to its schedule', () 
     /href="\/settings\/features#setting-customAttributes\.scriptIntervalSeconds"/,
   )
 })
+
+test('the value editor marks a protected definition read-only and keeps other values editable', async () => {
+  const { CustomAttributeValueEditor } = await server.ssrLoadModule(
+    '/src/features/custom-attributes/CustomAttributeValueEditor.tsx',
+  )
+  const locked = {
+    definitionId: 'cost',
+    name: 'Cost',
+    valueType: 'string',
+    adminSet: true,
+    readOnly: true,
+  }
+  const render = (definitions) =>
+    renderToStaticMarkup(
+      createElement(CustomAttributeValueEditor, { definitions }),
+    )
+  assert.match(render([locked]), /fleet-wide access/)
+  assert.match(render([locked]), / (?:aria-)?disabled="(?:true)?"/)
+  assert.doesNotMatch(
+    render([locked, { ...locked, definitionId: 'site', readOnly: false }]),
+    / (?:aria-)?disabled="(?:true)?"/,
+  )
+})

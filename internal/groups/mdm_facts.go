@@ -8,11 +8,11 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/groups/textpredicate"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/inventory"
 )
 
@@ -65,62 +65,18 @@ func validExtendedTextValue(p Predicate) bool {
 }
 
 func matchExtendedText(value string, p Predicate) matchResult {
-	switch p.Op {
-	case "one_of":
-		for _, choice := range textMatcherFor(p).choices {
-			if strings.EqualFold(value, choice) {
-				return matchTrue
-			}
-		}
-		return matchFalse
-	case "matches":
-		if pattern := textMatcherFor(p).pattern; pattern != nil {
-			return matchBool(pattern.MatchString(value))
-		}
+	if p.Op != "one_of" && p.Op != "matches" {
+		return matchUnknown
 	}
-	return matchUnknown
+	return matchDetailText(value, p)
 }
 
-// textMatcher is the part of an extended text predicate that does not depend
-// on the subject. It is read-only once stored.
-type textMatcher struct {
-	choices []string
-	pattern *regexp.Regexp // nil when the pattern does not compile
-}
-
-// A fleet evaluation asks for the same few predicates once per subject, so they
-// are prepared once and kept. The bound stops previews of changing values from
-// growing the table; a dropped entry is only prepared again.
-const maximumTextMatchers = 256
-
-var textMatchers = struct {
-	sync.RWMutex
-	entries map[[2]string]textMatcher
-}{entries: map[[2]string]textMatcher{}}
-
-func textMatcherFor(p Predicate) textMatcher {
-	key := [2]string{p.Op, p.Value}
-	textMatchers.RLock()
-	matcher, found := textMatchers.entries[key]
-	textMatchers.RUnlock()
-	if found {
-		return matcher
+func matchDetailText(value string, p Predicate) matchResult {
+	matched, known := textpredicate.Match(value, p.Op, p.Value)
+	if !known {
+		return matchUnknown
 	}
-	switch p.Op {
-	case "one_of":
-		for _, choice := range strings.Split(p.Value, "\n") {
-			matcher.choices = append(matcher.choices, strings.TrimSpace(choice))
-		}
-	case "matches":
-		matcher.pattern, _ = regexp.Compile(p.Value)
-	}
-	textMatchers.Lock()
-	defer textMatchers.Unlock()
-	if len(textMatchers.entries) >= maximumTextMatchers {
-		clear(textMatchers.entries)
-	}
-	textMatchers.entries[key] = matcher
-	return matcher
+	return matchBool(matched)
 }
 
 const fileVaultEnabledPath = "SecurityInfo/SecurityInfo/FDE_Enabled"

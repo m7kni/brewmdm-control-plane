@@ -8,9 +8,12 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 )
 
@@ -191,5 +194,32 @@ func TestDeviceGroupScopeFollowsTheRoleChangeCeiling(t *testing.T) {
 	}
 	if err := service.SetDeviceGroupScope(ctx, admin, operator.UserID, []string{group}); err != nil {
 		t.Fatalf("admin scopes an operator: %v", err)
+	}
+}
+
+// A serializable apply establishes its snapshot before it locks the
+// enrolments and the group lease. A newly assigned scope must make that
+// snapshot unusable, even when no roster row has changed.
+func TestAccessGroupApplySnapshot(t *testing.T) {
+	ctx := t.Context()
+	h := startAccessLifecycleCompleteSchema(t)
+	owner := seedLifecycleSession(ctx, t, h, authz.Owner)
+	person := seedLifecycleSession(ctx, t, h, authz.Operator)
+	group := seedScopeGroup(ctx, t, h, owner.UserID)
+	tx, err := h.ApplicationPool().BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT pg_current_snapshot()`); err != nil {
+		t.Fatal(err)
+	}
+	s := NewService(h.ApplicationPool(), audit.NewPostgresAppender())
+	if err := s.SetDeviceGroupScope(ctx, owner, person.UserID, []string{group}); err != nil {
+		t.Fatal(err)
+	}
+	var pg *pgconn.PgError
+	if err := secrettarget.LockGroupWriter(ctx, tx); !errors.As(err, &pg) || pg.Code != "40001" {
+		t.Fatalf("apply with a snapshot before the access assignment: %v", err)
 	}
 }

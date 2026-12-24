@@ -157,6 +157,7 @@ type FleetSort = AllDevicesSort
 const sortedDisplayPageParam = 'devicePage'
 const sortedDisplayPageSize = 25
 type FleetListResult = {
+  readonly readOnlyFields: readonly string[]
   readonly queryKey: string
   readonly rows: readonly DeviceSummary[]
   readonly checkInWindow: FleetCheckInWindow | undefined
@@ -1414,6 +1415,7 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
         publishFleet({
           queryKey,
           checkInWindow: response.checkInWindow,
+          readOnlyFields: response.readOnlyFields ?? [],
           rows: append
             ? mergeDevices(previous?.rows ?? [], response.items)
             : response.items,
@@ -1989,6 +1991,7 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
       viewPreferences.reviewBrowser()
   }
 
+  const ringLocked = deviceResult?.readOnlyFields.includes('updateRing')
   const deviceTable =
     visibleRows.length > 0 ? (
       <DeviceTable
@@ -2000,7 +2003,7 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
         policyAssignmentStates={policyAssignmentStates}
         staleAssignments={staleAssignments}
         canReadRing={canReadRing}
-        canManageRing={canManageRing}
+        canManageRing={canManageRing && !ringLocked}
         canSelect={canSelect}
         selectedKeys={selectedKeys}
         selectedPlatform={canReviewMixed ? undefined : selectedPlatform}
@@ -2464,6 +2467,7 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
             rows={selectedRows}
             hasCapability={hasCapability}
             deviceGroupScoped={deviceGroupScoped}
+            tagsLocked={deviceResult?.readOnlyFields.includes('tags') === true}
             offerRename={ownerAuthority}
             api={scopedReadAPI}
             groupsAPI={deviceGroupsAPI}
@@ -2586,6 +2590,12 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
             {complianceNotice}
           </p>
         )}
+        {ringLocked && visibleColumnKeys.includes('updateRing') ? (
+          <p className="fleet-muted">
+            Update rings are read-only because changing who can manage devices
+            requires fleet-wide access.
+          </p>
+        ) : null}
         {showingFleetQuery &&
         deviceResult?.checkInWindow !== undefined &&
         visibleColumnKeys.includes('lastSeenAt') &&

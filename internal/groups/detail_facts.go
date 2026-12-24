@@ -128,22 +128,7 @@ func matchDetailPredicate(predicate Predicate, details deviceDetails) matchResul
 	case "text":
 		return matchText(value, predicate)
 	}
-	matched := false
-	switch predicate.Op {
-	case "equals", "not_equals":
-		matched = value == predicate.Value
-	case "contains", "not_contains":
-		matched = strings.Contains(strings.ToLower(value), strings.ToLower(predicate.Value))
-	default:
-		return matchExtendedText(value, predicate)
-	}
-	if predicate.Op == "not_equals" || predicate.Op == "not_contains" {
-		matched = !matched
-	}
-	if matched {
-		return matchTrue
-	}
-	return matchFalse
+	return matchDetailText(value, predicate)
 }
 
 // readDeviceDetails returns the details of every active endpoint when the rule

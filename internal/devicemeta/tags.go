@@ -12,6 +12,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -77,7 +78,10 @@ func (service *Service) ChangeTags(ctx context.Context, session auth.Session, in
 		}
 	}
 	var receipt TagsReceipt
-	err := storepkg.WithTx(ctx, service.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+	err := storepkg.WithTx(ctx, service.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		if err := secrettarget.LockGroupDelivery(ctx, tx); err != nil {
+			return ErrUnavailable
+		}
 		if _, err := service.authorizeMutation(ctx, tx, session, authz.FleetMetadataManage); err != nil {
 			return err
 		}
@@ -125,6 +129,9 @@ WHERE endpoint.id=ANY($1::uuid[]) AND endpoint.status='active' ORDER BY endpoint
 			return nil
 		}
 		// The lock can have waited, so authority is proved again for the write.
+		if err := requireEditable(ctx, tx, session.UserID, FieldTags); err != nil {
+			return err
+		}
 		now, err := service.authorizeMutation(ctx, tx, session, authz.FleetMetadataManage)
 		if err != nil {
 			return err
