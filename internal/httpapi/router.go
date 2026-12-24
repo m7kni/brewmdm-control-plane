@@ -3164,6 +3164,7 @@ func addOwnerWaveTwoOpenAPI(document, paths map[string]any) {
 	devices := operation("/api/v1/devices", "get")
 	secure(devices, false)
 	devices["parameters"] = append(devices["parameters"].([]map[string]any),
+		map[string]any{"name": "view", "in": "query", "required": false, "description": "Browser JSON only. The compliance view batches newest-first devices without check-in history. Requires sort=createdAt and direction=desc. Only cursor and policyDeviation=true may accompany these controls. Follow nextCursor even on a short page.", "schema": map[string]any{"type": "string", "enum": []string{"compliance"}}},
 		map[string]any{"name": "search", "in": "query", "required": false, "schema": map[string]any{"type": "string"}},
 		map[string]any{"name": "status", "in": "query", "required": false, "schema": map[string]any{"type": "string", "enum": []string{"active", "revoked"}}},
 		map[string]any{"name": "liveness", "in": "query", "required": false, "schema": map[string]any{"type": "string", "enum": []string{"current", "stale", "never-seen"}}},

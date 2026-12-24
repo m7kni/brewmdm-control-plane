@@ -49,6 +49,12 @@ func TestDeviceListAndSearchShowAScopedPersonOnlyTheirGroups(t *testing.T) {
 		t.Fatal(err)
 	}
 	narrowed := devicescope.WithNarrowed(ctx)
+	t.Run("compliance roster honours the same group", func(t *testing.T) {
+		page, err := service.ListDevicesQuery(narrowed, person, ListQuery{Sort: "createdAt", Direction: "desc", Filters: map[string]string{"view": "compliance"}})
+		if err != nil || len(page.Items) != 1 || page.Items[0].ID != inside || page.NextCursor != nil {
+			t.Fatalf("scoped roster: %d items err=%v", len(page.Items), err)
+		}
+	})
 	listed := func(ctx context.Context, session auth.Session) ([]string, []string) {
 		t.Helper()
 		page, err := service.ListDevices(ctx, session, "")
