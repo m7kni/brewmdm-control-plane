@@ -81,6 +81,9 @@ export function ReleaseDetailPage({
   const [loading, setLoading] = useState(mayRead)
   const [transitioning, setTransitioning] = useState(false)
   const [message, setMessage] = useState('')
+  const [confirmation, setConfirmation] = useState<'halt' | 'promote' | null>(
+    null,
+  )
   const [failure, setFailure] = useState<ConsoleAPIError | null>(null)
   const [pendingTransition, setPendingTransition] = useState<
     'promote' | 'halt' | null
@@ -88,6 +91,16 @@ export function ReleaseDetailPage({
   const displayedRelease = useRef<ReleaseDetailV1 | null>(null)
   const requests = useRef(createReleaseDetailRequestCoordinator())
 
+  const publish = useCallback((value: ReleaseDetailV1) => {
+    displayedRelease.current = value
+    setRelease(value)
+    setMessage('')
+    setFailure(null)
+    setConfirmation((current) => {
+      if (current === 'halt') return value.state === 'halted' ? current : null
+      return value.state === 'halted' ? null : current
+    })
+  }, [])
   const { status: liveStatus, received } = useLivePage(
     mayRead &&
       releaseId !== undefined &&
@@ -96,15 +109,11 @@ export function ReleaseDetailPage({
       !transitioning &&
       pendingTransition === null,
     (options) => api.getRelease(releaseId!, options),
-    (value) => {
-      displayedRelease.current = value
-      setRelease(value)
-      setMessage('')
-      setFailure(null)
-    },
+    publish,
     (error) => {
       displayedRelease.current = null
       setRelease(null)
+      setConfirmation(null)
       setFailure(listFailure(error))
     },
     releaseId,
@@ -112,6 +121,7 @@ export function ReleaseDetailPage({
   const load = useCallback(async () => {
     if (!mayRead || releaseId === undefined) return
     const request = requests.current.beginLoad()
+    if (displayedRelease.current?.id !== releaseId) setConfirmation(null)
     setRelease((current) => {
       const retained = retainReleaseForRoute(current, releaseId)
       displayedRelease.current = retained
@@ -122,10 +132,8 @@ export function ReleaseDetailPage({
     try {
       const loaded = await api.getRelease(releaseId)
       if (!requests.current.isCurrentRelease(request.release)) return
-      displayedRelease.current = loaded
       received()
-      setRelease(loaded)
-      setFailure(null)
+      publish(loaded)
     } catch (error) {
       if (!requests.current.isCurrentRelease(request.release)) return
       const cause =
@@ -140,7 +148,7 @@ export function ReleaseDetailPage({
     } finally {
       if (requests.current.isCurrentLoad(request.control)) setLoading(false)
     }
-  }, [api, mayRead, releaseId, received])
+  }, [api, mayRead, releaseId, received, publish])
 
   useEffect(() => {
     void load()
@@ -162,11 +170,7 @@ export function ReleaseDetailPage({
       displayedRelease.current = result.release
       setRelease(result.release)
       if (result.desiredStateConfirmed) {
-        setMessage(
-          action === 'promote'
-            ? 'Release state now matches the requested promotion.'
-            : 'Release is now halted.',
-        )
+        setConfirmation(action)
       } else {
         const cause =
           result.cause instanceof ConsoleAPIError
@@ -264,8 +268,14 @@ export function ReleaseDetailPage({
               release={release}
               mayManage={mayManage}
               busy={transitioning}
-              onPromote={() => setPendingTransition('promote')}
-              onHalt={() => setPendingTransition('halt')}
+              onPromote={() => {
+                setConfirmation(null)
+                setPendingTransition('promote')
+              }}
+              onHalt={() => {
+                setConfirmation(null)
+                setPendingTransition('halt')
+              }}
             />
             <Button
               variant="secondary"
@@ -347,14 +357,27 @@ export function ReleaseDetailPage({
           </TabsList>
         }
       >
-        {message ? (
-          <p
-            className="releases-page__partial"
-            role={message.includes('was recorded') ? 'status' : 'alert'}
-          >
+        {confirmation && (
+          <>
+            <p role="status">
+              {confirmation === 'promote'
+                ? 'Release state now matches the requested promotion.'
+                : 'Release is now halted.'}
+            </p>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => setConfirmation(null)}
+            >
+              Dismiss notice
+            </Button>
+          </>
+        )}
+        {message && (
+          <p className="releases-page__partial" role="alert">
             {message}
           </p>
-        ) : null}
+        )}
         <TabsContent value="rings" className="pt-3">
           <ReleaseRingBreakdown release={release} />
         </TabsContent>

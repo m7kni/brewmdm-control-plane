@@ -46,6 +46,7 @@ export function AuditStreamPanel({
     'loading',
   )
   const [error, setError] = useState<string | null>(null)
+  const [changeError, setChangeError] = useState<string | null>(null)
   const change = useRef(0)
   const [busy, setBusy] = useState(false)
   const [kind, setKind] = useState<AuditStreamKind>('https')
@@ -84,13 +85,14 @@ export function AuditStreamPanel({
 
   async function run(action: () => Promise<AuditStream | void>) {
     setBusy(true)
+    setChangeError(null)
     setError(null)
     try {
       const result = await action()
       if (result === undefined) setStream(null)
       else setStream(result)
     } catch (cause) {
-      setError(failureText(cause, 'The change was not saved.'))
+      setChangeError(failureText(cause, 'The change was not saved.'))
     } finally {
       change.current++
       setBusy(false)
@@ -120,6 +122,18 @@ export function AuditStreamPanel({
         than once and can use its ID to discard repeats.
       </p>
       {error ? <p role="alert">{error}</p> : null}
+      {changeError && (
+        <>
+          <p role="alert">{changeError}</p>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => setChangeError(null)}
+          >
+            Dismiss notice
+          </Button>
+        </>
+      )}
       {stream === 'loading' ? <p>Loading the log destination.</p> : null}
       {configured ? (
         <>

@@ -412,7 +412,7 @@ test(
   },
 )
 
-test('a slow audit read cannot undo a pause', async (t) => {
+function auditDestination() {
   const source = '/api/v1/audit-events/stream'
   const stream = {
     kind: 'https',
@@ -431,6 +431,34 @@ test('a slow audit read cannot undo a pause', async (t) => {
     gap: null,
     updatedAt: '2026-08-08T09:00:00Z',
   }
+  return { source, stream }
+}
+
+test('reading the audit destination does not erase a failed change', async (t) => {
+  const { source, stream } = auditDestination()
+  const page = await mount(
+    t,
+    '/activity/audit-export',
+    source,
+    new Map([[source, stream]]),
+  )
+  await page.route('**' + source + '/pause', (route) =>
+    route.fulfill({ status: 503, json: {} }),
+  )
+  await page.getByRole('button', { name: 'Pause stream' }).click()
+  const error = page
+    .getByRole('region', { name: 'Log stream destination' })
+    .getByRole('alert')
+  await expect(error).toBeVisible()
+  const polled = page.waitForResponse('**' + source)
+  await page.clock.fastForward(30000)
+  await (await polled).finished()
+  await page.waitForLoadState('networkidle')
+  await expect(error).toBeVisible()
+})
+
+test('a slow audit read cannot undo a pause', async (t) => {
+  const { source, stream } = auditDestination()
   const page = await mount(t, '/activity/audit-export', source, stream)
   await page.route('**' + source + '/pause', (route) =>
     route.fulfill({ json: { ...stream, state: 'paused' } }),
@@ -449,10 +477,10 @@ test('a slow audit read cannot undo a pause', async (t) => {
 })
 
 for (const immediate of [false, true]) {
-  test(`managed app confirmation retires the approval queue notice on ${immediate ? 'readback' : 'poll'}`, async (t) => {
+  test(`managed app progress keeps approval and retires the queue wording on ${immediate ? 'readback' : 'poll'}`, async (t) => {
     const { page, item } = await managedRequest(t, 'awaiting-approval')
     await page.route('**' + requestsPath + '/' + id + '/approval', (route) => {
-      item.state = immediate ? 'confirmed' : 'queued'
+      item.state = immediate ? 'awaiting-confirmation' : 'queued'
       item.deliveryId = id
       item.decidedByUserId = id
       return route.fulfill({ json: { ...item, state: 'queued' } })
@@ -461,18 +489,36 @@ for (const immediate of [false, true]) {
       .getByRole('button', { name: 'Approve', exact: true })
       .click({ timeout: 5000 })
     const notice = page.getByText(/Approved\. /)
-    if (!immediate) {
-      await expect(notice).toBeVisible()
-      await page.waitForLoadState('networkidle')
-      item.state = 'confirmed'
-      await page.clock.fastForward(30000)
+    await page.waitForLoadState('networkidle')
+    await expect(notice).toBeVisible()
+    if (immediate) {
+      await expect(
+        page
+          .getByRole('row')
+          .filter({ hasText: 'Drawing tools' })
+          .getByText('Awaiting device confirmation'),
+      ).toBeVisible()
+      await expect(notice).not.toContainText('is queued')
     }
+    item.state = 'confirmed'
+    await page.clock.fastForward(30000)
     await expect(page.getByText('Confirmed installed')).toBeVisible()
-    await expect(notice).toHaveCount(0)
+    await expect(notice).toBeVisible()
+    await expect(notice).not.toContainText('is queued')
+    if (immediate) {
+      await page.getByRole('button', { name: 'Dismiss notice' }).click()
+      await expect(notice).toHaveCount(0)
+    } else {
+      item.state = 'failed'
+      item.reason = 'install-refused'
+      await page.clock.fastForward(30000)
+      await expect(page.getByText('The Mac refused the install.')).toBeVisible()
+      await expect(notice).toHaveCount(0)
+    }
   })
 }
 
-test('a fresh release read retires a halt notice', async (t) => {
+test('a halt notice survives reads until the release resumes', async (t) => {
   const source = '/api/v1/endpoint-update/releases/' + id
   const ring = (state) => ({
     state,
@@ -528,6 +574,11 @@ test('a fresh release read retires a halt notice', async (t) => {
     .getByRole('button', { name: 'Halt release', exact: true })
     .click({ timeout: 5000 })
   const notice = page.getByText('Release is now halted.')
+  await expect(notice).toBeVisible()
+  const polled = page.waitForResponse('**' + source)
+  await page.clock.fastForward(30000)
+  await (await polled).finished()
+  await page.waitForLoadState('networkidle')
   await expect(notice).toBeVisible()
   release.state = 'active'
   release.rings = activeRings

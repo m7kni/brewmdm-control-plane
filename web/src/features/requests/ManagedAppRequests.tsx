@@ -27,6 +27,37 @@ import {
   selfServiceStateText,
 } from '../mdm-package-catalogue/self-service-presentation'
 
+type DecisionNotice = {
+  readonly decision?: SelfServiceRequest
+  readonly text: string
+  readonly failed: boolean
+}
+
+// Approval is a receipt. Only the delivery status changes as the Mac answers.
+function reconcileNotice(
+  notice: DecisionNotice | null,
+  page: SelfServiceRequestPage,
+) {
+  if (!notice?.decision) return notice
+  const decision = notice.decision
+  const row = page.items.find((item) => item.id === decision.id)
+  if (!row) return null
+  if (row.state === decision.state && row.reason === decision.reason)
+    return notice
+  if (decision.state !== 'queued' && decision.state !== 'awaiting-confirmation')
+    return null
+  if (row.state === 'confirmed' || row.state === 'awaiting-confirmation') {
+    return {
+      decision: row,
+      text: 'Approved. ' + selfServiceApproved(row),
+      failed: false,
+    }
+  }
+  if (row.state === 'queued' && decision.state === 'queued')
+    return { decision: row, text: selfServiceApproved(row), failed: false }
+  return null
+}
+
 // Requests Macs made for managed packages offered in self-service (issue 1573).
 export function ManagedAppRequests({
   api: given,
@@ -49,11 +80,7 @@ export function ManagedAppRequests({
   const [busy, setBusy] = useState(false)
   const [refreshFailed, setRefreshFailed] = useState(false)
   const [moreFailed, setMoreFailed] = useState(false)
-  const [message, setMessage] = useState<{
-    readonly decision?: SelfServiceRequest
-    readonly text: string
-    readonly failed: boolean
-  } | null>(null)
+  const [message, setMessage] = useState<DecisionNotice | null>(null)
   const active = useRef(true)
   // Every page the reader has opened is read again, so a decision on a later page
   // leaves them where they were. A read begun before the latest one is dropped.
@@ -68,10 +95,13 @@ export function ManagedAppRequests({
     (options) => api.readRequests(undefined, undefined, options),
     (value) => {
       setPage(value)
-      if (rejecting === null) setMessage(null)
+      setMessage((current) => reconcileNotice(current, value))
       setRefreshFailed(false)
     },
-    () => setPage('failed'),
+    () => {
+      setMessage(null)
+      setPage('failed')
+    },
   )
   const load = useCallback(async () => {
     invalidate()
@@ -90,15 +120,7 @@ export function ManagedAppRequests({
         )
       if (!current()) return
       received(opened.current > 1)
-      // The immediate read after approval may already show installation.
-      setMessage((current) => {
-        const decision = current?.decision
-        if (!decision) return current
-        const row = value.items.find((item) => item.id === decision.id)
-        return row?.state === decision.state && row.reason === decision.reason
-          ? current
-          : null
-      })
+      setMessage((current) => reconcileNotice(current, value))
       setPage(value)
       setRefreshFailed(false)
       setMoreFailed(false)
@@ -152,6 +174,7 @@ export function ManagedAppRequests({
     done: (decided: SelfServiceRequest) => string,
   ) => {
     if (busy || refreshFailed) return
+    setMessage(null)
     generation.current++
     invalidate()
     setBusy(true)
@@ -362,7 +385,16 @@ export function ManagedAppRequests({
         />
       )}
       {message === null || rejecting !== null ? null : (
-        <AccessMessage failed={message.failed}>{message.text}</AccessMessage>
+        <>
+          <AccessMessage failed={message.failed}>{message.text}</AccessMessage>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => setMessage(null)}
+          >
+            Dismiss notice
+          </Button>
+        </>
       )}
       {rejecting === null ? null : (
         <CreateDialog
