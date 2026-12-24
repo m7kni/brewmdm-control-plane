@@ -16,6 +16,10 @@ inputs:
     description: Restore an older compiler archive when the exact key is missing.
     required: false
     default: 'true'
+  test-runtime:
+    description: Prepare zsh, sqlc and the database for running tests.
+    required: false
+    default: 'true'
 
 outputs:
   cache-key:
@@ -55,7 +59,7 @@ runs:
     # 127.0.0.1 or postgres. Naming the gateway postgres keeps that rule intact.
     # A GitHub-hosted runner has its own daemon and reaches PostgreSQL on localhost.
     - name: Reach the host's Docker daemon as postgres
-      if: ${{ runner.environment != 'github-hosted' }}
+      if: ${{ inputs.test-runtime == 'true' && runner.environment != 'github-hosted' }}
       shell: bash
       run: |
         gw=$(awk '$2 == "00000000" { print $3; exit }' /proc/net/route)
@@ -65,6 +69,7 @@ runs:
         echo "postgres is $gw"
     # Script parameter tests run the shells a Mac runs (#2938), and the runner image has no zsh.
     - name: Install zsh
+      if: ${{ inputs.test-runtime == 'true' }}
       shell: bash
       # A stuck package mirror must not hold the job until its own time limit.
       run: |
@@ -82,13 +87,12 @@ runs:
       with:
         go-version-file: go.mod
         cache: false
-    # Discovery lists packages without downloading the test archive.
     - name: Set up Go with the shared build cache
       id: compiler
       if: ${{ steps.pool-cache.outputs.used != 'true' }}
       uses: ./.github/actions/go-build-cache
       with:
-        mode: ${{ github.job == 'go-test-scope' && 'none' || inputs.cache-mode }}
+        mode: ${{ inputs.cache-mode }}
         restore-fallback: ${{ inputs.restore-fallback }}
     - name: Install just
       if: ${{ runner.environment == 'github-hosted' }}
@@ -107,7 +111,7 @@ runs:
     # A schema test runs sqlc, and a GitHub-hosted runner does not have it. The justfile owns the
     # version. SQLC_SHA256 is that release's linux_amd64 archive: a version bump changes both.
     - name: Install the pinned sqlc
-      if: ${{ github.job != 'go-test-scope' && github.job != 'compile' }}
+      if: ${{ inputs.test-runtime == 'true' }}
       shell: bash
       env:
         SQLC_SHA256: 497ae4fcdfa64c5b0c311ffe4c2bd991e43991e82e5367792ed78bc2dca27354
@@ -126,7 +130,7 @@ runs:
         sudo install -m 0755 "$dir/sqlc" /usr/local/bin/sqlc
         sqlc version
     - name: Cache the test database image
-      if: ${{ github.job != 'go-test-scope' && github.job != 'compile' }}
+      if: ${{ inputs.test-runtime == 'true' }}
       shell: bash
       run: |
         set -euo pipefail
@@ -141,6 +145,7 @@ runs:
     # TestMain still stops its own containers. With Ryuk off, the caller's final step removes any
     # survivors. Testcontainers Go labels containers with this session ID even with Ryuk disabled.
     - name: Register this job's Testcontainers session
+      if: ${{ inputs.test-runtime == 'true' }}
       id: testcontainers
       shell: bash
       run: |

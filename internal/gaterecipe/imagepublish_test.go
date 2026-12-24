@@ -7,19 +7,43 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestCIImagePublicationWaitsForCompilation(t *testing.T) {
+	t.Parallel()
+	var ci workflowFile
+	readYAML(t, ".github/workflows/ci.yml", &ci)
+	const workflow = "./.github/workflows/ci-image.yml"
+	build, publish := ci.Jobs["container"], ci.Jobs["container-publish"]
+	if needs, _ := build.Needs.([]any); !slices.Equal(needs, []any{"changes"}) ||
+		build.Uses != workflow || len(build.Permissions) != 1 || build.Permissions["contents"] != "read" ||
+		!strings.Contains(build.If, "github.event_name != 'push'") {
+		t.Errorf("the unpublished build should start after path selection with a read-only token: %+v", build)
+	}
+	if needs, _ := publish.Needs.([]any); !slices.Equal(needs, []any{"changes", "go-build"}) ||
+		publish.Uses != workflow || len(publish.Permissions) != 2 || publish.Permissions["packages"] != "write" ||
+		publish.Permissions["contents"] != "read" || !strings.Contains(publish.If, "github.event_name == 'push' && github.ref == 'refs/heads/main'") ||
+		strings.Contains(publish.If, "()") {
+		t.Errorf("publication needs the main-push event and the successful Go build: %+v", publish)
+	}
+	step := ciStep(t, ".github/workflows/ci.yml", "go-build", "Build")
+	if step.Run != "just build </dev/null" || step.If != "" {
+		t.Errorf("the publishing dependency must compile every Go package: %+v", step)
+	}
+}
 
 // Exercise the publisher's coordinate step and check the metadata it hands to
 // Buildx, including on retry. The hosted OCI rehearsal covers the image itself.
 func TestImagePublisherAttestationInputs(t *testing.T) {
 	t.Parallel()
 	var workflow workflowFile
-	readYAML(t, ".github/workflows/ci.yml", &workflow)
+	readYAML(t, ".github/workflows/ci-image.yml", &workflow)
 	steps := make(map[string]workflowStep)
-	for _, step := range workflow.Jobs["container"].Steps {
+	for _, step := range workflow.Jobs["image"].Steps {
 		steps[step.ID] = step
 	}
 	coords := steps["coords"].Run

@@ -11,8 +11,8 @@
 # absent in both is 1.0.
 # internal/httpapi was refreshed on 24 December 2026 from passing hosted run 51566316525. Its whole-fleet tests
 # share a two-minute fixture deadline and need a shard without other heavy packages.
-# schema:<part> and brewmdmd:<part> rows are internal/schema's and cmd/brewmdmd's processes, which test-go-shard
-# Each carries its measured part timing, and the package row holds their sum for test-go-scope.
+# schema:<part>, brewmdmd:<part> and httpapi:<part> rows balance the individual test processes.
+# The httpapi weights scale the four-thread replay's part times to its hosted whole-package time.
 # test-go-scope still weighs each package by its own row.
 203.1	schema:1
 170.3	schema:2
@@ -24,6 +24,9 @@
 197.2	brewmdmd:2
 181.9	brewmdmd:3
 83.6	brewmdmd:4
+127.0	httpapi:1
+255.5	httpapi:2
+98.8	httpapi:3
 58.9	checkin:shard-1
 100.6	checkin:shard-2
 67.8	checkin:shard-3

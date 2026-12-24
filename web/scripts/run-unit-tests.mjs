@@ -115,16 +115,15 @@ async function main() {
   let { parallel, serial } = partitionTests(root, files)
   if (parallel.length === 0 && serial.length === 0)
     throw new Error('No unit tests found')
-  if (process.argv.slice(2).length === 1 && process.argv[2] === '--list') {
-    console.log(files.join('\n'))
-    return
-  }
+  const args = process.argv.slice(2)
+  const list = args[0] === '--list'
+  if (list) args.shift()
   let runServer = true
-  if (process.argv.length !== 2) {
-    const shard = /^--shard=([1-9]\d*)\/([1-9]\d*)$/.exec(process.argv[2])
-    if (!shard || process.argv.length !== 3)
+  if (args.length !== 0) {
+    const shard = /^--shard=([1-9]\d*)\/([1-9]\d*)$/.exec(args[0])
+    if (!shard || args.length !== 1)
       throw new Error(
-        'Usage: run-unit-tests.mjs [--list | --shard=INDEX/COUNT]',
+        'Usage: run-unit-tests.mjs [--list] [--shard=INDEX/COUNT]',
       )
     const index = Number(shard[1])
     const count = Number(shard[2])
@@ -138,6 +137,14 @@ async function main() {
     runServer = index === 1
     if (!runServer && !parallel.length && !serial.length)
       throw new Error('Empty test shard')
+  }
+  if (list) {
+    console.log(
+      [...parallel, ...serial, ...(runServer ? [serverTest] : [])]
+        .sort()
+        .join('\n'),
+    )
+    return
   }
   const runs = runServer
     ? [['--experimental-vm-modules', '--test', serverTest]]
