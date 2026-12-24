@@ -792,3 +792,25 @@ func TestCreateRefusesALinuxTarget(t *testing.T) {
 		t.Fatalf("Create() on a Linux device error = %v, want a conflict naming Linux", err)
 	}
 }
+
+func TestTapRetryFollowsRequesterAccess(t *testing.T) {
+	ctx := t.Context()
+	h := startTapSchema(t)
+	s, binding, offer := prepareTapOffer(ctx, t, h)
+	if _, err := h.AdminPool().Exec(ctx, `WITH ended AS (UPDATE users SET role='auditor'
+ WHERE id=(SELECT created_by_user_id FROM tap_operations WHERE id=$1))
+ UPDATE tap_operation_delivery_attempts SET offered_at=now()-interval '3 minutes',lease_expires_at=now()-interval '1 second' WHERE id=$2`, offer.OperationID, offer.DeliveryAttemptID); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := s.NextOffer(ctx, binding); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("retry: %v", err)
+		}
+	}
+	if _, err := h.AdminPool().Exec(ctx, `UPDATE users SET role='owner' WHERE id=(SELECT created_by_user_id FROM tap_operations WHERE id=$1)`, offer.OperationID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.NextOffer(ctx, binding); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("closed request came back: %v", err)
+	}
+}

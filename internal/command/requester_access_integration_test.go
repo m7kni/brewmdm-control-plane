@@ -6,6 +6,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
 )
 
 func TestPackageDeliveryFollowsRequesterAccess(t *testing.T) {
@@ -122,5 +123,30 @@ func TestScheduledOperationUsesScheduleAuthority(t *testing.T) {
 	}
 	if offer, err := s.NextOffer(ctx, binding); err != nil || offer.OperationID != created.Request.OperationID {
 		t.Fatalf("scheduled delivery: %v", err)
+	}
+}
+
+func TestRemediationUsesAutomaticAuthority(t *testing.T) {
+	ctx := t.Context()
+	h := startOperationSchema(t)
+	actor, session := seedOperationOwner(ctx, t, h)
+	endpoint := seedOperationEndpoint(ctx, t, h, actor)
+	seedOperationEffectivePolicy(ctx, t, h, endpoint.endpointID, 1)
+	binding := DeviceBinding{EndpointID: endpoint.endpointID, KeyID: endpoint.keyID, SessionID: seedOperationDeviceSession(ctx, t, h, endpoint)}
+	s := NewStore(h.ApplicationPool())
+	input := operationCreateInput(actor, session, []string{endpoint.endpointID}, "remediation")
+	input.Operation = protocol.HomebrewPolicyOperationV1Upgrade
+	created, err := s.Create(ctx, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.AdminPool().Exec(ctx, `WITH action AS (
+ INSERT INTO remediation_automatic_actions(operation_id,ring,device_id,advisory_id,finding_id,package_identity,operation_kind)
+ SELECT id,'broad',$2,'example','example',package_identity,'upgrade' FROM operations WHERE id=$1)
+ UPDATE users SET role='auditor' WHERE id=$3`, created.Request.OperationID, endpoint.endpointID, actor); err != nil {
+		t.Fatal(err)
+	}
+	if offer, err := s.NextOffer(ctx, binding); err != nil || offer.OperationID != created.Request.OperationID {
+		t.Fatalf("automatic delivery: %v", err)
 	}
 }

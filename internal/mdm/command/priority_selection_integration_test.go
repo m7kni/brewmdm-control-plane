@@ -358,3 +358,15 @@ func TestOverdueDeviceConfiguredPassesDeferredHead(t *testing.T) {
 		}
 	}
 }
+
+func TestSystemCommandHasNoRequester(t *testing.T) {
+	ctx := t.Context()
+	f := newPriorityFixture(ctx, t, startPriorityHarness(ctx, t), "system-inventory")
+	id := f.enqueue("DeviceInformation")
+	if f.count(`SELECT count(*) FROM mdm_commands WHERE command_uuid=$1 AND requested_by_user_id IS NULL AND request_authority IS NULL`, id) != 1 {
+		t.Fatal("system query acquired a requester")
+	}
+	f.pollExpect(id)
+	f.deferCommand(id)
+	f.pollExpect(id)
+}
