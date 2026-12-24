@@ -611,3 +611,21 @@ func TestAccessGroupMigrationWaveRoster(t *testing.T) {
 		t.Errorf("unrelated wave: %v", err)
 	}
 }
+
+func TestAccessGroupWaveLease(t *testing.T) {
+	f := newFixture(t)
+	owner := f.session(t, "owner")
+	wave := f.wave(t, owner, "Pilot", "SYN1")
+	if err := testdb.BehindGroupWriter(t, f.h, nil, func(ctx context.Context) error {
+		_, err := f.service.AddDevices(ctx, owner, wave.ID, entries("SYN2"), false)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := testdb.BehindGroupWriter(t, f.h, nil, func(ctx context.Context) error {
+		_, err := f.service.RemoveDevices(ctx, owner, wave.ID, []string{"SYN1"})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

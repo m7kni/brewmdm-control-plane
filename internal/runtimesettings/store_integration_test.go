@@ -10,12 +10,14 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	dbschema "github.com/m7kni/brewmdm-control-plane/db/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/apitoken"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/runtimesettings"
+	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 )
 
@@ -990,5 +992,57 @@ func TestAccessGroupNameTemplate(t *testing.T) {
 	}
 	if _, err := store.Reset(ctx, admin, key, 1); !errors.Is(err, runtimesettings.ErrForbidden) {
 		t.Errorf("scoped reset: %v", err)
+	}
+}
+
+func TestAccessGroupGitTemplate(t *testing.T) {
+	h := settingsHarness(t)
+	ctx := t.Context()
+	owner, admin := seedSession(ctx, t, h, "owner"), seedSession(ctx, t, h, "admin")
+	group := testdb.DeviceAccessGroup(t, h, owner.UserID, admin.UserID, "")
+	testdb.SetAccessRule(t, h, owner.UserID, group, `{"predicate":{"fact":"device_name","op":"equals","value":"Office"}}`)
+	tx, err := h.ApplicationPool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := secrettarget.LockGroupWriter(ctx, tx); err != nil {
+		t.Fatal(err)
+	}
+	save := func(user auth.Session) error {
+		return runtimesettings.ApplyGit(ctx, tx, runtimesettings.GitActor{User: uuid.MustParse(user.UserID), Session: uuid.MustParse(user.ID)}, runtimesettings.ADEDeviceNameTemplate.Key(), json.RawMessage(`"{{ASSET_TAG}}"`))
+	}
+	if err := save(admin); !errors.Is(err, runtimesettings.ErrForbidden) {
+		t.Errorf("scoped Git template: %v", err)
+	}
+	if err := save(owner); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAccessGroupTemplateLeaseOrder(t *testing.T) {
+	h := settingsHarness(t)
+	ctx := t.Context()
+	owner := seedSession(ctx, t, h, "owner")
+	store := runtimesettings.NewStore(h.ApplicationPool(), runtimesettings.Shipped)
+	key := runtimesettings.ADEDeviceNameTemplate.Key()
+	if len(runtimesettings.GitLocks([]string{key})) != 0 {
+		t.Error("Git must not reserve the template lock before its group lease")
+	}
+	err := testdb.BehindGroupWriter(t, h, func(tx pgx.Tx) {
+		// The Git writer already holds the lease. The console must still be
+		// waiting for it when Git locks and publishes this setting.
+		if _, err := tx.Exec(ctx, `SET LOCAL lock_timeout='3s'`); err != nil {
+			t.Fatal(err)
+		}
+		if err := runtimesettings.ApplyGit(ctx, tx, runtimesettings.GitActor{User: uuid.MustParse(owner.UserID), Session: uuid.MustParse(owner.ID)}, key, json.RawMessage(`"{{SERIAL}}"`)); err != nil {
+			t.Fatalf("Git template while console waits: %v", err)
+		}
+	}, func(ctx context.Context) error {
+		_, err := store.Update(ctx, owner, key, json.RawMessage(`"{{MODEL}}"`), 0)
+		return err
+	})
+	if !errors.Is(err, runtimesettings.ErrConflict) {
+		t.Errorf("stale console save after Git: %v", err)
 	}
 }

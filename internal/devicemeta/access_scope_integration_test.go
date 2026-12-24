@@ -3,6 +3,7 @@ package devicemeta
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -221,4 +222,71 @@ func TestAccessGroupNoteRedactionPreservesPredicates(t *testing.T) {
 	if _, err := s.RedactNote(ctx, admin, device, other, other); !errors.Is(err, ErrForbidden) {
 		t.Errorf("unknown predicate: %v", err)
 	}
+}
+
+func TestAccessGroupNameInputs(t *testing.T) {
+	ctx := t.Context()
+	h := startDeviceMetadataSchema(t)
+	owner := seedDeviceMetadataSession(ctx, t, h, "owner")
+	actor := seedDeviceMetadataSession(ctx, t, h, "admin")
+	device := seedDetailsDevice(ctx, t, h, owner.UserID)
+	seedSerial(ctx, t, h, device, "OFFICE")
+	s := newDetailsService(t, h)
+	group := testdb.DeviceAccessGroup(t, h, owner.UserID, actor.UserID, device)
+	template := func(value string) {
+		t.Helper()
+		if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO runtime_settings(key,value,revision,updated_by_user_id,updated_by_session_id,updated_at) VALUES('mdm.ade.deviceNameTemplate',to_jsonb($1::text),1,$2,$3,now()) ON CONFLICT(key) DO UPDATE SET value=excluded.value,revision=runtime_settings.revision+1`, value, owner.UserID, owner.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(asset, link bool) {
+		t.Helper()
+		view, err := s.ReadDetails(ctx, actor, device)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if slices.Contains(view.ReadOnlyFields, FieldAssetTag) != asset || slices.Contains(view.ReadOnlyFields, fieldDirectory) != link {
+			t.Errorf("asset=%t directory=%t got %v", asset, link, view.ReadOnlyFields)
+		}
+	}
+	template("{{ASSET_TAG}}-{{ASSIGNED_USER}}")
+	check(false, false)
+	for _, fact := range []string{"device_name", "hostname"} {
+		testdb.SetAccessRule(t, h, owner.UserID, group, `{"predicate":{"fact":"`+fact+`","op":"equals","value":"Office"}}`)
+		template("{{SERIAL}}")
+		check(false, false)
+		template("{{ASSET_TAG}}")
+		check(true, false)
+		template("{{ASSIGNED_USER}}")
+		check(false, true)
+		template("{{ASSET_TAG}}-{{ASSIGNED_USER}}")
+		check(true, true)
+	}
+	denied := func(route string, err error) {
+		t.Helper()
+		if !errors.Is(err, ErrForbidden) {
+			t.Errorf("%s: %v", route, err)
+		}
+	}
+	value := "Office"
+	csv := "serialNumber,assetTag\nOFFICE,Lab\n"
+	preview := mustPreview(t, s, owner, csv)
+	if preview.Counts.Changed != 1 {
+		t.Fatalf("expected one change, got %+v", preview)
+	}
+	_, err := s.ApplyImport(ctx, actor, "csv", ImportInput{CSV: csv, PlanDigest: preview.PlanDigest})
+	denied("csv", err)
+	native, _ := seedEnrolment(ctx, t, h, "NATIVE", device)
+	_, err = s.SetNativeDetails(ctx, actor, native.String(), "native", map[string]*string{FieldAssetTag: &value})
+	denied("native asset", err)
+	_, err = s.SetNativeDirectoryAssignment(ctx, actor, native.String(), "native-link", DirectoryInput{Action: DirectoryActionShared})
+	denied("native link", err)
+	_, err = s.SetDirectoryAssignment(ctx, actor, device, "link", DirectoryInput{Action: DirectoryActionShared})
+	denied("endpoint link", err)
+	_, err = s.SetDetails(ctx, actor, device, "device", DetailsInput{AssetTag: &value})
+	denied("endpoint asset", err)
+	if _, err = s.SetDetails(ctx, owner, device, "full", DetailsInput{AssetTag: &value}); err != nil {
+		t.Fatal(err)
+	}
+	check(true, true)
 }
