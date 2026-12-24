@@ -276,11 +276,13 @@ Requires the existing fleet.read capability (owner, admin, operator and auditor)
 
 ## `GET /api/v1/mdm/device-correlations/suggestions`
 
-List suggested Mac links and their matching agents
+Page suggested Mac links and all their matching agents
+
+Supply at most one of deviceId, enrolmentId or cursor. Without a record ID, follow nextCursor until absent. A page can have no remaining matches and still have a next page.
 
 - Agent credential: `device-groups.manage`.
-- Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
-- Responses: 200 List suggested Mac links and their matching agents; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 404 Not Found; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
+- Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `cursor` (query), `deviceId` (query), `enrolmentId` (query).
+- Responses: 200 Page suggested Mac links and all their matching agents; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 404 Not Found; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
 
 ## `POST /api/v1/mdm/device-correlations/{deviceChannelId}/resolutions`
 

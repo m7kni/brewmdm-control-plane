@@ -164,6 +164,18 @@ func TestSoftwareUpdateInstallStateProgressFromTransactionBoundary(t *testing.T)
 		if err != nil {
 			t.Fatal(err)
 		}
+		batch, err := ReadDeviceUpdateFactsManyTx(ctx, tx, []uuid.UUID{id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		singleJSON, err := json.Marshal(facts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		batchJSON, err := json.Marshal(batch[id])
+		if err != nil || !bytes.Equal(batchJSON, singleJSON) {
+			t.Fatalf("batch facts differ from single-device facts: %v", err)
+		}
 		status, err := BuildUpdateStatus(facts, evidenceContext)
 		if err != nil {
 			t.Fatal(err)

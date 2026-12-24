@@ -749,15 +749,111 @@ async function openDeviceAttributes(page: Page) {
   await expect(page).toHaveURL(/tab=attributes/u)
 }
 
+test('device posture waits for navigation before reading the next result page', async ({
+  page,
+}) => {
+  await installConsole(page, { signedInOwner: true })
+  const [first, ...rest] = postureFleetFixture.devices
+  const cursor = first!.enrolmentId
+  let reads = 0
+  await page.route(
+    (url) => url.pathname === '/api/v1/posture/devices',
+    (route) => {
+      reads++
+      const after = new URL(route.request().url()).searchParams.get('cursor')
+      return route.fulfill({
+        json:
+          after === cursor
+            ? {
+                ...postureFleetFixture,
+                complete: true,
+                counts: null,
+                devices: rest,
+                nextCursor: null,
+              }
+            : {
+                ...postureFleetFixture,
+                complete: false,
+                devices: [first],
+                nextCursor: cursor,
+              },
+      })
+    },
+  )
+  await page.goto('/compliance/device-posture')
+  const rows = page
+    .getByRole('table', { name: 'Devices', exact: true })
+    .locator('tbody tr')
+  await expect(rows).toHaveCount(1)
+  expect(reads).toBe(1)
+  await page.getByRole('button', { name: 'Next page', exact: true }).click()
+  await expect(rows).toHaveCount(rest.length)
+  expect(reads).toBe(2)
+  await page.getByRole('button', { name: 'Previous page', exact: true }).click()
+  await expect(rows).toHaveCount(1)
+  await expect(page.getByLabel('Posture counts')).toContainText(
+    `Compliant: ${postureFleetFixture.counts.compliant}`,
+  )
+})
+
+test('suggested links page through unresolved channels even when a page has no matches', async ({
+  page,
+}) => {
+  await installConsole(page, { signedInOwner: true })
+  const background: string[] = []
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname
+    if (
+      [
+        '/api/v1/devices',
+        '/api/v1/device-groups',
+        '/api/v1/posture/devices',
+      ].includes(path)
+    )
+      background.push(path)
+  })
+  const requests: string[] = []
+  await page.route(
+    '**/api/v1/mdm/device-correlations/suggestions*',
+    (route) => {
+      const query = new URL(route.request().url()).search
+      requests.push(query)
+      return route.fulfill({
+        json:
+          query === '?cursor=YXBsZQ'
+            ? ownerReadResponseFixtures.getMDMLinkSuggestions
+            : { items: [], nextCursor: 'YXBsZQ' },
+      })
+    },
+  )
+  await page.goto('/devices?suggestedLinks=1')
+  await expect(page.getByText('No suggested links need review.')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Next page', exact: true }).click()
+  await expect(
+    page.getByRole('table', { name: 'Suggested links' }),
+  ).toContainText(device.name)
+  await page.getByRole('button', { name: 'Previous page', exact: true }).click()
+  await expect(
+    page.getByRole('button', { name: 'Next page', exact: true }),
+  ).toBeVisible()
+  expect(background).toEqual([])
+  expect(requests).toEqual(['', '?cursor=YXBsZQ', ''])
+})
+
 test('confirm a suggested Mac link from the device list', async ({ page }) => {
   await installConsole(page, { signedInOwner: true })
   let confirmed = false
-  await page.route('**/api/v1/mdm/device-correlations/suggestions', (route) =>
-    route.fulfill({
-      json: confirmed
-        ? { items: [] }
-        : ownerReadResponseFixtures.getMDMLinkSuggestions,
-    }),
+  const reads: string[] = []
+  await page.route(
+    '**/api/v1/mdm/device-correlations/suggestions*',
+    (route) => {
+      reads.push(new URL(route.request().url()).search)
+      return route.fulfill({
+        json: confirmed
+          ? { items: [] }
+          : ownerReadResponseFixtures.getMDMLinkSuggestions,
+      })
+    },
   )
   await page.route(
     '**/api/v1/mdm/device-correlations/review-mac/resolutions',
@@ -786,6 +882,7 @@ test('confirm a suggested Mac link from the device list', async ({ page }) => {
   await expect(
     page.getByRole('table', { name: /Compare .* with the MDM enrolment/ }),
   ).toContainText('SYNTHETIC')
+  expect(reads).toEqual(['', `?deviceId=${device.id}`])
   await page.getByRole('button', { name: 'Confirm this link' }).click()
   await expect(page.getByText('Link confirmed.', { exact: true })).toBeVisible()
   expect(confirmed).toBe(true)
@@ -831,8 +928,13 @@ test('choose one of two agents on the MDM Mac record', async ({ page }) => {
     status: 'conflict',
     agents: [first, second],
   }
-  await page.route('**/api/v1/mdm/device-correlations/suggestions', (route) =>
-    route.fulfill({ json: { items: [conflict] } }),
+  const reads: string[] = []
+  await page.route(
+    '**/api/v1/mdm/device-correlations/suggestions*',
+    (route) => {
+      reads.push(new URL(route.request().url()).search)
+      return route.fulfill({ json: { items: [conflict] } })
+    },
   )
   const choices: unknown[] = []
   await page.route(
@@ -851,6 +953,10 @@ test('choose one of two agents on the MDM Mac record', async ({ page }) => {
     `/devices/enrolments/${enrolmentId}`,
   )
   await review.click()
+  await expect(
+    page.getByRole('heading', { name: 'Suggested link', exact: true }),
+  ).toBeVisible()
+  expect(reads).toEqual(['', `?enrolmentId=${enrolmentId}`])
   for (const agent of [first, second]) {
     const claim = page.getByRole('region', { name: agent.name, exact: true })
     await expect(claim).toBeVisible()

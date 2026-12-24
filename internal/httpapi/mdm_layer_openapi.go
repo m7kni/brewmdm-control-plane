@@ -82,6 +82,7 @@ func addMDMLayerOpenAPI(document map[string]any) {
 		return closedOpenAPIObject(keys, properties)
 	}
 	schemas["MDMLinkSuggestions"] = closedOpenAPIObject([]string{"items"}, map[string]any{
+		"nextCursor": str,
 		"items": map[string]any{"type": "array", "items": closedOpenAPIObject([]string{"enrolmentId", "deviceChannelId", "status", "enrolment", "agents"}, map[string]any{
 			"enrolmentId":     id,
 			"deviceChannelId": str, "status": map[string]any{"type": "string", "enum": []string{"high", "conflict"}},
@@ -178,7 +179,13 @@ func addMDMLayerOpenAPI(document map[string]any) {
 		delete(responses, "422")
 		paths[mdmLayerPriorityBackupRestorePath] = map[string]any{"post": restore}
 	}
-	paths["/api/v1/mdm/device-correlations/suggestions"] = map[string]any{"get": operation("listMDMDeviceLinkSuggestions", "List suggested Mac links and their matching agents", "200", "MDMLinkSuggestions", "", "", false)}
+	suggestions := operation("listMDMDeviceLinkSuggestions", "Page suggested Mac links and all their matching agents", "200", "MDMLinkSuggestions", "", "", false)
+	suggestions["description"] = "Supply at most one of deviceId, enrolmentId or cursor. Without a record ID, follow nextCursor until absent. A page can have no remaining matches and still have a next page."
+	suggestions["parameters"] = append(suggestions["parameters"].([]any),
+		map[string]any{"name": "deviceId", "in": "query", "required": false, "schema": id},
+		map[string]any{"name": "enrolmentId", "in": "query", "required": false, "schema": id},
+		map[string]any{"name": "cursor", "in": "query", "required": false, "schema": str})
+	paths["/api/v1/mdm/device-correlations/suggestions"] = map[string]any{"get": suggestions}
 	paths["/api/v1/mdm/device-correlations/{deviceChannelId}/resolutions"] = map[string]any{"post": operation("resolveMDMLayerDeviceCorrelation", "Resolve device correlation", "200", "MDMLayerCorrelation", "MDMLayerResolutionRequest", "deviceChannelId", true)}
 	paths["/api/v1/mdm/layering/composer"] = map[string]any{"put": operation("setMDMLayerComposer", "Set layer composer pause", "200", "MDMLayerComposerControl", "MDMLayerComposerRequest", "", true), "get": operation("getMDMLayerComposer", "Read layer composer pause", "200", "MDMLayerComposerControl", "", "", false)}
 }

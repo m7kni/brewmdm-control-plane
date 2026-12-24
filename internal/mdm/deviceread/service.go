@@ -513,11 +513,11 @@ type correlationChange struct {
 
 func (service *Service) correlationChanges(ctx context.Context, tx pgx.Tx, equivalent *[]mdm.AgentDeviceCorrelation) (map[string]correlationChange, error) {
 	*equivalent = (*equivalent)[:0]
-	mdmDevices, err := readMDMDevices(ctx, tx, service.maximumItems)
+	mdmDevices, err := readMDMDevices(ctx, tx, service.maximumItems, nil)
 	if err != nil {
 		return nil, err
 	}
-	agents, err := readAgentDevices(ctx, tx, service.maximumItems)
+	agents, err := readAgentDevices(ctx, tx, service.maximumItems, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -864,10 +864,21 @@ func readMDMProfiles(ctx context.Context, tx pgx.Tx, deviceChannelID string) (*[
 	return &result, nil
 }
 
-func readMDMDevices(ctx context.Context, tx pgx.Tx, maximumItems uint64) ([]mdm.DeviceIdentity, error) {
+// Reconciliation passes nil to read every identity. For link review, use
+// serials only to narrow the search. Keep values outside printable ASCII
+// for the Go matcher: Unicode whitespace and case conversion can differ
+// between PostgreSQL and Go. CorrelationCandidates checks all four fields.
+// A nil serial list is the reconciler's full scan. Review only needs
+// identities that could share a selected serial. The SQL test is exact
+// for printable ASCII. Always keep other text for identityTuple's Unicode
+// casing and whitespace rules, including a possible duplicate channel.
+func readMDMDevices(ctx context.Context, tx pgx.Tx, maximumItems uint64, serials []string) ([]mdm.DeviceIdentity, error) {
 	rows, err := tx.Query(ctx, `SELECT device_channel_id, serial_number, model_identifier, operating_system, os_version,
  EXISTS(SELECT 1 FROM mdm_enrolments ue WHERE ue.device_channel_id=mdm_devices.device_channel_id AND ue.enrolment_type IN ('user-enrollment-device','user-enrollment'))
- FROM mdm_devices ORDER BY device_channel_id LIMIT $1`, maximumItems+1)
+ FROM mdm_devices
+ WHERE $2::text[] IS NULL OR upper(btrim(serial_number) COLLATE "C")=ANY($2)
+    OR serial_number COLLATE "C" ~ '[^ -~]'
+ ORDER BY device_channel_id LIMIT $1`, maximumItems+1, serials)
 	if err != nil {
 		return nil, ErrUnavailable
 	}
@@ -894,7 +905,7 @@ func readMDMDevices(ctx context.Context, tx pgx.Tx, maximumItems uint64) ([]mdm.
 	return result, nil
 }
 
-func readAgentDevices(ctx context.Context, tx pgx.Tx, maximumItems uint64) ([]mdm.AgentDeviceIdentity, error) {
+func readAgentDevices(ctx context.Context, tx pgx.Tx, maximumItems uint64, serials []string) ([]mdm.AgentDeviceIdentity, error) {
 	rows, err := tx.Query(ctx, `
 		SELECT head.device_id,
 		       observation.facts #>> '{hardware,serialNumber}',
@@ -905,8 +916,10 @@ func readAgentDevices(ctx context.Context, tx pgx.Tx, maximumItems uint64) ([]md
 		JOIN device_fact_observations AS observation ON observation.id = head.observation_id
 		JOIN managed_endpoints AS endpoint_record ON endpoint_record.id = head.device_id
 		WHERE endpoint_record.status = 'active'
+		  AND ($2::text[] IS NULL OR upper(btrim(observation.facts #>> '{hardware,serialNumber}') COLLATE "C")=ANY($2)
+		    OR (observation.facts #>> '{hardware,serialNumber}') COLLATE "C" ~ '[^ -~]')
 		ORDER BY head.device_id
-		LIMIT $1`, maximumItems+1)
+		LIMIT $1`, maximumItems+1, serials)
 	if err != nil {
 		return nil, ErrUnavailable
 	}

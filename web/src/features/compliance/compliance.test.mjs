@@ -962,6 +962,58 @@ test('the filter notice for a posture rule is not an error while All devices is 
   assert.doesNotMatch(markup, /Device posture could not be loaded/u)
 })
 
+test('compliance reads posture for the counted identities without walking other pages', async () => {
+  const first = postureFleet.devices[0]
+  const target = postureFleet.devices[1]
+  const calls = []
+  const fakeApi = {
+    listDevices: async () => ({ items: [], nextCursor: null }),
+    getMDMEnrolments: async () => ({
+      enrolments: [{ enrolmentId: target.enrolmentId }],
+      nextCursor: null,
+    }),
+  }
+  const prior = globalThis.fetch
+  const originalDocument = globalThis.document
+  globalThis.document = { cookie: '__Host-brewmdm-csrf=token' }
+  globalThis.fetch = async (path) => {
+    calls.push(path)
+    if (path.includes('?enrolmentId='))
+      return Response.json({
+        ...postureFleet,
+        devices: [target],
+        counts: {
+          compliant: 0,
+          nonCompliant: 1,
+          stale: 0,
+          unknown: 0,
+          evaluationError: 0,
+        },
+      })
+    return Response.json({
+      ...postureFleet,
+      devices: [first],
+      complete: false,
+      nextCursor: first.enrolmentId,
+    })
+  }
+  try {
+    const result = await api.loadComplianceSources(fakeApi, {
+      posturePolicyOnly: true,
+    })
+    assert.deepEqual(calls, [
+      '/api/v1/posture/devices',
+      `/api/v1/posture/devices?enrolmentId=${target.enrolmentId}`,
+    ])
+    assert.ok(result.index.byEnrolmentId.has(target.enrolmentId))
+    assert.deepEqual(result.fleet.counts, postureFleet.counts)
+  } finally {
+    globalThis.fetch = prior
+    if (originalDocument === undefined) delete globalThis.document
+    else globalThis.document = originalDocument
+  }
+})
+
 test('a baseline panel read counts posture rules only and never pages ADE records', async () => {
   const calls = { ade: 0, devices: 0, enrolments: 0, fetched: [] }
   const fakeApi = {
@@ -1222,6 +1274,7 @@ for (const posturePolicyOnly of [true, false]) {
       const sources = await api.loadComplianceSources(fakeApi, {
         posturePolicyOnly,
       })
+      assert.deepEqual(sources.fleet.counts, postureFleet.counts)
       assert.equal(
         sources.index.byDeviceId.get(mac.deviceId).state,
         'compliant',
