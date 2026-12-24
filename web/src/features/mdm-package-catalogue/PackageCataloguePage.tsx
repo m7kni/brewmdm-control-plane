@@ -11,7 +11,7 @@ import {
 } from 'react'
 import { CataloguePresentationSection } from './CataloguePresentationSection'
 export { CataloguePresentationPreview } from './CataloguePresentationSection'
-import { useSearchParams } from 'react-router'
+import { useSearchParams, type NavigateOptions } from 'react-router'
 import { SoftwareSourceLinks } from '../packages/SoftwareSourceLinks'
 import { OwnerApiError } from '../../admin-api'
 import type { ConsoleCapability } from '../../auth-client'
@@ -36,6 +36,7 @@ import {
   type TableSortDirection,
 } from '../../components'
 import { AccessMessage } from '../access/access-presentation'
+import { useAddressDraft } from '../../lib/use-applied-draft'
 import { capabilityLabels } from '../../lib/capability-labels'
 import { downloadBlob } from '../../lib/download'
 import { CatalogueAssignmentsSection } from './CatalogueAssignmentsSection'
@@ -422,17 +423,19 @@ export function PackageCataloguePage({
   const [parameters, setParameters] = useSearchParams()
   const selected = parameters.get('item')
   const search = parameters.get('search') ?? ''
+  const [searchDraft, writeSearch] = useAddressDraft(search)
   const [sort, setSort] = useState<TableSort<'displayName'> | null>(null)
-  const setParameter = (key: string, value: string, replace = false) =>
-    setParameters(
-      (current) => {
-        const next = new URLSearchParams(current)
-        if (value === '') next.delete(key)
-        else next.set(key, value)
-        return next
-      },
-      { replace },
-    )
+  const setParameter = (
+    key: string,
+    value: string,
+    options?: NavigateOptions,
+  ) =>
+    setParameters((current) => {
+      const next = new URLSearchParams(current)
+      if (value === '') next.delete(key)
+      else next.set(key, value)
+      return next
+    }, options)
   const setSelected = (id: string) => setParameter('item', id)
   const [refreshes, setRefreshes] = useState(0)
   const [message, setMessage] = useState<{
@@ -592,10 +595,14 @@ export function PackageCataloguePage({
           >
             <Field id={`${formId}-search`} label="Search catalogue items">
               <input
-                value={search}
-                onChange={(event) =>
-                  setParameter('search', event.target.value, true)
-                }
+                value={searchDraft}
+                onChange={(event) => {
+                  const next = event.currentTarget.value
+                  setParameter('search', next, {
+                    replace: true,
+                    ...writeSearch(next),
+                  })
+                }}
               />
             </Field>
           </FilterBar>

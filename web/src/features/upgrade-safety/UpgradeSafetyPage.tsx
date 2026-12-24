@@ -1,6 +1,6 @@
 import { NativeSelect } from '@m7kni/ui'
 import { useState } from 'react'
-import { useSearchParams } from 'react-router'
+import { useSearchParams, type NavigateOptions } from 'react-router'
 import {
   Button,
   EmptyState,
@@ -16,6 +16,7 @@ import {
   type TableSort,
 } from '../../components'
 import { CreateDrawer } from '../../components/create-drawer'
+import { useAddressDraft } from '../../lib/use-applied-draft'
 import { useConsoleQuery } from '../../lib/use-console-query'
 import { UpgradeSafetyEditor } from './UpgradeSafetyEditor'
 import {
@@ -57,11 +58,12 @@ export function UpgradeSafetyPage() {
   })
   const [params, setParams] = useSearchParams()
   const search = params.get('search') ?? ''
+  const [searchDraft, writeSearch] = useAddressDraft(search)
   const status = params.get('state') ?? ''
   const reportState = Object.hasOwn(upgradeSafetyStates, status) ? status : ''
   const timing = params.get('deadline') ?? ''
   const deadlineTiming = Object.hasOwn(deadlineTimings, timing) ? timing : ''
-  const setFilter = (key: string, value: string) =>
+  const setFilter = (key: string, value: string, options?: NavigateOptions) =>
     setParams(
       (current) => {
         const next = new URLSearchParams(current)
@@ -69,7 +71,7 @@ export function UpgradeSafetyPage() {
         else next.set(key, value)
         return next
       },
-      { replace: true, preventScrollReset: true },
+      { replace: true, preventScrollReset: true, ...options },
     )
   const [sort, setSort] = useState<TableSort<ReportSort>>({
     key: 'acceptedAt',
@@ -129,10 +131,11 @@ export function UpgradeSafetyPage() {
           >
             <input
               type="search"
-              value={search}
-              onChange={(event) =>
-                setFilter('search', event.currentTarget.value)
-              }
+              value={searchDraft}
+              onChange={(event) => {
+                const next = event.currentTarget.value
+                setFilter('search', next, writeSearch(next))
+              }}
             />
           </Field>
           <Field id="upgrade-safety-state" label="Reported state">

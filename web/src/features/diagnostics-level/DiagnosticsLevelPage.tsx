@@ -1,6 +1,6 @@
 import { NativeSelect } from '@m7kni/ui'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { Link, useSearchParams, type NavigateOptions } from 'react-router'
 import {
   createOwnerApiClient,
   type DiagnosticsConfiguration,
@@ -32,6 +32,7 @@ import {
   type TableColumn,
   type TableSort,
 } from '../../components'
+import { useAddressDraft } from '../../lib/use-applied-draft'
 import { ConsoleAPIError, toConsoleAPIError } from '../../lib/console-api-error'
 import { useConsoleQuery } from '../../lib/use-console-query'
 import { CopyIdentifier } from '../operations/operations-surface-utils'
@@ -126,13 +127,17 @@ export function DiagnosticsLevelPage() {
   const [loading, setLoading] = useState(true)
   const [params, setParams] = useSearchParams()
   const query = params.get('overrideSearch') ?? ''
+  const [queryDraft, writeQuery] = useAddressDraft(query)
   const scopeFilter = overrideScope(params.get('overrideScope'))
   const sort: TableSort<OverrideSort> = {
     key: params.get('overrideSort') === 'expiresAt' ? 'expiresAt' : 'name',
     direction:
       params.get('overrideDirection') === 'desc' ? 'descending' : 'ascending',
   }
-  function updateListParams(values: Record<string, string>) {
+  function updateListParams(
+    values: Record<string, string>,
+    options?: NavigateOptions,
+  ) {
     setParams(
       (current) => {
         const next = new URLSearchParams(current)
@@ -142,7 +147,7 @@ export function DiagnosticsLevelPage() {
         }
         return next
       },
-      { replace: true },
+      { replace: true, ...options },
     )
   }
   const [busy, setBusy] = useState(false)
@@ -342,10 +347,11 @@ export function DiagnosticsLevelPage() {
               <input
                 id="diagnostics-override-search"
                 type="search"
-                value={query}
-                onChange={(event) =>
-                  updateListParams({ overrideSearch: event.target.value })
-                }
+                value={queryDraft}
+                onChange={(event) => {
+                  const next = event.currentTarget.value
+                  updateListParams({ overrideSearch: next }, writeQuery(next))
+                }}
               />
             </Field>
             <Field id="diagnostics-override-scope" label="Scope">

@@ -17,6 +17,7 @@ import {
   type StatusWordStatus,
   type TableSort,
 } from '../../components'
+import { useAddressDraft } from '../../lib/use-applied-draft'
 import { useConsoleQuery } from '../../lib/use-console-query'
 import { VersionLockAuthor } from './VersionLockAuthor'
 import { VersionLockCompare } from './VersionLockCompare'
@@ -69,6 +70,7 @@ export function VersionLocksPage() {
   const [lockSaved, setLockSaved] = useState<boolean | null>(null)
   const [parameters, setParameters] = useSearchParams()
   const query = parameters.get('search') ?? ''
+  const [queryDraft, writeQuery] = useAddressDraft(query)
   const formula = parameters.get('formula') ?? ''
   const clearFormula = () =>
     setParameters(
@@ -97,7 +99,7 @@ export function VersionLocksPage() {
         else next.set('search', value)
         return next
       },
-      { replace: true, preventScrollReset: true },
+      { replace: true, preventScrollReset: true, ...writeQuery(value) },
     )
   const search = query.trim().toLowerCase()
   const changeLock = mayLock
@@ -153,7 +155,7 @@ export function VersionLocksPage() {
           <Field id="version-lock-search" label="Search version locks">
             <input
               type="search"
-              value={query}
+              value={queryDraft}
               onChange={(event) => setQuery(event.currentTarget.value)}
             />
           </Field>

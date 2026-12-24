@@ -1,6 +1,6 @@
 import { NativeSelect } from '@m7kni/ui'
 import { useEffect, useState, type FormEvent } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { Link, useSearchParams, type NavigateOptions } from 'react-router'
 import { OwnerApiError } from '../../admin-api'
 import { useCapability } from '../../auth/CapabilityContext'
 import {
@@ -20,6 +20,7 @@ import {
 } from '../../components'
 import { CreateDrawer } from '../../components/create-drawer'
 import { DocumentationLink } from '../../components/documentation-link'
+import { useAddressDraft } from '../../lib/use-applied-draft'
 import { ConsoleAPIError, toConsoleAPIError } from '../../lib/console-api-error'
 import { connectorGuideHrefs } from '../../lib/runbook-links'
 import {
@@ -424,9 +425,10 @@ export function AppsBooksSetupPage({
   >(null)
   const [params, setParams] = useSearchParams()
   const search = params.get('search') ?? ''
+  const [searchDraft, writeSearch] = useAddressDraft(search)
   const status = params.get('status') ?? ''
   const locationStatus = Object.hasOwn(stateLabels, status) ? status : ''
-  const setFilter = (key: string, value: string) =>
+  const setFilter = (key: string, value: string, options?: NavigateOptions) =>
     setParams(
       (current) => {
         const next = new URLSearchParams(current)
@@ -434,7 +436,7 @@ export function AppsBooksSetupPage({
         else next.set(key, value)
         return next
       },
-      { replace: true, preventScrollReset: true },
+      { replace: true, preventScrollReset: true, ...options },
     )
   useEffect(() => {
     let current = true
@@ -568,10 +570,11 @@ export function AppsBooksSetupPage({
           <Field id="apps-location-search" label="Search locations">
             <input
               type="search"
-              value={search}
-              onChange={(event) =>
-                setFilter('search', event.currentTarget.value)
-              }
+              value={searchDraft}
+              onChange={(event) => {
+                const next = event.currentTarget.value
+                setFilter('search', next, writeSearch(next))
+              }}
             />
           </Field>
           <Field id="apps-location-state" label="Location status">

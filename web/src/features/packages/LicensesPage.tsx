@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { Link, useSearchParams, type NavigateOptions } from 'react-router'
 import {
   createOwnerApiClient,
   type LicenseRollup,
@@ -18,6 +18,7 @@ import {
   Table,
   type TableColumn,
 } from '../../components'
+import { useAddressDraft } from '../../lib/use-applied-draft'
 import { useConsoleQuery } from '../../lib/use-console-query'
 import './packages.css'
 import {
@@ -58,6 +59,7 @@ export function LicensesPage() {
       ? query.state.data
       : null
   const search = parameters.get('search') ?? ''
+  const [searchDraft, writeSearch] = useAddressDraft(search)
   const sortKey =
     parameters.get('sort') === 'devices' ||
     parameters.get('sort') === 'formulae'
@@ -67,13 +69,13 @@ export function LicensesPage() {
     parameters.get('direction') === 'desc' ? 'descending' : 'ascending'
   const update = (
     next: Record<string, string | null>,
-    options: { readonly replace?: boolean } = {},
+    options?: NavigateOptions,
   ) => {
     const values = new URLSearchParams(parameters)
     for (const [key, value] of Object.entries(next))
       if (value === null || value === '') values.delete(key)
       else values.set(key, value)
-    setParameters(values, { replace: options.replace })
+    setParameters(values, options)
   }
   const displayedItems = useMemo(() => {
     const needle = search.trim().toLocaleLowerCase()
@@ -160,10 +162,14 @@ export function LicensesPage() {
         >
           <Field id="licence-search" label="Search licences">
             <input
-              value={search}
-              onChange={(event) =>
-                update({ search: event.target.value }, { replace: true })
-              }
+              value={searchDraft}
+              onChange={(event) => {
+                const next = event.currentTarget.value
+                update(
+                  { search: next },
+                  { replace: true, ...writeSearch(next) },
+                )
+              }}
             />
           </Field>
         </FilterBar>

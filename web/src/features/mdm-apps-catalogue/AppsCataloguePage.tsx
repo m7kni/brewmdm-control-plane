@@ -1,7 +1,7 @@
 import { NativeSelect } from '@m7kni/ui'
 import './apps-catalogue.css'
 import { useId, useState, type ReactNode } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { Link, useSearchParams, type NavigateOptions } from 'react-router'
 import { useCapabilities, useCapability } from '../../auth/CapabilityContext'
 import {
   Badge,
@@ -20,6 +20,7 @@ import {
   type TableSort,
 } from '../../components'
 import { CreateDrawer } from '../../components/create-drawer'
+import { useAddressDraft } from '../../lib/use-applied-draft'
 import { consoleHref } from '../../lib/console-links'
 import { toConsoleAPIError } from '../../lib/console-api-error'
 import { useConsoleQuery } from '../../lib/use-console-query'
@@ -1452,22 +1453,20 @@ export function AppsCataloguePage({ api }: { readonly api: AppsCatalogueAPI }) {
   // device.approve is the authority the registration page itself needs.
   const canRegister = useCapability('device.approve')
   const search = parameters.get('search') ?? ''
+  const [searchDraft, writeSearch] = useAddressDraft(search)
   const sortKey =
     assetSortKeys.find((key) => key === parameters.get('sort')) ?? null
   const update = (
     next: Readonly<Record<string, string>>,
-    options: { readonly replace?: boolean } = {},
+    options?: NavigateOptions,
   ) =>
-    setParameters(
-      (current) => {
-        const values = new URLSearchParams(current)
-        for (const [key, value] of Object.entries(next))
-          if (value === '') values.delete(key)
-          else values.set(key, value)
-        return values
-      },
-      { replace: options.replace },
-    )
+    setParameters((current) => {
+      const values = new URLSearchParams(current)
+      for (const [key, value] of Object.entries(next))
+        if (value === '') values.delete(key)
+        else values.set(key, value)
+      return values
+    }, options)
   const view: AssetListView = {
     search,
     sort:
@@ -1562,10 +1561,14 @@ export function AppsCataloguePage({ api }: { readonly api: AppsCatalogueAPI }) {
           <Field id="apps-catalogue-search" label="Search assets">
             <input
               type="search"
-              value={search}
-              onChange={(event) =>
-                update({ search: event.target.value }, { replace: true })
-              }
+              value={searchDraft}
+              onChange={(event) => {
+                const next = event.currentTarget.value
+                update(
+                  { search: next },
+                  { replace: true, ...writeSearch(next) },
+                )
+              }}
             />
           </Field>
         </FilterBar>

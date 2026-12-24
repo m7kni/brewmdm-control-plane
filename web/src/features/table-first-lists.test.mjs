@@ -168,7 +168,7 @@ test(
     await withList(
       'upgrade',
       true,
-      [[200, cases.upgrade.body], failure],
+      [[200, cases.upgrade.body], failure, [200, cases.upgrade.body]],
       async (page) => {
         const table = page.getByRole('table', {
           name: 'Last accepted upgrade safety reports',
@@ -185,7 +185,15 @@ test(
         await expect(
           table.getByText('No returned reports match these filters.'),
         ).toBeVisible()
-        await search.fill('FIXTURE-EDITOR')
+        await search.fill('FIXTURE-EDIT')
+        await expect(search).toHaveValue('FIXTURE-EDIT')
+        // Both edits arrive before the first address change can render.
+        await search.evaluate((input) => {
+          input.setSelectionRange(input.value.length, input.value.length)
+          document.execCommand('insertText', false, 'O')
+          document.execCommand('insertText', false, 'R')
+        })
+        await expect(search).toHaveValue('FIXTURE-EDITOR')
         await page.getByLabel('Reported state').selectOption(report.state)
         await expect(rows.nth(1)).toContainText('Design Mac')
         await expect(rows).toHaveCount(2)
@@ -227,6 +235,25 @@ test(
           ),
         ).toBeVisible()
         await expect(rows.nth(1)).toContainText('Design Mac')
+
+        await page.goto(
+          `${origin}/test/fixtures/table-first-lists.fixture.html?view=upgrade&role=owner&queueSearch`,
+        )
+        const apply = page.getByRole('button', { name: 'Apply next search' })
+        const applied = page.getByLabel('Applied search')
+        await expect(rows.nth(1)).toContainText('Design Mac')
+        await search.pressSequentially('FI')
+        await apply.click()
+        await expect(applied).toHaveText('F')
+        await expect(search).toHaveValue('FI')
+
+        await search.press('End')
+        await search.press('X')
+        await apply.click()
+        await expect(applied).toHaveText('FI')
+        await apply.click()
+        await expect(applied).toHaveText('FIX')
+        await expect(search).toHaveValue('FIX')
       },
     )
   },
