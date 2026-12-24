@@ -103,6 +103,16 @@ func (handler *handler) ServeHTTP(writer http.ResponseWriter, request *http.Requ
 		return
 	}
 	observeCheckinMessage(ctx, message)
+	login, isUserLogin := message.(*mdm.UserAuthenticate)
+	if isUserLogin {
+		mdmboundary.IgnoreCheckInOutcome(request)
+		channel, err := mdmboundary.ResolveEnrolmentChannel(&login.Enrollment)
+		if err != nil || channel.Type != "user" || login.DigestResponse != "" {
+			recordCheckinRefusal(ctx, obs.CauseCheckinDecodeRefused, http.StatusBadRequest)
+			badRequest(writer)
+			return
+		}
+	}
 	if token, ok := message.(*mdm.GetToken); ok {
 		writer.Header().Set("Cache-Control", "no-store")
 		if err := token.Validate(); err != nil {
@@ -174,10 +184,17 @@ func (handler *handler) ServeHTTP(writer http.ResponseWriter, request *http.Requ
 			return
 		}
 	}
+	if isUserLogin {
+		// Decline network user management for this login session. An empty
+		// DigestChallenge would instead invite a user connection without a token.
+		writer.WriteHeader(http.StatusGone)
+		return
+	}
 	// Only the certificate-bound Watch service can return GetToken data.
 	if token, ok := message.(*mdm.GetToken); ok {
 		_, watchService := handler.service.(watchPairingTokenServiceHandler)
 		if token.TokenServiceType != watchPairingTokenService || !watchService {
+			mdmboundary.IgnoreCheckInOutcome(request)
 			recordCheckinRefusal(ctx, obs.CauseCheckinPolicyRefused, http.StatusBadRequest)
 			observeCheckinPolicy(request.Context(), message, "policy-refused")
 			badRequest(writer)
@@ -209,6 +226,7 @@ func (handler *handler) ServeHTTP(writer http.ResponseWriter, request *http.Requ
 	if err != nil {
 		if _, isDeclarative := message.(*mdm.DeclarativeManagement); isDeclarative {
 			if errors.Is(err, declarative.ErrDeclarationNotFound) {
+				mdmboundary.IgnoreCheckInOutcome(request)
 				recordCheckinRefusal(ctx, obs.CauseCheckinDeclarationNotFound, http.StatusNotFound)
 				writer.WriteHeader(http.StatusNotFound)
 			} else {
@@ -224,6 +242,9 @@ func (handler *handler) ServeHTTP(writer http.ResponseWriter, request *http.Requ
 			return
 		}
 		if errors.Is(err, ErrUnauthenticated) {
+			if _, isGetToken := message.(*mdm.GetToken); isGetToken {
+				mdmboundary.IgnoreCheckInOutcome(request)
+			}
 			recordCheckinRefusal(ctx, obs.CauseCheckinServiceUnauthenticated, http.StatusBadRequest)
 			badRequest(writer)
 			return
@@ -253,6 +274,7 @@ func (handler *handler) ServeHTTP(writer http.ResponseWriter, request *http.Requ
 		}
 		// A device retries a 5xx and may replay a cached result. Preserve the
 		// zero-byte success, but make the uncommitted service error visible.
+		mdmboundary.IgnoreCheckInOutcome(request)
 		recordCheckinRefusal(ctx, obs.CauseCheckinServiceDegraded, http.StatusOK)
 		return
 	}
@@ -270,6 +292,9 @@ func (handler *handler) ServeHTTP(writer http.ResponseWriter, request *http.Requ
 
 func enrolmentFor(message any) *mdm.Enrollment {
 	switch value := message.(type) {
+	case *mdm.UserAuthenticate:
+		// The initial login precedes the user channel. Verify the parent device.
+		return &mdm.Enrollment{UDID: value.UDID}
 	case *ReturnToServiceRequest:
 		return &mdm.Enrollment{UDID: value.UDID}
 	case *mdm.TokenUpdate:

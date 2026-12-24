@@ -46,6 +46,7 @@ export type ControlPlaneNodes = {
   committedSchemaDigest: string
   maintenanceLease: { holderNodeId: string | null; expiresAt: string | null }
   nodes: ControlPlaneNode[]
+  refusedDeviceCount?: number
   warnings: ControlPlaneNodeWarning[]
 }
 export type ControlPlaneNodesTransport = (path: string) => Promise<unknown>
@@ -129,7 +130,18 @@ function parseNode(value: unknown): ControlPlaneNode {
 }
 
 export function parseControlPlaneNodes(value: unknown): ControlPlaneNodes {
-  const view = closedRecord(value, viewFields)
+  const hasCount =
+    value !== null && typeof value === 'object' && 'refusedDeviceCount' in value
+  const view = closedRecord(
+    value,
+    hasCount ? [...viewFields, 'refusedDeviceCount'] : viewFields,
+  )
+  const count = view.refusedDeviceCount
+  if (
+    hasCount &&
+    (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 1)
+  )
+    throw ConsoleAPIError.invalidResponse()
   const lease = closedRecord(view.maintenanceLease, leaseFields)
   const held = lease.holderNodeId !== null
   if (
@@ -160,6 +172,7 @@ export function parseControlPlaneNodes(value: unknown): ControlPlaneNodes {
       expiresAt: lease.expiresAt as string | null,
     },
     nodes: (view.nodes as unknown[]).map(parseNode),
+    ...(typeof count === 'number' ? { refusedDeviceCount: count } : {}),
     warnings: warnings as ControlPlaneNodeWarning[],
   }
 }

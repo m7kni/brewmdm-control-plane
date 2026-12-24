@@ -2,6 +2,7 @@ package deviceread
 
 import (
 	"crypto/sha256"
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -60,6 +61,29 @@ func TestEnrolmentDetailIdentityRenewalStatesAndSavedWindow(t *testing.T) {
 		}
 	}
 
+	generation := uuid.New()
+	exec(`UPDATE mdm_devices SET authentication_generation=$1 WHERE device_channel_id=$2`, generation, channel)
+	exec(`INSERT INTO mdm_enrolment_refusals(enrolment_id, authentication_generation, reason) VALUES($1,$2,'certificate')`, enrolment, generation)
+	checkWarning := func(want string) {
+		t.Helper()
+		detail, err := service.Enrolment(ctx, admin, enrolment.String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := json.Marshal(detail)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var wire struct {
+			Warning string `json:"checkInWarning"`
+		}
+		if err := json.Unmarshal(raw, &wire); err != nil || wire.Warning != want {
+			t.Fatalf("check-in warning %q, want %q: %v", wire.Warning, want, err)
+		}
+	}
+	checkWarning("certificate")
+	exec(`UPDATE mdm_devices SET authentication_generation=$1 WHERE device_channel_id=$2`, uuid.New(), channel)
+	checkWarning("")
 	// 120-day identity is outside the shipped 90-day window.
 	expectState("shipped 90-day window", "current", expiresAt)
 
