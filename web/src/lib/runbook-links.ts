@@ -15,6 +15,7 @@ export function operatorGuideHref(section: string): string {
 
 /** Connector guides, shared by Setup and the destination pages. */
 export const connectorGuideHrefs = {
+  accountDriven: `${controlPlaneDocs}guide/apple-mdm-onboarding/#account-driven-enrolment`,
   pushCertificate: `${appleSetup}#apple-push-certificate`,
   serviceCertificates: `${controlPlaneDocs}mdm-service-certificates/`,
   enrolmentIssuer: `${controlPlaneDocs}guide/self-hosting/external-enrolment-ca/`,
@@ -31,6 +32,8 @@ export const connectorGuideHrefs = {
 
 /** Where packages are kept, and how to move them. */
 export const packageStorageGuideHref = `${controlPlaneDocs}guide/self-hosting/package-storage/#shared-package-storage`
+
+export const groupProfileAssignmentHref = `${controlPlaneDocs}agent-credentials/#checked-reference-only-group-assignments`
 
 /** Moving devices here from another MDM, by managed migration or by hand. */
 export const movingFromAnotherMDMHref = `${controlPlaneDocs}guide/apple-mdm-onboarding/moving-from-another-mdm/`

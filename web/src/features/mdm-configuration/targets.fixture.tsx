@@ -113,12 +113,13 @@ const libraryPath = '/library?search=Fixture+profile'
 const editPath = `/library/configuration/declaration/${source}/edit`
 const sessionIdentity = {}
 const allDevicesScenario = fixtureMode === 'all-devices'
+const groupOnly = fixtureMode === 'group-only'
 const previewRetry = fixtureMode === 'preview-retry'
 let previewAttempts = 0
 let publicationAttempts = 0
 const directTargets: unknown[] = []
 const retryEvidence = document.documentElement.dataset
-if (previewRetry) retryEvidence.publicationAttempts = '0'
+if (previewRetry || groupOnly) retryEvidence.publicationAttempts = '0'
 const withdrawalFixture = fixtureMode.startsWith('withdraw')
 const deadlineScenario = fixtureMode === 'withdraw-deadline'
 const withdrawalKind = deadlineScenario ? 'declaration' : 'profile'
@@ -431,12 +432,17 @@ window.fetch = async (input, init) => {
         sources: [],
         devices: [],
         groups:
-          walk || allDevicesScenario || previewRetry ? [builtIn, group] : [],
+          walk || allDevicesScenario || previewRetry || groupOnly
+            ? [builtIn, group]
+            : [],
         workloads: assigned,
       })
     case '/api/v1/mdm/cohorts/previews': {
       if (
-        (!allDevicesScenario && !previewRetry && !withdrawalFixture) ||
+        (!groupOnly &&
+          !allDevicesScenario &&
+          !previewRetry &&
+          !withdrawalFixture) ||
         init?.method !== 'POST' ||
         typeof init.body !== 'string'
       )
@@ -492,8 +498,9 @@ window.fetch = async (input, init) => {
       }
       if (
         JSON.stringify(workload.includeGroups) !==
-          JSON.stringify([builtIn.id]) ||
-        JSON.stringify(workload.excludeGroups) !== JSON.stringify([group.id])
+          JSON.stringify([groupOnly ? group.id : builtIn.id]) ||
+        JSON.stringify(workload.excludeGroups) !==
+          JSON.stringify(groupOnly ? [] : [group.id])
       )
         break
       if (previewRetry) {
@@ -520,7 +527,7 @@ window.fetch = async (input, init) => {
       })
     }
     case `/api/v1/mdm/cohorts/previews/${id(14)}`:
-      if (!previewRetry || previewed.length !== 1) break
+      if ((!previewRetry && !groupOnly) || previewed.length !== 1) break
       return Response.json({
         items: [
           { enrolmentId: id(20), class: 'included', delta: 'add' },
@@ -545,10 +552,10 @@ window.fetch = async (input, init) => {
         complete: true,
       })
     case `/api/v1/mdm/cohorts/previews/${id(14)}/publish`:
-      if (previewRetry && init?.method === 'POST')
+      if ((previewRetry || groupOnly) && init?.method === 'POST')
         retryEvidence.publicationAttempts = String(++publicationAttempts)
       if (
-        !allDevicesScenario ||
+        (!groupOnly && !allDevicesScenario) ||
         init?.method !== 'POST' ||
         previewed.length !== 1
       )
@@ -577,8 +584,15 @@ window.fetch = async (input, init) => {
         observationUnknown: 2,
       })
     case '/api/v1/mdm/profiles':
+      if (groupOnly && init?.method === 'POST') {
+        const body = JSON.parse(String(init.body))
+        retryEvidence.profileWrites = String(
+          Number(retryEvidence.profileWrites ?? 0) + 1,
+        )
+        if ('enrolmentId' in body) retryEvidence.directDelivery = 'true'
+      }
       if (
-        walk &&
+        (walk || groupOnly) &&
         init?.method === 'POST' &&
         !JSON.parse(String(init.body)).enrolmentId
       ) {
@@ -834,7 +848,7 @@ function render(identity: object) {
         fixtureMode === 'block-app-fleet' ||
         deferBlockSave
           ? blockCapabilities
-          : walk
+          : walk || groupOnly
             ? [
                 'fleet.read',
                 'operations.read',

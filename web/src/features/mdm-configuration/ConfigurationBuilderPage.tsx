@@ -18,7 +18,9 @@ import {
   SettingOverlapNotice,
   type PublishedOverlapTarget,
 } from './SettingOverlapNotice'
-import { useNavigate, useParams, useSearchParams } from 'react-router'
+import { DocumentationLink } from '../../components/documentation-link'
+import { groupProfileAssignmentHref } from '../../lib/runbook-links'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import { currentProtectedRelayProof } from '../../auth/protected-relay-proof'
 import { AuthClientError, createAuthClient } from '../../auth-client'
@@ -50,6 +52,7 @@ import {
 } from '../mdm-declarations/mdm-declarations-api'
 import {
   assignBaselineDeclaration,
+  importMDMProfile,
   unassignBaselineDeclaration,
 } from '../mdm-profiles/mdm-profiles-api'
 import { useOwnHeading } from '../../components/page-header-slot'
@@ -1356,10 +1359,31 @@ function BuilderWorkspace({
     return idempotency.current.key
   }
 
+  const canSaveProfile = hasCapability('software.manage')
   const uploadProfiles = async (
     enrolmentIds: readonly string[],
   ): Promise<{ sourceId: string | null; done: string[] }> => {
     if (type === null) return { sourceId: null, done: [] }
+    const profileIdentity = {
+      identifier,
+      displayName: displayNameValue || identifier,
+      ...identity,
+    }
+    // A group preview needs a saved profile. Save it to the library without
+    // assigning a device before the operator has reviewed the group.
+    if (enrolmentIds.length === 0 && saved === null && canSaveProfile) {
+      const contents = profilePlist(
+        type.payloadType,
+        payload,
+        profileIdentity,
+        type.fields,
+      )
+      const sourceId = await importMDMProfile(
+        new TextEncoder().encode(contents),
+        stableKey(contents),
+      )
+      return { sourceId, done: [] }
+    }
     let sourceId: string | null = null
     const done: string[] = []
     try {
@@ -1367,11 +1391,7 @@ function BuilderWorkspace({
         const input = {
           payloadType: type.payloadType,
           payload,
-          identity: {
-            identifier,
-            displayName: displayNameValue || identifier,
-            ...identity,
-          },
+          identity: profileIdentity,
           enrolmentId,
           fields: type.fields,
         }
@@ -1813,6 +1833,7 @@ function BuilderWorkspace({
   if (step === 'targets')
     return (
       <TargetsStep
+        canSaveProfile={canSaveProfile}
         type={type}
         title={`${identifier || type.title}: targets`}
         identifier={identifier}
@@ -2510,6 +2531,7 @@ type ShownPreview = {
 }
 
 export function TargetsStep({
+  canSaveProfile,
   type,
   title,
   identifier,
@@ -2530,6 +2552,7 @@ export function TargetsStep({
 }: {
   readonly type: BuilderType
   readonly title: string
+  readonly canSaveProfile: boolean
   // The declaration or profile identifier, to find its overlapping settings.
   readonly identifier: string
   readonly editing: boolean
@@ -2835,6 +2858,13 @@ export function TargetsStep({
             : devices.filter((id) => !saved.enrolmentIds.includes(id)).length,
         )
       : null
+  const saveForGroup =
+    grouped &&
+    !missingGroupInclude &&
+    saved === null &&
+    devices.length === 0 &&
+    type.family === 'profile' &&
+    canSaveProfile
   const canAct =
     relayProblem === null &&
     !busy &&
@@ -2850,7 +2880,7 @@ export function TargetsStep({
         : grouped
           ? previewable
             ? false
-            : devices.length > 0 || (saved !== null && pending)
+            : saveForGroup || devices.length > 0 || (saved !== null && pending)
           : devices.length > 0))
   // Unticking alone only withdraws, so the button says that; otherwise it
   // names both counts.
@@ -2859,8 +2889,9 @@ export function TargetsStep({
     !grouped &&
     !pending &&
     devices.every((id) => saved?.enrolmentIds.includes(id))
-  const actLabel =
-    removed.length === 0
+  const actLabel = saveForGroup
+    ? 'Save and preview group'
+    : removed.length === 0
       ? `Publish to ${deviceCountText(reach)}`
       : withdrawOnly
         ? `Withdraw from ${deviceCountText(removed.length)}`
@@ -2938,6 +2969,27 @@ export function TargetsStep({
         ) : (
           <div className="flex min-w-0 flex-1 flex-col gap-2">
             <div className="font-medium">Fleet groups</div>
+            {type.family === 'profile' && grouped ? (
+              <p className="m-0">
+                Group previews here cover Macs. For iPhones and iPads, use the
+                API to check the group’s layer priority. Set it if missing, then{' '}
+                <DocumentationLink href={groupProfileAssignmentHref}>
+                  assign the saved profile to a static group
+                </DocumentationLink>
+                .
+                {saved?.kind === 'profile' && !pending ? (
+                  <>
+                    {' '}
+                    <Link
+                      className="ui-inline-link"
+                      to={detailPath({ kind: 'profile', id: saved.sourceId })}
+                    >
+                      Open saved profile
+                    </Link>
+                  </>
+                ) : null}
+              </p>
+            ) : null}
             {choices === 'failed' ? (
               <ErrorState message={groupsFailedMessage} />
             ) : null}

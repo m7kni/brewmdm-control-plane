@@ -1558,3 +1558,53 @@ for (const theme of ['light', 'dark']) {
     },
   )
 }
+
+test(
+  'a new profile can preview a group and publish without a direct device assignment',
+  { timeout: 60000 },
+  async () => {
+    await withTargetBuilder('?group-only', async (page) => {
+      await page.getByLabel('Search types').fill('com.apple.loginwindow')
+      await page.getByRole('button', { name: /Login Window/u }).click()
+      await page
+        .getByLabel('Identifier', { exact: true })
+        .fill('example.test.targets')
+      await page.getByRole('button', { name: 'Next: targets' }).click()
+      await page
+        .getByRole('checkbox', { name: 'Pilot ring', exact: true })
+        .check()
+      await page
+        .getByRole('button', { name: 'Save and preview group', exact: true })
+        .click()
+      const evidence = page.locator('html')
+      await expect(
+        page.getByRole('table', { name: 'Preview targets' }),
+      ).toBeVisible()
+      await expect(
+        page.getByText(/Group previews here cover Macs.*layer priority/u),
+      ).toBeVisible()
+      await expect(
+        page.getByRole('link', {
+          name: 'assign the saved profile to a static group',
+        }),
+      ).toHaveAttribute(
+        'href',
+        /agent-credentials\/#checked-reference-only-group-assignments$/u,
+      )
+      await expect(
+        page.getByRole('link', { name: 'Open saved profile' }),
+      ).toHaveAttribute('href', '/library/configuration/profile/' + targetID(5))
+      await expect(evidence).toHaveAttribute('data-profile-writes', '1')
+      await expect(evidence).not.toHaveAttribute('data-direct-delivery', 'true')
+      await expect(evidence).toHaveAttribute('data-publication-attempts', '0')
+      await page
+        .getByRole('button', { name: 'Publish to 1 device', exact: true })
+        .click()
+      await expect(
+        page.getByRole('link', { name: 'View delivery evidence' }),
+      ).toBeVisible()
+      await expect(evidence).toHaveAttribute('data-publication-attempts', '1')
+      await expect(evidence).toHaveAttribute('data-profile-writes', '1')
+    })
+  },
+)
