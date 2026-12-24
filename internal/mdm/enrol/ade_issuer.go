@@ -141,7 +141,13 @@ func (i *ADEIssuer) Issue(ctx context.Context, claims machineinfo.VerifiedClaims
 		return Profile{}, "", adeStage(obs.StepADEEnrolBridgeReserve, err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	reservation, err := i.core.BeginReservation(ctx, tx, prepared, claims, intendedProfile)
+	bridge := &adeBridgeTx{Tx: tx}
+	defer func() {
+		if err != nil && bridge.rollback != "" {
+			err = adeBridgeRollback{err, bridge.rollback}
+		}
+	}()
+	reservation, err := i.core.BeginReservation(ctx, bridge, prepared, claims, intendedProfile)
 	if err != nil {
 		return Profile{}, "", adeStage(obs.StepADEEnrolBridgeReserve, err)
 	}
@@ -189,7 +195,7 @@ func (i *ADEIssuer) Issue(ctx context.Context, claims machineinfo.VerifiedClaims
 	if issuance.acme && !acmeADEEligible(device, claims.Metadata()) {
 		return Profile{}, "", identityRefused(obs.StepADEEnrolProfileSelect, obs.CauseADEEnrolProfilePlatform)
 	}
-	if err = i.core.RecordReservation(ctx, tx, reservation, digest, issuance.accessRights, issuedAt); err != nil {
+	if err = i.core.RecordReservation(ctx, bridge, reservation, digest, issuance.accessRights, issuedAt); err != nil {
 		return Profile{}, "", adeStage(obs.StepADEEnrolIssuanceReserve, err)
 	}
 	config := i.config
@@ -283,7 +289,7 @@ func (i *ADEIssuer) Issue(ctx context.Context, claims machineinfo.VerifiedClaims
 	if err = i.push.compare(ctx, tx, false); err != nil {
 		return Profile{}, "", adeStage(obs.StepADEEnrolPushPrepare, err)
 	}
-	if err = i.core.RecheckInitial(ctx, tx, prepared, digest); err != nil {
+	if err = i.core.RecheckInitial(ctx, bridge, prepared, digest); err != nil {
 		return Profile{}, "", identityRefusedFrom(obs.StepADEEnrolCommit, err)
 	}
 	if ctx.Err() != nil {
