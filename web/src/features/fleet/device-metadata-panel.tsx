@@ -18,6 +18,7 @@ import {
   ConsoleAPIError,
   consoleAPIErrorMessage,
 } from '../../lib/console-api-error'
+import { accessFieldHint } from './device-details-api'
 import { DeviceDirectoryPanel } from './device-directory-panel'
 import type {
   DirectoryChange,
@@ -269,6 +270,11 @@ export function DeviceMetadataPanel({
   const [custodianCursor, setCustodianCursor] = useState<string | null>(null)
   const [custodianState, setCustodianState] = useState<LoadState>('loading')
   const [custodianMessage, setCustodianMessage] = useState('')
+  const [readOnlyFields, setReadOnlyFields] = useState<
+    readonly string[] | null
+  >(null)
+  const notesLocked = readOnlyFields?.includes('notes')
+  const directoryLocked = readOnlyFields?.includes('directory')
   const [directory, setDirectory] = useState<DirectoryView | null>(null)
   const [directoryMessage, setDirectoryMessage] = useState('')
   const [custodianSort, setCustodianSort] = useState<
@@ -320,6 +326,7 @@ export function DeviceMetadataPanel({
           return next
         })
         setDirectory(page.directory)
+        setReadOnlyFields(page.readOnlyFields ?? [])
         setCustodianCursor(page.nextCursor)
         setCustodianState('ready')
         setCustodianMessage('')
@@ -606,7 +613,10 @@ export function DeviceMetadataPanel({
       header: 'Actions',
       render: (note) => (
         <>
-          {canManage && !note.redacted ? (
+          {canManage &&
+          readOnlyFields !== null &&
+          !notesLocked &&
+          !note.redacted ? (
             <form onSubmit={(event) => void supersede(note, event)}>
               <Field
                 id={`device-metadata-supersede-${note.id}`}
@@ -634,7 +644,10 @@ export function DeviceMetadataPanel({
               </Button>
             </form>
           ) : null}
-          {canRedact && !note.redacted ? (
+          {canRedact &&
+          readOnlyFields !== null &&
+          !notesLocked &&
+          !note.redacted ? (
             <Button
               variant="destructive"
               disabled={saving !== null}
@@ -690,9 +703,11 @@ export function DeviceMetadataPanel({
       {directory === null ? null : (
         <DeviceDirectoryPanel
           directory={directory}
-          canManage={canManage}
+          canManage={canManage && !directoryLocked}
           onChange={changeDirectory}
-          message={directoryMessage}
+          message={
+            canManage && directoryLocked ? accessFieldHint : directoryMessage
+          }
         />
       )}
       <Panel>
@@ -702,7 +717,9 @@ export function DeviceMetadataPanel({
             <h2 className="ui-panel__title">Custodian</h2>
           </div>
         </header>
-        {canManage ? (
+        {canManage && readOnlyFields?.includes('custodian') ? (
+          <p>{accessFieldHint}</p>
+        ) : canManage && readOnlyFields !== null ? (
           <form onSubmit={(event) => void submitCustodian(event)}>
             <Field id="device-metadata-custodian-label" label="Custodian label">
               <Input
@@ -844,7 +861,9 @@ export function DeviceMetadataPanel({
             />
           </Field>
         </FilterBar>
-        {canManage ? (
+        {(canManage || canRedact) && notesLocked ? (
+          <p>{accessFieldHint}</p>
+        ) : canManage && readOnlyFields !== null ? (
           <form onSubmit={(event) => void submitNote(event)}>
             <Field id="device-metadata-draft" label="New note">
               <Textarea

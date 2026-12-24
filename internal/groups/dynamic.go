@@ -866,7 +866,7 @@ func (service *Service) SetRule(ctx context.Context, input SetRuleInput) error {
 		if err := requireMutation(ctx, tx, userID, sessionID, now, authz.DeviceGroupsManage); err != nil {
 			return err
 		}
-		if err := lockBrowserGroup(ctx, tx, groupID); err != nil {
+		if err := requireGroupEdit(ctx, tx, groupID, userID); err != nil {
 			return err
 		}
 		if err := requireCheckPolicyAuthority(ctx, tx, groupID, userID, sessionID); err != nil {
@@ -1178,7 +1178,7 @@ func (service *Service) evaluateOnce(ctx context.Context, groupID uuid.UUID, tri
 			if err := requireMutation(ctx, tx, *triggeredByUserID, *sessionID, now, authz.DeviceGroupsManage); err != nil {
 				return err
 			}
-			if err := lockBrowserGroup(ctx, tx, groupID); err != nil {
+			if err := requireGroupEdit(ctx, tx, groupID, *triggeredByUserID); err != nil {
 				return err
 			}
 			if err := requireCheckPolicyAuthority(ctx, tx, groupID, *triggeredByUserID, *sessionID); err != nil {

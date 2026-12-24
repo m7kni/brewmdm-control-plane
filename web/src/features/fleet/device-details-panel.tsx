@@ -14,6 +14,7 @@ import {
   consoleAPIErrorMessage,
 } from '../../lib/console-api-error'
 import {
+  accessFieldHint,
   createDeviceDetailsClient,
   type AppleBusinessFacts,
   type DeviceDetails,
@@ -132,6 +133,8 @@ export function DeviceDetailsPanel({
     }
   }
 
+  const locked = (field: string) =>
+    view?.readOnlyFields?.includes(field) === true
   function detailField(field: (typeof editable)[number]) {
     const isDate =
       field === 'purchaseDate' ||
@@ -143,12 +146,15 @@ export function DeviceDetailsPanel({
         id={`device-details-${field}`}
         label={detailFieldLabels[field]}
         hint={
-          field === 'price'
-            ? 'Use a decimal amount with no currency symbol.'
-            : undefined
+          locked(field)
+            ? accessFieldHint
+            : field === 'price'
+              ? 'Use a decimal amount with no currency symbol.'
+              : undefined
         }
       >
         <Input
+          readOnly={locked(field)}
           type={isDate ? 'date' : 'text'}
           inputMode={field === 'price' ? 'decimal' : undefined}
           pattern={field === 'price' ? '[0-9]+([.][0-9]+)?' : undefined}
@@ -204,6 +210,7 @@ export function DeviceDetailsPanel({
         {view !== null ? (
           <section aria-label="Device tags">
             <h3>Tags</h3>
+            {canManage && locked('tags') ? <p>{accessFieldHint}</p> : null}
             {view.details.tags.length === 0 ? (
               <p>No tags.</p>
             ) : (
@@ -211,7 +218,7 @@ export function DeviceDetailsPanel({
                 {view.details.tags.map((tag) => (
                   <li key={tag}>
                     {tag}
-                    {canManage ? (
+                    {canManage && !locked('tags') ? (
                       <Button
                         variant="outline"
                         size="sm"
@@ -226,7 +233,7 @@ export function DeviceDetailsPanel({
                 ))}
               </ul>
             )}
-            {canManage ? (
+            {canManage && !locked('tags') ? (
               <form
                 onSubmit={(event) => {
                   event.preventDefault()

@@ -97,6 +97,23 @@ func refuseRolloutUnderSecret(ctx context.Context, tx pgx.Tx, groupID uuid.UUID)
 	return nil
 }
 
+// requireGroupEdit checks both a directly assigned group and any group
+// feeding it. The caller holds the group writer lease through commit.
+func requireGroupEdit(ctx context.Context, tx pgx.Tx, groupID, actor uuid.UUID) error {
+	if err := lockBrowserGroup(ctx, tx, groupID); err != nil {
+		return err
+	}
+	var restricted bool
+	if err := tx.QueryRow(ctx, secrettarget.GroupDependentsCTE+`SELECT device_scope_restricts($2::uuid) AND EXISTS(
+ SELECT 1 FROM user_device_group_scope_groups g JOIN dependants d ON d.id=g.group_id::text)`, groupID, actor).Scan(&restricted); err != nil {
+		return ErrUnavailable
+	}
+	if restricted {
+		return ErrForbidden
+	}
+	return nil
+}
+
 // requireCheckPolicyAuthority refuses a change to the membership or rule of a
 // group that a live compliance check policy targets, directly or through another
 // group, without the authority that writing the policy needs. Other groups need

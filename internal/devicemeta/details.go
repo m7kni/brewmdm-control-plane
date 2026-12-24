@@ -107,12 +107,13 @@ const AppleBusinessNotConfigured = "not_configured"
 
 // DeviceDetails is the details read of one device record.
 type DeviceDetails struct {
-	DeviceID      string             `json:"deviceId"`
-	SerialNumber  *string            `json:"serialNumber"`
-	Details       Details            `json:"details"`
-	UpdatedAt     *time.Time         `json:"updatedAt"`
-	UpdatedBy     *string            `json:"updatedByUserId"`
-	AppleBusiness AppleBusinessFacts `json:"appleBusiness"`
+	ReadOnlyFields []string           `json:"readOnlyFields,omitempty"`
+	DeviceID       string             `json:"deviceId"`
+	SerialNumber   *string            `json:"serialNumber"`
+	Details        Details            `json:"details"`
+	UpdatedAt      *time.Time         `json:"updatedAt"`
+	UpdatedBy      *string            `json:"updatedByUserId"`
+	AppleBusiness  AppleBusinessFacts `json:"appleBusiness"`
 }
 
 // WithAppleBusiness binds the details read to the instance's own Apple Business
@@ -148,6 +149,10 @@ func (service *Service) ReadDetails(ctx context.Context, session auth.Session, d
 			return err
 		}
 		result.Details = current[deviceID]
+		result.ReadOnlyFields, err = readOnlyFields(ctx, tx, session.UserID)
+		if err != nil {
+			return err
+		}
 		serials, err := readSerials(ctx, tx, &deviceID)
 		if err != nil {
 			return err
@@ -244,6 +249,9 @@ func (service *Service) SetDetails(ctx context.Context, session auth.Session, de
 		fields := changedFields(changed)
 		if len(fields) == 0 {
 			return effect, nil
+		}
+		if err := requireEditable(ctx, tx, session.UserID, fields...); err != nil {
+			return mutationEffect{}, err
 		}
 		if err := writeDetails(ctx, tx, deviceID, session.UserID, input, now); err != nil {
 			return mutationEffect{}, err

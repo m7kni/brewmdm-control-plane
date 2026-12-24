@@ -3105,7 +3105,7 @@ func addOwnerWaveTwoOpenAPI(document, paths map[string]any) {
 	securitySchemes["OwnerCSRFCookie"] = map[string]any{"type": "apiKey", "in": "cookie", "name": "__Host-brewmdm-csrf"}
 	ownerSchemas := map[string]any{
 		"WaveTwoDevice":                          deviceDetail,
-		"WaveTwoDevicePage":                      closedOpenAPIObject([]string{"items", "nextCursor", "livenessEvaluation"}, map[string]any{"items": map[string]any{"type": "array", "items": device}, "nextCursor": nullableString(), "livenessEvaluation": livenessEvaluation, "checkInWindow": checkInWindow}),
+		"WaveTwoDevicePage":                      closedOpenAPIObject([]string{"items", "nextCursor", "livenessEvaluation"}, map[string]any{"items": map[string]any{"type": "array", "items": device}, "nextCursor": nullableString(), "livenessEvaluation": livenessEvaluation, "checkInWindow": checkInWindow, "readOnlyFields": deviceReadOnlyFieldsSchema("tags", "updateRing")}),
 		"WaveTwoInventoryCatalogueMetadataEntry": catalogueMetadata,
 		"WaveTwoInventoryPage": closedOpenAPIObject([]string{"deviceId", "collectedAt", "acceptedAt", "catalogueMetadata", "catalogueMetadataComplete", "items", "itemsComplete", "nextCursor"}, map[string]any{
 			"deviceId": map[string]any{"type": "string", "format": "uuid"}, "collectedAt": map[string]any{"type": "string", "format": "date-time"},

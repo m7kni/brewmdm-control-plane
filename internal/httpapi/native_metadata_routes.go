@@ -106,7 +106,7 @@ func addNativeMetadataOpenAPI(document map[string]any) {
 	})
 	schemas["MDMOperatorDetailsV1"] = closedOpenAPIObject([]string{"assetTag", "department", "location"}, map[string]any{"assetTag": ref("MDMOperatorFieldV1"), "department": ref("MDMOperatorFieldV1"), "location": ref("MDMOperatorFieldV1")})
 	schemas["MDMOperatorDetailsInputV1"] = map[string]any{"oneOf": []any{closedOpenAPIObject([]string{}, map[string]any{"assetTag": nullableText, "department": nullableText, "location": nullableText}), closedOpenAPIObject([]string{"logicalName"}, map[string]any{"logicalName": nullableText})}}
-	schemas["MDMOperatorMetadataV1"] = closedOpenAPIObject([]string{"directory", "details"}, map[string]any{"directory": ref("DeviceDirectoryViewV1"), "details": ref("MDMOperatorDetailsV1")})
+	schemas["MDMOperatorMetadataV1"] = closedOpenAPIObject([]string{"directory", "details"}, map[string]any{"readOnlyFields": deviceReadOnlyFieldsSchema("directory", "assetTag", "department", "location"), "directory": ref("DeviceDirectoryViewV1"), "details": ref("MDMOperatorDetailsV1")})
 	schemas["MDMOperatorMetadataReceiptV1"] = closedOpenAPIObject([]string{"action", "deviceId", "subjectId", "recordedAt", "replayed"}, map[string]any{
 		"action":     map[string]any{"enum": []string{"mdm.directory.assign", "mdm.directory.clear", "mdm.details.set"}},
 		"deviceId":   map[string]any{"type": "string", "format": "uuid", "description": "The exact MDM enrolment ID, not an agent endpoint"},

@@ -40,6 +40,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/policy"
 	"github.com/m7kni/brewmdm-control-plane/internal/policyname"
 	"github.com/m7kni/brewmdm-control-plane/internal/runtimesettings"
+	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -195,6 +196,7 @@ type SourceVersions struct {
 }
 
 type DevicePage struct {
+	ReadOnlyFields     []string            `json:"readOnlyFields,omitempty"`
 	Items              []Device            `json:"items"`
 	NextCursor         *string             `json:"nextCursor"`
 	LivenessEvaluation LivenessEvaluation  `json:"livenessEvaluation"`
@@ -483,6 +485,18 @@ func (service *Service) ListDevicesQuery(ctx context.Context, session auth.Sessi
 		}
 		evaluation := evaluationState.Evaluation
 		result.LivenessEvaluation = evaluation
+		if scope.narrowed && (capabilities.Has(authz.FleetMetadataManage) || capabilities.Has(authz.FleetRingManage)) {
+			facts, err := secrettarget.AccessFacts(ctx, tx, session.UserID)
+			if err != nil {
+				return ErrUnavailable
+			}
+			if facts["operator.tags"] && capabilities.Has(authz.FleetMetadataManage) {
+				result.ReadOnlyFields = append(result.ReadOnlyFields, "tags")
+			}
+			if facts["ring"] && capabilities.Has(authz.FleetRingManage) {
+				result.ReadOnlyFields = append(result.ReadOnlyFields, "updateRing")
+			}
+		}
 		canReadRing := capabilities.Has(authz.FleetRingRead)
 		if !canReadRing && (query.Sort == "ring" || query.Filters["ring"] != "") {
 			return ErrForbidden

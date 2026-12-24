@@ -23,6 +23,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/deviceassignment"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/applebusiness"
+	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/devicemetadb"
 )
@@ -56,9 +57,10 @@ type CustodianAssignment struct {
 }
 
 type CustodianPage struct {
-	DeviceID   string                `json:"deviceId"`
-	Items      []CustodianAssignment `json:"items"`
-	NextCursor *string               `json:"nextCursor"`
+	ReadOnlyFields []string              `json:"readOnlyFields,omitempty"`
+	DeviceID       string                `json:"deviceId"`
+	Items          []CustodianAssignment `json:"items"`
+	NextCursor     *string               `json:"nextCursor"`
 	// Directory is the device's directory assignment (#1587): the verified
 	// holder when there is one, shared or unassigned otherwise. The label
 	// Items above is advisory and never replaces it.
@@ -133,6 +135,10 @@ func (service *Service) ListCustodians(ctx context.Context, session auth.Session
 			return ErrUnavailable
 		}
 		result.Directory = directory
+		result.ReadOnlyFields, err = readOnlyFields(ctx, tx, session.UserID, fieldDirectory, FieldCustodian, FieldNotes)
+		if err != nil {
+			return err
+		}
 		rows, err := tx.Query(ctx, `
 SELECT id::text, label, effective_from, effective_until, assigned_by_user_id::text, recorded_at
 FROM device_custodian_assignments
@@ -220,7 +226,7 @@ func (service *Service) AssignCustodian(ctx context.Context, session auth.Sessio
 	if err != nil || !canonicalUUID(deviceID) || !validIdempotencyKey(idempotencyKey) {
 		return MutationReceipt{}, ErrInvalidInput
 	}
-	return service.mutate(ctx, session, mutationRequest{action: "custodian.assign", deviceID: deviceID, idempotencyKey: idempotencyKey, fingerprint: mutationFingerprint("custodian.assign", deviceID, input)}, authz.FleetMetadataManage, func(tx pgx.Tx, now time.Time) (mutationEffect, error) {
+	return service.mutate(ctx, session, mutationRequest{field: FieldCustodian, action: "custodian.assign", deviceID: deviceID, idempotencyKey: idempotencyKey, fingerprint: mutationFingerprint("custodian.assign", deviceID, input)}, authz.FleetMetadataManage, func(tx pgx.Tx, now time.Time) (mutationEffect, error) {
 		if err := requireDevice(ctx, tx, deviceID, true); err != nil {
 			return mutationEffect{}, err
 		}
@@ -262,7 +268,7 @@ func (service *Service) CreateNote(ctx context.Context, session auth.Session, de
 	if err != nil || !canonicalUUID(deviceID) || !validIdempotencyKey(idempotencyKey) {
 		return MutationReceipt{}, ErrInvalidInput
 	}
-	return service.mutate(ctx, session, mutationRequest{action: "note.create", deviceID: deviceID, idempotencyKey: idempotencyKey, fingerprint: mutationFingerprint("note.create", deviceID, input)}, authz.FleetMetadataManage, func(tx pgx.Tx, now time.Time) (mutationEffect, error) {
+	return service.mutate(ctx, session, mutationRequest{field: FieldNotes, action: "note.create", deviceID: deviceID, idempotencyKey: idempotencyKey, fingerprint: mutationFingerprint("note.create", deviceID, input)}, authz.FleetMetadataManage, func(tx pgx.Tx, now time.Time) (mutationEffect, error) {
 		if err := requireDevice(ctx, tx, deviceID, false); err != nil {
 			return mutationEffect{}, err
 		}
@@ -290,7 +296,7 @@ func (service *Service) SupersedeNote(ctx context.Context, session auth.Session,
 	if err != nil || !canonicalUUID(deviceID) || !canonicalUUID(noteID) || !validIdempotencyKey(idempotencyKey) {
 		return MutationReceipt{}, ErrInvalidInput
 	}
-	return service.mutate(ctx, session, mutationRequest{action: "note.supersede", deviceID: deviceID, idempotencyKey: idempotencyKey, fingerprint: mutationFingerprint("note.supersede", deviceID, noteID, input)}, authz.FleetMetadataManage, func(tx pgx.Tx, now time.Time) (mutationEffect, error) {
+	return service.mutate(ctx, session, mutationRequest{field: FieldNotes, action: "note.supersede", deviceID: deviceID, idempotencyKey: idempotencyKey, fingerprint: mutationFingerprint("note.supersede", deviceID, noteID, input)}, authz.FleetMetadataManage, func(tx pgx.Tx, now time.Time) (mutationEffect, error) {
 		current, err := lockNote(ctx, tx, deviceID, noteID)
 		if err != nil {
 			return mutationEffect{}, err
@@ -313,7 +319,7 @@ func (service *Service) RedactNote(ctx context.Context, session auth.Session, de
 	if !canonicalUUID(deviceID) || !canonicalUUID(noteID) || !validIdempotencyKey(idempotencyKey) {
 		return MutationReceipt{}, ErrInvalidInput
 	}
-	return service.mutate(ctx, session, mutationRequest{action: "note.redact", deviceID: deviceID, idempotencyKey: idempotencyKey, fingerprint: mutationFingerprint("note.redact", deviceID, noteID)}, authz.FleetMetadataRedact, func(tx pgx.Tx, now time.Time) (mutationEffect, error) {
+	return service.mutate(ctx, session, mutationRequest{field: FieldNotes, action: "note.redact", deviceID: deviceID, idempotencyKey: idempotencyKey, fingerprint: mutationFingerprint("note.redact", deviceID, noteID)}, authz.FleetMetadataRedact, func(tx pgx.Tx, now time.Time) (mutationEffect, error) {
 		current, err := lockNote(ctx, tx, deviceID, noteID)
 		if err != nil {
 			return mutationEffect{}, err
@@ -338,6 +344,7 @@ func (service *Service) RedactNote(ctx context.Context, session auth.Session, de
 }
 
 type mutationRequest struct {
+	field          string
 	action         string
 	deviceID       string
 	idempotencyKey string
@@ -359,7 +366,10 @@ func (service *Service) mutate(ctx context.Context, session auth.Session, reques
 	}
 	idempotency := sha256.Sum256([]byte("brewmdm.device-metadata.idempotency/v1\x00" + request.action + "\x00" + key))
 	var result MutationReceipt
-	err := storepkg.WithTx(ctx, service.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+	err := storepkg.WithTx(ctx, service.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		if err := secrettarget.LockGroupDelivery(ctx, tx); err != nil {
+			return ErrUnavailable
+		}
 		now, err := service.authorizeMutation(ctx, tx, session, capability)
 		if err != nil {
 			return err
@@ -397,6 +407,11 @@ func (service *Service) mutate(ctx context.Context, session auth.Session, reques
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return ErrUnavailable
+		}
+		if request.field != "" {
+			if err := requireEditable(ctx, tx, session.UserID, request.field); err != nil {
+				return err
+			}
 		}
 		effect, err := apply(tx, now)
 		if err != nil {

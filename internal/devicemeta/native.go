@@ -17,14 +17,16 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/deviceassignment"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
+	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
 // NativeMetadata is the operator-maintained data on one organisation-owned
 // enrolment, separate from the device report and the enrolment sign-in.
 type NativeMetadata struct {
-	Directory deviceassignment.View `json:"directory"`
-	Details   NativeDetails         `json:"details"`
+	ReadOnlyFields []string              `json:"readOnlyFields,omitempty"`
+	Directory      deviceassignment.View `json:"directory"`
+	Details        NativeDetails         `json:"details"`
 }
 
 // NativeDetail distinguishes never edited from an explicit clear. Its editor
@@ -68,6 +70,10 @@ func (service *Service) ReadNativeMetadata(ctx context.Context, session auth.Ses
 		if err != nil {
 			return directoryError(err)
 		}
+		result.ReadOnlyFields, err = readOnlyFields(ctx, tx, session.UserID, fieldDirectory, FieldAssetTag, FieldDepartment, FieldLocation)
+		if err != nil {
+			return err
+		}
 		result.Details, err = readNativeDetails(ctx, tx, target)
 		return err
 	})
@@ -104,6 +110,9 @@ func (service *Service) SetNativeDirectoryAssignment(ctx context.Context, sessio
 		action = "mdm.directory.clear"
 	}
 	return service.mutateNative(ctx, session, id, key, action, input, func(ctx context.Context, tx pgx.Tx, target, actor uuid.UUID, now time.Time) (uuid.UUID, time.Time, error) {
+		if err := requireEditable(ctx, tx, actor.String(), fieldDirectory); err != nil {
+			return uuid.Nil, time.Time{}, err
+		}
 		interval, at, err := deviceassignment.SetNativeManualTx(ctx, tx, target, actor, input.UserName, input.Action == DirectoryActionShared, input.Action == DirectoryActionClear, now)
 		if err != nil {
 			return uuid.Nil, time.Time{}, directoryError(err)
@@ -166,6 +175,9 @@ func writeNativeDetails(ctx context.Context, tx pgx.Tx, target, actor uuid.UUID,
 	if len(fields) == 0 {
 		return nil
 	}
+	if err := requireEditable(ctx, tx, actor.String(), fields...); err != nil {
+		return err
+	}
 	_, err = tx.Exec(ctx, `INSERT INTO mdm_enrolment_operator_details(enrolment_id,asset_tag,asset_tag_edited_by_user_id,asset_tag_edited_at,
  department,department_edited_by_user_id,department_edited_at,location,location_edited_by_user_id,location_edited_at)
 VALUES($1,CASE WHEN $4 THEN $5::text END,CASE WHEN $4 THEN $2::uuid END,CASE WHEN $4 THEN $3::timestamptz END,
@@ -216,7 +228,10 @@ func (service *Service) mutateNative(ctx context.Context, session auth.Session, 
 	}
 	digest := sha256.Sum256([]byte("brewmdm.device-metadata.idempotency/v1\x00" + action + "\x00" + key))
 	var receipt MutationReceipt
-	err = store.WithTx(ctx, service.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+	err = store.WithTx(ctx, service.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		if err := secrettarget.LockGroupDelivery(ctx, tx); err != nil {
+			return ErrUnavailable
+		}
 		if _, err := service.authorizeMutation(ctx, tx, session, authz.FleetMetadataManage); err != nil {
 			return err
 		}

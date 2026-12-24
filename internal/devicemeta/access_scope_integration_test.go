@@ -38,6 +38,14 @@ func TestAccessGroupFactWrites(t *testing.T) {
 		}
 	}
 	use("department")
+	view, err := s.ReadDetails(ctx, actor, device)
+	if err != nil || len(view.ReadOnlyFields) != 1 || view.ReadOnlyFields[0] != FieldDepartment {
+		t.Fatalf("scoped fields %v: %v", view.ReadOnlyFields, err)
+	}
+	view, err = s.ReadDetails(ctx, owner, device)
+	if err != nil || len(view.ReadOnlyFields) != 0 {
+		t.Fatalf("fleet-wide fields %v: %v", view.ReadOnlyFields, err)
+	}
 	if _, err = s.SetDetails(ctx, actor, device, "keep", DetailsInput{Department: &value, Location: &value}); err != nil {
 		t.Fatalf("edit unrelated field: %v", err)
 	}

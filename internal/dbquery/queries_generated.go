@@ -2185,6 +2185,7 @@ var handwritten = map[digest]Metadata{
 	{0x67f79f70c24971bd, 0xb8959542782eaa32}: {Name: "brewconfiguration.Service.List", Operation: "SELECT"},
 	{0x67fbc30d5b238795, 0x8a7fe3f58474f6d6}: {Name: "credentialalarm.ReadService.Active", Operation: "SELECT"},
 	{0x6826b2910a275481, 0x69a886c35738d3c2}: {Name: "layercompose.Authoring.RetractClaimsTx", Operation: "SELECT"},
+	{0x6833970f4acb06ac, 0x45b9701ca895c852}: {Name: "testdb.SetAccessRule", Operation: "INSERT"},
 	{0x683df59dc8014fdf, 0xf1f9f06ff906bb91}: {Name: "mirrormaterialization.postgresTransaction.RevokeMaterialiserCredential", Operation: "UPDATE"},
 	{0x685bf385a5b9aa11, 0xb8a988253076aa70}: {Name: "pkgcatalogue.readTitlePatcherProgress", Operation: "SELECT"},
 	{0x685ed3b0b736220b, 0xcc5734304bed9258}: {Name: "ownerread.runtimeSurfaceStatus", Operation: "SELECT"},
