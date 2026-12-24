@@ -4,28 +4,42 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"sync/atomic"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/packagebucket"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
-// The closed list of warnings a registry view can carry. The last is about the
-// node that answers: it started while its package bucket could not be reached.
+// The closed list of warnings a registry view can carry. Local warnings
+// describe the node answering this read.
 const (
-	WarningMixedRelease         = "mixed-release"
-	WarningConfigurationDiffers = "configuration-differs"
-	WarningNoLeaseHolder        = "no-lease-holder"
-	WarningSupersededWaiting    = "superseded-waiting"
-	WarningStorageNotVerified   = "storage-not-verified"
+	WarningMixedRelease          = "mixed-release"
+	WarningConfigurationDiffers  = "configuration-differs"
+	WarningNoLeaseHolder         = "no-lease-holder"
+	WarningSupersededWaiting     = "superseded-waiting"
+	WarningSignInDiscovery       = "sign-in-discovery-unavailable"
+	WarningStorageNotVerified    = "storage-not-verified"
+	WarningPackageFull           = "package-store-full"
+	WarningPackageUnwritable     = "package-store-unwritable"
+	WarningDatabaseFull          = "database-disk-full"
+	WarningClockStep             = "clock-step"
+	WarningDevicePathUnavailable = "device-path-unavailable"
+	WarningIssuerRenewalDue      = "issuer-renewal-due"
+	WarningTLSUnobserved         = "tls-unobserved"
 )
 
 // Warnings is the closed list, in the order a view reports them.
 func Warnings() []string {
-	return []string{WarningMixedRelease, WarningConfigurationDiffers, WarningNoLeaseHolder, WarningSupersededWaiting, WarningStorageNotVerified}
+	return []string{
+		WarningMixedRelease, WarningConfigurationDiffers, WarningNoLeaseHolder, WarningSupersededWaiting,
+		WarningSignInDiscovery, WarningStorageNotVerified, WarningPackageFull, WarningPackageUnwritable, WarningDatabaseFull,
+		WarningClockStep, WarningDevicePathUnavailable, WarningIssuerRenewalDue, WarningTLSUnobserved,
+	}
 }
 
 // maximumNodes bounds one view. A deployment runs a handful of nodes, and a
@@ -62,14 +76,68 @@ type View struct {
 	Warnings              []string   `json:"warnings"`
 }
 
+// LocalHealth holds observations on this node even when it cannot write
+// to the database. A working store cannot clear another store's warning.
+type LocalHealth struct {
+	TLSUnobserved         atomic.Bool
+	IssuerRenewalDue      atomic.Bool
+	DevicePathUnavailable atomic.Bool
+	ClockStep             atomic.Bool
+	DatabaseFull          atomic.Bool
+	Catalogue, Updates    packagebucket.WriteHealth
+}
+
+func (h *LocalHealth) appendWarnings(warnings []string) []string {
+	if h == nil {
+		return warnings
+	}
+	catalogue, updates := h.Catalogue.Fault(), h.Updates.Fault()
+	if errors.Is(catalogue, packagebucket.ErrNoRoom) || errors.Is(updates, packagebucket.ErrNoRoom) {
+		warnings = append(warnings, WarningPackageFull)
+	}
+	if errors.Is(catalogue, packagebucket.ErrNotWritable) || errors.Is(updates, packagebucket.ErrNotWritable) {
+		warnings = append(warnings, WarningPackageUnwritable)
+	}
+	if h.DatabaseFull.Load() {
+		warnings = append(warnings, WarningDatabaseFull)
+	}
+	if h.ClockStep.Load() {
+		warnings = append(warnings, WarningClockStep)
+	}
+	if h.DevicePathUnavailable.Load() {
+		warnings = append(warnings, WarningDevicePathUnavailable)
+	}
+	if h.IssuerRenewalDue.Load() {
+		warnings = append(warnings, WarningIssuerRenewalDue)
+	}
+	if h.TLSUnobserved.Load() {
+		warnings = append(warnings, WarningTLSUnobserved)
+	}
+	return warnings
+}
+
 // Reader reads the registry for a person or an agent credential holding
 // governance.read.
 type Reader struct {
 	pool            *pgxpool.Pool
+	signInFailed    func() bool
 	storageVerified func() bool
+	local           *LocalHealth
 }
 
 func NewReader(pool *pgxpool.Pool) *Reader { return &Reader{pool: pool} }
+
+// WithLocalHealth includes failures observed by the serving process.
+func (reader *Reader) WithLocalHealth(local *LocalHealth) *Reader {
+	reader.local = local
+	return reader
+}
+
+// WithSignInDiscovery reports the last completed check on this node.
+func (reader *Reader) WithSignInDiscovery(failed func() bool) *Reader {
+	reader.signInFailed = failed
+	return reader
+}
 
 // WithPackageStorage adds this node's own package storage check to the view.
 func (reader *Reader) WithPackageStorage(verified func() bool) *Reader {
@@ -104,9 +172,13 @@ func (reader *Reader) Read(ctx context.Context, session auth.Session) (View, err
 	if err != nil {
 		return View{}, ErrUnavailable
 	}
+	if reader.signInFailed != nil && reader.signInFailed() {
+		view.Warnings = append(view.Warnings, WarningSignInDiscovery)
+	}
 	if reader.storageVerified != nil && !reader.storageVerified() {
 		view.Warnings = append(view.Warnings, WarningStorageNotVerified)
 	}
+	view.Warnings = reader.local.appendWarnings(view.Warnings)
 	return view, nil
 }
 

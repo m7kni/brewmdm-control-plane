@@ -91,9 +91,9 @@ func TestEveryScheduledRunnerIsInExactlyOneOfTheClaimedAndSingletonSets(t *testi
 	}
 
 	// The claimed set is closed: these runners take their work by a row lock or
-	// a lease of their own, so every node runs them. Anything else is scheduled
+	// a lease of their own, or observe this node’s own health. Anything else is scheduled
 	// work for the lease holder alone.
-	wantClaimed := []string{"ADEProfileWorker", "LayerComposer", "MaintenanceDomains", "Node", "PushDispatcher"}
+	wantClaimed := []string{"ADEProfileWorker", "DeviceWatch", "LayerComposer", "MaintenanceDomains", "Node", "PushDispatcher", "SignInWatch"}
 	if !slices.Equal(claimed, wantClaimed) {
 		t.Errorf("claimed set = %v, want %v", claimed, wantClaimed)
 	}

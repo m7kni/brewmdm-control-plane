@@ -582,6 +582,6 @@ func writeOwnerEndpointUpdateFailure(writer http.ResponseWriter, err error) {
 	case errors.Is(err, update.ErrNotFound):
 		writeFailure(writer, FailureSet{Resource: err})
 	default:
-		writeFailure(writer, FailureSet{Dependency: update.ErrUnavailable})
+		writeFailure(writer, FailureSet{Dependency: err})
 	}
 }

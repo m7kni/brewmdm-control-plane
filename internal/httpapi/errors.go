@@ -15,6 +15,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/profiles"
 	"github.com/m7kni/brewmdm-control-plane/internal/obs"
+	"github.com/m7kni/brewmdm-control-plane/internal/packagebucket"
 	"github.com/m7kni/brewmdm-control-plane/internal/policy"
 	"github.com/m7kni/brewmdm-control-plane/internal/targetplatform"
 )
@@ -120,6 +121,10 @@ func ResolveFailure(set FailureSet) PublicFailure {
 		return PublicFailure{Class: FailureState, Status: http.StatusConflict, PublicCode: "invalid-state", Cause: "The request conflicts with current state."}
 	case set.Budget != nil:
 		return PublicFailure{Class: FailureBudget, Status: http.StatusTooManyRequests, PublicCode: "rate-limited", Cause: "The server is rate limiting requests.", Retryable: true}
+	case errors.Is(set.Dependency, packagebucket.ErrNoRoom):
+		return PublicFailure{Class: FailureDependency, Status: http.StatusServiceUnavailable, PublicCode: "package-store-full", Cause: packagebucket.NoRoomMessage, Retryable: true}
+	case errors.Is(set.Dependency, packagebucket.ErrNotWritable):
+		return PublicFailure{Class: FailureDependency, Status: http.StatusServiceUnavailable, PublicCode: "package-store-unwritable", Cause: packagebucket.NotWritableMessage, Retryable: true}
 	case set.Dependency != nil || set.Unknown != nil:
 		return PublicFailure{Class: FailureDependency, Status: http.StatusServiceUnavailable, PublicCode: "unavailable", Cause: "A required service is unavailable.", Retryable: true}
 	default:

@@ -8,7 +8,9 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
+	"testing/iotest"
 )
 
 func TestPublishRequiresDurableReadOnlyObject(t *testing.T) {
@@ -37,6 +39,23 @@ func TestPublishRequiresDurableReadOnlyObject(t *testing.T) {
 		defer func() { store.syncFile = (*os.File).Sync }()
 		return q.publish()
 	}
+
+	t.Run("storage failures keep a safe actionable cause", func(t *testing.T) {
+		for _, tc := range []struct {
+			fault error
+			cause string
+		}{
+			{syscall.ENOSPC, "no room"}, {syscall.EDQUOT, "no room"}, {syscall.EROFS, "cannot be written"},
+		} {
+			err := publish(t, func(*os.File) error { return &os.PathError{Op: "sync", Path: "private-directory", Err: tc.fault} })
+			if !errors.Is(err, ErrAdmissionUnavailable) || !strings.Contains(err.Error(), tc.cause) || strings.Contains(err.Error(), "private-directory") {
+				t.Errorf("sync %v returned %v, want %q without the path", tc.fault, err, tc.cause)
+			}
+		}
+		if _, err := store.receive(iotest.ErrReader(syscall.ENOSPC), 1024); !errors.Is(err, ErrInvalid) {
+			t.Errorf("client read failure = %v, want invalid upload", err)
+		}
+	})
 
 	t.Run("failed file sync cannot publish", func(t *testing.T) {
 		err := publish(t, func(file *os.File) error {
