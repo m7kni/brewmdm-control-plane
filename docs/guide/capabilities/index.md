@@ -46,7 +46,7 @@ See [profiles, declarations and OS updates](../apple-configuration/index.md) and
 | App Auto-Patch | Updates selected apps already on assigned Macs once you enable rollout. The Mac app patch report shows progress and failures. | What happens to an assigned Mac when you stop rollout? |
 | [Managed scripts](../../device-administration.md#managed-scripts) | Queues a revision for a Mac. Check the request receipt and the later run result separately. | Can you tell which revision ran and whether it finished? |
 
-See [choose a software delivery path](../software-delivery/index.md) and [manage Homebrew on enrolled Macs](../homebrew-management/index.md).
+See [choose a software delivery path](../software-delivery/index.md) and [manage Homebrew on Macs and Linux devices](../homebrew-management/index.md).
 
 ## Inventory, compliance and audit
 
@@ -77,7 +77,7 @@ See [console identity and access](../identity/console-access.md).
 | Hosting | You run the control plane, PostgreSQL and a TLS edge. Secrets are sealed in the database under keys you hold. | Where does device data live, and who holds the keys? |
 | Availability | A single node is the default. You can [run more than one node](../self-hosting/high-availability.md) on one database. You operate database failover yourself. | What does a failed host cost you, and what is the recovery plan? |
 | Licence | GNU AGPLv3. | Can you read and change the code that manages your devices? |
-| Apple dependencies | Needs Apple-issued material for push, and a vendor signing certificate to sign the push request. | Which Apple credentials does it ask you to obtain, and which does the vendor hold? |
+| Apple dependencies | Apple MDM needs Apple-issued material for push and a vendor signature on the push request. Linux enrolment needs neither. | Which Apple credentials does it ask you to obtain, and which does the vendor hold? |
 
 See [self-host a BrewMDM server](../self-hosting/index.md).
 

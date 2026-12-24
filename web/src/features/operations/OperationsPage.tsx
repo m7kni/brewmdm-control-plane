@@ -471,7 +471,7 @@ function OperationLists() {
       title="No operations yet"
       description={
         showCreate
-          ? 'Create an operation to record a package change for selected active devices.'
+          ? 'Choose active Macs here. For Linux, open the device’s Software tab to change one formula.'
           : 'Recorded package operations will appear here when they are created.'
       }
       action={
@@ -854,7 +854,7 @@ export function endpointListQuery(search: string, cursor?: string) {
     sort: 'name',
     direction: 'asc' as const,
     ...(cursor === undefined ? {} : { cursor }),
-    filters: { status: 'active' },
+    filters: { status: 'active', platform: 'macos' },
   }
 }
 
