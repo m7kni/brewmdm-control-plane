@@ -543,6 +543,8 @@ func (service *Service) ListDevicesQuery(ctx context.Context, session auth.Sessi
 				return err
 			}
 		}
+		// Materialise a selected group's current IDs once. A correlated
+		// membership check can walk the entire fleet to fill a short page.
 		rows, err := tx.Query(ctx, `
 			SELECT endpoint.id, endpoint.name, endpoint.placement, endpoint.platform,
 			       endpoint.status,
@@ -617,12 +619,12 @@ func (service *Service) ListDevicesQuery(ctx context.Context, session auth.Sessi
 			  AND ($24::boolean IS NULL OR (`+deviceMDMChannelSQL("bool_and(e.supervised)")+`) = $24)
 			  AND ($25::text = '' OR EXISTS (`+deviceMDMChannelSQL("1")+` AND e.enrolment_type = $25))
 			  AND ($26::text = '' OR `+deviceAssignedUserSQL+`)
-			  AND ($27::uuid IS NULL OR EXISTS (
-			       SELECT 1 FROM device_groups AS filter_group
+			  AND ($27::uuid IS NULL OR endpoint.id = ANY (ARRAY(
+			       SELECT filter_member.endpoint_id FROM device_groups AS filter_group
 			       JOIN device_group_memberships AS filter_member
 			         ON filter_member.group_id = filter_group.id AND filter_member.revision = filter_group.current_revision
-			       WHERE filter_group.id = $27 AND filter_member.endpoint_id = endpoint.id
-			  ))
+			       WHERE filter_group.id = $27
+			  )))
 			  `+detailFilterSQL+`
 			  AND (NOT $15::boolean OR EXISTS (
 			       SELECT 1 FROM device_homebrew_inventory_current_packages AS unknown_licence_package

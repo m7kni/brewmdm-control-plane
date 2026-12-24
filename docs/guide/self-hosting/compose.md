@@ -172,6 +172,7 @@ including the HTTPS check.
 Keep the directory name, volumes, database and `.env` together. Leave the
 first Owner setting out.
 
-If you have a Mac with the agent configured
+To test a Linux agent, [enrol a Linux machine](../getting-started/index.md#enrol-a-linux-machine)
+that can reach this instance over trusted HTTPS. If you have a Mac with the agent configured
 for this instance, [approve its claim and verify inventory](../../local-control-plane.md#3-enrol-and-approve-a-device).
 Then [back up, restore, upgrade or remove the lab](compose-recovery.md).
