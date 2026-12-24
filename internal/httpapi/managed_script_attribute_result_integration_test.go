@@ -295,11 +295,17 @@ func issueOlderPolicy(t *testing.T, f *mountedReadinessPostgresFixture, owner st
 		SELECT $1,device_id,key_id,id,reader_capabilities,$3,'active',now(),now(),now()+interval '1 hour',now()+interval '2 hours' FROM device_authentication_challenges WHERE id=$2`, session, challenge, digest[:])
 	one(`UPDATE managed_script_readiness SET inspection_digest=sha256('fixture'::bytea) WHERE device_id=$1`, f.device)
 	one(`UPDATE managed_script_readiness SET inspection_digest=NULL,publication_id=gen_random_uuid(),first_acknowledged_at=now() WHERE device_id=$1`, f.device)
+	const lifetimeSeconds = 7200
+	// A queued script's temporary live permit must end within its request.
+	// Use the stored deadline as the clock for the synthetic older policy too.
 	var issued uint64
-	if err := pool.QueryRow(ctx, `SELECT floor(extract(epoch FROM now()))::bigint-$1::bigint`, age).Scan(&issued); err != nil {
+	if err := pool.QueryRow(ctx, `SELECT floor(extract(epoch FROM COALESCE(
+		(SELECT expires_at FROM managed_script_run_requests WHERE id=$2 AND $3<>'assignment'),
+		now()+$4::bigint*interval '1 second')))::bigint-$4::bigint-$1::bigint`,
+		age, entry.ScriptID, entry.Trigger, lifetimeSeconds).Scan(&issued); err != nil {
 		t.Fatal(err)
 	}
-	entry.ExpiresAt = issued + 7200
+	entry.ExpiresAt = issued + lifetimeSeconds
 	section := protocol.EffectivePolicySectionV2{Admission: "open", Allowed: []string{}, Required: []string{}, Prohibited: []string{}}
 	bundle := protocol.EffectivePolicyBundleV11{SchemaID: protocol.EffectivePolicySchemaIDV11, ProtocolVersion: 11, InstanceID: f.instance.String(), DeviceID: f.device.String(), BaselineRevision: 1, EffectiveRevision: 1, SigningKeyEpoch: 1, IssuedAt: issued,
 		Payload: protocol.EffectivePolicyPayloadV11{SchemaRevision: protocol.EffectivePolicyPayloadSchemaRevisionV11, Formulae: section, Casks: section, ManagedScripts: []protocol.ManagedScriptV3{*entry}}}
