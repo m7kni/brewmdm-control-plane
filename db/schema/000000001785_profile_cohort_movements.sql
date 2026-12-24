@@ -43,57 +43,58 @@ BEGIN
 END;
 $$;
 
--- Acquire every DDL lock in name order without waiting behind active writers.
--- Only trigger metadata changes while these locks are held.
-LOCK TABLE public.mdm_commands,
+-- Command results write queue then actions, Authenticate does the reverse.
+-- Both lock device rows first (LockTargetMutationScope), as do bulk withdrawals
+-- (LockTargetMutationSet). Wait there before taking any trigger locks. EXCLUSIVE
+-- conflicts with SELECT FOR UPDATE but allows ordinary SELECT.
+LOCK TABLE public.mdm_devices IN EXCLUSIVE MODE;
+
+-- Drain retiring generations at their first write (audit). Authenticate
+-- updates actions before clearing the queue. Enqueue writes commands before
+-- queue positions, then ownership and receipts. Readers can continue.
+LOCK TABLE public.mdm_profile_route_audit,
+           public.mdm_profile_route_actions,
+           public.mdm_commands,
            public.mdm_enrolment_queue,
            public.mdm_profile_command_ownership,
-           public.mdm_profile_intent_receipts,
-           public.mdm_profile_route_actions,
-           public.mdm_profile_route_audit IN ACCESS EXCLUSIVE MODE NOWAIT;
+           public.mdm_profile_intent_receipts IN SHARE ROW EXCLUSIVE MODE;
 
-DROP TRIGGER mdm_cohort_source_movement ON public.mdm_commands;
-CREATE TRIGGER mdm_cohort_source_movement AFTER UPDATE ON public.mdm_commands
+CREATE OR REPLACE TRIGGER mdm_cohort_source_movement AFTER UPDATE ON public.mdm_commands
     FOR EACH ROW EXECUTE FUNCTION public.record_mdm_cohort_source_movement();
 CREATE TRIGGER mdm_cohort_source_movement_insert AFTER INSERT ON public.mdm_commands
     REFERENCING NEW TABLE AS changed_rows FOR EACH STATEMENT EXECUTE FUNCTION public.record_cohort_movement_batch();
 CREATE TRIGGER mdm_cohort_source_movement_delete AFTER DELETE ON public.mdm_commands
     REFERENCING OLD TABLE AS changed_rows FOR EACH STATEMENT EXECUTE FUNCTION public.record_cohort_movement_batch();
 
-DROP TRIGGER mdm_cohort_source_movement ON public.mdm_enrolment_queue;
-CREATE TRIGGER mdm_cohort_source_movement AFTER UPDATE ON public.mdm_enrolment_queue
+CREATE OR REPLACE TRIGGER mdm_cohort_source_movement AFTER UPDATE ON public.mdm_enrolment_queue
     FOR EACH ROW EXECUTE FUNCTION public.record_mdm_cohort_source_movement();
 CREATE TRIGGER mdm_cohort_source_movement_insert AFTER INSERT ON public.mdm_enrolment_queue
     REFERENCING NEW TABLE AS changed_rows FOR EACH STATEMENT EXECUTE FUNCTION public.record_cohort_movement_batch();
 CREATE TRIGGER mdm_cohort_source_movement_delete AFTER DELETE ON public.mdm_enrolment_queue
     REFERENCING OLD TABLE AS changed_rows FOR EACH STATEMENT EXECUTE FUNCTION public.record_cohort_movement_batch();
 
-DROP TRIGGER mdm_cohort_source_movement ON public.mdm_profile_command_ownership;
-CREATE TRIGGER mdm_cohort_source_movement AFTER UPDATE ON public.mdm_profile_command_ownership
+CREATE OR REPLACE TRIGGER mdm_cohort_source_movement AFTER UPDATE ON public.mdm_profile_command_ownership
     FOR EACH ROW EXECUTE FUNCTION public.record_mdm_cohort_source_movement();
 CREATE TRIGGER mdm_cohort_source_movement_insert AFTER INSERT ON public.mdm_profile_command_ownership
     REFERENCING NEW TABLE AS changed_rows FOR EACH STATEMENT EXECUTE FUNCTION public.record_cohort_movement_batch();
 CREATE TRIGGER mdm_cohort_source_movement_delete AFTER DELETE ON public.mdm_profile_command_ownership
     REFERENCING OLD TABLE AS changed_rows FOR EACH STATEMENT EXECUTE FUNCTION public.record_cohort_movement_batch();
 
-DROP TRIGGER mdm_cohort_source_movement ON public.mdm_profile_intent_receipts;
-CREATE TRIGGER mdm_cohort_source_movement AFTER UPDATE ON public.mdm_profile_intent_receipts
+CREATE OR REPLACE TRIGGER mdm_cohort_source_movement AFTER UPDATE ON public.mdm_profile_intent_receipts
     FOR EACH ROW EXECUTE FUNCTION public.record_mdm_cohort_source_movement();
 CREATE TRIGGER mdm_cohort_source_movement_insert AFTER INSERT ON public.mdm_profile_intent_receipts
     REFERENCING NEW TABLE AS changed_rows FOR EACH STATEMENT EXECUTE FUNCTION public.record_cohort_movement_batch();
 CREATE TRIGGER mdm_cohort_source_movement_delete AFTER DELETE ON public.mdm_profile_intent_receipts
     REFERENCING OLD TABLE AS changed_rows FOR EACH STATEMENT EXECUTE FUNCTION public.record_cohort_movement_batch();
 
-DROP TRIGGER mdm_cohort_source_movement ON public.mdm_profile_route_actions;
-CREATE TRIGGER mdm_cohort_source_movement AFTER UPDATE ON public.mdm_profile_route_actions
+CREATE OR REPLACE TRIGGER mdm_cohort_source_movement AFTER UPDATE ON public.mdm_profile_route_actions
     FOR EACH ROW EXECUTE FUNCTION public.record_mdm_cohort_source_movement();
 CREATE TRIGGER mdm_cohort_source_movement_insert AFTER INSERT ON public.mdm_profile_route_actions
     REFERENCING NEW TABLE AS changed_rows FOR EACH STATEMENT EXECUTE FUNCTION public.record_cohort_movement_batch();
 CREATE TRIGGER mdm_cohort_source_movement_delete AFTER DELETE ON public.mdm_profile_route_actions
     REFERENCING OLD TABLE AS changed_rows FOR EACH STATEMENT EXECUTE FUNCTION public.record_cohort_movement_batch();
 
-DROP TRIGGER mdm_cohort_source_movement ON public.mdm_profile_route_audit;
-CREATE TRIGGER mdm_cohort_source_movement AFTER UPDATE ON public.mdm_profile_route_audit
+CREATE OR REPLACE TRIGGER mdm_cohort_source_movement AFTER UPDATE ON public.mdm_profile_route_audit
     FOR EACH ROW EXECUTE FUNCTION public.record_mdm_cohort_source_movement();
 CREATE TRIGGER mdm_cohort_source_movement_insert AFTER INSERT ON public.mdm_profile_route_audit
     REFERENCING NEW TABLE AS changed_rows FOR EACH STATEMENT EXECUTE FUNCTION public.record_cohort_movement_batch();
