@@ -1,3 +1,4 @@
+import { useAddressDraft } from '../../lib/use-applied-draft'
 import { tablePage, TablePageControls } from '../../components/local-table-page'
 import { NativeSelect } from '@m7kni/ui'
 import { LegacyPublicationCutover } from './LegacyPublicationCutover'
@@ -6,7 +7,7 @@ import { OwnershipSuspension } from '../code-ownership/suspension'
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { CreateDrawer } from '../../components/create-drawer'
 import { TargetPicker } from '../../components/target-picker'
-import { Link, useSearchParams } from 'react-router'
+import { Link, useSearchParams, type NavigateOptions } from 'react-router'
 import { groupDetailPath } from '../fleet-groups/group-model'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import {
@@ -297,6 +298,7 @@ export function BrewfilesPage() {
     }
   }
   const search = parameters.get('search') ?? ''
+  const [searchDraft, writeSearch] = useAddressDraft(search)
   const sortKey =
     parameters.get('sort') === 'createdAt' ||
     parameters.get('sort') === 'status'
@@ -306,14 +308,14 @@ export function BrewfilesPage() {
     parameters.get('direction') === 'desc' ? 'descending' : 'ascending'
   const update = (
     next: Record<string, string | null>,
-    options: { readonly replace?: boolean } = {},
+    options?: NavigateOptions,
   ) => {
     const values = new URLSearchParams(parameters)
     if (!('page' in next)) values.delete('page')
     for (const [key, value] of Object.entries(next))
       if (value === null || value === '') values.delete(key)
       else values.set(key, value)
-    setParameters(values, { replace: options.replace })
+    setParameters(values, options)
   }
   const displayedItems = useMemo(() => {
     const compare = new Intl.Collator(undefined, { numeric: true }).compare
@@ -609,10 +611,14 @@ export function BrewfilesPage() {
         >
           <Field id="brewfile-search" label="Search Brewfiles">
             <input
-              value={search}
-              onChange={(event) =>
-                update({ search: event.target.value }, { replace: true })
-              }
+              value={searchDraft}
+              onChange={(event) => {
+                const next = event.currentTarget.value
+                update(
+                  { search: next },
+                  { replace: true, ...writeSearch(next) },
+                )
+              }}
             />
           </Field>
         </FilterBar>

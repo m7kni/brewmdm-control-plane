@@ -1,6 +1,6 @@
 import { NativeSelect } from '@m7kni/ui'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router'
+import { useSearchParams, type NavigateOptions } from 'react-router'
 import { useCapability } from '../../auth/CapabilityContext'
 import { invalidProxy, ProxySettings, proxySummary } from './ProxySettings'
 import { tablePage, TablePageControls } from '../../components/local-table-page'
@@ -22,6 +22,7 @@ import {
   ConsoleAPIError,
   consoleAPIErrorMessage,
 } from '../../lib/console-api-error'
+import { useAddressDraft } from '../../lib/use-applied-draft'
 import { useConsoleQuery } from '../../lib/use-console-query'
 import { deviceRecordHref } from '../device-record/device-record-addressing'
 import {
@@ -239,6 +240,7 @@ export function BrewConfigurationPage() {
   }
 
   const search = parameters.get('search') ?? ''
+  const [searchDraft, writeSearch] = useAddressDraft(search)
   const needle = search.trim().toLocaleLowerCase()
   const matches = useCallback(
     (...fields: readonly string[]) =>
@@ -264,7 +266,10 @@ export function BrewConfigurationPage() {
       : 'revision'
   const revisionDirection =
     parameters.get('revisionDirection') === 'asc' ? 'ascending' : 'descending'
-  const update = (next: Record<string, string | null>) => {
+  const update = (
+    next: Record<string, string | null>,
+    options?: NavigateOptions,
+  ) => {
     // The browser URL can already reflect a previous filter change while
     // React is still rendering the old parameters. Merge into the live URL.
     const values = new URLSearchParams(window.location.search)
@@ -273,7 +278,7 @@ export function BrewConfigurationPage() {
     for (const [key, value] of Object.entries(next))
       if (value === null || value === '') values.delete(key)
       else values.set(key, value)
-    setParameters(values)
+    setParameters(values, options)
   }
   const read =
     query.state.status === 'ready' || query.state.status === 'partial'
@@ -540,8 +545,11 @@ export function BrewConfigurationPage() {
           >
             <input
               type="search"
-              value={search}
-              onChange={(event) => update({ search: event.target.value })}
+              value={searchDraft}
+              onChange={(event) => {
+                const next = event.currentTarget.value
+                update({ search: next }, writeSearch(next))
+              }}
             />
           </Field>
           <Field id="homebrew-settings-state" label="Device state">

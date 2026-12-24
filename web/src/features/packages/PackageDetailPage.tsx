@@ -1,4 +1,10 @@
-import { Link, useLocation, useParams, useSearchParams } from 'react-router'
+import {
+  Link,
+  useLocation,
+  useParams,
+  useSearchParams,
+  type NavigateOptions,
+} from 'react-router'
 import {
   createOwnerApiClient,
   type FleetPackageDetail,
@@ -23,6 +29,7 @@ import {
 } from '../../components'
 import { useCapability } from '../../auth/CapabilityContext'
 import { actionClassName } from '../../components/action-class-name'
+import { useAddressDraft } from '../../lib/use-applied-draft'
 import { consoleHref } from '../../lib/console-links'
 import { useConsoleQuery } from '../../lib/use-console-query'
 import { LinuxFormulaPicker } from '../operations/linux-formula-actions'
@@ -356,6 +363,7 @@ function PackageInstallations({
     detail.truncated,
   )
   const search = parameters.get('search') ?? ''
+  const [searchDraft, writeSearch] = useAddressDraft(search)
   const sortKey =
     (
       [
@@ -371,13 +379,13 @@ function PackageInstallations({
     parameters.get('direction') === 'desc' ? 'descending' : 'ascending'
   const update = (
     next: Record<string, string | null>,
-    options: { readonly replace?: boolean } = {},
+    options?: NavigateOptions,
   ) => {
     const values = new URLSearchParams(parameters)
     for (const [key, value] of Object.entries(next))
       if (value === null || value === '') values.delete(key)
       else values.set(key, value)
-    setParameters(values, { replace: options.replace })
+    setParameters(values, options)
   }
   const clearFilters = () => update({ search: null, outdated: null })
   const displayedDevices = [...detail.devices]
@@ -577,10 +585,11 @@ function PackageInstallations({
       >
         <Field id="package-device-search" label="Search installations">
           <input
-            value={search}
-            onChange={(event) =>
-              update({ search: event.target.value }, { replace: true })
-            }
+            value={searchDraft}
+            onChange={(event) => {
+              const next = event.currentTarget.value
+              update({ search: next }, { replace: true, ...writeSearch(next) })
+            }}
           />
         </Field>
         <label>

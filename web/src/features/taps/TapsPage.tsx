@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { Link, useSearchParams, type NavigateOptions } from 'react-router'
 import { createOwnerApiClient, type OwnerApiClient } from '../../admin-api'
 import {
   Button,
@@ -12,6 +12,7 @@ import {
   Table,
 } from '../../components'
 import { FilterBar } from '../../components/filter-bar'
+import { useAddressDraft } from '../../lib/use-applied-draft'
 import { consoleHref } from '../../lib/console-links'
 import { useConsoleQuery } from '../../lib/use-console-query'
 import {
@@ -49,6 +50,7 @@ export function TapsPage({
       ? query.state.data
       : null
   const search = parameters.get('search') ?? ''
+  const [searchDraft, writeSearch] = useAddressDraft(search)
   const sortKey =
     parameters.get('sort') === 'devices' ||
     parameters.get('sort') === 'packages'
@@ -58,13 +60,13 @@ export function TapsPage({
     parameters.get('direction') === 'desc' ? 'descending' : 'ascending'
   const update = (
     next: Record<string, string | null>,
-    options: { readonly replace?: boolean } = {},
+    options?: NavigateOptions,
   ) => {
     const values = new URLSearchParams(parameters)
     for (const [key, value] of Object.entries(next))
       if (value === null || value === '') values.delete(key)
       else values.set(key, value)
-    setParameters(values, { replace: options.replace })
+    setParameters(values, options)
   }
   const displayedItems = useMemo(() => {
     const needle = search.trim().toLocaleLowerCase()
@@ -111,10 +113,14 @@ export function TapsPage({
         >
           <Field id="tap-search" label="Search taps">
             <input
-              value={search}
-              onChange={(event) =>
-                update({ search: event.target.value }, { replace: true })
-              }
+              value={searchDraft}
+              onChange={(event) => {
+                const next = event.currentTarget.value
+                update(
+                  { search: next },
+                  { replace: true, ...writeSearch(next) },
+                )
+              }}
             />
           </Field>
         </FilterBar>

@@ -13,7 +13,7 @@ import {
   type TableSort,
 } from '../../components'
 import { consoleHref } from '../../lib/console-links'
-import { useAppliedDraft } from '../../lib/use-applied-draft'
+import { useAddressDraft } from '../../lib/use-applied-draft'
 import { useConsoleQuery } from '../../lib/use-console-query'
 import {
   createRuntimeSettingsApi,
@@ -97,14 +97,12 @@ export function Directory({
   const { hasCapability } = useCapabilities()
   const [parameters, setParameters] = useSearchParams()
   const query = parameters.get('q') ?? ''
-  const [queryDraft, setQueryDraft] = useAppliedDraft(query)
+  const [queryDraft, writeQuery] = useAddressDraft(query)
   function setQuery(next: string) {
-    // Keep the input current while the router applies the search.
-    setQueryDraft(next)
     const search = new URLSearchParams(parameters)
     if (next === '') search.delete('q')
     else search.set('q', next)
-    setParameters(search, { replace: true })
+    setParameters(search, { replace: true, ...writeQuery(next) })
   }
   const entries = readableEntries(
     [...runtimeEntries(settings), ...editorEntries],

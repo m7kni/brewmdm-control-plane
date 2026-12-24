@@ -1,3 +1,4 @@
+import { useAddressDraft } from '../../lib/use-applied-draft'
 import { NativeSelect } from '@m7kni/ui'
 import {
   useCallback,
@@ -7,7 +8,12 @@ import {
   useRef,
   useState,
 } from 'react'
-import { Link, useLocation, useSearchParams } from 'react-router'
+import {
+  Link,
+  useLocation,
+  useSearchParams,
+  type NavigateOptions,
+} from 'react-router'
 import { CapabilityContext } from '../../auth/CapabilityContext'
 import { DurationPicker } from '../../components/duration-picker'
 import {
@@ -159,6 +165,9 @@ export function ReportsPage() {
   const scheduleFilters = useMemo(
     () => reportScheduleFiltersFromSearchParams(new URLSearchParams(queryKey)),
     [queryKey],
+  )
+  const [scheduleSearchDraft, writeScheduleSearch] = useAddressDraft(
+    scheduleFilters.search ?? '',
   )
   const scheduleRequest = useRef({ generation: 0, queryKey })
   if (scheduleRequest.current.queryKey !== queryKey) {
@@ -698,6 +707,7 @@ export function ReportsPage() {
         mutation={scheduleMutation}
         message={scheduleMessage}
         filters={scheduleFilters}
+        searchDraft={scheduleSearchDraft}
         nextCursor={
           scheduleItemsQueryKey === queryKey ? scheduleNextCursor : null
         }
@@ -708,9 +718,12 @@ export function ReportsPage() {
           setRecipientsState('loading')
           setRecipientsRead((read) => read + 1)
         }}
-        onFiltersChange={(filters) =>
+        onFiltersChange={(filters, typedSearch) =>
           setParameters(
             reportScheduleFiltersToSearchParams(filters, parameters),
+            typedSearch === undefined
+              ? undefined
+              : writeScheduleSearch(typedSearch),
           )
         }
         onSelect={setSelectedSchedule}
@@ -874,6 +887,7 @@ export function ReportDocumentView({
       ? { ...values, kind: 'title' }
       : values
   }, [isTitlePatch, queryKey, scopedTitle])
+  const [searchDraft, writeSearch] = useAddressDraft(filters.search)
   const columns = reportVisibleColumns(document, filters.kind)
   const page = reportDocumentPage(document, filters)
   const tableColumns: readonly TableColumn<Record<string, string>, string>[] =
@@ -933,8 +947,11 @@ export function ReportDocumentView({
           reportCell(key, row[key] ?? '—', row.valueType)
         ),
     }))
-  function setFilters(next: ReportDocumentFilters) {
-    setParameters(reportDocumentFiltersToSearchParams(next, parameters))
+  function setFilters(next: ReportDocumentFilters, options?: NavigateOptions) {
+    setParameters(
+      reportDocumentFiltersToSearchParams(next, parameters),
+      options,
+    )
   }
   return (
     <div className="reports-page__form">
@@ -1166,10 +1183,14 @@ export function ReportDocumentView({
         <Field id="report-search" label="Search">
           <input
             type="search"
-            value={filters.search}
-            onChange={(event) =>
-              setFilters({ ...filters, search: event.target.value, page: 0 })
-            }
+            value={searchDraft}
+            onChange={(event) => {
+              const next = event.currentTarget.value
+              setFilters(
+                { ...filters, search: next, page: 0 },
+                writeSearch(next),
+              )
+            }}
           />
         </Field>
         <Field id="report-kind" label="Record type">
@@ -1528,6 +1549,7 @@ export function SchedulePanel({
   mutation,
   message,
   filters,
+  searchDraft = filters.search ?? '',
   nextCursor,
   mayManage,
   recipientOptions = [],
@@ -1550,12 +1572,16 @@ export function SchedulePanel({
   readonly mutation: ScheduleMutation
   readonly message: string | null
   readonly filters: ReportScheduleListFilters
+  readonly searchDraft?: string
   readonly nextCursor: string | null
   readonly mayManage: boolean
   readonly recipientOptions?: readonly SelectableReportRecipient[]
   readonly recipientsState?: LoadState
   readonly onRetryRecipients?: () => void
-  readonly onFiltersChange: (filters: ReportScheduleListFilters) => void
+  readonly onFiltersChange: (
+    filters: ReportScheduleListFilters,
+    typedSearch?: string,
+  ) => void
   readonly onSelect: (schedule: ReportSchedule | null) => void
   readonly onPreview: (timing: ReportScheduleLocalTiming) => Promise<string>
   readonly onSave: (request: ReportScheduleRequest) => Promise<boolean | void>
@@ -1674,13 +1700,14 @@ export function SchedulePanel({
             <Field id="report-schedule-search" label="Search">
               <input
                 type="search"
-                value={filters.search ?? ''}
-                onChange={(event) =>
-                  onFiltersChange({
-                    ...filters,
-                    search: event.target.value || undefined,
-                  })
-                }
+                value={searchDraft}
+                onChange={(event) => {
+                  const next = event.currentTarget.value
+                  onFiltersChange(
+                    { ...filters, search: next || undefined },
+                    next,
+                  )
+                }}
               />
             </Field>
             <Field id="report-schedule-type" label="Report type">

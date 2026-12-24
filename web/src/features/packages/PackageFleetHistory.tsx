@@ -6,7 +6,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { Link, useSearchParams, type NavigateOptions } from 'react-router'
 import {
   createOwnerApiClient,
   type ConsoleListQuery,
@@ -27,6 +27,7 @@ import {
   type TableColumn,
 } from '../../components'
 import { actionClassName } from '../../components/action-class-name'
+import { useAddressDraft } from '../../lib/use-applied-draft'
 import { ConsoleAPIError, toConsoleAPIError } from '../../lib/console-api-error'
 import type { QueryState } from '../../lib/use-console-query'
 import {
@@ -89,6 +90,7 @@ export function PackageFleetHistory({
   const packageKind: PackageKind =
     searchParameters.get('packageKind') === 'cask' ? 'cask' : 'formula'
   const packageIdentity = searchParameters.get('packageIdentity') ?? ''
+  const [identityDraft, writeIdentity] = useAddressDraft(packageIdentity)
   const [packageDevices, setPackageDevices] = useState<
     readonly PackageCurrentDevice[]
   >([])
@@ -106,6 +108,7 @@ export function PackageFleetHistory({
     reads: PackageReads
   } | null>(null)
   const packageSearch = searchParameters.get('packageSearch') ?? ''
+  const [searchDraft, writeSearch] = useAddressDraft(packageSearch)
   const packageCurrentSort =
     searchParameters.get('packageCurrentSort') === 'deviceName'
       ? 'deviceName'
@@ -135,7 +138,7 @@ export function PackageFleetHistory({
   const packageRequest = useRef({ generation: 0, queryKey: packageQueryKey })
 
   const setPackageParameter = useCallback(
-    (key: string, value: string) => {
+    (key: string, value: string, options?: NavigateOptions) => {
       setSearchParameters(
         (current) => {
           const next = new URLSearchParams(current)
@@ -143,7 +146,7 @@ export function PackageFleetHistory({
           else next.set(key, value)
           return next
         },
-        { replace: true },
+        { replace: true, ...options },
       )
     },
     [setSearchParameters],
@@ -488,10 +491,15 @@ export function PackageFleetHistory({
           <label>
             Canonical package identity{' '}
             <Input
-              value={packageIdentity}
-              onChange={(event) =>
-                setPackageParameter('packageIdentity', event.target.value)
-              }
+              value={identityDraft}
+              onChange={(event) => {
+                const next = event.currentTarget.value
+                setPackageParameter(
+                  'packageIdentity',
+                  next,
+                  writeIdentity(next),
+                )
+              }}
               placeholder={
                 packageKind === 'formula'
                   ? 'homebrew/core/tree'
@@ -502,10 +510,11 @@ export function PackageFleetHistory({
           <label>
             Search results{' '}
             <Input
-              value={packageSearch}
-              onChange={(event) =>
-                setPackageParameter('packageSearch', event.target.value)
-              }
+              value={searchDraft}
+              onChange={(event) => {
+                const next = event.currentTarget.value
+                setPackageParameter('packageSearch', next, writeSearch(next))
+              }}
             />
           </label>
           <label>

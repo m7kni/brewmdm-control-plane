@@ -22,6 +22,7 @@ import {
   consoleAPIErrorIsPermission,
   consoleAPIErrorMessage,
 } from '../../lib/console-api-error'
+import { useAddressDraft } from '../../lib/use-applied-draft'
 import { downloadBlob } from '../../lib/download'
 import { changedParameters } from '../../lib/url-parameters'
 import { BaselineControlsPanel } from '../compliance/CompliancePage'
@@ -396,6 +397,8 @@ export function MDMBaselinePage() {
   const mayReadControls = useCapability('fleet.read')
   const [parameters, setParameters] = useSearchParams()
   const controlSearch = parameters.get('control') ?? ''
+  const [controlSearchDraft, writeControlSearch] =
+    useAddressDraft(controlSearch)
   const [state, setState] = useState<BindingState>({ kind: 'loading' })
   const [values, setValues] = useState<readonly ValueDraft[]>(() => [
     emptyValue(),
@@ -485,15 +488,14 @@ export function MDMBaselinePage() {
               <input
                 type="search"
                 placeholder="Name or rule ID"
-                value={controlSearch}
-                onChange={(event) =>
+                value={controlSearchDraft}
+                onChange={(event) => {
+                  const next = event.currentTarget.value
                   setParameters(
-                    changedParameters(parameters, {
-                      control: event.currentTarget.value,
-                    }),
-                    { replace: true },
+                    changedParameters(parameters, { control: next }),
+                    { replace: true, ...writeControlSearch(next) },
                   )
-                }
+                }}
               />
             </Field>
           </FilterBar>

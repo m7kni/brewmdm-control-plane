@@ -1,7 +1,12 @@
 import { useUnsavedChanges } from '../../components/unsaved-changes'
 import { NativeSelect } from '@m7kni/ui'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Link, useLocation, useSearchParams } from 'react-router'
+import {
+  Link,
+  useLocation,
+  useSearchParams,
+  type NavigateOptions,
+} from 'react-router'
 import {
   Button,
   CreateDialog,
@@ -22,6 +27,7 @@ import {
 } from '../../lib/console-api-error'
 import { useCapabilities, useCapability } from '../../auth/CapabilityContext'
 import { consoleHref } from '../../lib/console-links'
+import { useAddressDraft } from '../../lib/use-applied-draft'
 import { listFailure } from '../operations/list-query-state'
 import { AuditStreamPanel } from './AuditStreamPanel'
 import {
@@ -647,6 +653,12 @@ function SessionAuditExportPage({
   const timelineDevice = parameters.get('device') ?? ''
   const timelineFrom = parameters.get('from') ?? ''
   const timelineUntil = parameters.get('until') ?? ''
+  const [timelineFromDraft, writeTimelineFrom] = useAddressDraft(
+    timelineFrom.slice(0, 10),
+  )
+  const [timelineUntilDraft, writeTimelineUntil] = useAddressDraft(
+    timelineUntil.slice(0, 10),
+  )
   const [timelineActorDraft, setTimelineActorDraft] = useState(timelineActor)
   const [peopleSearch, setPeopleSearch] = useState('')
   const [peopleResult, setPeopleResult] = useState<{
@@ -674,6 +686,8 @@ function SessionAuditExportPage({
     )?.actorDeviceName ??
     timelineDevice
   const timelineSearch = parameters.get('search') ?? ''
+  const [timelineSearchDraft, writeTimelineSearch] =
+    useAddressDraft(timelineSearch)
   const [settledSearch, setSettledSearch] = useState(timelineSearch)
   const [timelinePage, setTimelinePage] = useState(1)
   const [timelineHasMore, setTimelineHasMore] = useState(false)
@@ -930,6 +944,7 @@ function SessionAuditExportPage({
       search: string
       name: readonly string[]
     }>,
+    options?: NavigateOptions,
   ) {
     const next = new URLSearchParams(parameters)
     for (const [key, value] of Object.entries(filters)) {
@@ -942,7 +957,7 @@ function SessionAuditExportPage({
       }
     }
     if (next.toString() !== timelineQuery) {
-      setParameters(next, { replace: true })
+      setParameters(next, { replace: true, ...options })
       return
     }
     if (timelinePage === 1) return
@@ -1159,10 +1174,14 @@ function SessionAuditExportPage({
           <Field id="audit-timeline-search" label="Search event names">
             <input
               type="search"
-              value={timelineSearch}
-              onChange={(event) =>
-                updateTimelineFilters({ search: event.currentTarget.value })
-              }
+              value={timelineSearchDraft}
+              onChange={(event) => {
+                const next = event.currentTarget.value
+                updateTimelineFilters(
+                  { search: next },
+                  writeTimelineSearch(next),
+                )
+              }}
             />
           </Field>
           <Field id="audit-timeline-category" label="Category">
@@ -1187,22 +1206,26 @@ function SessionAuditExportPage({
           <Field id="audit-timeline-from" label="From (UTC)">
             <input
               type="date"
-              value={timelineFrom.slice(0, 10)}
+              value={timelineFromDraft}
               onChange={(event) => {
                 const date = event.currentTarget.value
-                updateTimelineFilters({ from: date ? `${date}T00:00:00Z` : '' })
+                updateTimelineFilters(
+                  { from: date ? `${date}T00:00:00Z` : '' },
+                  writeTimelineFrom(date),
+                )
               }}
             />
           </Field>
           <Field id="audit-timeline-until" label="Until (UTC, exclusive)">
             <input
               type="date"
-              value={timelineUntil.slice(0, 10)}
+              value={timelineUntilDraft}
               onChange={(event) => {
                 const date = event.currentTarget.value
-                updateTimelineFilters({
-                  until: date ? `${date}T00:00:00Z` : '',
-                })
+                updateTimelineFilters(
+                  { until: date ? `${date}T00:00:00Z` : '' },
+                  writeTimelineUntil(date),
+                )
               }}
             />
           </Field>
