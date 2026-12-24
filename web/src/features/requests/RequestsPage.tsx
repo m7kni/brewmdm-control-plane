@@ -1,3 +1,4 @@
+import { localPageSize } from '../../components/local-table-page'
 import { NativeSelect } from '@m7kni/ui'
 import {
   CataloguePresentationPreview,
@@ -190,6 +191,7 @@ export function RequestsPage() {
     setParameters,
     setRequestFilterDraft,
   ])
+  const [catalogueLimit, setCatalogueLimit] = useState(localPageSize)
   const [catalogueNextCursor, setCatalogueNextCursor] = useState<string | null>(
     null,
   )
@@ -236,6 +238,7 @@ export function RequestsPage() {
       setRequestMoreFailure(null)
       if (!retainExisting) {
         contentAvailableRef.current = false
+        setCatalogueLimit(localPageSize)
         setCatalogue([])
         setCatalogueNextCursor(null)
         setRequests([])
@@ -515,7 +518,14 @@ export function RequestsPage() {
   }
 
   async function loadCatalogueMore() {
-    if (catalogueNextCursor === null || busy) return
+    if (busy) return
+    // Show the remainder of a large server page before following its cursor.
+    // Keep earlier rows mounted so an open presentation editor retains its draft.
+    if (catalogueLimit < catalogue.length) {
+      setCatalogueLimit((limit) => limit + localPageSize)
+      return
+    }
+    if (catalogueNextCursor === null) return
     const request = catalogueRequestGuard.current.begin()
     setBusy(true)
     setNotice(null)
@@ -525,6 +535,7 @@ export function RequestsPage() {
         cursor: catalogueNextCursor,
       })
       if (!catalogueRequestGuard.current.isCurrent(request)) return
+      setCatalogueLimit(catalogue.length + localPageSize)
       setCatalogue((current) => [...current, ...page.items])
       setCatalogueNextCursor(page.nextCursor)
       setCatalogueMoreFailure(null)
@@ -979,7 +990,7 @@ export function RequestsPage() {
               />
             ) : (
               <CatalogueTable
-                entries={catalogue}
+                entries={catalogue.slice(0, catalogueLimit)}
                 mayEdit={mayManage}
                 save={async (entry, value) => {
                   const presentation = await api.setPresentation(entry, value)
@@ -1020,7 +1031,8 @@ export function RequestsPage() {
                 }}
               />
             )}
-            {catalogueNextCursor === null ? null : (
+            {catalogueNextCursor === null &&
+            catalogueLimit >= catalogue.length ? null : (
               <Button
                 variant="secondary"
                 disabled={busy}
