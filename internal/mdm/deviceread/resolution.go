@@ -116,7 +116,7 @@ func (service *Service) resolveOnce(ctx context.Context, session auth.Session, d
 			return nil
 		}
 		// A read check precedes discovery. Lock authority only after acquiring
-		// the channel and the group lease, or when replaying an existing receipt.
+		// the channel and any group lease, or when replaying a receipt.
 		if delegated {
 			if err := auth.RequireAgentGrant(ctx, tx, session, authz.DeviceGroupsManage, false); err != nil {
 				if errors.Is(err, auth.ErrSessionUnavailable) {
@@ -171,12 +171,18 @@ func (service *Service) resolveOnce(ctx context.Context, session auth.Session, d
 			}
 			return ErrUnavailable
 		}
-		held, err := secrettarget.TryGroupDelivery(ctx, tx)
-		if err != nil {
-			return err
-		}
-		if !held {
-			return store.ExpectedRollback(errRaced)
+		// A browser reviewer can be limited to groups. An agent grant
+		// requires a live Owner, who is always fleet-wide. authorize
+		// locks that issuer through commit, so a scheduled group refresh
+		// can proceed while the agent records its resolution.
+		if !delegated {
+			held, err := secrettarget.TryGroupDelivery(ctx, tx)
+			if err != nil {
+				return err
+			}
+			if !held {
+				return store.ExpectedRollback(errRaced)
+			}
 		}
 		if err := authorize(); err != nil {
 			return err
