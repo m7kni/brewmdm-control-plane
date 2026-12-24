@@ -111,8 +111,8 @@ runs:
         echo "$SQLC_SHA256  $dir/sqlc.tar.gz" | sha256sum --check --strict - ||
           { echo "::error::the sqlc $version archive does not match SQLC_SHA256 in go-test-env"; exit 1; }
         tar -xzf "$dir/sqlc.tar.gz" -C "$dir" sqlc
-        "$dir/sqlc" version
-        echo "$dir" >> "$GITHUB_PATH"
+        sudo install -m 0755 "$dir/sqlc" /usr/local/bin/sqlc
+        sqlc version
     - name: Cache the test database image
       if: ${{ github.job != 'go-test-scope' && github.job != 'compile' }}
       shell: bash
