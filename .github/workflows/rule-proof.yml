@@ -1,0 +1,8 @@
+name: Rule proof
+on: workflow_dispatch
+permissions: {}
+jobs:
+  proof:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
