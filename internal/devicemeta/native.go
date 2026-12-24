@@ -229,20 +229,23 @@ func (service *Service) mutateNative(ctx context.Context, session auth.Session, 
 	digest := sha256.Sum256([]byte("brewmdm.device-metadata.idempotency/v1\x00" + action + "\x00" + key))
 	var receipt MutationReceipt
 	err = store.WithTx(ctx, service.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		// Static group exits lock departing enrolments before the group lease.
+		// Refresh authority after both waits, even for a missing enrolment.
+		_, scopeErr := mdm.LockTargetMutationScope(ctx, tx, mdm.TargetMutationPlan{EnrolmentIDs: []uuid.UUID{target}})
+		if scopeErr != nil && !errors.Is(scopeErr, pgx.ErrNoRows) && !errors.Is(scopeErr, mdm.ErrEnrolmentRetired) {
+			return ErrUnavailable
+		}
 		if err := secrettarget.LockGroupDelivery(ctx, tx); err != nil {
 			return ErrUnavailable
 		}
 		if _, err := service.authorizeMutation(ctx, tx, session, authz.FleetMetadataManage); err != nil {
 			return err
 		}
+		if scopeErr != nil {
+			return ErrNotFound
+		}
 		if err := lockMutationReceipt(ctx, tx, digest[:]); err != nil {
 			return err
-		}
-		if _, err := mdm.LockTargetMutationScope(ctx, tx, mdm.TargetMutationPlan{EnrolmentIDs: []uuid.UUID{target}}); err != nil {
-			if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, mdm.ErrEnrolmentRetired) {
-				return ErrNotFound
-			}
-			return ErrUnavailable
 		}
 		if err := requireNativeMetadataScope(ctx, tx, session, target); err != nil {
 			return err
