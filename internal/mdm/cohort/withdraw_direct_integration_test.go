@@ -550,3 +550,29 @@ func TestWithdrawAllReachesTwoThousandDirectTargets(t *testing.T) {
 		})
 	}
 }
+
+func TestWithdrawSavedProfilesRechecksDeviceScope(t *testing.T) {
+	t.Parallel()
+	f := newDirectWithdrawal(t)
+	ctx := t.Context()
+	device := f.mac(t, false)
+	f.install(t, device)
+	author := cohortSession(t, f.h, "admin")
+	preview, err := f.service.Preview(ctx, author, f.profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := WithdrawalRequest{PreviewID: preview.ID, PayloadIdentifier: f.identifier}
+	targets, err := f.withdrawer.PreviewWithdrawal(ctx, author, request)
+	if err != nil || targets.Targets.Direct != 1 {
+		t.Fatalf("preview: %+v, %v", targets, err)
+	}
+	request.SetToken = targets.SetToken
+	f.exec(t, `INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,now())`, author.UserID, f.owner.UserID)
+	if _, err := f.withdrawer.WithdrawAll(ctx, author, request, "withdraw-after-scope-change"); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("withdrawal after scope change: %v", err)
+	}
+	if got := withdrawalCount(ctx, t, f.h, `SELECT count(*) FROM mdm_profile_assignments WHERE enrolment_id=$1 AND desired_present`, device); got != 1 {
+		t.Fatalf("remaining assignments %d", got)
+	}
+}
