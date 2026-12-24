@@ -1559,6 +1559,24 @@ for (const theme of ['light', 'dark']) {
   )
 }
 
+test('group previews only suggest assignment to someone who can read groups', async () => {
+  await withTargetBuilder('?no-group-read', async (page) => {
+    await page.getByLabel('Search types').fill('com.apple.loginwindow')
+    await page.getByRole('button', { name: /Login Window/u }).click()
+    await page
+      .getByLabel('Identifier', { exact: true })
+      .fill('example.test.targets')
+    await page.getByRole('button', { name: 'Next: targets' }).click()
+    await page
+      .getByRole('checkbox', { name: 'Pilot ring', exact: true })
+      .check()
+    await expect(
+      page.getByText(/Group previews here cover Macs/u),
+    ).toBeVisible()
+    await expect(page.getByText(/Assign to a group/u)).toHaveCount(0)
+  })
+})
+
 test(
   'a new profile can preview a group and publish without a direct device assignment',
   { timeout: 60000 },
@@ -1581,16 +1599,8 @@ test(
         page.getByRole('table', { name: 'Preview targets' }),
       ).toBeVisible()
       await expect(
-        page.getByText(/Group previews here cover Macs.*layer priority/u),
+        page.getByText(/Group previews here cover Macs.*Assign to a group/u),
       ).toBeVisible()
-      await expect(
-        page.getByRole('link', {
-          name: 'assign the saved profile to a static group',
-        }),
-      ).toHaveAttribute(
-        'href',
-        /agent-credentials\/#checked-reference-only-group-assignments$/u,
-      )
       await expect(
         page.getByRole('link', { name: 'Open saved profile' }),
       ).toHaveAttribute('href', '/library/configuration/profile/' + targetID(5))

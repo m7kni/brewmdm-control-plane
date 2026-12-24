@@ -1,3 +1,5 @@
+import { Input } from '@m7kni/ui'
+import { toConsoleAPIError } from '../../lib/console-api-error'
 import { OwnershipSummary } from '../code-ownership/ownership'
 import { OwnershipSuspension } from '../code-ownership/suspension'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
@@ -105,14 +107,21 @@ function tabLinkClassName({ isActive }: { readonly isActive: boolean }) {
     : 'console-navigation__tab-link'
 }
 
-/** The priority of this group's profiles. It is never edited on this page. */
 function LayerPriority({ groupId }: { readonly groupId: string }) {
+  const { hasCapability } = useCapabilities()
   const [read, setRead] = useState<GroupLayerPriority | 'failed' | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  const [draft, setDraft] = useState('')
+  const [notice, setNotice] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [key, setKey] = useState(() => crypto.randomUUID())
   useEffect(() => {
     let active = true
     defaultAPI.readLayerPriority(groupId).then(
       (value) => {
-        if (active) setRead(value)
+        if (!active) return
+        setRead(value)
+        setDraft(String(value.priority ?? ''))
       },
       () => {
         if (active) setRead('failed')
@@ -121,12 +130,100 @@ function LayerPriority({ groupId }: { readonly groupId: string }) {
     return () => {
       active = false
     }
-  }, [groupId])
-  if (read === null) return 'Loading'
-  if (read === 'failed') return 'Not available'
-  return `${read.priority ?? 'Not set'}${
-    read.setInGit ? ' (read-only: set in Git)' : ''
-  }`
+  }, [groupId, attempt])
+  const reload = () => {
+    setRead(null)
+    setKey(crypto.randomUUID())
+    setAttempt((n) => n + 1)
+  }
+  if (read === null) return <p>Loading configuration priority</p>
+  if (read === 'failed')
+    return (
+      <p>
+        Configuration priority could not be read.{' '}
+        <Button variant="secondary" onClick={reload}>
+          Try again
+        </Button>
+      </p>
+    )
+  const value = Number(draft)
+  const valid =
+    /^-?\d+$/u.test(draft) && value >= -2147483648 && value <= 2147483647
+  const save = async () => {
+    if (!valid || saving || read.setInGit || value === read.priority) return
+    setSaving(true)
+    try {
+      const saved = await defaultAPI.setLayerPriority(
+        groupId,
+        value,
+        read.priorityRevision,
+        key,
+      )
+      setRead(saved)
+      setDraft(String(saved.priority))
+      setNotice('Priority saved.')
+      setKey(crypto.randomUUID())
+    } catch (error) {
+      const cause = toConsoleAPIError(error)?.cause
+      if (cause?.kind === 'http-status' && cause.status === 409) {
+        setNotice(
+          'The priority changed or is now set in Git. Review the latest value before saving again.',
+        )
+        reload()
+      } else
+        setNotice(
+          'Could not save the priority. Check your access and try again.',
+        )
+    } finally {
+      setSaving(false)
+    }
+  }
+  return (
+    <Panel>
+      {read.setInGit || !hasCapability('operations.create') ? (
+        <FactList
+          label="Profile settings"
+          items={[
+            {
+              label: 'Configuration priority',
+              value: `${read.priority ?? 'Not set'}${read.setInGit ? ' (read-only: set in Git)' : ''}`,
+            },
+          ]}
+        />
+      ) : (
+        <div className="flex flex-wrap items-end gap-2">
+          <Field id="group-priority" label="Configuration priority">
+            <Input
+              id="group-priority"
+              value={draft}
+              disabled={saving}
+              placeholder="Not set"
+              onChange={(e) => {
+                setDraft(e.target.value)
+                setNotice('')
+                setKey(crypto.randomUUID())
+              }}
+            />
+          </Field>
+          <Button
+            variant="secondary"
+            disabled={saving || !valid || value === read.priority}
+            onClick={() => void save()}
+          >
+            Save priority
+          </Button>
+        </div>
+      )}
+      <p className="m-0 text-sm text-ink-muted">
+        Set a priority before assigning a profile to this group. Higher numbers
+        take precedence when group settings conflict.
+      </p>
+      {draft !== '' && !valid ? (
+        <p role="alert">Enter a whole number from -2147483648 to 2147483647.</p>
+      ) : null}
+      {notice !== '' ? <p role="status">{notice}</p> : null}
+    </Panel>
+  )
 }
 
 /**
@@ -230,19 +327,6 @@ export function GroupDetailPage({
                 { label: 'Kind', value: groupKindLabel(group.kind) },
                 { label: 'Current revision', value: group.currentRevision },
                 { label: 'Members', value: group.memberCount },
-                ...(hasCapability('operations.read')
-                  ? [
-                      {
-                        label: 'Layer priority',
-                        value: (
-                          <LayerPriority
-                            key={`${group.id}:${group.ownership?.version ?? 0}:${group.ownership?.state ?? ''}`}
-                            groupId={group.id}
-                          />
-                        ),
-                      },
-                    ]
-                  : []),
                 {
                   label: 'Updated',
                   value: (
@@ -274,6 +358,12 @@ export function GroupDetailPage({
           </>
         }
       />
+      {hasCapability('operations.read') && !linuxOnly ? (
+        <LayerPriority
+          key={`${group.id}:${group.ownership?.version ?? 0}:${group.ownership?.state ?? ''}`}
+          groupId={group.id}
+        />
+      ) : null}
       {group.ownership !== null ? (
         <Panel>
           <OwnershipSummary ownership={group.ownership} />

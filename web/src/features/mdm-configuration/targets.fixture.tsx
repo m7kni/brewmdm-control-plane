@@ -113,7 +113,8 @@ const libraryPath = '/library?search=Fixture+profile'
 const editPath = `/library/configuration/declaration/${source}/edit`
 const sessionIdentity = {}
 const allDevicesScenario = fixtureMode === 'all-devices'
-const groupOnly = fixtureMode === 'group-only'
+const groupOnly =
+  fixtureMode === 'group-only' || fixtureMode === 'no-group-read'
 const previewRetry = fixtureMode === 'preview-retry'
 let previewAttempts = 0
 let publicationAttempts = 0
@@ -850,6 +851,9 @@ function render(identity: object) {
           ? blockCapabilities
           : walk || groupOnly
             ? [
+                ...(fixtureMode === 'group-only'
+                  ? ['device-groups.read' as const]
+                  : []),
                 'fleet.read',
                 'operations.read',
                 'operations.create',

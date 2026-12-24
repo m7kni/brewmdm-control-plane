@@ -166,6 +166,44 @@ VALUES($1,'com.example.library-profile',$2,'Saved Wi-Fi',$3,$4,ARRAY['com.apple.
 	if err := json.Unmarshal(preview.Body.Bytes(), &count); preview.Code != http.StatusOK || err != nil || count.Eligible != 0 || count.Excluded != 0 {
 		t.Fatalf("valid saved profile with no mobile enrolments: status %d, counts %+v, error %v", preview.Code, count, err)
 	}
+	t.Run("static group preview needs a numbered revision and never assigns it", func(t *testing.T) {
+		group := uuid.NewString()
+		f.exec(t, `WITH seeded AS (
+		INSERT INTO device_groups(id,name,current_revision,created_by_user_id,created_at,updated_at)
+		VALUES($1,'Fixture group',1,$2,now(),now()) RETURNING id,name
+	)
+	INSERT INTO device_group_revisions(group_id,revision,name_snapshot,membership_digest,created_by_user_id,created_at)
+	SELECT id,1,name,decode(repeat('ab',32),'hex'),$2,now() FROM seeded`, group, assignmentOwner)
+
+		body := `{"libraryProfileId":"` + old.String() + `","groupId":"` + group + `"}`
+		f.exec(t, `INSERT INTO mdm_profile_library_revisions(profile_id,profile_identifier,revision,reinstall) VALUES($1,'com.example.library-profile',1,true)`, old)
+		response := request(http.MethodPost, path+"/group-preview", body)
+		var counts map[string]int
+		if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &counts) != nil || len(counts) != 5 {
+			t.Fatalf("preview status %d, counts %v", response.Code, counts)
+		}
+		for key, n := range counts {
+			if n != 0 {
+				t.Errorf("%s=%d for empty group", key, n)
+			}
+		}
+		endpoint := uuid.New()
+		f.exec(t, `INSERT INTO managed_endpoints(id,name,endpoint_update_variant,status,created_at,enrollment_approving_owner_user_id,platform,homebrew_prefix)
+        VALUES($1,'Fixture endpoint','test','active',clock_timestamp(),$2,'macos','/opt/homebrew')`, endpoint, assignmentOwner)
+		f.exec(t, `INSERT INTO device_group_membership_spans(group_id,added_revision,endpoint_id) VALUES($1,1,$2)`, group, endpoint)
+		response = request(http.MethodPost, path+"/group-preview", body)
+		var unlinked layercompose.GroupProfilePreview
+		if err := json.Unmarshal(response.Body.Bytes(), &unlinked); response.Code != http.StatusOK || err != nil || unlinked != (layercompose.GroupProfilePreview{Unlinked: 1}) {
+			t.Fatalf("unlinked endpoint status %d, counts %+v, error %v", response.Code, unlinked, err)
+		}
+		if bad := request(http.MethodPost, path+"/group-preview", strings.Replace(body, old.String(), newer.String(), 1)); bad.Code != http.StatusNotFound {
+			t.Errorf("unnumbered profile preview status %d", bad.Code)
+		}
+		var changed bool
+		if err := pool.QueryRow(f.ctx, `SELECT EXISTS(SELECT 1 FROM mdm_layer_assignments WHERE group_id=$1)`, group).Scan(&changed); err != nil || changed {
+			t.Fatalf("preview wrote assignment %v, error %v", changed, err)
+		}
+	})
 	const prefix = `{"authoringKind":"profile","selector":{"kind":"all-devices","platform":"macos"},"displayName":"Saved Wi-Fi","claim":`
 	if mixed := request(http.MethodPost, path, prefix+`{"libraryProfileId":"`+old.String()+`","absentKeys":[]}}`); mixed.Code != http.StatusBadRequest {
 		t.Fatalf("mixed library reference status %d, want 400", mixed.Code)

@@ -33,8 +33,6 @@ export const connectorGuideHrefs = {
 /** Where packages are kept, and how to move them. */
 export const packageStorageGuideHref = `${controlPlaneDocs}guide/self-hosting/package-storage/#shared-package-storage`
 
-export const groupProfileAssignmentHref = `${controlPlaneDocs}agent-credentials/#checked-reference-only-group-assignments`
-
 /** Moving devices here from another MDM, by managed migration or by hand. */
 export const movingFromAnotherMDMHref = `${controlPlaneDocs}guide/apple-mdm-onboarding/moving-from-another-mdm/`
 

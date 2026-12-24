@@ -426,3 +426,74 @@ test('account-driven enrolment shows where to sign in and how to check discovery
     group.getByRole('link', { name: 'Check account-driven enrolment setup' }),
   ).toHaveAttribute('href', /apple-mdm-onboarding\/#account-driven-enrolment$/u)
 })
+
+test('group delivery matches a reported phone name to its enrolment', async ({
+  page,
+}) => {
+  const assignmentId = '33333333-3333-4333-8333-333333333331'
+  const groupId = '33333333-3333-4333-8333-333333333332'
+  const enrolmentId = '33333333-3333-4333-8333-333333333334'
+  await page.route('**/api/v1/mdm/enrolments*', (route) => {
+    const original = consoleAnswer('/api/v1/mdm/enrolments').enrolments[0]
+    return route.fulfill({
+      json: {
+        enrolments: [
+          {
+            ...original,
+            enrolmentId,
+            platform: 'ios',
+            modelFamily: 'iPhone',
+            deviceName: 'Pilot phone',
+            state: 'active',
+          },
+        ],
+        nextCursor: null,
+      },
+    })
+  })
+  await page.route('**/api/v1/mdm/layer-assignments', (route) =>
+    route.fulfill({
+      json: {
+        items: [
+          {
+            assignmentId,
+            groupId,
+            displayName: 'Pilot settings',
+            groupName: 'Pilot group',
+            currentRevision: 1,
+            ownership: null,
+          },
+        ],
+        nextCursor: null,
+      },
+    }),
+  )
+  await page.route(
+    `**/api/v1/mdm/layer-assignments/${assignmentId}/members`,
+    (route) =>
+      route.fulfill({
+        json: {
+          assignmentId,
+          items: [
+            {
+              enrolmentId,
+              deviceName: null,
+              membership: 'member',
+              state: 'effective',
+              selectedRoute: 'imperative',
+              updatedAt: at,
+            },
+          ],
+          nextCursor: null,
+        },
+      }),
+  )
+  await page.goto('/library/configuration/import')
+  await expect(page.getByRole('option', { name: 'Pilot phone' })).toHaveCount(1)
+  await page
+    .getByRole('button', { name: 'View delivery for Pilot settings' })
+    .click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('effective')
+  await expect(dialog).toContainText('Pilot phone')
+})

@@ -18,9 +18,8 @@ import {
   SettingOverlapNotice,
   type PublishedOverlapTarget,
 } from './SettingOverlapNotice'
-import { DocumentationLink } from '../../components/documentation-link'
-import { groupProfileAssignmentHref } from '../../lib/runbook-links'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
+import { useCanAssignProfileToGroup } from './AssignProfileToGroup'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import { currentProtectedRelayProof } from '../../auth/protected-relay-proof'
 import { AuthClientError, createAuthClient } from '../../auth-client'
@@ -2574,6 +2573,7 @@ export function TargetsStep({
   ) => Promise<Saved | null>
   readonly onRetry: () => void
 }) {
+  const canAssignGroup = useCanAssignProfileToGroup()
   const { list: enrolments, truncated: enrolmentsTruncated } = useEnrolments()
   const [choices, setChoices] = useState<cohort.Choices | 'failed' | null>(null)
   const [groupQuery, setGroupQuery] = useState('')
@@ -2971,12 +2971,10 @@ export function TargetsStep({
             <div className="font-medium">Fleet groups</div>
             {type.family === 'profile' && grouped ? (
               <p className="m-0">
-                Group previews here cover Macs. For iPhones and iPads, use the
-                API to check the group’s layer priority. Set it if missing, then{' '}
-                <DocumentationLink href={groupProfileAssignmentHref}>
-                  assign the saved profile to a static group
-                </DocumentationLink>
-                .
+                Group previews here cover Macs.{' '}
+                {canAssignGroup
+                  ? 'For iPhones and iPads, open the saved profile and choose Assign to a group.'
+                  : 'Ask an administrator to assign the saved profile to iPhones and iPads.'}
                 {saved?.kind === 'profile' && !pending ? (
                   <>
                     {' '}
