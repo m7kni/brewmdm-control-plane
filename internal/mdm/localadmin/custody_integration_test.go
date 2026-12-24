@@ -908,6 +908,10 @@ func TestClosedAdminChangeWaitsForDevice(t *testing.T) {
 		if _, err := rotate(other); err == nil {
 			t.Fatal("second rotation accepted")
 		}
+		status := x.status(t, other, id)
+		if status.CredentialID != nil || len(status.Credentials) != 2 || status.Credentials[0].State != localadmin.StateUncertain || status.Credentials[1].State != localadmin.StateUncertain {
+			t.Error("both possible passwords must be uncertain")
+		}
 		if expiry {
 			x.exec(t, `UPDATE mdm_commands SET expires_at=clock_timestamp()-interval '1 minute' WHERE command_uuid=$1`, r.CommandUUID.String())
 			if c, ok := credentialState(x.status(t, other, id), r.CredentialID); !ok || c.State != localadmin.StateUncertain {

@@ -1,6 +1,6 @@
 -- brewmdm-migration: 318
 -- from-digest: 3962984c2cd708eee01c63d52857ad328c6d33e95c715ccae4866ae72b2249c9
--- to-digest: 4b2b4adf165ec8006dae53840fcc3dca685441af8a4aad03ece7debfab990dfb
+-- to-digest: 78cace9b3f0af60fdea27483dec3a575dbae1610e5e60569a03fdb3a77e938d2
 -- Resolve a scheduled operation or campaign without walking past schedules.
 CREATE INDEX operation_schedules_operation_idx ON public.operation_schedules(operation_id)
     WHERE operation_id IS NOT NULL;
@@ -33,9 +33,16 @@ GRANT UPDATE (closed_reason) ON public.command_targets TO brewmdm_app;
 -- can count as a known remote. A queued tap without a delivery attempt
 -- cannot have a result, so record its closure separately from results.
 ALTER TABLE public.tap_operations ADD COLUMN requires_software_manage boolean;
-ALTER TABLE public.tap_operation_targets ADD COLUMN closed_reason text,
+-- The previous server sends queued or offered targets. Use its failed
+-- terminal state even for a request closed before its first offer.
+ALTER TABLE public.tap_operation_targets
+    ADD COLUMN closed_reason text,
+    DROP CONSTRAINT tap_operation_targets_check2,
+    ADD CONSTRAINT tap_target_attempt CHECK (
+        (state = 'queued' OR closed_reason IS NOT NULL) = (current_delivery_attempt_id IS NULL)
+    ) NOT VALID,
     ADD CONSTRAINT tap_target_closed_reason CHECK (
-        closed_reason IS NULL OR closed_reason = 'requester-ended'
+        closed_reason IS NULL OR (closed_reason = 'requester-ended' AND state = 'failed')
     ) NOT VALID;
 GRANT UPDATE (closed_reason) ON public.tap_operation_targets TO brewmdm_app;
 ALTER TABLE public.operation_targets ADD COLUMN requires_software_manage boolean;

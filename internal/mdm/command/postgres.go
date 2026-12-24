@@ -925,6 +925,14 @@ selectNext:
 			if _, err := tx.Exec(ctx, `UPDATE mdm_enrolment_queue SET state='cancelled',closed_reason='requester-ended',updated_at=$2 WHERE id=$1`, id, now); err != nil {
 				return Reply{}, err
 			}
+			if next.RequestType == "EraseDevice" {
+				// Both profile and ADE handoffs occupy the channel until terminal.
+				// Retain the row so the command can never become an ordinary erase.
+				if _, err := tx.Exec(ctx, `UPDATE mdm_rts_successor_handoffs SET state='revoked',terminal_at=$2
+     WHERE command_id=$1 AND state IN ('queued','delivered')`, next.CommandID, now); err != nil {
+					return Reply{}, err
+				}
+			}
 			if next.RequestType == "DeclarativeManagement" {
 				if err := replaceClosedSync(ctx, tx, queries, next.EnrolmentID, next.QueueID); err != nil {
 					return Reply{}, err

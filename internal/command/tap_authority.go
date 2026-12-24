@@ -88,8 +88,7 @@ WHERE NOT EXISTS(SELECT 1 FROM device_homebrew_inventory_current_packages packag
   WHERE package.device_id=endpoint.id AND lower(package.tap_key)=ANY($2::text[]))
 AND NOT EXISTS(SELECT 1 FROM tap_operation_targets target JOIN tap_operations operation ON operation.id=target.operation_id
   WHERE target.endpoint_id=endpoint.id AND target.state='succeeded' AND lower(operation.tap_name)=ANY($2::text[])
-  AND operation.git_remote_url=(SELECT newest.git_remote_url FROM tap_operations newest WHERE lower(newest.tap_name)=ANY($2::text[])
-    ORDER BY newest.created_at DESC,newest.id DESC LIMIT 1))`, endpoints, tapNames(identity))
+)`, endpoints, tapNames(identity))
 	if err != nil {
 		return false, err
 	}
@@ -113,7 +112,7 @@ AND NOT EXISTS(SELECT 1 FROM tap_operation_targets target JOIN tap_operations op
 // TapSetUp reports whether a tap is already set up with exactly this remote for
 // every endpoint. A tap is its name and its remote together, so a known name
 // with another remote is a new tap. One is set up when it is a tap Homebrew
-// itself provides, when the newest tap operation for its name used this remote,
+// itself provides, when the latest successful install on the endpoint used this remote,
 // or when the policy selected for each endpoint trusts it with this remote.
 // Exclude the operation being checked so it cannot authorise itself.
 func TapSetUp(ctx context.Context, tx pgx.Tx, name, remote string, endpoints []uuid.UUID, exclude uuid.UUID) (bool, error) {
@@ -124,23 +123,25 @@ func TapSetUp(ctx context.Context, tx pgx.Tx, name, remote string, endpoints []u
 	if official, ok := taptrust.DefaultRemote(identity); ok && remote == official && (identity == "homebrew/core" || identity == "homebrew/cask") {
 		return true, nil
 	}
-	var newest string
-	err := tx.QueryRow(ctx, `SELECT git_remote_url FROM tap_operations WHERE lower(tap_name)=ANY($1::text[]) AND id<>$2
-ORDER BY created_at DESC,id DESC LIMIT 1`, tapNames(identity), exclude).Scan(&newest)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+	rows, err := tx.Query(ctx, `SELECT e.id FROM unnest($1::uuid[]) e(id)
+WHERE (SELECT o.git_remote_url FROM tap_operation_targets t JOIN tap_operations o ON o.id=t.operation_id
+    WHERE t.endpoint_id=e.id AND t.state='succeeded' AND lower(o.tap_name)=ANY($2::text[]) AND o.id<>$3
+    ORDER BY t.terminal_at DESC,o.id DESC LIMIT 1) IS DISTINCT FROM $4`, endpoints, tapNames(identity), exclude, remote)
+	if err != nil {
 		return false, err
 	}
-	if err == nil && newest == remote {
-		return true, nil
+	missing, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil || len(missing) == 0 {
+		return err == nil, err
 	}
-	selected, err := policyservice.SelectedTapRemotes(ctx, tx, endpoints)
+	selected, err := policyservice.SelectedTapRemotes(ctx, tx, missing)
 	if errors.Is(err, policyservice.ErrPolicyNotFound) || errors.Is(err, policyservice.ErrPolicyUnavailable) {
 		return false, nil
 	}
 	if err != nil {
 		return false, err
 	}
-	for _, endpoint := range endpoints {
+	for _, endpoint := range missing {
 		if selected[endpoint][identity] != remote {
 			return false, nil
 		}

@@ -30,9 +30,16 @@ GRANT UPDATE (closed_reason) ON public.command_targets TO brewmdm_app;
 -- can count as a known remote. A queued tap without a delivery attempt
 -- cannot have a result, so record its closure separately from results.
 ALTER TABLE public.tap_operations ADD COLUMN requires_software_manage boolean;
-ALTER TABLE public.tap_operation_targets ADD COLUMN closed_reason text,
+-- The previous server sends queued or offered targets. Use its failed
+-- terminal state even for a request closed before its first offer.
+ALTER TABLE public.tap_operation_targets
+    ADD COLUMN closed_reason text,
+    DROP CONSTRAINT tap_operation_targets_check2,
+    ADD CONSTRAINT tap_target_attempt CHECK (
+        (state = 'queued' OR closed_reason IS NOT NULL) = (current_delivery_attempt_id IS NULL)
+    ) NOT VALID,
     ADD CONSTRAINT tap_target_closed_reason CHECK (
-        closed_reason IS NULL OR closed_reason = 'requester-ended'
+        closed_reason IS NULL OR (closed_reason = 'requester-ended' AND state = 'failed')
     ) NOT VALID;
 GRANT UPDATE (closed_reason) ON public.tap_operation_targets TO brewmdm_app;
 ALTER TABLE public.operation_targets ADD COLUMN requires_software_manage boolean;

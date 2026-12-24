@@ -1014,8 +1014,12 @@ func TestClosedRecoveryChangeWaitsForDevice(t *testing.T) {
 		x := newHarness(t)
 		owner, other := x.session(t, "owner"), x.session(t, "owner")
 		id, _ := x.enrol(t, appleSiliconMac)
+		if _, err := x.service.RequestChange(t.Context(), owner, id, change(recoverylock.OperationSet), key()); err != nil {
+			t.Fatal(err)
+		}
+		x.complete(t, id, true)
 		set := func(who auth.Session) (recoverylock.Receipt, error) {
-			return x.service.RequestChange(t.Context(), who, id, change(recoverylock.OperationSet), key())
+			return x.service.RequestChange(t.Context(), who, id, change(recoverylock.OperationRotate), key())
 		}
 		r, err := set(owner)
 		if err != nil {
@@ -1034,6 +1038,13 @@ func TestClosedRecoveryChangeWaitsForDevice(t *testing.T) {
 		// RequestChange runs custody settlement before deciding on a second change.
 		if _, err := set(other); !errors.Is(err, recoverylock.ErrConflict) {
 			t.Fatalf("second change: %v", err)
+		}
+		status := x.status(t, other, id)
+		if status.Readiness.Ready || status.Readiness.Credential != recoverylock.CredentialUncertain {
+			t.Errorf("readiness with answer outstanding: %+v", status.Readiness)
+		}
+		if len(status.Credentials) != 2 || status.Credentials[0].State != recoverylock.StateUncertain || status.Credentials[1].State != recoverylock.StateUncertain {
+			t.Error("both possible passwords must be uncertain")
 		}
 		if expiry {
 			x.exec(t, `UPDATE mdm_commands SET expires_at=clock_timestamp()-interval '1 minute' WHERE command_uuid=$1`, r.CommandUUID.String())

@@ -844,8 +844,9 @@ func TestTapDeliveryAccessAtLeaseExpiry(t *testing.T) {
 					exec(`INSERT INTO tap_operation_targets(operation_id,endpoint_id,active_key_id,active_key_fingerprint,authority_version,policy_effective_revision,policy_envelope_digest,state,created_at)
  SELECT $2,endpoint_id,active_key_id,active_key_fingerprint,authority_version,policy_effective_revision,policy_envelope_digest,'queued',created_at-interval '1 minute' FROM tap_operation_targets WHERE operation_id=$1`, offer.OperationID, prior)
 					if change == "legacyKnown" {
-						exec(`INSERT INTO tap_operation_delivery_attempts(id,operation_id,endpoint_id,offer_digest,offer_json,state,offered_at,lease_expires_at)
- SELECT gen_random_uuid(),$2,endpoint_id,offer_digest,offer_json,'lease-lost',offered_at-interval '6 minutes',offered_at-interval '4 minutes' FROM tap_operation_delivery_attempts WHERE operation_id=$1`, offer.OperationID, prior)
+						exec(`INSERT INTO tap_operation_delivery_attempts(id,operation_id,endpoint_id,offer_digest,offer_json,state,offered_at,lease_expires_at,completed_at)
+ SELECT gen_random_uuid(),$2,endpoint_id,offer_digest,offer_json,'completed',offered_at-interval '6 minutes',offered_at-interval '4 minutes',offered_at-interval '5 minutes' FROM tap_operation_delivery_attempts WHERE operation_id=$1`, offer.OperationID, prior)
+						exec(`UPDATE tap_operation_targets SET state='succeeded',terminal_at=clock_timestamp(),terminal_disposition='succeeded',current_delivery_attempt_id=(SELECT id FROM tap_operation_delivery_attempts WHERE operation_id=$1) WHERE operation_id=$1`, prior)
 					}
 
 				}

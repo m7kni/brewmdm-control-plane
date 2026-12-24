@@ -242,8 +242,20 @@ func (s *Service) Status(ctx context.Context, session auth.Session, enrolment uu
 		}
 		listed := slices.Concat(held, failed)
 		newestFirst(listed)
+		// Versions are newest first. Until the device settles a sent
+		// change, neither possible password is known to be current.
+		uncertain := false
 		for _, v := range listed {
-			out.Credentials = append(out.Credentials, Credential{CredentialID: v.id, Operation: v.operation, State: v.effective(), GenerationCurrent: v.fresh(), Revealable: v.revealable(), RequestedAt: v.requestedAt, ResolvedAt: v.resolvedAt})
+			state := v.effective()
+			if v.fresh() && v.requesterClosed && (state == StatePending || state == StateUncertain) {
+				uncertain = true
+				state = StateUncertain
+			}
+			if uncertain && state == StateCurrent && v.fresh() {
+				state = StateUncertain
+				out.CredentialID = nil
+			}
+			out.Credentials = append(out.Credentials, Credential{CredentialID: v.id, Operation: v.operation, State: state, GenerationCurrent: v.fresh(), Revealable: v.revealable(), RequestedAt: v.requestedAt, ResolvedAt: v.resolvedAt})
 		}
 		block, _, err := rotationEligibility(ctx, tx, facts, enrolment, false)
 		if err != nil {

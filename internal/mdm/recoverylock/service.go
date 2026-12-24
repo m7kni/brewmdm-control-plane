@@ -205,8 +205,20 @@ func (s *Service) Status(ctx context.Context, session auth.Session, enrolment uu
 		if err != nil {
 			return err
 		}
+		// Versions are newest first. Until the device settles a sent
+		// change, neither possible password is known to be current.
+		uncertain := false
 		for _, v := range listed {
-			out.Credentials = append(out.Credentials, Credential{CredentialID: v.id, Operation: v.operation, State: v.effective(), GenerationCurrent: v.fresh(), Revealable: v.revealable() && mayReveal(enrolment, facts, v), RequestedAt: v.requestedAt, ResolvedAt: v.resolvedAt})
+			state := v.effective()
+			if v.fresh() && v.requesterClosed && (state == StatePending || state == StateUncertain || state == StateVerifying) {
+				uncertain = true
+				state = StateUncertain
+			}
+			if uncertain && state == StateCurrent && v.fresh() {
+				state = StateUncertain
+
+			}
+			out.Credentials = append(out.Credentials, Credential{CredentialID: v.id, Operation: v.operation, State: state, GenerationCurrent: v.fresh(), Revealable: v.revealable() && mayReveal(enrolment, facts, v), RequestedAt: v.requestedAt, ResolvedAt: v.resolvedAt})
 		}
 		return nil
 	})

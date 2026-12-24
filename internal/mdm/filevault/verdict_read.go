@@ -155,7 +155,12 @@ func ReadVerdict(ctx context.Context, reader verdictReader, device string, now t
 		e.ConfirmedAt = *confirmed
 	}
 	e.ConfirmedOnCurrentEnrolment = confirmedEnrolment != nil && *confirmedEnrolment == enrolment
-	err = reader.QueryRow(ctx, `SELECT state FROM mdm_filevault_rotations WHERE device_channel_id=$1 AND enrolment_id=$2 AND state IN ('queued','in_flight','awaiting_confirmation','unknown_outcome') ORDER BY requested_at DESC LIMIT 1`, device, enrolment).Scan(&e.Rotation)
+	err = reader.QueryRow(ctx, `SELECT CASE WHEN r.state IN ('queued','in_flight') AND EXISTS (
+ SELECT FROM mdm_enrolment_queue q WHERE q.command_id=r.command_id AND q.enrolment_id=r.enrolment_id
+ AND q.closed_reason='requester-ended' AND q.attempts>0
+) THEN 'unknown_outcome' ELSE r.state END
+FROM mdm_filevault_rotations r WHERE device_channel_id=$1 AND enrolment_id=$2
+ AND state IN ('queued','in_flight','awaiting_confirmation','unknown_outcome') ORDER BY requested_at DESC LIMIT 1`, device, enrolment).Scan(&e.Rotation)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return Verdict{}, err
 	}

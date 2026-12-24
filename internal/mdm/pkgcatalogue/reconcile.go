@@ -1120,7 +1120,7 @@ func (s *Service) reconcileOne(ctx context.Context, who actor, session auth.Sess
 				return startScript()
 			}
 			desired := evaluated.desired
-			delivery, err := s.apps.CreateCatalogueTx(ctx, tx, scope, session, appinstall.Input{
+			delivery, err := s.apps.CreateAssignedCatalogueTx(ctx, tx, scope, session, appinstall.Input{
 				EnrolmentID:      enrolment.String(),
 				Package:          appinstall.Package{URL: s.packageURL(desired), SHA256: desired.sha256, Size: desired.size},
 				BundleIdentifier: item.bundle,

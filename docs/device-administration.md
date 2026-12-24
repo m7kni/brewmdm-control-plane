@@ -91,8 +91,17 @@ Restoring access leaves it closed. This also applies to turning off Lost Mode, u
 account and removing an app after a direct unassignment. Another person with the required access
 can submit a fresh request. **Operations** shows recent tap closures and the affected devices.
 
-A device may report a result after closure. BrewMDM records the reply and acts on the first
-final result, including any returned recovery key. The command stays closed.
+If BrewMDM sent an MDM command before closing it because access ended, it records late replies
+and acts on the first final reply. The command stays closed. Closing a Return to Service erase
+also frees the device for a new request.
+
+A Mac may already have changed its FileVault key, Recovery Lock password or local administrator
+password. BrewMDM shows the change as uncertain and holds off another change until the Mac
+answers or the command expires. Expiry leaves the outcome unconfirmed. BrewMDM stores a valid
+returned FileVault key for confirmation.
+
+BrewMDM checks permission to publish an app assignment when you publish it. The assignment
+continues to install the app if you later lose access.
 
 ## Managed scripts
 

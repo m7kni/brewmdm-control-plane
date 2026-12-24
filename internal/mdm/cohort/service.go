@@ -292,6 +292,21 @@ func (s *Service) publish(ctx context.Context, session auth.Session, previewID, 
 		if !now.Before(expires) || json.Unmarshal(raw, &original) != nil || json.Unmarshal(requestRaw, &request) != nil {
 			return ErrConflict
 		}
+		var extra []authz.Capability
+		for _, workload := range request.Workloads {
+			if workload.Kind == AppWorkload {
+				extra = []authz.Capability{authz.SoftwareManage}
+				if session.AgentGrant != nil {
+					err = auth.RequireAgentGrant(ctx, tx, session, authz.OperationsCreate, true, extra...)
+				} else {
+					err = auth.RequireRoutineSessionCapability(ctx, tx, actor, sid, now, authz.SoftwareManage)
+				}
+				if err != nil {
+					return ErrForbidden
+				}
+				break
+			}
+		}
 		if err = requireComparablePreview(ctx, tx, previewID); err != nil {
 			return err
 		}
@@ -513,10 +528,10 @@ func (s *Service) publish(ctx context.Context, session auth.Session, previewID, 
 			return err
 		}
 		if session.AgentGrant != nil {
-			return closeAgentPublicationWriter(ctx, tx, session, expires)
+			return closeAgentPublicationWriter(ctx, tx, session, expires, extra...)
 		}
 		principal, err := closeBrowserPublicationWriter(ctx, tx, actor, sid, expires)
-		if err != nil || (override != "" && principal.Role != authz.Owner) || (len(acks) > 0 && principal.Role != authz.Owner && principal.Role != authz.Admin) {
+		if err != nil || (len(extra) > 0 && !principal.Capabilities.Has(authz.SoftwareManage)) || (override != "" && principal.Role != authz.Owner) || (len(acks) > 0 && principal.Role != authz.Owner && principal.Role != authz.Admin) {
 			return ErrForbidden
 		}
 		return nil

@@ -225,7 +225,8 @@ func (store *Store) NextOffer(ctx context.Context, binding DeviceBinding) (proto
 			}
 		}
 		if !allowed {
-			if _, err := tx.Exec(ctx, `UPDATE tap_operation_targets SET closed_reason='requester-ended' WHERE operation_id=$1 AND endpoint_id=$2`, operationID, endpointID); err != nil {
+			if _, err := tx.Exec(ctx, `UPDATE tap_operation_targets SET state='failed',terminal_at=$3,terminal_disposition='failed',closed_reason='requester-ended'
+ WHERE operation_id=$1 AND endpoint_id=$2 AND state='queued'`, operationID, endpointID, now); err != nil {
 				return storeFault(err)
 			}
 			if err := store.audit.RecordTargetTerminal(ctx, tx, operationID.String(), endpointID.String(), "failed", now); err != nil {
