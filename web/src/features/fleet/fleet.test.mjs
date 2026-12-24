@@ -8770,13 +8770,14 @@ test('bulk bar offers tag changes to those who manage fleet metadata', async () 
     ids: [model.agent.id],
     skipped: 1,
   })
-  const render = (capability) =>
+  const render = (capability, tagsLocked = false) =>
     renderToStaticMarkup(
       createElement(
         MemoryRouter,
         null,
         createElement(bulkBar.DevicesBulkBar, {
           rows: [model],
+          tagsLocked,
           hasCapability: (value) => value === capability,
           api: {},
           groupsAPI: {},
@@ -8785,6 +8786,9 @@ test('bulk bar offers tag changes to those who manage fleet metadata', async () 
         }),
       ),
     )
+  const locked = render('fleet.metadata.manage', true)
+  assert.doesNotMatch(locked, /Add tag|Remove tag/)
+  assert.match(locked, /Tags are read-only.*fleet-wide access/)
   const allowed = render('fleet.metadata.manage')
   assert.match(allowed, /Add tag/)
   assert.match(allowed, /Remove tag/)
@@ -11512,4 +11516,30 @@ test('device activity reads one matching target for each of 50 full operations',
   )
   assert.ok(result.every((row) => row.targets[0].endpointId === testDeviceId))
   assert.deepEqual({ requests, rows }, { requests: 50, rows: 50 })
+})
+
+test('a field that determines device access is read-only beside an editable field', async (t) => {
+  const render = mountRecordPanel(t, DeviceDetailsPanel, {
+    deviceId: testDeviceId,
+    canManage: true,
+    client: {
+      read: async () => ({
+        deviceId: testDeviceId,
+        readOnlyFields: ['department', 'tags'],
+        details: { department: 'Office', location: 'Leeds', tags: ['loan'] },
+        appleBusiness: { state: 'not_configured' },
+      }),
+    },
+  })
+  await settleRead()
+  const input = (value) =>
+    findElement(
+      render(),
+      (node) => tagOf(node) === 'input' && node.props.value === value,
+    )
+  assert.equal(input('Office').props.readOnly, true)
+  assert.ok(!input('Leeds').props.readOnly)
+  const markup = renderRoutedMarkup(render())
+  assert.match(markup, /fleet-wide access/)
+  assert.doesNotMatch(markup, /Add a tag/)
 })

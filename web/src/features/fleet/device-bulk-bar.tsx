@@ -638,6 +638,7 @@ export interface DevicesBulkBarProps {
     | 'getMDMCommandHistory'
   >
   readonly groupsAPI: Pick<DeviceGroupsAPI, 'read' | 'revise' | 'appRemovals'>
+  readonly tagsLocked?: boolean
   readonly tagsClient?: Pick<DeviceDetailsClient, 'changeTags'>
   readonly scriptsClient?: Pick<ManagedScriptsApiClient, 'list' | 'runNow'>
   readonly groups: readonly DeviceGroup[]
@@ -659,6 +660,7 @@ export function DevicesBulkBar({
   offerRename = false,
   api,
   groupsAPI,
+  tagsLocked = false,
   tagsClient,
   scriptsClient,
   groups,
@@ -1249,12 +1251,19 @@ export function DevicesBulkBar({
           ))
         : null}
       {allowedSelection && hasCapability('fleet.metadata.manage') ? (
-        <BulkTagActions
-          rows={rows}
-          client={tagsClient}
-          onChanged={onChanged}
-          onNotice={setNotice}
-        />
+        tagsLocked ? (
+          <p>
+            Tags are read-only because changing who can manage devices requires
+            fleet-wide access.
+          </p>
+        ) : (
+          <BulkTagActions
+            rows={rows}
+            client={tagsClient}
+            onChanged={onChanged}
+            onNotice={setNotice}
+          />
+        )
       ) : null}
       {allowedSelection &&
       platform === 'macos' &&

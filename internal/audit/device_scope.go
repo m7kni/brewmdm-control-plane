@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -17,14 +18,16 @@ const UserDeviceScopeChanged FoundationEventName = "access.user.device-scope.cha
 type userDeviceScopeEntry struct {
 	actor, subject uuid.UUID
 	groups         []uuid.UUID
+	at             time.Time
 }
 
 func (userDeviceScopeEntry) auditEntry() {}
 
 // NewUserDeviceScopeChanged records the scope a person now has: the given
 // device groups, or fleet-wide when groups is nil.
-func NewUserDeviceScopeChanged(actor, subject uuid.UUID, groups []uuid.UUID) (Entry, error) {
-	entry := userDeviceScopeEntry{actor: actor, subject: subject}
+// Use the same instant for any commands withdrawn by this change.
+func NewUserDeviceScopeChanged(actor, subject uuid.UUID, groups []uuid.UUID, at time.Time) (Entry, error) {
+	entry := userDeviceScopeEntry{actor: actor, subject: subject, at: at}
 	if groups != nil {
 		entry.groups = slices.Clone(groups)
 		slices.SortFunc(entry.groups, func(a, b uuid.UUID) int { return slices.Compare(a[:], b[:]) })
@@ -37,7 +40,7 @@ func NewUserDeviceScopeChanged(actor, subject uuid.UUID, groups []uuid.UUID) (En
 
 func (entry userDeviceScopeEntry) record() (postgresAuditRecord, error) {
 	invalid := errors.New("device scope audit entry is invalid")
-	if entry.actor == uuid.Nil || entry.subject == uuid.Nil || entry.actor == entry.subject || (entry.groups != nil && len(entry.groups) == 0) {
+	if !validAuditOccurredAt(entry.at) || entry.actor == uuid.Nil || entry.subject == uuid.Nil || entry.actor == entry.subject || (entry.groups != nil && len(entry.groups) == 0) {
 		return postgresAuditRecord{}, invalid
 	}
 	var groups []string
@@ -55,7 +58,7 @@ func (entry userDeviceScopeEntry) record() (postgresAuditRecord, error) {
 		return postgresAuditRecord{}, err
 	}
 	return postgresAuditRecord{
-		eventType: string(UserDeviceScopeChanged), data: data,
+		eventType: string(UserDeviceScopeChanged), data: data, occurredAt: entry.at,
 		actor:   pgtype.UUID{Bytes: entry.actor, Valid: true},
 		subject: pgtype.UUID{Bytes: entry.subject, Valid: true},
 	}, nil

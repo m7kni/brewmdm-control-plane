@@ -2,6 +2,7 @@ package mdmcommandsuite
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -17,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/deviceread"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/settings"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 	"github.com/micromdm/plist"
@@ -568,4 +570,74 @@ func TestMDMSettingsCommandsEnrolmentAuthorityParity(t *testing.T) {
 	}
 	// Two posts are accepted: the fresh and the day-old proof.
 	assertSettingsEffects(t, h, 2)
+}
+
+func TestAccessGroupIPadName(t *testing.T) {
+	router, token, csrf, h := settingsCommandsRouter(t)
+	ctx := t.Context()
+	_, actor, _ := settingsNamedService(ctx, t, h)
+	settingsExec(t, h, `UPDATE mdm_enrolments SET supervised=true; UPDATE mdm_devices SET model_family='iPad'; UPDATE users SET role='operator'`)
+	owner := uuid.NewString()
+	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, owner); err != nil {
+		t.Fatal(err)
+	}
+	group := testdb.EnrolmentAccessGroup(t, h, owner, actor.UserID, settingsTestEnrolment)
+	reader, err := deviceread.NewService(h.ApplicationPool(), deviceread.ProfileIdentity{Identifier: "app.brewmdm.enrollment", UUID: uuid.NewString()}, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader.WithEnrolmentRuntime(true, true).WithSettingsCommandsRuntime(true)
+	rename := func(name string) int {
+		return settingsSend(router, token, csrf, `{"command":"Settings","item":"DeviceName","deviceName":"`+name+`"}`, uuid.NewString()).Code
+	}
+	if code := rename("Initial"); code != 202 {
+		t.Fatalf("unprotected name: %d", code)
+	}
+	testdb.SetAccessRule(t, h, owner, group, `{"predicate":{"fact":"device_name","op":"equals","value":"Office"}}`)
+	for _, name := range []string{"Office", "Remote"} {
+		if code := rename(name); code != 403 {
+			t.Errorf("limited rename %s: %d", name, code)
+		}
+	}
+	detail, err := reader.Enrolment(ctx, actor, settingsTestEnrolment)
+	if err != nil || detail.SettingsCommands == nil {
+		t.Fatalf("settings actions: %v", err)
+	}
+	found := false
+	for _, action := range detail.SettingsCommands.Actions {
+		if action.Action == "device-name" {
+			found = true
+			if action.Available || action.Reason == nil || !strings.Contains(*action.Reason, "fleet-wide access") {
+				t.Errorf("name action: %+v", action)
+			}
+		}
+	}
+	if !found {
+		t.Error("missing name action")
+	}
+	if code := settingsSend(router, token, csrf, settingsTestBody, uuid.NewString()).Code; code != 202 {
+		t.Errorf("unrelated item: %d", code)
+	}
+	settingsExec(t, h, `DELETE FROM user_device_group_scope_groups; DELETE FROM user_device_group_scopes`)
+	if code := rename("Office"); code != 202 {
+		t.Errorf("fleet-wide rename: %d", code)
+	}
+}
+
+func TestAccessGroupIPadLeaseOrder(t *testing.T) {
+	_, _, _, h := settingsCommandsRouter(t)
+	service, actor, _ := settingsNamedService(t.Context(), t, h)
+	settingsExec(t, h, `UPDATE mdm_enrolments SET supervised=true; UPDATE mdm_devices SET model_family='iPad'`)
+	err := testdb.BehindGroupWriter(t, h, func(tx pgx.Tx) {
+		var locked bool
+		if err := tx.QueryRow(t.Context(), `SELECT pg_try_advisory_xact_lock(hashtextextended('brewmdm.mdm-device-channel/v1:settings-device',0))`).Scan(&locked); err != nil || locked {
+			t.Fatalf("rename must own the channel before waiting for group lease: %v", err)
+		}
+	}, func(ctx context.Context) error {
+		_, err := service.Enqueue(ctx, actor, uuid.MustParse(settingsTestEnrolment), settings.Request{Command: settings.CommandSettings, Item: settings.ItemDeviceName, DeviceName: "Office"}, uuid.NewString())
+		return err
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 }

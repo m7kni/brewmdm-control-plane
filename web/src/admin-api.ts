@@ -1328,6 +1328,7 @@ export interface FleetCheckInWindow {
 }
 
 export interface DeviceList {
+  readonly readOnlyFields?: readonly ('tags' | 'updateRing')[]
   readonly items: readonly DeviceSummary[]
   readonly nextCursor: string | null
   readonly livenessEvaluation: LivenessEvaluation
@@ -4703,11 +4704,13 @@ function validDeviceConfigurationProfiles(value: unknown): boolean {
 }
 
 function parseDeviceList(value: unknown): DeviceList {
-  const record = responseRecord(value, ['items', 'nextCursor', 'livenessEvaluation'], ['checkInWindow'])
+  const record = responseRecord(value, ['items', 'nextCursor', 'livenessEvaluation'], ['checkInWindow', 'readOnlyFields'])
+  const fields = record.readOnlyFields
+  if (fields !== undefined && (!Array.isArray(fields) || new Set(fields).size !== fields.length || !fields.every((field) => field === 'tags' || field === 'updateRing'))) throw ConsoleAPIError.invalidResponse()
   if (!Array.isArray(record.items) || !isNullableString(record.nextCursor)) throw ConsoleAPIError.invalidResponse()
   const items = record.items.map((item) => parseDeviceSummary(item, false))
   const livenessEvaluation = parseLivenessEvaluation(record.livenessEvaluation)
-  const page = { items, nextCursor: record.nextCursor, livenessEvaluation }
+  const page = { items, nextCursor: record.nextCursor, livenessEvaluation, ...(fields === undefined ? {} : { readOnlyFields: fields }) }
   if (record.checkInWindow === undefined) {
     if (items.some((item) => item.checkInHours !== undefined)) throw ConsoleAPIError.invalidResponse()
     return page

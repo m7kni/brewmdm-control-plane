@@ -36,7 +36,30 @@ export interface AppleBusinessFacts {
   readonly detailObservedAt: string | null
 }
 
+export const accessFieldHint =
+  'This field is read-only because changing who can manage devices requires fleet-wide access.'
+
+export function readOnlyFieldKeys(value: unknown): string[] {
+  if (
+    typeof value !== 'object' ||
+    value === null ||
+    !('readOnlyFields' in value)
+  )
+    return []
+  const fields = value.readOnlyFields
+  if (
+    !Array.isArray(fields) ||
+    new Set(fields).size !== fields.length ||
+    !fields.every((field) =>
+      [...detailFields, 'tags', 'directory'].includes(field),
+    )
+  )
+    throw ConsoleAPIError.invalidResponse()
+  return ['readOnlyFields']
+}
+
 export interface DeviceDetails {
+  readonly readOnlyFields?: readonly string[]
   readonly deviceId: string
   readonly serialNumber: string | null
   readonly details: DeviceDetailValues
@@ -284,6 +307,7 @@ function parseDetails(value: unknown, deviceId: string): DeviceDetails {
     'updatedAt',
     'updatedByUserId',
     'appleBusiness',
+    ...readOnlyFieldKeys(value),
   ])
   const { tags, ...details } = exactRecord(record.details, [
     ...detailFields,

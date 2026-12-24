@@ -12,6 +12,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/obs"
+	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 )
 
 // Names are current display labels, not assertions about the time of the event.
@@ -139,9 +140,28 @@ const timelineActorAttributionJoinsSQL = `
 
 const revisionIDPattern = `^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`
 
+// The cancellation record has a closed queue-only payload. Report its
+// cause only for a paired change by the same actor at the same instant
+// in the same transaction. Manual cancellations have no such change.
+// Project fixed labels only, never the rule, the template or the name.
+const renameCancellationSQL = `(
+	SELECT jsonb_build_object('field', 'Device name request', 'before', 'Queued', 'after',
+		CASE cause.event_type
+			WHEN 'device-group.rule.changed' THEN 'Cancelled by a device group rule change'
+			WHEN 'access.user.device-scope.changed' THEN 'Cancelled by a device access change'
+			WHEN 'settings.runtime.changed' THEN 'Cancelled by a device name template change'
+		END)
+	FROM audit_events cause
+	WHERE cause.occurred_at = selected.occurred_at AND cause.actor_user_id = selected.actor_user_id
+		AND cause.xmin = (SELECT xmin FROM audit_events WHERE id = selected.id)
+		AND (cause.event_type IN ('device-group.rule.changed', 'access.user.device-scope.changed')
+			OR (cause.event_type = 'settings.runtime.changed' AND cause.data->>'key' = '` + secrettarget.NameTemplateKey + `'))
+	ORDER BY cause.id LIMIT 1)`
+
 // Admit only explicit pairs from these record classes. Revision pairs contain
 // only identifiers or revision numbers, never the contents of a revision.
 const eventChangesSQL = `CASE
+	WHEN selected.event_type = 'mdm.command.cancelled' THEN ` + renameCancellationSQL + `
 	WHEN octet_length(payload.data::text) > 4096 THEN NULL
 	WHEN selected.event_type = 'settings.runtime.changed' AND payload.data ?& ARRAY['before', 'after']
 		THEN jsonb_build_object('field', payload.data->>'key', 'before', payload.data->'before', 'after', payload.data->'after')

@@ -382,3 +382,16 @@ test('the details page has its own route under Devices', () => {
   assert.equal(route.path, '/devices/details')
   assert.equal(route.capability, 'fleet.metadata.read')
 })
+
+test('details identify the fields reserved for fleet-wide access', async () => {
+  const readOnlyFields = ['department', 'directory', 'tags']
+  const view = await client(reply({ ...details, readOnlyFields })).read(
+    deviceId,
+  )
+  assert.deepEqual(view.readOnlyFields, readOnlyFields)
+  for (const invalid of ['department', ['unknown'], [true]]) {
+    await assert.rejects(
+      client(reply({ ...details, readOnlyFields: invalid })).read(deviceId),
+    )
+  }
+})

@@ -26,8 +26,9 @@ const { AdoptGroups, GitPlanResultView, planFile, prepareGitPlan } =
 const { OwnershipSummary, parseOwnership } = await server.ssrLoadModule(
   '/src/features/code-ownership/ownership.tsx',
 )
-const { ApplyGitPlanView, applyConsequence, applyGitPlan, planCounts } =
-  await server.ssrLoadModule('/src/features/settings-directory/GitApply.tsx')
+const { ApplyGitPlanView, applyGitPlan } = await server.ssrLoadModule(
+  '/src/features/settings-directory/GitApply.tsx',
+)
 const { GitRefreshView, readGitRefresh } = await server.ssrLoadModule(
   '/src/features/settings-directory/GitRefresh.tsx',
 )
@@ -546,11 +547,10 @@ test('a Git plan shows its changes and downloads only what the server planned', 
   })
   const shown = html(planned)
   assert.match(shown, /Change/u)
-  assert.match(shown, /Old/u)
   assert.match(shown, /office-wifi/u)
   assert.match(shown, /Profile assignment/u)
-  assert.match(shown, /New/u)
-  assert.match(shown, /Preprod: .*Trial Macs.*Prod: .*None/u)
+  assert.match(shown, /Preprod and prod/u)
+  assert.doesNotMatch(shown, /Old|New|Trial Macs/u)
   assert.match(
     html({ result: { ...result, environmentDifferences: [] } }),
     /Preprod and prod are the same in Git/u,
@@ -671,7 +671,7 @@ test('a plan names the devices that join, leave and wait in a static group from 
   assert.equal((await prepare({ appRemovals: [{}] })).result, undefined)
 })
 
-test('the console applies exactly the reviewed plan and counts what it changes', async () => {
+test('the console applies exactly the reviewed plan and offers to prepare again on refusal', async () => {
   const cookie = '__Host-brewmdm-csrf=fixture'
   const reviewed = {
     bundle: { root: { path: 'fleet.json' }, files: [{ path: 'a.json' }] },
@@ -685,11 +685,6 @@ test('the console applies exactly the reviewed plan and counts what it changes',
       ),
     },
   }
-  assert.deepEqual(planCounts(reviewed.plan.entries), {
-    created: 2,
-    changed: 2,
-    deleted: 1,
-  })
   const applied = await applyGitPlan(
     cookie,
     async (path, init) => {
@@ -1727,30 +1722,7 @@ test('an unreadable switch is unknown and an unavailable feature says why', () =
   assert.notEqual(refused.detail, '')
 })
 
-test('the confirmation names the apps devices lose, and on which devices', () => {
-  const consequence = applyConsequence([
-    {
-      action: 'update',
-      members: {
-        appRemovals: [
-          {
-            bundleIdentifier: 'com.example.studio-app',
-            serialNumbers: ['EXAMPLE-LEAVE'],
-            unidentified: 1,
-          },
-        ],
-      },
-    },
-  ])
-  assert.match(consequence, /changes 1 and deletes 0 resources/u)
-  assert.match(
-    consequence,
-    /removes the app com\.example\.studio-app from 2 devices \(EXAMPLE-LEAVE, 1 with no usable serial number\)\./u,
-  )
-  assert.doesNotMatch(applyConsequence([{ action: 'update' }]), /removes/u)
-})
-
-test('the plan and its confirmation say that a new group rule may remove apps later', async () => {
+test('the plan says when evaluating a changed group rule may remove apps later', async () => {
   const entry = (key, notes) => ({
     kind: 'DynamicGroup',
     key,
@@ -1779,20 +1751,14 @@ test('the plan and its confirmation say that a new group rule may remove apps la
   const html = (view) =>
     renderToStaticMarkup(createElement(GitPlanResultView, view))
   const later = /cannot list the apps that the new rule may remove later/u
-  const confirmed = /cannot list those devices/u
-
   const noted = await prepare(
     entry('macs', ['later-app-removals']),
     entry('lab'),
   )
   assert.match(html(noted), later)
-  const consequence = applyConsequence(noted.result.plan.entries)
-  assert.match(consequence, /App Store app assigned: macs\. /u)
-  assert.match(consequence, confirmed)
 
   const plain = await prepare(entry('macs'))
   assert.doesNotMatch(html(plain), later)
-  assert.doesNotMatch(applyConsequence(plain.result.plan.entries), confirmed)
 
   const changed = await prepare(entry('lab', ['later-membership']))
   const membership = /which devices belong to this group after you apply/u
@@ -1804,11 +1770,9 @@ test('the plan and its confirmation say that a new group rule may remove apps la
   )
   assert.match(html(both), membership)
   assert.match(html(both), later)
-  assert.match(applyConsequence(both.result.plan.entries), confirmed)
 
   const moved = await prepare(entry('editor', ['requirement-added-again']))
   assert.match(html(moved), /moves the requirement to the entry added again/u)
-  assert.doesNotMatch(applyConsequence(moved.result.plan.entries), confirmed)
 
   // A note this console does not know is not hidden from the reader.
   assert.equal((await prepare(entry('macs', ['unknown']))).result, undefined)

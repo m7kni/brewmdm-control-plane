@@ -1,6 +1,7 @@
 import { NativeSelect } from '@m7kni/ui'
 import { useRef, useState } from 'react'
 import { Button, Dialog, Field } from '../../components'
+import { accessFieldHint } from '../fleet/device-details-api'
 import {
   type CustomAttributeDefinition,
   type CustomAttributeSubject,
@@ -46,10 +47,15 @@ export function CustomAttributeValueEditor({
   const definition = definitions.find(
     (item) => item.definitionId === definitionId,
   )
+  const editable = definitions.filter((item) => !item.readOnly)
   const value = definition
     ? parseAdminAttributeValue(definition.valueType, input)
     : undefined
-  const canWrite = definition !== undefined && deviceId.trim() !== '' && !saving
+  const canWrite =
+    definition !== undefined &&
+    !definition.readOnly &&
+    deviceId.trim() !== '' &&
+    !saving
   const write = async (next: CustomAttributeValue['value']) => {
     if (busy.current || !definition || !canWrite) return
     busy.current = true
@@ -77,11 +83,12 @@ export function CustomAttributeValueEditor({
     <>
       <Button
         variant="secondary"
-        disabled={definitions.length === 0}
+        disabled={editable.length === 0}
         onClick={() => setOpen(true)}
       >
         Set or clear value
       </Button>
+      {editable.length !== definitions.length && <span>{accessFieldHint}</span>}
       <Dialog
         open={open}
         title="Set or clear a device value"
@@ -128,8 +135,13 @@ export function CustomAttributeValueEditor({
             >
               <option value="">Choose a definition</option>
               {definitions.map((item) => (
-                <option key={item.definitionId} value={item.definitionId}>
+                <option
+                  key={item.definitionId}
+                  value={item.definitionId}
+                  disabled={item.readOnly}
+                >
                   {item.name}
+                  {item.readOnly ? ' (read-only)' : ''}
                 </option>
               ))}
             </NativeSelect>
@@ -173,7 +185,7 @@ export function CustomAttributeValueEditor({
               <NativeSelect
                 id="admin-attribute-value"
                 value={input}
-                disabled={saving}
+                disabled={definition.readOnly || saving}
                 onChange={(event) => setInput(event.target.value)}
               >
                 <option value="">Choose a value</option>
@@ -184,7 +196,7 @@ export function CustomAttributeValueEditor({
               <input
                 id="admin-attribute-value"
                 value={input}
-                disabled={!definition || saving}
+                disabled={!definition || definition.readOnly || saving}
                 placeholder={
                   definition?.valueType === 'date-time'
                     ? '2026-01-01T12:00:00Z'

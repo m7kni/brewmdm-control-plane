@@ -20,6 +20,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/devicesubject"
+	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -124,10 +125,22 @@ func (s *Service) writeAdminValues(ctx context.Context, session auth.Session, wr
 	if s == nil || s.pool == nil || ctx == nil {
 		return ErrInvalidInput
 	}
-	return store.WithTx(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+	return store.WithTx(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		if err := secrettarget.LockGroupDelivery(ctx, tx); err != nil {
+			return ErrUnavailable
+		}
 		actor, err := fresh(ctx, tx, session, authz.CustomAttributesManage, s.now().UTC())
 		if err != nil {
 			return err
+		}
+		facts, err := secrettarget.AccessFacts(ctx, tx, actor.String())
+		if err != nil {
+			return ErrUnavailable
+		}
+		for _, write := range writes {
+			if facts[secrettarget.CustomAttributeFactPrefix+write.definition.String()] {
+				return ErrForbidden
+			}
 		}
 		origin, err := originOf(session)
 		if err != nil {
