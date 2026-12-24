@@ -1,3 +1,4 @@
+import { useLivePage } from '../../lib/use-live-page'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { createOwnerApiClient } from '../../admin-api'
@@ -46,29 +47,50 @@ export function DeviceManagedAppRequests({
   const [moreFailed, setMoreFailed] = useState(false)
   const [busy, setBusy] = useState(false)
   const active = useRef(true)
+  const {
+    status: liveStatus,
+    received,
+    invalidate,
+  } = useLivePage(
+    mayRead && !busy && typeof page !== 'string',
+    (options) => api.readRequests(undefined, scope.current, options),
+    (value) => {
+      setPage(value)
+    },
+    () => setPage('failed'),
+  )
   const load = useCallback(async () => {
+    invalidate()
     try {
       const value = await api.readRequests(undefined, scope.current)
-      if (active.current) setPage(value)
+      if (active.current) {
+        received()
+        setPage(value)
+      }
     } catch {
       if (active.current) setPage('failed')
     }
-  }, [api])
+  }, [api, received, invalidate])
   useEffect(() => {
     active.current = true
     if (mayRead) void Promise.resolve().then(() => load())
     return () => {
+      invalidate()
       active.current = false
     }
-  }, [load, mayRead])
+  }, [load, invalidate, mayRead])
   if (!mayRead) return null
   const loadMore = async (shown: SelfServiceRequestPage) => {
     if (shown.nextCursor === null) return
+    invalidate()
     setBusy(true)
     setMoreFailed(false)
     try {
       const next = await api.readRequests(shown.nextCursor, scope.current)
-      if (active.current) setPage(appendSelfServiceRequests(shown, next))
+      if (active.current) {
+        received(true)
+        setPage(appendSelfServiceRequests(shown, next))
+      }
     } catch {
       if (active.current) setMoreFailed(true)
     } finally {
@@ -84,6 +106,7 @@ export function DeviceManagedAppRequests({
             <h2 className="ui-panel__title">Self-service requests</h2>
           </div>
         </header>
+        {liveStatus && <p>{liveStatus}</p>}
         {!deviceGroupScoped ? (
           <p>
             <Link to={consoleHref('requests')}>View managed app requests</Link>

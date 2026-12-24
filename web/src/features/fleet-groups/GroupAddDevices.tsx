@@ -1,6 +1,7 @@
 import { Textarea } from '@m7kni/ui'
 import { useMemo, useState } from 'react'
 import { createOwnerApiClient } from '../../admin-api'
+import { useCapabilities } from '../../auth/CapabilityContext'
 import {
   Button,
   DevicePicker,
@@ -34,9 +35,10 @@ export function GroupAddDevices({
   readonly onReload: () => void
   readonly onSave: (selected: readonly string[]) => void
 }) {
+  const { appleMDMDisabled } = useCapabilities()
   const source = useMemo(
-    () => groupRosterSource(owner, { existing }),
-    [existing],
+    () => groupRosterSource(owner, { existing, agentsOnly: appleMDMDisabled }),
+    [existing, appleMDMDisabled],
   )
   const [selected, setSelected] = useState<readonly string[]>([])
   const [serials, setSerials] = useState('')
@@ -47,7 +49,7 @@ export function GroupAddDevices({
   >([])
   async function matchSerials() {
     setMatching(true)
-    const result = await matchRosterSerials(owner, serials)
+    const result = await matchRosterSerials(owner, serials, appleMDMDisabled)
     setMatching(false)
     setReview(result)
     setMatchedOptions((current) => [...current, ...result.options])

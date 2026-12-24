@@ -349,6 +349,14 @@ test('a poll of a never-extended list drops rows that left the query', async () 
 })
 
 test('list polls skip incremental loads and detail stops polling at terminal state', async () => {
+  const scheduler = await readFile(
+    new URL('../../lib/use-console-poll.ts', import.meta.url),
+    'utf8',
+  )
+  assert.match(
+    scheduler,
+    /if \(!document\.hidden\) read\(\{ background: true \}, returning\)/,
+  )
   for (const [file, loading] of [
     ['./OperationsPage.tsx', 'incrementalLoading'],
     ['./OperationDetailPage.tsx', 'targetLoading'],
@@ -358,13 +366,13 @@ test('list polls skip incremental loads and detail stops polling at terminal sta
     assert.match(
       source,
       new RegExp(
-        `!document\\.hidden && !${loading}\\s*\\)?\\s*void load\\([^\\n]*'poll'`,
+        `useConsolePoll\\(\\s*\\(options\\) => load\\([^\\n]*'poll'[^\\n]*options\\),\\s*!${loading}`,
       ),
     )
     if (loading === 'targetLoading')
       assert.match(
         source,
-        /operation\?\.state === 'terminal' \|\| operation\?\.state === 'cancelled'/,
+        /!targetLoading\s*&&\s*operation\?\.state !== 'terminal' &&\s*operation\?\.state !== 'cancelled'/,
       )
   }
 })

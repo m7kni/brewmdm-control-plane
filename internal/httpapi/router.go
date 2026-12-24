@@ -964,7 +964,11 @@ func newRouterWithManifest(config RouterConfig, manifest map[string]routeAuthori
 			Store:                config.BrowserSessions,
 			OIDCOnly:             oidcOnly,
 			DeviceErasureMounted: config.DeviceErasure != nil,
-			DeviceGroupScopes:    config.DeviceGroupScopes,
+			// The device read runtime is composed whenever Apple MDM is
+			// configured, before any credential is installed.
+			AppleMDMDisabled:       config.MDMDevices == nil,
+			LinuxEnrolmentDisabled: config.PreauthorizedEnrollment == nil,
+			DeviceGroupScopes:      config.DeviceGroupScopes,
 		}
 		if config.MDMDeclarations != nil {
 			sessions.ProtectedRelayWriter, _ = config.MDMDeclarations.Service.(protectedRelayEligibility)
@@ -2712,6 +2716,14 @@ func addBrowserSessionOpenAPI(document, paths map[string]any) {
 			"ownerAuthority":    map[string]any{"type": "boolean", "description": "True exactly when the session holds the Owner role. The console gates structural Owner-only actions on this member, never on the role name, so a custom role is judged by capability."},
 			"idleExpiresAt":     nullableString("date-time"),
 			"absoluteExpiresAt": nullableString("date-time"),
+			"appleMDMDisabled": map[string]any{
+				"type": "boolean", "const": true,
+				"description": "Present on an authenticated session with access to Apple device management functions when the Apple device management runtime is not configured.",
+			},
+			"linuxEnrolmentDisabled": map[string]any{
+				"type": "boolean", "const": true,
+				"description": "Present on an authenticated session with enrolment approval permission when the server cannot issue pre-authorised enrolment tokens.",
+			},
 			"deviceDataErasureAuthority": map[string]any{
 				"type": "boolean", "const": true,
 				"description": "Present only on an OIDC-only authenticated browser session when the device data erasure route is served and the session holds a built-in Owner or Admin preset (never a custom role). The erasure route rechecks fresh identity-provider proof on every write.",

@@ -1,3 +1,4 @@
+import { useConsolePoll } from '../../lib/use-console-poll'
 import { NativeSelect } from '@m7kni/ui'
 import {
   useCallback,
@@ -109,6 +110,7 @@ export function EnrollmentClaimQueue({
   } | null>(null)
   const [searchDraft, setSearchDraft] = useState(query.search ?? '')
   const [placementDraft, setPlacementDraft] = useState(query.placement ?? '')
+  const [extended, setExtended] = useState(false)
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null)
   const [itemsQueryKey, setItemsQueryKey] = useState<string | null>(null)
   const itemsRef = useRef(items)
@@ -141,7 +143,7 @@ export function EnrollmentClaimQueue({
       if (!canApprove) return
       readsInFlight.current++
       if (append) setIncrementalLoading(true)
-      else setState('loading')
+      else if (!options?.background) setState('loading')
       setListFailure(null)
       try {
         const page = await api.list(
@@ -162,6 +164,7 @@ export function EnrollmentClaimQueue({
         }
         if (readbackChanged)
           setAwaitingReadback(new Set(pendingReadback.current.keys()))
+        setExtended(append)
         setItems((current) =>
           append ? mergeClaims(current, page.items) : page.items,
         )
@@ -227,6 +230,7 @@ export function EnrollmentClaimQueue({
       }
       if (readbackChanged)
         setAwaitingReadback(new Set(pendingReadback.current.keys()))
+      setExtended(true)
       setConfirmations((current) => [
         ...current,
         ...more.filter(
@@ -253,6 +257,7 @@ export function EnrollmentClaimQueue({
       const page = await api.list({ choiceCursor: cursor })
       if (generation !== request.current.generation) return
       const more = page.readerChoices ?? []
+      setExtended(true)
       setChoices((current) => [
         ...current,
         ...more.filter(
@@ -324,22 +329,11 @@ export function EnrollmentClaimQueue({
     setWrittenPlacement(null)
   }
 
-  useEffect(() => {
-    const refreshWhenVisible = (options?: ConsoleReadOptions) => {
-      if (!document.hidden && readsInFlight.current === 0)
-        void load(false, undefined, options)
-    }
-    const refreshOnVisibility = () => refreshWhenVisible()
-    const timer = window.setInterval(
-      () => refreshWhenVisible({ background: true }),
-      30_000,
-    )
-    document.addEventListener('visibilitychange', refreshOnVisibility)
-    return () => {
-      window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', refreshOnVisibility)
-    }
-  }, [load])
+  useConsolePoll(
+    (options) =>
+      readsInFlight.current === 0 ? load(false, undefined, options) : undefined,
+    !extended && !choicesLoading && !confirmationsLoading && !deciding,
+  )
 
   const change = useCallback(
     (next: EnrollmentQueueQuery) => {
@@ -697,7 +691,8 @@ export function EnrollmentClaimQueue({
           />
           {lastUpdated === null ? null : (
             <p role="status">
-              Last updated{' '}
+              {extended && 'Updates paused while showing more rows. '}Last
+              updated{' '}
               <Timestamp
                 value={{ kind: 'rfc3339', value: lastUpdated.toISOString() }}
               />

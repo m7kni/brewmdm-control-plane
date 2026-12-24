@@ -112,7 +112,10 @@ export interface ReleasesApiClient {
     filters?: ReleaseListFilters,
     options?: ConsoleReadOptions,
   ): Promise<ReleasePageV1>
-  getRelease(releaseId: string): Promise<ReleaseDetailV1>
+  getRelease(
+    releaseId: string,
+    options?: ConsoleReadOptions,
+  ): Promise<ReleaseDetailV1>
   promoteRelease(releaseId: string): Promise<ReleaseMutationV1>
   haltRelease(releaseId: string): Promise<ReleaseMutationV1>
   getDeviceUpdateAssignment(
@@ -183,11 +186,12 @@ export function createReleasesApiClient(
         ),
       )
     },
-    async getRelease(releaseId) {
+    async getRelease(releaseId, options) {
       const value = closedRecord(
         await request(
           `/api/v1/endpoint-update/releases/${encodeURIComponent(releaseId)}`,
           'GET',
+          options?.background,
         ),
         ['release'],
       )

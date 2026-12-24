@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -29,11 +30,13 @@ type protectedRelayEligibility interface {
 }
 
 type browserSessionRoutesTestConfig struct {
-	Store                browserSessionStore
-	ExpectedOrigin       string
-	ProtectedRelayWriter protectedRelayEligibility
-	DeviceErasureMounted bool
-	DeviceGroupScopes    DeviceGroupScopeResolver
+	Store                  browserSessionStore
+	ExpectedOrigin         string
+	ProtectedRelayWriter   protectedRelayEligibility
+	DeviceErasureMounted   bool
+	AppleMDMDisabled       bool
+	LinuxEnrolmentDisabled bool
+	DeviceGroupScopes      DeviceGroupScopeResolver
 	// OIDCOnly serves the session projection without its passkey and
 	// recovery members.
 	OIDCOnly bool
@@ -59,7 +62,9 @@ func mountBrowserSessionRoutes(router chi.Router, config browserSessionRoutesTes
 	routes := browserSessionRoutes{
 		store: config.Store, expectedOrigin: config.ExpectedOrigin,
 		oidcOnly: config.OIDCOnly, deviceErasureMounted: config.DeviceErasureMounted, protectedRelayWriter: config.ProtectedRelayWriter,
-		deviceGroupScopes: config.DeviceGroupScopes,
+		deviceGroupScopes:      config.DeviceGroupScopes,
+		appleMDMDisabled:       config.AppleMDMDisabled,
+		linuxEnrolmentDisabled: config.LinuxEnrolmentDisabled,
 	}
 	router.Get("/api/v1/session", routes.session)
 	router.Post("/api/v1/session/refresh", routes.refresh)
@@ -70,12 +75,14 @@ func mountBrowserSessionRoutes(router chi.Router, config browserSessionRoutesTes
 }
 
 type browserSessionRoutes struct {
-	store                browserSessionStore
-	expectedOrigin       string
-	oidcOnly             bool
-	deviceErasureMounted bool
-	protectedRelayWriter protectedRelayEligibility
-	deviceGroupScopes    DeviceGroupScopeResolver
+	store                  browserSessionStore
+	expectedOrigin         string
+	oidcOnly               bool
+	deviceErasureMounted   bool
+	appleMDMDisabled       bool
+	linuxEnrolmentDisabled bool
+	protectedRelayWriter   protectedRelayEligibility
+	deviceGroupScopes      DeviceGroupScopeResolver
 }
 
 type browserSessionResponse struct {
@@ -92,6 +99,8 @@ type browserSessionResponse struct {
 	IdleExpiresAt     *string `json:"idleExpiresAt"`
 	AbsoluteExpiresAt *string `json:"absoluteExpiresAt"`
 
+	AppleMDMDisabled            bool `json:"appleMDMDisabled,omitempty"`
+	LinuxEnrolmentDisabled      bool `json:"linuxEnrolmentDisabled,omitempty"`
 	DeviceDataErasureAuthority  bool `json:"deviceDataErasureAuthority,omitempty"`
 	ProtectedRelayWriteEligible bool `json:"protectedRelayWriteEligible,omitempty"`
 	// DeviceGroupScoped is present and true only when this browser session's
@@ -117,6 +126,8 @@ type oidcSessionResponse struct {
 	AbsoluteExpiresAt *string                `json:"absoluteExpiresAt"`
 	EndReason         *auth.SessionEndReason `json:"endReason,omitempty"`
 
+	AppleMDMDisabled            bool `json:"appleMDMDisabled,omitempty"`
+	LinuxEnrolmentDisabled      bool `json:"linuxEnrolmentDisabled,omitempty"`
 	DeviceDataErasureAuthority  bool `json:"deviceDataErasureAuthority,omitempty"`
 	ProtectedRelayWriteEligible bool `json:"protectedRelayWriteEligible,omitempty"`
 	DeviceGroupScoped           bool `json:"deviceGroupScoped,omitempty"`
@@ -181,6 +192,8 @@ func (routes browserSessionRoutes) project(response browserSessionResponse) any 
 		Authenticated: response.Authenticated, UserID: response.UserID, DisplayName: response.DisplayName, Role: response.Role,
 		Capabilities: response.Capabilities, Scope: response.Scope, OwnerAuthority: response.OwnerAuthority, IdleExpiresAt: response.IdleExpiresAt,
 		AbsoluteExpiresAt: response.AbsoluteExpiresAt, EndReason: response.EndReason,
+		AppleMDMDisabled:            response.AppleMDMDisabled,
+		LinuxEnrolmentDisabled:      response.LinuxEnrolmentDisabled,
 		DeviceDataErasureAuthority:  response.DeviceDataErasureAuthority,
 		ProtectedRelayWriteEligible: response.ProtectedRelayWriteEligible,
 		DeviceGroupScoped:           response.DeviceGroupScoped,
@@ -434,6 +447,10 @@ func (routes browserSessionRoutes) browserSessionProjection(view auth.BrowserSes
 	default:
 		return browserSessionResponse{}, false
 	}
+	canApprove := slices.Contains(capabilities, authz.DeviceApprove)
+	canReadApple := canApprove || slices.Contains(capabilities, authz.FleetRead) ||
+		slices.Contains(capabilities, authz.EndpointSecretsManage) ||
+		slices.Contains(capabilities, authz.OperationsRead)
 	userID := view.UserID
 	var displayName *string
 	if view.DisplayName != "" {
@@ -446,6 +463,8 @@ func (routes browserSessionRoutes) browserSessionProjection(view auth.BrowserSes
 	return browserSessionResponse{
 		Authenticated: true, UserID: &userID, DisplayName: displayName, Role: &role, Capabilities: capabilities, Scope: &scope,
 		OwnerAuthority:             authz.IsStructuralOwner(view.Role),
+		AppleMDMDisabled:           routes.appleMDMDisabled && canReadApple,
+		LinuxEnrolmentDisabled:     routes.linuxEnrolmentDisabled && canApprove,
 		DeviceDataErasureAuthority: routes.oidcOnly && routes.deviceErasureMounted && authz.CanEraseDeviceData(view.Role),
 		IdleExpiresAt:              &idle, AbsoluteExpiresAt: &absolute,
 	}, true

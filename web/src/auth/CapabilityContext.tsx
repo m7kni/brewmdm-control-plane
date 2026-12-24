@@ -20,6 +20,8 @@ export interface CapabilityContextValue {
   // Server-issued device-group scope flag. Gate scoped console
   // visibility on this, never on `role`.
   readonly deviceGroupScoped: boolean
+  readonly appleMDMDisabled: boolean
+  readonly linuxEnrolmentDisabled: boolean
   readonly sessionIdentity: object
   readonly capabilities: readonly ConsoleCapability[]
   readonly hasCapability: (capability: ConsoleCapability) => boolean
@@ -30,6 +32,8 @@ export interface CapabilityProviderProps {
   readonly ownerAuthority: boolean
   readonly deviceDataErasureAuthority?: boolean
   readonly deviceGroupScoped?: boolean
+  readonly appleMDMDisabled?: boolean
+  readonly linuxEnrolmentDisabled?: boolean
   readonly sessionIdentity: object
   readonly capabilities: readonly ConsoleCapability[]
   readonly children: ReactNode
@@ -44,6 +48,8 @@ export function CapabilityProvider({
   ownerAuthority,
   deviceDataErasureAuthority,
   deviceGroupScoped = false,
+  appleMDMDisabled = false,
+  linuxEnrolmentDisabled = false,
   sessionIdentity,
   capabilities,
   children,
@@ -72,6 +78,8 @@ export function CapabilityProvider({
       ownerAuthority,
       deviceDataErasureAuthority: resolvedDeviceDataErasureAuthority,
       deviceGroupScoped: deviceGroupScoped && !ownerAuthority,
+      appleMDMDisabled,
+      linuxEnrolmentDisabled,
       sessionIdentity,
       capabilities,
       hasCapability: (capability) => granted.has(capability),
@@ -81,6 +89,8 @@ export function CapabilityProvider({
     ownerAuthority,
     resolvedDeviceDataErasureAuthority,
     deviceGroupScoped,
+    appleMDMDisabled,
+    linuxEnrolmentDisabled,
     capabilities,
     sessionIdentity,
   ])

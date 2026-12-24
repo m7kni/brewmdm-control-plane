@@ -4,6 +4,7 @@ import { join, relative } from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'vite'
+import adeSession from '../../internal/httpapi/testdata/ade-read/session.json' with { type: 'json' }
 import ownerFixture from '../e2e/fixtures/owner-device-fixture.json' with { type: 'json' }
 
 const webRoot = fileURLToPath(new URL('..', import.meta.url))
@@ -202,24 +203,32 @@ test('generated route manifests and operator settings entries contain no retired
   }
 })
 
-test('generated owner session fixture matches the exact 9-field OIDC-only projection', async () => {
-  const raw = ownerFixture.authResponses.getSession
-  assert.deepEqual(Object.keys(raw).sort(), [
-    'absoluteExpiresAt',
-    'authenticated',
-    'capabilities',
-    'displayName',
-    'idleExpiresAt',
-    'ownerAuthority',
-    'role',
-    'scope',
-    'userId',
-  ])
-  const parsed = await createAuthClient({
-    fetch: async () => Response.json(raw),
-  }).getSession()
-  assert.equal(parsed.authenticated, true)
-  assert.equal(Object.hasOwn(parsed, 'freshNative'), false)
-  assert.equal(Object.hasOwn(parsed, 'recoveryAddress'), false)
-  assert.equal(Object.hasOwn(parsed, 'identityProviderOnly'), false)
+test('Owner session fixtures match the exact OIDC-only projection for each Linux enrolment state', async () => {
+  for (const [raw, linuxEnrolmentDisabled] of [
+    [ownerFixture.authResponses.getSession, false],
+    [adeSession, true],
+  ]) {
+    const members = [
+      'absoluteExpiresAt',
+      'authenticated',
+      'capabilities',
+      'displayName',
+      'idleExpiresAt',
+      'ownerAuthority',
+      'role',
+      'scope',
+      'userId',
+    ]
+    if (linuxEnrolmentDisabled) members.push('linuxEnrolmentDisabled')
+    assert.deepEqual(Object.keys(raw).sort(), members.sort())
+    const parsed = await createAuthClient({
+      fetch: async () => Response.json(raw),
+    }).getSession()
+    assert.deepEqual(parsed, raw)
+    assert.equal(parsed.authenticated, true)
+    assert.equal(
+      parsed.linuxEnrolmentDisabled,
+      linuxEnrolmentDisabled ? true : undefined,
+    )
+  }
 })

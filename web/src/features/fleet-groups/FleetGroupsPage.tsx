@@ -48,7 +48,7 @@ function groupListView(state: unknown): GroupListView {
  * interpretation; this page adds what is assigned to each group.
  */
 export function FleetGroupsPage() {
-  const { hasCapability } = useCapabilities()
+  const { hasCapability, appleMDMDisabled } = useCapabilities()
   const location = useLocation()
   const navigate = useNavigate()
   const [refreshKey, setRefreshKey] = useState(0)
@@ -57,7 +57,7 @@ export function FleetGroupsPage() {
   const canReadProfileLayers = hasCapability('fleet.read')
   // What was read belongs to the capabilities it was read with: after a
   // capability is revoked, the earlier result is not shown.
-  const capabilityKey = `${canReadWorkloads}:${canReadBrewfiles}:${canReadProfileLayers}`
+  const capabilityKey = `${canReadWorkloads}:${canReadBrewfiles}:${canReadProfileLayers}:${appleMDMDisabled}`
   const [loaded, setLoaded] = useState<Keyed<GroupAssignments> | null>(null)
   const assignments = keyedValue(loaded, capabilityKey)
 
@@ -67,6 +67,7 @@ export function FleetGroupsPage() {
       canReadWorkloads,
       canReadBrewfiles,
       canReadProfileLayers,
+      appleMDMDisabled,
     }).then((value) => {
       if (active)
         setLoaded({
@@ -81,6 +82,7 @@ export function FleetGroupsPage() {
     canReadWorkloads,
     canReadBrewfiles,
     canReadProfileLayers,
+    appleMDMDisabled,
     capabilityKey,
     refreshKey,
   ])
@@ -121,6 +123,7 @@ export function FleetGroupsPage() {
         </p>
       ) : null}
       <DeviceGroupsPanel
+        appleMDMDisabled={appleMDMDisabled}
         view={groupListView(location.state)}
         onViewChange={(groupList) => {
           void navigate(location, {
@@ -132,7 +135,7 @@ export function FleetGroupsPage() {
         assignmentNotes={assignments?.notes}
         toolbarActions={
           <>
-            {canReadWorkloads ? (
+            {canReadWorkloads && !appleMDMDisabled ? (
               <Link to="/devices/groups/assignments">
                 Assign items to groups
               </Link>

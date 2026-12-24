@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { useLivePage } from '../../lib/use-live-page'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import {
   OwnerApiError,
@@ -104,14 +105,30 @@ function CommandHistory({
   const [busy, setBusy] = useState(false)
   const submitting = useRef(false)
   const canCancel = mayCancel && load === 'ready' && !busy
-  useEffect(() => {
-    let current = true
-    const query =
+  const query = useMemo(
+    () =>
       selected !== null
         ? { commandUuid: selected }
         : request.cursor !== undefined
           ? { cursor: request.cursor }
-          : undefined
+          : undefined,
+    [request, selected],
+  )
+  const live = useLivePage(
+    !busy && load !== 'loading',
+    (options) => api.getMDMCommandHistory(enrolmentId, query, options),
+    (page) => {
+      setObservation({ page, readAt: new Date().toISOString() })
+      setLoad('ready')
+    },
+    () => {
+      setObservation(null)
+      setLoad('failed')
+    },
+    JSON.stringify([enrolmentId, selected, request]),
+  )
+  useEffect(() => {
+    let current = true
     void api.getMDMCommandHistory(enrolmentId, query).then(
       (page) => {
         if (!current) return
@@ -132,8 +149,9 @@ function CommandHistory({
     return () => {
       current = false
     }
-  }, [api, enrolmentId, request, selected])
+  }, [api, enrolmentId, query])
   function fetchPage(cursor?: string) {
+    live.invalidate()
     setLoad('loading')
     setRequest(cursor === undefined ? {} : { cursor })
   }
@@ -212,6 +230,7 @@ function CommandHistory({
       {notice !== null && (
         <p role={notice.error ? 'alert' : 'status'}>{notice.text}</p>
       )}
+      {live.status && <p>{live.status}</p>}
       <MDMCommandHistoryResults
         observation={observation}
         load={load}

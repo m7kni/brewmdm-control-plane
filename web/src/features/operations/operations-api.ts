@@ -293,6 +293,7 @@ export type CampaignSummary = Pick<
 export interface OperationsApiClient {
   listCampaigns(
     cursor?: string,
+    options?: ConsoleReadOptions,
   ): Promise<{ items: CampaignSummary[]; nextCursor: string | null }>
   listOperations(
     filters?: OperationListFilters | string,
@@ -476,12 +477,15 @@ export function createOperationsApiClient(
         operationId,
       )
     },
-    async listCampaigns(cursor) {
+    async listCampaigns(cursor, options) {
       const path =
         '/api/v1/operation-campaigns' +
         (cursor ? '?cursor=' + encodeURIComponent(cursor) : '')
       const page = closedObject(
-        await request<unknown>(path, { method: 'GET' }),
+        await request<unknown>(path, {
+          method: 'GET',
+          background: options?.background,
+        }),
         ['items', 'nextCursor'],
       )
       if (

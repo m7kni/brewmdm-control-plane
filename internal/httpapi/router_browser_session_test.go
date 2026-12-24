@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -53,6 +54,62 @@ func TestRouterMountsBrowserSessionRuntime(t *testing.T) {
 			t.Errorf("%s %s status = %d, want mounted strict 400", route.method, route.path, response.Code)
 		}
 	}
+}
+
+func TestRouterSessionAdvertisesUnconfiguredConsoleSources(t *testing.T) {
+
+	h := startAPITokenHarness(t)
+	_, owner := seedReadScopeSession(t.Context(), t, h, authz.Owner)
+	_, operator := seedReadScopeSession(t.Context(), t, h, authz.Operator)
+	cfg := RouterConfig{
+		ReleaseVersion: "test", Ready: browserRouterReadiness{}, BrowserOrigin: browserSessionTestOrigin,
+		BrowserSessions: auth.NewStore(h.ApplicationPool()),
+	}
+	checkSession := func(router http.Handler, creds auth.SessionCredentials, wantApple, wantLinux bool) {
+		t.Helper()
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, browserSessionGET("/api/v1/session", creds.SessionToken, creds.CSRFToken))
+		var view map[string]any
+		if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &view) != nil || view["authenticated"] != true {
+			t.Fatalf("GET session = %d %s", response.Code, response.Body)
+		}
+		for key, want := range map[string]bool{"appleMDMDisabled": wantApple, "linuxEnrolmentDisabled": wantLinux} {
+			got, present := view[key]
+			if present != want || (present && got != true) {
+				t.Errorf("GET session %s = %v (present %t), want true if %t", key, got, present, want)
+			}
+		}
+	}
+
+	without, err := NewRouter(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkSession(without, owner, true, true)
+	checkSession(without, operator, true, false)
+	for _, path := range []string{credentialAlarmsPath, "/api/v1/device-enrollment/preauthorizations"} {
+		response := httptest.NewRecorder()
+		without.ServeHTTP(response, browserSessionGET(path, owner.SessionToken, owner.CSRFToken))
+		if response.Code != http.StatusNotFound {
+			t.Errorf("GET %s = %d, want 404", path, response.Code)
+		}
+	}
+
+	cfg.MDMDevices = &MDMDeviceRoutesConfig{
+		Sessions: mdmDeviceRouteSessions{}, Service: mdmDeviceFixtureService{},
+		ExpectedOrigin: browserSessionTestOrigin, ResponseBytes: 1 << 20,
+	}
+	cfg.PreauthorizedEnrollment = &PreauthorizedEnrollmentRoutesConfig{
+		Sessions: auth.NewStore(h.ApplicationPool()), Service: &preauthorizedEnrollmentServiceStub{},
+		ExpectedOrigin: browserSessionTestOrigin,
+	}
+	with, err := NewRouter(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The alarm route is deliberately absent here. An otherwise configured
+	// Apple runtime must not make the console ignore that failure.
+	checkSession(with, owner, false, false)
 }
 
 func TestBrowserSessionOpenAPIIsMountedOnlyWithItsRuntime(t *testing.T) {
