@@ -160,6 +160,7 @@ function GroupSearch({
 }
 
 export function DeviceGroupsPanel({
+  appleMDMDisabled = false,
   view,
   onViewChange,
   canReadDiagnostics = false,
@@ -180,6 +181,7 @@ export function DeviceGroupsPanel({
   readonly client?: DeviceGroupsAPI
   readonly refreshToken?: number
   readonly deviceClient?: GroupRosterClient
+  readonly appleMDMDisabled?: boolean
   /** Items assigned to each group, when the page could read them. */
   readonly assignments?: ReadonlyMap<string, readonly AssignedItem[]> | null
   /** Reasons the assignment column may be missing or incomplete. */
@@ -226,9 +228,9 @@ export function DeviceGroupsPanel({
   const pickerSource = useMemo(
     () =>
       groupRosterSource(pickerClient, {
-        agentsOnly: editingKind === 'dynamic',
+        agentsOnly: appleMDMDisabled || editingKind === 'dynamic',
       }),
-    [editingKind, pickerClient],
+    [appleMDMDisabled, editingKind, pickerClient],
   )
   const [memberOptions, setMemberOptions] = useState<
     ReturnType<typeof groupMemberOptions>

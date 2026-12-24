@@ -341,6 +341,21 @@ test('assignments name every source they could not read', async () => {
   assert.equal(denied.sourcesRead, 0)
   assert.equal(denied.notes.length, 3)
   assert.match(denied.notes.join(' '), /layer assignments/u)
+  const agentOnly = await data.loadGroupAssignments({
+    appleMDMDisabled: true,
+    canReadWorkloads: true,
+    canReadBrewfiles: true,
+    canReadProfileLayers: true,
+    loadChoices: async () => {
+      throw new Error('No cohort route')
+    },
+    readLibrary: async () => {
+      throw new Error('No profile library route')
+    },
+    listBrewfiles: async () => [],
+  })
+  assert.equal(agentOnly.sourcesRead, 1)
+  assert.deepEqual(agentOnly.notes, [])
   const failed = await data.loadGroupAssignments({
     canReadWorkloads: true,
     canReadBrewfiles: true,

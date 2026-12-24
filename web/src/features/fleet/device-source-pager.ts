@@ -137,22 +137,6 @@ function createPager<T>(
         return
       }
       if (!current()) return
-      if (
-        cursor === undefined &&
-        failure.cause.kind === 'http-status' &&
-        failure.cause.status === 404
-      ) {
-        // A deployment may not serve this source at all. A missing next
-        // page, however, must not silently look like the end of the list.
-        retryFirst = false
-        cursors.clear()
-        publish({
-          status: 'ready',
-          data: { items: [], nextCursor: null },
-          refreshing: false,
-        })
-        return
-      }
       const data = sourceData(state)
       retryFirst = first
       publish(

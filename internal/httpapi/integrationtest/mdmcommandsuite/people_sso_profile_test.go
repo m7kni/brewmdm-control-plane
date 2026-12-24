@@ -24,7 +24,7 @@ func TestPeopleShowsOnlyTheLinkedVerifiedSSOProfile(t *testing.T) {
 	if code := owner.signIn(provider, "break-glass-subject", true); code != http.StatusSeeOther {
 		t.Fatalf("Owner sign-in status %d", code)
 	}
-	ownerID, err := uuid.Parse(owner.session(true)["userId"].(string))
+	ownerID, err := uuid.Parse(owner.session(true, true)["userId"].(string))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -807,7 +807,8 @@ export function useConnectorStatus(surface: ConnectorSurface): {
   readonly retryPush: (() => void) | undefined
   readonly adeToken: ConnectorRead<ADETokenStatus>
 } {
-  const { hasCapability, capabilities, sessionIdentity } = useCapabilities()
+  const { hasCapability, capabilities, sessionIdentity, appleMDMDisabled } =
+    useCapabilities()
   const shell = useShellHealthReads()
   const grantKey = [...capabilities].sort().join(' ')
   const scope = useMemo(
@@ -821,14 +822,19 @@ export function useConnectorStatus(surface: ConnectorSurface): {
     connectorReadCapabilities.identityProvider,
   )
   const canReadServiceCertificates =
+    !appleMDMDisabled &&
     surface === 'setup' &&
     hasCapability(connectorReadCapabilities.serviceCertificates)
   const canReadEnrolmentIssuer =
+    !appleMDMDisabled &&
     surface === 'setup' &&
     hasCapability(connectorReadCapabilities.enrolmentIssuer)
   const canReadADEToken =
-    surface === 'setup' && hasCapability(connectorReadCapabilities.adeToken)
+    !appleMDMDisabled &&
+    surface === 'setup' &&
+    hasCapability(connectorReadCapabilities.adeToken)
   const canReadAppsLocations =
+    !appleMDMDisabled &&
     surface === 'setup' &&
     hasCapability(connectorReadCapabilities.appsLocations)
   const canRegisterAppsLocation = hasCapability(registerAppsLocationCapability)
@@ -938,11 +944,19 @@ export function useConnectorStatus(surface: ConnectorSurface): {
         ? { kind: 'not-read' }
         : ownRead('appsLocations', canReadAppsLocations),
   }
+  const rows = connectorRows(reads, {
+    registerAppsLocation: canRegisterAppsLocation,
+    configureIdentityProvider: canConfigureIdentity,
+  })
   return {
-    rows: connectorRows(reads, {
-      registerAppsLocation: canRegisterAppsLocation,
-      configureIdentityProvider: canConfigureIdentity,
-    }),
+    rows: appleMDMDisabled
+      ? rows.filter(
+          ({ id }) =>
+            id === 'push-certificate' ||
+            id === 'identity-provider' ||
+            id === 'notification-sink',
+        )
+      : rows,
     loading: Object.values(reads).some(({ kind }) => kind === 'loading'),
     adeToken: reads.adeToken,
     retryPush:

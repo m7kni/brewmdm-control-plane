@@ -368,8 +368,12 @@ export function ShellHealthPill() {
 }
 
 function usePlatformHealthConditions(): PlatformHealthValue {
-  const { hasCapability, sessionIdentity, deviceGroupScoped } =
-    useCapabilities()
+  const {
+    hasCapability,
+    sessionIdentity,
+    deviceGroupScoped,
+    appleMDMDisabled,
+  } = useCapabilities()
   const { generation, publish, onRefreshRequest, pushExpiry } =
     useShellHealthSource()
   // The location each shared read is issued under: a page that mounts where a
@@ -384,7 +388,8 @@ function usePlatformHealthConditions(): PlatformHealthValue {
     !deviceGroupScoped && hasCapability('governance.read')
   const canReadNotifications =
     !deviceGroupScoped && hasCapability('notifications.manage')
-  const canReadCredentials = !deviceGroupScoped && hasCapability('fleet.read')
+  const canReadCredentials =
+    !appleMDMDisabled && !deviceGroupScoped && hasCapability('fleet.read')
   const canReadEmergency = !deviceGroupScoped && hasCapability('audit.read')
   const scope = {
     sessionIdentity,

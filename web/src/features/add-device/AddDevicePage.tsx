@@ -59,10 +59,11 @@ function EnrolmentWorkLink({
 }
 
 function EnrolmentWork() {
-  const { hasCapability } = useCapabilities()
+  const { hasCapability, linuxEnrolmentDisabled } = useCapabilities()
   const visible = visibleEnrolmentHubTabs(hasCapability)
   const tasks = enrolmentTasks.flatMap<{ href: string; label: string }>(
     ({ id, label }) => {
+      if (id === 'preauthorisations' && linuxEnrolmentDisabled) return []
       const destination = visible.find((tab) => tab.id === id)
       return destination === undefined
         ? []

@@ -14,7 +14,7 @@ export function DeviceEffectiveSections({
   readonly deviceId: string
   readonly platform?: DevicePlatform
 }) {
-  const { hasCapability } = useCapabilities()
+  const { hasCapability, appleMDMDisabled } = useCapabilities()
   useEffect(() => {
     const { hash } = window.location
     if (hash !== '#effective-policy' && hash !== '#effective-configuration')
@@ -31,7 +31,9 @@ export function DeviceEffectiveSections({
           />
         </div>
       ) : null}
-      {platform !== 'linux' && hasCapability('fleet.read') ? (
+      {!appleMDMDisabled &&
+      platform !== 'linux' &&
+      hasCapability('fleet.read') ? (
         <div id="effective-configuration">
           <EffectiveConfigurationSection deviceId={deviceId} />
         </div>

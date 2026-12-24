@@ -478,7 +478,7 @@ func TestOIDCMobileSettingsRoleAndIssuedRights(t *testing.T) {
 				if code := browser.signIn(provider, "break-glass-subject", true); code != http.StatusSeeOther {
 					t.Fatalf("Owner sign-in = %d, want 303", code)
 				}
-				actor, _ = browser.session(true)["userId"].(string)
+				actor, _ = browser.session(true, true)["userId"].(string)
 				if actor == "" {
 					t.Fatal("Owner session did not identify its actor")
 				}
@@ -490,6 +490,9 @@ func TestOIDCMobileSettingsRoleAndIssuedRights(t *testing.T) {
 					SELECT id, issuer, $2, $1 FROM oidc_connections WHERE state = 'active'`, actor, subject)
 				if code := browser.signIn(provider, subject, nil); code != http.StatusSeeOther {
 					t.Fatalf("sign-in = %d, want 303", code)
+				}
+				if view := browser.session(false, false); view["role"] != tc.role || view["userId"] != actor {
+					t.Fatalf("session did not identify the %s actor", tc.role)
 				}
 			}
 			oidcAge(t, h, actor, 30*time.Minute)

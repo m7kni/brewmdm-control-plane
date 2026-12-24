@@ -44,7 +44,9 @@ let browser
 let origin
 
 before(async () => {
-  server = await createServer({ server: { host: '127.0.0.1', port: 0 } })
+  server = await createServer({
+    server: { host: '127.0.0.1', port: 0, hmr: false, ws: false },
+  })
   await server.listen()
   origin = `http://127.0.0.1:${server.httpServer.address().port}`
   browser = await chromium.launch({ headless: true, ...browserLaunchOptions() })
@@ -58,7 +60,10 @@ after(async () => {
   }
 })
 
-async function mount(t, { owner = false, holdPushStatus = false } = {}) {
+async function mount(
+  t,
+  { owner = false, holdPushStatus = false, appleMDMDisabled = false } = {},
+) {
   const page = await browser.newPage()
   t.after(() => page.close())
   const pending = new Map([
@@ -70,6 +75,7 @@ async function mount(t, { owner = false, holdPushStatus = false } = {}) {
     document.cookie = '__Host-brewmdm-csrf=fixture-csrf; Path=/; Secure'
   })
   let pushStatusRequests = 0
+  let alarmRequests = 0
   await page.route('**/api/v1/**', async (route) => {
     const path = new URL(route.request().url()).pathname
     if (path === '/api/v1/session')
@@ -82,16 +88,25 @@ async function mount(t, { owner = false, holdPushStatus = false } = {}) {
       pushStatusRequests += 1
       if (!holdPushStatus) return route.fulfill({ json: {}, status: 503 })
     }
+    if (path === alarmPath) {
+      alarmRequests += 1
+      if (appleMDMDisabled) return route.fulfill({ status: 404, json: {} })
+    }
     const queue = pending.get(path)
     if (queue === undefined) return route.fulfill({ json: { items: [] } })
     queue.push(route)
   })
   await page.clock.install({ time: new Date('2026-11-02T04:00:00Z') })
-  await page.clock.pauseAt(new Date('2026-11-02T04:00:01Z'))
-  await page.goto(`${origin}${fixture}${owner ? '?owner' : ''}`)
+  const params = new URLSearchParams()
+  if (owner) params.set('owner', '')
+  if (appleMDMDisabled) params.set('apple-mdm-disabled', '')
+  await page.goto(origin + fixture + '?' + params, { waitUntil: 'commit' })
   await expect(
     page.getByRole('heading', { name: 'Fleet health', exact: true }),
-  ).toBeVisible()
+  ).toBeVisible({ timeout: 15_000 })
+  await page.clock.pauseAt(
+    new Date((await page.evaluate(() => Date.now())) + 1000),
+  )
 
   const waitForRead = (path) =>
     expect
@@ -100,6 +115,7 @@ async function mount(t, { owner = false, holdPushStatus = false } = {}) {
   return {
     page,
     pushStatusRequests: () => pushStatusRequests,
+    alarmRequests: () => alarmRequests,
     waitForRead,
     async settle(path, json, status = 200) {
       await waitForRead(path)
@@ -125,6 +141,29 @@ async function mount(t, { owner = false, holdPushStatus = false } = {}) {
     renewal: page.getByText('Expired, renewal required', { exact: true }),
   }
 }
+
+test('shell health skips unconfigured Apple alarms, even after refresh', async (t) => {
+  const { page, settle, ok, refresh, alarmRequests } = await mount(t, {
+    appleMDMDisabled: true,
+  })
+  await settle(dashboardPath, {
+    ...fleet,
+    liveness: { ...fleet.liveness, linuxOnly: true },
+  })
+  await expect(ok).toBeVisible({ timeout: 3000 })
+  await refresh()
+  await page.clock.runFor(31_000)
+  await expect(ok).toBeVisible()
+  if (alarmRequests() !== 0) throw new Error('Unexpected Apple alarm read')
+})
+
+test('a missing alarm route remains a fault when Apple MDM is configured', async (t) => {
+  const { page, settle } = await mount(t)
+  await settle(alarmPath, {}, 404)
+  await expect(
+    page.getByRole('link', { name: /^Platform health unavailable/u }),
+  ).toBeVisible()
+})
 
 test(
   'mounted Dashboard does not publish a fleet reply issued before shared refusal',

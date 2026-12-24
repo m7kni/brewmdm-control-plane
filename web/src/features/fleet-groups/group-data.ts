@@ -129,6 +129,7 @@ export interface GroupAssignments {
 }
 
 export interface GroupAssignmentSources {
+  readonly appleMDMDisabled?: boolean
   readonly canReadWorkloads: boolean
   readonly canReadBrewfiles: boolean
   /** The configuration library read, which counts profile layer assignments. */
@@ -149,7 +150,7 @@ export async function loadGroupAssignments(
     sources.listBrewfiles ?? (() => createBrewfilesApi().list())
   const readProfileLayers = sources.readLibrary ?? (() => readLibrary())
   const [choices, brewfiles, layeredProfiles] = await Promise.all([
-    sources.canReadWorkloads
+    sources.canReadWorkloads && !sources.appleMDMDisabled
       ? readChoices().catch(() => {
           notes.push(
             'Profiles, declarations, apps and update policies assigned to groups could not be loaded.',
@@ -163,7 +164,7 @@ export async function loadGroupAssignments(
           return null
         })
       : Promise.resolve(null),
-    sources.canReadProfileLayers
+    sources.canReadProfileLayers && !sources.appleMDMDisabled
       ? readProfileLayers().then(
           (library) =>
             library.items.filter(
@@ -178,7 +179,7 @@ export async function loadGroupAssignments(
         )
       : Promise.resolve(null),
   ])
-  if (!sources.canReadWorkloads)
+  if (!sources.canReadWorkloads && !sources.appleMDMDisabled)
     notes.push(
       'Your role cannot read the profiles, declarations, apps and update policies assigned to groups, so they are not listed.',
     )
@@ -186,7 +187,7 @@ export async function loadGroupAssignments(
     notes.push(
       'Your role cannot read Brewfile assignments, so they are not listed.',
     )
-  if (!sources.canReadProfileLayers)
+  if (!sources.canReadProfileLayers && !sources.appleMDMDisabled)
     notes.push(
       'Your role cannot read profile layer assignments, so profiles assigned to groups that way are not listed.',
     )

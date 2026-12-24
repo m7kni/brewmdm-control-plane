@@ -47,6 +47,7 @@ export interface DeviceActionsMenuProps {
   readonly ownerAuthority: boolean
   readonly hasCapability: (capability: ConsoleCapability) => boolean
   readonly deviceGroupScoped?: boolean
+  readonly appleMDMDisabled?: boolean
   readonly refreshing: boolean
   readonly onRefresh: () => void
   readonly onRevoked: () => void
@@ -64,6 +65,7 @@ export function DeviceActionsMenu({
   ownerAuthority,
   hasCapability,
   deviceGroupScoped = false,
+  appleMDMDisabled = false,
   refreshing,
   onRefresh,
   onRevoked,
@@ -85,6 +87,7 @@ export function DeviceActionsMenu({
   const linux = platform === 'linux'
   const showMDMFleetChange =
     !linux &&
+    !appleMDMDisabled &&
     (isOwner ||
       (platform === 'macos' && hasCapability('mdm.remote-operations')))
   // The script library is fleet-wide, so a person limited to device groups
@@ -93,7 +96,9 @@ export function DeviceActionsMenu({
     platform === 'macos' && hasCapability('scripts.run') && !deviceGroupScoped
   const showFleetChange = showMDMFleetChange || canRunScript
   const canDiscoverInventory =
-    platform === 'macos' && hasCapability('operations.create')
+    !appleMDMDisabled &&
+    platform === 'macos' &&
+    hasCapability('operations.create')
   const { read, outcome } = useDeviceMDMRead(
     api,
     deviceId,

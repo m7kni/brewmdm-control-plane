@@ -244,7 +244,7 @@ export function GroupDetailPage({
 }: {
   readonly tab?: GroupDetailTab
 }) {
-  const { hasCapability } = useCapabilities()
+  const { hasCapability, appleMDMDisabled } = useCapabilities()
   const { groupId = '' } = useParams()
   const { state } = useLocation()
   const [loaded, setLoaded] = useState<{
@@ -367,7 +367,7 @@ export function GroupDetailPage({
           </>
         }
       />
-      {hasCapability('operations.read') && !linuxOnly ? (
+      {hasCapability('operations.read') && !appleMDMDisabled && !linuxOnly ? (
         <LayerPriority
           key={`${group.id}:${group.ownership?.version ?? 0}:${group.ownership?.state ?? ''}`}
           groupId={group.id}
@@ -971,7 +971,8 @@ function AssignedItemsTab({
   readonly canDelete: boolean
   readonly onMissing: () => void
 }) {
-  const { capabilities, hasCapability, sessionIdentity } = useCapabilities()
+  const { capabilities, hasCapability, sessionIdentity, appleMDMDisabled } =
+    useCapabilities()
   const { search, sort, setSort, order } =
     useGroupListView(assignmentSortValues)
   const capabilityKey = capabilities.join(' ')
@@ -1053,7 +1054,9 @@ function AssignedItemsTab({
             : { visible: visible.length, loaded: assignments.items.length }
         }
         actions={
-          !linuxOnly && hasCapability('operations.read') ? (
+          !appleMDMDisabled &&
+          !linuxOnly &&
+          hasCapability('operations.read') ? (
             <Link to="/devices/groups/assignments">Revise assignments</Link>
           ) : null
         }
