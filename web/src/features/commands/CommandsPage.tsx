@@ -396,7 +396,7 @@ export function CommandsPage({
               title="No command invocations yet"
               description={
                 canRun
-                  ? "Choose New Homebrew command to run a command and view each target's status and output."
+                  ? "Choose New Homebrew command to run a read-only command on Macs and view each target's status and output."
                   : 'When someone runs a command, its status and output appear here.'
               }
             />
@@ -454,7 +454,7 @@ export function CommandsPage({
       <CreateDialog
         open={canRun && createOpen}
         title="New Homebrew command"
-        description="Choose a read-only subcommand and its targets. You confirm before it is sent."
+        description="Read-only Homebrew commands run only on Macs. Choose a subcommand and its targets, then confirm."
         submitLabel="Run command"
         error={error === '' ? undefined : error}
         onSubmit={() => {
@@ -614,9 +614,11 @@ function InvocationResults({
             <CopyIdentifier label="device ID" value={failure.endpointId} />
           )}
           {': '}
-          {failure.reason === 'attempts-exhausted'
-            ? 'Ended after 5 attempts with no report from the Mac.'
-            : `Not run (${failure.reason}).`}
+          {failure.reason === 'requester-ended'
+            ? 'Closed because the requester no longer has access.'
+            : failure.reason === 'attempts-exhausted'
+              ? 'Ended after 5 attempts with no report from the Mac.'
+              : `Not run (${failure.reason}).`}
         </p>
       ))}
       {selected === undefined ? (

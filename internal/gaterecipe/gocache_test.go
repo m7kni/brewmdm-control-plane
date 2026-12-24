@@ -89,8 +89,32 @@ func TestGoCacheOnlyWarmsMain(t *testing.T) {
 	var wf workflowFile
 	readYAML(t, ".github/workflows/go-test-cache.yml", &wf)
 	job := wf.Jobs["compile"]
-	if job.If != "${{ github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && !github.event.repository.private)) }}" {
-		t.Errorf("cache writer must allow only main on manual or public scheduled runs, got %s", job.If)
+	if job.If != "${{ github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (!github.event.repository.private && (github.event_name == 'schedule' || github.event_name == 'push'))) }}" {
+		t.Errorf("cache writer must allow only main on manual, public scheduled or public push runs, got %s", job.If)
+	}
+	if len(wf.On) != 3 {
+		t.Errorf("cache writer must trigger only on push, schedule and workflow_dispatch, got %v", wf.On)
+	}
+	for _, event := range []string{"schedule", "workflow_dispatch"} {
+		if _, ok := wf.On[event]; !ok {
+			t.Errorf("missing cache writer trigger %s", event)
+		}
+	}
+	wantPush := map[string]any{
+		"branches": []any{"main"},
+		"paths":    []any{"go.mod", "go.sum", "justfile"},
+	}
+	if !reflect.DeepEqual(wf.On["push"], wantPush) {
+		t.Errorf("cache writer must run on changes to the key's files on main, got push: %v", wf.On["push"])
+	}
+	var setup workflowStep
+	for _, step := range job.Steps {
+		if step.ID == "setup" {
+			setup = step
+		}
+	}
+	if setup.Uses != "./.github/actions/go-test-env" || setup.With["restore-fallback"] != "false" {
+		t.Errorf("cache writer must opt out of fallback archives, got setup: %v", setup.With)
 	}
 	var modes []string
 	matrix := job.Strategy.Matrix["mode"]
@@ -102,17 +126,51 @@ func TestGoCacheOnlyWarmsMain(t *testing.T) {
 func TestGoCacheSeparatesDependenciesAndBuildFlags(t *testing.T) {
 	t.Parallel()
 	var action struct {
-		Runs struct{ Steps []workflowStep }
+		Inputs  map[string]map[string]string
+		Outputs map[string]map[string]string
+		Runs    struct{ Steps []workflowStep }
 	}
 	readYAML(t, ".github/actions/go-build-cache/action.yml", &action)
 	var keyStep string
+	var restore workflowStep
 	for _, step := range action.Runs.Steps {
-		if step.ID == "key" {
+		switch step.ID {
+		case "key":
 			keyStep = step.Run
+		case "restore":
+			restore = step
 		}
 	}
+	if !strings.HasPrefix(restore.Uses, "actions/cache/restore@") || restore.With["key"] != "${{ steps.key.outputs.key }}" {
+		t.Errorf("compiler cache must use the restore-only action and the exact primary key, got %s %v", restore.Uses, restore.With)
+	}
+	if action.Inputs["restore-fallback"]["default"] != "true" ||
+		restore.With["restore-keys"] != "${{ inputs.restore-fallback == 'true' && steps.key.outputs.prefix || '' }}" {
+		t.Errorf("compiler readers must restore by mode and Go version on an exact miss, got restore-keys: %v", restore.With["restore-keys"])
+	}
+	if action.Outputs["cache-hit"]["value"] != "${{ steps.restore.outputs.cache-hit }}" {
+		t.Error("compiler cache-hit must report an exact match only")
+	}
+	var env struct {
+		Inputs  map[string]map[string]string
+		Outputs map[string]map[string]string
+		Runs    struct{ Steps []workflowStep }
+	}
+	readYAML(t, ".github/actions/go-test-env/action.yml", &env)
+	var compiler workflowStep
+	for _, step := range env.Runs.Steps {
+		if step.ID == "compiler" {
+			compiler = step
+		}
+	}
+	if compiler.Uses != "./.github/actions/go-build-cache" ||
+		env.Inputs["restore-fallback"]["default"] != "true" ||
+		compiler.With["restore-fallback"] != "${{ inputs.restore-fallback }}" ||
+		env.Outputs["cache-hit"]["value"] != "${{ steps.compiler.outputs.cache-hit }}" {
+		t.Error("Go test setup must forward the fallback policy and exact-hit result")
+	}
 	dir := t.TempDir()
-	key := func(mode, sum, flags string) string {
+	key := func(mode, version, sum, flags string) string {
 		t.Helper()
 		for file, contents := range map[string]string{"go.mod": "module example.org/test\n", "go.sum": sum, "justfile": "build:\n    go build ./...\n"} {
 			if err := os.WriteFile(filepath.Join(dir, file), []byte(contents), 0600); err != nil {
@@ -120,9 +178,12 @@ func TestGoCacheSeparatesDependenciesAndBuildFlags(t *testing.T) {
 			}
 		}
 		out := filepath.Join(t.TempDir(), "key")
-		cmd := exec.CommandContext(t.Context(), "bash", "-eo", "pipefail", "-c", keyStep) // #nosec G204 -- the checked-in key calculation.
+		cmd := exec.CommandContext(t.Context(), "bash", "-eo", "pipefail", "-c", `go() {
+  if [[ "$*" == 'env GOVERSION' ]]; then printf '%s\n' "$TEST_GO_VERSION"; else command go "$@"; fi
+}
+`+keyStep) // #nosec G204 -- the checked-in key calculation.
 		cmd.Dir = dir
-		cmd.Env = append(recipeEnv("GITHUB_OUTPUT=", "MODE="), "GITHUB_OUTPUT="+out, "MODE="+mode, "GOFLAGS="+flags)
+		cmd.Env = append(recipeEnv("GITHUB_OUTPUT=", "MODE=", "TEST_GO_VERSION="), "GITHUB_OUTPUT="+out, "MODE="+mode, "GOFLAGS="+flags, "TEST_GO_VERSION="+version)
 		if b, err := cmd.CombinedOutput(); err != nil {
 			t.Fatalf("cache key: %v: %s", err, b)
 		}
@@ -130,12 +191,18 @@ func TestGoCacheSeparatesDependenciesAndBuildFlags(t *testing.T) {
 		if err != nil || !strings.HasPrefix(string(b), "key=go-compile-") {
 			t.Fatalf("missing key %q: %v", b, err)
 		}
-		return string(b)
+		keyLine, rest, _ := strings.Cut(string(b), "\n")
+		wantPrefix := "go-compile-v1-" + mode + "-" + version + "-"
+		if strings.TrimSpace(rest) != "prefix="+wantPrefix || !strings.HasPrefix(keyLine, "key="+wantPrefix) {
+			t.Errorf("fallback must share the exact key's mode and Go version, want prefix %q, got %q", wantPrefix, b)
+		}
+		return keyLine
 	}
-	base := key("race", "a", "-count=1")
-	if base != key("race", "a", "-count=1") || base == key("plain", "a", "-count=1") ||
-		base == key("race", "b", "-count=1") || base == key("race", "a", "-count=1 -trimpath") {
-		t.Error("the key must be stable and separate race, go.sum and compiler flags")
+	base := key("race", "go1.27.5", "a", "-count=1")
+	if base != key("race", "go1.27.5", "a", "-count=1") || base == key("plain", "go1.27.5", "a", "-count=1") ||
+		base == key("race", "go1.27.6", "a", "-count=1") || base == key("race", "go1.27.5", "b", "-count=1") ||
+		base == key("race", "go1.27.5", "a", "-count=1 -trimpath") {
+		t.Error("the key must be stable and separate race, Go version, go.sum and compiler flags")
 	}
 }
 

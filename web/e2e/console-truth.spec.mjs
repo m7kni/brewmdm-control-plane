@@ -239,3 +239,261 @@ test('a failed reload keeps the previous Git result without predicting a plan', 
   await expect(panel).toContainText('example/config')
   await expect(panel).not.toContainText('A plan would change nothing')
 })
+
+test('first Mac setup leads from the dashboard through push to a manual profile', async ({
+  page,
+}) => {
+  let pending = false
+  let active = false
+  await page.route('**/api/v1/mdm/onboarding/status', (route) =>
+    route.fulfill({
+      json: {
+        readAt: at,
+        certificate: active
+          ? {
+              status: 'active',
+              topic: 'com.apple.mgmt.External.fixture',
+              expiresAt: '2099-01-02T03:04:05Z',
+              accountHint: 'Fixture',
+            }
+          : null,
+        pending,
+        readiness: {
+          assetOriginConfigured: true,
+          hostedAssetKeyLoaded: false,
+          scepAuthorityReady: true,
+          signingCredentialAvailable: true,
+          pushCredentialReady: active,
+        },
+      },
+    }),
+  )
+  await page.route('**/api/v1/mdm/onboarding/start', (route) => {
+    pending = true
+    return route.fulfill({
+      json: {
+        id: '11111111-1111-4111-8111-111111111111',
+        signedRequest: 'fixture',
+      },
+    })
+  })
+  await page.route('**/api/v1/mdm/onboarding/*/certificate', (route) => {
+    active = true
+    pending = false
+    return route.fulfill({ status: 204 })
+  })
+  await page.goto('/')
+  const setup = page.getByRole('link', { name: 'Set up push certificate' })
+  await expect(setup).toBeVisible()
+  await expect
+    .soft(page.locator('body'))
+    .toContainText('For your first Mac, set up Apple push')
+  await expect
+    .soft(page.locator('body'))
+    .toContainText('Apple push does not need this key')
+  await setup.click()
+  await page.getByRole('button', { name: 'Create signing request' }).click()
+  await expect(
+    page.getByRole('button', { name: 'Download signed request' }),
+  ).toBeVisible()
+  await expect
+    .soft(page.locator('body'))
+    .toContainText('Your signed request is ready')
+  await page.getByLabel('Apple Account hint').fill('Fixture')
+  await page.getByLabel('Returned certificate').setInputFiles({
+    name: 'fixture.cer',
+    mimeType: 'application/octet-stream',
+    buffer: Buffer.from('fixture'),
+  })
+  await page.getByRole('button', { name: 'Save push certificate' }).click()
+  await expect(page.getByText(/Recorded certificate: unexpired/)).toBeVisible()
+  await expect
+    .soft(page.getByRole('link', { name: 'Enrol an iPhone or iPad manually' }))
+    .toHaveAttribute('href', '/devices/enrolment?platform=ios&method=profile')
+  const enrol = page.getByRole('link', { name: 'Enrol a Mac manually' })
+  await expect(enrol).toBeVisible()
+  await enrol.click()
+  await expect(
+    page.getByRole('button', { name: 'Download macOS enrolment profile' }),
+  ).toBeVisible()
+})
+
+test('first Mac profile explains prerequisites, an empty history and an unavailable service', async ({
+  page,
+}) => {
+  await page.route('**/api/v1/mdm/enrolment-profiles', (route) =>
+    route.request().method() === 'POST'
+      ? route.fulfill({ status: 503, json: {} })
+      : route.fulfill({ json: { schemaVersion: 1, profiles: [] } }),
+  )
+  await page.goto('/devices/enrolment')
+  await page.getByText('Mac', { exact: true }).click()
+  const download = page.getByRole('button', {
+    name: 'Download macOS enrolment profile',
+  })
+  await expect(download).toBeVisible()
+  await expect
+    .soft(page.locator('body'))
+    .toContainText('The agent alone does not enrol the Mac in MDM')
+  const push = page.getByRole('link', {
+    name: 'Check the Apple push certificate',
+  })
+  await expect.soft(push).toHaveAttribute('href', '/settings/mdm-onboarding')
+  await expect
+    .soft(page.locator('body'))
+    .toContainText('Download a separate profile for each device')
+  await download.click()
+  await expect(page.locator('body')).toContainText(
+    'The profile service is unavailable. Check the Apple push certificate',
+  )
+  await push.click()
+  await expect(
+    page.getByRole('heading', { name: 'Push certificate onboarding' }),
+  ).toBeVisible()
+})
+
+test('first iPhone separates a manual profile from account-driven sign-in', async ({
+  page,
+}) => {
+  await page.goto('/devices/enrolment')
+  await page.getByText('iPhone or iPad', { exact: true }).click()
+  const content = page.locator('#console-content')
+  await expect(
+    content.getByRole('button', {
+      name: 'Download iPhone/iPad enrolment profile',
+    }),
+  ).toBeVisible()
+  await expect
+    .soft(
+      content.getByRole('link', { name: 'Check the Apple push certificate' }),
+    )
+    .toHaveAttribute('href', '/settings/mdm-onboarding')
+  await expect.soft(content).toContainText('Profile Downloaded')
+  await expect(content).toContainText('Enrol in [organisation name]')
+  await expect
+    .soft(content)
+    .not.toContainText('does not offer new account-driven enrolments')
+  await expect
+    .soft(content.getByRole('link', { name: 'iPhone enrolment settings' }))
+    .toHaveAttribute(
+      'href',
+      '/settings/features#setting-mdm.accountDriven.iphone',
+    )
+  await content.getByRole('link', { name: 'iPad enrolment settings' }).click()
+  await expect(page).toHaveURL(/features#setting-mdm\.accountDriven\.ipad$/u)
+})
+
+test('account-driven enrolment shows where to sign in and how to check discovery', async ({
+  page,
+}) => {
+  await page.route('**/api/v1/settings/runtime', (route) =>
+    route.fulfill({
+      json: {
+        features: [],
+        writeAvailable: true,
+        settings: [
+          {
+            key: 'mdm.accountDriven.iphone',
+            group: 'account-driven-enrolment',
+            groupLabel: 'Account-driven enrolment',
+            label: 'iPhone enrolment',
+            description: 'Choose a mode.',
+            effect: null,
+            kind: 'text',
+            unit: null,
+            minimum: null,
+            maximum: null,
+            maxLength: 4,
+            maxItems: null,
+            default: 'BYOD',
+            value: 'BYOD',
+            isDefault: true,
+            revision: 0,
+            updatedAt: null,
+            updatedBy: null,
+          },
+        ],
+      },
+    }),
+  )
+  await page.goto('/settings/features#setting-mdm.accountDriven.iphone')
+  const group = page.getByRole('region', { name: 'Account-driven enrolment' })
+  await expect(
+    group.getByLabel('iPhone enrolment', { exact: true }),
+  ).toHaveValue('BYOD')
+  await expect.soft(group).toContainText('Sign In to Work or School Account')
+  await expect(
+    group.getByRole('link', { name: 'Check account-driven enrolment setup' }),
+  ).toHaveAttribute('href', /apple-mdm-onboarding\/#account-driven-enrolment$/u)
+})
+
+test('group delivery matches a reported phone name to its enrolment', async ({
+  page,
+}) => {
+  const assignmentId = '33333333-3333-4333-8333-333333333331'
+  const groupId = '33333333-3333-4333-8333-333333333332'
+  const enrolmentId = '33333333-3333-4333-8333-333333333334'
+  await page.route('**/api/v1/mdm/enrolments*', (route) => {
+    const original = consoleAnswer('/api/v1/mdm/enrolments').enrolments[0]
+    return route.fulfill({
+      json: {
+        enrolments: [
+          {
+            ...original,
+            enrolmentId,
+            platform: 'ios',
+            modelFamily: 'iPhone',
+            deviceName: 'Pilot phone',
+            state: 'active',
+          },
+        ],
+        nextCursor: null,
+      },
+    })
+  })
+  await page.route('**/api/v1/mdm/layer-assignments', (route) =>
+    route.fulfill({
+      json: {
+        items: [
+          {
+            assignmentId,
+            groupId,
+            displayName: 'Pilot settings',
+            groupName: 'Pilot group',
+            currentRevision: 1,
+            ownership: null,
+          },
+        ],
+        nextCursor: null,
+      },
+    }),
+  )
+  await page.route(
+    `**/api/v1/mdm/layer-assignments/${assignmentId}/members`,
+    (route) =>
+      route.fulfill({
+        json: {
+          assignmentId,
+          items: [
+            {
+              enrolmentId,
+              deviceName: null,
+              membership: 'member',
+              state: 'effective',
+              selectedRoute: 'imperative',
+              updatedAt: at,
+            },
+          ],
+          nextCursor: null,
+        },
+      }),
+  )
+  await page.goto('/library/configuration/import')
+  await expect(page.getByRole('option', { name: 'Pilot phone' })).toHaveCount(1)
+  await page
+    .getByRole('button', { name: 'View delivery for Pilot settings' })
+    .click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('effective')
+  await expect(dialog).toContainText('Pilot phone')
+})

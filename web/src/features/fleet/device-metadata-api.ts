@@ -1,4 +1,5 @@
 import { ConsoleAPIError } from '../../lib/console-api-error'
+import { readOnlyFieldKeys } from './device-details-api'
 import type {
   DirectoryAssignment,
   DirectoryChange,
@@ -17,6 +18,7 @@ export interface DeviceCustodian {
 }
 
 export interface DeviceCustodianPage {
+  readonly readOnlyFields?: readonly string[]
   readonly deviceId: string
   readonly items: readonly DeviceCustodian[]
   readonly nextCursor: string | null
@@ -92,6 +94,7 @@ export interface NativeDetail {
   readonly editedAt: string | null
 }
 export interface NativeDeviceMetadata {
+  readonly readOnlyFields?: readonly string[]
   readonly directory: DirectoryView
   readonly details: Readonly<Record<NativeDetailKey, NativeDetail>>
 }
@@ -422,6 +425,7 @@ function parseCustodianPage(
     'items',
     'nextCursor',
     'directory',
+    ...readOnlyFieldKeys(value),
   ])
   if (
     record.deviceId !== deviceId ||
@@ -433,12 +437,19 @@ function parseCustodianPage(
     deviceId,
     items: record.items.map((entry) => parseCustodian(entry, deviceId)),
     nextCursor: record.nextCursor,
+    ...(record.readOnlyFields === undefined
+      ? {}
+      : { readOnlyFields: record.readOnlyFields as string[] }),
     directory: parseDirectoryView(record.directory, deviceId),
   }
 }
 
 function parseNativeMetadata(value: unknown, id: string): NativeDeviceMetadata {
-  const root = exactRecord(value, ['directory', 'details'])
+  const root = exactRecord(value, [
+    'directory',
+    'details',
+    ...readOnlyFieldKeys(value),
+  ])
   const details = exactRecord(root.details, nativeDetailKeys)
   const field = (key: NativeDetailKey): NativeDetail => {
     const item = exactRecord(details[key], [
@@ -462,6 +473,9 @@ function parseNativeMetadata(value: unknown, id: string): NativeDeviceMetadata {
     }
   }
   return {
+    ...(root.readOnlyFields === undefined
+      ? {}
+      : { readOnlyFields: root.readOnlyFields as string[] }),
     directory: parseDirectoryView(root.directory, id),
     details: {
       assetTag: field('assetTag'),

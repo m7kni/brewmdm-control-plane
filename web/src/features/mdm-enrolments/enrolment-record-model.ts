@@ -40,6 +40,7 @@ export type EnrolmentRecordSectionId =
   | 'self-service-requests'
   | 'certificates'
   | 'device-facts'
+  | 'effective-configuration'
   | 'declarative-management'
   | 'profile-delivery'
   | 'beta-policy'
@@ -78,6 +79,7 @@ export const enrolmentRecordGroups: Partial<
       id: 'profiles',
       title: 'Profiles and declarations',
       sections: [
+        'effective-configuration',
         'declarative-management',
         'profile-delivery',
         'profile-deliveries',
@@ -147,6 +149,7 @@ export function enrolmentRecordSections(
     !owned && macos && { id: 'self-service-requests', tab: 'software' },
     { id: 'certificates', tab: 'inventory' },
     { id: 'device-facts', tab: 'inventory' },
+    { id: 'effective-configuration', tab: 'configuration' },
     detail.enrolment.state === 'active' && {
       id: 'declarative-management',
       tab: 'configuration',

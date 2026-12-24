@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"net/http"
 	"net/url"
 	"strings"
@@ -303,14 +304,29 @@ func (service *Service) createTx(ctx context.Context, tx pgx.Tx, scope *mdmbound
 		if session.AgentGrant != nil {
 			useID = &session.AgentGrant.UseID
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at,agent_use_id)VALUES($1,$2,'InstallEnterpriseApplication',$3,$4,$5)`, commandID, commandUUID, raw, now.Add(commandTTL), useID); err != nil {
+		receipt := requesterOf(session)
+		// Preserve the publisher on the delivery receipt. A published
+		// assignment authorises its own commands for its lifetime.
+		var origin commandorigin.Origin
+		switch {
+		case len(accepted) > 0 || catalogue.assigned:
+			origin = commandorigin.Automatic("published app assignment")
+		case catalogue.selfService:
+			origin = commandorigin.Automatic("device self-service")
+		case catalogue.scheduled:
+			origin = catalogue.origin
+		case receipt.user != nil:
+			origin = commandorigin.Personal(*receipt.user, session.AgentUseID(), capability)
+		default:
+			return ErrForbidden
+		}
+		if err := commandorigin.Insert(ctx, tx, origin, commandID, commandUUID, "InstallEnterpriseApplication", raw, now.Add(commandTTL)); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO mdm_enrolment_queue(id,enrolment_id,command_id,queue_position,state)VALUES($1,$2,$3,$4,'queued')`, queueID, enrolment, commandID, pos); err != nil {
 			return err
 		}
-		requester := requesterOf(session)
-		if _, err := tx.Exec(ctx, `INSERT INTO mdm_enterprise_application_deliveries(id,enrolment_id,command_uuid,manifest_url,manifest,package_url,package_sha256,package_size,chunk_size,chunk_sha256s,bundle_identifier,expected_version,requested_at,requested_by_user_id,requested_by_session_id,requested_by_agent_use_id)VALUES($1,$2,$3,$4,$5,$6,$7,$8,NULLIF($9,0),$10::jsonb,$11,$12,$13,$14,$15,$16)`, id, enrolment, commandUUID, manifestURL, manifest, input.Package.URL, input.Package.SHA256[:], input.Package.Size, input.Package.ChunkSize, chunksJSON, input.BundleIdentifier, input.ExpectedVersion, now, requester.user, requester.session, requester.agentUse); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO mdm_enterprise_application_deliveries(id,enrolment_id,command_uuid,manifest_url,manifest,package_url,package_sha256,package_size,chunk_size,chunk_sha256s,bundle_identifier,expected_version,requested_at,requested_by_user_id,requested_by_session_id,requested_by_agent_use_id)VALUES($1,$2,$3,$4,$5,$6,$7,$8,NULLIF($9,0),$10::jsonb,$11,$12,$13,$14,$15,$16)`, id, enrolment, commandUUID, manifestURL, manifest, input.Package.URL, input.Package.SHA256[:], input.Package.Size, input.Package.ChunkSize, chunksJSON, input.BundleIdentifier, input.ExpectedVersion, now, receipt.user, receipt.session, receipt.agentUse); err != nil {
 			return err
 		}
 		if input.HostedOrigin != "" {

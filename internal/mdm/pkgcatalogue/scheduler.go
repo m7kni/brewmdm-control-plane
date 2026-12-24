@@ -399,6 +399,9 @@ func (worker *AssignmentSweep) reconcilePair(ctx context.Context, tx pgx.Tx, ite
 	if evaluated.desired == nil || evaluated.status.IneligibleReason != nil || (evaluated.desired.sourceURL == "" && worker.catalogue.hosted == nil && !evaluated.finishClock) {
 		return nil
 	}
+	if after := evaluated.decision.inventoryAfter; !after.IsZero() {
+		return worker.requestInventoryAfter(ctx, tx, scope, enrolment, evaluated.generation, now, &after)
+	}
 	// The existing inventory retry interval is also the lead time for a
 	// routine refresh. Start before the freshness boundary, without changing
 	// what counts as fresh or requiring a separate request per title.
@@ -467,21 +470,28 @@ func (worker *AssignmentSweep) reconcilePair(ctx context.Context, tx pgx.Tx, ite
 }
 
 func (worker *AssignmentSweep) requestInventory(ctx context.Context, tx pgx.Tx, scope *mdmboundary.TargetMutationScope, enrolment, generation uuid.UUID, now time.Time) error {
-	if worker.catalogue.inventory == nil {
+	return worker.requestInventoryAfter(ctx, tx, scope, enrolment, generation, now, nil)
+}
+
+func (worker *AssignmentSweep) requestInventoryAfter(ctx context.Context, tx pgx.Tx, scope *mdmboundary.TargetMutationScope, enrolment, generation uuid.UUID, now time.Time, after *time.Time) error {
+	if worker.catalogue.inventory == nil || (after != nil && now.Before(*after)) {
 		return nil
 	}
 	// All titles share the cooldown. Exempt only an exact complete receipt
 	// proved to be from a different generation on this device channel; lack
 	// of a current receipt alone does not tell a rollover from a failed query.
+	// For a post-install follow-up, only a query that could have settled the
+	// version should suppress a new request for the duration of the cooldown.
 	var recent bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM mdm_enrolment_queue q JOIN mdm_commands c ON c.id=q.command_id
  WHERE q.enrolment_id=$1 AND c.request_type='InstalledApplicationList' AND GREATEST(q.created_at,q.updated_at)>=$2
+ AND ($4::timestamptz IS NULL OR COALESCE(q.sent_at,q.created_at)>=$4)
  AND NOT (q.state='acknowledged' AND EXISTS (
    SELECT 1 FROM mdm_catalogue_inventory_receipts proof
    JOIN mdm_enrolments e ON e.id=proof.enrolment_id AND e.device_channel_id=proof.device_channel_id
    WHERE proof.queue_id=q.id AND proof.enrolment_id=q.enrolment_id AND proof.command_id=q.command_id
      AND proof.raw_payload IS NOT NULL AND proof.authentication_generation<>$3)))`,
-		enrolment, now.Add(-worker.limits.SweepInventoryRetry), hostedUUID(generation)).Scan(&recent); err != nil || recent {
+		enrolment, now.Add(-worker.limits.SweepInventoryRetry), hostedUUID(generation), after).Scan(&recent); err != nil || recent {
 		return err
 	}
 	_, err := worker.catalogue.inventory.RequestInstalledApplicationsTx(ctx, tx, scope, enrolment)

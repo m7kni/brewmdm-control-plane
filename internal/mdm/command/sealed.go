@@ -3,6 +3,7 @@ package command
 import (
 	"bytes"
 	"context"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -83,7 +84,7 @@ func PrepareSealedCommand(ctx context.Context, scope *txentry.EnvelopeScope, cip
 
 // Write never commits. A caller must roll back on error, as with all queue
 // writes; command, queue entry and ciphertext become durable atomically.
-func (s *SealedCommand) Write(ctx context.Context, tx pgx.Tx) error {
+func (s *SealedCommand) Write(ctx context.Context, tx pgx.Tx, origin commandorigin.Origin) error {
 	if s == nil || tx == nil {
 		return ErrInvalidCommand
 	}
@@ -104,7 +105,7 @@ func (s *SealedCommand) Write(ctx context.Context, tx pgx.Tx) error {
 	if err != nil {
 		return err
 	}
-	if err = queries.EnqueueMDMCommand(ctx, mdmdb.EnqueueMDMCommandParams{CommandID: toPGUUID(s.commandID), CommandUuid: s.command.UUID, RequestType: s.command.RequestType, RawPayload: s.command.Raw, ExpiresAt: toPGTime(s.command.ExpiresAt)}); err != nil {
+	if err = commandorigin.Insert(ctx, tx, origin, s.commandID, s.command.UUID, s.command.RequestType, s.command.Raw, s.command.ExpiresAt); err != nil {
 		return err
 	}
 	if err = queries.EnqueueMDMCommandForEnrolment(ctx, mdmdb.EnqueueMDMCommandForEnrolmentParams{QueueID: toPGUUID(s.queueID), CommandID: toPGUUID(s.commandID), EnrolmentID: toPGUUID(s.command.EnrolmentID), QueuePosition: int64(position)}); err != nil {

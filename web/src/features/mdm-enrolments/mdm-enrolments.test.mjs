@@ -14,6 +14,9 @@ const server = await createServer({
 })
 // Finish shared SSR loads before registering tests so a name-filtered run
 // cannot start teardown while module evaluation is still in progress.
+const { RevealedPasswordVersion } = await server.ssrLoadModule(
+  '/src/features/mdm-enrolments/revealed-password-version.tsx',
+)
 const { logicalNameState } = await server.ssrLoadModule(
   '/src/features/fleet/LogicalNameEditor.tsx',
 )
@@ -3077,6 +3080,10 @@ test('the MDM history row offers cancellation only on a fresh pending delivery',
         },
       }),
     )
+  assert.match(
+    results('requester-ended', 'ready'),
+    /Closed because the requester no longer has access/,
+  )
   const onCancel = () => assert.fail('rendering must not cancel a command')
   assert.match(
     results('deferred', 'ready', onCancel),
@@ -4765,4 +4772,60 @@ test('the grouped record tabs hold every section and link to each group', () => 
   )
   assert.match(owned, /id="record-group-profiles"/u)
   assert.doesNotMatch(owned, /record-group-recovery|On this tab/u)
+})
+
+test('a revealed password warns when the Mac has not confirmed a change', () => {
+  const render = (state, label) =>
+    renderToStaticMarkup(
+      createElement(RevealedPasswordVersion, {
+        version: 'example',
+        state,
+        label,
+      }),
+    )
+  const uncertain = render('uncertain', 'Uncertain')
+  assert.match(uncertain, /state uncertain/)
+  assert.match(uncertain, /Mac may hold either password/)
+  assert.doesNotMatch(uncertain, /state current/)
+  assert.doesNotMatch(render('current', 'Current'), /either password/)
+})
+
+test('an enrolment shows a single actionable check-in warning until recovery', () => {
+  const detail = recordDetail()
+  for (const [checkInWarning, cause] of [
+    ['certificate', /certificate/u],
+    ['request', /repeatedly/u],
+  ]) {
+    const html = renderRecord({ ...detail, checkInWarning })
+    assert.equal(html.match(/Check-in refused/gu)?.length, 1)
+    assert.match(html, cause)
+    assert.match(html, /next successful check-in/u)
+  }
+  assert.doesNotMatch(renderRecord(detail), /Check-in refused/u)
+})
+
+test('the device detail client accepts only known check-in warning reasons', async () => {
+  const detail = await readRosterDetail('Mac', {
+    checkInWarning: 'certificate',
+  })
+  assert.equal(detail.checkInWarning, 'certificate')
+  for (const checkInWarning of ['signature', 'unknown', null, true]) {
+    await assert.rejects(
+      readRosterDetail('Mac', { checkInWarning }),
+      isInvalidRosterReply,
+    )
+  }
+})
+
+test('the linked device inventory also shows the check-in warning', async () => {
+  const { MDMInventory } = await server.ssrLoadModule(
+    '/src/features/mdm-enrolments/MDMEnrolmentDetailPage.tsx',
+  )
+  const detail = { ...recordDetail(), checkInWarning: 'certificate' }
+  const markup = renderToStaticMarkup(createElement(MDMInventory, { detail }))
+  assert.equal(markup.match(/Check-in refused/gu)?.length, 1)
+  assert.equal(
+    renderRecord(detail, '?tab=inventory').match(/Check-in refused/gu)?.length,
+    1,
+  )
 })

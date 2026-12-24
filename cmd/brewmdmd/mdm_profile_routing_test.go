@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/profiles"
 	"github.com/m7kni/brewmdm-control-plane/internal/obs"
 	"github.com/m7kni/brewmdm-control-plane/internal/obs/obstest"
@@ -140,6 +141,24 @@ func TestMDMProfileRoutingMissingDependenciesStopTheRunner(t *testing.T) {
 	} {
 		if err := run(); err == nil {
 			t.Fatalf("missing %s did not stop the runner", name)
+		}
+	}
+}
+
+func TestMDMProfileRoutingOnlyDefersIsolatedHeldReleaseFaults(t *testing.T) {
+	fault := errors.New("profile storage")
+	for _, profile := range []error{nil, profiles.ErrReconcileDeferred, fault} {
+		runner := adeReleaseReconciler{
+			profileRoutingReconciler: mdmDeviceReconcilerFunc(func(context.Context) error { return profile }),
+			sweeper:                  profileRoutingSweepFunc(func(context.Context) error { return mdm.TargetFailures(errors.New("release")) }),
+		}
+		got := runner.Reconcile(t.Context())
+		if errors.Is(profile, fault) {
+			if !errors.Is(got, fault) || mdm.IsTargetDeferred(got) {
+				t.Fatalf("lost shared failure: %v", got)
+			}
+		} else if !mdm.IsTargetDeferred(got) {
+			t.Fatalf("held enrolment delayed profile routing: %v", got)
 		}
 	}
 }

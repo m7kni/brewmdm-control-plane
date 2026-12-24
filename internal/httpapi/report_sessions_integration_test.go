@@ -99,8 +99,7 @@ func startFacts2HTTPHarness(t *testing.T) *testdb.Harness {
 
 func newFacts2HTTP(t *testing.T) *facts2HTTP {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
-	t.Cleanup(cancel)
+	ctx := t.Context()
 	h := startFacts2HTTPHarness(t)
 	session, _ := seedOwnerEnrollmentSession(ctx, t, h, "owner")
 	token := sha256.Sum256(append([]byte("brewmdm.session-token/v1\x00"), testBrowserBytes(browserauth.BrowserAuthGeneralSessionTokenBytes, 0x41)...))

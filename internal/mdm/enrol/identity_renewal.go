@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/xml"
 	"errors"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"regexp"
 	"time"
 
@@ -216,13 +217,12 @@ func (s *IdentityRenewal) Sweep(ctx context.Context) error {
 			break
 		}
 	}
-	return result
+	return mdmboundary.TargetFailures(result)
 }
 
 func queueIdentityRenewal(ctx context.Context, tx pgx.Tx, id, commandID uuid.UUID, predecessor []byte, current, expires time.Time, protocol, reason string) error {
 	until := minTime(current.Add(identityRenewalRetry), expires)
-	if _, err := tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at)
- VALUES($1,$2,'InstallProfile',$3,$4)`, commandID, commandID.String(), []byte("BREWMDM-SEALED:InstallProfile"), until); err != nil {
+	if err := commandorigin.Insert(ctx, tx, commandorigin.Automatic("identity renewal"), commandID, commandID.String(), "InstallProfile", []byte("BREWMDM-SEALED:InstallProfile"), until); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO mdm_enrolment_queue(id,enrolment_id,command_id,queue_position,state)

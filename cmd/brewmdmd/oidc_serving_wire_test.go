@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -102,7 +103,7 @@ func TestServingOIDCHumanSessionAndIndependentAuthorities(t *testing.T) {
 	})
 
 	const sessionPath = "/api/v1/session"
-	readSession := func(account consoleAccount, authenticated bool) (string, string) {
+	readSession := func(account consoleAccount, authenticated, wantLinuxEnrolmentDisabled bool) (string, string) {
 		t.Helper()
 		var view struct {
 			Authenticated bool   `json:"authenticated"`
@@ -115,12 +116,23 @@ func TestServingOIDCHumanSessionAndIndependentAuthorities(t *testing.T) {
 		}
 		var fields map[string]json.RawMessage
 		must(json.Unmarshal(response.Body.Bytes(), &fields))
-		if len(fields) != 9 || fields["freshNative"] != nil || fields["recoveryAddress"] != nil {
-			t.Fatal("unexpected session projection")
+		want := []string{
+			"absoluteExpiresAt", "authenticated", "capabilities", "displayName", "idleExpiresAt",
+			"ownerAuthority", "role", "scope", "userId",
+		}
+		if wantLinuxEnrolmentDisabled {
+			want = append(want, "linuxEnrolmentDisabled")
+			if string(fields["linuxEnrolmentDisabled"]) != "true" {
+				t.Fatal("the current browser session did not report unconfigured Linux enrolment")
+			}
+		}
+		slices.Sort(want)
+		if got := slices.Sorted(maps.Keys(fields)); !slices.Equal(got, want) {
+			t.Fatalf("session members = %v, want %v", got, want)
 		}
 		return view.Role, view.UserID
 	}
-	readSession(consoleAccount{}, false)
+	readSession(consoleAccount{}, false, false)
 	fixture, err := os.ReadFile("../../web/e2e/fixtures/oidc-refusal.json")
 	must(err)
 	var refused struct {
@@ -143,7 +155,7 @@ func TestServingOIDCHumanSessionAndIndependentAuthorities(t *testing.T) {
 		t.Fatalf("refused callback left %d attempts, %d consumed, %d sessions; want 1, 1, 0", attempts, consumed, sessions)
 	}
 	owner := console.signIn(oidcOnlySubject)
-	role, ownerID := readSession(owner, true)
+	role, ownerID := readSession(owner, true, true)
 	if role != "owner" || uuid.Validate(ownerID) != nil {
 		t.Fatalf("emergency identity role = %q", role)
 	}
@@ -164,7 +176,7 @@ func TestServingOIDCHumanSessionAndIndependentAuthorities(t *testing.T) {
 	if status := console.call(owner, http.MethodPut, admissionPath, admissionBody, nil); status != http.StatusOK {
 		t.Fatalf("same session still cannot change admission after step-up: %d", status)
 	}
-	if role, _ := readSession(console.signIn("unassigned-subject"), true); role != "auditor" {
+	if role, _ := readSession(console.signIn("unassigned-subject"), true, false); role != "auditor" {
 		t.Fatalf("admitted identity role = %q", role)
 	}
 
@@ -315,7 +327,7 @@ VALUES ($1, 'Fixture computer', 'fixture', 'test', 'active', $2, 1, 'macos', '/o
 	if logout.Code != http.StatusOK || fixtureCookie(t, logout, owner.session.Name).MaxAge >= 0 || fixtureCookie(t, logout, owner.csrf.Name).MaxAge >= 0 {
 		t.Fatalf("logout did not expire both cookies: %d", logout.Code)
 	}
-	readSession(owner, false)
+	readSession(owner, false, false)
 
 	idp.server.Close()
 	if response := bearer(http.MethodPost, exportPath, predecessor, exportBody); response.Code != http.StatusUnauthorized {

@@ -1,4 +1,8 @@
 import {
+  consolePollHeaders,
+  type ConsoleReadOptions,
+} from '../../lib/console-poll.ts'
+import {
   parsePresentation,
   type CataloguePresentation,
 } from '../mdm-package-catalogue/package-catalogue-api'
@@ -230,7 +234,10 @@ export interface CatalogueRequestsApiClient {
     value: CataloguePresentation,
   ): Promise<CataloguePresentation>
   listCatalogue(query?: CatalogueListQuery): Promise<CatalogueList>
-  listRequests(query?: CatalogueRequestListQuery): Promise<CatalogueRequestList>
+  listRequests(
+    query?: CatalogueRequestListQuery,
+    options?: ConsoleReadOptions,
+  ): Promise<CatalogueRequestList>
   getPolicyProposal(
     proposalId: string,
     signal?: AbortSignal,
@@ -355,10 +362,10 @@ export function createCatalogueRequestsApiClient(
         parseCatalogueList,
       )
     },
-    listRequests(query = {}) {
-      return json<unknown>(listPath('/api/v1/catalogue/requests', query)).then(
-        parseRequestList,
-      )
+    listRequests(query = {}, options) {
+      return json<unknown>(listPath('/api/v1/catalogue/requests', query), {
+        headers: consolePollHeaders(options?.background),
+      }).then(parseRequestList)
     },
     async getPolicyProposal(proposalId, signal) {
       const response = await json<unknown>(

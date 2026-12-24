@@ -88,6 +88,14 @@ func TestLinuxFormulaDirectAgentIsAudited(t *testing.T) {
  WHERE e.use_event_id=$1 AND e.resource_id=$2 AND a.event_type='operation.created' AND a.actor_user_id=$3`, use, created.Request.OperationID, f.ownerID).Scan(&effects); err != nil || effects != 1 {
 		t.Fatalf("agent effects and creation audits = %d: %v", effects, err)
 	}
+	f.exec(ctx, t, `DELETE FROM api_token_scopes WHERE token_id=$1`, token)
+	if _, err := f.service.NextOffer(t.Context(), binding); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("offer after credential scope ended: %v", err)
+	}
+	var closed bool
+	if err := f.harness.AdminPool().QueryRow(ctx, `SELECT agent_use_id=$1 AND terminal_disposition='requester-ended' FROM operation_targets WHERE operation_id=$2`, use, created.Request.OperationID).Scan(&closed); err != nil || !closed {
+		t.Fatalf("package credential closure: %v %v", closed, err)
+	}
 }
 
 func TestLinuxFormulaCeilingAtCreationAndStart(t *testing.T) {

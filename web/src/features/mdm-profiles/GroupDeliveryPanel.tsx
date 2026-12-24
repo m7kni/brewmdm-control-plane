@@ -60,7 +60,9 @@ export function groupAssignmentsEmptyText(problem: string): string {
 // reload keeps the table; reloadKey re-reads after an import.
 export function GroupDeliveryPanel({
   reloadKey,
+  names,
 }: {
+  readonly names: ReadonlyMap<string, string> | undefined
   readonly reloadKey: number
 }) {
   const [assignments, setAssignments] = useState<
@@ -211,7 +213,11 @@ export function GroupDeliveryPanel({
                 />
               </>
             )}
-            <GroupDeliveryTable key={opened.assignmentId} assignment={opened} />
+            <GroupDeliveryTable
+              key={opened.assignmentId}
+              assignment={opened}
+              names={names}
+            />
           </>
         )}
       </Dialog>
@@ -221,7 +227,9 @@ export function GroupDeliveryPanel({
 
 function GroupDeliveryTable({
   assignment,
+  names,
 }: {
+  readonly names: ReadonlyMap<string, string> | undefined
   readonly assignment: GroupAssignmentSummary
 }) {
   const { hasCapability } = useCapabilities()
@@ -270,6 +278,7 @@ function GroupDeliveryTable({
     member,
     device:
       member.deviceName ??
+      names?.get(member.enrolmentId) ??
       `Unknown device (enrolment ${shortIdentifier(member.enrolmentId)})`,
     membership: member.membership,
     state: member.state,

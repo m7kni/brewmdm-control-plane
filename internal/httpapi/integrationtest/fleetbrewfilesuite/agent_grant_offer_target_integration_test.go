@@ -34,6 +34,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue/flatpkg/flatpkgtest"
 	"github.com/m7kni/brewmdm-control-plane/internal/quota"
 	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 	"github.com/m7kni/brewmdm-control-plane/internal/update"
 	"github.com/m7kni/brewmdm-protocol/go/endpointupdate"
 )
@@ -773,4 +774,21 @@ WHERE d.use_event_id=$1 AND a.event_type='device.details.changed'`, kit.lastUse(
 	if err != nil || !exact {
 		kit.t.Fatal("details audit did not contain exactly the expected value-free facts")
 	}
+}
+
+func TestAccessGroupCredentialUsesCurrentIssuer(t *testing.T) {
+	t.Parallel()
+	kit := newOfferKit(t)
+	device := kit.mac().device
+	issuer := seedAPITokenBrowserSession(kit.ctx, t, kit.h, authz.Owner)
+	grant := kit.mint(issuer)
+	if _, err := kit.h.MigrationPool().Exec(kit.ctx, `UPDATE users SET role='admin' WHERE id=$1`, issuer.UserID); err != nil {
+		t.Fatal(err)
+	}
+	group := testdb.DeviceAccessGroup(t, kit.h, kit.owner.UserID, issuer.UserID, device)
+	testdb.SetAccessRule(t, kit.h, kit.owner.UserID, group, `{"predicate":{"fact":"department","op":"equals","value":"Office"}}`)
+	path := "/api/v1/devices/" + device + "/details"
+	const body = `{"assetTag":null,"department":"Office","location":null}`
+	kit.denied("group-limited issuer", kit.as(grant.Secret, "POST", path, body))
+	kit.accepted("fleet-wide issuer", kit.agent("POST", path, body))
 }

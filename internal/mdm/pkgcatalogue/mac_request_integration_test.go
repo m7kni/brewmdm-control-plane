@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/m7kni/brewmdm-control-plane/internal/managedscript"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/appinstall"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/command"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/inventory"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue"
 )
@@ -412,5 +413,67 @@ func TestUninstallRunsOnlyWhenAskedAndIsProvedByInventory(t *testing.T) {
 		if run.Trigger != managedscript.TriggerPackage {
 			t.Fatalf("run = %+v, want a package run", run)
 		}
+	}
+}
+
+func TestPersonalPackageChecksEveryStep(t *testing.T) {
+	for _, stage := range []string{"pre-install", "passed", "package", "post-install", "uninstall", "role", "scope"} {
+		t.Run(stage, func(t *testing.T) {
+			t.Parallel()
+			f := newPackageScripts(t)
+			if stage == "uninstall" {
+				f.attachUninstall(t, nil)
+				f.observe(t, tool(f.first.TargetVersion))
+				f.uninstall(t, http.StatusAccepted)
+			} else {
+				f.attach(t, &scriptChoice{f.script(t, "Before", "root"), 1}, &scriptChoice{f.script(t, "After", "root"), 1})
+				f.reportRunner(t)
+				if _, err := f.install(t, "fixture-personal-script"); err != nil {
+					t.Fatal(err)
+				}
+				if stage == "passed" || stage == "package" || stage == "post-install" {
+					f.run(t, "pre-install", 0)
+				}
+				if stage == "package" || stage == "post-install" {
+					f.asks(t, pkgcatalogue.MacRequestPackageSent, 1)
+					if stage == "post-install" {
+						c, m := f.sent(t, f.enrolment)
+						f.fetched(t, m, f.first)
+						f.answered(t, f.enrolment, c, "Acknowledged")
+						f.answerInventory(t, f.enrolment, apps(tool(f.first.TargetVersion)))
+						f.asks(t, pkgcatalogue.MacRequestWaitingForScript, 1)
+					}
+				}
+			}
+			switch stage {
+			case "scope":
+				f.exec(t, `UPDATE users SET role='admin' WHERE id=$1`, f.owner.UserID)
+				f.exec(t, `WITH setter AS (INSERT INTO users(role,state) VALUES('owner','active') RETURNING id) INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) SELECT $1,id,now() FROM setter`, f.owner.UserID)
+			case "role":
+				f.exec(t, `UPDATE users SET role='auditor' WHERE id=$1`, f.owner.UserID)
+			default:
+				f.exec(t, `UPDATE users SET state='disabled',disabled_at=now() WHERE id=$1`, f.owner.UserID)
+			}
+			if stage == "package" {
+				if n := f.count(t, `SELECT count(*) FROM mdm_commands c JOIN mdm_enterprise_application_deliveries d USING(command_uuid) WHERE d.enrolment_id=$1 AND c.requested_by_user_id=$2 AND c.request_authority='operations.create'`, f.enrolment, f.owner.UserID); n != 1 {
+					t.Fatalf("bound installs = %d", n)
+				}
+				reply, err := f.queue.ReportAndNext(f.ctx, f.enrolment, command.Result{Status: "Idle"})
+				if err != nil || reply.Command != nil {
+					t.Fatalf("offered a package after access ended: command=%t err=%v", reply.Command != nil, err)
+				}
+				if n := f.count(t, `SELECT count(*) FROM mdm_commands c JOIN mdm_enrolment_queue q ON c.id=q.command_id WHERE q.enrolment_id=$1 AND c.requested_by_user_id=$2 AND q.closed_reason='requester-ended'`, f.enrolment, f.owner.UserID); n != 1 {
+					t.Fatalf("closed installs = %d", n)
+				}
+				return
+			}
+			if got := len(f.collect(t).Entries); got != 0 {
+				t.Errorf("signed %d entries after access ended", got)
+			}
+			f.sweepOnce(t)
+			if stage != "post-install" && f.deliveries(t, f.enrolment) != 0 {
+				t.Fatal("queued package after requester lost access")
+			}
+		})
 	}
 }

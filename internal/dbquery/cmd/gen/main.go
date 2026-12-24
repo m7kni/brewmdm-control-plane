@@ -194,17 +194,53 @@ func generate(root, out string) error {
 // handwrittenRoots are the source trees searched for handwritten SQL literals.
 var handwrittenRoots = []string{"internal", "cmd"}
 
+// Resolve the shared delivery projection from the checkout being generated.
+// Do not link the generator against the server or its generated registry.
+type deliveryImports struct {
+	root string
+	auth *types.Package
+}
+
+func (d *deliveryImports) Import(path string) (*types.Package, error) {
+	if path != "github.com/m7kni/brewmdm-control-plane/internal/auth" {
+		return nil, fmt.Errorf("unregistered query import %s", path)
+	}
+	if d.auth == nil {
+		paths, err := filepath.Glob(filepath.Join(d.root, "internal/auth/*.go"))
+		if err != nil {
+			return nil, err
+		}
+		files := []*ast.File{}
+		fset := token.NewFileSet()
+		for _, name := range paths {
+			if strings.HasSuffix(name, "_test.go") {
+				continue
+			}
+			f, err := parser.ParseFile(fset, name, nil, parser.SkipObjectResolution)
+			if err != nil {
+				return nil, err
+			}
+			files = append(files, f)
+		}
+		cfg := types.Config{IgnoreFuncBodies: true, Error: func(error) {}}
+		d.auth, _ = cfg.Check(path, fset, files, nil)
+	}
+	return d.auth, nil
+}
+
 // addHandwritten registers a constant SQL literal passed straight to a Query,
 // QueryRow, Queue or Exec call in non-test, non-generated Go source. The span name is
 // <package>.<enclosing function>, or <package>.<receiver type>.<method> for a
 // method, with #2, #3 appended for further distinct statements in the same
 // function, in source order. A statement already registered from sqlc output, or
 // from an earlier literal, keeps its entry. A shared CTE constant in the same file
-// may prefix a literal. Dynamic statements stay unregistered, as does a
+// may prefix a literal. A delivery query may embed auth.DeliveryPrincipalSQL
+// between two literals. Dynamic statements stay unregistered, as does a
 // literal whose outer operation sqlOperation cannot name: those keep the
 // "unknown" label at run time. Call sites are never changed.
 func addHandwritten(root string, entries map[string]entry) (map[string]entry, error) {
 	handwritten := map[string]entry{}
+	imports := &deliveryImports{root: root}
 	fset := token.NewFileSet()
 	// Registered statements per directory and function name, so two init
 	// functions of one package continue each other's count and same-named
@@ -235,28 +271,41 @@ func addHandwritten(root string, entries map[string]entry) (map[string]entry, er
 				return nil
 			}
 			var info types.Info
-			cte := func(expr *ast.BinaryExpr) string {
-				if _, ok := expr.X.(*ast.Ident); !ok {
-					return ""
-				}
+			projection := func(expr *ast.BinaryExpr) (string, string) {
 				if _, ok := expr.Y.(*ast.BasicLit); !ok {
-					return ""
+					return "", ""
+				}
+				_, cte := expr.X.(*ast.Ident)
+				if !cte {
+					left, ok := expr.X.(*ast.BinaryExpr)
+					if !ok || left.Op != token.ADD {
+						return "", ""
+					}
+					if _, ok := left.X.(*ast.BasicLit); !ok {
+						return "", ""
+					}
+					shared, ok := left.Y.(*ast.SelectorExpr)
+					if !ok || shared.Sel.Name != "DeliveryPrincipalSQL" {
+						return "", ""
+					}
 				}
 				if info.Types == nil {
-					// Only same-file constant expressions matter. Imports and names
-					// from other files are intentionally unresolved.
+					// Unresolved names and runtime arguments have no constant value.
 					info.Types = make(map[ast.Expr]types.TypeAndValue)
-					config := types.Config{Error: func(error) {}}
+					config := types.Config{Importer: imports, Error: func(error) {}}
 					_, _ = config.Check(file.Name.Name, fset, []*ast.File{file}, &info)
 				}
 				value := info.Types[expr].Value
 				if value != nil && value.Kind() == constant.String {
 					sql := constant.StringVal(value)
+					if !cte {
+						return sql, ""
+					}
 					if strings.HasPrefix(sql, "WITH ") {
-						return sql
+						return sql, ".CTE"
 					}
 				}
-				return ""
+				return "", ""
 			}
 			for _, decl := range file.Decls {
 				name := file.Name.Name + ".init"
@@ -268,7 +317,7 @@ func addHandwritten(root string, entries map[string]entry) (map[string]entry, er
 				}
 				counter := filepath.Dir(path) + "\x00" + name
 				ast.Inspect(decl, func(node ast.Node) bool {
-					sql, suffix := constantStatement(node, cte)
+					sql, suffix := constantStatement(node, projection)
 					if sql == "" {
 						return true
 					}
@@ -327,8 +376,8 @@ func functionName(fn *ast.FuncDecl) string {
 
 // constantStatement returns the SQL of a Query, QueryRow, Queue or Exec call whose SQL
 // argument (the first or second one: pgx takes a context first) is one string
-// literal, optionally preceded by a constant string prefix.
-func constantStatement(node ast.Node, cte func(*ast.BinaryExpr) string) (string, string) {
+// literal or a recognised constant expression.
+func constantStatement(node ast.Node, projection func(*ast.BinaryExpr) (string, string)) (string, string) {
 	call, ok := node.(*ast.CallExpr)
 	if !ok {
 		return "", ""
@@ -357,8 +406,8 @@ func constantStatement(node ast.Node, cte func(*ast.BinaryExpr) string) (string,
 			}
 		case *ast.BinaryExpr:
 			if arg.Op == token.ADD {
-				if sql := cte(arg); sql != "" {
-					return sql, ".CTE"
+				if sql, suffix := projection(arg); sql != "" {
+					return sql, suffix
 				}
 			}
 		}

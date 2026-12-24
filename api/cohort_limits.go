@@ -15,23 +15,30 @@ import (
 var cohortLimitsJSON []byte
 
 type CohortLimits struct {
-	OperationTimeoutSeconds uint64 `json:"operationTimeoutSeconds"`
-	LockTimeoutMilliseconds uint64 `json:"lockTimeoutMilliseconds"`
-	CleanupItems            uint64 `json:"cleanupItems"`
-	RequestBytes            uint64 `json:"requestBytes"`
-	ResponseBytes           uint64 `json:"responseBytes"`
-	PageItems               uint64 `json:"pageItems"`
-	CursorUTF8Bytes         uint64 `json:"cursorUtf8Bytes"`
-	Workloads               uint64 `json:"workloads"`
-	Targets                 uint64 `json:"targets"`
-	Rules                   uint64 `json:"rules"`
-	Exceptions              uint64 `json:"exceptions"`
-	PreviewTTLSeconds       uint64 `json:"previewTtlSeconds"`
-	FactsMaxAgeSeconds      uint64 `json:"factsMaxAgeSeconds"`
-	ReasonUTF8Bytes         uint64 `json:"reasonUtf8Bytes"`
+	OperationTimeoutSeconds   uint64 `json:"operationTimeoutSeconds"`
+	LockTimeoutMilliseconds   uint64 `json:"lockTimeoutMilliseconds"`
+	CleanupItems              uint64 `json:"cleanupItems"`
+	GroupLayerPriorityMinimum int32  `json:"groupLayerPriorityMinimum"`
+	GroupLayerPriorityMaximum int32  `json:"groupLayerPriorityMaximum"`
+	RequestBytes              uint64 `json:"requestBytes"`
+	ResponseBytes             uint64 `json:"responseBytes"`
+	PageItems                 uint64 `json:"pageItems"`
+	CursorUTF8Bytes           uint64 `json:"cursorUtf8Bytes"`
+	Workloads                 uint64 `json:"workloads"`
+	Targets                   uint64 `json:"targets"`
+	Rules                     uint64 `json:"rules"`
+	Exceptions                uint64 `json:"exceptions"`
+	PreviewTTLSeconds         uint64 `json:"previewTtlSeconds"`
+	FactsMaxAgeSeconds        uint64 `json:"factsMaxAgeSeconds"`
+	ReasonUTF8Bytes           uint64 `json:"reasonUtf8Bytes"`
 }
 
 func CohortLimitsV1() (CohortLimits, error) { return parseCohortLimits(cohortLimitsJSON) }
+
+// AllowsGroupLayerPriority reports whether a priority fits the group layer protocol.
+func (l CohortLimits) AllowsGroupLayerPriority(priority int) bool {
+	return priority >= int(l.GroupLayerPriorityMinimum) && priority <= int(l.GroupLayerPriorityMaximum)
+}
 
 func parseCohortLimits(raw []byte) (CohortLimits, error) {
 	invalid := errors.New("invalid cohort limits")
@@ -53,6 +60,15 @@ func parseCohortLimits(raw []byte) (CohortLimits, error) {
 			return CohortLimits{}, invalid
 		}
 		seen[key] = true
+		index, known := fields[key]
+		if known && value.Field(index).Kind() == reflect.Int32 {
+			var bound *int32
+			if decoder.Decode(&bound) != nil || bound == nil {
+				return CohortLimits{}, invalid
+			}
+			value.Field(index).SetInt(int64(*bound))
+			continue
+		}
 		var number uint64
 		if decoder.Decode(&number) != nil {
 			return CohortLimits{}, invalid
@@ -63,8 +79,7 @@ func parseCohortLimits(raw []byte) (CohortLimits, error) {
 			}
 			continue
 		}
-		index, ok := fields[key]
-		if !ok || number == 0 || number > uint64(math.MaxInt64) || number >= uint64(^uint(0)>>1) {
+		if !known || number == 0 || number > uint64(math.MaxInt64) || number >= uint64(^uint(0)>>1) {
 			return CohortLimits{}, invalid
 		}
 		value.Field(index).SetUint(number)
@@ -83,7 +98,7 @@ func parseCohortLimits(raw []byte) (CohortLimits, error) {
 	if out.LockTimeoutMilliseconds > uint64(math.MaxInt64)/uint64(time.Millisecond) {
 		return CohortLimits{}, invalid
 	}
-	if out.PageItems > out.Targets || out.RequestBytes > out.ResponseBytes || out.Workloads > uint64(math.MaxInt64)/out.Targets {
+	if out.PageItems > out.Targets || out.RequestBytes > out.ResponseBytes || out.Workloads > uint64(math.MaxInt64)/out.Targets || out.GroupLayerPriorityMinimum > out.GroupLayerPriorityMaximum {
 		return CohortLimits{}, invalid
 	}
 	return out, nil

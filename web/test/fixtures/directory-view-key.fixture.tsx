@@ -18,6 +18,8 @@ function mockGrant(sessionIdentity: object, canRead: boolean) {
     ownerAuthority: false,
     deviceDataErasureAuthority: false,
     deviceGroupScoped: false,
+    appleMDMDisabled: false,
+    linuxEnrolmentDisabled: false,
     sessionIdentity,
     capabilities,
     hasCapability: (capability) =>

@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"errors"
 	dbschema "github.com/m7kni/brewmdm-control-plane/db/schema"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"io"
 	"io/fs"
 	"net/http"
@@ -47,7 +48,7 @@ func TestPostgresQueueUnknownAdmittedResponseIsBoundedAndDeliversNextOverSignedH
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := queue.Enqueue(ctx, QueueCommand{EnrolmentID: id, UUID: commandID, RequestType: "DeviceInformation", Raw: raw, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+		if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), QueueCommand{EnrolmentID: id, UUID: commandID, RequestType: "DeviceInformation", Raw: raw, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -140,7 +141,7 @@ func TestPostgresQueueSerializesPositionsSkipsExpiredHeadAndCanBeCleared(t *test
 		go func() {
 			defer workers.Done()
 			<-start
-			enqueueErrors <- queue.Enqueue(ctx, QueueCommand{
+			enqueueErrors <- queue.Enqueue(ctx, commandorigin.Automatic("fixture"), QueueCommand{
 				EnrolmentID: concurrentEnrolment,
 				UUID:        uuid.NewString(),
 				RequestType: "DeviceInformation",
@@ -166,7 +167,7 @@ func TestPostgresQueueSerializesPositionsSkipsExpiredHeadAndCanBeCleared(t *test
 		{EnrolmentID: expiryEnrolment, UUID: "expired", RequestType: "DeviceInformation", Raw: []byte("expired"), ExpiresAt: now.Add(-time.Minute)},
 		{EnrolmentID: expiryEnrolment, UUID: "live", RequestType: "DeviceInformation", Raw: []byte("live"), ExpiresAt: now.Add(time.Hour)},
 	} {
-		if err := queue.Enqueue(ctx, command); err != nil {
+		if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), command); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -266,7 +267,7 @@ func TestPostgresQueueCommitsEnterpriseAcknowledgementWhenVerificationIsUnverifi
 	enrolment := seedQueueEnrolment(ctx, t, harness, "enterprise-unverifiable")
 	queue := NewPostgresQueue(harness.ApplicationPool())
 	commandUUID := uuid.NewString()
-	if err := queue.Enqueue(ctx, QueueCommand{EnrolmentID: enrolment, UUID: commandUUID, RequestType: "InstallEnterpriseApplication", Raw: []byte("install"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+	if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), QueueCommand{EnrolmentID: enrolment, UUID: commandUUID, RequestType: "InstallEnterpriseApplication", Raw: []byte("install"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	deliveryID := uuid.New()
@@ -385,7 +386,7 @@ func TestPostgresQueueParksExpiredInFlightBeforePromotingNext(t *testing.T) {
 			{EnrolmentID: enrolment, UUID: first, RequestType: "DeviceInformation", Raw: []byte("first"), ExpiresAt: now.Add(time.Hour)},
 			{EnrolmentID: enrolment, UUID: second, RequestType: "DeviceInformation", Raw: []byte("second"), ExpiresAt: now.Add(3 * time.Hour)},
 		} {
-			if err := queue.Enqueue(ctx, command); err != nil {
+			if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), command); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -442,7 +443,7 @@ WHERE c.command_uuid=$1`, first).Scan(&firstState, &parkReason, &parkedAt, &hasA
 		queue.now = func() time.Time { return now }
 
 		sole := uuid.NewString()
-		if err := queue.Enqueue(ctx, QueueCommand{EnrolmentID: enrolment, UUID: sole, RequestType: "DeviceInformation", Raw: []byte("sole"), ExpiresAt: now.Add(time.Hour)}); err != nil {
+		if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), QueueCommand{EnrolmentID: enrolment, UUID: sole, RequestType: "DeviceInformation", Raw: []byte("sole"), ExpiresAt: now.Add(time.Hour)}); err != nil {
 			t.Fatal(err)
 		}
 		reply, err := queue.ReportAndNext(ctx, enrolment, Result{Status: "Idle"})
@@ -507,7 +508,7 @@ func TestPostgresQueueRefusesExpiredInFlightSideEffectsAndTerminalTransition(t *
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := queue.Enqueue(ctx, QueueCommand{EnrolmentID: enrolment, UUID: cmdUUID, RequestType: "DeviceInformation", Raw: cmdRaw, ExpiresAt: now.Add(time.Hour)}); err != nil {
+		if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), QueueCommand{EnrolmentID: enrolment, UUID: cmdUUID, RequestType: "DeviceInformation", Raw: cmdRaw, ExpiresAt: now.Add(time.Hour)}); err != nil {
 			t.Fatal(err)
 		}
 		reply, err := queue.ReportAndNext(ctx, enrolment, Result{Status: "Idle"})
@@ -601,7 +602,7 @@ WHERE c.command_uuid=$1`, cmdUUID).Scan(&resultStatus, &hasHistory); err != nil 
 		queue.now = func() time.Time { return now }
 
 		cmdUUID := uuid.NewString()
-		if err := queue.Enqueue(ctx, QueueCommand{EnrolmentID: enrolment, UUID: cmdUUID, RequestType: "DeviceInformation", Raw: []byte("info"), ExpiresAt: now.Add(time.Hour)}); err != nil {
+		if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), QueueCommand{EnrolmentID: enrolment, UUID: cmdUUID, RequestType: "DeviceInformation", Raw: []byte("info"), ExpiresAt: now.Add(time.Hour)}); err != nil {
 			t.Fatal(err)
 		}
 		reply, err := queue.ReportAndNext(ctx, enrolment, Result{Status: "Idle"})
@@ -649,7 +650,7 @@ WHERE c.command_uuid=$1`, cmdUUID).Scan(&state, &parkReason, &resultStatus, &has
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := queue.Enqueue(ctx, QueueCommand{EnrolmentID: enrolment, UUID: cmdUUID, RequestType: "EraseDevice", Raw: eraseRaw, ExpiresAt: now.Add(time.Hour)}); err != nil {
+		if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), QueueCommand{EnrolmentID: enrolment, UUID: cmdUUID, RequestType: "EraseDevice", Raw: eraseRaw, ExpiresAt: now.Add(time.Hour)}); err != nil {
 			t.Fatal(err)
 		}
 		reply, err := queue.ReportAndNext(ctx, enrolment, Result{Status: "Idle"})
@@ -689,7 +690,7 @@ WHERE c.command_uuid=$1`, cmdUUID).Scan(&state, &parkReason, &resultStatus, &has
 			{EnrolmentID: enrolment, UUID: first, RequestType: "DeviceInformation", Raw: []byte("first"), ExpiresAt: now.Add(time.Hour)},
 			{EnrolmentID: enrolment, UUID: second, RequestType: "DeviceInformation", Raw: []byte("second"), ExpiresAt: now.Add(3 * time.Hour)},
 		} {
-			if err := queue.Enqueue(ctx, command); err != nil {
+			if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), command); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -737,7 +738,7 @@ WHERE c.command_uuid=$1`, first).Scan(&state, &parkReason, &hasAlarm); err != ni
 		queue.now = func() time.Time { return now }
 
 		cmdUUID := uuid.NewString()
-		if err := queue.Enqueue(ctx, QueueCommand{EnrolmentID: enrolment, UUID: cmdUUID, RequestType: "DeviceInformation", Raw: []byte("direct"), ExpiresAt: now.Add(time.Hour)}); err != nil {
+		if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), QueueCommand{EnrolmentID: enrolment, UUID: cmdUUID, RequestType: "DeviceInformation", Raw: []byte("direct"), ExpiresAt: now.Add(time.Hour)}); err != nil {
 			t.Fatal(err)
 		}
 		reply, err := queue.ReportAndNext(ctx, enrolment, Result{Status: "Idle"})

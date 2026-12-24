@@ -176,7 +176,7 @@ func QueueScheduledGroupExitRemovals(ctx context.Context, tx pgx.Tx, scope *mdm.
 // The control plane is the actor. The record names the assignment whose removal
 // choice is the authority, and the person who made it, as facts.
 func queueScheduledAppRemoval(ctx context.Context, tx pgx.Tx, scope *mdm.TargetMutationScope, target appExitTarget, now time.Time) error {
-	check, err := command.QueueManagedAppRemoval(ctx, tx, scope, uuid.Nil, target.Enrolment, target.Bundle, now, target.dynamic)
+	check, err := command.QueueManagedAppRemoval(ctx, tx, scope, uuid.Nil, uuid.Nil, target.Enrolment, target.Bundle, now, target.dynamic)
 	if err != nil {
 		return err
 	}

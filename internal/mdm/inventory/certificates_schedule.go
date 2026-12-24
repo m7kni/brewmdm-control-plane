@@ -3,6 +3,7 @@ package inventory
 import (
 	"context"
 	"errors"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"time"
 
 	"github.com/google/uuid"
@@ -143,7 +144,7 @@ func EnqueueScheduledCertificateList(ctx context.Context, pool *pgxpool.Pool, en
 			return err
 		}
 		ttl := time.Duration(limits.CertificateListCommandTTLSeconds) * time.Second
-		if _, err := tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at) VALUES($1,$2,$3,$4,$5)`, commandID, commandUUID, certificateListRequest, raw, now.Add(ttl)); err != nil {
+		if err := commandorigin.Insert(ctx, tx, commandorigin.Automatic("scheduled certificates"), commandID, commandUUID, certificateListRequest, raw, now.Add(ttl)); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO mdm_enrolment_queue(id,enrolment_id,command_id,queue_position,state) VALUES($1,$2,$3,$4,'queued')`, queueID, enrolment, commandID, position); err != nil {

@@ -120,20 +120,45 @@ SELECT id, issuer, 'maintenance-viewer', $1, 'active' FROM oidc_connections WHER
 	put(owner, batch.Key(), 1, http.StatusOK)
 	put(owner, cadence.Key(), shortCadence, http.StatusOK)
 	waitForRun("transient", previous)
-	if got := countExports(); got != 2 {
-		t.Fatalf("exports after the pass = %d, want 2: the saved batch removes exactly 1", got)
+
+	// Each pass removes at most the saved batch. A full pass starts the next
+	// one at once, so the backlog drains before the saved cadence applies.
+	const passes = `FROM maintenance_domain_runs r JOIN retention_maintenance_receipts m USING (run_id)
+WHERE r.domain = 'transient' AND r.run_id <> $1 AND r.completed_at IS NOT NULL AND m.retention_class = 'transient-auth-device-state'`
+	drained := time.Now().Add(45 * time.Second)
+	for {
+		var short bool
+		if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 `+passes+` AND m.affected_count = 0)`, previous).Scan(&short); err != nil {
+			t.Fatal(err)
+		}
+		if short {
+			break
+		}
+		if time.Now().After(drained) {
+			t.Fatalf("the backlog did not drain, %d exports left", countExports())
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if got := countExports(); got != 0 {
+		t.Fatalf("exports after the backlog drained = %d, want 0", got)
+	}
+	var full, other int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE m.affected_count = 1 AND r.transient_batch_size = 1),
+ count(*) FILTER (WHERE m.affected_count > 1 OR r.transient_batch_size <> 1) `+passes, previous).Scan(&full, &other); err != nil {
+		t.Fatal(err)
+	}
+	if full < 3 || other != 0 {
+		t.Fatalf("passes that removed the saved batch of 1 = %d, passes with another batch = %d, want at least 3 and 0", full, other)
 	}
 
-	var scheduled, completed, nextDue time.Time
-	if err := pool.QueryRow(ctx, `SELECT r.scheduled_at, r.completed_at, c.next_due_at
-FROM maintenance_domain_runs r JOIN maintenance_domain_cursors c USING (domain)
-WHERE r.domain = 'transient' AND r.run_id <> $1 AND r.completed_at IS NOT NULL
-ORDER BY r.scheduled_at LIMIT 1`, previous).Scan(&scheduled, &completed, &nextDue); err != nil {
+	var scheduled, firstCompleted, lastPass, nextDue time.Time
+	if err := pool.QueryRow(ctx, `SELECT min(r.scheduled_at), min(r.completed_at), max(r.completed_at),
+ (SELECT next_due_at FROM maintenance_domain_cursors WHERE domain = 'transient') `+passes, previous).Scan(&scheduled, &firstCompleted, &lastPass, &nextDue); err != nil {
 		t.Fatal(err)
 	}
 	gap := runtimesettings.Seconds(shortCadence)
-	if !scheduled.Equal(lastCompleted.Add(gap)) || !completed.Before(initialDue) || !nextDue.Equal(completed.Add(gap)) {
-		t.Fatalf("saved cadence did not move the next pass: scheduled %v, completed %v, next due %v, old deadline %v", scheduled, completed, nextDue, initialDue)
+	if !scheduled.Equal(lastCompleted.Add(gap)) || !firstCompleted.Before(initialDue) || !nextDue.Equal(lastPass.Add(gap)) {
+		t.Fatalf("saved cadence did not move the passes: first scheduled %v, first completed %v, last completed %v, next due %v, old deadline %v", scheduled, firstCompleted, lastPass, nextDue, initialDue)
 	}
 	reopened := console.settings(viewer)
 	for key, want := range map[string]string{cadence.Key(): fmt.Sprint(shortCadence), batch.Key(): "1"} {

@@ -22,6 +22,10 @@ import (
 	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
 )
 
+// ErrReaderPairBusy preserves the retryable policy result when an enrolment
+// writer holds the channel and the reader cannot safely wait.
+var ErrReaderPairBusy = fmt.Errorf("reader enrolment pair is busy: %w", ErrPolicyUnavailable)
+
 // EffectiveDelivery carries delivery metadata outside the signed transport.
 type EffectiveDelivery struct {
 	Transport  []byte
@@ -46,7 +50,7 @@ func (service *Service) EffectiveForDelivery(ctx context.Context, sessionToken e
 		queries := policydb.New(tx)
 		instanceRow, err := queries.LockPolicyInstance(ctx)
 		if err != nil {
-			return ErrPolicyUnavailable
+			return store.QueryFailure(err, ErrPolicyUnavailable)
 		}
 		instanceID, _, err := policyInstance(instanceRow)
 		if err != nil {
@@ -54,21 +58,21 @@ func (service *Service) EffectiveForDelivery(ctx context.Context, sessionToken e
 		}
 		state, err := queries.LockPolicyState(ctx)
 		if err != nil || state.CurrentBaselineRevision < 0 || state.ActiveSigningEpoch < 0 {
-			return ErrPolicyUnavailable
+			return store.QueryFailure(err, ErrPolicyUnavailable)
 		}
 		session, err := lockPolicyDeviceSession(ctx, tx, token)
 		if errors.Is(err, deviceauthority.ErrUnauthorized) {
-			return ErrPolicyUnauthorized
+			return store.ExpectedRollback(ErrPolicyUnauthorized)
 		}
 		if err != nil || !validPolicyDeviceSession(session) {
-			return ErrPolicyUnavailable
+			return store.QueryFailure(err, ErrPolicyUnavailable)
 		}
 		now, err := store.DatabaseNow(ctx, tx)
 		if err != nil {
-			return ErrPolicyUnavailable
+			return store.QueryFailure(err, ErrPolicyUnavailable)
 		}
 		if !policyTimestampAfter(session.IdleExpiresAt, now) || !policyTimestampAfter(session.AbsoluteExpiresAt, now) {
-			return ErrPolicyUnauthorized
+			return store.ExpectedRollback(ErrPolicyUnauthorized)
 		}
 		reader, err := newReaderProjectionV1(session.ReaderCapabilities)
 		if err != nil {
@@ -79,7 +83,11 @@ func (service *Service) EffectiveForDelivery(ctx context.Context, sessionToken e
 		}
 		var pair setupbinding.Binding
 		if reader.groupCapabilities != nil || reader.combinedCapabilities != nil {
-			if pair, err = lockGroupReaderPair(ctx, tx, session); err != nil {
+			pair, err = lockGroupReaderPair(ctx, tx, session)
+			if err == ErrReaderPairBusy || err == ErrPolicyUnauthorized { //nolint:errorlint // Only direct refusals are expected rollbacks.
+				return store.ExpectedRollback(err)
+			}
+			if err != nil {
 				return err
 			}
 		}
@@ -89,7 +97,7 @@ func (service *Service) EffectiveForDelivery(ctx context.Context, sessionToken e
 			return nil
 		}
 		if err != nil {
-			return ErrPolicyUnavailable
+			return store.QueryFailure(err, ErrPolicyUnavailable)
 		}
 		baseline := selected.baseline
 		if !baseline.ID.Valid || baseline.Revision <= 0 || baseline.SigningEpoch <= 0 || !baseline.ActivatedAt.Valid || len(baseline.CanonicalPayload) == 0 || len(baseline.CanonicalPayloadDigest) != sha256.Size {
@@ -105,7 +113,7 @@ func (service *Service) EffectiveForDelivery(ctx context.Context, sessionToken e
 			return err
 		}
 		if _, err := deviceliveness.RecordAuthoritativeActivity(ctx, tx, deviceID.String()); err != nil {
-			return ErrPolicyUnavailable
+			return store.QueryFailure(err, ErrPolicyUnavailable)
 		}
 		binding, eligibility, err := setupbinding.Probe(ctx, tx, pgUUID(deviceID))
 		if err != nil {
@@ -141,6 +149,10 @@ func (service *Service) EffectiveForDelivery(ctx context.Context, sessionToken e
 	})
 	if err != nil {
 		switch {
+		case err == ErrReaderPairBusy: //nolint:errorlint // A joined rollback failure must not be reported as contention.
+			return EffectiveDelivery{}, err
+		case ctx.Err() != nil && errors.Is(err, ctx.Err()):
+			return EffectiveDelivery{}, store.QueryFailure(ctx.Err(), ErrPolicyUnavailable)
 		case errors.Is(err, ErrPolicyUnauthorized):
 			return EffectiveDelivery{}, ErrPolicyUnauthorized
 		case errors.Is(err, ErrPolicyNotFound):

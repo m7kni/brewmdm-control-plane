@@ -392,6 +392,10 @@ func (authority SCEPAuthority) certificateLifetime() time.Duration {
 	return DefaultDeviceCertificateLifetime
 }
 
+// SCEPCapabilities is the public GetCACaps response. The device path check
+// also uses it to distinguish this endpoint from an edge sign-in page.
+const SCEPCapabilities = "AES\nPOSTPKIOperation\nSCEPStandard\nSHA-256\nRenewal\n"
+
 // ServeHTTP provides CA discovery and PKIOperation at the frozen SCEP endpoint.
 func (authority SCEPAuthority) ServeHTTP(response http.ResponseWriter, request *http.Request) {
 	ctx, end := obs.StartStep(request.Context(), obs.SurfaceSCEP, obs.StepDeviceRequest)
@@ -417,7 +421,7 @@ func (authority SCEPAuthority) ServeHTTP(response http.ResponseWriter, request *
 		// RFC 8894 clients require AES and SHA-256 rather than a legacy
 		// fallback. RenewalReq is supported by the authorised identity path.
 		response.Header().Set("Content-Type", "text/plain")
-		_, _ = io.WriteString(response, "AES\nPOSTPKIOperation\nSCEPStandard\nSHA-256\nRenewal\n")
+		_, _ = io.WriteString(response, SCEPCapabilities)
 	case obs.SCEPOperationGetCACert:
 		if request.Method != http.MethodGet {
 			writeSCEPRefusal(response, request, operation, obs.SCEPMessageUnknown, "method not allowed", http.StatusMethodNotAllowed, obs.CauseSCEPMethod)

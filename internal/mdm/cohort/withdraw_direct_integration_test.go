@@ -328,6 +328,14 @@ func TestWithdrawAllLeavesWhatAnOrdinaryProfileRemovalLeaves(t *testing.T) {
 	if result, _ := f.withdraw(t, f.profile); result.Withdrawn.Direct != len(directProfileStates)+2 {
 		t.Fatalf("withdrawn %+v", result.Withdrawn)
 	}
+	// Both individual and bulk withdrawals of a saved assignment are standing changes.
+	var total, personal int
+	if err := f.h.ApplicationPool().QueryRow(ctx, `SELECT count(*),count(*) FILTER (WHERE c.requested_by_user_id IS NOT NULL OR c.agent_use_id IS NOT NULL OR c.request_authority IS NOT NULL)
+ FROM mdm_enrolment_queue q JOIN mdm_commands c ON c.id=q.command_id JOIN mdm_profile_command_ownership o ON o.queue_id=q.id
+ JOIN mdm_profile_assignments a ON a.id=o.assignment_id AND a.generation=o.generation
+ WHERE NOT a.desired_present AND q.state='queued'`).Scan(&total, &personal); err != nil || total == 0 || personal != 0 {
+		t.Errorf("withdrawals %d, personal %d: %v", total, personal, err)
+	}
 	for _, state := range directProfileStates[:4] {
 		requireSameLeft(t, state.name, f.left(t, together[state.name]), f.left(t, alone[state.name]))
 	}
@@ -540,5 +548,31 @@ func TestWithdrawAllReachesTwoThousandDirectTargets(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestWithdrawSavedProfilesRechecksDeviceScope(t *testing.T) {
+	t.Parallel()
+	f := newDirectWithdrawal(t)
+	ctx := t.Context()
+	device := f.mac(t, false)
+	f.install(t, device)
+	author := cohortSession(t, f.h, "admin")
+	preview, err := f.service.Preview(ctx, author, f.profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := WithdrawalRequest{PreviewID: preview.ID, PayloadIdentifier: f.identifier}
+	targets, err := f.withdrawer.PreviewWithdrawal(ctx, author, request)
+	if err != nil || targets.Targets.Direct != 1 {
+		t.Fatalf("preview: %+v, %v", targets, err)
+	}
+	request.SetToken = targets.SetToken
+	f.exec(t, `INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,now())`, author.UserID, f.owner.UserID)
+	if _, err := f.withdrawer.WithdrawAll(ctx, author, request, "withdraw-after-scope-change"); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("withdrawal after scope change: %v", err)
+	}
+	if got := withdrawalCount(ctx, t, f.h, `SELECT count(*) FROM mdm_profile_assignments WHERE enrolment_id=$1 AND desired_present`, device); got != 1 {
+		t.Fatalf("remaining assignments %d", got)
 	}
 }

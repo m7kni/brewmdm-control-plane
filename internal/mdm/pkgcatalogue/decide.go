@@ -80,6 +80,24 @@ func (o Observation) compare(target string, limits Limits, rule func(string, str
 // so an inventory query from before it ended can still be answered after it.
 func (o Observation) askedAfter(at time.Time) bool { return o.askedAt != nil && o.askedAt.After(at) }
 
+// macOS can report the new build and the old short version in the same list
+// just after an install. Give the two fields time to settle before treating
+// an older version as reason to retry a verified delivery.
+const verifiedInventorySettleTime = time.Minute
+
+// olderVersionInventoryAfter returns the earliest send time for a list that
+// can establish an older version after verification, or zero if this list can.
+func (o Observation) olderVersionInventoryAfter(attempt *Attempt) time.Time {
+	if attempt == nil || attempt.Outcome != "verified" || attempt.endedAt == nil {
+		return time.Time{}
+	}
+	after := attempt.endedAt.Add(verifiedInventorySettleTime)
+	if o.askedAt != nil && !o.askedAt.Before(after) {
+		return time.Time{}
+	}
+	return after
+}
+
 // Attempt is one delivery reconciliation queued, with the delivery's own
 // queued, acknowledged and verified facts read exactly as the enterprise
 // delivery read reports them. Outcome is in-progress, verified,
@@ -123,7 +141,8 @@ func attemptOutcome(status appinstall.DeliveryStatus, terminal *time.Time) (stri
 	switch {
 	case status.Acknowledgement.State == "refused" || status.Queued.Command == "failed":
 		return "refused", &at
-	case status.Queued.Command == "parked" || status.Queued.Command == "unknown" || status.Queued.Command == "cancelled":
+	case status.Queued.Command == "parked" || status.Queued.Command == "unknown" ||
+		status.Queued.Command == "cancelled" || status.Queued.Command == "requester-ended":
 		return "lost", &at
 	}
 	return "in-progress", nil
@@ -152,11 +171,12 @@ type decisionInput struct {
 }
 
 type decision struct {
-	state      string
-	verifiedBy string
-	action     string // "", "install", "update" or "retry"
-	updating   bool   // a retry still needs to distinguish an install from an update
-	settled    bool   // a fresh observation ends a pending update clock
+	state          string
+	verifiedBy     string
+	action         string    // "", "install", "update" or "retry"
+	updating       bool      // a retry still needs to distinguish an install from an update
+	settled        bool      // a fresh observation ends a pending update clock
+	inventoryAfter time.Time // defer a follow-up list until inventory can settle
 }
 
 // canResetBudget allows the operator to restart a spent budget even while the
@@ -241,6 +261,11 @@ func decide(in decisionInput) decision {
 		case 1:
 			return decision{state: StateNewerInstalled, settled: true}
 		case -1, observation.MayBeOlder:
+			if lastForDesired {
+				if after := in.observation.olderVersionInventoryAfter(latest); !after.IsZero() {
+					return decision{state: StateAwaitingInventory, inventoryAfter: after}
+				}
+			}
 			// A short version that the desired build shares with an older one proves
 			// neither, so the package is sent. Its verified delivery then settles it.
 			need = "update"

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -27,6 +28,7 @@ import (
 type MDMLayerAuthoringService interface {
 	Create(context.Context, auth.Session, layercompose.AssignmentInput, string) (layercompose.AssignmentRevision, error)
 	CreateStandingDeclaration(context.Context, auth.Session, layercompose.StandingDeclarationInput, string) (layercompose.AssignmentRevision, error)
+	PreviewGroupProfile(context.Context, auth.Session, uuid.UUID, uuid.UUID) (layercompose.GroupProfilePreview, error)
 	PreviewStandingMobile(context.Context, auth.Session, uuid.UUID, []uuid.UUID) (layercompose.StandingMobilePreview, error)
 	Revise(context.Context, auth.Session, uuid.UUID, layercompose.RevisionInput, string) (layercompose.AssignmentRevision, error)
 	Read(context.Context, auth.Session, uuid.UUID) (layercompose.AssignmentDetail, error)
@@ -39,7 +41,7 @@ type MDMLayerAuthoringService interface {
 }
 
 type MDMLayerCorrelationService interface {
-	LinkSuggestions(context.Context, auth.Session) ([]deviceread.LinkSuggestion, error)
+	LinkSuggestions(context.Context, auth.Session, deviceread.LinkSuggestionQuery) (deviceread.LinkSuggestionPage, error)
 	ResolveReviewedCorrelation(context.Context, auth.Session, string, *uuid.UUID, *uuid.UUID, string) (deviceread.Correlation, error)
 }
 type MDMLayerControlService interface {
@@ -62,8 +64,12 @@ func MountMDMLayerRoutes(router chi.Router, config MDMLayerRoutesConfig) error {
 	if router == nil || config.Sessions == nil || config.Authoring == nil || config.Correlation == nil || config.Control == nil || !validHTTPSOrigin(config.ExpectedOrigin) || config.UploadBytes == 0 || config.UploadBytes > 16<<20 {
 		return errors.New("complete MDM layer route dependencies required")
 	}
+	if _, err := adminapi.CohortLimitsV1(); err != nil {
+		return err
+	}
 	routes := mdmLayerRoutes{config: config, browser: ownerEnrollmentRoutes{sessions: config.Sessions, expectedOrigin: config.ExpectedOrigin}}
 	router.Method(http.MethodPost, "/api/v1/mdm/layer-assignments", agentOperation{authz.OperationsCreate, routes.create})
+	router.Method(http.MethodPost, "/api/v1/mdm/layer-assignments/group-preview", agentOperation{authz.OperationsCreate, routes.previewGroupProfile})
 	router.Method(http.MethodPost, "/api/v1/mdm/layer-assignments/mobile-preview", agentOperation{authz.OperationsCreate, routes.previewStandingMobile})
 	router.Method(http.MethodGet, "/api/v1/mdm/layer-assignments", agentOperation{authz.OperationsRead, routes.listGroupAssignments})
 	router.Method(http.MethodPost, "/api/v1/mdm/layer-assignments/{assignmentId}/revisions", agentOperation{authz.OperationsCreate, routes.revise})
@@ -85,6 +91,7 @@ type mdmLayerRoutes struct {
 }
 
 var layerSelectorSchema = strictObject{fields: map[string]strictRule{"kind": {kind: strictString}, "enrolmentId": {kind: strictString}, "groupId": {kind: strictString}, "platform": {kind: strictString}, "excludeGroupIds": {kind: strictStringArray}}, required: required("kind")}
+var layerGroupPreviewSchema = strictObject{fields: map[string]strictRule{"libraryProfileId": {kind: strictString}, "groupId": {kind: strictString}}, required: required("libraryProfileId", "groupId")}
 var layerMobilePreviewSchema = strictObject{fields: map[string]strictRule{"libraryProfileId": {kind: strictString}, "excludeGroupIds": {kind: strictStringArray}}, required: required("libraryProfileId")}
 var layerProfileSchema = strictObject{fields: map[string]strictRule{"rawBase64": {kind: strictString}, "pppcDocumentId": {kind: strictString}}}
 var layerClaimSchema = strictObject{fields: map[string]strictRule{"profile": {kind: strictObjectKind, object: layerProfileSchema}, "absentKeys": {kind: strictStringArray}}}
@@ -104,7 +111,11 @@ func (r mdmLayerRoutes) mutationRequest(request *http.Request) (string, bool) {
 	return key, ok && adminapi.MDMIdempotencyKeyLengthOK(len(key))
 }
 func (r mdmLayerRoutes) readRequest(request *http.Request) bool {
-	return request != nil && request.URL.RawQuery == "" && !request.URL.ForceQuery && emptyBody(request) && !headerPresent(request, "Content-Type") && !headerPresent(request, "Content-Encoding") && !headerPresent(request, "Idempotency-Key") && ownerTransportHeader(request, "Sec-Fetch-Site", "same-origin") && ownerTransportHeader(request, "Sec-Fetch-Mode", "cors")
+	return validLayerReadTransport(request) && request.URL.RawQuery == ""
+}
+
+func validLayerReadTransport(request *http.Request) bool {
+	return request != nil && !request.URL.ForceQuery && emptyBody(request) && !headerPresent(request, "Content-Type") && !headerPresent(request, "Content-Encoding") && !headerPresent(request, "Idempotency-Key") && ownerTransportHeader(request, "Sec-Fetch-Site", "same-origin") && ownerTransportHeader(request, "Sec-Fetch-Mode", "cors")
 }
 func (r mdmLayerRoutes) create(w http.ResponseWriter, request *http.Request) {
 	key, ok := r.mutationRequest(request)
@@ -277,6 +288,34 @@ func (r mdmLayerRoutes) createStandingDeclaration(w http.ResponseWriter, request
 	}
 	writeNoStoreJSON(w, http.StatusCreated, map[string]any{"assignmentId": result.AssignmentID, "revision": result.Revision, "state": "evaluation_pending"})
 }
+
+func (r mdmLayerRoutes) previewGroupProfile(w http.ResponseWriter, request *http.Request) {
+	if _, ok := r.mutationRequest(request); !ok {
+		layerBadRequest(w)
+		return
+	}
+	session, ok := r.browser.authorizeRequest(w, request)
+	if !ok {
+		return
+	}
+	fields, ok := r.browser.strictBody(w, request, layerGroupPreviewSchema)
+	if !ok {
+		return
+	}
+	profile, validProfile := decodeLayerUUID(fields["libraryProfileId"])
+	group, validGroup := decodeLayerUUID(fields["groupId"])
+	if !validProfile || !validGroup {
+		layerBadRequest(w)
+		return
+	}
+	preview, err := r.config.Authoring.PreviewGroupProfile(request.Context(), session, profile, group)
+	if err != nil {
+		layerFailure(w, err)
+		return
+	}
+	writeNoStoreJSON(w, http.StatusOK, preview)
+}
+
 func (r mdmLayerRoutes) previewStandingMobile(w http.ResponseWriter, request *http.Request) {
 	if _, ok := r.mutationRequest(request); !ok {
 		layerBadRequest(w)
@@ -452,7 +491,7 @@ func (r mdmLayerRoutes) read(w http.ResponseWriter, request *http.Request) {
 func (r mdmLayerRoutes) pagedRead(request *http.Request) (string, bool) {
 	query := request.URL.Query()
 	cursor := query.Get("cursor")
-	valid := request != nil && !request.URL.ForceQuery && emptyBody(request) && !headerPresent(request, "Content-Type") && !headerPresent(request, "Content-Encoding") && !headerPresent(request, "Idempotency-Key") && ownerTransportHeader(request, "Sec-Fetch-Site", "same-origin") && ownerTransportHeader(request, "Sec-Fetch-Mode", "cors")
+	valid := validLayerReadTransport(request)
 	return cursor, valid && len(query) <= 1 && (len(query) == 0 || len(query["cursor"]) == 1) && len(cursor) <= 128
 }
 
@@ -566,7 +605,13 @@ func (r mdmLayerRoutes) readPriority(w http.ResponseWriter, request *http.Reques
 	writeNoStoreJSON(w, http.StatusOK, result)
 }
 func (r mdmLayerRoutes) suggestions(w http.ResponseWriter, request *http.Request) {
-	if !r.readRequest(request) {
+	limits, err := adminapi.LimitsV1()
+	if err != nil {
+		layerFailure(w, err)
+		return
+	}
+	query, ok := linkSuggestionQuery(request, limits.CursorUTF8Bytes)
+	if !ok || !validLayerReadTransport(request) {
 		layerBadRequest(w)
 		return
 	}
@@ -574,12 +619,45 @@ func (r mdmLayerRoutes) suggestions(w http.ResponseWriter, request *http.Request
 	if !ok {
 		return
 	}
-	items, err := r.config.Correlation.LinkSuggestions(request.Context(), session)
+	page, err := r.config.Correlation.LinkSuggestions(request.Context(), session, query)
 	if err != nil {
 		layerFailure(w, err)
 		return
 	}
-	writeNoStoreJSON(w, http.StatusOK, map[string]any{"items": items})
+	if data, err := json.Marshal(page); err != nil || uint64(len(data))+1 > limits.ResponseBytes {
+		layerFailure(w, deviceread.ErrUnavailable)
+		return
+	}
+	writeNoStoreJSON(w, http.StatusOK, page)
+}
+
+func linkSuggestionQuery(request *http.Request, maximum uint64) (deviceread.LinkSuggestionQuery, bool) {
+	var query deviceread.LinkSuggestionQuery
+	if request.URL.RawQuery == "" {
+		return query, true
+	}
+	values, ok := closedQuery(request, nil, "deviceId", "enrolmentId", "cursor")
+	if !ok || len(values) != 1 || strings.Contains(request.URL.RawQuery, "&") {
+		return query, false
+	}
+	if id := values.Get("deviceId"); id != "" {
+		parsed, err := canonicalid.Read(id)
+		return deviceread.LinkSuggestionQuery{DeviceID: parsed}, err == nil
+	}
+	if id := values.Get("enrolmentId"); id != "" {
+		parsed, err := canonicalid.Read(id)
+		return deviceread.LinkSuggestionQuery{EnrolmentID: parsed}, err == nil
+	}
+	cursor := values.Get("cursor")
+	if cursor == "" || uint64(len(cursor)) > maximum {
+		return query, false
+	}
+	channel, err := base64.RawURLEncoding.Strict().DecodeString(cursor)
+	if err != nil || !utf8.Valid(channel) || base64.RawURLEncoding.EncodeToString(channel) != cursor || strings.ContainsRune(string(channel), 0) {
+		return query, false
+	}
+	query.After = string(channel)
+	return query, true
 }
 
 func (r mdmLayerRoutes) resolve(w http.ResponseWriter, request *http.Request) {

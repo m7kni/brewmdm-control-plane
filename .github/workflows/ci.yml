@@ -61,8 +61,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 2
-      - &classify_paths
-        name: Classify changed paths
+      - name: Classify changed paths
         id: classify
         env:
           EVENT: ${{ github.event_name }}
@@ -301,7 +300,7 @@ jobs:
         continue-on-error: true
         env:
           LINT_MEMORY_PHASE: before
-        run: &lint_memory_snapshot |
+        run: |
           relative=$(awk -F: '$1 == "0" && $2 == "" { print $3; exit }' /proc/self/cgroup 2>/dev/null || :)
           cgroup=/sys/fs/cgroup$relative
           if [ ! -r "$cgroup/memory.events" ]; then cgroup=/sys/fs/cgroup; fi
@@ -331,7 +330,24 @@ jobs:
         continue-on-error: true
         env:
           LINT_MEMORY_PHASE: after
-        run: *lint_memory_snapshot
+        run: |
+          relative=$(awk -F: '$1 == "0" && $2 == "" { print $3; exit }' /proc/self/cgroup 2>/dev/null || :)
+          cgroup=/sys/fs/cgroup$relative
+          if [ ! -r "$cgroup/memory.events" ]; then cgroup=/sys/fs/cgroup; fi
+          printf '[go-lint-memory] %s\n' "$LINT_MEMORY_PHASE"
+          for metric in memory.max memory.current memory.peak; do
+            if [ -r "$cgroup/$metric" ] && read -r value < "$cgroup/$metric"; then
+              printf '%s %s\n' "$metric" "$value"
+            fi
+          done
+          for counters in memory.events memory.events.local; do
+            if [ -r "$cgroup/$counters" ]; then
+              awk -v label="$counters" '$1 == "max" || $1 == "oom" || $1 == "oom_kill" { print label, $0 }' "$cgroup/$counters"
+            else
+              printf '%s unavailable\n' "$counters"
+            fi
+          done
+          awk '$1 == "MemAvailable:" { print; exit }' /proc/meminfo
       - name: Verify generated artifacts
         if: ${{ !cancelled() && steps.go-tools.outcome == 'success' }}
         run: just gen-check </dev/null
@@ -355,21 +371,18 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
-      - &web_checkout
-        name: Check out source
+      - name: Check out source
         timeout-minutes: 4
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 2
-      - &web_pnpm
-        name: Set up pnpm
+      - name: Set up pnpm
         timeout-minutes: 4
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: web/package.json
-      - &web_node
-        name: Set up Node
+      - name: Set up Node
         timeout-minutes: 4
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -384,12 +397,10 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - &web_just
-        name: Install just
+      - name: Install just
         if: ${{ runner.environment == 'github-hosted' }}
         uses: rknightion/.github/.github/actions/setup-just@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0
-      - &web_verify_just
-        name: Verify just comes from the runner image
+      - name: Verify just comes from the runner image
         id: verify-just
         run: |
           command -v just >/dev/null 2>&1 || { echo "::error::just missing from the runner image"; exit 1; }
@@ -452,11 +463,36 @@ jobs:
       matrix:
         shard: ['2/3', '3/3']
     steps:
-      - *web_checkout
-      - *web_pnpm
-      - *web_node
-      - *web_just
-      - *web_verify_just
+      - name: Check out source
+        timeout-minutes: 4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Set up pnpm
+        timeout-minutes: 4
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+      - name: Set up Node
+        timeout-minutes: 4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.15.1
+          cache: pnpm
+          cache-dependency-path: |
+            web/pnpm-lock.yaml
+            workers/email-inbound/pnpm-lock.yaml
+      - name: Install just
+        if: ${{ runner.environment == 'github-hosted' }}
+        uses: rknightion/.github/.github/actions/setup-just@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0
+      - name: Verify just comes from the runner image
+        id: verify-just
+        run: |
+          command -v just >/dev/null 2>&1 || { echo "::error::just missing from the runner image"; exit 1; }
+          just_path="$(command -v just)"
+          [ "$RUNNER_ENVIRONMENT" = github-hosted ] || [ "$just_path" = /usr/local/bin/just ] || { echo "::error::just on PATH is ${just_path}, not the runner image's /usr/local/bin/just"; exit 1; }
+          just --version
       - name: Test SPA
         timeout-minutes: 20
         env:
@@ -590,7 +626,73 @@ jobs:
           persist-credentials: false
           # A PR needs the merge and its parents. A push can span many commits.
           fetch-depth: ${{ github.event_name == 'pull_request' && '2' || '0' }}
-      - *classify_paths
+      - name: Classify changed paths
+        id: classify
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GIT_NO_REPLACE_OBJECTS: '1'
+        run: |
+          set -euo pipefail
+          run_custody=true
+          fail_open_all() {
+            {
+              echo "docs_only=false"
+              echo "run_web=true"
+              echo "run_python=true"
+              echo "run_docs=true"
+              echo "run_image_rehearsal=true"
+              echo "run_custody=$run_custody"
+              echo "known_paths=false"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+          if [[ "${EVENT:-}" != "pull_request" ]]; then
+            echo "::notice::Outside a PR: running all CI jobs"
+            fail_open_all
+          fi
+          if [[ "$GITHUB_REF" != "refs/pull/$PR_NUMBER/merge" ]] ||
+             ! checkout="$(git rev-parse --verify --quiet 'HEAD^{commit}')" ||
+             [[ "$checkout" != "$GITHUB_SHA" ]] ||
+             ! parents="$(git show -s --format=%P HEAD 2>/dev/null)" ||
+             ! base="$(git rev-parse --verify --quiet 'HEAD^1^{commit}')" ||
+             ! head="$(git rev-parse --verify --quiet 'HEAD^2^{commit}')" ||
+             [[ "$parents" != "$base $head" || "$head" != "$HEAD_SHA" || -z "$BASE_SHA" ]]; then
+            # In particular, do not label an unverified tree docs-only and skip custody.
+            echo '::warning::PR checkout identity could not be verified; running all CI jobs'
+            fail_open_all
+          fi
+          scratch="$(mktemp)"
+          trap 'rm -f "$scratch" "$scratch.policy" "$scratch.outputs"' EXIT
+          if ! git diff -z --name-only --no-renames --ignore-submodules=none --no-ext-diff --no-textconv "$base" HEAD -- > "$scratch"; then
+            echo "::warning::Failed to list changed paths; failing closed to run all CI jobs"
+            fail_open_all
+          fi
+          mapfile -d '' -t files < "$scratch"
+          if [[ "${#files[@]}" -eq 0 ]]; then
+            echo "::warning::No changed paths found in PR diff; failing closed to run all CI jobs"
+            fail_open_all
+          fi
+          # A stale event or a different target needs full validation. Only
+          # a schema change in the actual merge delta needs squash custody.
+          if [[ "$base" != "$BASE_SHA" || "${GITHUB_BASE_REF:-}" != main ]]; then
+            run_custody=false
+            for f in "${files[@]}"; do
+              case "$f" in db/migrations/*|db/schema/*) run_custody=true ;; esac
+            done
+            fail_open_all
+          fi
+          # Never execute a classifier from the PR checkout. The change that
+          # first adds the policy to main necessarily gets full validation.
+          if ! git show "$BASE_SHA:.github/ci-paths.sh" > "$scratch.policy"; then
+            fail_open_all
+          fi
+          # Publish only complete results. A failed policy may have written a prefix.
+          GITHUB_OUTPUT="$scratch.outputs" bash "$scratch.policy" < "$scratch" || fail_open_all
+          [[ -s "$scratch.outputs" ]] || fail_open_all
+          cat "$scratch.outputs" >> "$GITHUB_OUTPUT"
       - name: Set up the Go test environment
         if: steps.classify.outputs.docs_only != 'true'
         id: go-test-env
@@ -799,10 +901,10 @@ jobs:
       packages: write # push to ghcr.io/m7kni/brewmdm-control-plane
     env:
       PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-      PROTOCOL_REF: &image_protocol_ref 6db5c3cda055ebb513e7e8233df8672ff34fd1dc
+      PROTOCOL_REF: 6db5c3cda055ebb513e7e8233df8672ff34fd1dc
       # Match the unpublished OCI rehearsal. Minimum provenance omits build argument values.
-      IMAGE_PROVENANCE: &image_provenance mode=min
-      IMAGE_SBOM: &image_sbom generator=docker.io/docker/buildkit-syft-scanner@sha256:a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430
+      IMAGE_PROVENANCE: mode=min
+      IMAGE_SBOM: generator=docker.io/docker/buildkit-syft-scanner@sha256:a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430
     steps:
       - name: Check out source
         timeout-minutes: 4
@@ -825,8 +927,7 @@ jobs:
         timeout-minutes: 12
         run: just availability-index-refresh release </dev/null
 
-      - &checkout_image_protocol
-        name: Check out the protocol dependency
+      - name: Check out the protocol dependency
         timeout-minutes: 4
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -835,8 +936,7 @@ jobs:
           path: .private-dependencies/protocol
           persist-credentials: false
 
-      - &assert_image_protocol
-        name: Assert the protocol dependency is at the pinned commit
+      - name: Assert the protocol dependency is at the pinned commit
         env:
           DEP_PATH: .private-dependencies/protocol
           DEP_REF: ${{ env.PROTOCOL_REF }}
@@ -918,24 +1018,26 @@ jobs:
         id: builder
         continue-on-error: true
         timeout-minutes: 4
-        uses: &setup_buildx docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-        with: &oci_builder
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
           version: v0.39.1
           cache-binary: false
 
       - name: Retry Buildx setup
         if: ${{ steps.builder.outcome != 'success' }}
         timeout-minutes: 4
-        uses: *setup_buildx
-        with: *oci_builder
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          version: v0.39.1
+          cache-binary: false
 
       - name: Log in to the registry
         id: registry
         continue-on-error: true
         if: ${{ env.PUBLISH == 'true' }}
         timeout-minutes: 4
-        uses: &login docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with: &registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
@@ -943,15 +1045,18 @@ jobs:
       - name: Retry registry login
         if: ${{ env.PUBLISH == 'true' && steps.registry.outcome != 'success' }}
         timeout-minutes: 4
-        uses: *login
-        with: *registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
 
       - name: Build${{ env.PUBLISH == 'true' && ' and push' || '' }}
         id: build
         continue-on-error: true
         timeout-minutes: 18
-        uses: &build_image docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with: &image_inputs
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
           context: .
           file: ./Dockerfile
           build-contexts: protocol=./.private-dependencies/protocol
@@ -969,8 +1074,20 @@ jobs:
         id: rebuild
         if: ${{ steps.build.outcome == 'failure' }}
         timeout-minutes: 18
-        uses: *build_image
-        with: *image_inputs
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ./Dockerfile
+          build-contexts: protocol=./.private-dependencies/protocol
+          platforms: ${{ env.PUBLISH == 'true' && 'linux/amd64,linux/arm64' || 'linux/amd64' }}
+          labels: ${{ steps.labels.outputs.labels }}
+          tags: ${{ steps.coords.outputs.tags }}
+          # PR and manual builds run the full native amd64 build but export no image.
+          outputs: ${{ env.PUBLISH == 'true' && 'type=image,push=true' || 'type=cacheonly' }}
+          provenance: ${{ steps.coords.outputs.provenance }}
+          sbom: ${{ steps.coords.outputs.sbom }}
+          # Keep the Dockerfile's revision label and the label override above in agreement.
+          build-args: BREWMDM_BUILD_COMMIT_SHA=${{ github.sha }}
 
       - name: Summarise what was published
         if: ${{ env.PUBLISH == 'true' }}
@@ -1003,9 +1120,9 @@ jobs:
     permissions:
       contents: read
     env:
-      PROTOCOL_REF: *image_protocol_ref
-      IMAGE_PROVENANCE: *image_provenance
-      IMAGE_SBOM: *image_sbom
+      PROTOCOL_REF: 6db5c3cda055ebb513e7e8233df8672ff34fd1dc
+      IMAGE_PROVENANCE: mode=min
+      IMAGE_SBOM: generator=docker.io/docker/buildkit-syft-scanner@sha256:a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430
     steps:
       - name: Check out source
         timeout-minutes: 4
@@ -1013,8 +1130,26 @@ jobs:
         with:
           persist-credentials: false
 
-      - *checkout_image_protocol
-      - *assert_image_protocol
+      - name: Check out the protocol dependency
+        timeout-minutes: 4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: m7kni/brewmdm-protocol
+          ref: ${{ env.PROTOCOL_REF }}
+          path: .private-dependencies/protocol
+          persist-credentials: false
+      - name: Assert the protocol dependency is at the pinned commit
+        env:
+          DEP_PATH: .private-dependencies/protocol
+          DEP_REF: ${{ env.PROTOCOL_REF }}
+        run: |
+          set -euo pipefail
+          # Check that the actual checkout matches the expected immutable commit.
+          actual=$(git -C "$GITHUB_WORKSPACE/$DEP_PATH" rev-parse HEAD)
+          if [ "$actual" != "$DEP_REF" ]; then
+            echo "::error::protocol dependency is at ${actual}, expected ${DEP_REF}"
+            exit 1
+          fi
 
       - name: Set up Go for the image verifier
         timeout-minutes: 4
@@ -1027,13 +1162,17 @@ jobs:
         id: builder
         continue-on-error: true
         timeout-minutes: 4
-        uses: *setup_buildx
-        with: *oci_builder
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          version: v0.39.1
+          cache-binary: false
       - name: Retry Buildx setup
         if: ${{ steps.builder.outcome != 'success' }}
         timeout-minutes: 4
-        uses: *setup_buildx
-        with: *oci_builder
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          version: v0.39.1
+          cache-binary: false
 
       - name: Install just
         if: ${{ runner.environment == 'github-hosted' }}

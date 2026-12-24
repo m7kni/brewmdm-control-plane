@@ -4,12 +4,15 @@ package command
 
 import (
 	"context"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 	"github.com/micromdm/plist"
 )
 
@@ -18,7 +21,11 @@ import (
 // queue's clock is the returned pointer.
 func seedAcknowledgedEnterpriseDelivery(t *testing.T, name string) (*PostgresQueue, *time.Time, uuid.UUID, uuid.UUID, string, *pgxpool.Pool) {
 	t.Helper()
-	harness := startCommandSchema(t)
+	return seedEnterpriseDeliveryIn(t, startCommandSchema(t), name)
+}
+
+func seedEnterpriseDeliveryIn(t *testing.T, harness *testdb.Harness, name string) (*PostgresQueue, *time.Time, uuid.UUID, uuid.UUID, string, *pgxpool.Pool) {
+	t.Helper()
 	ctx := context.Background()
 	enrolment := seedQueueEnrolment(ctx, t, harness, name)
 	pool := harness.ApplicationPool()
@@ -35,7 +42,7 @@ func seedAcknowledgedEnterpriseDelivery(t *testing.T, name string) (*PostgresQue
 	queue := NewPostgresQueue(pool)
 	queue.now = func() time.Time { return now }
 	commandUUID := uuid.NewString()
-	if err := queue.Enqueue(ctx, QueueCommand{EnrolmentID: enrolment, UUID: commandUUID, RequestType: "InstallEnterpriseApplication", Raw: []byte("install"), ExpiresAt: now.Add(time.Hour)}); err != nil {
+	if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), QueueCommand{EnrolmentID: enrolment, UUID: commandUUID, RequestType: "InstallEnterpriseApplication", Raw: []byte("install"), ExpiresAt: now.Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	deliveryID := uuid.New()
@@ -146,7 +153,7 @@ func TestRequestedInventoryReevaluatesAwaitingDelivery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := queue.Enqueue(ctx, QueueCommand{EnrolmentID: enrolment, UUID: manual, RequestType: "InstalledApplicationList", Raw: raw, ExpiresAt: now.Add(time.Hour)}); err != nil {
+	if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), QueueCommand{EnrolmentID: enrolment, UUID: manual, RequestType: "InstalledApplicationList", Raw: raw, ExpiresAt: now.Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	// The Mac answers the verification query first, without the app yet.
@@ -214,7 +221,7 @@ func TestEnterpriseVerificationWaitsForInstallationToFinish(t *testing.T) {
 	queue := NewPostgresQueue(pool)
 	queue.now = func() time.Time { return now }
 	commandUUID := uuid.NewString()
-	if err := queue.Enqueue(ctx, QueueCommand{EnrolmentID: enrolment, UUID: commandUUID, RequestType: "InstallEnterpriseApplication", Raw: []byte("install"), ExpiresAt: now.Add(time.Hour)}); err != nil {
+	if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), QueueCommand{EnrolmentID: enrolment, UUID: commandUUID, RequestType: "InstallEnterpriseApplication", Raw: []byte("install"), ExpiresAt: now.Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	deliveryID := uuid.New()
@@ -276,4 +283,55 @@ func TestEnterpriseVerificationWaitsForInstallationToFinish(t *testing.T) {
 		t.Fatalf("finished response state=%s attempts=%d", state, attempts)
 	}
 
+}
+
+func TestEnterpriseVerificationRetriesPastFailedDelivery(t *testing.T) {
+	t.Parallel()
+	h := startCommandSchema(t)
+	ctx := t.Context()
+	for _, name := range []string{"first", "second"} {
+		q, _, id, _, command, _ := seedEnterpriseDeliveryIn(t, h, name)
+		if _, err := q.ReportAndNext(ctx, id, Result{CommandUUID: command, Status: "Acknowledged", Raw: installedListPlist(t, "")}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := h.MigrationPool().Exec(ctx, `CREATE FUNCTION fail_verification() RETURNS trigger LANGUAGE plpgsql AS $$
+	BEGIN IF EXISTS (SELECT FROM mdm_enrolments WHERE normalised_id='first' AND id=NEW.enrolment_id) THEN RAISE EXCEPTION 'injected failure'; END IF; RETURN NEW; END $$;
+	CREATE TRIGGER fail_verification BEFORE UPDATE ON mdm_enterprise_application_deliveries FOR EACH ROW EXECUTE FUNCTION fail_verification()`); err != nil {
+		t.Fatal(err)
+	}
+	queue := NewPostgresQueue(h.ApplicationPool()).WithMaintenanceRetries(nil, &mdm.EnrolmentRetries{})
+	queue.now = func() time.Time { return time.Now().Add(time.Minute) }
+	if err := queue.RetryEnterpriseVerification(ctx); err == nil {
+		t.Fatal("missing failed delivery")
+	}
+	var attempts int
+	if err := h.ApplicationPool().QueryRow(ctx, `SELECT verification_attempts FROM mdm_enterprise_application_deliveries d JOIN mdm_enrolments e ON e.id=d.enrolment_id WHERE e.normalised_id='second'`).Scan(&attempts); err != nil || attempts != 2 {
+		t.Fatalf("later verification attempts=%d err=%v, want 2", attempts, err)
+	}
+
+	// A single enrolment can have enough deliveries to occupy the entire
+	// batch. During its pause those rows must leave room for the next Mac.
+	if err := queue.RetryEnterpriseVerification(ctx); !mdm.IsTargetDeferred(err) {
+		t.Fatalf("second failure: %v", err)
+	}
+	if _, err := h.MigrationPool().Exec(ctx, `INSERT INTO mdm_enterprise_application_deliveries
+ (id,enrolment_id,command_uuid,manifest_url,manifest,package_url,package_sha256,package_size,bundle_identifier,expected_version,
+ acknowledged_at,verification_state,verification_command_id,verification_deadline,verification_attempts)
+ SELECT gen_random_uuid(),d.enrolment_id,gen_random_uuid()::text,d.manifest_url,d.manifest,d.package_url,d.package_sha256,d.package_size,
+ d.bundle_identifier,d.expected_version,d.acknowledged_at,d.verification_state,d.verification_command_id,d.verification_deadline,d.verification_attempts
+ FROM mdm_enterprise_application_deliveries d JOIN mdm_enrolments e ON e.id=d.enrolment_id
+ CROSS JOIN generate_series(1,$1::int) WHERE e.normalised_id='first'`, enterpriseVerificationBatch-1); err != nil {
+		t.Fatal(err)
+	}
+	q, _, id, delivery, command, _ := seedEnterpriseDeliveryIn(t, h, "third")
+	if _, err := q.ReportAndNext(ctx, id, Result{CommandUUID: command, Status: "Acknowledged", Raw: installedListPlist(t, "")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := queue.RetryEnterpriseVerification(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.ApplicationPool().QueryRow(ctx, `SELECT verification_attempts FROM mdm_enterprise_application_deliveries WHERE id=$1`, delivery).Scan(&attempts); err != nil || attempts != 2 {
+		t.Fatalf("behind a paused batch: attempts=%d err=%v, want 2", attempts, err)
+	}
 }

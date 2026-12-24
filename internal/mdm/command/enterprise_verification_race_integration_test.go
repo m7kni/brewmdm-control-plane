@@ -5,6 +5,7 @@ package command
 import (
 	"context"
 	"errors"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -77,7 +78,7 @@ func TestEnterpriseVerificationRetryDoesNotDeadlockWithADevicePoll(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := queue.Enqueue(ctx, QueueCommand{EnrolmentID: enrolment, UUID: requested, RequestType: "InstalledApplicationList", Raw: raw, ExpiresAt: now.Add(time.Hour)}); err != nil {
+	if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), QueueCommand{EnrolmentID: enrolment, UUID: requested, RequestType: "InstalledApplicationList", Raw: raw, ExpiresAt: now.Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	if reply, err := queue.ReportAndNext(ctx, enrolment, Result{CommandUUID: verificationUUID, Status: "Acknowledged", Raw: installedListPlist(t, "")}); err != nil || reply.Command == nil || reply.Command.UUID != requested {

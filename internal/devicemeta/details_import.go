@@ -22,6 +22,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/csvtext"
+	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -163,7 +164,10 @@ func (service *Service) ApplyImport(ctx context.Context, session auth.Session, i
 	fingerprint := mutationFingerprint("details.import", input)
 	idempotency := auth.OperationDigest(session, "brewmdm.device-details-import.idempotency/v1\x00"+session.UserID+"\x00"+idempotencyKey)
 	var receipt ImportReceipt
-	err := storepkg.WithTx(ctx, service.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+	err := storepkg.WithTx(ctx, service.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		if err := secrettarget.LockGroupDelivery(ctx, tx); err != nil {
+			return ErrUnavailable
+		}
 		if _, err := service.authorizeMutation(ctx, tx, session, authz.FleetMetadataManage); err != nil {
 			return err
 		}
@@ -221,6 +225,17 @@ func (service *Service) ApplyImport(ctx context.Context, session auth.Session, i
 		}
 		if preview.Counts.Changed == 0 {
 			return ErrInvalidInput
+		}
+		changed := map[string]bool{}
+		for _, row := range plan.rows {
+			if row.Outcome == OutcomeChange {
+				for _, change := range row.Changes {
+					changed[change.Field] = true
+				}
+			}
+		}
+		if err := requireEditable(ctx, tx, session.UserID, changedFields(changed)...); err != nil {
+			return err
 		}
 		// The lock can have waited, so authority is proved again for the write.
 		now, err := service.authorizeMutation(ctx, tx, session, authz.FleetMetadataManage)

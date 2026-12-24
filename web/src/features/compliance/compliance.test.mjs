@@ -962,6 +962,58 @@ test('the filter notice for a posture rule is not an error while All devices is 
   assert.doesNotMatch(markup, /Device posture could not be loaded/u)
 })
 
+test('compliance reads posture for the counted identities without walking other pages', async () => {
+  const first = postureFleet.devices[0]
+  const target = postureFleet.devices[1]
+  const calls = []
+  const fakeApi = {
+    listDevices: async () => ({ items: [], nextCursor: null }),
+    getMDMEnrolments: async () => ({
+      enrolments: [{ enrolmentId: target.enrolmentId }],
+      nextCursor: null,
+    }),
+  }
+  const prior = globalThis.fetch
+  const originalDocument = globalThis.document
+  globalThis.document = { cookie: '__Host-brewmdm-csrf=token' }
+  globalThis.fetch = async (path) => {
+    calls.push(path)
+    if (path.includes('?enrolmentId='))
+      return Response.json({
+        ...postureFleet,
+        devices: [target],
+        counts: {
+          compliant: 0,
+          nonCompliant: 1,
+          stale: 0,
+          unknown: 0,
+          evaluationError: 0,
+        },
+      })
+    return Response.json({
+      ...postureFleet,
+      devices: [first],
+      complete: false,
+      nextCursor: first.enrolmentId,
+    })
+  }
+  try {
+    const result = await api.loadComplianceSources(fakeApi, {
+      posturePolicyOnly: true,
+    })
+    assert.deepEqual(calls, [
+      '/api/v1/posture/devices',
+      `/api/v1/posture/devices?enrolmentId=${target.enrolmentId}`,
+    ])
+    assert.ok(result.index.byEnrolmentId.has(target.enrolmentId))
+    assert.deepEqual(result.fleet.counts, postureFleet.counts)
+  } finally {
+    globalThis.fetch = prior
+    if (originalDocument === undefined) delete globalThis.document
+    else globalThis.document = originalDocument
+  }
+})
+
 test('a baseline panel read counts posture rules only and never pages ADE records', async () => {
   const calls = { ade: 0, devices: 0, enrolments: 0, fetched: [] }
   const fakeApi = {
@@ -1222,6 +1274,7 @@ for (const posturePolicyOnly of [true, false]) {
       const sources = await api.loadComplianceSources(fakeApi, {
         posturePolicyOnly,
       })
+      assert.deepEqual(sources.fleet.counts, postureFleet.counts)
       assert.equal(
         sources.index.byDeviceId.get(mac.deviceId).state,
         'compliant',
@@ -1296,5 +1349,83 @@ test('overview stops reading deviations older than the bounded agent roster', as
     )
   } finally {
     globalThis.fetch = realFetch
+  }
+})
+
+test('overview and baseline batch the same first 2000 agents, including deviations', async () => {
+  const realFetch = globalThis.fetch
+  globalThis.fetch = async () => {
+    throw new Error('no other evidence')
+  }
+  try {
+    for (const posturePolicyOnly of [false, true]) {
+      const reads = { roster: 0, deviations: 0 }
+      const sources = await api.loadComplianceSources(
+        {
+          listDevices: async ({ filters, cursor }) => {
+            const kind = filters.policyDeviation ? 'deviations' : 'roster'
+            const page = reads[kind]++
+            assert.equal(cursor, page === 0 ? undefined : String(page))
+            const size = filters.view === 'compliance' ? 500 : 50
+            return {
+              items: Array.from({ length: size }, (_, i) => ({
+                id: String(page * size + i),
+                name: 'Mac',
+                platform: 'macos',
+                createdAt: '2026-09-02T00:00:00Z',
+              })),
+              nextCursor: String(page + 1),
+            }
+          },
+          getMDMEnrolments: async () => ({ enrolments: [], nextCursor: null }),
+          ade: {
+            list: async () => ({ status: 'ok', devices: [], nextCursor: null }),
+          },
+          getMDMDeclarationDrift: async () => ({ items: [], nextCursor: null }),
+        },
+        { posturePolicyOnly },
+      )
+      assert.equal(sources.rows.length, 2000)
+      assert.equal(sources.rows.at(-1).agent.id, '1999')
+      assert.ok(
+        sources.notes.includes(
+          'Only the first 2000 agent-managed devices were counted.',
+        ),
+      )
+      if (!posturePolicyOnly)
+        assert.equal(sources.evidence.deviating.size, 2000)
+      assert.deepEqual(reads, {
+        roster: 4,
+        deviations: posturePolicyOnly ? 0 : 4,
+      })
+    }
+  } finally {
+    globalThis.fetch = realFetch
+  }
+})
+
+test('short roster pages preserve the cutoff and an exact final page is complete', async () => {
+  for (const total of [2000, 2100]) {
+    let calls = 0
+    const result = await api.loadAgentEndpoints(
+      {
+        listDevices: async ({ cursor }) => {
+          calls++
+          const start = Number(cursor ?? 0)
+          const end = Math.min(start + 375, total)
+          return {
+            items: Array.from({ length: end - start }, (_, i) => ({
+              id: start + i,
+            })),
+            nextCursor: end === total ? null : String(end),
+          }
+        },
+      },
+      { view: 'compliance' },
+    )
+    assert.equal(calls, 6)
+    assert.equal(result.items.length, 2000)
+    assert.equal(result.items.at(-1).id, 1999)
+    assert.equal(result.truncated, total > 2000)
   }
 })

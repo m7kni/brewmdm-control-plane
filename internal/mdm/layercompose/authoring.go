@@ -1215,11 +1215,25 @@ func (a *Authoring) RestoreGroupPriority(ctx context.Context, session auth.Sessi
 	return a.writeGroupPriority(ctx, session, groupID, priority, key, true, nil)
 }
 
+func validateGroupLayerPriority(priority int) error {
+	limits, err := adminapi.CohortLimitsV1()
+	if err != nil {
+		return err
+	}
+	if !limits.AllowsGroupLayerPriority(priority) {
+		return ErrInvalid
+	}
+	return nil
+}
+
 // A non-nil expected revision is compared under the priority row lock. An
 // exact retry is answered from its receipt before that comparison.
 func (a *Authoring) writeGroupPriority(ctx context.Context, session auth.Session, groupID uuid.UUID, priority int, key string, restore bool, expected *int64) (PriorityRevision, error) {
 	if a == nil || a.pool == nil || groupID == uuid.Nil || !validKey(key) {
 		return PriorityRevision{}, ErrInvalid
+	}
+	if err := validateGroupLayerPriority(priority); err != nil {
+		return PriorityRevision{}, err
 	}
 	actor, sessionID, err := authorIDs(session)
 	if err != nil {

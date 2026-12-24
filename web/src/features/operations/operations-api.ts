@@ -30,6 +30,7 @@ export type TerminalDisposition =
   | 'succeeded'
   | 'failed'
   | 'authority-revoked'
+  | 'requester-ended'
   | 'authority-revoked-postcondition-unavailable'
   | 'cancelled'
   | 'expired'
@@ -208,7 +209,15 @@ export interface OperationDetailV1 extends OperationSummaryV1 {
   readonly leftOut?: readonly LeftOutMac[]
 }
 
+export interface ClosedTap {
+  readonly operationId: string
+  readonly endpointId: string
+  readonly tapName: string
+  readonly reason: 'requester-ended'
+}
+
 export interface OperationListV1 {
+  readonly closedTaps?: readonly ClosedTap[]
   readonly schemaVersion: 1
   readonly items: readonly OperationSummaryV1[]
   readonly nextCursor: string | null
@@ -284,6 +293,7 @@ export type CampaignSummary = Pick<
 export interface OperationsApiClient {
   listCampaigns(
     cursor?: string,
+    options?: ConsoleReadOptions,
   ): Promise<{ items: CampaignSummary[]; nextCursor: string | null }>
   listOperations(
     filters?: OperationListFilters | string,
@@ -467,12 +477,15 @@ export function createOperationsApiClient(
         operationId,
       )
     },
-    async listCampaigns(cursor) {
+    async listCampaigns(cursor, options) {
       const path =
         '/api/v1/operation-campaigns' +
         (cursor ? '?cursor=' + encodeURIComponent(cursor) : '')
       const page = closedObject(
-        await request<unknown>(path, { method: 'GET' }),
+        await request<unknown>(path, {
+          method: 'GET',
+          background: options?.background,
+        }),
         ['items', 'nextCursor'],
       )
       if (
@@ -740,6 +753,7 @@ function isTerminalDisposition(
     value === 'succeeded' ||
     value === 'failed' ||
     value === 'authority-revoked' ||
+    value === 'requester-ended' ||
     value === 'authority-revoked-postcondition-unavailable' ||
     value === 'cancelled' ||
     value === 'expired' ||
@@ -749,15 +763,44 @@ function isTerminalDisposition(
   )
 }
 
-function parseOperationList(value: unknown): OperationListV1 {
-  const record = closedObject(value, ['schemaVersion', 'items', 'nextCursor'])
-  if (!Array.isArray(record.items) || !nullableString(record.nextCursor))
+function parseClosedTap(value: unknown): ClosedTap {
+  const tap = closedObject(value, [
+    'operationId',
+    'endpointId',
+    'tapName',
+    'reason',
+  ])
+  if (
+    !canonicalUUID(tap.operationId) ||
+    !canonicalUUID(tap.endpointId) ||
+    !nonEmptyString(tap.tapName) ||
+    tap.reason !== 'requester-ended'
+  )
     throw ConsoleAPIError.invalidResponse()
-  if (record.schemaVersion !== 1) throw ConsoleAPIError.invalidResponse()
+  return {
+    operationId: tap.operationId,
+    endpointId: tap.endpointId,
+    tapName: tap.tapName,
+    reason: tap.reason,
+  }
+}
+
+function parseOperationList(value: unknown): OperationListV1 {
+  const keys = ['schemaVersion', 'items', 'nextCursor']
+  if ('closedTaps' in record(value)) keys.push('closedTaps')
+  const list = closedObject(value, keys)
+  if (
+    !Array.isArray(list.items) ||
+    !nullableString(list.nextCursor) ||
+    list.schemaVersion !== 1 ||
+    (list.closedTaps !== undefined && !Array.isArray(list.closedTaps))
+  )
+    throw ConsoleAPIError.invalidResponse()
   return {
     schemaVersion: 1,
-    items: record.items.map((item) => parseOperationSummary(item)),
-    nextCursor: record.nextCursor,
+    items: list.items.map((item) => parseOperationSummary(item)),
+    nextCursor: list.nextCursor,
+    ...(list.closedTaps && { closedTaps: list.closedTaps.map(parseClosedTap) }),
   }
 }
 

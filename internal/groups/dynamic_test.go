@@ -705,7 +705,13 @@ func TestDynamicRuleWithoutTypedFactsDoesNotReadThem(t *testing.T) {
 		if sent := trace.sent(correlations); len(sent) != 0 {
 			t.Fatalf("platform-only rule read declarative facts: %+v", sent)
 		}
-		expectFleetReads(t, allDevices)
+		// This still reads the whole active fleet, but the platform projection
+		// must not visit the full query that also reads inventory.
+		sent := trace.sent("SELECT id, platform FROM managed_endpoints")
+		if len(sent) != 1 || !reflect.DeepEqual(sent[0].args, []any{[]uuid.UUID(nil)}) {
+			t.Fatalf("want one platform read for all endpoints, got %+v", sent)
+		}
+		expectFleetReads(t)
 	})
 	t.Run("installed package rule reads packages", func(t *testing.T) {
 		trace.reset()

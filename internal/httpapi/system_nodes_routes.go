@@ -101,8 +101,9 @@ func addSystemNodesOpenAPI(document map[string]any, config *SystemNodesRoutesCon
 				"holderNodeId": map[string]any{"type": []string{"string", "null"}, "format": "uuid"},
 				"expiresAt":    map[string]any{"type": []string{"string", "null"}, "format": "date-time"},
 			}),
-			"nodes":    map[string]any{"type": "array", "maxItems": 256, "items": map[string]any{"$ref": "#/components/schemas/ControlPlaneNodeV1"}},
-			"warnings": map[string]any{"type": "array", "uniqueItems": true, "items": map[string]any{"type": "string", "enum": nodes.Warnings()}},
+			"nodes":              map[string]any{"type": "array", "maxItems": 256, "items": map[string]any{"$ref": "#/components/schemas/ControlPlaneNodeV1"}},
+			"refusedDeviceCount": map[string]any{"type": "integer", "minimum": 1, "description": "Active devices with an unresolved check-in warning. Absent when none are affected."},
+			"warnings":           map[string]any{"type": "array", "uniqueItems": true, "items": map[string]any{"type": "string", "enum": nodes.Warnings()}},
 		},
 	)
 	paths := document["paths"].(map[string]any)

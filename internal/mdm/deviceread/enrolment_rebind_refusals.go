@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"math"
 	"time"
 
@@ -76,32 +75,59 @@ func (service *Service) RebindRefusals(ctx context.Context, session auth.Session
 			last := channels[len(channels)-1].cursor
 			page.NextCursor = &last
 		}
+		// Resolve both kinds of subject in one pass over the audit events.
+		names := make([]string, len(channels))
+		subjects := make([]uuid.UUID, len(channels))
+		for i, c := range channels {
+			names[i] = c.channel
+			subjects[i] = uuid.NewSHA1(uuid.NameSpaceURL, []byte("brewmdm:mdm-device:"+c.channel))
+		}
+		rows, err = tx.Query(ctx, `WITH channels AS (
+ SELECT p.channel,p.subject,e.id AS enrolment,
+   EXISTS (SELECT 1 FROM mdm_retirement_enrolments r WHERE r.enrolment_id=e.id AND NOT EXISTS
+     (SELECT 1 FROM mdm_device_channel_reinstatements i WHERE i.retirement_id=r.retirement_id)) AS retired
+ FROM unnest($1::text[],$2::uuid[]) AS p(channel,subject)
+ LEFT JOIN mdm_enrolments e ON e.device_channel_id=p.channel AND e.user_channel_id IS NULL
+), subjects AS (
+ SELECT channel,enrolment,retired,subject,'device-channel' AS kind FROM channels
+ UNION ALL
+ SELECT channel,enrolment,retired,enrolment,'enrolment' FROM channels WHERE enrolment IS NOT NULL
+)
+SELECT DISTINCT ON (s.channel) s.channel,s.enrolment::text,s.retired,a.subject_id::text,s.kind,a.occurred_at
+ FROM subjects s JOIN audit_events a ON a.subject_id=s.subject AND a.data->>'subjectKind'=s.kind
+ WHERE a.event_type=$3 AND a.data->>'reason'=$4
+ ORDER BY s.channel,a.occurred_at DESC,a.id DESC`, names, subjects, string(audit.MDMEnrolmentRebindRefused), audit.MDMRebindRefusedReason)
+		if err != nil {
+			return ErrUnavailable
+		}
+		type latest struct {
+			refusal EnrolmentRebindRefusal
+			retired bool
+		}
+		matches := make(map[string]latest)
+		for rows.Next() {
+			var name string
+			var m latest
+			if err := rows.Scan(&name, &m.refusal.EnrolmentID, &m.retired, &m.refusal.SubjectID, &m.refusal.SubjectKind, &m.refusal.LastRefusedAt); err != nil {
+				rows.Close()
+				return ErrUnavailable
+			}
+			matches[name] = m
+		}
+		if rows.Err() != nil {
+			return ErrUnavailable
+		}
 		// Keep the scan cursor of each emitted row for adaptive response cutting.
 		emittedCursors := []string{}
 		for _, channel := range channels {
-			var enrolment *string
-			var retired bool
-			err := tx.QueryRow(ctx, `SELECT e.id::text, EXISTS(SELECT 1 FROM mdm_retirement_enrolments retired WHERE retired.enrolment_id=e.id AND NOT EXISTS(SELECT 1 FROM mdm_device_channel_reinstatements reinstated WHERE reinstated.retirement_id=retired.retirement_id))
-    FROM mdm_enrolments e WHERE e.device_channel_id=$1 AND e.user_channel_id IS NULL`, channel.channel).Scan(&enrolment, &retired)
-			if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-				return ErrUnavailable
-			}
-			subject := uuid.NewSHA1(uuid.NameSpaceURL, []byte("brewmdm:mdm-device:"+channel.channel))
-			var refusal EnrolmentRebindRefusal
-			err = tx.QueryRow(ctx, `SELECT subject_id::text, data->>'subjectKind', occurred_at FROM audit_events
-    WHERE event_type=$1 AND data->>'reason'=$2
-     AND ((subject_id=$3 AND data->>'subjectKind'='device-channel')
-      OR (subject_id=$4::uuid AND data->>'subjectKind'='enrolment'))
-    ORDER BY occurred_at DESC,id DESC LIMIT 1`, string(audit.MDMEnrolmentRebindRefused), audit.MDMRebindRefusedReason, subject, enrolment).Scan(&refusal.SubjectID, &refusal.SubjectKind, &refusal.LastRefusedAt)
-			if errors.Is(err, pgx.ErrNoRows) {
+			match, ok := matches[channel.channel]
+			if !ok {
 				continue
 			}
-			if err != nil {
-				return ErrUnavailable
-			}
-			refusal.EnrolmentID, refusal.Reason = enrolment, audit.MDMRebindRefusedReason
+			refusal := match.refusal
+			refusal.Reason = audit.MDMRebindRefusedReason
 			refusal.LastRefusedAt = refusal.LastRefusedAt.UTC()
-			if !retired {
+			if !match.retired {
 				hold, err := mdm.ReadDeviceChannelHold(ctx, tx, channel.channel)
 				if err != nil {
 					return ErrUnavailable

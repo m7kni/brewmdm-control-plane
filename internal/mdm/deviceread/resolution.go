@@ -12,13 +12,13 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
-
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
+	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -90,27 +90,42 @@ const resolutionLockWait = 2 * time.Second
 func (service *Service) resolveOnce(ctx context.Context, session auth.Session, delegated bool, actor, sessionID uuid.UUID, deviceChannelID string, agentDeviceID, expected *uuid.UUID, digest [sha256.Size]byte) (Correlation, error) {
 	var answer Correlation
 	err := store.WithTx(ctx, service.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
-		authorityNow, err := store.DatabaseNow(ctx, tx)
-		if err != nil {
-			return err
-		}
-		// An admitted agent grant issued by an Owner is rechecked here, with
-		// its token and issuer share-locked until commit.
-		var authErr error
-		if delegated {
-			authErr = auth.RequireAgentGrant(ctx, tx, session, authz.DeviceGroupsManage, true)
-		} else {
-			authErr = auth.RequireRoutineSessionCapability(ctx, tx, actor, sessionID, authorityNow, authz.DeviceGroupsManage)
-		}
-		if errors.Is(authErr, auth.ErrSessionUnavailable) {
-			return ErrForbidden
-		} else if authErr != nil {
-			return authErr
-		}
-		if !delegated {
-			if err := requireLinkReviewer(ctx, tx, session); err != nil {
+		authorize := func() error {
+			authorityNow, err := store.DatabaseNow(ctx, tx)
+			if err != nil {
 				return err
 			}
+			// An admitted agent grant issued by an Owner is rechecked here, with
+			// its token and issuer share-locked until commit.
+			var authErr error
+			if delegated {
+				authErr = auth.RequireAgentGrant(ctx, tx, session, authz.DeviceGroupsManage, true)
+			} else {
+				authErr = auth.RequireRoutineSessionCapability(ctx, tx, actor, sessionID, authorityNow, authz.DeviceGroupsManage)
+			}
+			if errors.Is(authErr, auth.ErrSessionUnavailable) {
+				return ErrForbidden
+			} else if authErr != nil {
+				return authErr
+			}
+			if !delegated {
+				if err := requireLinkReviewer(ctx, tx, session); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+		// A read check precedes discovery. Lock authority only after acquiring
+		// the channel and any group lease, or when replaying a receipt.
+		if delegated {
+			if err := auth.RequireAgentGrant(ctx, tx, session, authz.DeviceGroupsManage, false); err != nil {
+				if errors.Is(err, auth.ErrSessionUnavailable) {
+					return ErrForbidden
+				}
+				return err
+			}
+		} else if err := requireLinkReviewer(ctx, tx, session); err != nil {
+			return err
 		}
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, hex.EncodeToString(digest[:])); err != nil {
 			return err
@@ -119,8 +134,11 @@ func (service *Service) resolveOnce(ctx context.Context, session auth.Session, d
 		var oldAgent *uuid.UUID
 		var oldActor uuid.UUID
 		var oldCreatedAt time.Time
-		err = tx.QueryRow(ctx, `SELECT device_channel_id,resolution,agent_device_id,actor_user_id,created_at FROM mdm_correlation_resolutions WHERE idempotency_digest=$1`, digest[:]).Scan(&oldChannel, &oldResolution, &oldAgent, &oldActor, &oldCreatedAt)
+		err := tx.QueryRow(ctx, `SELECT device_channel_id,resolution,agent_device_id,actor_user_id,created_at FROM mdm_correlation_resolutions WHERE idempotency_digest=$1`, digest[:]).Scan(&oldChannel, &oldResolution, &oldAgent, &oldActor, &oldCreatedAt)
 		if err == nil {
+			if err := authorize(); err != nil {
+				return err
+			}
 			if oldChannel != deviceChannelID || oldActor != actor || !sameAgent(oldAgent, agentDeviceID) {
 				return ErrConflict
 			}
@@ -153,6 +171,36 @@ func (service *Service) resolveOnce(ctx context.Context, session auth.Session, d
 			}
 			return ErrUnavailable
 		}
+		// A browser reviewer can be limited to groups. An agent grant
+		// requires a live Owner, who is always fleet-wide. authorize
+		// locks that issuer through commit, so a scheduled group refresh
+		// can proceed while the agent records its resolution.
+		if !delegated {
+			held, err := secrettarget.TryGroupDelivery(ctx, tx)
+			if err != nil {
+				return err
+			}
+			if !held {
+				return store.ExpectedRollback(errRaced)
+			}
+		}
+		if err := authorize(); err != nil {
+			return err
+		}
+		// A link chooses the source of rule facts. A static scope also
+		// admits the enrolments linked to its current endpoints.
+		var restricted bool
+		if err := tx.QueryRow(ctx, `SELECT device_scope_restricts($1) AND EXISTS(
+ SELECT 1 FROM user_device_group_scope_groups s
+ JOIN device_groups g ON g.id=s.group_id
+ WHERE EXISTS(SELECT FROM device_group_rules r WHERE r.group_id=g.id)
+ OR EXISTS(SELECT FROM device_group_memberships m WHERE m.group_id=g.id AND m.revision=g.current_revision
+ AND (m.endpoint_id=$2 OR m.endpoint_id IN (SELECT agent_device_id FROM mdm_agent_device_correlations WHERE device_channel_id=$3))))`, actor, agentDeviceID, deviceChannelID).Scan(&restricted); err != nil {
+			return err
+		}
+		if restricted {
+			return ErrForbidden
+		}
 		if expected != nil {
 			if err := checkReviewedLink(ctx, tx, deviceChannelID, expected, agentDeviceID); err != nil {
 				return err
@@ -174,11 +222,19 @@ func (service *Service) resolveOnce(ctx context.Context, session auth.Session, d
 			if duplicate {
 				return ErrAgentAlreadyCorrelated
 			}
-			devices, err := readMDMDevices(ctx, tx, service.maximumItems)
+			var serial *string
+			if err := tx.QueryRow(ctx, `SELECT serial_number FROM mdm_devices WHERE device_channel_id=$1`, deviceChannelID).Scan(&serial); err != nil {
+				return ErrUnavailable
+			}
+			serials := appendLinkSerial(nil, serial)
+			if len(serials) == 0 {
+				return ErrTupleMismatch
+			}
+			devices, err := readMDMDevices(ctx, tx, service.maximumItems, serials)
 			if err != nil {
 				return err
 			}
-			agents, err := readAgentDevices(ctx, tx, service.maximumItems)
+			agents, err := readAgentDevices(ctx, tx, service.maximumItems, serials)
 			if err != nil {
 				return err
 			}

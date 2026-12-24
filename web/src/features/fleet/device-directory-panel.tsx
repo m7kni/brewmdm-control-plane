@@ -121,6 +121,7 @@ export function DeviceDirectoryPanel({
           </Link>
         </p>
       ) : null}
+      {!canManage && message !== '' ? <p>{message}</p> : null}
       {canManage && onChange !== undefined ? (
         <>
           {actions.assign &&

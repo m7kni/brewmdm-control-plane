@@ -118,6 +118,7 @@ const {
   completeOperationListMutation,
   mergeDeviceGroupPages,
   OperationCreatePanel,
+  ClosedTaps,
   operationColumnsFromSearchParams,
   operationColumnsToSearchParams,
   OperationDetailActions,
@@ -348,6 +349,14 @@ test('a poll of a never-extended list drops rows that left the query', async () 
 })
 
 test('list polls skip incremental loads and detail stops polling at terminal state', async () => {
+  const scheduler = await readFile(
+    new URL('../../lib/use-console-poll.ts', import.meta.url),
+    'utf8',
+  )
+  assert.match(
+    scheduler,
+    /if \(!document\.hidden\) read\(\{ background: true \}, returning\)/,
+  )
   for (const [file, loading] of [
     ['./OperationsPage.tsx', 'incrementalLoading'],
     ['./OperationDetailPage.tsx', 'targetLoading'],
@@ -357,13 +366,13 @@ test('list polls skip incremental loads and detail stops polling at terminal sta
     assert.match(
       source,
       new RegExp(
-        `!document\\.hidden && !${loading}\\s*\\)?\\s*void load\\([^\\n]*'poll'`,
+        `useConsolePoll\\(\\s*\\(options\\) => load\\([^\\n]*'poll'[^\\n]*options\\),\\s*!${loading}`,
       ),
     )
     if (loading === 'targetLoading')
       assert.match(
         source,
-        /operation\?\.state === 'terminal' \|\| operation\?\.state === 'cancelled'/,
+        /!targetLoading\s*&&\s*operation\?\.state !== 'terminal' &&\s*operation\?\.state !== 'cancelled'/,
       )
   }
 })
@@ -1057,18 +1066,18 @@ test('operation reads accept only a closed positive campaign provenance shape', 
   }
 })
 
-test('endpoint selection requests active endpoints with a bounded server search and cursor', () => {
+test('schedule selection requests active Macs with a bounded server search and cursor', () => {
   assert.deepEqual(endpointListQuery('Build Mac', 'next/page'), {
     search: 'Build Mac',
     sort: 'name',
     direction: 'asc',
     cursor: 'next/page',
-    filters: { status: 'active' },
+    filters: { status: 'active', platform: 'macos' },
   })
   assert.deepEqual(endpointListQuery(''), {
     sort: 'name',
     direction: 'asc',
-    filters: { status: 'active' },
+    filters: { status: 'active', platform: 'macos' },
   })
 })
 
@@ -1382,6 +1391,7 @@ test('the New operation form selects targets through the shared target picker an
   )
   // The shared picker owns loading, search, empty and failure states.
   assert.match(markup, /aria-live="polite">Loading devices…<\/p>/)
+  assert.match(markup, /For Linux, open the device’s Software tab/u)
   assert.match(markup, /<legend>Operation devices<\/legend>/)
   assert.match(markup, /Search devices/)
   assert.match(
@@ -1630,6 +1640,10 @@ test('campaign-managed operations expose provenance without generic cancellation
 
 test('terminal outcomes and diagnostic categories use the closed presentation vocabulary without inferring a cause', () => {
   assert.equal(terminalDispositionPresentation(null), 'In progress')
+  assert.equal(
+    terminalDispositionPresentation('requester-ended'),
+    'Closed because the requester no longer has access',
+  )
   assert.equal(
     terminalDispositionPresentation(
       'authority-revoked-postcondition-unavailable',
@@ -2326,4 +2340,31 @@ test('a missing Linux bottle is a wait, with no terminal result', async () => {
   target.offerBlockReason = 'missing-bottle'
   target.state = 'running'
   await assert.rejects(client.getOperation(operation.operationId))
+})
+
+test('the operations page explains a closed tap even with no package operations', async () => {
+  const closed = {
+    operationId: 'a246eeb2-36f3-441f-8f00-e3d8fc45c560',
+    endpointId: '6224a67e-fb1c-44a7-9d65-48b9588e96fe',
+    tapName: 'owner/tools',
+    reason: 'requester-ended',
+  }
+  const client = createOperationsApiClient({
+    cookies: () => csrfCookie,
+    fetch: async () =>
+      Response.json({
+        schemaVersion: 1,
+        items: [],
+        nextCursor: null,
+        closedTaps: [closed],
+      }),
+  })
+  const page = await client.listOperations()
+  assert.deepEqual(page.closedTaps, [closed])
+  const html = renderToStaticMarkup(
+    createElement(ClosedTaps, { items: page.closedTaps }),
+  )
+  assert.match(html, /owner\/tools/)
+  assert.match(html, /Closed because the requester no longer has access/)
+  assert.match(html, new RegExp(closed.endpointId))
 })

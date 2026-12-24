@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/configvariable"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/declarative"
 )
@@ -109,7 +110,7 @@ FOR UPDATE OF assignment`, assignment, enrolment).Scan(&generation, &present, &r
 	if _, err := tx.Exec(ctx, insertProfileRouteAction, actionID, assignment, generation, action, profileID, nullableUUID(declarationID)); err != nil {
 		return err
 	}
-	queueID, err := enqueueProfileCommand(ctx, store, tx, scope, enrolment, assignment, generation, actionID, profileID, declarationID, commandUUID, requestType, payload, nowUTC())
+	queueID, err := enqueueProfileCommand(ctx, store, tx, scope, commandorigin.Automatic("standing profile assignment"), enrolment, assignment, generation, actionID, profileID, declarationID, commandUUID, requestType, payload, nowUTC())
 	if err != nil {
 		return err
 	}

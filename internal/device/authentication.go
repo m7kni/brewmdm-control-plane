@@ -89,7 +89,7 @@ func (service *AuthenticationChallengeService) Issue(ctx context.Context, reques
 		deviceQueries := devicedb.New(tx)
 		instanceRecord, err := deviceQueries.LockDeviceAdmissionInstance(ctx)
 		if err != nil || !instanceRecord.Valid {
-			return ErrDeviceAuthenticationUnavailable
+			return store.QueryFailure(err, ErrDeviceAuthenticationUnavailable)
 		}
 		instanceID := uuid.UUID(instanceRecord.Bytes)
 		pre, err := derivePreResolutionAdmissionDigest(instanceID, candidate.DeviceID, candidate.KeyID)
@@ -98,35 +98,38 @@ func (service *AuthenticationChallengeService) Issue(ctx context.Context, reques
 		}
 		post := derivePostResolutionAdmissionDigest(instanceID, presentedDeviceID, presentedKeyID)
 		if err := lockAdmissionKeys(ctx, deviceQueries, pre[:], post[:]); err != nil {
-			return ErrDeviceAuthenticationUnavailable
+			return store.QueryFailure(err, ErrDeviceAuthenticationUnavailable)
 		}
 		var now time.Time
 		if err := tx.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
-			return ErrDeviceAuthenticationUnavailable
+			return store.QueryFailure(err, ErrDeviceAuthenticationUnavailable)
 		}
 		allowed, err := admissionAllowed(ctx, deviceQueries, pre[:], now)
 		if err != nil {
-			return ErrDeviceAuthenticationUnavailable
+			return store.QueryFailure(err, ErrDeviceAuthenticationUnavailable)
 		}
 		if !allowed {
-			return ErrDeviceAdmissionExceeded
+			return store.ExpectedRollback(ErrDeviceAdmissionExceeded)
 		}
 		locked, err := deviceQueries.LockActiveDeviceKeyForAuthentication(ctx, devicedb.LockActiveDeviceKeyForAuthenticationParams{DeviceID: pgUUID(presentedDeviceID), KeyID: pgUUID(presentedKeyID)})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return store.ExpectedRollback(ErrDeviceAuthenticationUnavailable)
+		}
 		if err != nil || !locked.DeviceID.Valid || !locked.KeyID.Valid {
-			return ErrDeviceAuthenticationUnavailable
+			return store.QueryFailure(err, ErrDeviceAuthenticationUnavailable)
 		}
 		if deviceauthv2.ValidLinuxFormulaReaderSetV11(readerCapabilities) {
 			var linux bool
 			if err := tx.QueryRow(ctx, `SELECT platform='linux' FROM managed_endpoints WHERE id=$1`, locked.DeviceID).Scan(&linux); err != nil || !linux {
-				return ErrDeviceAuthenticationUnavailable
+				return store.QueryFailure(err, ErrDeviceAuthenticationUnavailable)
 			}
 		}
 		allowed, err = admissionAllowed(ctx, deviceQueries, post[:], now)
 		if err != nil {
-			return ErrDeviceAuthenticationUnavailable
+			return store.QueryFailure(err, ErrDeviceAuthenticationUnavailable)
 		}
 		if !allowed {
-			return ErrDeviceAdmissionExceeded
+			return store.ExpectedRollback(ErrDeviceAdmissionExceeded)
 		}
 		challengeID, err := uuid.NewRandomFromReader(service.random)
 		if err != nil {
@@ -141,7 +144,7 @@ func (service *AuthenticationChallengeService) Issue(ctx context.Context, reques
 		expiresAt := now.Add(time.Duration(deviceauthv2.DeviceAuthenticationV2AuthenticationChallengeLifetimeSeconds) * time.Second)
 		endpointQueries := endpointdb.New(tx)
 		if _, err := endpointQueries.SupersedePendingDeviceAuthenticationChallenges(ctx, endpointdb.SupersedePendingDeviceAuthenticationChallengesParams{DeviceID: locked.DeviceID, KeyID: locked.KeyID, Now: pgTime(now)}); err != nil {
-			return ErrDeviceAuthenticationUnavailable
+			return store.QueryFailure(err, ErrDeviceAuthenticationUnavailable)
 		}
 		params := endpointdb.CreateDeviceSessionAuthenticationChallengeParams{
 			ID: pgUUID(challengeID), DeviceID: locked.DeviceID, KeyID: locked.KeyID,
@@ -153,12 +156,12 @@ func (service *AuthenticationChallengeService) Issue(ctx context.Context, reques
 		paired := combined || deviceauthv2.ValidGroupProjectionReaderSetV8(readerCapabilities)
 		if !paired {
 			if _, err := endpointQueries.CreateDeviceSessionAuthenticationChallenge(ctx, params); err != nil {
-				return ErrDeviceAuthenticationUnavailable
+				return store.QueryFailure(err, ErrDeviceAuthenticationUnavailable)
 			}
 		}
 		binding, eligibility, err := setupbinding.Probe(ctx, tx, locked.DeviceID)
 		if err != nil {
-			return ErrDeviceAuthenticationUnavailable
+			return store.QueryFailure(err, ErrDeviceAuthenticationUnavailable)
 		}
 		if paired {
 			err := createPairedChallenge(ctx, tx, params, binding)
@@ -166,16 +169,16 @@ func (service *AuthenticationChallengeService) Issue(ctx context.Context, reques
 			case err == nil:
 			case combined && eligibility == setupbinding.Busy:
 				// A lifecycle write holds the channel. The pair may still stand.
-				return ErrReaderPairBusy
+				return store.ExpectedRollback(ErrReaderPairBusy)
 			case combined && errors.Is(err, ErrReaderPairRequired):
-				return ErrReaderPairRequired
+				return store.ExpectedRollback(ErrReaderPairRequired)
 			default:
-				return ErrDeviceAuthenticationUnavailable
+				return store.QueryFailure(err, ErrDeviceAuthenticationUnavailable)
 			}
 		} else if binding.Enrolment.Valid {
 			if _, err := tx.Exec(ctx, `UPDATE device_authentication_challenges SET setup_enrolment_id=$2,setup_authentication_generation=$3 WHERE id=$1`,
 				challengeID, binding.Enrolment, binding.Generation); err != nil {
-				return ErrDeviceAuthenticationUnavailable
+				return store.QueryFailure(err, ErrDeviceAuthenticationUnavailable)
 			}
 		}
 		result = AuthenticationChallenge{
@@ -202,7 +205,7 @@ func createPairedChallenge(ctx context.Context, tx pgx.Tx, params endpointdb.Cre
 	}
 	var paired bool
 	if err := tx.QueryRow(ctx, `SELECT reader_pair_matches($1,$2,$3)`, params.DeviceID, binding.Enrolment, binding.Generation).Scan(&paired); err != nil {
-		return ErrDeviceAuthenticationUnavailable
+		return store.QueryFailure(err, ErrDeviceAuthenticationUnavailable)
 	}
 	if !paired {
 		return ErrReaderPairRequired

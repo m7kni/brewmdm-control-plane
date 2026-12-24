@@ -166,7 +166,7 @@ func (s *CatalogueService) RequestRemoval(ctx context.Context, session auth.Sess
 		for i, enrolment := range discovered.EnrolmentIDs {
 			exits[i] = command.ManagedAppExit{Enrolment: enrolment, Bundle: input.BundleIdentifier}
 		}
-		checks, err := command.QueueRequestedManagedAppRemovals(ctx, tx, scope, out.RequestID, exits, now)
+		checks, err := command.QueueRequestedManagedAppRemovals(ctx, tx, scope, actor, out.RequestID, exits, now)
 		if err != nil {
 			return err
 		}
@@ -194,7 +194,7 @@ func requireRemovalAuthority(ctx context.Context, tx pgx.Tx, session auth.Sessio
 }
 
 func queueAuditedAppRemoval(ctx context.Context, tx pgx.Tx, scope *mdm.TargetMutationScope, actor, request, enrolment uuid.UUID, bundle string, now time.Time, source ...*command.DynamicAppExit) error {
-	check, err := command.QueueManagedAppRemoval(ctx, tx, scope, request, enrolment, bundle, now, source...)
+	check, err := command.QueueManagedAppRemoval(ctx, tx, scope, actor, request, enrolment, bundle, now, source...)
 	if err != nil {
 		return err
 	}
@@ -326,6 +326,7 @@ func (s *CatalogueService) ReadRemoval(ctx context.Context, session auth.Session
 		}
 		// A stored receipt identifies the request, not authority to see its devices.
 		rows, err := tx.Query(ctx, `SELECT check_q.enrolment_id, CASE
+ WHEN coalesce(removal.closed_reason,check_q.closed_reason)='requester-ended' THEN 'requester-ended'
  WHEN a.refusal IS NOT NULL THEN a.refusal
  WHEN removal.state IN ('in_flight','queued') THEN 'removal-pending'
  WHEN removal.state IS NOT NULL THEN removal.state

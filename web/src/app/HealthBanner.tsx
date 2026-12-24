@@ -1,3 +1,4 @@
+import { scheduleConsolePoll } from '../lib/use-console-poll'
 import {
   createContext,
   useCallback,
@@ -27,13 +28,19 @@ import { appleBusinessSetupHref } from '../features/settings-directory/settings-
 import { ConsoleAPIError } from '../lib/console-api-error'
 import { consoleHref } from '../lib/console-links'
 import type { ConsoleReadOptions } from '../lib/console-poll'
-import { hasCurrentMaintenanceFailure } from '../lib/maintenance-health'
+import {
+  checkInWarningSentence,
+  hasCurrentMaintenanceFailure,
+} from '../lib/maintenance-health'
 import { adeTokenRenewalRunbookHref, isRunbookHref } from '../lib/runbook-links'
 import {
   readFailureCause,
   type ConnectorRead,
 } from '../features/settings-setup/connector-status'
-import type { ControlPlaneNodes } from '../features/system/nodes-api'
+import {
+  localWarningMessages,
+  type ControlPlaneNodes,
+} from '../features/system/nodes-api'
 import {
   getAdvisoryProviderHealth,
   getControlPlaneNodes,
@@ -99,9 +106,9 @@ export function maintenanceHealthConditions(
     }))
 }
 
-// Of the registry's warnings, these two mean work is not being done. The
-// others describe an upgrade or a setting and stay on the System page.
+// Warnings about an upgrade or a setting stay on the System page.
 const nodeConditionMessages = {
+  ...localWarningMessages,
   'no-lease-holder': 'No control plane node is running scheduled work.',
   'superseded-waiting':
     'A control plane node on an older release is still serving.',
@@ -123,15 +130,29 @@ export function eligibleHealthSources(access: {
 }
 
 export function nodeHealthConditions(
-  view: Pick<ControlPlaneNodes, 'warnings'>,
+  view: Pick<ControlPlaneNodes, 'warnings' | 'refusedDeviceCount'>,
 ): readonly PlatformHealthCondition[] {
-  return (['no-lease-holder', 'superseded-waiting'] as const)
+  const warnings = Object.keys(
+    nodeConditionMessages,
+  ) as (keyof typeof nodeConditionMessages)[]
+  return warnings
     .filter((warning) => view.warnings.includes(warning))
-    .map((warning) => ({
+    .map<PlatformHealthCondition>((warning) => ({
       id: `nodes:${warning}`,
       message: nodeConditionMessages[warning],
       href: '/settings/system',
     }))
+    .concat(
+      view.refusedDeviceCount === undefined
+        ? []
+        : [
+            {
+              id: 'nodes:check-in-refused',
+              message: checkInWarningSentence(view.refusedDeviceCount),
+              href: '/settings/system',
+            },
+          ],
+    )
 }
 
 export function advisoryHealthConditions(
@@ -347,8 +368,12 @@ export function ShellHealthPill() {
 }
 
 function usePlatformHealthConditions(): PlatformHealthValue {
-  const { hasCapability, sessionIdentity, deviceGroupScoped } =
-    useCapabilities()
+  const {
+    hasCapability,
+    sessionIdentity,
+    deviceGroupScoped,
+    appleMDMDisabled,
+  } = useCapabilities()
   const { generation, publish, onRefreshRequest, pushExpiry } =
     useShellHealthSource()
   // The location each shared read is issued under: a page that mounts where a
@@ -363,7 +388,8 @@ function usePlatformHealthConditions(): PlatformHealthValue {
     !deviceGroupScoped && hasCapability('governance.read')
   const canReadNotifications =
     !deviceGroupScoped && hasCapability('notifications.manage')
-  const canReadCredentials = !deviceGroupScoped && hasCapability('fleet.read')
+  const canReadCredentials =
+    !appleMDMDisabled && !deviceGroupScoped && hasCapability('fleet.read')
   const canReadEmergency = !deviceGroupScoped && hasCapability('audit.read')
   const scope = {
     sessionIdentity,
@@ -538,12 +564,12 @@ function usePlatformHealthConditions(): PlatformHealthValue {
         credentialAlarmHealthConditions,
         (shared) => publish(generation, 'alarms', shared),
       )
-    const refresh = (options?: ConsoleReadOptions) => {
+    const refresh = (options?: ConsoleReadOptions, returning = false) => {
       if (document.hidden) return
       // A slow source must neither queue another timer read nor stall the
       // other sources. A foreground refresh still rechecks authority.
       const due = (source: HealthSource) =>
-        !options?.background || !pending[source]
+        returning || !options?.background || !pending[source]
       if (canReadMaintenance && due('maintenance')) readMaintenance(options)
       if (due('advisory'))
         read(
@@ -580,17 +606,13 @@ function usePlatformHealthConditions(): PlatformHealthValue {
     }
     refresh()
     const removeRefresh = onRefreshRequest(refreshShared)
-    const refreshOnVisibility = () => refresh()
-    const timer = window.setInterval(
-      () => refresh({ background: true }),
-      30_000,
+    const stop = scheduleConsolePoll((options, returning) =>
+      refresh(options, returning),
     )
-    document.addEventListener('visibilitychange', refreshOnVisibility)
     return () => {
       active = false
       removeRefresh()
-      window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', refreshOnVisibility)
+      stop()
     }
   }, [
     canReadMaintenance,

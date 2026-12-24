@@ -2,6 +2,7 @@ package mdmcommandsuite
 
 import (
 	"encoding/json"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -165,7 +166,7 @@ func TestMDMSettingsItemRefusalReachesHistory(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := queue.Enqueue(t.Context(), command.QueueCommand{EnrolmentID: enrolment, UUID: id, RequestType: "Settings", Raw: raw, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+		if err := queue.Enqueue(t.Context(), commandorigin.Automatic("fixture"), command.QueueCommand{EnrolmentID: enrolment, UUID: id, RequestType: "Settings", Raw: raw, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 			t.Fatal(err)
 		}
 		offer(t, id)

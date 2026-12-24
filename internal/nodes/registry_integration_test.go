@@ -18,6 +18,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/nodes"
+	"github.com/m7kni/brewmdm-control-plane/internal/packagebucket"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 )
 
@@ -383,6 +384,35 @@ func TestASingleNodeReadsAsOneRowWithNoWarningsAndNoStoredSecrets(t *testing.T) 
 		}
 	}
 
+	var local nodes.LocalHealth
+	reader := nodes.NewReader(pool).WithLocalHealth(&local)
+	check := func(want ...string) {
+		t.Helper()
+		view, err := reader.Read(ctx, owner)
+		if err != nil || !slices.Equal(view.Warnings, want) {
+			t.Fatalf("local warnings = %v, %v want %v", view.Warnings, err, want)
+		}
+	}
+	local.Catalogue.Observe(packagebucket.ErrNoRoom)
+	local.Updates.Observe(packagebucket.ErrNoRoom)
+	check(nodes.WarningPackageFull)
+	local.Catalogue.Observe(nil)
+	check(nodes.WarningPackageFull)
+	local.Updates.Observe(packagebucket.ErrNotWritable)
+	check(nodes.WarningPackageUnwritable)
+	local.Updates.Observe(nil)
+	check()
+	local.DatabaseFull.Store(true)
+	check(nodes.WarningDatabaseFull)
+	check(nodes.WarningDatabaseFull)
+	failed := true
+	reader.WithSignInDiscovery(func() bool { return failed })
+	local.ClockStep.Store(true)
+	check(nodes.WarningSignInDiscovery, nodes.WarningDatabaseFull, nodes.WarningClockStep)
+	failed = false
+	local.ClockStep.Store(false)
+	check(nodes.WarningDatabaseFull)
+
 	encoded, err := json.Marshal(view)
 	if err != nil {
 		t.Fatal(err)
@@ -528,4 +558,65 @@ func TestReadingTheRegistryNeedsGovernanceRead(t *testing.T) {
 	if _, err := reader.Read(ctx, auth.Session{ID: uuid.NewString(), UserID: uuid.NewString(), Scope: authz.GeneralSession}); !errors.Is(err, nodes.ErrForbidden) {
 		t.Fatalf("Read() with an unknown session = %v, want ErrForbidden", err)
 	}
+}
+
+func TestViewCountsCurrentDevicesWithCheckInWarnings(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	h, _ := registryHarness(t)
+	pool := h.ApplicationPool()
+	owner := seedOwner(ctx, t, pool)
+	for _, channel := range []string{"first", "second", "third"} {
+		generation, id := uuid.New(), uuid.New()
+		for _, q := range []struct {
+			statement string
+			args      []any
+		}{
+			{`INSERT INTO mdm_devices(device_channel_id,authentication_generation) VALUES($1,$2)`, []any{channel, generation}},
+			{`INSERT INTO mdm_enrolments(id,normalised_id,device_channel_id,enrolment_type,enabled,topic,push_magic,token_hex,token_update_tally) VALUES($1,$2,$2,'device',true,'com.apple.mgmt.test','magic','00',1)`, []any{id, channel}},
+			{`INSERT INTO mdm_enrolment_refusals(enrolment_id,authentication_generation,reason,repeated) VALUES($1,$2,'request',$3)`, []any{id, generation, channel != "third"}},
+		} {
+			if _, err := h.MigrationPool().Exec(ctx, q.statement, q.args...); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	check := func(want int) {
+		t.Helper()
+		view, err := nodes.NewReader(pool).Read(ctx, owner)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := json.Marshal(view)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var wire struct {
+			Count int `json:"refusedDeviceCount"`
+		}
+		if err := json.Unmarshal(raw, &wire); err != nil || wire.Count != want {
+			t.Fatalf("got %d devices, want %d: %v", wire.Count, want, err)
+		}
+	}
+	check(2)
+	if _, err := h.MigrationPool().Exec(ctx, `UPDATE mdm_enrolments SET enabled=false,topic=NULL,push_magic=NULL,token_hex=NULL,token_update_tally=0 WHERE device_channel_id='first'`); err != nil {
+		t.Fatal(err)
+	}
+	check(1)
+	// Retirement must hide an existing warning even while the channel is enabled.
+	if _, err := h.MigrationPool().Exec(ctx, `WITH receipt AS (
+ INSERT INTO mdm_enrolment_retirement_receipts(id,idempotency_digest,actor_user_id,request_fingerprint,target_enrolment_id,device_channel_id,retired_at,enrolment_count,identity_count,lineage_count,parked_command_count)
+ SELECT gen_random_uuid(),sha256(id::text::bytea),$1,sha256(id::text::bytea),id,device_channel_id,clock_timestamp(),1,1,1,0 FROM mdm_enrolments WHERE device_channel_id='second' RETURNING id,device_channel_id)
+ INSERT INTO mdm_retired_device_channels(device_channel_id,retirement_id,retired_at) SELECT device_channel_id,id,clock_timestamp() FROM receipt`, owner.UserID); err != nil {
+		t.Fatal(err)
+	}
+	check(0)
+	if _, err := h.MigrationPool().Exec(ctx, `DELETE FROM mdm_retired_device_channels WHERE device_channel_id='second'`); err != nil {
+		t.Fatal(err)
+	}
+	check(1)
+	if _, err := h.MigrationPool().Exec(ctx, `DELETE FROM mdm_enrolment_refusals`); err != nil {
+		t.Fatal(err)
+	}
+	check(0)
 }

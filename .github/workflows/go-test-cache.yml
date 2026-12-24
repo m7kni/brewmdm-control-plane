@@ -5,6 +5,10 @@ name: Go test cache
 on:
   schedule:
     - cron: '17 1 * * *'
+  push:
+    branches: [main]
+    # Files hashed by the go-build-cache action.
+    paths: [go.mod, go.sum, justfile]
   workflow_dispatch:
 
 permissions: {}
@@ -16,7 +20,7 @@ concurrency:
 jobs:
   compile:
     name: Compile Go packages (${{ matrix.mode }})
-    if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && !github.event.repository.private)) }}
+    if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (!github.event.repository.private && (github.event_name == 'schedule' || github.event_name == 'push'))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     permissions:
@@ -40,6 +44,8 @@ jobs:
         uses: ./.github/actions/go-test-env
         with:
           cache-mode: ${{ matrix.mode }}
+          # Compile from empty on a miss so successive fills cannot accumulate old entries.
+          restore-fallback: 'false'
       - name: Compile the race tests
         if: ${{ steps.setup.outputs.cache-hit != 'true' && matrix.mode == 'race' }}
         run: just test-go-compile </dev/null

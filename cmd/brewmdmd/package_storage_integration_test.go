@@ -128,7 +128,7 @@ func TestPackageStorageStartsWithoutItsBucket(t *testing.T) {
 			t.Fatal(err)
 		}
 		storage.retry = 10 * time.Millisecond
-		storage.attach(updates, hosted)
+		storage.attach(updates, hosted, new(nodes.LocalHealth))
 		return storage, storage.start(t.Context(), node, updates, hosted, logger)
 	}
 	content := []byte("synthetic package")

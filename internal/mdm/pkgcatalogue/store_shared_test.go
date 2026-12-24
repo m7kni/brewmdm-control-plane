@@ -157,6 +157,23 @@ func TestNetworkFilesystemPackageCatalogue(t *testing.T) {
 	}
 }
 
+func TestLocalDuplicateDoesNotClearWriteWarning(t *testing.T) {
+	store := openStores(t, t.TempDir())[0]
+	var writes packagebucket.WriteHealth
+	store.WatchWrites(&writes)
+	upload := func(payload string) error { return storePayload(store, payload) }
+	if err := upload("first local package"); err != nil {
+		t.Fatal(err)
+	}
+	writes.Observe(packagebucket.ErrNoRoom)
+	if err := upload("first local package"); err != nil || !errors.Is(writes.Fault(), packagebucket.ErrNoRoom) {
+		t.Fatalf("duplicate: %v, warning %v", err, writes.Fault())
+	}
+	if err := upload("second local package"); err != nil || writes.Fault() != nil {
+		t.Fatalf("new package: %v, warning %v", err, writes.Fault())
+	}
+}
+
 // Two nodes with a bucket have no directory in common.
 func TestTwoStoresShareOnlyABucket(t *testing.T) {
 	server := buckettest.Start(t)
@@ -214,15 +231,36 @@ func TestTwoStoresShareOnlyABucket(t *testing.T) {
 	if err := os.Remove(object); err != nil {
 		t.Fatal(err)
 	}
+	var writes packagebucket.WriteHealth
+	second.WatchWrites(&writes)
 	server.Refuse(true)
 	if _, err := second.open(t.Context(), sha256.Sum256([]byte(payload)), int64(len(payload))); !errors.Is(err, ErrObjectUnavailable) {
 		t.Fatalf("open without the bucket = %v", err)
 	}
-	if err := storePayload(second, "another package"); !errors.Is(err, ErrAdmissionUnavailable) {
+	if err := storePayload(second, "another package"); !errors.Is(err, ErrAdmissionUnavailable) || !strings.Contains(err.Error(), "cannot be written") {
 		t.Fatalf("publish without the bucket = %v", err)
 	}
 	if _, err := os.Lstat(filepath.Join(directory, objectName("another package"))); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("a package the bucket never took is on the node: %v", err)
+	}
+	if !errors.Is(writes.Fault(), packagebucket.ErrNotWritable) {
+		t.Fatalf("missing bucket warning: %v", writes.Fault())
+	}
+	server.Refuse(false)
+	if err := storePayload(second, "another package"); err != nil || writes.Fault() != nil {
+		t.Fatalf("republish: %v, warning %v", err, writes.Fault())
+	}
+	server.ReadOnly(true)
+	if err := storePayload(second, "third package"); !errors.Is(err, packagebucket.ErrNotWritable) || !errors.Is(writes.Fault(), packagebucket.ErrNotWritable) {
+		t.Fatalf("read-only upload: %v, warning %v", err, writes.Fault())
+	}
+	// The local copy was removed. Rebuilding it cannot prove a bucket write.
+	if err := storePayload(second, payload); err != nil || server.Stored() != 2 || !errors.Is(writes.Fault(), packagebucket.ErrNotWritable) {
+		t.Fatalf("duplicate: %v, stores %d, warning %v", err, server.Stored(), writes.Fault())
+	}
+	server.ReadOnly(false)
+	if err := storePayload(second, "third package"); err != nil || server.Stored() != 3 || writes.Fault() != nil {
+		t.Fatalf("republish: %v, warning %v", err, writes.Fault())
 	}
 }
 

@@ -100,6 +100,8 @@ export interface SessionView {
   // device data erasure route is served and the session holds a built-in Owner
   // or Admin preset (never a custom role).
   readonly deviceDataErasureAuthority?: true
+  readonly appleMDMDisabled?: true
+  readonly linuxEnrolmentDisabled?: true
   // A display hint from the protected writer, not an authorization grant.
   readonly protectedRelayWriteEligible?: true
   // Present and true only when this session's role assignment is scoped to
@@ -381,7 +383,17 @@ function parseSessionView(value: unknown): SessionView {
     members.push('protectedRelayWriteEligible')
   if (isRecord(value) && Object.hasOwn(value, 'deviceGroupScoped'))
     members.push('deviceGroupScoped')
-  const record = exactRecord(value, members)
+  const availability = ['appleMDMDisabled', 'linuxEnrolmentDisabled'] as const
+  const unavailable = availability.filter(
+    (key) => isRecord(value) && Object.hasOwn(value, key),
+  )
+  const record = exactRecord(value, [...members, ...unavailable])
+  if (
+    unavailable.some(
+      (key) => record.authenticated !== true || record[key] !== true,
+    )
+  )
+    throw new Error('invalid session feature availability')
   const hasEndReason = Object.hasOwn(record, 'endReason')
   const hasDeviceErasureAuthority = Object.hasOwn(
     record,
@@ -483,6 +495,12 @@ function parseSessionView(value: unknown): SessionView {
       ? { protectedRelayWriteEligible: true as const }
       : {}),
     ...(hasDeviceGroupScope ? { deviceGroupScoped: true as const } : {}),
+    ...(record.appleMDMDisabled === true
+      ? { appleMDMDisabled: true as const }
+      : {}),
+    ...(record.linuxEnrolmentDisabled === true
+      ? { linuxEnrolmentDisabled: true as const }
+      : {}),
   }
 }
 

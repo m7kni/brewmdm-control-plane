@@ -76,10 +76,10 @@ async function optional<T>(read: () => Promise<T>, note: string) {
 
 // Group membership takes one read per group, so it has its own query and the
 // rows never wait for it.
-async function readTriage(): Promise<TriageRead> {
+async function readTriage(appleMDMDisabled: boolean): Promise<TriageRead> {
   const [agents, mdm, posture] = await Promise.all([
     ownerApi.listDevices(),
-    ownerApi.getMDMEnrolments({ state: 'active' }),
+    appleMDMDisabled ? null : ownerApi.getMDMEnrolments({ state: 'active' }),
     optional(async () => {
       const fleet = await loadPostureFleet()
       return { index: complianceIndex(fleet), complete: fleet.complete }
@@ -87,9 +87,9 @@ async function readTriage(): Promise<TriageRead> {
   ])
   return {
     agents: agents.items,
-    mdm: mdm.enrolments,
+    mdm: mdm?.enrolments ?? [],
     agentCursor: agents.nextCursor,
-    mdmCursor: mdm.nextCursor,
+    mdmCursor: mdm?.nextCursor ?? null,
     compliance: posture.value,
     notes: [
       posture.note,
@@ -189,7 +189,7 @@ const triageColumns = (
 export function FleetTriageView({
   views,
 }: { readonly views?: ReactNode } = {}) {
-  const { hasCapability } = useCapabilities()
+  const { hasCapability, appleMDMDisabled } = useCapabilities()
   const canRead = hasCapability('fleet.read')
   const [search, setSearch] = useSearchParams()
   const [name, setName] = useState('')
@@ -197,10 +197,10 @@ export function FleetTriageView({
   const filter = isTriageFilter(requested) ? requested : 'all'
   const canReadGroups = hasCapability('device-groups.read')
   const query = useConsoleQuery({
-    key: JSON.stringify([canRead]),
+    key: JSON.stringify([canRead, appleMDMDisabled]),
     load: () =>
       canRead
-        ? readTriage()
+        ? readTriage(appleMDMDisabled)
         : Promise.resolve({
             agents: [],
             mdm: [],

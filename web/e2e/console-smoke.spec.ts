@@ -749,15 +749,111 @@ async function openDeviceAttributes(page: Page) {
   await expect(page).toHaveURL(/tab=attributes/u)
 }
 
+test('device posture waits for navigation before reading the next result page', async ({
+  page,
+}) => {
+  await installConsole(page, { signedInOwner: true })
+  const [first, ...rest] = postureFleetFixture.devices
+  const cursor = first!.enrolmentId
+  let reads = 0
+  await page.route(
+    (url) => url.pathname === '/api/v1/posture/devices',
+    (route) => {
+      reads++
+      const after = new URL(route.request().url()).searchParams.get('cursor')
+      return route.fulfill({
+        json:
+          after === cursor
+            ? {
+                ...postureFleetFixture,
+                complete: true,
+                counts: null,
+                devices: rest,
+                nextCursor: null,
+              }
+            : {
+                ...postureFleetFixture,
+                complete: false,
+                devices: [first],
+                nextCursor: cursor,
+              },
+      })
+    },
+  )
+  await page.goto('/compliance/device-posture')
+  const rows = page
+    .getByRole('table', { name: 'Devices', exact: true })
+    .locator('tbody tr')
+  await expect(rows).toHaveCount(1)
+  expect(reads).toBe(1)
+  await page.getByRole('button', { name: 'Next page', exact: true }).click()
+  await expect(rows).toHaveCount(rest.length)
+  expect(reads).toBe(2)
+  await page.getByRole('button', { name: 'Previous page', exact: true }).click()
+  await expect(rows).toHaveCount(1)
+  await expect(page.getByLabel('Posture counts')).toContainText(
+    `Compliant: ${postureFleetFixture.counts.compliant}`,
+  )
+})
+
+test('suggested links page through unresolved channels even when a page has no matches', async ({
+  page,
+}) => {
+  await installConsole(page, { signedInOwner: true })
+  const background: string[] = []
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname
+    if (
+      [
+        '/api/v1/devices',
+        '/api/v1/device-groups',
+        '/api/v1/posture/devices',
+      ].includes(path)
+    )
+      background.push(path)
+  })
+  const requests: string[] = []
+  await page.route(
+    '**/api/v1/mdm/device-correlations/suggestions*',
+    (route) => {
+      const query = new URL(route.request().url()).search
+      requests.push(query)
+      return route.fulfill({
+        json:
+          query === '?cursor=YXBsZQ'
+            ? ownerReadResponseFixtures.getMDMLinkSuggestions
+            : { items: [], nextCursor: 'YXBsZQ' },
+      })
+    },
+  )
+  await page.goto('/devices?suggestedLinks=1')
+  await expect(page.getByText('No suggested links need review.')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Next page', exact: true }).click()
+  await expect(
+    page.getByRole('table', { name: 'Suggested links' }),
+  ).toContainText(device.name)
+  await page.getByRole('button', { name: 'Previous page', exact: true }).click()
+  await expect(
+    page.getByRole('button', { name: 'Next page', exact: true }),
+  ).toBeVisible()
+  expect(background).toEqual([])
+  expect(requests).toEqual(['', '?cursor=YXBsZQ', ''])
+})
+
 test('confirm a suggested Mac link from the device list', async ({ page }) => {
   await installConsole(page, { signedInOwner: true })
   let confirmed = false
-  await page.route('**/api/v1/mdm/device-correlations/suggestions', (route) =>
-    route.fulfill({
-      json: confirmed
-        ? { items: [] }
-        : ownerReadResponseFixtures.getMDMLinkSuggestions,
-    }),
+  const reads: string[] = []
+  await page.route(
+    '**/api/v1/mdm/device-correlations/suggestions*',
+    (route) => {
+      reads.push(new URL(route.request().url()).search)
+      return route.fulfill({
+        json: confirmed
+          ? { items: [] }
+          : ownerReadResponseFixtures.getMDMLinkSuggestions,
+      })
+    },
   )
   await page.route(
     '**/api/v1/mdm/device-correlations/review-mac/resolutions',
@@ -786,6 +882,7 @@ test('confirm a suggested Mac link from the device list', async ({ page }) => {
   await expect(
     page.getByRole('table', { name: /Compare .* with the MDM enrolment/ }),
   ).toContainText('SYNTHETIC')
+  expect(reads).toEqual(['', `?deviceId=${device.id}`])
   await page.getByRole('button', { name: 'Confirm this link' }).click()
   await expect(page.getByText('Link confirmed.', { exact: true })).toBeVisible()
   expect(confirmed).toBe(true)
@@ -831,8 +928,13 @@ test('choose one of two agents on the MDM Mac record', async ({ page }) => {
     status: 'conflict',
     agents: [first, second],
   }
-  await page.route('**/api/v1/mdm/device-correlations/suggestions', (route) =>
-    route.fulfill({ json: { items: [conflict] } }),
+  const reads: string[] = []
+  await page.route(
+    '**/api/v1/mdm/device-correlations/suggestions*',
+    (route) => {
+      reads.push(new URL(route.request().url()).search)
+      return route.fulfill({ json: { items: [conflict] } })
+    },
   )
   const choices: unknown[] = []
   await page.route(
@@ -851,6 +953,10 @@ test('choose one of two agents on the MDM Mac record', async ({ page }) => {
     `/devices/enrolments/${enrolmentId}`,
   )
   await review.click()
+  await expect(
+    page.getByRole('heading', { name: 'Suggested link', exact: true }),
+  ).toBeVisible()
+  expect(reads).toEqual(['', `?enrolmentId=${enrolmentId}`])
   for (const agent of [first, second]) {
     const claim = page.getByRole('region', { name: agent.name, exact: true })
     await expect(claim).toBeVisible()
@@ -2288,6 +2394,7 @@ test('Homebrew commands keeps large runs compact and preserves their results', a
   const createDialog = page.getByRole('dialog', {
     name: 'New Homebrew command',
   })
+  await expect(createDialog).toContainText('only on Macs')
   await expect(
     createDialog.getByRole('button', { name: 'Run command' }),
   ).toBeVisible()
@@ -2868,6 +2975,277 @@ for (const colorScheme of ['light', 'dark'] as const) {
 
 const providerPath = '/api/v1/external-device-metadata/providers'
 const metadataPath = `/api/v1/devices/${device.id}/external-device-metadata`
+
+const gitReviewDocument = (value: object) =>
+  Buffer.from(JSON.stringify(value)).toString('base64')
+const gitReviewBefore = gitReviewDocument({
+  spec: {
+    name: 'Old café',
+    active: null,
+    owner: 'Original owner',
+    password: 'brewmdm-masked-value',
+    serialNumbers: ['EXAMPLE-OLD', 'EXAMPLE-STAYS'],
+  },
+})
+const gitReviewAfter = gitReviewDocument({
+  spec: {
+    name: 'New café',
+    active: false,
+    password: 'brewmdm-masked-value',
+    recoveryKey: 'brewmdm-masked-value',
+    serialNumbers: ['EXAMPLE-STAYS'],
+    description: '',
+  },
+})
+
+async function openGitPlanReview(page: Page) {
+  const bundle = { root: { path: 'fleet.json' }, files: [] }
+  const sourceRevision = 'a'.repeat(40)
+  const request = {
+    ...bundle,
+    sourceRevision,
+    bundleDigest: 'b'.repeat(64),
+    planDigest: 'c'.repeat(64),
+    expiresAt: '2026-12-31T12:00:00.000000Z',
+  }
+  const removal = {
+    bundleIdentifier: 'com.example.review-app',
+    serialNumbers: ['EXAMPLE-OLD'],
+    unidentified: 1,
+  }
+  await installConsole(page, { signedInOwner: true })
+  await page.route('**/api/v1/fleet-config/plan', (route) =>
+    route.fulfill({
+      json: {
+        repository: 'example/config',
+        ref: 'main',
+        environment: 'preprod',
+        bundle,
+        plan: {
+          ...request,
+          entries: [
+            {
+              kind: 'StaticGroup',
+              key: 'studio-macs',
+              action: 'update',
+              before: gitReviewBefore,
+              after: gitReviewAfter,
+              members: { appRemovals: [removal] },
+            },
+            {
+              kind: 'DynamicGroup',
+              key: 'old-group',
+              action: 'delete',
+              before: gitReviewBefore,
+              after: gitReviewDocument({ desiredState: 'absent' }),
+            },
+            {
+              kind: 'DynamicGroup',
+              key: 'new-group',
+              action: 'create',
+              before: null,
+              after: gitReviewAfter,
+            },
+            {
+              kind: 'StaticGroup',
+              key: 'waiting-group',
+              action: 'noop',
+              before: gitReviewAfter,
+              after: gitReviewAfter,
+              members: { waiting: ['EXAMPLE-WAIT'] },
+            },
+            {
+              kind: 'DynamicGroup',
+              key: 'rule-change',
+              action: 'adopt',
+              before: gitReviewBefore,
+              after: gitReviewAfter,
+              notes: ['later-app-removals'],
+            },
+            {
+              kind: 'ProfileAssignment',
+              key: 'masked-change',
+              action: 'update',
+              before: gitReviewBefore,
+              after: gitReviewBefore,
+            },
+          ],
+        },
+        environmentDifferences: [
+          {
+            kind: 'StaticGroup',
+            key: 'studio-macs',
+            preprod: gitReviewBefore,
+            prod: gitReviewAfter,
+          },
+        ],
+      },
+    }),
+  )
+  await page.goto('/settings/all')
+  await page.getByRole('link', { name: 'Plan changes from Git' }).click()
+  await page.getByRole('button', { name: 'Prepare plan' }).click()
+  return request
+}
+
+test('Git plan review shows changed fields and keeps warnings visible by default', async ({
+  page,
+}) => {
+  await openGitPlanReview(page)
+  const plan = page.getByRole('table', {
+    name: 'Planned changes to this installation',
+  })
+  const studio = plan.getByRole('row', { name: /studio-macs/u })
+  await expect(plan.getByText('old-group', { exact: true })).toBeVisible()
+  await expect(studio.getByText('com.example.review-app')).toBeVisible()
+  await expect(plan.getByText('EXAMPLE-WAIT')).toBeVisible()
+  await expect(
+    studio.getByText('6 fields changed (active, description, name and 3 more)'),
+  ).toBeVisible()
+  await expect(studio.getByRole('table', { includeHidden: true })).toHaveCount(
+    0,
+  )
+  await studio.getByText('Before and after', { exact: true }).click()
+  const fields = studio.getByRole('table', { name: 'Changed fields' })
+  const valuesFor = (field: string) =>
+    fields
+      .getByRole('row')
+      .filter({ has: page.getByText(field, { exact: true }) })
+      .getByRole('cell')
+  await expect(valuesFor('/spec/name')).toHaveText([
+    '/spec/name',
+    '"Old café"',
+    '"New café"',
+  ])
+  await expect(valuesFor('/spec/active')).toHaveText([
+    '/spec/active',
+    'null',
+    'false',
+  ])
+  await expect(valuesFor('/spec/description')).toHaveText([
+    '/spec/description',
+    'Not present',
+    '""',
+  ])
+  await expect(valuesFor('/spec/owner')).toHaveText([
+    '/spec/owner',
+    '"Original owner"',
+    'Not present',
+  ])
+  await expect(valuesFor('/spec/recoveryKey')).toHaveText([
+    '/spec/recoveryKey',
+    'Not present',
+    '"brewmdm-masked-value"',
+  ])
+  await expect(valuesFor('/spec/serialNumbers')).toHaveText([
+    '/spec/serialNumbers',
+    '["EXAMPLE-OLD","EXAMPLE-STAYS"]',
+    '["EXAMPLE-STAYS"]',
+  ])
+  await expect(fields.getByText('/spec/password')).toHaveCount(0)
+  const documents = studio.getByText('Full documents', { exact: true })
+  const fullBefore = studio.locator('pre').first()
+  await expect(fullBefore).toBeHidden()
+  await documents.click()
+  await expect(fullBefore).toBeVisible()
+  await expect(fullBefore).toContainText('"password": "brewmdm-masked-value"')
+
+  const environments = page.getByRole('table', {
+    name: 'Differences between preprod and prod in Git',
+  })
+  await environments.getByText('Preprod and prod', { exact: true }).click()
+  const difference = environments.getByRole('table', { name: 'Changed fields' })
+  await expect(difference.getByRole('columnheader')).toHaveText([
+    'Field',
+    'Preprod',
+    'Prod',
+  ])
+  await expect(difference.getByText('"New café"')).toBeVisible()
+
+  const filter = page.getByRole('combobox', { name: 'Show plan items' })
+  for (const [option, keys] of [
+    ['Creates', ['new-group']],
+    ['Changes', ['studio-macs', 'rule-change', 'masked-change']],
+    ['Deletions', ['old-group']],
+    ['Warnings', ['studio-macs', 'waiting-group', 'rule-change']],
+  ] as const) {
+    await filter.selectOption({ label: option })
+    await expect(
+      plan.locator(':scope > tbody > tr > td:first-child'),
+    ).toHaveText([...keys])
+  }
+})
+
+test('Git plan review explains changes with no visible field differences', async ({
+  page,
+}) => {
+  await openGitPlanReview(page)
+  const item = page.getByRole('row', { name: /masked-change/u })
+  await item.getByText('Before and after', { exact: true }).click()
+  await expect(
+    item.getByText(
+      'No visible fields differ. A masked value may have changed.',
+    ),
+  ).toBeVisible()
+  await expect(
+    item.getByText('No field changes.', { exact: true }),
+  ).toHaveCount(0)
+})
+
+test('Git plan apply confirms named deletions and app removals before submitting', async ({
+  page,
+}) => {
+  const reviewed = await openGitPlanReview(page)
+  const requests: { body: unknown; key?: string }[] = []
+  await page.route('**/api/v1/fleet-config/git-apply', (route) => {
+    requests.push({
+      body: route.request().postDataJSON(),
+      key: route.request().headers()['idempotency-key'],
+    })
+    return requests.length === 1
+      ? route.fulfill({ status: 409, json: { error: 'apply-conflict' } })
+      : route.fulfill({ json: { mutations: [{}] } })
+  })
+  const apply = page.getByRole('button', { name: 'Apply plan', exact: true })
+  const dialog = page.getByRole('dialog', { name: 'Apply Git plan' })
+  await apply.click()
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
+  await expect(dialog.getByText('example/config · preprod')).toBeVisible()
+  await expect(
+    dialog.getByText(/1 to create, 3 to change and 1 to delete/u),
+  ).toBeVisible()
+  await expect(dialog.getByText('old-group', { exact: true })).toBeVisible()
+  await expect(dialog.getByText('com.example.review-app')).toBeVisible()
+  await expect(
+    dialog.getByText('2 devices (EXAMPLE-OLD, 1 with no usable serial number)'),
+  ).toBeVisible()
+  await expect(dialog.getByText('What is not undone:')).toBeVisible()
+  await expect(dialog.getByText('rule-change', { exact: true })).toBeVisible()
+  await expect(dialog.getByText(/cannot list those devices/u)).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  expect(requests).toHaveLength(0)
+
+  await page
+    .getByRole('combobox', { name: 'Show plan items' })
+    .selectOption({ label: 'Creates' })
+  const confirm = dialog.getByRole('button', { name: 'Apply', exact: true })
+  await apply.click()
+  await expect(dialog.getByText('old-group', { exact: true })).toBeVisible()
+  await expect(dialog.getByText('com.example.review-app')).toBeVisible()
+  await confirm.click()
+  await expect(
+    page.getByText(/Another change was being applied/u),
+  ).toBeVisible()
+  await apply.click()
+  await confirm.click()
+  await expect(
+    page.getByText(/Applied\. 1 resources were written/u),
+  ).toBeVisible()
+  expect(requests[0]?.body).toEqual(reviewed)
+  expect(requests[0]?.key).toBeTruthy()
+  expect(requests[1]).toEqual(requests[0])
+})
 
 test('All settings shows directory rows before fleet comparisons at desktop width', async ({
   page,
@@ -16020,8 +16398,12 @@ async function linuxFormulaConsole(
           asOf: activationAt,
         },
       })
-    if (path === '/api/v1/devices')
-      return route.fulfill({ json: { ...list, items: [linux] } })
+    if (path === '/api/v1/devices') {
+      const platform = new URL(request.url()).searchParams.get('platform')
+      return route.fulfill({
+        json: { ...list, items: platform === 'macos' ? [] : [linux] },
+      })
+    }
     if (path === '/api/v1/devices/' + linux.id)
       return route.fulfill({
         json: {
@@ -16179,6 +16561,24 @@ async function linuxFormulaConsole(
     },
   }
 }
+
+test('a Linux-only fleet sees why it cannot schedule a formula change', async ({
+  page,
+}) => {
+  await linuxFormulaConsole(page, true, true)
+  await page.route('**/api/v1/operation-schedules*', (route) =>
+    route.fulfill({ json: { items: [], nextCursor: null } }),
+  )
+  await openConsoleSection(page, 'Activity')
+  await page.getByRole('button', { name: 'Scheduled operations' }).click()
+  await page.getByRole('button', { name: 'New scheduled operation' }).click()
+  const drawer = page.getByRole('dialog', { name: 'New scheduled operation' })
+  await expect(drawer).toContainText('No active Macs found')
+  await expect(drawer).toContainText(
+    'Linux formula changes cannot be scheduled',
+  )
+  await expect(drawer).not.toContainText('enrol a device')
+})
 
 test('Linux formula actions from Devices open the ordinary operation result and history', async ({
   page,

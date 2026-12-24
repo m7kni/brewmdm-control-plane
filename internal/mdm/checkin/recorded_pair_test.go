@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"os"
 	"strings"
 	"testing"
@@ -129,7 +130,7 @@ func exerciseRecordedIOSPair(ctx context.Context, t *testing.T, h *testdb.Harnes
 			t.Fatal(err)
 		}
 		queue := command.NewPostgresQueue(h.ApplicationPool())
-		if err := queue.Enqueue(ctx, command.QueueCommand{EnrolmentID: enrolment, UUID: id, RequestType: "DeviceInformation", Raw: []byte("synthetic queued command"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+		if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), command.QueueCommand{EnrolmentID: enrolment, UUID: id, RequestType: "DeviceInformation", Raw: []byte("synthetic queued command"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 			t.Fatal(err)
 		}
 		if reply, err := queue.ReportAndNext(ctx, enrolment, command.Result{Status: "Idle"}); err != nil || reply.Command == nil || reply.Command.UUID != id {
@@ -200,7 +201,7 @@ func exerciseRecordedIOSPair(ctx context.Context, t *testing.T, h *testdb.Harnes
 			assertTarget("Authenticate")
 			queue := command.NewPostgresQueue(h.ApplicationPool())
 			id := uuid.NewString()
-			if err := queue.Enqueue(ctx, command.QueueCommand{EnrolmentID: enrolment, UUID: id, RequestType: "DeviceInformation", Raw: []byte("synthetic queued command"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+			if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), command.QueueCommand{EnrolmentID: enrolment, UUID: id, RequestType: "DeviceInformation", Raw: []byte("synthetic queued command"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 				t.Fatal(err)
 			}
 			if reply, err := queue.ReportAndNext(ctx, enrolment, command.Result{Status: "Idle"}); err != nil || reply.Command == nil || reply.Command.UUID != id {

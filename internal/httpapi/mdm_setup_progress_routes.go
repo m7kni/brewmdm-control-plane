@@ -87,7 +87,7 @@ func (r mdmSetupProgressRoutes) read(w http.ResponseWriter, req *http.Request, p
 		case errors.Is(err, setupprogress.ErrNotFound):
 			writeFailure(w, FailureSet{Resource: err})
 		default:
-			writeFailure(w, FailureSet{Dependency: setupprogress.ErrUnavailable})
+			writeFailure(w, FailureSet{Dependency: err})
 		}
 		return
 	}

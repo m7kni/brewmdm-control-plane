@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -218,5 +219,37 @@ func TestStartupLogNamesAuditEventTypesThatStopAnUpgrade(t *testing.T) {
 				obstest.AssertNoLeaks(t, output.Bytes(), []byte(seed))
 			}
 		})
+	}
+}
+
+// The administrator sees the closed startup log, never the raw database error.
+func TestStartupLogExplainsRetiredEnrolmentRows(t *testing.T) {
+	const private = "synthetic retained data"
+	for _, tc := range []struct {
+		code, constraint string
+		explain          bool
+	}{
+		{"55000", "retired_signed_prepare_empty", true},
+		{"55000", "other", false},
+		{"23514", "retired_signed_prepare_empty", false},
+	} {
+		inner := &pgconn.PgError{Code: tc.code, ConstraintName: tc.constraint, Message: private, Detail: private, Hint: private}
+		var output bytes.Buffer
+		newStartupFailureLogger(config.EnvironmentProduction)(&output, schemaStartupFailure(fmt.Errorf("apply migration 317: %w", inner)))
+		var event map[string]any
+		if err := json.Unmarshal(output.Bytes(), &event); err != nil {
+			t.Fatal(err)
+		}
+		outcome, _ := event["error.outcome"].(string)
+		if tc.explain {
+			for _, fragment := range []string{"migration 316", "brewmdm_schema_migrations", "back up", "review"} {
+				if !strings.Contains(outcome, fragment) {
+					t.Errorf("missing %q in upgrade instructions %q", fragment, outcome)
+				}
+			}
+		} else if outcome != "" {
+			t.Errorf("unrelated refusal gave instructions %q", outcome)
+		}
+		obstest.AssertNoLeaks(t, output.Bytes(), []byte(private))
 	}
 }

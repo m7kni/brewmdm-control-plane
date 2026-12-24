@@ -326,6 +326,7 @@ export interface MDMReturnWiFiProfile {
 }
 
 export interface MDMFleetEnrolmentDetail {
+  readonly checkInWarning?: 'certificate' | 'request'
   readonly enrolment: MDMFleetEnrolment
   readonly enrolmentHistory?: readonly {
     readonly kind: (typeof mdmEnrolmentHistoryKinds)[number]
@@ -968,7 +969,11 @@ export interface MDMDeclarative {
   readonly channels: readonly MDMDeclarativeChannel[]
 }
 
+const maintenanceJobs = ['status-subscriptions', 'app-configuration', 'enterprise-verification', 'push-rewake'] as const
+export type MaintenanceJob = typeof maintenanceJobs[number]
+
 export interface MDMDeclarativeChannel {
+  readonly maintenanceRetries?: readonly MaintenanceJob[]
  readonly agentPackages: readonly AgentPackageStatus[]
  readonly agentPackagesTruncated?: true
   readonly enrolmentId: string
@@ -1124,6 +1129,11 @@ export interface MDMLinkRecord {
   readonly osVersion: string
   readonly lastContactAt: string | null
   readonly enrolledAt: string
+}
+
+export interface MDMLinkSuggestionPage {
+  readonly items: readonly MDMLinkSuggestion[]
+  readonly nextCursor?: string
 }
 
 export interface MDMLinkSuggestion {
@@ -1318,6 +1328,7 @@ export interface FleetCheckInWindow {
 }
 
 export interface DeviceList {
+  readonly readOnlyFields?: readonly ('tags' | 'updateRing')[]
   readonly items: readonly DeviceSummary[]
   readonly nextCursor: string | null
   readonly livenessEvaluation: LivenessEvaluation
@@ -1565,6 +1576,7 @@ export interface FleetDashboard {
     readonly neverSeen: number | null
     readonly retired: number
     readonly observedAt: string | null
+    readonly linuxOnly?: boolean
     readonly currentByManagement?: DashboardManagementCounts
     readonly staleByManagement?: DashboardManagementCounts
   }
@@ -1913,14 +1925,14 @@ export interface OwnerApiClient {
   readonly auditStream: import('./features/audit-export/audit-stream-api').AuditStreamApiClient
 	listCommands(before?: string): Promise<CommandPage>
 	createCommand(request: CommandCreateInput): Promise<CommandInvocationView>
-  listDevices(query?: ConsoleListInput): Promise<DeviceList>
-  getDevice(deviceId: string): Promise<DeviceSummary>
+  listDevices(query?: ConsoleListInput, options?: ConsoleReadOptions): Promise<DeviceList>
+  getDevice(deviceId: string, options?: ConsoleReadOptions): Promise<DeviceSummary>
   getDeviceFacts(deviceId: string): Promise<DeviceFacts>
   getMDMEnrolments(
-    query?: MDMFleetEnrolmentListQuery,
+    query?: MDMFleetEnrolmentListQuery, options?: ConsoleReadOptions,
   ): Promise<MDMFleetEnrolmentPage>
-  getMDMEnrolment(enrolmentId: string, options?: { readonly returnToServiceChoices: true; readonly signal?: AbortSignal }): Promise<MDMFleetEnrolmentDetail>
-  getMDMCommandHistory(enrolmentId: string, query?: { cursor: string } | { commandUuid: string }): Promise<MDMCommandHistoryPage>
+  getMDMEnrolment(enrolmentId: string, options?: ConsoleReadOptions & { readonly returnToServiceChoices?: true; readonly signal?: AbortSignal }): Promise<MDMFleetEnrolmentDetail>
+  getMDMCommandHistory(enrolmentId: string, query?: { cursor: string } | { commandUuid: string }, options?: ConsoleReadOptions): Promise<MDMCommandHistoryPage>
   getMDMDeclarationDrift(cursor?: string): Promise<MDMDeclarationDriftPage>
   getMDMEnrolmentRebindRefusals(cursor?: string): Promise<MDMEnrolmentRebindRefusalPage>
   refreshMDMInventory(enrolmentId: string): Promise<string>
@@ -1936,9 +1948,9 @@ export interface OwnerApiClient {
   updateMDMInactiveRetirementSettings(update: MDMInactiveRetirementSettingsUpdate): Promise<MDMInactiveRetirementSettingsRead>
   getMDMInactiveRetirementCandidates(): Promise<MDMInactiveRetirementCandidates>
   retireMDMInactiveEnrolments(enrolmentIds: readonly string[], idempotencyKey: string): Promise<MDMInactiveRetirementResult>
-  getDeviceMDM(deviceId: string): Promise<MDMDeviceRead>
+  getDeviceMDM(deviceId: string, options?: ConsoleReadOptions): Promise<MDMDeviceRead>
   rotateFileVaultKey(deviceChannelId: string): Promise<MDMFileVaultRotationReceipt>
-  getMDMConfiguration(enrolmentId: string): Promise<MDMConfigurationData>
+  getMDMConfiguration(enrolmentId: string, options?: ConsoleReadOptions): Promise<MDMConfigurationData>
   getMDMGroupSettingOverlaps(query: MDMGroupSettingOverlapsQuery): Promise<GroupSettingOverlaps>
   getDeviceSecurityBaseline(deviceId: string): Promise<MDMSecurityBaselineRead>
   enableDeclarativeManagement(enrolmentId: string): Promise<void>
@@ -1964,7 +1976,7 @@ export interface OwnerApiClient {
   getMDMLocalAdmin(enrolmentId: string): Promise<MDMLocalAdminStatus>
   requestMDMLocalAdminRotation(enrolmentId: string, idempotencyKey: string): Promise<MDMLocalAdminReceipt>
   revealMDMLocalAdminPassword(enrolmentId: string, credentialId: string, reasonCode: MDMSecretRevealReasonCode): Promise<MDMLocalAdminReveal>
-  getMDMLinkSuggestions(): Promise<readonly MDMLinkSuggestion[]>
+  getMDMLinkSuggestions(query?: { deviceId: string } | { enrolmentId: string } | { cursor: string }): Promise<MDMLinkSuggestionPage>
   reviewMDMLink(link: MDMLinkSuggestion, agentDeviceId: string | null): Promise<MDMCorrelation>
 	getUncorrelatedMDMEnrolments(): Promise<readonly MDMUncorrelatedEnrolment[]>
   retireDevices(deviceIds: readonly string[], idempotencyKey: string): Promise<DeviceRetirementResult>
@@ -2269,7 +2281,7 @@ export function createOwnerApiClient(options: OwnerApiOptions = {}): OwnerApiCli
     }),
     // Catalogue mutations are idempotent by their content and refuse an Idempotency-Key.
     selfService: createSelfServiceAPI({
-      read: (path, signal) => request(path, { signal }),
+      read: (path, signal, options) => request(path, { signal, background: options?.background }),
       submit: (path: string, body: unknown, statuses: readonly number[]) => request(path, { method: 'POST', body, acceptStatuses: statuses, suppressIdempotencyKey: true }),
     }),
     packageCatalogue: createPackageCatalogueAPI({
@@ -2281,15 +2293,15 @@ export function createOwnerApiClient(options: OwnerApiOptions = {}): OwnerApiCli
     }),
 	listCommands(before) { return request<CommandPage>(before === undefined ? '/api/v1/commands' : `/api/v1/commands?before=${encodeURIComponent(before)}`, {}, parseCommandPage) },
 	createCommand(command) { return request<CommandInvocationView>('/api/v1/commands', { method: 'POST', body: command, expectedStatus: 201, suppressIdempotencyKey: true }, parseCommandInvocation) },
-    listDevices(query) {
+    listDevices(query, options) {
       return request<DeviceList>(typeof query === 'string'
         ? query === ''
           ? '/api/v1/devices'
           : `/api/v1/devices?cursor=${encodeURIComponent(query)}`
-        : consoleListPath('/api/v1/devices', query), {}, parseDeviceList)
+        : consoleListPath('/api/v1/devices', query), { background: options?.background }, parseDeviceList)
     },
-    getDevice(deviceId) {
-      return request<DeviceSummary>(`/api/v1/devices/${encodeURIComponent(deviceId)}`, {}, (value) => bindDeviceSummary(value, deviceId))
+    getDevice(deviceId, options) {
+      return request<DeviceSummary>(`/api/v1/devices/${encodeURIComponent(deviceId)}`, { background: options?.background }, (value) => bindDeviceSummary(value, deviceId))
     },
     getDeviceFacts(deviceId) {
       return request<DeviceFacts>(`/api/v1/devices/${encodeURIComponent(deviceId)}/facts`, {}, (value) => parseDeviceFacts(value, deviceId))
@@ -2297,7 +2309,7 @@ export function createOwnerApiClient(options: OwnerApiOptions = {}): OwnerApiCli
     getDeviceSecurityBaseline(deviceId) {
       return request<MDMSecurityBaselineRead>(`/api/v1/devices/${encodeURIComponent(deviceId)}/mdm/security-baseline`, {}, (value) => parseMDMSecurityBaselineRead(value, deviceId))
     },
-    getMDMEnrolments(query) {
+    getMDMEnrolments(query, options) {
       const parameters = new URLSearchParams()
       if (query?.search) parameters.set('search', query.search)
       if (query?.state !== undefined && query.state !== 'active')
@@ -2306,7 +2318,7 @@ export function createOwnerApiClient(options: OwnerApiOptions = {}): OwnerApiCli
       const search = parameters.toString()
       return request<MDMFleetEnrolmentPage>(
         '/api/v1/mdm/enrolments' + (search === '' ? '' : '?' + search),
-        {},
+        { background: options?.background },
         (value) => parseMDMFleetEnrolments(value, query?.state ?? 'active'),
       )
     },
@@ -2328,15 +2340,15 @@ export function createOwnerApiClient(options: OwnerApiOptions = {}): OwnerApiCli
       const choiceRead = options?.returnToServiceChoices === true
       return request<MDMFleetEnrolmentDetail>(
         `/api/v1/mdm/enrolments/${encodeURIComponent(enrolmentId)}`,
-        choiceRead ? { prefer: returnToServiceChoicesPreference, signal: options?.signal } : {},
+        choiceRead ? { prefer: returnToServiceChoicesPreference, signal: options?.signal } : { background: options?.background },
         (value) => parseMDMFleetEnrolmentDetail(value, enrolmentId, choiceRead),
       )
     },
-    getMDMCommandHistory(enrolmentId, query) {
+    getMDMCommandHistory(enrolmentId, query, options) {
       const search = query === undefined ? '' : `?${new URLSearchParams(query)}`
       return request<MDMCommandHistoryPage>(
         `/api/v1/mdm/enrolments/${encodeURIComponent(enrolmentId)}/commands${search}`,
-        {},
+        { background: options?.background },
         (value) => parseMDMCommandHistory(value, query),
       )
     },
@@ -2430,16 +2442,16 @@ export function createOwnerApiClient(options: OwnerApiOptions = {}): OwnerApiCli
         (value) => parseMDMInactiveRetirementResult(value, enrolmentIds),
       )
     },
-    getDeviceMDM(deviceId) {
-      return request<MDMDeviceRead>(`/api/v1/devices/${encodeURIComponent(deviceId)}/mdm`, {}, (value) => parseMDMDeviceRead(value, deviceId))
+    getDeviceMDM(deviceId, options) {
+      return request<MDMDeviceRead>(`/api/v1/devices/${encodeURIComponent(deviceId)}/mdm`, { background: options?.background }, (value) => parseMDMDeviceRead(value, deviceId))
     },
     rotateFileVaultKey(deviceChannelId) {
       if (deviceChannelId.length === 0 || deviceChannelId.length > 255) return Promise.reject(ConsoleAPIError.invalidResponse())
       return request<MDMFileVaultRotationReceipt>(`/api/v1/mdm/filevault/devices/${encodeURIComponent(deviceChannelId)}/recovery-key/rotations`, { method: 'POST', body: {}, expectedStatus: 202, suppressIdempotencyKey: true }, (value) => parseFileVaultRotationReceipt(value, deviceChannelId))
     },
-    getMDMConfiguration(enrolmentId) {
+    getMDMConfiguration(enrolmentId, options) {
       if (!isCanonicalUUID(enrolmentId)) return Promise.reject(ConsoleAPIError.invalidResponse())
-      return request<MDMConfigurationData>(`/api/v1/mdm/enrolments/${encodeURIComponent(enrolmentId)}/configuration`, {}, (value) => {
+      return request<MDMConfigurationData>(`/api/v1/mdm/enrolments/${encodeURIComponent(enrolmentId)}/configuration`, { background: options?.background }, (value) => {
         const configuration = parseMDMConfiguration(value)
         if (configuration.enrolmentId !== enrolmentId) throw ConsoleAPIError.invalidResponse()
         return configuration
@@ -2591,8 +2603,19 @@ export function createOwnerApiClient(options: OwnerApiOptions = {}): OwnerApiCli
         method: 'POST', body: { credentialId, reasonCode }, suppressIdempotencyKey: true,
       }, (value) => parseMDMLocalAdminReveal(value, enrolmentId, credentialId))
     },
-    getMDMLinkSuggestions() {
-      return request('/api/v1/mdm/device-correlations/suggestions', {}, parseMDMLinkSuggestions)
+    getMDMLinkSuggestions(query) {
+      const suffix = query === undefined ? '' : '?' + new URLSearchParams(query).toString()
+      return request('/api/v1/mdm/device-correlations/suggestions' + suffix, {}, (value) => {
+        const page = parseMDMLinkSuggestions(value)
+        if (query && 'cursor' in query && page.nextCursor === query.cursor) throw ConsoleAPIError.invalidResponse()
+        if (query && !('cursor' in query)) {
+          const belongs = (item: MDMLinkSuggestion) => 'deviceId' in query
+            ? item.agents.some(agent => agent.deviceId === query.deviceId)
+            : item.enrolmentId === query.enrolmentId
+          if (page.nextCursor !== undefined || !page.items.every(belongs)) throw ConsoleAPIError.invalidResponse()
+        }
+        return page
+      })
     },
     reviewMDMLink(link, agentDeviceId) {
       if (agentDeviceId !== null && !link.agents.some(agent => agent.deviceId === agentDeviceId)) {
@@ -3030,7 +3053,8 @@ function parseMDMFleetEnrolmentDetail(value: unknown, expected: string, choiceRe
     'personallyOwned',
     'installedApplications',
     'certificates',
-  ], ['managementApp', 'fileVaultReveal', 'agentPackages', 'agentPackagesTruncated', 'enrolledBy', 'managedMigration', 'activationLockAtEnrolment', 'timeZoneAtEnrolment', 'inventoryAnswers', 'identity', 'intendedDeviceName', 'removeManagement', 'enrolmentHistory', 'enrolmentHistoryTruncated', 'statusFacts', 'declarativeChannel', 'sharedIpadRoster'])
+  ], ['checkInWarning', 'managementApp', 'fileVaultReveal', 'agentPackages', 'agentPackagesTruncated', 'enrolledBy', 'managedMigration', 'activationLockAtEnrolment', 'timeZoneAtEnrolment', 'inventoryAnswers', 'identity', 'intendedDeviceName', 'removeManagement', 'enrolmentHistory', 'enrolmentHistoryTruncated', 'statusFacts', 'declarativeChannel', 'sharedIpadRoster'])
+  if ('checkInWarning' in detail && detail.checkInWarning !== 'certificate' && detail.checkInWarning !== 'request') throw ConsoleAPIError.invalidResponse()
   if ('enrolmentHistory' in detail) {
     if (!Array.isArray(detail.enrolmentHistory) || detail.enrolmentHistory.length === 0) throw ConsoleAPIError.invalidResponse()
     for (const value of detail.enrolmentHistory) {
@@ -3423,7 +3447,7 @@ function parseMDMCommandCancellation(value: unknown, single: boolean): number {
   return cancelledCount
 }
 
-const mdmCommandStates = ['queued', 'sent', 'acknowledged', 'failed', 'deferred', 'parked', 'expired', 'cancelled'] as const
+const mdmCommandStates = ['queued', 'sent', 'acknowledged', 'failed', 'deferred', 'parked', 'expired', 'cancelled', 'requester-ended'] as const
 
 export interface MDMCommandHistoryItem {
   readonly commandUuid: string
@@ -4238,12 +4262,15 @@ function isMDMDeclarative(value: unknown): value is MDMDeclarative {
 
 function isMDMDeclarativeChannel(value: unknown): value is MDMDeclarativeChannel {
   try {
-    const record = responseRecord(value, ['enrolmentId', 'channel', 'enabled', 'enabledAt', 'enabledBy', 'enabledByDisplayName', 'supervisionKnown', 'supervised', 'preSyncRefusal', 'capabilities', 'manifestWithheld', 'manifestRecomputeFailedAt', 'assignedCount', 'lastReportAt', 'lastFullReportAt', 'drift', 'declarations', 'receipts', 'statusFacts', 'inventoryFacts', 'deviceFacts', 'agentPackages'], ['manifestEvaluationKind', 'agentPackagesTruncated', 'statusEntriesDropped'])
+    const record = responseRecord(value, ['enrolmentId', 'channel', 'enabled', 'enabledAt', 'enabledBy', 'enabledByDisplayName', 'supervisionKnown', 'supervised', 'preSyncRefusal', 'capabilities', 'manifestWithheld', 'manifestRecomputeFailedAt', 'assignedCount', 'lastReportAt', 'lastFullReportAt', 'drift', 'declarations', 'receipts', 'statusFacts', 'inventoryFacts', 'deviceFacts', 'agentPackages'], ['maintenanceRetries', 'manifestEvaluationKind', 'agentPackagesTruncated', 'statusEntriesDropped'])
     if (!isCanonicalUUID(record.enrolmentId) || (record.channel !== 'device' && record.channel !== 'user') || typeof record.enabled !== 'boolean' ||
         !isNullableTimestamp(record.enabledAt) || !isNullableString(record.enabledBy) || !isNullableString(record.enabledByDisplayName) || typeof record.supervisionKnown !== 'boolean' ||
         !isNullableBoolean(record.supervised) || !isMDMPreSyncRefusal(record.preSyncRefusal) ||
         (record.capabilities !== 'advertised' && record.capabilities !== 'not-reported' && record.capabilities !== 'unreadable') ||
         typeof record.manifestWithheld !== 'boolean' || !isNullableTimestamp(record.manifestRecomputeFailedAt) || !isCount(record.assignedCount) ||
+        (record.maintenanceRetries !== undefined && (!Array.isArray(record.maintenanceRetries) ||
+          record.maintenanceRetries.length === 0 || new Set(record.maintenanceRetries).size !== record.maintenanceRetries.length ||
+          !record.maintenanceRetries.every(job => maintenanceJobs.includes(job)))) ||
         (record.manifestEvaluationKind !== undefined && (record.manifestRecomputeFailedAt === null ||
           (record.manifestEvaluationKind !== 'stale-answer' && record.manifestEvaluationKind !== 'evaluation-failed'))) ||
         (record.agentPackagesTruncated !== undefined && record.agentPackagesTruncated !== true) ||
@@ -4590,8 +4617,9 @@ function isMDMEnrolmentSupportFlags(value: unknown): value is readonly MDMEnrolm
   })
 }
 
-function parseMDMLinkSuggestions(value: unknown): readonly MDMLinkSuggestion[] {
-  const { items } = exactResponseRecord(value, ['items'])
+function parseMDMLinkSuggestions(value: unknown): MDMLinkSuggestionPage {
+  const { items, nextCursor } = responseRecord(value, ['items'], ['nextCursor'])
+  if (nextCursor !== undefined && (typeof nextCursor !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(nextCursor))) throw ConsoleAPIError.invalidResponse()
   if (!Array.isArray(items)) throw ConsoleAPIError.invalidResponse()
   const fields = ['serialNumber', 'modelIdentifier', 'osVersion', 'lastContactAt', 'enrolledAt']
   function record(input: unknown, agent: boolean) {
@@ -4620,7 +4648,7 @@ function parseMDMLinkSuggestions(value: unknown): readonly MDMLinkSuggestion[] {
       ids.add(agent.deviceId)
     }
   }
-  return items as readonly MDMLinkSuggestion[]
+  return nextCursor === undefined ? { items } : { items, nextCursor }
 }
 
 function isMDMCorrelation(value: unknown): value is MDMCorrelation {
@@ -4676,11 +4704,13 @@ function validDeviceConfigurationProfiles(value: unknown): boolean {
 }
 
 function parseDeviceList(value: unknown): DeviceList {
-  const record = responseRecord(value, ['items', 'nextCursor', 'livenessEvaluation'], ['checkInWindow'])
+  const record = responseRecord(value, ['items', 'nextCursor', 'livenessEvaluation'], ['checkInWindow', 'readOnlyFields'])
+  const fields = record.readOnlyFields
+  if (fields !== undefined && (!Array.isArray(fields) || new Set(fields).size !== fields.length || !fields.every((field) => field === 'tags' || field === 'updateRing'))) throw ConsoleAPIError.invalidResponse()
   if (!Array.isArray(record.items) || !isNullableString(record.nextCursor)) throw ConsoleAPIError.invalidResponse()
   const items = record.items.map((item) => parseDeviceSummary(item, false))
   const livenessEvaluation = parseLivenessEvaluation(record.livenessEvaluation)
-  const page = { items, nextCursor: record.nextCursor, livenessEvaluation }
+  const page = { items, nextCursor: record.nextCursor, livenessEvaluation, ...(fields === undefined ? {} : { readOnlyFields: fields }) }
   if (record.checkInWindow === undefined) {
     if (items.some((item) => item.checkInHours !== undefined)) throw ConsoleAPIError.invalidResponse()
     return page
@@ -5284,7 +5314,8 @@ function parseFleetDashboard(value: unknown): FleetDashboard {
 		result.policyDeviation = tile as unknown as NonNullable<FleetDashboard['policyDeviation']>
 	}
 	if (record.liveness !== undefined) {
-		const tile = responseRecord(record.liveness, ['current', 'stale', 'neverSeen', 'retired', 'observedAt'], ['currentByManagement', 'staleByManagement'])
+		const tile = responseRecord(record.liveness, ['current', 'stale', 'neverSeen', 'retired', 'observedAt'], ['currentByManagement', 'staleByManagement', 'linuxOnly'])
+		if (tile.linuxOnly !== undefined && typeof tile.linuxOnly !== 'boolean') throw ConsoleAPIError.invalidResponse()
 		if (!isCount(tile.current) || !isCount(tile.stale) || !(tile.neverSeen === null || isCount(tile.neverSeen)) || !isCount(tile.retired) || !isNullableUTCTimestamp(tile.observedAt)) throw ConsoleAPIError.invalidResponse()
 		if (tile.currentByManagement !== undefined) validateDashboardManagementCounts(tile.currentByManagement, tile.current)
 		if (tile.staleByManagement !== undefined) validateDashboardManagementCounts(tile.staleByManagement, tile.stale)

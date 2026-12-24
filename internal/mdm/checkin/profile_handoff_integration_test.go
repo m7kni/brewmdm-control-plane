@@ -144,8 +144,9 @@ func seedPendingProfileHandoff(t *testing.T, f *policyFixture, plan uuid.UUID, e
 func profileHandoffSnapshot(t *testing.T, f *policyFixture, handoff uuid.UUID) []byte {
 	t.Helper()
 	var snapshot []byte
-	err := f.h.ApplicationPool().QueryRow(f.ctx, `SELECT jsonb_build_array('{"profile_issuance_id":null,"profile_auth_generation":null}'::jsonb || to_jsonb(h),to_jsonb(b),to_jsonb(c),
-		(SELECT jsonb_agg(to_jsonb(q) ORDER BY q.id) FROM mdm_enrolment_queue q WHERE q.enrolment_id=h.predecessor_enrolment_id))
+	err := f.h.ApplicationPool().QueryRow(f.ctx, `SELECT jsonb_build_array('{"profile_issuance_id":null,"profile_auth_generation":null}'::jsonb || to_jsonb(h),to_jsonb(b),
+		'{"request_authority":null,"requested_by_user_id":null}'::jsonb || to_jsonb(c),
+		(SELECT jsonb_agg('{"closed_reason":null}'::jsonb || to_jsonb(q) ORDER BY q.id) FROM mdm_enrolment_queue q WHERE q.enrolment_id=h.predecessor_enrolment_id))
 		FROM mdm_rts_successor_handoffs h LEFT JOIN mdm_rts_successor_bootstrap_escrow b ON b.handoff_id=h.id
 		JOIN mdm_commands c ON c.id=h.command_id WHERE h.id=$1`, handoff).Scan(&snapshot)
 	if err != nil {

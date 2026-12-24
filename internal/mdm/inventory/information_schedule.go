@@ -3,6 +3,7 @@ package inventory
 import (
 	"context"
 	"errors"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"time"
 
 	"github.com/google/uuid"
@@ -163,7 +164,7 @@ func (schedule inventorySchedule) enqueue(ctx context.Context, pool *pgxpool.Poo
 				return nil
 			}
 		}
-		if _, err := insertQuery(ctx, tx, enrolment, schedule.requestType, target, *rights.Mask, nil); err != nil {
+		if _, err := insertQuery(ctx, tx, enrolment, schedule.requestType, target, *rights.Mask, commandorigin.Automatic("scheduled inventory")); err != nil {
 			return err
 		}
 		queued = true

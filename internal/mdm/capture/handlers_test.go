@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"io"
 	"log/slog"
 	"math/big"
@@ -272,7 +273,7 @@ func testRealHandlersCapturePair(t *testing.T, targeted bool) {
 		})
 		commandID := uuid.NewString()
 		raw := captureFixtureCommand(t, commandID, requestType)
-		if err := queue.Enqueue(ctx, command.QueueCommand{EnrolmentID: enrolment, UUID: commandID, RequestType: requestType, Raw: raw, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+		if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), command.QueueCommand{EnrolmentID: enrolment, UUID: commandID, RequestType: requestType, Raw: raw, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 			t.Fatal(err)
 		}
 		if body := send(transport, false, map[string]any{"UDID": id, "Status": "Idle"}, 200); !bytes.Equal(body, raw) {

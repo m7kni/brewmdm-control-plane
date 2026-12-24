@@ -621,3 +621,29 @@ func preauthorizedMintRequest(groupID uuid.UUID, count int) endpoint.Preauthoriz
 		ExpiresAt: time.Now().UTC().Add(time.Hour),
 	}
 }
+
+func TestAccessGroupPreauthorisation(t *testing.T) {
+	f, _, prepare, authorizations := newPreparedLifecycleEnvironment(t, 1)
+	ctx := t.Context()
+	claim := initiateLifecycleClaim(t, prepare, lifecycleCoordinate(t, authorizations[0]))
+	secret := consumeLifecycleClaimProof(t, f, claim)
+	policy := testEnrollmentPolicyRecorder()
+	id := claim.Message["claimId"].(string)
+	challenge, err := endpoint.NewClaimConsumptionChallengeService(f.harness.ApplicationPool(), policy, nil).Issue(ctx, endpoint.ClaimConsumptionChallengeRequest{ClaimID: id, SecretDigest: secret, UnsignedBody: platformPrefixProposalBody()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := uuid.NewString()
+	if _, err = f.harness.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, owner); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.harness.ApplicationPool().Exec(ctx, `UPDATE users SET role='admin' WHERE id=$1`, f.session.UserID); err != nil {
+		t.Fatal(err)
+	}
+	root := testdb.DeviceAccessGroup(t, f.harness, owner, f.session.UserID, "")
+	testdb.SetAccessRule(t, f.harness, owner, root, `{"predicate":{"fact":"device_group","op":"absent","value":"`+f.groupID.String()+`"}}`)
+	_, err = endpoint.NewClaimCompletionService(f.harness.ApplicationPool(), audit.NewPostgresAppender(), policy).Complete(ctx, completionRequest(id, secret, fixedDigest(0x47)), floorBoundEnrollmentCommitmentVerifier{authorityVersion: challenge.DeviceAuthorityVersion, policyEpoch: challenge.ExpectedPolicyKeyEpoch})
+	if !errors.Is(err, endpoint.ErrPreauthorizedPlacementUnavailable) {
+		t.Errorf("placement in excluded access group: %v", err)
+	}
+}

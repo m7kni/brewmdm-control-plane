@@ -3,6 +3,7 @@ package profiles
 import (
 	"context"
 	"errors"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"strings"
 	"testing"
 	"time"
@@ -183,7 +184,7 @@ func TestIdlePollParksInvalidatedInFlightProfileCommand(t *testing.T) {
 				t.Fatalf("first poll=%#v err=%v", served, err)
 			}
 			ordinary := uuid.NewString()
-			if err := f.queue.Enqueue(ctx, mdmcommand.QueueCommand{EnrolmentID: f.enrolment, UUID: ordinary, RequestType: "CertificateList", Raw: []byte("ordinary-command"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+			if err := f.queue.Enqueue(ctx, commandorigin.Automatic("fixture"), mdmcommand.QueueCommand{EnrolmentID: f.enrolment, UUID: ordinary, RequestType: "CertificateList", Raw: []byte("ordinary-command"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 				t.Fatal(err)
 			}
 			f.invalidateAction(ctx, t, first.CommandUUID)
@@ -239,7 +240,7 @@ func TestOtherCommandResultRefusedWithInvalidatedInFlightProfileCommand(t *testi
 	ctx := context.Background()
 	f := newInFlightGuardFixture(ctx, t)
 	ordinary := uuid.NewString()
-	if err := f.queue.Enqueue(ctx, mdmcommand.QueueCommand{EnrolmentID: f.enrolment, UUID: ordinary, RequestType: "CertificateList", Raw: []byte("ordinary-command"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+	if err := f.queue.Enqueue(ctx, commandorigin.Automatic("fixture"), mdmcommand.QueueCommand{EnrolmentID: f.enrolment, UUID: ordinary, RequestType: "CertificateList", Raw: []byte("ordinary-command"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	first := f.upload(ctx, t, "First profile", "inflight-invalid-other")
@@ -266,7 +267,7 @@ func TestOtherCommandResultRefusedWithSupersededInFlightProfileCommand(t *testin
 	ctx := context.Background()
 	f := newInFlightGuardFixture(ctx, t)
 	ordinary := uuid.NewString()
-	if err := f.queue.Enqueue(ctx, mdmcommand.QueueCommand{EnrolmentID: f.enrolment, UUID: ordinary, RequestType: "CertificateList", Raw: []byte("ordinary-command"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+	if err := f.queue.Enqueue(ctx, commandorigin.Automatic("fixture"), mdmcommand.QueueCommand{EnrolmentID: f.enrolment, UUID: ordinary, RequestType: "CertificateList", Raw: []byte("ordinary-command"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	first := f.upload(ctx, t, "First profile", "inflight-other-first")

@@ -29,6 +29,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/appsbooks"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/statusfacts"
 	"github.com/m7kni/brewmdm-control-plane/internal/obs"
+	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -866,7 +867,7 @@ func (service *Service) SetRule(ctx context.Context, input SetRuleInput) error {
 		if err := requireMutation(ctx, tx, userID, sessionID, now, authz.DeviceGroupsManage); err != nil {
 			return err
 		}
-		if err := lockBrowserGroup(ctx, tx, groupID); err != nil {
+		if err := requireGroupEdit(ctx, tx, groupID, userID); err != nil {
 			return err
 		}
 		if err := requireCheckPolicyAuthority(ctx, tx, groupID, userID, sessionID); err != nil {
@@ -895,6 +896,10 @@ func (service *Service) SetRule(ctx context.Context, input SetRuleInput) error {
 		}
 		var stored []byte
 		var replaced bool
+		prior, err := secrettarget.ReadNameProtection(ctx, tx)
+		if err != nil {
+			return ErrUnavailable
+		}
 		err = tx.QueryRow(ctx, `INSERT INTO device_group_rules (group_id,rule,created_by_user_id,created_at,updated_at) VALUES ($1,$2,$3,$4,$4)
 			ON CONFLICT (group_id) DO UPDATE SET rule=EXCLUDED.rule,updated_at=greatest(EXCLUDED.updated_at,device_group_rules.created_at)
 			WHERE device_group_rules.rule IS DISTINCT FROM EXCLUDED.rule RETURNING rule,updated_at,xmax<>0`, groupID, raw, userID, editedAt).Scan(&stored, &editedAt, &replaced)
@@ -904,6 +909,9 @@ func (service *Service) SetRule(ctx context.Context, input SetRuleInput) error {
 			err = recordRuleEdit(ctx, tx, groupID, userID, stored, editedAt)
 		}
 		if err == nil {
+			if err := prior.CloseNewlyProtectedRenames(ctx, tx, userID, editedAt); err != nil {
+				return ErrUnavailable
+			}
 			err = appendRuleChange(ctx, tx, groupID, userID, change, stored, editedAt)
 		}
 		// The rule row names who first saved a rule. Saving the rule the group
@@ -952,10 +960,13 @@ func recordRuleEdit(ctx context.Context, tx pgx.Tx, groupID, editor uuid.UUID, s
 	return nil
 }
 
-// appendRuleChange audits one rule edit in the transaction that stores it, with
+// appendRuleChange publishes and audits one rule edit in the transaction that stores it, with
 // the digest an evaluation of the stored rule records. An agent's edit names its
 // credential beside the issuing Owner.
 func appendRuleChange(ctx context.Context, tx pgx.Tx, groupID, editor uuid.UUID, change string, stored []byte, at time.Time) error {
+	if err := secrettarget.PublishAccessChange(ctx, tx); err != nil {
+		return ErrUnavailable
+	}
 	fact := audit.DeviceGroupRule{Actor: editor, Group: groupID, Change: change, RuleDigest: sha256.Sum256(stored), At: at.UTC()}
 	if actor, delegated := auth.AdmittedAgent(ctx); delegated {
 		fact.AgentCredential = actor.AgentGrant.TokenID
@@ -1178,7 +1189,7 @@ func (service *Service) evaluateOnce(ctx context.Context, groupID uuid.UUID, tri
 			if err := requireMutation(ctx, tx, *triggeredByUserID, *sessionID, now, authz.DeviceGroupsManage); err != nil {
 				return err
 			}
-			if err := lockBrowserGroup(ctx, tx, groupID); err != nil {
+			if err := requireGroupEdit(ctx, tx, groupID, *triggeredByUserID); err != nil {
 				return err
 			}
 			if err := requireCheckPolicyAuthority(ctx, tx, groupID, *triggeredByUserID, *sessionID); err != nil {
@@ -1393,9 +1404,38 @@ func (service *Service) matchingEndpointVerdicts(ctx context.Context, tx pgx.Tx,
 	})
 }
 
+// The endpoint records its platform at enrolment. A rule that only asks
+// about platform can use the usual evaluator without fetching every device's
+// inventory, policy and hardware observations.
+func endpointPlatformVerdicts(ctx context.Context, tx pgx.Tx, rule Rule, opts verdictReadOptions) (map[uuid.UUID]Verdict, bool, error) {
+	rows, err := tx.Query(ctx, `SELECT id, platform FROM managed_endpoints
+		WHERE status='active' AND ($1::uuid[] IS NULL OR id=ANY($1::uuid[]))`, opts.subjects)
+	if err != nil {
+		return nil, false, verdictReadFailure{cause: err}
+	}
+	defer rows.Close()
+	ids := map[uuid.UUID]Verdict{}
+	for rows.Next() {
+		var id uuid.UUID
+		var platform string
+		if err := rows.Scan(&id, &platform); err != nil {
+			return nil, false, verdictReadFailure{cause: err}
+		}
+		ids[id] = opts.verdict(rule, CurrentFacts{Platform: platform})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, false, verdictReadFailure{cause: err}
+	}
+	return ids, true, nil
+}
+
 func (service *Service) readEndpointVerdicts(ctx context.Context, tx pgx.Tx, rule Rule, now time.Time, opts verdictReadOptions) (map[uuid.UUID]Verdict, bool, error) {
 	if opts.ordinaryInputsUnavailable(rule) {
 		return nil, false, nil
+	}
+	// Keep deadline-sensitive reads on the path that records fact expiry.
+	if opts.validUntil == nil && opts.maximumAge == 0 && !ruleUsesFact(rule, func(p Predicate) bool { return p.Fact != "platform" }) {
+		return endpointPlatformVerdicts(ctx, tx, rule, opts)
 	}
 	var deadlines []*time.Time
 	if opts.validUntil != nil {

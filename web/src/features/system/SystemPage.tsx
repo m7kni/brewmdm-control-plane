@@ -1,3 +1,9 @@
+import { getControlPlaneNodes } from '../../app/platform-health-api'
+import { useLivePage } from '../../lib/use-live-page'
+import {
+  consolePollHeaders,
+  type ConsoleReadOptions,
+} from '../../lib/console-poll'
 import { Button } from '@m7kni/ui'
 import { ArrowsClockwiseIcon, CopyIcon } from '@phosphor-icons/react'
 import { useEffect, useState } from 'react'
@@ -10,10 +16,11 @@ import {
   type MaintenanceHealthDomain,
 } from '../../admin-api'
 import type { AvailabilityBaseline } from './availability-baseline-api'
-import type {
-  ControlPlaneNode,
-  ControlPlaneNodeWarning,
-  ControlPlaneNodes,
+import {
+  localWarningMessages,
+  type ControlPlaneNode,
+  type ControlPlaneNodeWarning,
+  type ControlPlaneNodes,
 } from './nodes-api'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import {
@@ -27,7 +34,10 @@ import {
   type StatusWordStatus,
   type TableColumn,
 } from '../../components'
-import { hasCurrentMaintenanceFailure } from '../../lib/maintenance-health'
+import {
+  checkInWarningSentence,
+  hasCurrentMaintenanceFailure,
+} from '../../lib/maintenance-health'
 import { useConsoleQuery } from '../../lib/use-console-query'
 import './system.css'
 
@@ -45,8 +55,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 async function readJSON(
   path: string,
   accepted: readonly number[] = [200],
+  options?: ConsoleReadOptions,
 ): Promise<{ httpStatus: number; payload: Record<string, unknown> }> {
   const response = await fetch(path, {
+    headers: consolePollHeaders(options?.background),
     credentials: 'same-origin',
     redirect: 'error',
   })
@@ -56,11 +68,13 @@ async function readJSON(
   return { httpStatus: response.status, payload }
 }
 
-export async function loadSystemSnapshot(): Promise<SystemSnapshot | null> {
+export async function loadSystemSnapshot(
+  options?: ConsoleReadOptions,
+): Promise<SystemSnapshot | null> {
   const [infoResult, health, readiness] = await Promise.allSettled([
-    readJSON('/api/v1/system/info'),
-    readJSON('/healthz'),
-    readJSON('/readyz', [200, 503]).then(({ httpStatus, payload }) =>
+    readJSON('/api/v1/system/info', undefined, options),
+    readJSON('/healthz', undefined, options),
+    readJSON('/readyz', [200, 503], options).then(({ httpStatus, payload }) =>
       httpStatus !== 200 && payload.status === 'ready'
         ? 'unavailable'
         : payload.status,
@@ -127,6 +141,7 @@ export function SystemPage() {
   const snapshotQuery = useConsoleQuery<SystemSnapshot | null>({
     key: `system-snapshot-${refresh}`,
     load: () => loadSystemSnapshot(),
+    poll: loadSystemSnapshot,
     missing: 'Version, health and readiness',
   })
 
@@ -161,6 +176,9 @@ export function SystemPage() {
           </Button>
         }
       />
+      {snapshotQuery.lastRead && (
+        <p>Last read {snapshotQuery.lastRead.toLocaleTimeString()}.</p>
+      )}
       <QueryBoundary
         state={snapshotQuery.state}
         subject="system status"
@@ -288,6 +306,7 @@ export function nodeStateReading(
 }
 
 const nodeWarningText: Record<ControlPlaneNodeWarning, string> = {
+  ...localWarningMessages,
   'mixed-release':
     'Nodes are running different releases. This is expected during an upgrade and clears when every node runs the new release.',
   'configuration-differs':
@@ -357,6 +376,12 @@ export function ControlPlaneNodesView({
 }) {
   return (
     <>
+      {view.refusedDeviceCount !== undefined && (
+        <StatusWord
+          status="warn"
+          note={checkInWarningSentence(view.refusedDeviceCount)}
+        />
+      )}
       {view.warnings.length === 0 ? null : (
         <ul className="system-node-warnings">
           {view.warnings.map((warning) => (
@@ -373,6 +398,11 @@ export function ControlPlaneNodesView({
         rowKey={(node) => node.nodeId}
         empty="No node has registered yet."
       />
+      <p>
+        Check free space on the database host and the age of the latest
+        successful backup in your storage and backup tools. These checks are
+        outside the server’s view.
+      </p>
     </>
   )
 }
@@ -385,6 +415,13 @@ function ControlPlaneNodesPanel({ refresh }: { readonly refresh: number }) {
     readonly view: ControlPlaneNodes | null
   } | null>(null)
 
+  const live = useLivePage(
+    canRead && result?.refresh === refresh,
+    (options) => getControlPlaneNodes(options),
+    (value) => setResult({ refresh, view: value }),
+    () => setResult({ refresh, view: null }),
+    refresh,
+  )
   useEffect(() => {
     if (!canRead) return
     let active = true
@@ -410,12 +447,16 @@ function ControlPlaneNodesPanel({ refresh }: { readonly refresh: number }) {
           <h2 className="ui-panel__title">Control plane nodes</h2>
         </div>
       </header>
+      {live.status && <p>{live.status}</p>}
       {!canRead ? (
         <p>Governance read access required.</p>
       ) : current === null ? (
         <p role="status">Loading control plane nodes…</p>
       ) : current.view === null ? (
-        <p role="alert">Control plane nodes unavailable. Refresh to retry.</p>
+        <p role="alert">
+          Control plane nodes unavailable. Check the server logs and confirm
+          that the server can write to the primary database, then refresh.
+        </p>
       ) : (
         <ControlPlaneNodesView view={current.view} />
       )}
@@ -621,6 +662,13 @@ function MaintenanceHealthPanel({ refresh }: { readonly refresh: number }) {
     readonly failed: boolean
   } | null>(null)
 
+  const live = useLivePage(
+    canRead && result?.refresh === refresh,
+    (options) => createOwnerApiClient().getMaintenanceHealth(options),
+    (value) => setResult({ refresh, domains: value.domains, failed: false }),
+    () => setResult({ refresh, domains: null, failed: true }),
+    refresh,
+  )
   useEffect(() => {
     if (!canRead) return
     let active = true
@@ -651,6 +699,7 @@ function MaintenanceHealthPanel({ refresh }: { readonly refresh: number }) {
           <h2 className="ui-panel__title">Maintenance</h2>
         </div>
       </header>
+      {live.status && <p>{live.status}</p>}
       <dl className="system-summary">
         <div>
           <dt>Maintenance health</dt>

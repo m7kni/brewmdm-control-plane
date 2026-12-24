@@ -3,6 +3,7 @@ package push
 import (
 	"context"
 	"errors"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"strings"
 	"testing"
 	"time"
@@ -284,7 +285,7 @@ VALUES($1,true,statement_timestamp(),statement_timestamp(),$2)`, f.id, generatio
 func (f *rewakeFixture) enqueueADERelease() string {
 	f.t.Helper()
 	id := uuid.NewString()
-	if err := f.queue.Enqueue(f.t.Context(), mdmcommand.QueueCommand{EnrolmentID: f.id, UUID: id,
+	if err := f.queue.Enqueue(f.t.Context(), commandorigin.Automatic("fixture"), mdmcommand.QueueCommand{EnrolmentID: f.id, UUID: id,
 		RequestType: mdm.DeviceConfiguredRequestType, Raw: []byte("synthetic release"), ExpiresAt: time.Now().Add(24 * time.Hour)}); err != nil {
 		f.t.Fatal(err)
 	}

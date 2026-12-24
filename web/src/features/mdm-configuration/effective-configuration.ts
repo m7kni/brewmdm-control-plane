@@ -48,6 +48,7 @@ function assignmentText(source: ConfigurationSource): string {
 
 export function effectiveRows(
   configuration: MDMConfigurationData,
+  titles?: ReadonlyMap<string, string>,
 ): readonly EffectiveRow[] {
   const intents = configuration.intents.map((intent): EffectiveRow => {
     const overlappingSettings = configuration.settingOverlaps
@@ -63,7 +64,7 @@ export function effectiveRows(
           (source) => source.kind === intent.kind && source.id === intent.id,
         ),
       )
-      .map((clash) => clash.payloadType)
+      .map((clash) => titles?.get(clash.payloadType) ?? clash.payloadType)
     return {
       overlappingSettings,
       clashingPayloads,
@@ -196,8 +197,11 @@ export function settingKey(setting: string): string {
   return slash < 0 ? setting : setting.slice(slash + 1)
 }
 
-export function sourceLabel(source: SettingOverlapSource): string {
-  return `${source.name ?? source.identifier} (${source.kind} ${source.type} ${source.key})`
+export function sourceLabel(
+  source: SettingOverlapSource,
+  titles?: ReadonlyMap<string, string>,
+): string {
+  return `${source.name ?? source.identifier} (${source.kind} ${titles?.get(source.type) ?? source.type} ${source.key})`
 }
 
 export type OverlapRow = {
@@ -210,12 +214,18 @@ export type OverlapRow = {
 // payload and the key it writes.
 export function overlapRows(
   configuration: MDMConfigurationData,
+  titles?: ReadonlyMap<string, string>,
 ): readonly OverlapRow[] {
-  return configuration.settingOverlaps.map((overlap) => ({
-    id: overlap.setting,
-    setting: overlap.setting,
-    sources: overlap.sources.map(sourceLabel),
-  }))
+  return configuration.settingOverlaps.map(({ setting, sources }) => {
+    const type = setting.slice(0, setting.indexOf('/'))
+    const title = titles?.get(type)
+    return {
+      id: setting,
+      setting:
+        title === undefined ? setting : `${title}: ${settingKey(setting)}`,
+      sources: sources.map((source) => sourceLabel(source, titles)),
+    }
+  })
 }
 
 export type AssignmentWarning = {
@@ -251,9 +261,14 @@ export function assignmentWarnings(
   return warnings
 }
 
-export function warningText(warning: AssignmentWarning): string {
-  const others = warning.others.map(sourceLabel).join(' and ')
-  return `${sourceLabel(warning.assigned)} and ${others} both set ${settingKey(warning.setting)}.`
+export function warningText(
+  warning: AssignmentWarning,
+  titles?: ReadonlyMap<string, string>,
+): string {
+  const others = warning.others
+    .map((source) => sourceLabel(source, titles))
+    .join(' and ')
+  return `${sourceLabel(warning.assigned, titles)} and ${others} both set ${settingKey(warning.setting)}.`
 }
 
 // The warnings for a payload just assigned to groups: one per affected member
@@ -290,9 +305,12 @@ export function clashSourceName(source: SingleCopyClashSource): string {
   return source.name ?? source.identifier
 }
 
-export function clashText(clash: SingleCopyClash): string {
+export function clashText(
+  clash: SingleCopyClash,
+  titles?: ReadonlyMap<string, string>,
+): string {
   const names = clash.sources.map(clashSourceName).join(' and ')
-  return `${names} each carry the ${clash.payloadType} payload. ${singleCopyAdvice}`
+  return `${names} each carry the ${titles?.get(clash.payloadType) ?? clash.payloadType} payload. ${singleCopyAdvice}`
 }
 
 export type ClashWarning = {

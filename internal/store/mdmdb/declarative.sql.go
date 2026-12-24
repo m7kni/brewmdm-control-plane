@@ -224,12 +224,12 @@ WHERE queue.enrolment_id=$1 AND queue.state IN ('queued','in_flight')
  -- not a search through retained coverage or operator receipts.
  AND (
      SELECT coverage.is_automatic OR queue.id=$2::uuid
-         OR (queue.state='queued' AND queue.attempts=0 AND queue.sent_at IS NULL)
+         OR (NOT $3::boolean AND queue.state='queued' AND queue.attempts=0 AND queue.sent_at IS NULL)
      FROM mdm_automatic_declarative_sync_coverage coverage
      JOIN mdm_commands command ON command.id=queue.command_id AND command.request_type='DeclarativeManagement'
      WHERE coverage.queue_id=queue.id AND coverage.enrolment_id=queue.enrolment_id
-       AND coverage.authentication_generation=$3
-       AND coverage.declarations_token=$4
+       AND coverage.authentication_generation=$4
+       AND coverage.declarations_token=$5
        AND command.expires_at>clock_timestamp()
        AND NOT EXISTS (SELECT 1 FROM mdm_profile_command_ownership profile WHERE profile.queue_id=queue.id)
  )
@@ -239,6 +239,7 @@ ORDER BY queue.queue_position LIMIT 1 FOR UPDATE OF queue
 type FindMDMAutomaticDeclarativeSyncCoverageParams struct {
 	EnrolmentID              pgtype.UUID
 	TrackedQueueID           pgtype.UUID
+	AutomaticOnly            bool
 	AuthenticationGeneration pgtype.UUID
 	DeclarationsToken        string
 }
@@ -251,12 +252,12 @@ type FindMDMAutomaticDeclarativeSyncCoverageParams struct {
 //	 -- not a search through retained coverage or operator receipts.
 //	 AND (
 //	     SELECT coverage.is_automatic OR queue.id=$2::uuid
-//	         OR (queue.state='queued' AND queue.attempts=0 AND queue.sent_at IS NULL)
+//	         OR (NOT $3::boolean AND queue.state='queued' AND queue.attempts=0 AND queue.sent_at IS NULL)
 //	     FROM mdm_automatic_declarative_sync_coverage coverage
 //	     JOIN mdm_commands command ON command.id=queue.command_id AND command.request_type='DeclarativeManagement'
 //	     WHERE coverage.queue_id=queue.id AND coverage.enrolment_id=queue.enrolment_id
-//	       AND coverage.authentication_generation=$3
-//	       AND coverage.declarations_token=$4
+//	       AND coverage.authentication_generation=$4
+//	       AND coverage.declarations_token=$5
 //	       AND command.expires_at>clock_timestamp()
 //	       AND NOT EXISTS (SELECT 1 FROM mdm_profile_command_ownership profile WHERE profile.queue_id=queue.id)
 //	 )
@@ -265,6 +266,7 @@ func (q *Queries) FindMDMAutomaticDeclarativeSyncCoverage(ctx context.Context, a
 	row := q.db.QueryRow(ctx, findMDMAutomaticDeclarativeSyncCoverage,
 		arg.EnrolmentID,
 		arg.TrackedQueueID,
+		arg.AutomaticOnly,
 		arg.AuthenticationGeneration,
 		arg.DeclarationsToken,
 	)
@@ -1650,8 +1652,13 @@ SELECT enrolment.id FROM mdm_enrolments enrolment
 JOIN mdm_enrolment_declarative_state state ON state.enrolment_id = enrolment.id
 WHERE enrolment.enabled AND NOT enrolment.checked_out
 AND enrolment.id > $1::uuid
-ORDER BY enrolment.id LIMIT 128
+ORDER BY enrolment.id LIMIT $2::int
 `
+
+type ListMDMStatusSubscriptionEnrolmentsParams struct {
+	AfterID  pgtype.UUID
+	PageSize int32
+}
 
 // ListMDMStatusSubscriptionEnrolments
 //
@@ -1659,9 +1666,9 @@ ORDER BY enrolment.id LIMIT 128
 //	JOIN mdm_enrolment_declarative_state state ON state.enrolment_id = enrolment.id
 //	WHERE enrolment.enabled AND NOT enrolment.checked_out
 //	AND enrolment.id > $1::uuid
-//	ORDER BY enrolment.id LIMIT 128
-func (q *Queries) ListMDMStatusSubscriptionEnrolments(ctx context.Context, afterID pgtype.UUID) ([]pgtype.UUID, error) {
-	rows, err := q.db.Query(ctx, listMDMStatusSubscriptionEnrolments, afterID)
+//	ORDER BY enrolment.id LIMIT $2::int
+func (q *Queries) ListMDMStatusSubscriptionEnrolments(ctx context.Context, arg ListMDMStatusSubscriptionEnrolmentsParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, listMDMStatusSubscriptionEnrolments, arg.AfterID, arg.PageSize)
 	if err != nil {
 		return nil, err
 	}
@@ -1827,8 +1834,8 @@ func (q *Queries) RecordMDMAutomaticDeclarativeSync(ctx context.Context, arg Rec
 }
 
 const recordMDMAutomaticDeclarativeSyncCoverage = `-- name: RecordMDMAutomaticDeclarativeSyncCoverage :exec
-INSERT INTO mdm_automatic_declarative_sync_coverage (queue_id, enrolment_id, authentication_generation, declarations_token, is_automatic)
-VALUES ($1, $2, $3, $4, $5::boolean)
+INSERT INTO mdm_automatic_declarative_sync_coverage (queue_id, enrolment_id, authentication_generation, declarations_token, is_automatic, first_enable)
+VALUES ($1, $2, $3, $4, $5::boolean, $6::boolean)
 `
 
 type RecordMDMAutomaticDeclarativeSyncCoverageParams struct {
@@ -1837,12 +1844,13 @@ type RecordMDMAutomaticDeclarativeSyncCoverageParams struct {
 	AuthenticationGeneration pgtype.UUID
 	DeclarationsToken        string
 	IsAutomatic              bool
+	FirstEnable              bool
 }
 
 // RecordMDMAutomaticDeclarativeSyncCoverage
 //
-//	INSERT INTO mdm_automatic_declarative_sync_coverage (queue_id, enrolment_id, authentication_generation, declarations_token, is_automatic)
-//	VALUES ($1, $2, $3, $4, $5::boolean)
+//	INSERT INTO mdm_automatic_declarative_sync_coverage (queue_id, enrolment_id, authentication_generation, declarations_token, is_automatic, first_enable)
+//	VALUES ($1, $2, $3, $4, $5::boolean, $6::boolean)
 func (q *Queries) RecordMDMAutomaticDeclarativeSyncCoverage(ctx context.Context, arg RecordMDMAutomaticDeclarativeSyncCoverageParams) error {
 	_, err := q.db.Exec(ctx, recordMDMAutomaticDeclarativeSyncCoverage,
 		arg.QueueID,
@@ -1850,6 +1858,7 @@ func (q *Queries) RecordMDMAutomaticDeclarativeSyncCoverage(ctx context.Context,
 		arg.AuthenticationGeneration,
 		arg.DeclarationsToken,
 		arg.IsAutomatic,
+		arg.FirstEnable,
 	)
 	return err
 }
@@ -2296,11 +2305,11 @@ const upsertMDMStatusSubscriptionDeclaration = `-- name: UpsertMDMStatusSubscrip
 WITH inserted AS (
     INSERT INTO mdm_declarations (id, declaration_class, declaration_type, identifier, origin)
     VALUES ($1, $2, $3, $4, 'status_subscription')
-    ON CONFLICT (identifier) DO NOTHING RETURNING id
+    ON CONFLICT (identifier) DO NOTHING RETURNING id, current_revision_id
 )
-SELECT id FROM inserted
+SELECT id, current_revision_id FROM inserted
 UNION ALL
-SELECT id FROM mdm_declarations WHERE identifier = $4 AND origin = 'status_subscription'
+SELECT id, current_revision_id FROM mdm_declarations WHERE identifier = $4 AND origin = 'status_subscription'
 LIMIT 1
 `
 
@@ -2311,27 +2320,32 @@ type UpsertMDMStatusSubscriptionDeclarationParams struct {
 	Identifier       string
 }
 
+type UpsertMDMStatusSubscriptionDeclarationRow struct {
+	ID                pgtype.UUID
+	CurrentRevisionID pgtype.UUID
+}
+
 // UpsertMDMStatusSubscriptionDeclaration
 //
 //	WITH inserted AS (
 //	    INSERT INTO mdm_declarations (id, declaration_class, declaration_type, identifier, origin)
 //	    VALUES ($1, $2, $3, $4, 'status_subscription')
-//	    ON CONFLICT (identifier) DO NOTHING RETURNING id
+//	    ON CONFLICT (identifier) DO NOTHING RETURNING id, current_revision_id
 //	)
-//	SELECT id FROM inserted
+//	SELECT id, current_revision_id FROM inserted
 //	UNION ALL
-//	SELECT id FROM mdm_declarations WHERE identifier = $4 AND origin = 'status_subscription'
+//	SELECT id, current_revision_id FROM mdm_declarations WHERE identifier = $4 AND origin = 'status_subscription'
 //	LIMIT 1
-func (q *Queries) UpsertMDMStatusSubscriptionDeclaration(ctx context.Context, arg UpsertMDMStatusSubscriptionDeclarationParams) (pgtype.UUID, error) {
+func (q *Queries) UpsertMDMStatusSubscriptionDeclaration(ctx context.Context, arg UpsertMDMStatusSubscriptionDeclarationParams) (UpsertMDMStatusSubscriptionDeclarationRow, error) {
 	row := q.db.QueryRow(ctx, upsertMDMStatusSubscriptionDeclaration,
 		arg.ID,
 		arg.DeclarationClass,
 		arg.DeclarationType,
 		arg.Identifier,
 	)
-	var id pgtype.UUID
-	err := row.Scan(&id)
-	return id, err
+	var i UpsertMDMStatusSubscriptionDeclarationRow
+	err := row.Scan(&i.ID, &i.CurrentRevisionID)
+	return i, err
 }
 
 const withdrawMDMStatusSubscriptionAssignments = `-- name: WithdrawMDMStatusSubscriptionAssignments :exec

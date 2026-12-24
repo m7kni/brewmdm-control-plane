@@ -3,7 +3,13 @@ import { Link } from 'react-router'
 import { Button, Input, NativeSelect, NativeSelectOption } from '@m7kni/ui'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import { Panel, Timestamp, validateUUIDIdentifier } from '../../components'
+import {
+  ConsoleAPIError,
+  consoleAPIErrorIsPermission,
+} from '../../lib/console-api-error'
 import { consoleHref } from '../../lib/console-links'
+import { DocumentationLink } from '../../components/documentation-link'
+import { operatorGuideHref } from '../../lib/runbook-links'
 import {
   AuthorisationGroupPicker,
   parseMintResponse,
@@ -14,7 +20,7 @@ import {
 } from '../access/PreauthorisationsPanel'
 
 // renovate: datasource=github-releases depName=m7kni/brewmdm-linux-agent
-const linuxReleaseTag = 'v0.1.1'
+const linuxReleaseTag = 'v0.1.2'
 const releases = 'https://github.com/m7kni/brewmdm-linux-agent/releases'
 
 type Distribution = 'ubuntu' | 'fedora'
@@ -175,15 +181,31 @@ function IssuedToken({
 }
 
 function LinuxToken() {
-  const { hasCapability, deviceGroupScoped } = useCapabilities()
+  const { hasCapability, deviceGroupScoped, linuxEnrolmentDisabled } =
+    useCapabilities()
   const [group, setGroup] = useState('')
   const [busy, setBusy] = useState(false)
-  const [error, setError] = useState(false)
+  const [error, setError] = useState<'permission' | 'failed' | null>(null)
   const [token, setToken] = useState<Token | null>(null)
   if (!hasCapability('device.approve'))
     return (
       <p>
         You need permission to approve device enrolments to issue a Linux token.
+      </p>
+    )
+  if (linuxEnrolmentDisabled)
+    return (
+      <p>
+        Linux enrolment is not configured. Set{' '}
+        <code>BREWMDM_PREAUTHORIZED_ENROLLMENT_LOOKUP_KEY</code> and{' '}
+        <code>BREWMDM_PREAUTHORIZED_ENROLLMENT_LOOKUP_KEY_VERSION</code> on the
+        server and restart it. See{' '}
+        <DocumentationLink
+          href={operatorGuideHref('pre-authorised-enrolment-custody')}
+        >
+          Configure pre-authorised enrolment
+        </DocumentationLink>
+        .
       </p>
     )
   if (token)
@@ -198,7 +220,7 @@ function LinuxToken() {
     )
   async function issue() {
     setBusy(true)
-    setError(false)
+    setError(null)
     const expiresAt =
       new Date(Date.now() + 60 * 60_000).toISOString().slice(0, 19) + 'Z'
     const terms = {
@@ -227,8 +249,12 @@ function LinuxToken() {
       )
         throw new Error('Unexpected Linux authorisation')
       setToken({ id: item.id, capability: item.capability, expiresAt, group })
-    } catch {
-      setError(true)
+    } catch (cause) {
+      setError(
+        cause instanceof ConsoleAPIError && consoleAPIErrorIsPermission(cause)
+          ? 'permission'
+          : 'failed',
+      )
     } finally {
       setBusy(false)
     }
@@ -266,8 +292,9 @@ function LinuxToken() {
       </div>
       {error ? (
         <p role="alert">
-          Could not confirm token creation. Check Pre-authorisations and revoke
-          any unused token before trying again. Check your session and group.
+          {error === 'permission'
+            ? 'Check that you are signed in and have permission to approve device enrolments.'
+            : 'Could not confirm token creation. Check Pre-authorisations and revoke any unused token before trying again.'}
         </p>
       ) : null}
     </>
@@ -279,7 +306,7 @@ export function LinuxEnrolment() {
   const [address, setAddress] = useState('')
   const [notice, setNotice] = useState('')
   const script = commands(distribution, address)
-  const { hasCapability } = useCapabilities()
+  const { hasCapability, linuxEnrolmentDisabled } = useCapabilities()
   async function copy() {
     try {
       await navigator.clipboard.writeText(script)
@@ -366,7 +393,7 @@ export function LinuxEnrolment() {
         {notice ? <p role="status">{notice}</p> : null}
         <h3>2. Enrol with a single-use token</h3>
         <LinuxToken />
-        {hasCapability('device.approve') ? (
+        {hasCapability('device.approve') && !linuxEnrolmentDisabled ? (
           <p>
             To check or revoke an unused token, open{' '}
             <Link

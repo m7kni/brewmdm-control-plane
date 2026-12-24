@@ -69,6 +69,7 @@ import type {
   OperationDetailV1,
   CaskUpgradePolicy,
   OperationKind,
+  ClosedTap,
   OperationListFilters,
   OperationListSort,
   OperationSummaryV1,
@@ -820,7 +821,11 @@ export function OperationCreatePanel({
           />
         </Field>
       </div>
-      <Field id="operation-target-mode" label="Target selection">
+      <Field
+        id="operation-target-mode"
+        label="Target selection"
+        hint="Choose Macs only. For Linux, open the device’s Software tab to change one formula."
+      >
         <NativeSelect
           value={targetMode}
           disabled={disabled}
@@ -1415,6 +1420,9 @@ export function OperationTargetFilters({
               Completed successfully
             </NativeSelectOption>
             <NativeSelectOption value="failed">Failed</NativeSelectOption>
+            <NativeSelectOption value="requester-ended">
+              Requester no longer has access
+            </NativeSelectOption>
             <NativeSelectOption value="authority-revoked">
               Authority revoked
             </NativeSelectOption>
@@ -1592,6 +1600,7 @@ function targetDispositionTone(
     return 'danger'
   if (
     disposition === 'authority-revoked' ||
+    disposition === 'requester-ended' ||
     disposition === 'expired' ||
     disposition === 'policy-changed'
   )
@@ -1666,4 +1675,25 @@ function targetStateTone(
     return 'danger'
   if (state === 'cancelled' || state === 'expired') return 'warn'
   return 'info'
+}
+
+export function ClosedTaps({
+  items,
+}: {
+  readonly items: readonly ClosedTap[]
+}) {
+  if (items.length === 0) return null
+  return (
+    <section>
+      <h3>Recently closed taps</h3>
+      <ul>
+        {items.map((tap) => (
+          <li key={tap.operationId + tap.endpointId}>
+            {tap.tapName} on {tap.endpointId}.{' '}
+            {terminalDispositionPresentation(tap.reason)}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
 }

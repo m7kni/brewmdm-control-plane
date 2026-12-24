@@ -1,11 +1,17 @@
 import { useState } from 'react'
-import { Button } from '../../components'
+import {
+  Button,
+  ConfirmWithBlastRadius,
+  type ConfirmationImpact,
+} from '../../components'
 import { readCSRFCookie } from '../../lib/session-elevation'
 import { stepUpRecoveryMessage, stepUpRequiredCode } from '../../lib/step-up'
-import { ConfirmedAction } from '../runtime-settings/ConfirmedAction'
+import { gitResourceKinds } from './git-resource-kinds'
 
 /** The reviewed plan as the server sent it: exactly what apply takes. */
 export type ReviewedGitPlan = {
+  repository: string
+  environment: string
   bundle: { root: unknown; files: unknown[] }
   plan: {
     sourceRevision: string
@@ -22,6 +28,7 @@ export type AppRemoval = {
   unidentified?: number
 }
 type PlannedChange = {
+  kind: string
   key: string
   action: string
   members?: { appRemovals?: AppRemoval[] }
@@ -34,16 +41,6 @@ export const laterAppRemovals = 'later-app-removals'
 export type ApplyOutcome =
   { applied: number } | { error: string; planAgain?: boolean }
 
-export function planCounts(entries: { action: string }[]) {
-  const count = (...actions: string[]) =>
-    entries.filter(({ action }) => actions.includes(action)).length
-  return {
-    created: count('create'),
-    changed: count('update', 'adopt'),
-    deleted: count('delete'),
-  }
-}
-
 /** The devices an app removal takes the app from, in words. */
 export function removalTargets(removal: AppRemoval) {
   const count =
@@ -55,25 +52,6 @@ export function removalTargets(removal: AppRemoval) {
       : []),
   ].join(', ')
   return `${count} ${count === 1 ? 'device' : 'devices'} (${targets})`
-}
-
-/** What the person confirms: the resources written and the apps devices lose. */
-export function applyConsequence(entries: PlannedChange[]) {
-  const { created, changed, deleted } = planCounts(entries)
-  const removals = entries
-    .flatMap((entry) => entry.members?.appRemovals ?? [])
-    .map(
-      (removal) =>
-        ` It removes the app ${removal.bundleIdentifier} from ${removalTargets(removal)}.`,
-    )
-  const rules = entries
-    .filter((entry) => entry.notes?.includes(laterAppRemovals))
-    .map(({ key }) => key)
-  const later =
-    rules.length > 0
-      ? ` It changes the rule of dynamic groups that have an App Store app assigned: ${rules.join(', ')}. A device that no longer matches can lose the app later, and this plan cannot list those devices.`
-      : ''
-  return `This creates ${created}, changes ${changed} and deletes ${deleted} resources on this installation. Resources with no change are then managed from Git too.${removals.join('')}${later}`
 }
 
 const refusals = new Map([
@@ -171,9 +149,10 @@ export function ApplyGitPlanView({
   reviewed: ReviewedGitPlan
   outcome?: ApplyOutcome
   busy: boolean
-  onApply: () => void
+  onApply: () => Promise<void>
   onPlanAgain: () => void
 }) {
+  const [confirming, setConfirming] = useState(false)
   if (outcome && 'applied' in outcome)
     return (
       <p role="status">
@@ -181,25 +160,112 @@ export function ApplyGitPlanView({
         <code className="break-all">{reviewed.plan.sourceRevision}</code>.
       </p>
     )
+  const { entries, sourceRevision } = reviewed.plan
+  const created = entries.filter(({ action }) => action === 'create').length
+  const changed = entries.filter(
+    ({ action }) => action === 'update' || action === 'adopt',
+  ).length
+  const deletions = entries.filter(({ action }) => action === 'delete')
+  const removals = entries.flatMap((entry) =>
+    (entry.members?.appRemovals ?? []).map((removal) => ({ entry, removal })),
+  )
+  const rules = entries.filter((entry) =>
+    entry.notes?.includes(laterAppRemovals),
+  )
+  const consequences = [
+    deletions.length ? 'Deleted resources must be recreated separately.' : '',
+    removals.length || rules.length
+      ? 'Reinstalling an app does not restore data removed with it.'
+      : '',
+  ].filter(Boolean)
+  const description =
+    'Apply the reviewed changes on this installation. Resources with no change are then managed from Git too.'
+  const impact: ConfirmationImpact = consequences.length
+    ? { kind: 'irreversible', description, notUndone: consequences.join(' ') }
+    : { kind: 'fleet-change', description }
+  async function confirm() {
+    try {
+      await onApply()
+    } finally {
+      setConfirming(false)
+    }
+  }
   return (
     <>
       {outcome ? <p role="alert">{outcome.error}</p> : null}
       {outcome?.planAgain ? (
         <Button onClick={onPlanAgain}>Prepare again</Button>
       ) : (
-        <ConfirmedAction
-          label="Apply plan"
-          confirm="Apply"
-          consequence={applyConsequence(reviewed.plan.entries)}
-          busy={busy}
-          onConfirm={onApply}
-        />
+        <>
+          <Button
+            variant="secondary"
+            disabled={busy}
+            onClick={() => setConfirming(true)}
+          >
+            Apply plan
+          </Button>
+          <ConfirmWithBlastRadius
+            open={confirming}
+            title="Apply Git plan"
+            actionLabel="Apply"
+            object={{
+              kind: 'Repository and environment',
+              name: `${reviewed.repository} · ${reviewed.environment}`,
+            }}
+            blastRadius={`${created} to create, ${changed} to change and ${deletions.length} to delete.`}
+            impact={impact}
+            busy={busy}
+            onCancel={() => setConfirming(false)}
+            onConfirm={() => void confirm()}
+          >
+            <p>
+              Commit <code className="break-all">{sourceRevision}</code>
+            </p>
+            {deletions.length ? (
+              <>
+                <p>Resources to delete</p>
+                <ul>
+                  {deletions.map(({ kind, key }) => (
+                    <li key={`${kind}:${key}`}>
+                      {gitResourceKinds.get(kind) ?? kind} <code>{key}</code>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : null}
+            {removals.length ? (
+              <>
+                <p>Apps to remove from devices</p>
+                <ul>
+                  {removals.map(({ entry, removal }) => (
+                    <li
+                      key={`${entry.kind}:${entry.key}:${removal.bundleIdentifier}`}
+                    >
+                      <code>{removal.bundleIdentifier}</code> from{' '}
+                      <span className="break-all">
+                        {removalTargets(removal)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : null}
+            {rules.length ? (
+              <p>
+                A device that no longer matches a changed rule can lose an App
+                Store app later. This plan cannot list those devices. Affected
+                dynamic groups{' '}
+                <code>{rules.map(({ key }) => key).join(', ')}</code>.
+              </p>
+            ) : null}
+          </ConfirmWithBlastRadius>
+        </>
       )}
     </>
   )
 }
 
-/** Mount with the plan digest as its key: one reviewed plan, one retry key. */
+/** The plan result is keyed by its digest, so each reviewed plan has one retry key. */
 export function ApplyGitPlan({
   reviewed,
   onPlanAgain,
@@ -223,7 +289,7 @@ export function ApplyGitPlan({
       reviewed={reviewed}
       outcome={outcome}
       busy={busy}
-      onApply={() => void apply()}
+      onApply={apply}
       onPlanAgain={onPlanAgain}
     />
   )

@@ -2,11 +2,11 @@
 WITH inserted AS (
     INSERT INTO mdm_declarations (id, declaration_class, declaration_type, identifier, origin)
     VALUES (sqlc.arg(id), sqlc.arg(declaration_class), sqlc.arg(declaration_type), sqlc.arg(identifier), 'status_subscription')
-    ON CONFLICT (identifier) DO NOTHING RETURNING id
+    ON CONFLICT (identifier) DO NOTHING RETURNING id, current_revision_id
 )
-SELECT id FROM inserted
+SELECT id, current_revision_id FROM inserted
 UNION ALL
-SELECT id FROM mdm_declarations WHERE identifier = sqlc.arg(identifier) AND origin = 'status_subscription'
+SELECT id, current_revision_id FROM mdm_declarations WHERE identifier = sqlc.arg(identifier) AND origin = 'status_subscription'
 LIMIT 1;
 
 -- name: WithdrawMDMStatusSubscriptionAssignments :exec
@@ -21,7 +21,7 @@ SELECT enrolment.id FROM mdm_enrolments enrolment
 JOIN mdm_enrolment_declarative_state state ON state.enrolment_id = enrolment.id
 WHERE enrolment.enabled AND NOT enrolment.checked_out
 AND enrolment.id > sqlc.arg(after_id)::uuid
-ORDER BY enrolment.id LIMIT 128;
+ORDER BY enrolment.id LIMIT sqlc.arg(page_size)::int;
 
 -- name: GetMDMAutomaticDeclarativeSync :one
 SELECT device.authentication_generation, sync.queue_id,
@@ -45,7 +45,7 @@ WHERE queue.enrolment_id=sqlc.arg(enrolment_id) AND queue.state IN ('queued','in
  -- not a search through retained coverage or operator receipts.
  AND (
      SELECT coverage.is_automatic OR queue.id=sqlc.narg(tracked_queue_id)::uuid
-         OR (queue.state='queued' AND queue.attempts=0 AND queue.sent_at IS NULL)
+         OR (NOT sqlc.arg(automatic_only)::boolean AND queue.state='queued' AND queue.attempts=0 AND queue.sent_at IS NULL)
      FROM mdm_automatic_declarative_sync_coverage coverage
      JOIN mdm_commands command ON command.id=queue.command_id AND command.request_type='DeclarativeManagement'
      WHERE coverage.queue_id=queue.id AND coverage.enrolment_id=queue.enrolment_id
@@ -57,8 +57,8 @@ WHERE queue.enrolment_id=sqlc.arg(enrolment_id) AND queue.state IN ('queued','in
 ORDER BY queue.queue_position LIMIT 1 FOR UPDATE OF queue;
 
 -- name: RecordMDMAutomaticDeclarativeSyncCoverage :exec
-INSERT INTO mdm_automatic_declarative_sync_coverage (queue_id, enrolment_id, authentication_generation, declarations_token, is_automatic)
-VALUES (sqlc.arg(queue_id), sqlc.arg(enrolment_id), sqlc.arg(authentication_generation), sqlc.arg(declarations_token), sqlc.arg(is_automatic)::boolean);
+INSERT INTO mdm_automatic_declarative_sync_coverage (queue_id, enrolment_id, authentication_generation, declarations_token, is_automatic, first_enable)
+VALUES (sqlc.arg(queue_id), sqlc.arg(enrolment_id), sqlc.arg(authentication_generation), sqlc.arg(declarations_token), sqlc.arg(is_automatic)::boolean, sqlc.arg(first_enable)::boolean);
 
 -- name: RecordMDMAutomaticDeclarativeSync :exec
 INSERT INTO mdm_automatic_declarative_syncs (enrolment_id, authentication_generation, queue_id, declarations_token)

@@ -1,6 +1,7 @@
 package posture
 
 import (
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"testing"
 	"time"
 
@@ -24,7 +25,7 @@ func TestMacOSPostureRequiresSecurityInfoAcknowledgedOnCurrentQueue(t *testing.T
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := queue.Enqueue(ctx, command.QueueCommand{EnrolmentID: mac, UUID: id, RequestType: "SecurityInfo", Raw: raw, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+		if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), command.QueueCommand{EnrolmentID: mac, UUID: id, RequestType: "SecurityInfo", Raw: raw, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 			t.Fatal(err)
 		}
 		served, err := queue.ReportAndNext(ctx, mac, command.Result{Status: "Idle"})

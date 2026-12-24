@@ -1,3 +1,4 @@
+import type { ConsoleReadOptions } from '../../lib/console-poll.ts'
 // Strict client for managed-package self-service (issue 1573): an Owner's offers
 // of a catalogue item to a device group, and the requests Macs made for them.
 import { versionPolicies, type VersionPolicy } from './package-catalogue-api.ts'
@@ -165,7 +166,11 @@ export interface StoreRequestPage {
 }
 
 export interface SelfServiceTransport {
-  readonly read: (path: string, signal?: AbortSignal) => Promise<unknown>
+  readonly read: (
+    path: string,
+    signal?: AbortSignal,
+    options?: ConsoleReadOptions,
+  ) => Promise<unknown>
   readonly submit: (
     path: string,
     body: unknown,
@@ -203,6 +208,7 @@ export function createSelfServiceAPI(transport: SelfServiceTransport) {
     cursor: string | undefined,
     mac: SelfServiceRequestScope | undefined,
     parse: (item: unknown) => T,
+    options?: ConsoleReadOptions,
   ): Promise<{
     readonly items: readonly T[]
     readonly nextCursor: string | null
@@ -214,7 +220,11 @@ export function createSelfServiceAPI(transport: SelfServiceTransport) {
       ...(cursor === undefined ? [] : [`cursor=${encodeURIComponent(cursor)}`]),
     ].join('&')
     const r = exact(
-      await transport.read(query === '' ? path : `${path}?${query}`),
+      await transport.read(
+        query === '' ? path : `${path}?${query}`,
+        undefined,
+        options,
+      ),
       ['items', 'nextCursor'],
     )
     const nextCursor = maybe(r.nextCursor, text)
@@ -287,16 +297,28 @@ export function createSelfServiceAPI(transport: SelfServiceTransport) {
     async readRequests(
       cursor?: string,
       mac?: SelfServiceRequestScope,
+      options?: ConsoleReadOptions,
     ): Promise<SelfServiceRequestPage> {
-      return readPage(requestsPath, cursor, mac, (item) =>
-        parseSelfServiceRequest(item, true),
+      return readPage(
+        requestsPath,
+        cursor,
+        mac,
+        (item) => parseSelfServiceRequest(item, true),
+        options,
       )
     },
     async readStoreRequests(
       cursor?: string,
       mac?: SelfServiceRequestScope,
+      options?: ConsoleReadOptions,
     ): Promise<StoreRequestPage> {
-      return readPage(storeRequestsPath, cursor, mac, parseStoreRequest)
+      return readPage(
+        storeRequestsPath,
+        cursor,
+        mac,
+        parseStoreRequest,
+        options,
+      )
     },
     approve: (id: string) => decide(id, 'approval', {}),
     reject: (id: string, reason: string) => decide(id, 'rejection', { reason }),

@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"testing"
 	"time"
 
@@ -137,7 +138,7 @@ func TestScheduledAlarmOrderingAcrossApplicationAndDatabaseClocks(t *testing.T) 
 				if err != nil {
 					t.Fatal(err)
 				}
-				if err = queue.Enqueue(ctx, mdmcommand.QueueCommand{EnrolmentID: enrolment, UUID: id, RequestType: "SecurityInfo", Raw: raw, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+				if err = queue.Enqueue(ctx, commandorigin.Automatic("fixture"), mdmcommand.QueueCommand{EnrolmentID: enrolment, UUID: id, RequestType: "SecurityInfo", Raw: raw, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 					t.Fatal(err)
 				}
 				if reply, err := queue.ReportAndNext(ctx, enrolment, mdmcommand.Result{Status: "Idle"}); err != nil || reply.Command == nil || reply.Command.UUID != id {

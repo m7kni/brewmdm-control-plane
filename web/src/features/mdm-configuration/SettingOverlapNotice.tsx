@@ -1,6 +1,12 @@
 import { useContext, useEffect, useState, type ReactNode } from 'react'
+import { Link } from 'react-router'
 import { CapabilityContext } from '../../auth/CapabilityContext'
 import { Button, StatusWord } from '../../components'
+import {
+  deviceRecordHref,
+  effectiveConfigurationAnchor,
+} from '../device-record/device-record-addressing'
+import { mdmEnrolmentName } from '../fleet/all-devices-model'
 import { ownerApi } from '../fleet/device-detail-shared'
 import { allMacOSDevices } from '../mdm-cohorts/cohort-api'
 import {
@@ -15,6 +21,7 @@ import {
 } from './effective-configuration'
 import type { MDMGroupSettingOverlapsQuery } from '../../admin-api'
 import type { GroupSettingOverlaps, MDMConfigurationData } from './parser'
+import { useOverlapPayloadTitles } from './use-overlap-payload-titles'
 
 // At most this many target devices are read for a warning after one
 // assignment; the device's own effective configuration lists the rest.
@@ -170,11 +177,16 @@ export function SettingOverlapWarnings({
   readonly clashes?: readonly ClashWarning[]
   readonly evaluation?: 'settled' | 'checking' | 'unfinished'
 }) {
+  const shownClashes = clashes.slice(0, maximumWarningReads)
+  const names = useWarningEnrolmentNames([...shownClashes, ...warnings])
+  const titles = useOverlapPayloadTitles(
+    warnings.length > 0 || clashes.length > 0,
+  )
   if (warnings.length === 0 && clashes.length === 0 && evaluation === 'settled')
     return null
   return (
     <div role="status" aria-label="Overlapping settings" className="text-sm">
-      <ClashList clashes={clashes} />
+      <ClashList clashes={shownClashes} names={names} titles={titles} />
       {warnings.length === 0 ? null : (
         <p className="m-0">
           <StatusWord status="warn" /> The assignment was made, but another
@@ -189,14 +201,7 @@ export function SettingOverlapWarnings({
             : "The assignment is still being evaluated, so overlaps may not be listed yet. Check the device's effective configuration later."}
         </p>
       )}
-      <ul className="m-0">
-        {warnings.map((warning) => (
-          <li key={`${warning.enrolmentId}:${warning.setting}`}>
-            <span className="font-mono">{warning.enrolmentId}</span>:{' '}
-            {warningText(warning)}
-          </li>
-        ))}
-      </ul>
+      <OverlapList warnings={warnings} names={names} titles={titles} />
     </div>
   )
 }
@@ -441,8 +446,10 @@ export function PublishedOverlapNotices({
 
 function LayerIdentityOverlapList({
   view,
+  names,
 }: {
   readonly view: GroupSettingOverlaps
+  readonly names: OverlapLabels
 }) {
   const rows = view.layerIdentityOverlaps ?? []
   if (rows.length === 0) return null
@@ -455,11 +462,7 @@ function LayerIdentityOverlapList({
       <ul>
         {rows.map((row) => (
           <li key={`${row.enrolmentId}:${row.key}:${row.otherAssignmentId}`}>
-            <a
-              href={`/devices/enrolments/${row.enrolmentId}?tab=configuration`}
-            >
-              {row.enrolmentId}
-            </a>{' '}
+            <OverlapDeviceLink enrolmentId={row.enrolmentId} names={names} />{' '}
             {row.key}:{' '}
             {row.otherSelector === 'all-devices'
               ? 'standing all devices'
@@ -475,7 +478,13 @@ function LayerIdentityOverlapList({
 
 // A cohort publish of a declaration that an all-devices assignment of the same
 // declaration also reaches: the device holds two sources of it.
-function FleetClaimList({ view }: { readonly view: GroupSettingOverlaps }) {
+function FleetClaimList({
+  view,
+  names,
+}: {
+  readonly view: GroupSettingOverlaps
+  readonly names: OverlapLabels
+}) {
   const rows = view.fleetClaims ?? []
   if (rows.length === 0) return null
   return (
@@ -488,11 +497,7 @@ function FleetClaimList({ view }: { readonly view: GroupSettingOverlaps }) {
       <ul>
         {rows.map((row) => (
           <li key={`${row.enrolmentId}:${row.assignmentId}`}>
-            <a
-              href={`/devices/enrolments/${row.enrolmentId}?tab=configuration`}
-            >
-              {row.enrolmentId}
-            </a>{' '}
+            <OverlapDeviceLink enrolmentId={row.enrolmentId} names={names} />{' '}
             {row.key}: standing all devices assignment {row.assignmentId},
             revision {row.revision}.
           </li>
@@ -506,13 +511,109 @@ function overlappingMembers(view: GroupSettingOverlaps): number {
   return view.affected.filter((member) => member.overlaps.length > 0).length
 }
 
+type OverlapLabels = ReadonlyMap<string, string> | undefined
+
+function useWarningEnrolmentNames(
+  rows: readonly { readonly enrolmentId: string }[],
+) {
+  const capabilities = useContext(CapabilityContext)
+  const identity = capabilities?.sessionIdentity
+  const ids = capabilities?.hasCapability('fleet.read')
+    ? [...new Set(rows.map(({ enrolmentId }) => enrolmentId))]
+        .slice(0, maximumWarningReads)
+        .sort()
+        .join(',')
+    : ''
+  const [read, setRead] = useState<{
+    readonly identity: typeof identity
+    readonly ids: string
+    readonly names: ReadonlyMap<string, string>
+  }>()
+  useEffect(() => {
+    if (ids === '') return
+    const controller = new AbortController()
+    // The enrolment record checks current device scope. The overlap read on
+    // its own grants no access to the label.
+    void Promise.all(
+      ids.split(',').map(async (id) => {
+        try {
+          const { enrolment } = await ownerApi.getMDMEnrolment(id, {
+            signal: controller.signal,
+          })
+          if (enrolment.enrolmentId !== id) return null
+          return [id, mdmEnrolmentName(enrolment, id)] as const
+        } catch {
+          return null
+        }
+      }),
+    ).then((entries) => {
+      if (!controller.signal.aborted)
+        setRead({
+          identity,
+          ids,
+          names: new Map(entries.filter((entry) => entry !== null)),
+        })
+    })
+    return () => controller.abort()
+  }, [identity, ids])
+  return read?.identity === identity && read?.ids === ids
+    ? read.names
+    : undefined
+}
+
+function OverlapDeviceLink({
+  enrolmentId,
+  names,
+}: {
+  readonly enrolmentId: string
+  readonly names: OverlapLabels
+}) {
+  return (
+    <Link
+      to={`${deviceRecordHref('enrolment', enrolmentId, 'configuration')}#${effectiveConfigurationAnchor}`}
+    >
+      {names?.get(enrolmentId) ?? enrolmentId}
+    </Link>
+  )
+}
+
+function OverlapList({
+  warnings,
+  names,
+  titles,
+}: {
+  readonly warnings: readonly AssignmentWarning[]
+  readonly names: OverlapLabels
+  readonly titles: OverlapLabels
+}) {
+  return warnings.length === 0 ? null : (
+    <ul className="m-0">
+      {warnings.map((warning) => (
+        <li key={`${warning.enrolmentId}:${warning.setting}`}>
+          <OverlapDeviceLink enrolmentId={warning.enrolmentId} names={names} />:{' '}
+          {warningText(warning, titles)}
+        </li>
+      ))}
+    </ul>
+  )
+}
+
 // Payloads the device takes only once: named apart from setting overlaps,
 // because nothing combines them.
-function ClashList({ clashes }: { readonly clashes: readonly ClashWarning[] }) {
-  return clashes.slice(0, maximumWarningReads).map(({ enrolmentId, clash }) => (
+function ClashList({
+  clashes,
+  names,
+  titles,
+}: {
+  readonly clashes: readonly ClashWarning[]
+  readonly names: OverlapLabels
+  readonly titles: OverlapLabels
+}) {
+  return clashes.map(({ enrolmentId, clash }) => (
     <p className="m-0" key={`${enrolmentId}:${clash.payloadType}`}>
       <StatusWord status="warn" />{' '}
-      <span className="font-mono">{enrolmentId}</span>: {clashText(clash)}
+      <OverlapDeviceLink enrolmentId={enrolmentId} names={names} />:{' '}
+      {clashText(clash, titles)}
     </p>
   ))
 }
@@ -532,6 +633,22 @@ export function GroupSettingOverlapWarnings({
   readonly state: GroupOverlapState
   readonly standingFleet?: boolean
 }) {
+  const group = state.kind === 'read' ? state.view : undefined
+  const warnings = group === undefined ? [] : groupAssignmentWarnings(group)
+  const clashes = group === undefined ? [] : groupAssignmentClashes(group)
+  const shownClashes = clashes.slice(0, maximumWarningReads)
+  const shown = standingFleet
+    ? warnings
+    : warnings.slice(0, maximumWarningReads)
+  const names = useWarningEnrolmentNames([
+    ...shownClashes,
+    ...shown,
+    ...(group?.layerIdentityOverlaps ?? []),
+    ...(standingFleet ? [] : (group?.fleetClaims ?? [])),
+  ])
+  const titles = useOverlapPayloadTitles(
+    warnings.length > 0 || clashes.length > 0,
+  )
   if (standingFleet) {
     if (state.kind !== 'read') {
       return (
@@ -550,25 +667,14 @@ export function GroupSettingOverlapWarnings({
         {view.pending || view.truncated ? (
           <p>Some evaluation or comparison is still outstanding.</p>
         ) : null}
-        <ClashList clashes={groupAssignmentClashes(view)} />
+        <ClashList clashes={shownClashes} names={names} titles={titles} />
         {overlapping === 0 ? null : (
           <>
             <p>{`${overlapping} compared ${overlapping === 1 ? 'device has' : 'devices have'} overlapping Apple settings.`}</p>
-            <ul>
-              {groupAssignmentWarnings(view).map((warning) => (
-                <li key={`${warning.enrolmentId}:${warning.setting}`}>
-                  <a
-                    href={`/devices/enrolments/${warning.enrolmentId}?tab=configuration`}
-                  >
-                    {warning.enrolmentId}
-                  </a>
-                  : {warningText(warning)}
-                </li>
-              ))}
-            </ul>
+            <OverlapList warnings={shown} names={names} titles={titles} />
           </>
         )}
-        <LayerIdentityOverlapList view={view} />
+        <LayerIdentityOverlapList view={view} names={names} />
       </div>
     )
   }
@@ -594,15 +700,12 @@ export function GroupSettingOverlapWarnings({
           Overlapping settings were not checked: this item sets nothing that can
           be compared with other declarations and profiles.
         </OverlapStatus>
-        <ClashList clashes={groupAssignmentClashes(view)} />
-        <LayerIdentityOverlapList view={view} />
-        <FleetClaimList view={view} />
+        <ClashList clashes={shownClashes} names={names} titles={titles} />
+        <LayerIdentityOverlapList view={view} names={names} />
+        <FleetClaimList view={view} names={names} />
       </>
     )
-  const warnings = groupAssignmentWarnings(view)
-  const clashes = groupAssignmentClashes(view)
   const overlapping = overlappingMembers(view)
-  const shown = warnings.slice(0, maximumWarningReads)
   const total = view.members + view.unmatched + view.agentless
   // A clean result is claimed only for devices that were compared, with nothing
   // left that could still change it.
@@ -615,7 +718,7 @@ export function GroupSettingOverlapWarnings({
     (view.fleetClaims?.length ?? 0) === 0
   return (
     <div role="status" aria-label="Overlapping settings" className="text-sm">
-      <ClashList clashes={clashes} />
+      <ClashList clashes={shownClashes} names={names} titles={titles} />
       {warnings.length === 0 ? null : (
         <p className="m-0">
           <StatusWord status="warn" /> The assignment was made, but{' '}
@@ -681,16 +784,9 @@ export function GroupSettingOverlapWarnings({
             : 'No overlaps found among the settings that could be compared.'}
         </p>
       ) : null}
-      <LayerIdentityOverlapList view={view} />
-      <FleetClaimList view={view} />
-      <ul className="m-0">
-        {shown.map((warning) => (
-          <li key={`${warning.enrolmentId}:${warning.setting}`}>
-            <span className="font-mono">{warning.enrolmentId}</span>:{' '}
-            {warningText(warning)}
-          </li>
-        ))}
-      </ul>
+      <LayerIdentityOverlapList view={view} names={names} />
+      <FleetClaimList view={view} names={names} />
+      <OverlapList warnings={shown} names={names} titles={titles} />
       {warnings.length > shown.length ? (
         <p className="m-0">
           {`${warnings.length - shown.length} more are listed on each device's effective configuration.`}

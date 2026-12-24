@@ -225,6 +225,7 @@ func addMDMEnrolmentReadOpenAPI(document map[string]any, oidcOnly bool) {
 	}
 	schemas["MDMEnrolmentDeclarativeChannel"] = enrolmentDeclarativeChannelSchema()
 	schemas["MDMFleetEnrolmentDetail"] = closedOpenAPIObject([]string{"enrolment", "inventory", "declarativeStatus", "deviceFacts", "actions", "lostMode", "settingsCommands", "channelHold", "personallyOwned", "installedApplications", "certificates"}, map[string]any{"agentPackages": agentPackageHistorySchema(), "agentPackagesTruncated": agentPackageHistoryTruncatedSchema(), "installedApplications": installedApplications, "certificates": certificates, "enrolment": summary, "inventory": inventory, "inventoryAnswers": inventoryAnswers, "intendedDeviceName": intendedDeviceName, "declarativeStatus": map[string]any{"enum": []string{"observed", "unavailable"}}, "deviceFacts": map[string]any{"$ref": "#/components/schemas/MDMTypedDeviceFacts"}, "actions": map[string]any{"type": "array", "items": action}, "lostMode": lostMode, "settingsCommands": settingsCommands, "channelHold": channelHold, "personallyOwned": map[string]any{"type": "boolean"}, "managementApp": closedOpenAPIObject([]string{"appVersion", "lastSeenAt"}, map[string]any{"appVersion": map[string]any{"type": []string{"string", "null"}}, "lastSeenAt": map[string]any{"type": "string", "format": "date-time"}}), "fileVaultReveal": fileVaultReveal, "enrolledBy": enrolledBy, "identity": identity, "removeManagement": removeManagement,
+		"checkInWarning":            map[string]any{"type": "string", "enum": []string{"certificate", "request"}},
 		"managedMigration":          managedMigration,
 		"activationLockAtEnrolment": activationLockAtEnrolment,
 		"timeZoneAtEnrolment":       timeZoneAtEnrolment,
@@ -270,7 +271,7 @@ func addMDMEnrolmentReadOpenAPI(document map[string]any, oidcOnly bool) {
 	})
 	command := closedOpenAPIObject([]string{"commandUuid", "requestType", "queuedAt", "state", "failure"}, map[string]any{
 		"commandUuid": map[string]any{"type": "string"}, "requestType": map[string]any{"type": "string"}, "queuedAt": timestamp,
-		"state":   map[string]any{"enum": []string{"queued", "sent", "acknowledged", "failed", "deferred", "parked", "expired", "cancelled"}},
+		"state":   map[string]any{"enum": []string{"queued", "sent", "acknowledged", "failed", "deferred", "parked", "expired", "cancelled", "requester-ended"}},
 		"failure": map[string]any{"oneOf": []any{failure, null}},
 	})
 	schemas["MDMCommandHistoryPage"] = closedOpenAPIObject([]string{"commands", "nextCursor"}, map[string]any{
@@ -341,6 +342,7 @@ func enrolmentDeclarativeChannelSchema() map[string]any {
 		"preSyncRefusal":   closedOpenAPIObject([]string{"refused", "reason"}, map[string]any{"refused": boolean, "reason": nullableText}),
 		"capabilities":     map[string]any{"enum": []string{"advertised", "not-reported", "unreadable"}},
 		"manifestWithheld": boolean, "manifestRecomputeFailedAt": nullableTime,
+		"maintenanceRetries":     maintenanceRetriesSchema(),
 		"manifestEvaluationKind": map[string]any{"enum": []string{"stale-answer", "evaluation-failed"}},
 		"assignedCount":          map[string]any{"type": "integer", "minimum": 0},
 		"lastReportAt":           nullableTime, "lastFullReportAt": nullableTime,
@@ -357,4 +359,10 @@ func enrolmentDeclarativeChannelSchema() map[string]any {
 		"deviceFacts":    map[string]any{"$ref": "#/components/schemas/MDMTypedDeviceFacts"},
 		"agentPackages":  map[string]any{"type": "array", "maxItems": 0},
 	})
+}
+
+func maintenanceRetriesSchema() map[string]any {
+	return map[string]any{"type": "array", "minItems": 1, "uniqueItems": true,
+		"description": "Scheduled work that failed for this enrolment and will retry on this server. Only the maintenance lease holder reports pending retries. Omitted when none are known locally.",
+		"items":       map[string]any{"type": "string", "enum": []string{"status-subscriptions", "app-configuration", "enterprise-verification", "push-rewake"}}}
 }

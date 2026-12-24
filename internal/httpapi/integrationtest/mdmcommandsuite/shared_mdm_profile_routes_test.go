@@ -16,6 +16,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/httpapi"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/layercompose"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/profiles"
 	appschema "github.com/m7kni/brewmdm-control-plane/internal/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
@@ -26,6 +27,11 @@ type mdmProfileOpenAPIReadiness struct{}
 func (mdmProfileOpenAPIReadiness) Ready(context.Context) error { return nil }
 
 func productionMDMProfileRemovalRouter(t *testing.T, role string) (http.Handler, []byte, []byte, *testdb.Harness) {
+	t.Helper()
+	return profileRemovalRouter(t, role, false)
+}
+
+func profileRemovalRouter(t *testing.T, role string, layered bool) (http.Handler, []byte, []byte, *testdb.Harness) {
 	t.Helper()
 	harness := startMDMProfileRemovalHarness(t)
 	ctx := context.Background()
@@ -57,6 +63,9 @@ func productionMDMProfileRemovalRouter(t *testing.T, role string) (http.Handler,
 	service, err := profiles.NewService(profiles.NewPostgresStore(harness.ApplicationPool(), audit.NewPostgresAppender()), validator)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if layered {
+		service.SetLayerAdapter(layercompose.NewAuthoring(harness.ApplicationPool(), validator, nil))
 	}
 	router := chi.NewRouter()
 	if err := httpapi.MountMDMProfileRoutes(router, httpapi.MDMProfileRoutesConfig{Sessions: auth.NewStore(harness.ApplicationPool()), Service: service, ExpectedOrigin: ownerEnrollmentTestOrigin, UploadBytes: 4096}); err != nil {

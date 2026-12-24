@@ -107,18 +107,50 @@ const assignments = [id(3), id(4)].map((enrolmentId) => ({
   ownership: 'direct',
 }))
 const source = id(5)
+const profileRevisionIds = [source, id(36), id(37), id(38), id(39), id(40)]
+const profileUUIDs = (contents: string) =>
+  [...contents.matchAll(/<key>PayloadUUID<\/key><string>([^<]+)/gu)].map(
+    (match) => match[1],
+  )
+let groupProfileSource = source
+let groupProfileRevision = 1
+let competingRevision = false
+const failedDeliveryKeys = new Map<string, string>()
+const profileDeliveryAttempts: string[] = []
+let lostReplacement: {
+  readonly key: string
+  readonly path: string
+  readonly body: string
+  readonly receipt: {
+    readonly profileId: string
+    readonly revision: number
+    readonly previousProfileId: string
+    readonly reinstall: false
+    readonly workloads: readonly string[]
+    readonly standingAssignments: readonly string[]
+  }
+} | null = null
+let libraryReads = 0
+let currentGroupProfile = ''
 const revision = id(6)
 const newPath = '/library/configuration/new'
 const libraryPath = '/library?search=Fixture+profile'
 const editPath = `/library/configuration/declaration/${source}/edit`
 const sessionIdentity = {}
 const allDevicesScenario = fixtureMode === 'all-devices'
+const directProfileRetry = fixtureMode === 'direct-profile-retry'
+const profileRevisions =
+  fixtureMode === 'profile-revisions' || directProfileRetry
+const groupOnly =
+  fixtureMode === 'group-only' ||
+  fixtureMode === 'no-group-read' ||
+  profileRevisions
 const previewRetry = fixtureMode === 'preview-retry'
 let previewAttempts = 0
 let publicationAttempts = 0
 const directTargets: unknown[] = []
 const retryEvidence = document.documentElement.dataset
-if (previewRetry) retryEvidence.publicationAttempts = '0'
+if (previewRetry || groupOnly) retryEvidence.publicationAttempts = '0'
 const withdrawalFixture = fixtureMode.startsWith('withdraw')
 const deadlineScenario = fixtureMode === 'withdraw-deadline'
 const withdrawalKind = deadlineScenario ? 'declaration' : 'profile'
@@ -309,6 +341,25 @@ window.fetch = async (input, init) => {
         },
       })
     case '/api/v1/mdm/builder/library':
+      if (profileRevisions && url.searchParams.has('configurationId')) {
+        retryEvidence.libraryRead =
+          url.searchParams.get('configurationId') ?? ''
+        retryEvidence.libraryReads = String(++libraryReads)
+        return Response.json({
+          ...libraryResponse,
+          items: [
+            {
+              ...libraryResponse.items[0],
+              id: groupProfileSource,
+              revisionId: groupProfileSource,
+              revisionCount: groupProfileRevision,
+              libraryRevision: groupProfileRevision,
+              identifier,
+              payloadTypes: [profile.payloadType],
+            },
+          ],
+        })
+      }
       if (walk && !profilePublished) return Response.json(libraryResponse)
       if (!profilePublished || archived)
         return Response.json({ status: 'empty', readAt: date, items: [] })
@@ -431,12 +482,17 @@ window.fetch = async (input, init) => {
         sources: [],
         devices: [],
         groups:
-          walk || allDevicesScenario || previewRetry ? [builtIn, group] : [],
+          walk || allDevicesScenario || previewRetry || groupOnly
+            ? [builtIn, group]
+            : [],
         workloads: assigned,
       })
     case '/api/v1/mdm/cohorts/previews': {
       if (
-        (!allDevicesScenario && !previewRetry && !withdrawalFixture) ||
+        (!groupOnly &&
+          !allDevicesScenario &&
+          !previewRetry &&
+          !withdrawalFixture) ||
         init?.method !== 'POST' ||
         typeof init.body !== 'string'
       )
@@ -445,7 +501,7 @@ window.fetch = async (input, init) => {
       const workload = workloads[0]
       if (
         workloads.length !== 1 ||
-        workload.sourceId !== source ||
+        workload.sourceId !== (groupOnly ? groupProfileSource : source) ||
         workload.kind !== (deadlineScenario ? 'update-policy' : 'profile')
       )
         break
@@ -492,8 +548,9 @@ window.fetch = async (input, init) => {
       }
       if (
         JSON.stringify(workload.includeGroups) !==
-          JSON.stringify([builtIn.id]) ||
-        JSON.stringify(workload.excludeGroups) !== JSON.stringify([group.id])
+          JSON.stringify([groupOnly ? group.id : builtIn.id]) ||
+        JSON.stringify(workload.excludeGroups) !==
+          JSON.stringify(groupOnly ? [] : [group.id])
       )
         break
       if (previewRetry) {
@@ -501,6 +558,11 @@ window.fetch = async (input, init) => {
         if (previewAttempts === 1) return new Response(null, { status: 503 })
       }
       previewed = workloads
+      if (groupOnly) retryEvidence.previewSource = workload.sourceId
+      if (profileRevisions && assigned.length > 0)
+        retryEvidence.reusedWorkload = String(
+          workload.id === (assigned[0] as { id: string }).id,
+        )
       return Response.json({
         id: id(14),
         asOf: date,
@@ -520,7 +582,7 @@ window.fetch = async (input, init) => {
       })
     }
     case `/api/v1/mdm/cohorts/previews/${id(14)}`:
-      if (!previewRetry || previewed.length !== 1) break
+      if ((!previewRetry && !groupOnly) || previewed.length !== 1) break
       return Response.json({
         items: [
           { enrolmentId: id(20), class: 'included', delta: 'add' },
@@ -532,7 +594,7 @@ window.fetch = async (input, init) => {
           workloadId: (previewed[0] as { id: string }).id,
           kind: 'profile',
           previousRevision: '',
-          desiredRevision: source,
+          desiredRevision: groupOnly ? groupProfileSource : source,
           reasons: [],
           sources: [],
           observation: '',
@@ -545,10 +607,10 @@ window.fetch = async (input, init) => {
         complete: true,
       })
     case `/api/v1/mdm/cohorts/previews/${id(14)}/publish`:
-      if (previewRetry && init?.method === 'POST')
+      if ((previewRetry || groupOnly) && init?.method === 'POST')
         retryEvidence.publicationAttempts = String(++publicationAttempts)
       if (
-        !allDevicesScenario ||
+        (!groupOnly && !allDevicesScenario) ||
         init?.method !== 'POST' ||
         previewed.length !== 1
       )
@@ -576,9 +638,100 @@ window.fetch = async (input, init) => {
         reconciledAt: null,
         observationUnknown: 2,
       })
-    case '/api/v1/mdm/profiles':
+    case `/api/v1/mdm/profiles/library/${source}/revisions`:
+    case `/api/v1/mdm/profiles/library/${id(36)}/revisions`:
+    case `/api/v1/mdm/profiles/library/${id(37)}/revisions`:
+    case `/api/v1/mdm/profiles/library/${id(38)}/revisions`:
+    case `/api/v1/mdm/profiles/library/${id(39)}/revisions`: {
+      if (!groupOnly || init?.method !== 'POST') break
+      const body = String(init.body)
+      const key = headers.get('Idempotency-Key')
+      if (lostReplacement !== null && lostReplacement.key === key) {
+        if (
+          lostReplacement.path !== url.pathname ||
+          lostReplacement.body !== body
+        )
+          return Response.json({ error: 'invalid-state' }, { status: 409 })
+        retryEvidence.retriedSameReplacement = 'true'
+        return Response.json(lostReplacement.receipt, { status: 201 })
+      }
+      const { profile, expectedRevision, reinstall } = JSON.parse(body)
+      const contents = atob(profile)
+      const uuids = profileUUIDs(contents)
+      const priorUUIDs = profileUUIDs(atob(currentGroupProfile))
+      if (competingRevision || expectedRevision !== groupProfileRevision)
+        return Response.json({ error: 'invalid-state' }, { status: 409 })
       if (
-        walk &&
+        url.pathname !==
+          `/api/v1/mdm/profiles/library/${groupProfileSource}/revisions` ||
+        reinstall !== false ||
+        (groupProfileRevision === 1 &&
+          !contents.includes('<string>Revised sign-in options</string>')) ||
+        !contents.includes('<string>example.test.targets</string>') ||
+        uuids.length !== 2 ||
+        uuids.some((uuid, index) => uuid === priorUUIDs[index])
+      )
+        break
+      const previousProfileId = groupProfileSource
+      currentGroupProfile = profile
+      groupProfileSource = profileRevisionIds[groupProfileRevision++]!
+      retryEvidence.savedRevision = String(groupProfileRevision)
+      const receipt = {
+        profileId: groupProfileSource,
+        revision: groupProfileRevision,
+        previousProfileId,
+        reinstall: false as const,
+        workloads: [],
+        standingAssignments: [],
+      }
+      if (directProfileRetry && groupProfileRevision === 2 && key !== null) {
+        lostReplacement = { key, body, path: url.pathname, receipt }
+        return Response.json({ error: 'unavailable' }, { status: 503 })
+      }
+      return Response.json(receipt, { status: 201 })
+    }
+    case '/api/v1/mdm/profiles':
+      if (groupOnly && init?.method === 'POST') {
+        const body = JSON.parse(String(init.body))
+        retryEvidence.profileWrites = String(
+          Number(retryEvidence.profileWrites ?? 0) + 1,
+        )
+        if ('enrolmentId' in body) {
+          retryEvidence.directDelivery = 'true'
+          if (profileRevisions) {
+            if (currentGroupProfile === '') currentGroupProfile = body.profile
+            const matches = body.profile === currentGroupProfile
+            retryEvidence.directProfile = matches
+              ? 'saved-revision'
+              : 'different-bytes'
+            if (!matches)
+              return Response.json(
+                { error: 'invalid-state', cause: 'profile-uuid-reused' },
+                { status: 409 },
+              )
+            const attempt = `${groupProfileRevision}:${body.enrolmentId}`
+            profileDeliveryAttempts.push(attempt)
+            retryEvidence.directAttempts = JSON.stringify(
+              profileDeliveryAttempts,
+            )
+            if (
+              (directProfileRetry && groupProfileRevision === 1) ||
+              ((groupProfileRevision === 2 || groupProfileRevision === 3) &&
+                body.enrolmentId === id(2))
+            ) {
+              const key = headers.get('Idempotency-Key')
+              const failedKey = failedDeliveryKeys.get(attempt)
+              if (failedKey === undefined && key !== null) {
+                failedDeliveryKeys.set(attempt, key)
+                return Response.json({ error: 'unavailable' }, { status: 503 })
+              }
+              retryEvidence.retriedSameDelivery = String(key === failedKey)
+            }
+          }
+        }
+      }
+      if (
+        (walk || groupOnly) &&
         init?.method === 'POST' &&
         !JSON.parse(String(init.body)).enrolmentId
       ) {
@@ -589,6 +742,9 @@ window.fetch = async (input, init) => {
         )
           break
         profilePublished = true
+        if (groupOnly) {
+          currentGroupProfile = body.profile
+        }
         return Response.json({ profileId: source }, { status: 201 })
       }
       if (init?.method !== 'POST') break
@@ -600,9 +756,11 @@ window.fetch = async (input, init) => {
       return Response.json(
         {
           id: id(8),
-          profileId: source,
+          profileId: profileRevisions ? groupProfileSource : source,
           profileIdentifier: identifier,
-          profileUuid: revision,
+          profileUuid: profileRevisions
+            ? profileUUIDs(atob(currentGroupProfile))[0]
+            : revision,
           displayName: 'Fixture profile',
           commandUuid: null,
           source: 'raw_upload',
@@ -834,8 +992,11 @@ function render(identity: object) {
         fixtureMode === 'block-app-fleet' ||
         deferBlockSave
           ? blockCapabilities
-          : walk
+          : walk || groupOnly
             ? [
+                ...(fixtureMode === 'group-only' || profileRevisions
+                  ? ['device-groups.read' as const]
+                  : []),
                 'fleet.read',
                 'operations.read',
                 'operations.create',
@@ -852,6 +1013,11 @@ function render(identity: object) {
     </CapabilityProvider>,
   )
 }
+if (profileRevisions)
+  window.addEventListener('fixture-competing-revision', () => {
+    competingRevision = true
+  })
+
 const sessionClient = createAuthClient({ bindSearchReads: true })
 render(blockMode ? await sessionClient.getSession() : sessionIdentity)
 if (fixtureMode === 'block-session-replaced') {

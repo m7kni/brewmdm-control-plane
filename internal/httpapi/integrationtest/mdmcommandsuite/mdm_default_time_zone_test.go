@@ -3,6 +3,7 @@ package mdmcommandsuite
 import (
 	"bytes"
 	"encoding/json"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -172,7 +173,7 @@ func TestMDMDefaultTimeZoneReachesTheDeviceRecord(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := queue.Enqueue(t.Context(), command.QueueCommand{EnrolmentID: id, UUID: uid, RequestType: "DeviceInformation", Raw: raw, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+		if err := queue.Enqueue(t.Context(), commandorigin.Automatic("fixture"), command.QueueCommand{EnrolmentID: id, UUID: uid, RequestType: "DeviceInformation", Raw: raw, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 			t.Fatal(err)
 		}
 		return uid

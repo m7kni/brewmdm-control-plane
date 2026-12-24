@@ -52,7 +52,7 @@ func TestManagedAppRemovalIsBlockedOnlyByIntentForTheSameApp(t *testing.T) {
 			if err != nil {
 				return err
 			}
-			if _, err := command.QueueManagedAppRemoval(f.ctx, tx, scope, uuid.New(), device, removed, now); err != nil {
+			if _, err := command.QueueManagedAppRemoval(f.ctx, tx, scope, uuid.MustParse(f.session.UserID), uuid.New(), device, removed, now); err != nil {
 				return err
 			}
 			return errRollbackRemoval
