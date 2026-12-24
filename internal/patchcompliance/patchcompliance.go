@@ -449,7 +449,12 @@ func (finding ResolvedFinding) TimeToPatch() time.Duration {
 // the affected assessment; a missing finding is not evidence of a gap.
 func LoadResolvedFindings(ctx context.Context, tx pgx.Tx, start, end time.Time) ([]ResolvedFinding, error) {
 	var out []ResolvedFinding
-	err := VisitResolvedFindings(ctx, tx, start, end, func(finding ResolvedFinding) error {
+	rows, err := tx.Query(ctx, resolvedFindingsSQL+`
+ORDER BY e.device_id,e.kind,e.tap_key,e.token,e.advisory_id,e.transition_sequence`, start.UTC(), end.UTC())
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	err = scanResolvedFindings(rows, func(finding ResolvedFinding) error {
 		out = append(out, finding)
 		return nil
 	})
@@ -459,13 +464,10 @@ func LoadResolvedFindings(ctx context.Context, tx pgx.Tx, start, end time.Time) 
 	return out, nil
 }
 
-// VisitResolvedFindings calls visit for each finding LoadResolvedFindings
-// returns. visit must not use the transaction.
-func VisitResolvedFindings(ctx context.Context, tx pgx.Tx, start, end time.Time, visit func(ResolvedFinding) error) error {
-	// A second Mac can disprove a fix even when it is inactive or its
-	// resolution is outside this window. Match every assessed version for
-	// the same refresh, package and advisory before filtering report rows.
-	rows, err := tx.Query(ctx, `WITH unreported AS (
+// A second Mac can disprove a fix even when it is inactive or its
+// resolution is outside this window. Match every assessed version for
+// the same refresh, package and advisory before filtering report rows.
+const resolvedFindingsSQL = `WITH unreported AS (
  SELECT r.resolution_refresh_id,r.kind,r.tap_key,r.token,r.advisory_id,
         array_agg(DISTINCT v.version) AS versions
  FROM patch_resolution_evidence r CROSS JOIN LATERAL unnest(r.assessed) AS v(version)
@@ -478,11 +480,21 @@ SELECT e.device_id,e.kind,e.tap_key,e.token,e.advisory_id,
 FROM patch_resolution_evidence e
 LEFT JOIN unreported u USING(resolution_refresh_id,kind,tap_key,token,advisory_id)
 JOIN managed_endpoints endpoint ON endpoint.id=e.device_id AND endpoint.status='active'
-WHERE e.transition_sequence>0 AND e.resolved_at >= $1 AND e.resolved_at < $2
-ORDER BY e.device_id,e.kind,e.tap_key,e.token,e.advisory_id,e.transition_sequence`, start.UTC(), end.UTC())
+WHERE e.transition_sequence>0 AND e.resolved_at >= $1 AND e.resolved_at < $2`
+
+// VisitResolvedFindings streams the same findings as LoadResolvedFindings in
+// unspecified order. Reports tally every row and need no sort of the evidence.
+// visit must not use the transaction.
+func VisitResolvedFindings(ctx context.Context, tx pgx.Tx, start, end time.Time, visit func(ResolvedFinding) error) error {
+	// The query catalogue recognises a shared CTE followed by a literal.
+	rows, err := tx.Query(ctx, resolvedFindingsSQL+";", start.UTC(), end.UTC())
 	if err != nil {
 		return ErrUnavailable
 	}
+	return scanResolvedFindings(rows, visit)
+}
+
+func scanResolvedFindings(rows pgx.Rows, visit func(ResolvedFinding) error) error {
 	defer rows.Close()
 	lists := versionLists{}
 	var finding ResolvedFinding
