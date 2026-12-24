@@ -127,7 +127,7 @@ jobs:
         working-directory: workers/email-inbound
         run: |
           set -euo pipefail
-          [ -n "$STORE_ID" ] && [ -n "$OTLP_ENDPOINT" ] || { echo "::error::the two deployment secrets are not set"; exit 1; }
+          if [ -z "$STORE_ID" ] || [ -z "$OTLP_ENDPOINT" ]; then echo "::error::the two deployment secrets are not set"; exit 1; fi
           sed -i -e "s|00000000000000000000000000000000|$STORE_ID|" -e "s|https://otlp.placeholder.test/otlp|$OTLP_ENDPOINT|" wrangler.jsonc
           if grep -q -e '00000000000000000000000000000000' -e 'https://otlp.placeholder.test/otlp' wrangler.jsonc; then echo "::error::a placeholder is left"; exit 1; fi
       - name: Deploy worker
