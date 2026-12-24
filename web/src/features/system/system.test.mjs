@@ -533,3 +533,14 @@ test('a node reads by whether it still answers, then by its state', () => {
     assert.match(sentence, /^[A-Z].*\.$/u, warning)
   }
 })
+
+test('System counts affected devices once and rejects invalid refusal counts', async () => {
+  const view = await readNodes({ ...singleNodeView, refusedDeviceCount: 1 })
+  const html = renderToStaticMarkup(
+    createElement(ControlPlaneNodesView, { view }),
+  )
+  assert.equal(html.match(/1 device has a check-in warning/gu)?.length, 1)
+  for (const refusedDeviceCount of [-1, 0, 1.1, '2', null]) {
+    await assert.rejects(readNodes({ ...singleNodeView, refusedDeviceCount }))
+  }
+})

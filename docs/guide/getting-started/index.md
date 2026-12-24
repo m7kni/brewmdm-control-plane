@@ -37,7 +37,9 @@ Decide the public origin, the device origin if you use one, and where each secre
 
 ## 2. Install and first start
 
-There is no packaged installer yet. You run the [published container image](../../release-images.md) with your own PostgreSQL and TLS edge.
+For a first run on one computer, [try the published server image with Docker Compose](../self-hosting/compose.md). That lab takes you through the first Owner sign-in in stage 3. If you plan to enrol Linux machines, [enable Linux enrolment](../self-hosting/compose.md#enable-linux-enrolment) before you start the server.
+
+For a retained installation, run the [published container image](../../release-images.md) with your own PostgreSQL and TLS edge. There is no packaged server installer yet.
 
 Follow the [order of operations in first start](../self-hosting/first-start.md#order-of-operations). It takes you through the keys, the identity provider client, the database, the SCEP hierarchy for Apple MDM, the TLS edge, the offline configuration check and the first start.
 
@@ -52,7 +54,7 @@ Sign in through the real HTTPS edge as the first Owner, using the [first Owner s
 
 Then decide how everyone else gets access:
 
-- Assign a role in **People and roles**, or provision people and groups from your directory with SCIM and map a directory group to Admin, Operator or Auditor.
+- Assign a role in **Settings > People and roles**, or provision people and groups from your directory with SCIM and map a directory group to Admin, Operator or Auditor.
 - Keep the emergency Owner for emergencies. It is not a fallback for an identity provider outage.
 - Give automation its own credential. See [give automation a separate credential](../identity/console-access.md#give-automation-a-separate-credential).
 
@@ -91,20 +93,32 @@ Check the device in **Devices > All devices**. An ADE device marked pending is o
 
 ### Enrol a Linux machine
 
-For Linux, skip the Apple setup in step 4. The agent reports inventory. Installing it does not install Homebrew or apply policies.
+For Linux, skip the Apple setup in stage 4. Before you open the enrolment page:
+
+- Configure the [enrolment lookup key and version](../../operator-guide.md#pre-authorised-enrolment-custody) on the server. For the [Compose lab](../self-hosting/compose.md#enable-linux-enrolment), set both in the private environment file and pass both to the service.
+- Open **Devices > Groups**. If you have no target group, choose **New group**, enter a **Group name**, keep the static group empty and choose **Create group**. Close the panel.
+- Use a physical machine or a virtual machine with systemd. The device key signer needs Linux 6.5 or later, Landlock, control groups v2 and a state directory on ext4, XFS or btrfs. It cannot run in a container.
+- To see inventory, prepare Homebrew in `/home/linuxbrew/.linuxbrew` with a working runtime and readable formula metadata. The agent package does not install it. A machine can enrol without Homebrew but its first report can fail.
 
 1. Open **Devices > Add a device > Linux** and follow the release link. Check for all four packages, `SHA256SUMS` and the package attestations. The filenames use the release number without the leading `v` in place of `VERSION`. Ubuntu 24.04 and 26.04 use `brewmdm_VERSION_amd64.deb` or `brewmdm_VERSION_arm64.deb`. Fedora 44 uses `brewmdm-VERSION-1.x86_64.rpm` or `brewmdm-VERSION-1.aarch64.rpm`.
-2. Back in the console, select the distribution. Enter the [address bound to agents](../../operator-guide.md#separate-agent-and-console-origins). Check the machine trusts its HTTPS certificate and its clock is synchronised.
+2. Back in the console, choose your **Distribution**. For **Agent address**, enter the [address bound to agents](../../operator-guide.md#separate-agent-and-console-origins). In the Compose lab, use the console HTTPS origin. Use a lower-case host name, include any non-default port and omit the trailing slash. Check that the machine trusts the certificate. Run `timedatectl status` on the machine and check that its UTC clock is synchronised with the server before you request a token. A slow clock can make a valid certificate or enrolment challenge appear too new.
 3. Choose **Copy commands**. Run the block in Bash as an ordinary user with sudo, curl, systemd and a signed-in GitHub CLI. It selects the local architecture, checks the checksum and verifies that the release workflow built the package before installing it. Stop on any error. Keep RPM signature checks enabled. Use Fedora only where the local policy accepts the unsigned RPM.
-4. At the hidden prompt, select a target group in the console. Create a static group in **Devices > Groups** first if needed. Someone with permission to approve device enrolments chooses **Issue Linux token**. This authorises one machine for one hour. Choose **Copy token** and paste only into the prompt. Clear the clipboard afterwards. Keep the page open until the machine joins.
-5. Choose **Check status**. While waiting, let the agent finish. **Token used** means the server accepted the token. Check the host name and Linux platform in **Devices > All devices**, then open the device to check its inventory. A missing Homebrew installation can prevent the first report. Check `sudo systemctl status brewmdm-report.service` on the machine.
+4. Leave the hidden prompt open on the machine. In the console, select the target group. Someone with permission to approve device enrolments chooses **Issue Linux token**. This authorises one machine for one hour. Choose **Copy token** and paste only into the prompt. Clear the clipboard afterwards. Keep the page open until the machine joins.
+5. Choose **Check status**. While waiting, let the agent finish. **Token used** means the server accepted the token. Enrolment can still fail after this point. Check the host name and Linux platform in **Devices > All devices**, then open the device to check its inventory. On the machine, `sudo brewmdm status` checks the stored enrolment. If inventory is missing, check `sudo systemctl status brewmdm-report.service`. The `brewmdm` account needs read access to Homebrew.
 
 | What you see | What to do |
 | --- | --- |
 | The token expired, was revoked or was lost | Match the authorisation ID in **Devices > Add a device > Pre-authorisations**. Check the expiry time even if the row still says active. Revoke an unused token before replacing it. Check All devices before retrying a used token. |
+| The token was used but the machine is missing | Run `sudo brewmdm status` and check **All devices** again. If the server ended enrolment, check the clocks before trying again. If neither side has an enrolment, issue a fresh token. |
 | The machine already has an enrolment | Run `sudo brewmdm status`. Reinstalling the package preserves the identity. A second enrolment cannot replace it. |
-| The machine is leaving the fleet | In **All devices**, select only that machine, choose **Retire**, check the name and device ID, then choose **Retire exact selection**. Use **Retired only** to find the record. **Actions > Revoke device** on the record ends access without marking the machine retired. Both leave local status showing the stored enrolment. |
+| The machine is leaving the fleet | In **All devices**, select only that machine, choose **Retire**, check the name and device ID, then choose **Retire exact selection**. Open **Filters** and select **Retired only** to find the record. **Actions > Revoke device** on the record ends access without marking the machine retired. Both leave local status showing the stored enrolment. |
 | The operating system was reinstalled and the key was lost | Retire the old device, then issue a new token. Expect a new device record even if the host name is unchanged. For a damaged binding, follow **Start again** in the Linux agent guide **Enrol a Linux machine**. Never clone an enrolled identity. |
+
+#### Remove the Linux agent
+
+Retire the machine in the console first. Then run `sudo systemctl stop brewmdm.service` on the machine. On Ubuntu, choose either `sudo apt remove brewmdm` or `sudo apt purge brewmdm`. On Fedora, run `sudo dnf remove brewmdm`. Finish with `sudo systemctl daemon-reload`.
+
+Even an Ubuntu purge leaves the service account, enrolment files and any local service overrides in place. Protect the stored identity. Reinstalling the package does not create a new identity.
 
 ## 6. Configure devices
 
@@ -138,6 +152,8 @@ Use **Compliance** to find the devices that need attention. A posture verdict, a
 A report or an alert does not change the device.
 
 ## 9. Keep it running
+
+For the disposable Compose lab, [back up, restore, upgrade and remove the lab](../self-hosting/compose-recovery.md).
 
 - Follow the [renewal calendar](../self-hosting/renewal-calendar.md). If you use Apple MDM, renew the push certificate and any ADE token before they expire. The [ADE token renewal runbook](../../runbooks/ade-token-renewal.md) covers the token.
 - Take a coherent backup of the database, stored files and key material, and rehearse a restore on a copy before you need one. See [upgrade, back up and restore](../self-hosting/upgrade-backup-restore.md). A database dump alone cannot recover the instance, because it holds sealed data and not the keys that open it.

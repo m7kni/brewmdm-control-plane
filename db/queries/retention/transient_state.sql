@@ -126,4 +126,37 @@ WITH candidates AS MATERIALIZED (SELECT session.id FROM device_sessions AS sessi
 WITH candidates AS MATERIALIZED (SELECT session.id FROM device_sessions AS session WHERE LEAST(session.idle_expires_at, session.absolute_expires_at, COALESCE(session.revoked_at, session.absolute_expires_at)) < sqlc.arg(cutoff_at) AND session.status <> 'expired' AND (EXISTS (SELECT 1 FROM device_authority_receipts AS receipt WHERE receipt.session_id = session.id) OR EXISTS (SELECT 1 FROM device_key_rotation_operations AS operation WHERE operation.initiating_session_id = session.id OR operation.replacement_session_id = session.id) OR EXISTS (SELECT 1 FROM policy_bootstrap_entitlements AS entitlement WHERE entitlement.enrollment_session_id = session.id)) ORDER BY LEAST(session.idle_expires_at, session.absolute_expires_at, COALESCE(session.revoked_at, session.absolute_expires_at)), session.id LIMIT sqlc.arg(batch_size)), tombstoned AS (UPDATE device_sessions AS session SET status = 'expired', token_digest = sha256(convert_to('brewmdm.retention.device-session.v1:' || session.id::text, 'UTF8')) FROM candidates WHERE session.id = candidates.id RETURNING 1) SELECT count(*)::bigint AS affected_count FROM tombstoned;
 
 -- name: DeleteExpiredDeviceSessionsWithOnlyDeviceSessionReceipts :one
-WITH eligible AS MATERIALIZED (SELECT session.id AS id, LEAST(session.idle_expires_at, session.absolute_expires_at, COALESCE(session.revoked_at, session.absolute_expires_at)) AS expired_at, (count(receipt.idempotency_digest) + 1)::bigint AS deleted_rows FROM device_sessions AS session JOIN device_authority_receipts AS receipt ON receipt.session_id = session.id AND receipt.operation = 'device-session' WHERE LEAST(session.idle_expires_at, session.absolute_expires_at, COALESCE(session.revoked_at, session.absolute_expires_at)) < sqlc.arg(cutoff_at) AND NOT EXISTS (SELECT 1 FROM device_authority_receipts AS other_receipt WHERE other_receipt.session_id = session.id AND other_receipt.operation <> 'device-session') AND NOT EXISTS (SELECT 1 FROM device_key_rotation_operations AS operation WHERE operation.initiating_session_id = session.id OR operation.replacement_session_id = session.id) AND NOT EXISTS (SELECT 1 FROM policy_bootstrap_entitlements AS entitlement WHERE entitlement.enrollment_session_id = session.id) GROUP BY session.id, session.idle_expires_at, session.absolute_expires_at, session.revoked_at ORDER BY LEAST(session.idle_expires_at, session.absolute_expires_at, COALESCE(session.revoked_at, session.absolute_expires_at)), session.id LIMIT sqlc.arg(batch_size)), candidates AS MATERIALIZED (SELECT eligible.id AS id FROM eligible WHERE (SELECT COALESCE(sum(prior.deleted_rows), 0) FROM eligible AS prior WHERE (prior.expired_at, prior.id) < (eligible.expired_at, eligible.id)) < sqlc.arg(batch_size)), deleted_receipts AS (DELETE FROM device_authority_receipts AS receipt USING candidates WHERE receipt.session_id = candidates.id AND receipt.operation = 'device-session' RETURNING 1), deleted_sessions AS (DELETE FROM device_sessions AS session USING candidates, deleted_receipts WHERE session.id = candidates.id RETURNING 1) SELECT ((SELECT count(*) FROM deleted_receipts) + (SELECT count(*) FROM deleted_sessions))::bigint AS affected_count;
+-- The expiry index supplies oldest-first sessions. Count receipts only
+-- for the session being considered. A session and all of its receipts
+-- are indivisible, even when the final pair crosses the page boundary.
+WITH eligible AS MATERIALIZED (
+    SELECT s.id, LEAST(s.idle_expires_at, s.absolute_expires_at, COALESCE(s.revoked_at, s.absolute_expires_at)) AS expired_at,
+           r.cost
+    FROM device_sessions AS s
+    CROSS JOIN LATERAL (
+        SELECT count(*) + 1 AS cost FROM device_authority_receipts AS receipt
+        WHERE receipt.session_id = s.id
+        HAVING bool_and(receipt.operation = 'device-session')
+    ) AS r
+    WHERE LEAST(s.idle_expires_at, s.absolute_expires_at, COALESCE(s.revoked_at, s.absolute_expires_at)) < sqlc.arg(cutoff_at)
+      AND NOT EXISTS (SELECT 1 FROM device_key_rotation_operations AS op
+                      WHERE op.initiating_session_id = s.id OR op.replacement_session_id = s.id)
+      AND NOT EXISTS (SELECT 1 FROM policy_bootstrap_entitlements AS entitlement
+                      WHERE entitlement.enrollment_session_id = s.id)
+    ORDER BY expired_at, s.id
+    LIMIT sqlc.arg(batch_size)
+), priced AS (
+    SELECT id, sum(cost) OVER (ORDER BY expired_at, id ROWS UNBOUNDED PRECEDING) - cost AS prior_cost
+    FROM eligible
+), candidates AS MATERIALIZED (
+    SELECT id FROM priced WHERE prior_cost < sqlc.arg(batch_size)
+), deleted_receipts AS (
+    DELETE FROM device_authority_receipts AS receipt USING candidates
+    WHERE receipt.session_id = candidates.id AND receipt.operation = 'device-session'
+    RETURNING receipt.session_id
+), deleted_sessions AS (
+    DELETE FROM device_sessions AS s USING deleted_receipts
+    WHERE s.id = deleted_receipts.session_id
+    RETURNING 1
+)
+SELECT ((SELECT count(*) FROM deleted_receipts) + (SELECT count(*) FROM deleted_sessions))::bigint AS affected_count;
