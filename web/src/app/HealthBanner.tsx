@@ -27,7 +27,10 @@ import { appleBusinessSetupHref } from '../features/settings-directory/settings-
 import { ConsoleAPIError } from '../lib/console-api-error'
 import { consoleHref } from '../lib/console-links'
 import type { ConsoleReadOptions } from '../lib/console-poll'
-import { hasCurrentMaintenanceFailure } from '../lib/maintenance-health'
+import {
+  checkInWarningSentence,
+  hasCurrentMaintenanceFailure,
+} from '../lib/maintenance-health'
 import { adeTokenRenewalRunbookHref, isRunbookHref } from '../lib/runbook-links'
 import {
   readFailureCause,
@@ -126,18 +129,29 @@ export function eligibleHealthSources(access: {
 }
 
 export function nodeHealthConditions(
-  view: Pick<ControlPlaneNodes, 'warnings'>,
+  view: Pick<ControlPlaneNodes, 'warnings' | 'refusedDeviceCount'>,
 ): readonly PlatformHealthCondition[] {
   const warnings = Object.keys(
     nodeConditionMessages,
   ) as (keyof typeof nodeConditionMessages)[]
   return warnings
     .filter((warning) => view.warnings.includes(warning))
-    .map((warning) => ({
+    .map<PlatformHealthCondition>((warning) => ({
       id: `nodes:${warning}`,
       message: nodeConditionMessages[warning],
       href: '/settings/system',
     }))
+    .concat(
+      view.refusedDeviceCount === undefined
+        ? []
+        : [
+            {
+              id: 'nodes:check-in-refused',
+              message: checkInWarningSentence(view.refusedDeviceCount),
+              href: '/settings/system',
+            },
+          ],
+    )
 }
 
 export function advisoryHealthConditions(

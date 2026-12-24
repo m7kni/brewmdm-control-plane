@@ -14,9 +14,11 @@ procedure](upgrade-backup-restore.md) including external services and keys.
 
 Start in the running lab directory. Record the image digest and keep a protected
 copy of `.env` separately. Keep the matching Compose files, login script and
-any public issuer CA certificate. For a lab with no devices, check your Owner
-role under **Settings > People and roles** and the first grant under **Activity >
-Audit log**. You can check those records after the restore.
+any public issuer CA certificate. Check your Owner role under **Settings >
+People and roles** and the first grant under **Activity > Audit log**.
+If you enrolled a machine, record its name, platform, group and last seen time
+in **Devices > All devices**. Keep the enrolment lookup key and its version
+in the protected copy of `.env` even after the token has been used.
 
 Run the whole block, including the parentheses. It stops on the first error.
 Use a new directory on protected storage for every backup. If `mkdir` reports
@@ -64,10 +66,13 @@ project uses. Keep real clients and outbound services away from the copy.
 ```
 
 Only after the copy succeeds, change to the new directory with `cd ../restored-lab`.
-Restore the matching private `.env` there, including the original origin, keys,
-passwords and image digest. Have that image available locally. The first
+The block copies the configuration files but leaves out `.env`. Restore
+that file from the protected copy into the new directory. Keep its original
+origin, keys, passwords and image digest. Run `chmod 600 .env` and check
+that the first Owner setting is absent. Have that image available locally. The first
 PostgreSQL start runs the login script against the empty data directory.
-Use the original lab's proxy and test provider. If you mounted `issuer-ca.crt`,
+Use the original lab's proxy and test provider. In a new shell, set `origin`
+to the original HTTPS origin again before checking readiness. If you mounted `issuer-ca.crt`,
 make the copy readable by the container user. A restrictive `umask` can leave
 the copy readable only by its owner. Set `backup` to the directory you used above.
 
@@ -98,7 +103,7 @@ docker compose up --no-build -d --wait
 
 Check [HTTPS readiness](compose.md#start-and-sign-in) and sign in with the
 original account. Leave the first Owner setting out. Check the Owner role and
-the original audit event. If you enrolled a device, compare its inventory too.
+the original audit event. If you enrolled a device, compare its record and any reported inventory too.
 Verify any package files you stored separately.
 
 ## Upgrade the copy
@@ -136,6 +141,9 @@ docker inspect "$(docker compose ps -q control-plane)" \
 ```
 
 ## Remove the lab
+
+If you enrolled a disposable Linux machine, [retire it and remove the agent](../getting-started/index.md#remove-the-linux-agent)
+before discarding the server. Removing the server leaves the agent installed.
 
 Run `docker compose down` to keep data for another start. To discard the package
 volumes as well, run the following in **each disposable project directory**
