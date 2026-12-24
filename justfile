@@ -127,7 +127,7 @@ go_licenses_version := "v2.0.1"
 go_licenses_dir := tools_dir / ("go-licenses-" + go_licenses_version)
 
 # renovate: datasource=go depName=github.com/go-gremlins/gremlins
-gremlins_version := "v0.10.1"
+gremlins_version := "v0.10.2"
 gremlins_dir := tools_dir / ("gremlins-" + gremlins_version)
 
 # show the task surface
