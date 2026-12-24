@@ -819,7 +819,7 @@ func TestTapRetryFollowsRequesterAccess(t *testing.T) {
 }
 
 func TestTapDeliveryAccessAtLeaseExpiry(t *testing.T) {
-	for _, change := range []string{"software", "scope", "legacyKnown", "legacyNew", "legacyUnsent"} {
+	for _, change := range []string{"software", "scope", "legacyKnown", "legacyNew", "legacyUnsent", "legacyClosed"} {
 		t.Run(change, func(t *testing.T) {
 			ctx := t.Context()
 			h := startTapSchema(t)
@@ -835,14 +835,17 @@ func TestTapDeliveryAccessAtLeaseExpiry(t *testing.T) {
 			case "scope":
 				exec(`UPDATE users SET role='admin' WHERE id=(SELECT created_by_user_id FROM tap_operations WHERE id=$1)`, offer.OperationID)
 				exec(`WITH setter AS (INSERT INTO users(role,state) VALUES('owner','active') RETURNING id) INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) SELECT created_by_user_id,(SELECT id FROM setter),now() FROM tap_operations WHERE id=$1`, offer.OperationID)
-			case "legacyKnown", "legacyNew", "legacyUnsent":
+			case "legacyKnown", "legacyNew", "legacyUnsent", "legacyClosed":
 				exec(`UPDATE tap_operations SET requires_software_manage=NULL WHERE id=$1`, offer.OperationID)
-				if change == "legacyKnown" || change == "legacyUnsent" {
+				if change != "legacyNew" {
 					prior := uuid.New()
 					exec(`INSERT INTO tap_operations(id,tap_name,git_remote_url,connection_trust,credential_handoff,target_snapshot_digest,target_snapshot_json,request_digest,request_json,created_by_user_id,created_at)
  SELECT $2,tap_name,git_remote_url,connection_trust,credential_handoff,target_snapshot_digest,target_snapshot_json,sha256(request_digest),request_json,created_by_user_id,created_at-interval '1 minute' FROM tap_operations WHERE id=$1`, offer.OperationID, prior)
 					exec(`INSERT INTO tap_operation_targets(operation_id,endpoint_id,active_key_id,active_key_fingerprint,authority_version,policy_effective_revision,policy_envelope_digest,state,created_at)
  SELECT $2,endpoint_id,active_key_id,active_key_fingerprint,authority_version,policy_effective_revision,policy_envelope_digest,'queued',created_at-interval '1 minute' FROM tap_operation_targets WHERE operation_id=$1`, offer.OperationID, prior)
+					if change == "legacyClosed" {
+						exec(`UPDATE tap_operation_targets SET state='failed',terminal_at=now(),terminal_disposition='failed',closed_reason='requester-ended' WHERE operation_id=$1`, prior)
+					}
 					if change == "legacyKnown" {
 						exec(`INSERT INTO tap_operation_delivery_attempts(id,operation_id,endpoint_id,offer_digest,offer_json,state,offered_at,lease_expires_at,completed_at)
  SELECT gen_random_uuid(),$2,endpoint_id,offer_digest,offer_json,'completed',offered_at-interval '6 minutes',offered_at-interval '4 minutes',offered_at-interval '5 minutes' FROM tap_operation_delivery_attempts WHERE operation_id=$1`, offer.OperationID, prior)
@@ -855,7 +858,9 @@ func TestTapDeliveryAccessAtLeaseExpiry(t *testing.T) {
 			if _, err := s.NextOffer(ctx, binding); !errors.Is(err, ErrNotFound) {
 				t.Fatalf("expired: %v", err)
 			}
-			if change == "legacyKnown" {
+			// A prior approval applies even if the first Mac has yet to collect it.
+			// The retry cannot supply its own approval or borrow one that closed.
+			if change == "legacyKnown" || change == "legacyUnsent" {
 				if _, err := s.NextOffer(ctx, binding); err != nil {
 					t.Fatalf("retry known source: %v", err)
 				}

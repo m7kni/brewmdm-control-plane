@@ -96,7 +96,7 @@ func TestNewTapNeedsAdminOrOwner(t *testing.T) {
 	sum := func(label string) []byte { value := sha256.Sum256([]byte(label)); return value[:] }
 
 	// The Owner's policy trusts one tap, with Homebrew's default remote.
-	policyTaps := []string{"policy/tools"}
+	policyTaps := []string{"back/tools", "pinned/tools", "policy/tools", "reusepolicy/tools"}
 	open := protocol.EffectivePolicySectionV2{Admission: protocol.EffectivePolicyAdmissionV2Open, Allowed: []string{}, Required: []string{}, Prohibited: []string{}}
 	payload, err := protocol.CanonicalizeEffectivePolicyPayloadV2(protocol.EffectivePolicyPayloadV2{SchemaRevision: "brewmdm.effective-policy/v2", Formulae: open, Casks: open, AllowedTaps: &policyTaps})
 	if err != nil {
@@ -107,6 +107,7 @@ func TestNewTapNeedsAdminOrOwner(t *testing.T) {
 	exec("INSERT INTO policy_signing_roots(epoch,instance_id,public_key,public_key_fingerprint,wrapping_key_version,nonce,ciphertext,tag,state,created_at) SELECT 1,instance_id,$1,$2,1,$3,$4,$5,'active',clock_timestamp() FROM brewmdm_instance_identity WHERE singleton", publicKey, sum("root"), make([]byte, 12), make([]byte, 32), make([]byte, 16))
 	exec("INSERT INTO policy_baselines(id,revision,activated_by_owner_user_id,activated_at,signing_epoch,canonical_payload,canonical_payload_digest) VALUES($1,1,$2,clock_timestamp(),1,$3,$4)", uuid.New(), kit.owner.UserID, payload, sum(string(payload)))
 	exec("UPDATE policy_state SET current_baseline_revision=1,active_signing_epoch=1 WHERE singleton")
+	exec("INSERT INTO policy_tap_trust_terms (baseline_revision, tap_identity, git_remote_url) VALUES (1,'pinned/tools','https://git.example.test/pinned/homebrew-tools')")
 	mac := func() string {
 		t.Helper()
 		id := uuid.New()
@@ -129,13 +130,29 @@ func TestNewTapNeedsAdminOrOwner(t *testing.T) {
 	addTap := func(name, remote, mac string) softwareRequest {
 		return keyedJSON("/api/v1/tap-operations", fmt.Sprintf(`{"schemaVersion":1,"tap":{"name":%q,"gitRemoteURL":%q},"targetEndpointIds":[%q]}`, name, remote, mac))
 	}
-	// added is a Mac on which an operation has put the tap.
+	// Each fixture Mac has one tap operation.
+	setState := func(id, state string) {
+		t.Helper()
+		switch state {
+		case "queued":
+			return
+		case "closed":
+			exec(`UPDATE tap_operation_targets SET state='failed',terminal_at=clock_timestamp(),terminal_disposition='failed',closed_reason='requester-ended' WHERE endpoint_id=$1`, id)
+			return
+		}
+		attempt := uuid.New()
+		exec("INSERT INTO tap_operation_delivery_attempts(id,operation_id,endpoint_id,offer_digest,offer_json,state,offered_at,lease_expires_at) SELECT $1,operation_id,endpoint_id,$2,$3,'offered',clock_timestamp(),clock_timestamp()+interval '1 hour' FROM tap_operation_targets WHERE endpoint_id=$4", attempt, sum("offer"+id), []byte("offer"), id)
+		if state == "succeeded" || state == "failed" {
+			exec("UPDATE tap_operation_targets SET state=$3,current_delivery_attempt_id=$1,terminal_at=clock_timestamp(),terminal_disposition=$3 WHERE endpoint_id=$2", attempt, id, state)
+			return
+		}
+		exec("UPDATE tap_operation_targets SET state=$3,current_delivery_attempt_id=$1 WHERE endpoint_id=$2", attempt, id, state)
+	}
 	added := func(who softwareCaller, name, remote string) string {
 		t.Helper()
-		id, attempt := mac(), uuid.New()
+		id := mac()
 		s.accepted("add a tap to a Mac", who, addTap(name, remote, id), http.StatusCreated)
-		exec("INSERT INTO tap_operation_delivery_attempts(id,operation_id,endpoint_id,offer_digest,offer_json,state,offered_at,lease_expires_at) SELECT $1,operation_id,endpoint_id,$2,$3,'offered',clock_timestamp(),clock_timestamp()+interval '1 hour' FROM tap_operation_targets WHERE endpoint_id=$4", attempt, sum("offer"+id), []byte("offer"), id)
-		exec("UPDATE tap_operation_targets SET state='succeeded',current_delivery_attempt_id=$1,terminal_at=clock_timestamp(),terminal_disposition='succeeded' WHERE endpoint_id=$2", attempt, id)
+		setState(id, "succeeded")
 		return id
 	}
 	operation := func(kind, identity, mac string) softwareRequest {
@@ -152,6 +169,64 @@ func TestNewTapNeedsAdminOrOwner(t *testing.T) {
 			return keyedJSON("/api/v1/operation-schedules", fmt.Sprintf(`{"schemaVersion":1,"operation":{"kind":"homebrew-install","target":{"kind":"formula","identity":%q}},"targetEndpointIds":[%q],"notBefore":%q,"notAfter":%q}`, identity, mac, now.Add(10*time.Minute).Format(time.RFC3339), now.Add(time.Hour).Format(time.RFC3339)))
 		},
 	}
+
+	// Each probe gets its own name so an accepted request cannot affect the next one.
+	movedTo := func(label string) string { return "https://git.example.test/" + label + "/homebrew-tools" }
+	for _, state := range []string{"queued", "offered", "acknowledged", "running", "succeeded", "failed", "closed", "legacy"} {
+		wantOld, wantNew := http.StatusForbidden, http.StatusCreated
+		if state == "closed" {
+			wantOld, wantNew = http.StatusCreated, http.StatusForbidden
+		}
+		for _, probe := range []string{"old", "install", "new"} {
+			label := state + probe
+			name, old, next := label+"/tools", github(label), movedTo(label)
+			added(s.admin, name, old)
+			id := mac()
+			s.accepted("move "+label, s.admin, addTap(name, next, id), http.StatusCreated)
+			if state == "legacy" {
+				exec(`UPDATE tap_operations SET requires_software_manage=NULL WHERE id=(SELECT operation_id FROM tap_operation_targets WHERE endpoint_id=$1)`, id)
+				setState(id, "failed")
+			} else {
+				setState(id, state)
+			}
+			switch probe {
+			case "old":
+				s.accepted(state+" move, reuse old", s.operator, addTap(name, old, mac()), wantOld)
+			case "install":
+				s.accepted(state+" move, install from old", s.operator, installs["operation"](name+"/jq", mac()), wantOld)
+			case "new":
+				s.accepted(state+" move, reuse new", s.operator, addTap(name, next, mac()), wantNew)
+			}
+		}
+	}
+
+	// A device failure does not undo the approval another Mac used.
+	first := mac()
+	s.accepted("approve source", s.admin, addTap("reuse/tools", github("reuse"), first), http.StatusCreated)
+	added(s.operator, "reuse/tools", github("reuse"))
+	setState(first, "failed")
+	s.accepted("reuse after failure", s.operator, addTap("reuse/tools", github("reuse"), mac()), http.StatusCreated)
+	s.accepted("install after failure", s.operator, installs["operation"]("reuse/tools/jq", mac()), http.StatusCreated)
+	s.refusedWithout("move after failure", tapTables, addTap("reuse/tools", movedTo("reuse"), mac()), s.operator)
+
+	for _, tc := range []struct {
+		label string
+		who   softwareCaller
+		want  int
+	}{
+		{"back", s.admin, http.StatusForbidden},
+		{"reusepolicy", s.operator, http.StatusCreated},
+	} {
+		name := tc.label + "/tools"
+		added(s.admin, name, movedTo(tc.label))
+		s.accepted("use policy address", tc.who, addTap(name, github(tc.label), mac()), http.StatusCreated)
+		s.accepted(tc.who.name+" used the policy address, reuse custom address", s.operator, addTap(name, movedTo(tc.label), mac()), tc.want)
+	}
+
+	// A policy can supply a custom tap. Homebrew still clones the default on a bare Mac.
+	s.refusedWithout("install before custom tap arrived", tapTables, installs["operation"]("pinned/tools/jq", mac()), s.operator)
+	pinned := added(s.operator, "pinned/tools", movedTo("pinned"))
+	s.accepted("install where policy provided the custom tap", s.operator, installs["operation"]("pinned/tools/jq", pinned), http.StatusCreated)
 
 	for label, who := range map[string]softwareCaller{"byowner": s.owner, "byadmin": s.admin, "byagent": s.agent} {
 		name := label + "/tools"
