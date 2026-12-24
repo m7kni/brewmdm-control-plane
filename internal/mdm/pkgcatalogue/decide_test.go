@@ -65,8 +65,8 @@ func TestDecideKeepsAcknowledgedApartFromVerified(t *testing.T) {
 	// delivery whose answer reports another version in the item's own field
 	// does not satisfy the assignment.
 	got = decide(decisionInput{desired: desired, observation: Observation{State: "reported", Version: version("1.2.2"), ObservedAt: at(now.Add(-10 * time.Minute))}, latest: attemptWith(desired.id, verifiedStatus), desiredAttempts: 1, now: now, limits: decisionLimits()})
-	if got.state == StateVerified || got.action != "retry" {
-		t.Fatalf("delivery verified on another field = %+v; want a retry, not verified", got)
+	if got.state != StateAwaitingInventory || got.action != "" {
+		t.Fatalf("delivery verified on another field = %+v; want awaiting inventory and no retry", got)
 	}
 	got = decide(decisionInput{desired: desired, latest: attemptWith(desired.id, verifiedStatus), desiredAttempts: 1, now: now, limits: decisionLimits()})
 	if got.state == StateVerified {

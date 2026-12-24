@@ -74,8 +74,8 @@ func (reader *titlePatchReader) readMacs(ctx context.Context, tx pgx.Tx) error {
 	}
 	// Only complete receipts tied to the current authentication generation
 	// can prove absence. The mutable command-result projection cannot.
-	rows, err := tx.Query(ctx, `SELECT subject.id, latest.payload, latest.received_at FROM unnest($1::uuid[]) AS subject(id)
- CROSS JOIN LATERAL (SELECT CASE WHEN octet_length(proof.raw_payload)<=$2 THEN proof.raw_payload END AS payload, proof.received_at`+observation.CurrentStandingInventory+`
+	rows, err := tx.Query(ctx, `SELECT subject.id, latest.payload, latest.received_at, latest.sent_at FROM unnest($1::uuid[]) AS subject(id)
+ CROSS JOIN LATERAL (SELECT CASE WHEN octet_length(proof.raw_payload)<=$2 THEN proof.raw_payload END AS payload, proof.received_at, q.sent_at`+observation.CurrentStandingInventory+`
  WHERE proof.enrolment_id=subject.id ORDER BY proof.received_at DESC, proof.queue_id DESC LIMIT 1) latest`, eligible, reader.limits.SweepInventoryBytes)
 	if err != nil {
 		return err
@@ -83,19 +83,22 @@ func (reader *titlePatchReader) readMacs(ctx context.Context, tx pgx.Tx) error {
 	var id uuid.UUID
 	var raw []byte
 	var at time.Time
-	_, err = pgx.ForEachRow(rows, []any{&id, &raw, &at}, func() error {
+	var askedAt *time.Time
+	_, err = pgx.ForEachRow(rows, []any{&id, &raw, &at, &askedAt}, func() error {
 		observed := at.UTC()
 		var list observation.InstalledList
 		if raw != nil {
 			list = observation.ReadInstalledList(raw)
 		}
 		for _, item := range items[id] {
-			out := Observation{State: "unknown", ObservedAt: &observed}
+			out := Observation{State: "unknown", ObservedAt: &observed, askedAt: askedAt}
 			if raw != nil {
 				var version string
-				out.State, version, out.ambiguous = list.Observe(item.bundle, item.versionField, reader.limits.ObservedVersionBytes, observation.Proven(known[item.id], proven[item.id][id])...)
+				releases := observation.Proven(known[item.id], proven[item.id][id])
+				out.State, version, out.ambiguous = list.Observe(item.bundle, item.versionField, reader.limits.ObservedVersionBytes, releases...)
 				if out.State == "reported" {
 					out.Version = &version
+					out.builds = observation.SharedBuilds(version, releases)
 				}
 			}
 			reader.inventory[titlePatchKey{item.id, id}] = out
@@ -163,7 +166,6 @@ func (reader *titlePatchReader) readTargets(ctx context.Context, tx pgx.Tx, titl
 			result = append(result, out)
 			continue
 		}
-		reader.fillInventory(title.item.id, target.id, &out)
 		if target.patcher == nil {
 			if held[target.id] {
 				out.AssignmentState, out.IneligibleReason = StateConflict, IneligibleUpdateOwner
@@ -176,6 +178,7 @@ func (reader *titlePatchReader) readTargets(ctx context.Context, tx pgx.Tx, titl
 		} else if len(target.assignments) != 0 || competing[target.id] {
 			out.AssignmentState, out.IneligibleReason = StateConflict, IneligibleUpdateOwner
 		}
+		reader.fillInventory(title.item.id, target.id, &out)
 		result = append(result, out)
 	}
 	for index := range result {
@@ -199,6 +202,14 @@ func (reader *titlePatchReader) fillInventory(item, enrolment uuid.UUID, out *Ti
 		out.InventoryState = StateIncomparable
 	default:
 		out.InventoryState = inventory.State
+	}
+	if out.InventoryState == "reported" && out.Attempt != nil && out.Desired != nil && out.Attempt.RevisionID == out.Desired.RevisionID &&
+		!inventory.olderVersionInventoryAfter(out.Attempt).IsZero() {
+		order := inventory.compare(out.Desired.TargetVersion, reader.limits, observation.CompareAssignmentVersions)
+		if order == -1 || order == observation.MayBeOlder {
+			// Keep the reported version visible while its patch position is unknown.
+			out.InventoryState = "unknown"
+		}
 	}
 }
 
