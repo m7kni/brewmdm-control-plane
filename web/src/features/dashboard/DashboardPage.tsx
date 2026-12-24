@@ -1,3 +1,4 @@
+import { useConsolePoll } from '../../lib/use-console-poll'
 import { Button } from '@m7kni/ui'
 import {
   createContext,
@@ -219,24 +220,15 @@ export function DashboardPage() {
       readingFleet.current = false
     }
   }, [background, fleetRetry, fleetScope, refresh])
-  useEffect(() => {
-    const refreshWhenVisible = (background: boolean) => {
-      if (document.hidden || (background && readingFleet.current)) return
-      const sampledAt = new Date()
-      setRefresh(({ sequence }) => ({
-        sequence: sequence + 1,
-        background,
-        sampledAt,
-      }))
-    }
-    const refreshOnVisibility = () => refreshWhenVisible(false)
-    const timer = window.setInterval(() => refreshWhenVisible(true), 30_000)
-    document.addEventListener('visibilitychange', refreshOnVisibility)
-    return () => {
-      window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', refreshOnVisibility)
-    }
-  }, [])
+  useConsolePoll((_, returning) => {
+    if (!returning && readingFleet.current) return
+    const sampledAt = new Date()
+    setRefresh(({ sequence }) => ({
+      sequence: sequence + 1,
+      background: true,
+      sampledAt,
+    }))
+  })
 
   return (
     <DashboardContent

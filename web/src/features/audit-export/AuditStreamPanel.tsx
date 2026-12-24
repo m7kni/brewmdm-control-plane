@@ -1,3 +1,4 @@
+import { scheduleConsolePoll } from '../../lib/use-console-poll'
 import { NativeSelect } from '@m7kni/ui'
 import { useEffect, useState, type FormEvent } from 'react'
 import { Button, Field, Timestamp } from '../../components'
@@ -14,8 +15,6 @@ import {
   type AuditStreamApiClient,
   type AuditStreamKind,
 } from './audit-stream-api'
-
-const refreshMilliseconds = 15_000
 
 /**
  * The text for a failed call. The shared owner client reports a refusal as an
@@ -42,6 +41,7 @@ export function AuditStreamPanel({
   client?: AuditStreamApiClient
 }) {
   const [api] = useState(() => client ?? createOwnerApiClient().auditStream)
+  const [lastRead, setLastRead] = useState<Date | null>(null)
   const [stream, setStream] = useState<AuditStream | null | 'loading'>(
     'loading',
   )
@@ -61,6 +61,7 @@ export function AuditStreamPanel({
       try {
         const value = await api.read(signal, { background })
         if (signal.aborted) return
+        setLastRead(new Date())
         setStream(value)
         setError(null)
       } catch (cause) {
@@ -71,17 +72,11 @@ export function AuditStreamPanel({
         reading = false
       }
     }
-    const onVisibility = () => void refresh(false)
-    onVisibility()
-    const timer = window.setInterval(
-      () => void refresh(true),
-      refreshMilliseconds,
-    )
-    document.addEventListener('visibilitychange', onVisibility)
+    void refresh(false)
+    const stop = scheduleConsolePoll(() => void refresh(true))
     return () => {
       controller.abort()
-      window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', onVisibility)
+      stop()
     }
   }, [api])
 
@@ -113,6 +108,7 @@ export function AuditStreamPanel({
   return (
     <section aria-labelledby="audit-stream-heading">
       <h2 id="audit-stream-heading">Log stream destination</h2>
+      {lastRead && <p>Last read {lastRead.toLocaleTimeString()}.</p>}
       <p>
         Send every audit event, in order, to your log platform as it happens:
         JSON lines over HTTPS, signed with a shared secret, or syslog over TLS.

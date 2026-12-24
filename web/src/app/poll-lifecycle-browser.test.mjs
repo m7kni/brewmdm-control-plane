@@ -62,7 +62,7 @@ after(async () => {
   await server?.close()
 })
 
-async function mount(t, routePath, source, json) {
+async function mount(t, routePath, source, json, scoped = false) {
   const page = await browser.newPage({ serviceWorkers: 'block' })
   t.after(() => page.close())
   await page.clock.install({ time: new Date('2026-08-08T10:00:00Z') })
@@ -81,34 +81,42 @@ async function mount(t, routePath, source, json) {
           authenticated: true,
           userId: id,
           displayName: 'Fixture owner',
-          role: 'owner',
-          ownerAuthority: true,
+          role: scoped ? 'operator' : 'owner',
+          ...(scoped
+            ? { deviceGroupScoped: true, ownerAuthority: false }
+            : { ownerAuthority: true }),
           scope: 'general',
-          capabilities: roles.owner,
+          capabilities: scoped ? roles.operator : roles.owner,
           idleExpiresAt: '2099-01-01T01:00:00Z',
           absoluteExpiresAt: '2099-01-01T02:00:00Z',
         },
       })
-    if (url.pathname === source && json) return route.fulfill({ json })
+    if (json instanceof Map && json.has(url.pathname))
+      return route.fulfill({ json: json.get(url.pathname) })
+    if (url.pathname === source && json && !(json instanceof Map))
+      return route.fulfill({ json })
     return route.fulfill({ status: 404, json: { error: 'not-found' } })
   })
   // Observe starts synchronously, so a duplicate cannot hide behind routing
   // latency. Hold the second read until the test releases it.
-  await page.addInitScript((path) => {
-    const send = window.fetch.bind(window)
-    window.reads = []
-    window.fetch = async (url, init) => {
-      const request = url instanceof Request ? url : new Request(url, init)
-      if (new URL(request.url).pathname === path) {
-        window.reads.push(request.headers.get('X-BrewMDM-Background'))
-        if (window.reads.length === 2)
-          await new Promise((resolve) => {
-            window.releaseRead = resolve
-          })
+  await page.addInitScript(
+    ({ path, hold }) => {
+      const send = window.fetch.bind(window)
+      window.reads = []
+      window.fetch = async (url, init) => {
+        const request = url instanceof Request ? url : new Request(url, init)
+        if (new URL(request.url).pathname === path) {
+          window.reads.push(request.headers.get('X-BrewMDM-Background'))
+          if (hold && window.reads.length === 2)
+            await new Promise((resolve) => {
+              window.releaseRead = resolve
+            })
+        }
+        return send(url, init)
       }
-      return send(url, init)
-    }
-  }, source)
+    },
+    { path: source, hold: !(json instanceof Map) },
+  )
   const response = page.waitForResponse(
     (r) => new URL(r.url()).pathname === source,
   )
@@ -178,6 +186,142 @@ test(
     await visibility(false)
     await expect
       .poll(() => page.evaluate(() => window.reads))
-      .toEqual([null, null])
+      .toEqual([null, '1'])
   },
 )
+
+const requestsPath = '/api/v1/mdm/self-service/requests'
+async function awaitingInstall(t) {
+  const item = {
+    id,
+    source: 'signed-package',
+    itemId: id,
+    itemDisplayName: 'Drawing tools',
+    offerId: id,
+    revisionId: id,
+    targetVersion: '1',
+    deviceId: id,
+    enrolmentId: id,
+    localUid: 501,
+    approval: 'required',
+    requestedAt: '2026-08-08T09:00:00Z',
+    state: 'awaiting-confirmation',
+    stateAt: '2026-08-08T09:01:00Z',
+    reason: null,
+    decidedByUserId: id,
+    deliveryId: id,
+  }
+  const responses = new Map([
+    [requestsPath, { ...empty, items: [item] }],
+    ['/api/v1/mdm/self-service/store-requests', empty],
+    ['/api/v1/catalogue', empty],
+    [
+      '/api/v1/catalogue/requests',
+      {
+        ...empty,
+        limits: {
+          justificationUtf8BytesMaximum: 1024,
+          rejectionReasonUtf8BytesMaximum: 1024,
+        },
+      },
+    ],
+  ])
+  const page = await mount(t, '/software/requests', requestsPath, responses)
+  await expect(page.getByText('Awaiting device confirmation')).toBeVisible()
+  item.state = 'confirmed'
+  return page
+}
+
+test('Requests shows inventory confirmation on the next visible tick', async (t) => {
+  const page = await awaitingInstall(t)
+  await page.clock.fastForward(30000)
+  await expect(page.getByText('Confirmed installed')).toBeVisible()
+  assert.deepEqual(await page.evaluate(() => window.reads), [null, '1'])
+})
+
+test('a live decision preserves the open draft, selection and scroll', async (t) => {
+  const page = await awaitingInstall(t)
+  await page.getByRole('button', { name: 'New software request' }).click()
+  const draft = page.getByRole('dialog').locator('textarea')
+  await draft.fill('Reason for this request\n'.repeat(25))
+  const position = await draft.evaluate((el) => {
+    el.setSelectionRange(10, 23)
+    el.scrollTop = 45
+    return el.scrollTop
+  })
+  assert.ok(position > 0)
+  await page.clock.fastForward(30000)
+  await expect(page.getByText('Confirmed installed')).toHaveCount(1)
+  await expect(draft).toBeVisible()
+  await expect(draft).toHaveValue('Reason for this request\n'.repeat(25))
+  assert.deepEqual(
+    await draft.evaluate((el) => [
+      el.selectionStart,
+      el.selectionEnd,
+      el.scrollTop,
+    ]),
+    [10, 23, position],
+  )
+})
+
+test('device detail shows the next liveness observation', async (t) => {
+  const device = { ...ownerFixture.ownerResponses.getDevice }
+  const source = '/api/v1/devices/' + device.id
+  const page = await mount(
+    t,
+    '/devices/' + device.id,
+    source,
+    new Map([[source, device]]),
+  )
+  await expect(page.getByText('Current', { exact: true }).first()).toBeVisible()
+  device.liveness = 'stale'
+  await page.clock.fastForward(30000)
+  await expect(page.getByText('Stale', { exact: true }).first()).toBeVisible()
+  assert.deepEqual(await page.evaluate(() => window.reads), [null, '1'])
+})
+
+test('Operations catches up after a hidden interval without renewing idle time', async (t) => {
+  const source = '/api/v1/operations'
+  const { targets: _targets, nextCursor, ...row } = operation
+  const page = await mount(
+    t,
+    '/activity',
+    source,
+    new Map([[source, { schemaVersion: 1, items: [row], nextCursor }]]),
+  )
+  const shown = page.getByRole('row').filter({ hasText: 'jq' })
+  await expect(shown).toBeVisible()
+  const visibility = (hidden) =>
+    page.evaluate((value) => {
+      Object.defineProperty(document, 'hidden', { configurable: true, value })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }, hidden)
+  await visibility(true)
+  row.state = 'terminal'
+  row.targetCounts = { ...row.targetCounts, queued: 0, succeeded: 1 }
+  await page.clock.fastForward(90000)
+  assert.deepEqual(await page.evaluate(() => window.reads), [null])
+  await visibility(false)
+  await expect(shown).toContainText(/Complete|Succeeded/i)
+  assert.deepEqual(await page.evaluate(() => window.reads), [null, '1'])
+})
+
+test('a scoped device disappearing retires the record without a fleet lookup', async (t) => {
+  const device = ownerFixture.ownerResponses.getDevice
+  const source = '/api/v1/devices/' + device.id
+  const responses = new Map([[source, device]])
+  const page = await mount(t, '/devices/' + device.id, source, responses, true)
+  const heading = page.getByRole('heading', { name: device.name, exact: true })
+  await expect(heading).toBeVisible()
+  await page.waitForLoadState('networkidle')
+  const paths = []
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname
+    if (path.startsWith('/api/v1/devices')) paths.push(path)
+  })
+  responses.delete(source)
+  await page.clock.fastForward(30000)
+  await expect(heading).toHaveCount(0)
+  await page.clock.fastForward(30000)
+  assert.deepEqual(paths, [source])
+})

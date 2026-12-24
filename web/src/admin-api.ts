@@ -1923,14 +1923,14 @@ export interface OwnerApiClient {
   readonly auditStream: import('./features/audit-export/audit-stream-api').AuditStreamApiClient
 	listCommands(before?: string): Promise<CommandPage>
 	createCommand(request: CommandCreateInput): Promise<CommandInvocationView>
-  listDevices(query?: ConsoleListInput): Promise<DeviceList>
-  getDevice(deviceId: string): Promise<DeviceSummary>
+  listDevices(query?: ConsoleListInput, options?: ConsoleReadOptions): Promise<DeviceList>
+  getDevice(deviceId: string, options?: ConsoleReadOptions): Promise<DeviceSummary>
   getDeviceFacts(deviceId: string): Promise<DeviceFacts>
   getMDMEnrolments(
-    query?: MDMFleetEnrolmentListQuery,
+    query?: MDMFleetEnrolmentListQuery, options?: ConsoleReadOptions,
   ): Promise<MDMFleetEnrolmentPage>
-  getMDMEnrolment(enrolmentId: string, options?: { readonly returnToServiceChoices: true; readonly signal?: AbortSignal }): Promise<MDMFleetEnrolmentDetail>
-  getMDMCommandHistory(enrolmentId: string, query?: { cursor: string } | { commandUuid: string }): Promise<MDMCommandHistoryPage>
+  getMDMEnrolment(enrolmentId: string, options?: ConsoleReadOptions & { readonly returnToServiceChoices?: true; readonly signal?: AbortSignal }): Promise<MDMFleetEnrolmentDetail>
+  getMDMCommandHistory(enrolmentId: string, query?: { cursor: string } | { commandUuid: string }, options?: ConsoleReadOptions): Promise<MDMCommandHistoryPage>
   getMDMDeclarationDrift(cursor?: string): Promise<MDMDeclarationDriftPage>
   getMDMEnrolmentRebindRefusals(cursor?: string): Promise<MDMEnrolmentRebindRefusalPage>
   refreshMDMInventory(enrolmentId: string): Promise<string>
@@ -1946,9 +1946,9 @@ export interface OwnerApiClient {
   updateMDMInactiveRetirementSettings(update: MDMInactiveRetirementSettingsUpdate): Promise<MDMInactiveRetirementSettingsRead>
   getMDMInactiveRetirementCandidates(): Promise<MDMInactiveRetirementCandidates>
   retireMDMInactiveEnrolments(enrolmentIds: readonly string[], idempotencyKey: string): Promise<MDMInactiveRetirementResult>
-  getDeviceMDM(deviceId: string): Promise<MDMDeviceRead>
+  getDeviceMDM(deviceId: string, options?: ConsoleReadOptions): Promise<MDMDeviceRead>
   rotateFileVaultKey(deviceChannelId: string): Promise<MDMFileVaultRotationReceipt>
-  getMDMConfiguration(enrolmentId: string): Promise<MDMConfigurationData>
+  getMDMConfiguration(enrolmentId: string, options?: ConsoleReadOptions): Promise<MDMConfigurationData>
   getMDMGroupSettingOverlaps(query: MDMGroupSettingOverlapsQuery): Promise<GroupSettingOverlaps>
   getDeviceSecurityBaseline(deviceId: string): Promise<MDMSecurityBaselineRead>
   enableDeclarativeManagement(enrolmentId: string): Promise<void>
@@ -2279,7 +2279,7 @@ export function createOwnerApiClient(options: OwnerApiOptions = {}): OwnerApiCli
     }),
     // Catalogue mutations are idempotent by their content and refuse an Idempotency-Key.
     selfService: createSelfServiceAPI({
-      read: (path, signal) => request(path, { signal }),
+      read: (path, signal, options) => request(path, { signal, background: options?.background }),
       submit: (path: string, body: unknown, statuses: readonly number[]) => request(path, { method: 'POST', body, acceptStatuses: statuses, suppressIdempotencyKey: true }),
     }),
     packageCatalogue: createPackageCatalogueAPI({
@@ -2291,15 +2291,15 @@ export function createOwnerApiClient(options: OwnerApiOptions = {}): OwnerApiCli
     }),
 	listCommands(before) { return request<CommandPage>(before === undefined ? '/api/v1/commands' : `/api/v1/commands?before=${encodeURIComponent(before)}`, {}, parseCommandPage) },
 	createCommand(command) { return request<CommandInvocationView>('/api/v1/commands', { method: 'POST', body: command, expectedStatus: 201, suppressIdempotencyKey: true }, parseCommandInvocation) },
-    listDevices(query) {
+    listDevices(query, options) {
       return request<DeviceList>(typeof query === 'string'
         ? query === ''
           ? '/api/v1/devices'
           : `/api/v1/devices?cursor=${encodeURIComponent(query)}`
-        : consoleListPath('/api/v1/devices', query), {}, parseDeviceList)
+        : consoleListPath('/api/v1/devices', query), { background: options?.background }, parseDeviceList)
     },
-    getDevice(deviceId) {
-      return request<DeviceSummary>(`/api/v1/devices/${encodeURIComponent(deviceId)}`, {}, (value) => bindDeviceSummary(value, deviceId))
+    getDevice(deviceId, options) {
+      return request<DeviceSummary>(`/api/v1/devices/${encodeURIComponent(deviceId)}`, { background: options?.background }, (value) => bindDeviceSummary(value, deviceId))
     },
     getDeviceFacts(deviceId) {
       return request<DeviceFacts>(`/api/v1/devices/${encodeURIComponent(deviceId)}/facts`, {}, (value) => parseDeviceFacts(value, deviceId))
@@ -2307,7 +2307,7 @@ export function createOwnerApiClient(options: OwnerApiOptions = {}): OwnerApiCli
     getDeviceSecurityBaseline(deviceId) {
       return request<MDMSecurityBaselineRead>(`/api/v1/devices/${encodeURIComponent(deviceId)}/mdm/security-baseline`, {}, (value) => parseMDMSecurityBaselineRead(value, deviceId))
     },
-    getMDMEnrolments(query) {
+    getMDMEnrolments(query, options) {
       const parameters = new URLSearchParams()
       if (query?.search) parameters.set('search', query.search)
       if (query?.state !== undefined && query.state !== 'active')
@@ -2316,7 +2316,7 @@ export function createOwnerApiClient(options: OwnerApiOptions = {}): OwnerApiCli
       const search = parameters.toString()
       return request<MDMFleetEnrolmentPage>(
         '/api/v1/mdm/enrolments' + (search === '' ? '' : '?' + search),
-        {},
+        { background: options?.background },
         (value) => parseMDMFleetEnrolments(value, query?.state ?? 'active'),
       )
     },
@@ -2338,15 +2338,15 @@ export function createOwnerApiClient(options: OwnerApiOptions = {}): OwnerApiCli
       const choiceRead = options?.returnToServiceChoices === true
       return request<MDMFleetEnrolmentDetail>(
         `/api/v1/mdm/enrolments/${encodeURIComponent(enrolmentId)}`,
-        choiceRead ? { prefer: returnToServiceChoicesPreference, signal: options?.signal } : {},
+        choiceRead ? { prefer: returnToServiceChoicesPreference, signal: options?.signal } : { background: options?.background },
         (value) => parseMDMFleetEnrolmentDetail(value, enrolmentId, choiceRead),
       )
     },
-    getMDMCommandHistory(enrolmentId, query) {
+    getMDMCommandHistory(enrolmentId, query, options) {
       const search = query === undefined ? '' : `?${new URLSearchParams(query)}`
       return request<MDMCommandHistoryPage>(
         `/api/v1/mdm/enrolments/${encodeURIComponent(enrolmentId)}/commands${search}`,
-        {},
+        { background: options?.background },
         (value) => parseMDMCommandHistory(value, query),
       )
     },
@@ -2440,16 +2440,16 @@ export function createOwnerApiClient(options: OwnerApiOptions = {}): OwnerApiCli
         (value) => parseMDMInactiveRetirementResult(value, enrolmentIds),
       )
     },
-    getDeviceMDM(deviceId) {
-      return request<MDMDeviceRead>(`/api/v1/devices/${encodeURIComponent(deviceId)}/mdm`, {}, (value) => parseMDMDeviceRead(value, deviceId))
+    getDeviceMDM(deviceId, options) {
+      return request<MDMDeviceRead>(`/api/v1/devices/${encodeURIComponent(deviceId)}/mdm`, { background: options?.background }, (value) => parseMDMDeviceRead(value, deviceId))
     },
     rotateFileVaultKey(deviceChannelId) {
       if (deviceChannelId.length === 0 || deviceChannelId.length > 255) return Promise.reject(ConsoleAPIError.invalidResponse())
       return request<MDMFileVaultRotationReceipt>(`/api/v1/mdm/filevault/devices/${encodeURIComponent(deviceChannelId)}/recovery-key/rotations`, { method: 'POST', body: {}, expectedStatus: 202, suppressIdempotencyKey: true }, (value) => parseFileVaultRotationReceipt(value, deviceChannelId))
     },
-    getMDMConfiguration(enrolmentId) {
+    getMDMConfiguration(enrolmentId, options) {
       if (!isCanonicalUUID(enrolmentId)) return Promise.reject(ConsoleAPIError.invalidResponse())
-      return request<MDMConfigurationData>(`/api/v1/mdm/enrolments/${encodeURIComponent(enrolmentId)}/configuration`, {}, (value) => {
+      return request<MDMConfigurationData>(`/api/v1/mdm/enrolments/${encodeURIComponent(enrolmentId)}/configuration`, { background: options?.background }, (value) => {
         const configuration = parseMDMConfiguration(value)
         if (configuration.enrolmentId !== enrolmentId) throw ConsoleAPIError.invalidResponse()
         return configuration

@@ -1,3 +1,4 @@
+import { useLivePage } from '../../lib/use-live-page'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createOwnerApiClient } from '../../admin-api'
 import { useCapabilities } from '../../auth/CapabilityContext'
@@ -57,7 +58,21 @@ export function ManagedAppRequests({
   // leaves them where they were. A read begun before the latest one is dropped.
   const opened = useRef(1)
   const generation = useRef(0)
+  const {
+    status: liveStatus,
+    received,
+    invalidate,
+  } = useLivePage(
+    mayRead && !busy && typeof page !== 'string',
+    (options) => api.readRequests(undefined, undefined, options),
+    (value) => {
+      setPage(value)
+      setRefreshFailed(false)
+    },
+    () => setPage('failed'),
+  )
   const load = useCallback(async () => {
+    invalidate()
     const mine = ++generation.current
     const current = () => active.current && generation.current === mine
     try {
@@ -72,6 +87,7 @@ export function ManagedAppRequests({
           await api.readRequests(value.nextCursor),
         )
       if (!current()) return
+      received(opened.current > 1)
       setPage(value)
       setRefreshFailed(false)
       setMoreFailed(false)
@@ -83,7 +99,7 @@ export function ManagedAppRequests({
       setRefreshFailed(true)
       setMoreFailed(false)
     }
-  }, [api])
+  }, [api, received, invalidate])
   const loadMore = async () => {
     if (
       busy ||
@@ -93,6 +109,7 @@ export function ManagedAppRequests({
     )
       return
     const mine = generation.current
+    invalidate()
     setBusy(true)
     setMoreFailed(false)
     try {
@@ -102,6 +119,7 @@ export function ManagedAppRequests({
       )
       if (!active.current || generation.current !== mine) return
       opened.current++
+      received(true)
       setPage(next)
     } catch {
       if (active.current && generation.current === mine) setMoreFailed(true)
@@ -113,15 +131,17 @@ export function ManagedAppRequests({
     active.current = true
     if (mayRead) void Promise.resolve().then(() => load())
     return () => {
+      invalidate()
       active.current = false
     }
-  }, [load, mayRead, refreshRevision])
+  }, [load, invalidate, mayRead, refreshRevision])
   if (!mayRead) return null
   const decide = async (
     work: () => Promise<SelfServiceRequest>,
     done: (decided: SelfServiceRequest) => string,
   ) => {
     if (busy || refreshFailed) return
+    invalidate()
     setBusy(true)
     try {
       const decided = await work()
@@ -162,6 +182,7 @@ export function ManagedAppRequests({
           <h2 className="ui-panel__title">Managed app requests</h2>
         </div>
       </header>
+      {liveStatus && <p>{liveStatus}</p>}
       <p>
         An offer makes software available to request. The Mac accepting the
         install is not confirmation. Only a later inventory report from that Mac

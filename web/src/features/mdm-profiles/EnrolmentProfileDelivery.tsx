@@ -1,3 +1,4 @@
+import { useLivePage } from '../../lib/use-live-page'
 import { useEffect, useState } from 'react'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import {
@@ -67,11 +68,21 @@ function EnrolmentDeliveryRead({
   readonly mayRetry: boolean
 }) {
   const [read, setRead] = useState<DeliveryRead>({ kind: 'loading' })
+  const { status: liveStatus, received } = useLivePage(
+    read.kind === 'loaded',
+    (options) => listProfileDeliveryIssues(enrolmentId, options),
+    (issues) => setRead({ kind: 'loaded', issues }),
+    () => setRead({ kind: 'failed' }),
+    enrolmentId,
+  )
   useEffect(() => {
     let active = true
     void listProfileDeliveryIssues(enrolmentId).then(
       (issues) => {
-        if (active) setRead({ kind: 'loaded', issues })
+        if (active) {
+          received()
+          setRead({ kind: 'loaded', issues })
+        }
       },
       () => {
         if (active) setRead({ kind: 'failed' })
@@ -80,7 +91,7 @@ function EnrolmentDeliveryRead({
     return () => {
       active = false
     }
-  }, [enrolmentId])
+  }, [enrolmentId, received])
   if (read.kind === 'loading') {
     return (
       <DataLoadingState label="Loading profile delivery evidence" rows={2} />
@@ -95,29 +106,32 @@ function EnrolmentDeliveryRead({
     )
   }
   return (
-    <Table
-      caption="Profile delivery actions with device refusals"
-      empty="No current profile actions have a recorded refusal."
-      rows={read.issues}
-      rowKey={(issue) => issue.actionId}
-      columns={[
-        {
-          key: 'profileIdentifier',
-          header: 'Profile identifier',
-          render: (issue) => <code>{issue.profileIdentifier}</code>,
-        },
-        {
-          key: 'state',
-          header: 'Delivery state and last device response',
-          render: (issue) => (
-            <ProfileDeliveryIssueControl
-              enrolmentId={enrolmentId}
-              issue={issue}
-              mayRetry={mayRetry}
-            />
-          ),
-        },
-      ]}
-    />
+    <>
+      {liveStatus && <p>{liveStatus}</p>}
+      <Table
+        caption="Profile delivery actions with device refusals"
+        empty="No current profile actions have a recorded refusal."
+        rows={read.issues}
+        rowKey={(issue) => issue.actionId}
+        columns={[
+          {
+            key: 'profileIdentifier',
+            header: 'Profile identifier',
+            render: (issue) => <code>{issue.profileIdentifier}</code>,
+          },
+          {
+            key: 'state',
+            header: 'Delivery state and last device response',
+            render: (issue) => (
+              <ProfileDeliveryIssueControl
+                enrolmentId={enrolmentId}
+                issue={issue}
+                mayRetry={mayRetry}
+              />
+            ),
+          },
+        ]}
+      />
+    </>
   )
 }

@@ -78,6 +78,8 @@ function EnrolmentObservation({
   const query = useConsoleQuery({
     key: enrolmentId,
     load: () => createOwnerApiClient().getMDMEnrolment(enrolmentId),
+    poll: (options) =>
+      createOwnerApiClient().getMDMEnrolment(enrolmentId, options),
   })
   return (
     <QueryBoundary
@@ -94,6 +96,9 @@ function EnrolmentObservation({
         const { modelFamily, osVersion, serialNumber } = detail.enrolment
         return (
           <>
+            {query.lastRead && (
+              <p>Last read {query.lastRead.toLocaleTimeString()}.</p>
+            )}
             <p>
               Enrolment device:{' '}
               {[

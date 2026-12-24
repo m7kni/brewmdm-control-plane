@@ -1,3 +1,7 @@
+import {
+  consolePollHeaders,
+  type ConsoleReadOptions,
+} from '../../lib/console-poll.ts'
 import adminLimits from '../../../../api/admin-api-limits.v1.json' with { type: 'json' }
 import { ConsoleAPIError } from '../../lib/console-api-error'
 import { parseOwnership, type CodeOwnership } from '../code-ownership/ownership'
@@ -1813,11 +1817,12 @@ function deliveryIssuesPath(enrolmentId: string): string {
 
 export async function listProfileDeliveryIssues(
   enrolmentId: string,
+  options?: ConsoleReadOptions,
 ): Promise<readonly ProfileDeliveryIssue[]> {
   const response = await fetch(deliveryIssuesPath(enrolmentId), {
     credentials: 'same-origin',
     redirect: 'error',
-    headers: readHeaders(),
+    headers: { ...readHeaders(), ...consolePollHeaders(options?.background) },
   })
   if (!response.ok) throw await ConsoleAPIError.fromHTTPResponse(response)
   const value = object(await response.json().catch(() => null), ['issues'])

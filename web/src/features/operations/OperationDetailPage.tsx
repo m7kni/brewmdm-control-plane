@@ -1,3 +1,4 @@
+import { useConsolePoll } from '../../lib/use-console-poll'
 import {
   useCallback,
   useEffect,
@@ -260,24 +261,12 @@ export function OperationDetailPage() {
     }
   }, [load])
 
-  useEffect(() => {
-    if (operation?.state === 'terminal' || operation?.state === 'cancelled')
-      return
-    const refreshWhenVisible = (options?: ConsoleReadOptions) => {
-      if (!document.hidden && !targetLoading)
-        void load(targetFilters, 'poll', options)
-    }
-    const refreshOnVisibility = () => refreshWhenVisible()
-    const timer = window.setInterval(
-      () => refreshWhenVisible({ background: true }),
-      30_000,
-    )
-    document.addEventListener('visibilitychange', refreshOnVisibility)
-    return () => {
-      window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', refreshOnVisibility)
-    }
-  }, [load, operation?.state, targetLoading, targetFilters])
+  useConsolePoll(
+    (options) => load(targetFilters, 'poll', options),
+    !targetLoading &&
+      operation?.state !== 'terminal' &&
+      operation?.state !== 'cancelled',
+  )
 
   if (!mayRead) return <OperationsPermissionDenied title="Operation detail" />
   const origin: unknown = navigationState
@@ -463,6 +452,9 @@ export function OperationDetailPage() {
               value={{ kind: 'rfc3339', value: lastUpdated.toISOString() }}
             />
             {busy ? ' · Refreshing' : ''}
+            {(loadedOperation.state === 'terminal' ||
+              loadedOperation.state === 'cancelled') &&
+              ' · Updates stopped because the operation has ended.'}
           </p>
         )}
         {message ? (

@@ -1,3 +1,4 @@
+import { useLivePage } from '../../lib/use-live-page'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@m7kni/ui'
@@ -87,6 +88,26 @@ export function ReleaseDetailPage({
   const displayedRelease = useRef<ReleaseDetailV1 | null>(null)
   const requests = useRef(createReleaseDetailRequestCoordinator())
 
+  const { status: liveStatus, received } = useLivePage(
+    mayRead &&
+      releaseId !== undefined &&
+      release?.id === releaseId &&
+      !loading &&
+      !transitioning &&
+      pendingTransition === null,
+    (options) => api.getRelease(releaseId!, options),
+    (value) => {
+      displayedRelease.current = value
+      setRelease(value)
+      setFailure(null)
+    },
+    (error) => {
+      displayedRelease.current = null
+      setRelease(null)
+      setFailure(listFailure(error))
+    },
+    releaseId,
+  )
   const load = useCallback(async () => {
     if (!mayRead || releaseId === undefined) return
     const request = requests.current.beginLoad()
@@ -101,6 +122,7 @@ export function ReleaseDetailPage({
       const loaded = await api.getRelease(releaseId)
       if (!requests.current.isCurrentRelease(request.release)) return
       displayedRelease.current = loaded
+      received()
       setRelease(loaded)
       setFailure(null)
     } catch (error) {
@@ -117,7 +139,7 @@ export function ReleaseDetailPage({
     } finally {
       if (requests.current.isCurrentLoad(request.control)) setLoading(false)
     }
-  }, [api, mayRead, releaseId])
+  }, [api, mayRead, releaseId, received])
 
   useEffect(() => {
     void load()
@@ -228,6 +250,7 @@ export function ReleaseDetailPage({
         title={release.version}
         actions={
           <>
+            {liveStatus && <span>{liveStatus}</span>}
             {backToReleases}
             <Button
               variant="secondary"

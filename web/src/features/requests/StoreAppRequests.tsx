@@ -1,3 +1,4 @@
+import { useLivePage } from '../../lib/use-live-page'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createOwnerApiClient } from '../../admin-api'
 import { useCapabilities } from '../../auth/CapabilityContext'
@@ -48,35 +49,53 @@ export function StoreAppRequests({
   const active = useRef(true)
   // A read begun before the latest one is dropped.
   const generation = useRef(0)
+  const {
+    status: liveStatus,
+    received,
+    invalidate,
+  } = useLivePage(
+    mayRead && !busy && typeof page !== 'string',
+    (options) => api.readStoreRequests(undefined, scope.current, options),
+    (value) => {
+      setPage(value)
+    },
+    () => setPage('failed'),
+  )
   const load = useCallback(async () => {
+    invalidate()
     const mine = ++generation.current
     const current = () => active.current && generation.current === mine
     try {
       const value = await api.readStoreRequests(undefined, scope.current)
       if (!current()) return
+      received()
       setPage(value)
       setMoreFailed(false)
     } catch {
       if (current()) setPage('failed')
     }
-  }, [api])
+  }, [api, received, invalidate])
   useEffect(() => {
     active.current = true
     if (mayRead) void Promise.resolve().then(() => load())
     return () => {
+      invalidate()
       active.current = false
     }
-  }, [load, mayRead, refreshRevision])
+  }, [load, invalidate, mayRead, refreshRevision])
   if (!mayRead) return null
   const loadMore = async (shown: StoreRequestPage) => {
     if (shown.nextCursor === null) return
     const mine = generation.current
+    invalidate()
     setBusy(true)
     setMoreFailed(false)
     try {
       const next = await api.readStoreRequests(shown.nextCursor, scope.current)
-      if (active.current && generation.current === mine)
+      if (active.current && generation.current === mine) {
+        received(true)
         setPage(appendStoreRequests(shown, next))
+      }
     } catch {
       if (active.current && generation.current === mine) setMoreFailed(true)
     } finally {
@@ -91,6 +110,7 @@ export function StoreAppRequests({
           <h2 className="ui-panel__title">App Store requests</h2>
         </div>
       </header>
+      {liveStatus && <p>{liveStatus}</p>}
       {page === 'loading' ? (
         <DataLoadingState label="Loading App Store requests" rows={2} />
       ) : page === 'failed' ? (

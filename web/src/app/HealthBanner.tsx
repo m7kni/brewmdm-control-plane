@@ -1,3 +1,4 @@
+import { scheduleConsolePoll } from '../lib/use-console-poll'
 import {
   createContext,
   useCallback,
@@ -544,12 +545,12 @@ function usePlatformHealthConditions(): PlatformHealthValue {
         credentialAlarmHealthConditions,
         (shared) => publish(generation, 'alarms', shared),
       )
-    const refresh = (options?: ConsoleReadOptions) => {
+    const refresh = (options?: ConsoleReadOptions, returning = false) => {
       if (document.hidden) return
       // A slow source must neither queue another timer read nor stall the
       // other sources. A foreground refresh still rechecks authority.
       const due = (source: HealthSource) =>
-        !options?.background || !pending[source]
+        returning || !options?.background || !pending[source]
       if (canReadMaintenance && due('maintenance')) readMaintenance(options)
       if (due('advisory'))
         read(
@@ -586,17 +587,13 @@ function usePlatformHealthConditions(): PlatformHealthValue {
     }
     refresh()
     const removeRefresh = onRefreshRequest(refreshShared)
-    const refreshOnVisibility = () => refresh()
-    const timer = window.setInterval(
-      () => refresh({ background: true }),
-      30_000,
+    const stop = scheduleConsolePoll((options, returning) =>
+      refresh(options, returning),
     )
-    document.addEventListener('visibilitychange', refreshOnVisibility)
     return () => {
       active = false
       removeRefresh()
-      window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', refreshOnVisibility)
+      stop()
     }
   }, [
     canReadMaintenance,
