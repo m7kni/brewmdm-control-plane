@@ -185,6 +185,22 @@ func TestNewTapNeedsAdminOrOwner(t *testing.T) {
 		}
 	}
 
+	// A previous writer left no record of the software.manage decision.
+	// Its successful target still identifies the address that was set up.
+	legacy := added(s.admin, "legacy/tools", github("legacy"))
+	exec(`UPDATE tap_operations SET requires_software_manage=NULL WHERE tap_name='legacy/tools'`)
+	s.accepted("reuse a legacy address on another Mac", s.operator, addTap("legacy/tools", github("legacy"), mac()), http.StatusCreated)
+	changed := "https://git.example.test/legacy/homebrew-tools"
+	s.accepted("move a legacy tap", s.admin, addTap("legacy/tools", changed, mac()), http.StatusCreated)
+	s.refusedWithout("use a legacy result after the address changed", tapTables, installs["operation"]("legacy/tools/jq", legacy), s.operator)
+
+	// A closed request supplies neither a fleet address nor device evidence.
+	closed := mac()
+	s.accepted("request a tap before access ends", s.admin, addTap("closed/tools", github("closed"), closed), http.StatusCreated)
+	exec(`UPDATE tap_operation_targets SET state='failed',terminal_at=clock_timestamp(),terminal_disposition='failed',closed_reason='requester-ended' WHERE endpoint_id=$1`, closed)
+	s.refusedWithout("reuse a closed tap", tapTables, addTap("closed/tools", github("closed"), mac()), s.operator)
+	s.refusedWithout("install from a closed tap", tapTables, installs["operation"]("closed/tools/jq", closed), s.operator)
+
 	// A tap in the Owner's policy, and one Homebrew provides, are set up.
 	s.accepted("add a policy tap", s.operator, addTap("policy/tools", github("policy"), mac()), http.StatusCreated)
 	for route, install := range installs {
