@@ -31,6 +31,26 @@ import (
 	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
 )
 
+// The outbox supervises schedule preparation. A demoted primary still
+// answers the clock read but refuses the row lock, even on an empty queue.
+func TestSchedulePollPreservesReadOnlyFailure(t *testing.T) {
+	h := startScheduleSchema(t)
+	ctx := t.Context()
+	service := newScheduleService(t, h)
+	cfg := h.ApplicationPool().Config()
+	cfg.ConnConfig.RuntimeParams["default_transaction_read_only"] = "on"
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	service.pool = pool
+	worked, err := service.RunNextDue(ctx)
+	if worked || !errors.Is(err, ErrUnavailable) || !storepkg.ConnectionInterrupted(err) {
+		t.Fatalf("read-only poll worked=%v error=%v, want retryable unavailability", worked, err)
+	}
+}
+
 func TestNewServiceRejectsScheduleBoundsThatOverflowDuration(t *testing.T) {
 	pool := new(pgxpool.Pool)
 	groupService := groups.NewService(pool, groups.Limits{})

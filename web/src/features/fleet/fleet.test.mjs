@@ -8903,6 +8903,35 @@ test('secondary reads stop at their page bound and say so', async () => {
   assert.equal(groups.truncated, false)
 })
 
+test('group membership starts the bounded revisions before the directory finishes', async () => {
+  const calls = []
+  const membership = await allDevicesSources.loadGroupMembership(
+    {
+      async list({ cursor }) {
+        const id = cursor ?? 'first'
+        calls.push('list ' + id)
+        return {
+          items: [{ id, name: id, currentRevision: 1, memberCount: 1 }],
+          nextCursor: cursor === undefined ? 'second' : null,
+        }
+      },
+      async readRevision(id) {
+        calls.push('read ' + id)
+        return { endpointIds: ['e1'], mdmMembers: [] }
+      },
+    },
+    undefined,
+    2,
+    1,
+  )
+  assert.deepEqual(calls, ['list first', 'read first', 'list second'])
+  assert.equal(membership.directoryTruncated, false)
+  assert.equal(membership.truncated, true)
+  assert.deepEqual(membership.byEndpoint.get('e1'), [
+    { id: 'first', name: 'first' },
+  ])
+})
+
 test('group membership reads the revisions of groups with members, not group details', async () => {
   const revisions = []
   const membership = await allDevicesSources.loadGroupMembership({

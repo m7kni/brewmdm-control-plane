@@ -941,7 +941,13 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
   const canReadVulnerabilities = hasCapability('vulnerabilities.read')
   const canReadMetadata = hasCapability('fleet.metadata.read')
   const canManageRing = hasCapability('fleet.ring.manage')
-  const canReadFleet = hasCapability('fleet.read')
+  // The link queue has its own paged read. Leave the underlying
+  // directory, group revisions and posture subscriptions idle.
+  const showSuggestions =
+    hasCapability('fleet.read') &&
+    canReview &&
+    searchParameters.get('suggestedLinks') === '1'
+  const canReadFleet = hasCapability('fleet.read') && !showSuggestions
   // These sources cannot narrow to assigned groups, unlike the two device lists.
   const canReadFleetWideEvidence = canReadFleet && !deviceGroupScoped
   const [readAccess, setReadAccess] = useState<{
@@ -1739,9 +1745,8 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
     postureScope,
     readFleetEvidence,
   )
+  if (showSuggestions) return <SuggestedLinksPage key={sessionScope.epoch} />
   if (!canReadFleet) return <PermissionDenied />
-  if (canReview && searchParameters.get('suggestedLinks') === '1')
-    return <SuggestedLinksPage />
   if (activeFleetRefusal !== null) {
     return (
       <ListPage

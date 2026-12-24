@@ -20,6 +20,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -107,6 +108,7 @@ type Observation struct {
 	// SuccessorsServing counts the other live, serving nodes that were built
 	// for the committed schema.
 	SuccessorsServing int64
+	clockOffset       time.Duration
 }
 
 // Registry is one node's own row. It is safe for concurrent use.
@@ -115,6 +117,7 @@ type Registry struct {
 	identity Identity
 	versions []int32
 	logger   *slog.Logger
+	health   *LocalHealth
 
 	mu         sync.Mutex
 	state      State
@@ -273,17 +276,18 @@ func (registry *Registry) Heartbeat(ctx context.Context) (Observation, error) {
 		return Observation{}, ErrUnavailable
 	}
 	var beats, otherLive, otherServing, successorsServing int64
+	var databaseNow time.Time
 	var digest *string
 	if err := registry.pool.QueryRow(ctx, `WITH beat AS (
     UPDATE control_plane_nodes SET last_seen_at = now() WHERE node_id = $1 RETURNING node_id
 )
-SELECT (SELECT count(*) FROM beat),
+SELECT now(), (SELECT count(*) FROM beat),
        (SELECT digest FROM brewmdm_schema_state WHERE singleton),
        (SELECT count(*) FROM control_plane_nodes WHERE node_id <> $1 AND last_seen_at > now() - interval '30 seconds' AND last_seen_at <= now()),
        (SELECT count(*) FROM control_plane_nodes WHERE node_id <> $1 AND state = 'serving' AND last_seen_at > now() - interval '30 seconds' AND last_seen_at <= now()),
        (SELECT count(*) FROM control_plane_nodes WHERE node_id <> $1 AND state = 'serving' AND last_seen_at > now() - interval '30 seconds' AND last_seen_at <= now()
            AND schema_digest = (SELECT digest FROM brewmdm_schema_state WHERE singleton))`,
-		registry.identity.NodeID).Scan(&beats, &digest, &otherLive, &otherServing, &successorsServing); err != nil {
+		registry.identity.NodeID).Scan(&databaseNow, &beats, &digest, &otherLive, &otherServing, &successorsServing); err != nil {
 		return Observation{}, fmt.Errorf("heartbeat control plane node: %w", err)
 	}
 	if beats == 0 {
@@ -305,7 +309,7 @@ ON CONFLICT (node_id) DO NOTHING`, registry.identity.NodeID, registry.identity.H
 			return Observation{}, fmt.Errorf("register control plane node again: %w", err)
 		}
 	}
-	observation := Observation{LiveNodes: otherLive + 1, OtherLiveServing: otherServing, SuccessorsServing: successorsServing}
+	observation := Observation{clockOffset: time.Since(databaseNow), LiveNodes: otherLive + 1, OtherLiveServing: otherServing, SuccessorsServing: successorsServing}
 	if digest != nil {
 		observation.CommittedSchemaDigest = *digest
 	}
@@ -349,6 +353,36 @@ func (registry *Registry) observeSchema(ctx context.Context, observation Observa
 	}
 }
 
+// WatchClock attaches this node's administrator warnings before registration.
+func (registry *Registry) WatchClock(health *LocalHealth) { registry.health = health }
+
+// A heartbeat times out well inside the registry's liveness window.
+const clockTolerance = 30 * time.Second
+
+// Both a local jump and a disagreement with PostgreSQL describe one incident.
+func (registry *Registry) checkClock(ctx context.Context, delta time.Duration) {
+	skew := delta.Abs() >= clockTolerance
+	if registry.health == nil || registry.health.ClockStep.Swap(skew) == skew {
+		return
+	}
+	if skew {
+		registry.logger.WarnContext(ctx, "Clock change detected. Check time synchronisation on the server and PostgreSQL hosts.")
+	} else {
+		registry.logger.InfoContext(ctx, "Server and PostgreSQL clocks agree again.")
+	}
+}
+
+// checkElapsed compares elapsed time with wall time. This also detects a
+// simultaneous step on both hosts and works during a database outage.
+func (registry *Registry) checkElapsed(ctx context.Context, prev, now time.Time, elapsed time.Duration) bool {
+	delta := now.UTC().Sub(prev.UTC()) - elapsed
+	if delta.Abs() < clockTolerance {
+		return false
+	}
+	registry.checkClock(ctx, delta)
+	return true
+}
+
 // Run heartbeats until ctx ends. A failed heartbeat is logged and tried again
 // at the next interval: a node that cannot reach the database is already not
 // ready, and its row stops being live on its own.
@@ -356,6 +390,8 @@ func (registry *Registry) Run(ctx context.Context) error {
 	if ctx == nil {
 		return errors.New("heartbeat context is unavailable")
 	}
+	previous := time.Now()
+	var readOnly bool
 	ticker := time.NewTicker(HeartbeatInterval)
 	defer ticker.Stop()
 	for {
@@ -363,10 +399,30 @@ func (registry *Registry) Run(ctx context.Context) error {
 		case <-ctx.Done():
 			return nil
 		case <-ticker.C:
+			now := time.Now()
+			stepped := registry.checkElapsed(ctx, previous, now, now.Sub(previous))
+			previous = now
 			beat, cancel := context.WithTimeout(ctx, HeartbeatInterval)
-			_, err := registry.Heartbeat(beat)
+			observation, err := registry.Heartbeat(beat)
 			cancel()
-			if err != nil && ctx.Err() == nil {
+			// A step on both hosts can leave them aligned. Wait for a stable
+			// interval and a successful heartbeat before clearing the warning.
+			if err == nil && !stepped {
+				registry.checkClock(ctx, observation.clockOffset)
+			}
+			var pg *pgconn.PgError
+			switch {
+			case ctx.Err() != nil:
+				return nil
+			case errors.As(err, &pg) && pg.Code == "25006":
+				if !readOnly {
+					registry.logger.WarnContext(ctx, "PostgreSQL is read-only. Check the primary and restore write access for the server.")
+				}
+				readOnly = true
+			case err == nil && readOnly:
+				registry.logger.InfoContext(ctx, "PostgreSQL accepted a heartbeat write again.")
+				readOnly = false
+			case err != nil:
 				registry.logger.WarnContext(ctx, "control plane node heartbeat failed", "error.type", "unavailable")
 			}
 		}
@@ -427,8 +483,14 @@ func (registry *Registry) Ready(ctx context.Context) error {
 	if registry.State() != StateServing {
 		return ErrNotServing
 	}
+	return DatabaseReady(ctx, registry.pool)
+}
+
+// DatabaseReady checks that a serving connection can take writes. A
+// successful SELECT alone can also come from a demoted primary.
+func DatabaseReady(ctx context.Context, pool *pgxpool.Pool) error {
 	var readOnly string
-	if err := registry.pool.QueryRow(ctx, `SELECT current_setting('transaction_read_only')`).Scan(&readOnly); err != nil {
+	if err := pool.QueryRow(ctx, `SELECT current_setting('transaction_read_only')`).Scan(&readOnly); err != nil {
 		return fmt.Errorf("read database session mode: %w", err)
 	}
 	if readOnly != "off" {

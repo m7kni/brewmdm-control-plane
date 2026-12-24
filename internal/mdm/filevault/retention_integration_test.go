@@ -3,6 +3,8 @@ package filevault
 import (
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 func TestEraseAcknowledgementShredsHeldAndCurrentDespiteAnomaly(t *testing.T) {
@@ -57,5 +59,34 @@ func TestRetentionRunsWithEscrowSwitchOff(t *testing.T) {
 	}
 	if rows != 0 || shreds != 3 {
 		t.Fatalf("rows=%d audit=%d", rows, shreds)
+	}
+}
+
+func TestRetentionFailedCommitDoesNotBlockLaterDevice(t *testing.T) {
+	t.Parallel()
+	f := newRepairFixture(t)
+	other := *f
+	other.device, other.enrolment = f.device+"-later", uuid.New()
+	f.addDevice(other.device, other.enrolment)
+	for _, item := range []*repairFixture{f, &other} {
+		item.first("ABCD-EFGH-IJKL-MNOP-QRST-UVWX")
+	}
+	pool := f.h.ApplicationPool()
+	if _, err := pool.Exec(f.ctx, `UPDATE mdm_filevault_status SET retained_after_unenrolment_since=clock_timestamp()-interval '91 days' WHERE device_channel_id IN ($1,$2)`, f.device, other.device); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(f.ctx, `UPDATE mdm_enrolments SET enabled=false,checked_out=true,token_update_tally=0,topic=NULL,push_magic=NULL,token_hex=NULL WHERE id IN ($1,$2)`, f.enrolment, other.enrolment); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.h.MigrationPool().Exec(f.ctx, `CREATE FUNCTION fail_first_retention() RETURNS trigger LANGUAGE plpgsql AS $$
+	BEGIN RAISE EXCEPTION 'failed retention commit'; END $$;
+	CREATE CONSTRAINT TRIGGER fail_first_retention AFTER DELETE ON mdm_filevault_prk_escrow
+	DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (OLD.device_channel_id NOT LIKE '%-later') EXECUTE FUNCTION fail_first_retention()`); err != nil {
+		t.Fatal(err)
+	}
+	count, err := SweepRetiredPRKs(f.ctx, pool, time.Now().UTC(), 10)
+	const remaining = `SELECT count(*) FROM mdm_filevault_prk_escrow WHERE device_channel_id=$1`
+	if err == nil || count != 1 || f.count(remaining, f.device) != 1 || f.count(remaining, other.device) != 0 {
+		t.Fatalf("committed shreds=%d, failed device remaining=%d, later remaining=%d, err=%v", count, f.count(remaining, f.device), f.count(remaining, other.device), err)
 	}
 }

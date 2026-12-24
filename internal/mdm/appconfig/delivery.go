@@ -326,7 +326,7 @@ const automaticUpdatesPending = `EXISTS (SELECT FROM mdm_apps_books_installs i J
 // SweepPage gives assignments, new members and new authentications a push even
 // when the device has not yet polled. It re-reads each target under its lifecycle
 // scope, without holding a fleet-wide transaction or an unbounded result set.
-func SweepPage(ctx context.Context, pool *pgxpool.Pool, after uuid.UUID, limit int, expires time.Time, delivery *DeclarativeDelivery, server ServerSource) (uuid.UUID, error) {
+func SweepPage(ctx context.Context, pool *pgxpool.Pool, after uuid.UUID, limit int, expires time.Time, delivery *DeclarativeDelivery, server ServerSource, retries *mdmboundary.EnrolmentRetries) (uuid.UUID, error) {
 	// The server-built app configuration reaches every device that has the app,
 	// with or without an admin assignment, so its devices join the sweep.
 	var serverBundle string
@@ -362,7 +362,16 @@ func SweepPage(ctx context.Context, pool *pgxpool.Pool, after uuid.UUID, limit i
 	if err != nil {
 		return after, err
 	}
+	retries.Advance(after == uuid.Nil)
+	var deferred error
 	for _, id := range ids {
+		if ctx.Err() != nil {
+			return after, ctx.Err()
+		}
+		after = id
+		if !retries.Ready(id) {
+			continue
+		}
 		err = customattribute.DecideWithPublication(ctx, "declarative app configuration", func(publication *customattribute.PublicationRead) error {
 			return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 				scope, err := mdmboundary.LockTargetMutationScope(ctx, tx, mdmboundary.TargetMutationPlan{EnrolmentIDs: []uuid.UUID{id}})
@@ -384,13 +393,13 @@ func SweepPage(ctx context.Context, pool *pgxpool.Pool, after uuid.UUID, limit i
 				return publication.Confirm(ctx, tx)
 			})
 		})
+		retries.Record(id, err != nil)
 		if err != nil {
-			return after, err
+			deferred = mdmboundary.ErrTargetDeferred
 		}
-		after = id
 	}
 	if len(ids) < limit {
-		return uuid.Nil, nil
+		return uuid.Nil, deferred
 	}
-	return after, nil
+	return after, deferred
 }

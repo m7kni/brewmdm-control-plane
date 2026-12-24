@@ -6,8 +6,8 @@ import (
 )
 
 // scheduledRunners is every runner the maintenance runtime starts, each placed
-// in exactly one of two sets. A runner that takes its work with a row lock or
-// a lease of its own is in the claimed set, and every node runs it: more nodes
+// in exactly one of two sets. A runner that monitors its own node, or takes its
+// work with a row lock or a lease of its own is in the claimed set, and every node runs it: more nodes
 // do more of that work. Every other runner is in the singleton set and runs
 // only on the node that holds the maintenance lease, so the scheduled work
 // happens once however many nodes serve.
@@ -18,10 +18,12 @@ import (
 type scheduledRunners struct {
 	// Claimed set.
 	Node               serviceRunner // this node's registry heartbeat
+	DeviceWatch        serviceRunner // this node's view of the device edge
 	MaintenanceDomains serviceRunner // retention, transient, invitation and quota, by leased cursor
 	ADEProfileWorker   serviceRunner
 	PushDispatcher     serviceRunner
 	LayerComposer      serviceRunner
+	SignInWatch        serviceRunner // checks this node’s path to the sign-in provider
 
 	// Singleton set.
 	WrappingKeyRewrap         serviceRunner // finishes a wrapping-key rotation
@@ -52,10 +54,12 @@ type scheduledRunners struct {
 func (runners scheduledRunners) claimed() []serviceRunner {
 	return []serviceRunner{
 		runners.Node,
+		runners.DeviceWatch,
 		runners.MaintenanceDomains,
 		runners.ADEProfileWorker,
 		runners.PushDispatcher,
 		runners.LayerComposer,
+		runners.SignInWatch,
 	}
 }
 

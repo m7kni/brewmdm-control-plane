@@ -289,10 +289,11 @@ func configuredRetentionSelection(policy retentionpolicy.Policy) (retentionpolic
 	if _, bounded := snapshot.Window(retention.ADEMinimumRefusals); !bounded {
 		return retentionpolicy.Snapshot{}, nil, ErrUnavailable
 	}
-	classes := make([]retention.Class, 0, 9)
+	classes := make([]retention.Class, 0, 10)
 	for _, class := range []retention.Class{
 		retention.RawInventoryEvidence,
 		retention.NormalizedInventoryHistory,
+		retention.CommandAnalytics,
 		retention.CommandOutput,
 		retention.OperationDeliveryAttempts,
 		retention.Operations,

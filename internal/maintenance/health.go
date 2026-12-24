@@ -130,13 +130,14 @@ func (service *HealthService) Read(ctx context.Context, userID, sessionID string
 					}
 					// A parent bound before the ADE refusal class was installed
 					// was executed without it; every later parent must receipt it.
-					var requiresADE bool
-					if err := tx.QueryRow(ctx, `SELECT s.bound_at >= i.introduced_at FROM retention_policy_run_snapshots s
+					var requiresADE, requiresAnalytics bool
+					if err := tx.QueryRow(ctx, `SELECT s.bound_at >= i.introduced_at,
+COALESCE((s.policy->>'commandAnalyticsScheduled')::boolean, false) FROM retention_policy_run_snapshots s
 JOIN retention_execution_class_introductions i ON i.retention_class = $2
-WHERE s.run_id = $1`, row.CompletedRunID, string(retention.ADEMinimumRefusals)).Scan(&requiresADE); err != nil {
+WHERE s.run_id = $1`, row.CompletedRunID, string(retention.ADEMinimumRefusals)).Scan(&requiresADE, &requiresAnalytics); err != nil {
 						return healthUnavailable(ctx, row.Domain, "configured-parent-class-introduction", "run_id", row.CompletedRunID, obs.FailureAttribute(err))
 					}
-					configured = &configuredParent{policy: policy, requiresADE: requiresADE}
+					configured = &configuredParent{policy: policy, requiresADE: requiresADE, requiresAnalytics: requiresAnalytics}
 				}
 			}
 			domain, err := projectHealthDomain(ctx, queries, row, configured)

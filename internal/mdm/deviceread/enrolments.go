@@ -660,6 +660,7 @@ func (service *Service) EnrolmentWithRuntime(ctx context.Context, session auth.S
 				return ErrUnavailable
 			}
 			result.DeclarativeChannel = &declarations.Channels[0]
+			service.attachRetries(result.DeclarativeChannel)
 		}
 		if target.Platform == "ios" && !result.PersonallyOwned && result.Enrolment.State == "active" {
 			result.StatusFacts, err = readMDMDeclarativeStatusFacts(ctx, mdmdb.New(tx), id, service.maximumItems, &budget, target)

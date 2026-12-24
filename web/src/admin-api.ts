@@ -968,7 +968,11 @@ export interface MDMDeclarative {
   readonly channels: readonly MDMDeclarativeChannel[]
 }
 
+const maintenanceJobs = ['status-subscriptions', 'app-configuration', 'enterprise-verification', 'push-rewake'] as const
+export type MaintenanceJob = typeof maintenanceJobs[number]
+
 export interface MDMDeclarativeChannel {
+  readonly maintenanceRetries?: readonly MaintenanceJob[]
  readonly agentPackages: readonly AgentPackageStatus[]
  readonly agentPackagesTruncated?: true
   readonly enrolmentId: string
@@ -1124,6 +1128,11 @@ export interface MDMLinkRecord {
   readonly osVersion: string
   readonly lastContactAt: string | null
   readonly enrolledAt: string
+}
+
+export interface MDMLinkSuggestionPage {
+  readonly items: readonly MDMLinkSuggestion[]
+  readonly nextCursor?: string
 }
 
 export interface MDMLinkSuggestion {
@@ -1966,7 +1975,7 @@ export interface OwnerApiClient {
   getMDMLocalAdmin(enrolmentId: string): Promise<MDMLocalAdminStatus>
   requestMDMLocalAdminRotation(enrolmentId: string, idempotencyKey: string): Promise<MDMLocalAdminReceipt>
   revealMDMLocalAdminPassword(enrolmentId: string, credentialId: string, reasonCode: MDMSecretRevealReasonCode): Promise<MDMLocalAdminReveal>
-  getMDMLinkSuggestions(): Promise<readonly MDMLinkSuggestion[]>
+  getMDMLinkSuggestions(query?: { deviceId: string } | { enrolmentId: string } | { cursor: string }): Promise<MDMLinkSuggestionPage>
   reviewMDMLink(link: MDMLinkSuggestion, agentDeviceId: string | null): Promise<MDMCorrelation>
 	getUncorrelatedMDMEnrolments(): Promise<readonly MDMUncorrelatedEnrolment[]>
   retireDevices(deviceIds: readonly string[], idempotencyKey: string): Promise<DeviceRetirementResult>
@@ -2593,8 +2602,19 @@ export function createOwnerApiClient(options: OwnerApiOptions = {}): OwnerApiCli
         method: 'POST', body: { credentialId, reasonCode }, suppressIdempotencyKey: true,
       }, (value) => parseMDMLocalAdminReveal(value, enrolmentId, credentialId))
     },
-    getMDMLinkSuggestions() {
-      return request('/api/v1/mdm/device-correlations/suggestions', {}, parseMDMLinkSuggestions)
+    getMDMLinkSuggestions(query) {
+      const suffix = query === undefined ? '' : '?' + new URLSearchParams(query).toString()
+      return request('/api/v1/mdm/device-correlations/suggestions' + suffix, {}, (value) => {
+        const page = parseMDMLinkSuggestions(value)
+        if (query && 'cursor' in query && page.nextCursor === query.cursor) throw ConsoleAPIError.invalidResponse()
+        if (query && !('cursor' in query)) {
+          const belongs = (item: MDMLinkSuggestion) => 'deviceId' in query
+            ? item.agents.some(agent => agent.deviceId === query.deviceId)
+            : item.enrolmentId === query.enrolmentId
+          if (page.nextCursor !== undefined || !page.items.every(belongs)) throw ConsoleAPIError.invalidResponse()
+        }
+        return page
+      })
     },
     reviewMDMLink(link, agentDeviceId) {
       if (agentDeviceId !== null && !link.agents.some(agent => agent.deviceId === agentDeviceId)) {
@@ -4240,12 +4260,15 @@ function isMDMDeclarative(value: unknown): value is MDMDeclarative {
 
 function isMDMDeclarativeChannel(value: unknown): value is MDMDeclarativeChannel {
   try {
-    const record = responseRecord(value, ['enrolmentId', 'channel', 'enabled', 'enabledAt', 'enabledBy', 'enabledByDisplayName', 'supervisionKnown', 'supervised', 'preSyncRefusal', 'capabilities', 'manifestWithheld', 'manifestRecomputeFailedAt', 'assignedCount', 'lastReportAt', 'lastFullReportAt', 'drift', 'declarations', 'receipts', 'statusFacts', 'inventoryFacts', 'deviceFacts', 'agentPackages'], ['manifestEvaluationKind', 'agentPackagesTruncated', 'statusEntriesDropped'])
+    const record = responseRecord(value, ['enrolmentId', 'channel', 'enabled', 'enabledAt', 'enabledBy', 'enabledByDisplayName', 'supervisionKnown', 'supervised', 'preSyncRefusal', 'capabilities', 'manifestWithheld', 'manifestRecomputeFailedAt', 'assignedCount', 'lastReportAt', 'lastFullReportAt', 'drift', 'declarations', 'receipts', 'statusFacts', 'inventoryFacts', 'deviceFacts', 'agentPackages'], ['maintenanceRetries', 'manifestEvaluationKind', 'agentPackagesTruncated', 'statusEntriesDropped'])
     if (!isCanonicalUUID(record.enrolmentId) || (record.channel !== 'device' && record.channel !== 'user') || typeof record.enabled !== 'boolean' ||
         !isNullableTimestamp(record.enabledAt) || !isNullableString(record.enabledBy) || !isNullableString(record.enabledByDisplayName) || typeof record.supervisionKnown !== 'boolean' ||
         !isNullableBoolean(record.supervised) || !isMDMPreSyncRefusal(record.preSyncRefusal) ||
         (record.capabilities !== 'advertised' && record.capabilities !== 'not-reported' && record.capabilities !== 'unreadable') ||
         typeof record.manifestWithheld !== 'boolean' || !isNullableTimestamp(record.manifestRecomputeFailedAt) || !isCount(record.assignedCount) ||
+        (record.maintenanceRetries !== undefined && (!Array.isArray(record.maintenanceRetries) ||
+          record.maintenanceRetries.length === 0 || new Set(record.maintenanceRetries).size !== record.maintenanceRetries.length ||
+          !record.maintenanceRetries.every(job => maintenanceJobs.includes(job)))) ||
         (record.manifestEvaluationKind !== undefined && (record.manifestRecomputeFailedAt === null ||
           (record.manifestEvaluationKind !== 'stale-answer' && record.manifestEvaluationKind !== 'evaluation-failed'))) ||
         (record.agentPackagesTruncated !== undefined && record.agentPackagesTruncated !== true) ||
@@ -4592,8 +4615,9 @@ function isMDMEnrolmentSupportFlags(value: unknown): value is readonly MDMEnrolm
   })
 }
 
-function parseMDMLinkSuggestions(value: unknown): readonly MDMLinkSuggestion[] {
-  const { items } = exactResponseRecord(value, ['items'])
+function parseMDMLinkSuggestions(value: unknown): MDMLinkSuggestionPage {
+  const { items, nextCursor } = responseRecord(value, ['items'], ['nextCursor'])
+  if (nextCursor !== undefined && (typeof nextCursor !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(nextCursor))) throw ConsoleAPIError.invalidResponse()
   if (!Array.isArray(items)) throw ConsoleAPIError.invalidResponse()
   const fields = ['serialNumber', 'modelIdentifier', 'osVersion', 'lastContactAt', 'enrolledAt']
   function record(input: unknown, agent: boolean) {
@@ -4622,7 +4646,7 @@ function parseMDMLinkSuggestions(value: unknown): readonly MDMLinkSuggestion[] {
       ids.add(agent.deviceId)
     }
   }
-  return items as readonly MDMLinkSuggestion[]
+  return nextCursor === undefined ? { items } : { items, nextCursor }
 }
 
 function isMDMCorrelation(value: unknown): value is MDMCorrelation {

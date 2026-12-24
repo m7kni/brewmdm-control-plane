@@ -165,7 +165,13 @@ func (service *Service) BindRun(ctx context.Context, tx pgx.Tx, runID string) er
 	if err != nil {
 		return err
 	}
-	encoded, err := json.Marshal(policy)
+	// Older schedulers omitted command analytics even for a bounded policy.
+	// Record the selection rule with the parent so health can still validate
+	// completed runs across a rolling upgrade.
+	encoded, err := json.Marshal(struct {
+		Policy
+		CommandAnalyticsScheduled bool `json:"commandAnalyticsScheduled"`
+	}{policy, true})
 	if err != nil {
 		return ErrUnavailable
 	}

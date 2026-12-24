@@ -9,6 +9,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/deviceauthority"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
+	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
 type lockedPolicyDeviceSession struct {
@@ -42,7 +43,7 @@ func lockPolicyDeviceSession(ctx context.Context, tx pgx.Tx, token endpoint.Sess
 		JOIN device_sessions AS session ON session.id=$3 AND session.device_id=endpoint.id AND session.key_id=key_record.id
 		WHERE endpoint.id=$1`, deviceID, keyID, sessionID).Scan(&authorityVersion, &fingerprint, &readers)
 	if err != nil || readers == nil {
-		return lockedPolicyDeviceSession{}, deviceauthority.ErrUnavailable
+		return lockedPolicyDeviceSession{}, store.QueryFailure(err, deviceauthority.ErrUnavailable)
 	}
 	return lockedPolicyDeviceSession{
 		ID: pgUUID(sessionID), DeviceID: pgUUID(deviceID), KeyID: pgUUID(keyID), IdleExpiresAt: pgTime(locked.IdleExpiresAt),

@@ -208,24 +208,32 @@ func transferContext(size int64) (context.Context, context.CancelFunc) {
 // is already there is left alone, and a damaged one is replaced. Two nodes that
 // put one package together write the same bytes, so either may finish last.
 func (store *Store) Put(digest [sha256.Size]byte, source io.ReaderAt, size int64) error {
+	_, err := store.PutWithResult(digest, source, size)
+	return err
+}
+
+// PutWithResult reports whether Put wrote the object. Finding an intact
+// copy proves that the bucket can be read, even when it refuses writes.
+func (store *Store) PutWithResult(digest [sha256.Size]byte, source io.ReaderAt, size int64) (bool, error) {
 	if !store.ready(size) || source == nil {
-		return ErrUnavailable
+		return false, ErrUnavailable
 	}
 	if err := store.Get(digest, size, io.Discard); err == nil || !errors.Is(err, ErrNotFound) && !errors.Is(err, ErrDamaged) {
-		return err
+		return false, err
 	}
 	ctx, cancel := transferContext(size)
 	defer cancel()
 	key := store.key(hex.EncodeToString(digest[:]))
 	if size > store.bucket.partBytes {
-		return store.bucket.upload(ctx, key, source, size)
+		err := store.bucket.upload(ctx, key, source, size)
+		return err == nil, err
 	}
 	if _, err := store.bucket.client.PutObject(ctx, &s3.PutObjectInput{
 		Bucket: &store.bucket.name, Key: &key, Body: io.NewSectionReader(source, 0, size), ContentLength: &size,
 	}); err != nil {
-		return unavailable(err)
+		return false, unavailable(err)
 	}
-	return nil
+	return true, nil
 }
 
 // upload sends a large object in parts. The object appears only when the last

@@ -216,11 +216,19 @@ func (service *Service) resolveOnce(ctx context.Context, session auth.Session, d
 			if duplicate {
 				return ErrAgentAlreadyCorrelated
 			}
-			devices, err := readMDMDevices(ctx, tx, service.maximumItems)
+			var serial *string
+			if err := tx.QueryRow(ctx, `SELECT serial_number FROM mdm_devices WHERE device_channel_id=$1`, deviceChannelID).Scan(&serial); err != nil {
+				return ErrUnavailable
+			}
+			serials := appendLinkSerial(nil, serial)
+			if len(serials) == 0 {
+				return ErrTupleMismatch
+			}
+			devices, err := readMDMDevices(ctx, tx, service.maximumItems, serials)
 			if err != nil {
 				return err
 			}
-			agents, err := readAgentDevices(ctx, tx, service.maximumItems)
+			agents, err := readAgentDevices(ctx, tx, service.maximumItems, serials)
 			if err != nil {
 				return err
 			}

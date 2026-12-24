@@ -206,7 +206,7 @@ func TestScopedSelectorsDeliverOnlyToTheirEffectiveDevices(t *testing.T) {
 	groupDevice := seedBrewfilePolicyDevice(ctx, t, harness, owner.UserID, "group device")
 	outsideDevice := seedBrewfilePolicyDevice(ctx, t, harness, owner.UserID, "outside device")
 	lowGroupID := seedBrewfileGroup(ctx, t, harness, owner.UserID, "Regional", []string{groupDevice.id})
-	activateTestBrewfile(ctx, t, service, owner, CreateInput{Name: "Low priority group", Source: "brew \"low-only\"\n", TargetGroup: &TargetGroup{GroupID: lowGroupID, Revision: 1, Priority: 10}})
+	lowGroup := activateTestBrewfile(ctx, t, service, owner, CreateInput{Name: "Low priority group", Source: "brew \"low-only\"\n", TargetGroup: &TargetGroup{GroupID: lowGroupID, Revision: 1, Priority: 10}})
 	groupID := seedBrewfileGroup(ctx, t, harness, owner.UserID, "Engineering", []string{groupDevice.id})
 	group := activateTestBrewfile(ctx, t, service, owner, CreateInput{Name: "Group", Source: "brew \"group-only\"\n", TargetGroup: &TargetGroup{GroupID: groupID, Revision: 1, Priority: 20}})
 	if _, err := service.Create(ctx, owner, CreateInput{Name: "Priority mismatch", Source: "brew \"wrong-priority\"\n", TargetGroup: &TargetGroup{GroupID: groupID, Revision: 1, Priority: 21}}); !errors.Is(err, ErrInvalidInput) {
@@ -237,6 +237,19 @@ func TestScopedSelectorsDeliverOnlyToTheirEffectiveDevices(t *testing.T) {
 		t.Fatalf("device override required = %#v, want device selector to win", got)
 	}
 
+	// The list must still report the current head of each selector. A
+	// replacement advances the older group row without changing the fleet
+	// head or a per-device override.
+	listed, err := service.List(ctx, owner)
+	if err != nil || len(listed) != 5 {
+		t.Fatalf("list returned %d rows: %v", len(listed), err)
+	}
+	heads := map[string]uint64{lowGroup.ID: *lowGroup.CompiledPolicyRevision, fleet.ID: *fleet.CompiledPolicyRevision, group.ID: *replacement.CompiledPolicyRevision, replacement.ID: *replacement.CompiledPolicyRevision, device.ID: *device.CompiledPolicyRevision}
+	for _, item := range listed {
+		if item.CurrentPolicyRevision != heads[item.ID] {
+			t.Errorf("%s head = %d, want %d", item.Name, item.CurrentPolicyRevision, heads[item.ID])
+		}
+	}
 	for _, activated := range []Set{fleet, group, replacement, device} {
 		history, err := service.History(ctx, owner, activated.ID)
 		if err != nil {

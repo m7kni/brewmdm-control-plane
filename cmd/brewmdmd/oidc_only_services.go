@@ -57,6 +57,7 @@ type oidcOnlyDependencies struct {
 }
 
 type oidcOnlyServices struct {
+	signInWatch       *signInWatch
 	oidc              *oidc.HTTPRoutesConfig
 	quota             *quota.HTTPHandler
 	maintenance       *maintenance.Runtime
@@ -129,7 +130,14 @@ func newOIDCOnlyServices(ctx context.Context, dependencies oidcOnlyDependencies)
 	if err != nil {
 		return oidcOnlyServices{}, err
 	}
-	return oidcOnlyServices{oidc: oidcRoutes, quota: quotaHTTP, maintenance: maintenanceRuntime, maintenanceHealth: maintenanceHealth, reportDelivery: reportDelivery, customRoles: customrole.NewService(pool, dependencies.appender)}, nil
+	return oidcOnlyServices{
+		signInWatch: &signInWatch{
+			discovery: oidc.NewDiscoveryAcquirer(dependencies.providerHTTP),
+			binding:   trust.Binding,
+			reference: trust.ClientSecret,
+		},
+		oidc: oidcRoutes, quota: quotaHTTP, maintenance: maintenanceRuntime, maintenanceHealth: maintenanceHealth, reportDelivery: reportDelivery, customRoles: customrole.NewService(pool, dependencies.appender),
+	}, nil
 }
 
 // newStartupBoundOIDCRoutes composes sign-in on the startup binding, with the
