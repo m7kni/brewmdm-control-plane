@@ -6,7 +6,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { Button as PublishedButton } from '@m7kni/ui'
+import { Button as PublishedButton, StatusWord } from '@m7kni/ui'
 import {
   createOwnerApiClient,
   type MDMDeclarativeFact,
@@ -149,6 +149,27 @@ export interface EnrolmentRecordProps {
 }
 
 /** The enrolment's record: the shared frame over the enrolment view model. */
+const checkInReasons = {
+  certificate:
+    'The server refused the management certificate. Check its validity and the server clock.',
+  request:
+    'The server repeatedly refused requests from this device. Check the MDM refusal reason in the server logs.',
+}
+
+function CheckInWarning({
+  detail,
+}: {
+  readonly detail: MDMFleetEnrolmentDetail
+}) {
+  if (!detail.checkInWarning) return null
+  return (
+    <StatusWord
+      status="warn"
+      note={`Check-in refused. ${checkInReasons[detail.checkInWarning]} This warning clears after the next successful check-in.`}
+    />
+  )
+}
+
 export function EnrolmentRecord(props: EnrolmentRecordProps) {
   const { detail, busy, onRefresh } = props
   const { role, ownerAuthority, hasCapability, deviceGroupScoped } =
@@ -214,6 +235,7 @@ export function EnrolmentRecord(props: EnrolmentRecordProps) {
       model={model}
       actionPanel={
         <>
+          <CheckInWarning detail={detail} />
           {detail.enrolment.platform === 'macos' &&
           detail.enrolment.state === 'active' &&
           detail.enrolment.enrolmentType === 'device' &&
@@ -443,7 +465,7 @@ function sectionBody(
     case 'mdm-inventory':
       return (
         <>
-          <MDMInventory detail={detail} />
+          <MDMInventory detail={detail} warningInHeader />
           {detail.sharedIpadRoster === undefined ? null : (
             <SharedIpadRosterSection roster={detail.sharedIpadRoster} />
           )}
@@ -1178,12 +1200,15 @@ function inventoryScalar(
 
 export function MDMInventory({
   detail,
+  warningInHeader = false,
 }: {
+  readonly warningInHeader?: boolean
   readonly detail: MDMFleetEnrolmentDetail
 }) {
   return (
     <Panel>
       <h2>MDM inventory</h2>
+      {!warningInHeader && <CheckInWarning detail={detail} />}
       <p>
         Inventory values come from acknowledged Device Information command
         results. Observation times show when the server received those results.

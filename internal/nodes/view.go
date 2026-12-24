@@ -70,6 +70,7 @@ type LeaseView struct {
 
 // View is the registry as GET /api/v1/system/nodes returns it.
 type View struct {
+	RefusedDeviceCount    int        `json:"refusedDeviceCount,omitempty"`
 	CommittedSchemaDigest string     `json:"committedSchemaDigest"`
 	MaintenanceLease      LeaseView  `json:"maintenanceLease"`
 	Nodes                 []NodeView `json:"nodes"`
@@ -198,9 +199,10 @@ func readView(ctx context.Context, tx pgx.Tx) (View, error) {
 	// first registered node started.
 	if err := tx.QueryRow(ctx, `SELECT (SELECT digest FROM brewmdm_schema_state WHERE singleton), lease.holder_node_id::text, lease.expires_at,
        coalesce(lease.holder_node_id IS NOT NULL AND lease.expires_at > now(), false),
-       coalesce(lease.expires_at, (SELECT min(started_at) FROM control_plane_nodes), now()) <= now() - interval '60 seconds'
+       coalesce(lease.expires_at, (SELECT min(started_at) FROM control_plane_nodes), now()) <= now() - interval '60 seconds',
+       (SELECT count(*) FROM mdm_checkin_warnings)
   FROM (SELECT 1) AS one
-  LEFT JOIN control_plane_leases AS lease ON lease.name = 'maintenance'`).Scan(&digest, &holder, &expires, &held, &longFree); err != nil {
+  LEFT JOIN control_plane_leases AS lease ON lease.name = 'maintenance'`).Scan(&digest, &holder, &expires, &held, &longFree, &view.RefusedDeviceCount); err != nil {
 		return View{}, err
 	}
 	if digest != nil {
