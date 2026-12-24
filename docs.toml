@@ -149,6 +149,11 @@ APIs = [
 
 [[site.nav]]
 "Design records" = [
+    { "Custom roles and auditing (earlier design)" = "design/roles-and-scoped-access/earlier-design.md" },
+    { "Roles and scoped access" = "design/roles-and-scoped-access/design.md" },
+    { "Access interfaces and route changes" = "design/roles-and-scoped-access/appendix-interfaces.md" },
+    { "Capabilities and routes" = "design/roles-and-scoped-access/appendix-routes.md" },
+    { "Role storage and comparison queries" = "design/roles-and-scoped-access/appendix-schema.md" },
     { "Catalogue Availability Reconciliation" = "catalogue-availability-reconciliation.md" },
     { "Embedded Availability Index" = "embedded-availability-index.md" },
     { "External Device-Metadata Seam" = "external-device-metadata-seam.md" },
