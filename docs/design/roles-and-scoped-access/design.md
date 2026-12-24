@@ -78,11 +78,11 @@ For lists, join `access_rows` to published membership once. Avoid duplicate devi
 
 A new static group starts eligible. A dynamic group's published revision is eligible only if no branch uses the assigned person's directory group, department or job title and every referenced group has a known eligible published revision. A rule based on device reports can qualify. The server checks eligibility on assignment and refuses an ineligible replacement while the group controls access.
 
-Warn administrators when device reports influence membership, including through another group. A limited caller may not edit any fact, link, rule or group that decides access group membership. Unrestricted people will retain their existing editing capabilities. Deleting the last group from a role assignment leaves it empty.
+Warn administrators when device reports influence membership, including through another group. Editing a fact, link, rule or group that decides access takes fleet-wide access. Unrestricted people will retain their existing editing capabilities. Deleting the last group from a role assignment leaves it empty.
 
 Filter rows and fields before search, counts, pagination and export. A filter requires access to its field. Recheck downloads and cursors. Return 404 for a missing or invisible object and 403 for a forbidden action. Reject a mixed batch in full. Identify failing targets only if every target is readable. Otherwise give the same refusal for hidden and missing targets.
 
-Check writes through commit and again at handoff, when the server releases work to a device, including cached work. A one-off request can only lose targets. A recurring request follows current membership each cycle. A move changes access to the device and its history on publication. Close personal requests that lose access. Later access cannot reopen them. Keep receipts for issued work. Organisational policies survive their author.
+A write and its access decision take effect together. Delivery uses the requester's current access. Check membership and any required approval when releasing work to a device, including cached work. A one-off request can only lose targets. A recurring request follows current membership each cycle. A move changes access to the device and its history on publication. Close personal requests that lose access. A closed request stays closed. Keep receipts for issued work. Organisational policies survive their author.
 
 On lock contention retry once within the deadline. If still blocked, count a deferral and leave the request pending for the next check-in. Never release unchecked work. Mark expired requests as expired. Audit the actor, token use, role assignment, target and decision without secrets.
 

@@ -94,9 +94,13 @@ still apply. For example, revealing a FileVault recovery key requires fleet-wide
 
 ## Routes by capability
 
-This list identifies the routes to check during implementation. It includes routes the
-[request contracts](appendix-interfaces.md#request-contracts) will replace. The role table
-above describes the intended result after those changes.
+The inventory covers 594 distinct method and path pairs for console and automation access.
+The OpenID Connect (OIDC) router accounts for 593. The remaining route belongs only to the
+legacy test router.
+The OIDC router takes display names from the identity provider.
+
+The [request contracts](appendix-interfaces.md#request-contracts) identify routes that will
+be replaced. The role table above describes the intended result after those changes.
 
 | Capability | Method and path |
 | --- | --- |
@@ -231,6 +235,7 @@ above describes the intended result after those changes.
 | `vetted-commands.run` | `POST /vetted-commands/{checkId}/runs` |
 | `vulnerabilities.read` | `GET /exports`, `GET /exports/{exportID}/{format}`, `GET /vulnerabilities`, `GET /vulnerabilities/changes`, `GET /vulnerabilities/packages`, `GET /vulnerabilities/trend` |
 | `vulnerabilities.read` | `POST /exports`, `POST /mcp` |
+| `structural` (Owner, legacy test router only) | `PUT /access/users/{userId}/display-name` |
 | `structural` | `GET /access/custom-roles`, `GET /command-analytics/user-origin/control`, `GET /mdm/builder/declarations/{declarationId}/revisions/{fromRevisionId}/diff/{toRevisionId}/values`, `GET /mdm/onboarding/status`, `GET /onboarding`, `POST /access/custom-roles` |
 | `structural` | `POST /access/custom-roles/{roleId}/retire`, `POST /access/custom-roles/{roleId}/revise`, `POST /devices/{deviceId}/erase`, `POST /devices/{deviceId}/revoke`, `POST /fleet-config/ownership/{resourceClass}/{resourceId}/suspend`, `POST /mdm/ade-device-sync` |
 | `structural` | `POST /mdm/ade-local-admin-policies`, `POST /mdm/apps-catalogue/locations/{unitId}/renew`, `POST /mdm/beta-choice`, `POST /mdm/enrolments/{enrolmentId}/activation-lock/policy`, `POST /mdm/enrolments/{enrolmentId}/filevault/reveal-approval`, `POST /mdm/enrolments/{enrolmentId}/recovery-lock/changes` |
