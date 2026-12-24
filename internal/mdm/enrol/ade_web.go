@@ -172,6 +172,18 @@ func (h *adeHTTPHandler) admitWebFloor(w http.ResponseWriter, r *http.Request, i
 	return false
 }
 
+// A previous server can lock a waiting browser before the serial lock.
+// Retry a browser transaction once only if PostgreSQL rolled it back.
+// A direct request, ambiguous commit or cancellation must never issue twice.
+func runADETransaction(ctx context.Context, attempt uuid.UUID, run func() error) error {
+	err := run()
+	var dbErr *pgconn.PgError
+	if attempt != uuid.Nil && ctx.Err() == nil && errors.As(err, &dbErr) && (dbErr.Code == "40P01" || dbErr.Code == "40001") {
+		return run()
+	}
+	return err
+}
+
 func (h *adeHTTPHandler) webStart(w http.ResponseWriter, r *http.Request, p adeWebProvider) {
 	ctx := r.Context()
 	values := r.Header.Values("X-Apple-Aspen-Deviceinfo")
@@ -205,7 +217,7 @@ func (h *adeHTTPHandler) webStart(w http.ResponseWriter, r *http.Request, p adeW
 	digest := sha256.Sum256([]byte(binding))
 	evidence := claims.Evidence()
 	lifetime := oidc.DefaultLimits().AuthorizationAttemptLifetime
-	err = pgx.BeginFunc(ctx, h.config.Pool, func(tx pgx.Tx) error {
+	start := func(tx pgx.Tx) error {
 		var locked string
 		if err := tx.QueryRow(ctx, `SELECT profile_uuid FROM mdm_ade_sign_in_policies WHERE server_id=$1 AND profile_uuid=$2 FOR SHARE`, server, profile).Scan(&locked); err != nil {
 			return err
@@ -213,7 +225,8 @@ func (h *adeHTTPHandler) webStart(w http.ResponseWriter, r *http.Request, p adeW
 		_, err := tx.Exec(ctx, `INSERT INTO mdm_ade_sign_in_attempts(id,server_id,serial_number,claimed_udid,profile_uuid,machineinfo_sha256,machineinfo_cms,browser_binding_sha256,state,started_at,expires_at)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,'started',clock_timestamp(),clock_timestamp()+$9 * interval '1 second')`, id, server, claims.Serial(), claims.UDID(), profile, evidence.CMSDigest[:], raw, digest[:], lifetime.Seconds())
 		return err
-	})
+	}
+	err = runADETransaction(ctx, id, func() error { return pgx.BeginFunc(ctx, h.config.Pool, start) })
 	if err != nil {
 		var dbErr *pgconn.PgError
 		switch {
