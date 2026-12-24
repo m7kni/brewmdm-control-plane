@@ -1,9 +1,11 @@
 package httpapi
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
+	"github.com/m7kni/brewmdm-control-plane/internal/command"
 	"github.com/m7kni/brewmdm-control-plane/internal/device"
 	"github.com/m7kni/brewmdm-control-plane/internal/fleetconfig"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
@@ -14,6 +16,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/layercompose"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/profiles"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/setupprogress"
 	"github.com/m7kni/brewmdm-control-plane/internal/obs"
 	"github.com/m7kni/brewmdm-control-plane/internal/policy"
 	"github.com/m7kni/brewmdm-control-plane/internal/targetplatform"
@@ -293,5 +296,36 @@ func attributeResolvedFailure(writer http.ResponseWriter, failures FailureSet, f
 	if failures.Dependency == nil {
 		slot = obs.RequestFailureSlotUnknown
 	}
-	obs.RecordUncausedRequestFailure(attribution.context(), slot)
+	ctx := attribution.context()
+	obs.RecordUncausedRequestFailure(ctx, slot, dependencyCause(ctx, failures.answered(failure.Class)))
+}
+
+// A PostgreSQL query cancellation can also come from an administrator or a
+// statement timeout. Only the request context can confirm the caller went away.
+func dependencyCause(ctx context.Context, err error) obs.DependencyCause {
+	var database interface{ SQLState() string }
+	switch {
+	case errors.As(err, &database):
+		switch database.SQLState() {
+		case "40001":
+			return obs.DependencySerialization
+		case "57014":
+			return obs.DependencyQueryCancelled
+		}
+		return obs.DependencyDatabase
+	case errors.Is(err, context.DeadlineExceeded):
+		return obs.DependencyDeadline
+	case errors.Is(ctx.Err(), context.Canceled) && errors.Is(err, context.Canceled):
+		return obs.DependencyCancelled
+	case errors.Is(err, device.ErrReaderPairBusy), errors.Is(err, policy.ErrReaderPairBusy):
+		return obs.DependencyReaderBusy
+	case errors.Is(err, policy.ErrPolicyUnavailable):
+		return obs.DependencyPolicy
+	case errors.Is(err, setupprogress.ErrUnavailable):
+		return obs.DependencySetupProgress
+	case errors.Is(err, command.ErrUnavailable):
+		return obs.DependencyCommand
+	default:
+		return obs.DependencyUnclassified
+	}
 }
