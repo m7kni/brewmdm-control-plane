@@ -355,6 +355,14 @@ function ProfileMethod({ platform }: { readonly platform: ApplePlatform }) {
           <AppleEnrolmentScope />
         ) : null}
         <ol className="add-device__steps">
+          {platform === 'mac' && mayIssue ? (
+            <li>
+              <EnrolmentWorkLink to={consoleHref('mdm-onboarding')}>
+                Check the Apple push certificate
+              </EnrolmentWorkLink>{' '}
+              before you download the profile.
+            </li>
+          ) : null}
           {installSteps[platform].map((step) => (
             <li key={step}>{step}</li>
           ))}

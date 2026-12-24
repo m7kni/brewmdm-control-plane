@@ -14,6 +14,7 @@ import {
   ConsoleAPIError,
   consoleAPIErrorMessage,
 } from '../../lib/console-api-error'
+import { addDeviceHref } from '../add-device/add-device'
 import {
   pushSigningEndpointKey,
   settingHref,
@@ -275,12 +276,13 @@ export function MDMPushOnboardingPage() {
                 />
               </>
             )}
-            <p>
-              {status.value.pending
-                ? 'Pending onboarding recorded.'
-                : 'No pending onboarding recorded.'}
-            </p>
-            <p>Pending records do not confirm signing or recovery success.</p>
+            {status.value.pending ? (
+              <p>
+                {request
+                  ? 'Your signed request is ready. Download it and upload it to the Apple Push Certificates Portal.'
+                  : 'A request is saved. Choose Recover pending request to continue.'}
+              </p>
+            ) : null}
             <p>
               Observed{' '}
               <Timestamp
@@ -317,8 +319,20 @@ export function MDMPushOnboardingPage() {
       ) : null}
       {saved ? (
         <p role="status">
-          The push certificate and renewal account hint were saved in instance
-          custody.
+          The server saved the push certificate and renewal account hint.
+          {status.kind === 'ready' &&
+          status.value.certificate?.status === 'active' &&
+          readiness?.pushCredentialReady ? (
+            <>
+              {' '}
+              <Link
+                className="ui-inline-link"
+                to={addDeviceHref({ platform: 'mac', method: 'profile' })}
+              >
+                Enrol a Mac manually
+              </Link>
+            </>
+          ) : null}
         </p>
       ) : null}
       {request === null ? (

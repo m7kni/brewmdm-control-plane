@@ -295,7 +295,7 @@ function pushRow(reads: ConnectorReads): ConnectorRow {
       ? 'Asset origin is missing.'
       : '',
     readiness?.hostedAssetKeyLoaded === false
-      ? 'The hosted asset key is not loaded.'
+      ? 'The hosted asset key is not loaded. Apple push does not need this key.'
       : '',
     readiness?.scepAuthorityReady === false
       ? 'SCEP issuing authority is not ready.'

@@ -239,3 +239,112 @@ test('a failed reload keeps the previous Git result without predicting a plan', 
   await expect(panel).toContainText('example/config')
   await expect(panel).not.toContainText('A plan would change nothing')
 })
+
+test('first Mac setup leads from the dashboard through push to a manual profile', async ({
+  page,
+}) => {
+  let pending = false
+  let active = false
+  await page.route('**/api/v1/mdm/onboarding/status', (route) =>
+    route.fulfill({
+      json: {
+        readAt: at,
+        certificate: active
+          ? {
+              status: 'active',
+              topic: 'com.apple.mgmt.External.fixture',
+              expiresAt: '2099-01-02T03:04:05Z',
+              accountHint: 'Fixture',
+            }
+          : null,
+        pending,
+        readiness: {
+          assetOriginConfigured: true,
+          hostedAssetKeyLoaded: false,
+          scepAuthorityReady: true,
+          signingCredentialAvailable: true,
+          pushCredentialReady: active,
+        },
+      },
+    }),
+  )
+  await page.route('**/api/v1/mdm/onboarding/start', (route) => {
+    pending = true
+    return route.fulfill({
+      json: {
+        id: '11111111-1111-4111-8111-111111111111',
+        signedRequest: 'fixture',
+      },
+    })
+  })
+  await page.route('**/api/v1/mdm/onboarding/*/certificate', (route) => {
+    active = true
+    pending = false
+    return route.fulfill({ status: 204 })
+  })
+  await page.goto('/')
+  const setup = page.getByRole('link', { name: 'Set up push certificate' })
+  await expect(setup).toBeVisible()
+  await expect
+    .soft(page.locator('body'))
+    .toContainText('For your first Mac, set up Apple push')
+  await expect
+    .soft(page.locator('body'))
+    .toContainText('Apple push does not need this key')
+  await setup.click()
+  await page.getByRole('button', { name: 'Create signing request' }).click()
+  await expect(
+    page.getByRole('button', { name: 'Download signed request' }),
+  ).toBeVisible()
+  await expect
+    .soft(page.locator('body'))
+    .toContainText('Your signed request is ready')
+  await page.getByLabel('Apple Account hint').fill('Fixture')
+  await page.getByLabel('Returned certificate').setInputFiles({
+    name: 'fixture.cer',
+    mimeType: 'application/octet-stream',
+    buffer: Buffer.from('fixture'),
+  })
+  await page.getByRole('button', { name: 'Save push certificate' }).click()
+  await expect(page.getByText(/Recorded certificate: unexpired/)).toBeVisible()
+  const enrol = page.getByRole('link', { name: 'Enrol a Mac manually' })
+  await expect(enrol).toBeVisible()
+  await enrol.click()
+  await expect(
+    page.getByRole('button', { name: 'Download macOS enrolment profile' }),
+  ).toBeVisible()
+})
+
+test('first Mac profile explains prerequisites, an empty history and an unavailable service', async ({
+  page,
+}) => {
+  await page.route('**/api/v1/mdm/enrolment-profiles', (route) =>
+    route.request().method() === 'POST'
+      ? route.fulfill({ status: 503, json: {} })
+      : route.fulfill({ json: { schemaVersion: 1, profiles: [] } }),
+  )
+  await page.goto('/devices/enrolment')
+  await page.getByText('Mac', { exact: true }).click()
+  const download = page.getByRole('button', {
+    name: 'Download macOS enrolment profile',
+  })
+  await expect(download).toBeVisible()
+  await expect
+    .soft(page.locator('body'))
+    .toContainText('The agent alone does not enrol the Mac in MDM')
+  const push = page.getByRole('link', {
+    name: 'Check the Apple push certificate',
+  })
+  await expect.soft(push).toHaveAttribute('href', '/settings/mdm-onboarding')
+  await expect
+    .soft(page.locator('body'))
+    .toContainText('Download a separate profile for each device')
+  await download.click()
+  await expect(page.locator('body')).toContainText(
+    'The profile service is unavailable. Check the Apple push certificate',
+  )
+  await push.click()
+  await expect(
+    page.getByRole('heading', { name: 'Push certificate onboarding' }),
+  ).toBeVisible()
+})
