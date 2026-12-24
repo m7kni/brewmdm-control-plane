@@ -1,3 +1,4 @@
+import { useConsolePoll } from '../../lib/use-console-poll'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router'
 import { Button } from '@m7kni/ui'
@@ -46,6 +47,7 @@ export function CampaignDetailPage({
   const [failure, setFailure] = useState<ReturnType<typeof listFailure> | null>(
     null,
   )
+  const [lastRead, setLastRead] = useState<Date | null>(null)
   const [message, setMessage] = useState('')
   const [confirmCancel, setConfirmCancel] = useState(false)
   const [cancelling, setCancelling] = useState(false)
@@ -64,6 +66,7 @@ export function CampaignDetailPage({
         .then(
           (next) => {
             if (request !== requestGeneration.current) return
+            setLastRead(new Date())
             setCampaign(next)
             setFailure(null)
           },
@@ -87,22 +90,10 @@ export function CampaignDetailPage({
   const shown = campaign?.campaignId === campaignId ? campaign : null
   const finished = shown?.state === 'completed' || shown?.state === 'cancelled'
 
-  useEffect(() => {
-    if (finished) return
-    const refreshWhenVisible = (options?: ConsoleReadOptions) => {
-      if (!document.hidden && readsInFlight.current === 0) void load(options)
-    }
-    const refreshOnVisibility = () => refreshWhenVisible()
-    const timer = window.setInterval(
-      () => refreshWhenVisible({ background: true }),
-      30_000,
-    )
-    document.addEventListener('visibilitychange', refreshOnVisibility)
-    return () => {
-      window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', refreshOnVisibility)
-    }
-  }, [load, finished])
+  useConsolePoll(
+    (options) => (readsInFlight.current === 0 ? load(options) : undefined),
+    !finished,
+  )
 
   if (!mayRead) return <OperationsPermissionDenied title="Campaign detail" />
 
@@ -194,6 +185,12 @@ export function CampaignDetailPage({
           </>
         }
       >
+        {lastRead && (
+          <p>
+            Last read {lastRead.toLocaleTimeString()}.{' '}
+            {finished && 'Updates stopped because the campaign has ended.'}
+          </p>
+        )}
         {failure === null ? null : (
           <p className="operations-page__status" role="alert">
             The campaign could not be refreshed. What is shown is from the last

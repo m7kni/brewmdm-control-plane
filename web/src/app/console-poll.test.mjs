@@ -31,33 +31,25 @@ const responses = new Map([
 // One read of each, so a repeated request fails.
 const paths = [...responses.keys()].sort()
 
-// Only recurring network reads belong here. Display clocks, debounces and
-// deferred first loads do not suppress session renewal.
-const readIntervals = [
-  ['./HealthBanner.tsx', /refresh\(\{ background: true \}\)/],
-  ['../features/dashboard/DashboardPage.tsx', /refreshWhenVisible\(true\)/],
-  ...[
+test('network timers share the background scheduler', () => {
+  for (const path of [
+    './HealthBanner.tsx',
+    '../features/dashboard/DashboardPage.tsx',
     '../features/fleet/EnrollmentClaimQueue.tsx',
     '../features/operations/OperationsPage.tsx',
     '../features/operations/OperationDetailPage.tsx',
     '../features/operations/CampaignDetailPage.tsx',
     '../features/releases/ReleasesPage.tsx',
-  ].map((path) => [path, /refreshWhenVisible\(\{ background: true \}\)/]),
-]
-
-test('each network interval opts into a background read', () => {
-  const unmarked = readIntervals.flatMap(([path, optIn]) => {
+    '../features/audit-export/AuditStreamPanel.tsx',
+  ]) {
     const source = readFileSync(new URL(path, import.meta.url), 'utf8')
-    const marked = new RegExp(
-      `setInterval\\(\\s*\\(\\) => ${optIn.source}\\s*,`,
-    )
-    return marked.test(source) ? [] : [path]
-  })
-  assert.deepEqual(unmarked, [])
+    assert.match(source, /(?:use|schedule)ConsolePoll\(/, path)
+    assert.doesNotMatch(source, /setInterval\(\s*\(\) => (?!setNow)/, path)
+  }
 })
 
 test(
-  'shell and dashboard read each path once, and only timer reads are marked',
+  'shell and dashboard read each path once, and only autonomous reads are marked',
   { timeout: 60_000 },
   async () => {
     const server = await createServer({
@@ -106,7 +98,7 @@ test(
       await page.evaluate(() =>
         document.dispatchEvent(new Event('visibilitychange')),
       )
-      await checkReads(undefined)
+      await checkReads('1')
     } finally {
       await browser?.close()
       await server.close()

@@ -1,23 +1,27 @@
+import type { ConsoleReadOptions } from '../../lib/console-poll.ts'
 import type { MDMDeviceRead, OwnerApiClient } from '../../admin-api.ts'
 import { ConsoleAPIError } from '../../lib/console-api-error.ts'
 
 export async function loadDeviceMDMIdentity(
   client: Pick<OwnerApiClient, 'getDeviceMDM'>,
   deviceId: string,
+  options?: ConsoleReadOptions,
 ): Promise<string | null> {
-  const read = await client.getDeviceMDM(deviceId).catch((error: unknown) => {
-    // Only the identity read's explicit HTTP 404 means MDM is unavailable.
-    // Configuration reads and all other failures retain the page's error path.
-    if (
-      error instanceof Error &&
-      'failure' in error &&
-      error.failure instanceof ConsoleAPIError &&
-      error.failure.cause.kind === 'http-status' &&
-      error.failure.cause.status === 404
-    )
-      return null
-    throw error
-  })
+  const read = await client
+    .getDeviceMDM(deviceId, options)
+    .catch((error: unknown) => {
+      // Only the identity read's explicit HTTP 404 means MDM is unavailable.
+      // Configuration reads and all other failures retain the page's error path.
+      if (
+        error instanceof Error &&
+        'failure' in error &&
+        error.failure instanceof ConsoleAPIError &&
+        error.failure.cause.kind === 'http-status' &&
+        error.failure.cause.status === 404
+      )
+        return null
+      throw error
+    })
   return read === null ? null : correlatedMDMEnrolmentId(read.mdm)
 }
 

@@ -1,3 +1,7 @@
+import {
+  consolePollHeaders,
+  type ConsoleReadOptions,
+} from '../../lib/console-poll'
 import { ConsoleAPIError } from '../../lib/console-api-error'
 import { readCSRFCookie } from '../../lib/csrf-cookie'
 
@@ -13,7 +17,10 @@ export interface PolicyAssignmentStateResponse {
 }
 
 export interface PolicyAssignmentStateAPI {
-  read(endpointIds: readonly string[]): Promise<PolicyAssignmentStateResponse>
+  read(
+    endpointIds: readonly string[],
+    options?: ConsoleReadOptions,
+  ): Promise<PolicyAssignmentStateResponse>
 }
 
 export function createPolicyAssignmentStateAPI(
@@ -25,7 +32,7 @@ export function createPolicyAssignmentStateAPI(
   const request = options.fetch ?? fetch
   const cookies = options.cookies ?? (() => document.cookie)
   return {
-    async read(endpointIds) {
+    async read(endpointIds, options) {
       if (new Set(endpointIds).size !== endpointIds.length)
         throw ConsoleAPIError.invalidResponse()
       const csrf = readCSRFCookie(cookies())
@@ -41,7 +48,10 @@ export function createPolicyAssignmentStateAPI(
           {
             credentials: 'same-origin',
             redirect: 'error',
-            headers: { 'X-CSRF-Token': csrf },
+            headers: {
+              'X-CSRF-Token': csrf,
+              ...consolePollHeaders(options?.background),
+            },
           },
         )
       } catch (error) {

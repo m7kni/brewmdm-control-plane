@@ -1,3 +1,4 @@
+import { useLivePage } from '../../lib/use-live-page'
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@m7kni/ui'
 import {
   lazy,
@@ -157,6 +158,60 @@ export function DeviceDetailPage() {
     error: boolean
   } | null>(null)
 
+  // Keep the record header separate from the editable workspace. Replacing
+  // that object would restart the editor's link checks and reset its draft.
+  const [summary, setSummary] = useState<{
+    base: DeviceWorkspace
+    device: DeviceSummary
+  } | null>(null)
+  const { status: liveStatus, received } = useLivePage(
+    hasCapability('fleet.read') &&
+      workspace !== null &&
+      workspace.device.id === deviceId &&
+      workspaceState !== 'loading' &&
+      erasedRecord === null,
+    (options) => ownerApi.getDevice(workspace!.device.id, options),
+    (device) => setSummary({ base: workspace!, device }),
+    () => {
+      workspaceGeneration.current++
+      workspaceRef.current = null
+      setWorkspace(null)
+      setSummary(null)
+      setWorkspaceState('absent')
+    },
+    workspace,
+  )
+  const profiles = useLivePage(
+    selectedTab === 'configuration' &&
+      workspace !== null &&
+      configurationRead?.workspace === workspace &&
+      hasCapability('fleet.read'),
+    async (options) => {
+      const enrolmentId = await loadDeviceMDMIdentity(
+        ownerApi,
+        workspace!.device.id,
+        options,
+      )
+      return enrolmentId === null || document.hidden
+        ? null
+        : ownerApi.getMDMConfiguration(enrolmentId, options)
+    },
+    (configuration) =>
+      setConfigurationRead({
+        workspace: workspace!,
+        configuration,
+        loading: false,
+        error: false,
+      }),
+    () =>
+      setConfigurationRead({
+        workspace: workspace!,
+        configuration: null,
+        loading: false,
+        error: true,
+      }),
+    configurationRead,
+  )
   useEffect(() => {
     if (
       selectedTab !== 'configuration' ||
@@ -233,6 +288,7 @@ export function DeviceDetailPage() {
               },
             }
           : loaded
+      received()
       workspaceRef.current = next
       setWorkspace(next)
       setWorkspaceState('ready')
@@ -260,7 +316,7 @@ export function DeviceDetailPage() {
         )
       }
     }
-  }, [deviceId])
+  }, [deviceId, received])
 
   useEffect(() => {
     void loadWorkspace()
@@ -359,7 +415,9 @@ export function DeviceDetailPage() {
   }
 
   const model = agentDeviceRecordModel(
-    workspace,
+    summary?.base === workspace
+      ? { ...workspace, device: summary.device }
+      : workspace,
     <DeviceRecordActions
       device={workspace.device}
       api={ownerApi}
@@ -405,6 +463,10 @@ export function DeviceDetailPage() {
                 onResolved={() => void loadWorkspace()}
               />
             ) : null}
+            {liveStatus && <p>{liveStatus}</p>}
+            {selectedTab === 'configuration' && profiles.status && (
+              <p>{profiles.status}</p>
+            )}
             {workspaceState === 'loading' ? (
               <p className="fleet-muted" role="status">
                 Refreshing device summary…

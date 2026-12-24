@@ -262,6 +262,24 @@ again. **End now** ends it early; you stay signed in, and the audit log records
 last signed in (the `auth_time` claim); if yours does not, the console says so and the action is not
 run.
 
+### Console update limits
+
+While the tab is visible, Requests, Operations and the device summary check
+for changes every 30 seconds. Allow one interval plus the time for the server
+to answer. The last read time tells you when the console heard from the
+server. A device may have reported much earlier.
+
+Each live source starts at most two scheduled reads per minute. All devices
+adds at most one agent page and one policy assignment read per interval to
+the six existing health reads for an Owner. That gives a limit of 320
+scheduled GETs per minute for 20 such consoles, including health. Loading
+more devices or selecting rows pauses the list. Use Refresh to read again.
+
+A hidden tab skips scheduled reads. Returning to the tab starts one catch-up
+per active source. Initial loads, returns and manual refreshes are separate
+from the timer limit. Automatic reads, including catch-up, do not extend
+the idle session.
+
 ## 3. Enrol and approve a device
 
 Use this flow for a Mac already running the BrewMDM agent for your instance.
