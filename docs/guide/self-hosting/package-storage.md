@@ -50,6 +50,16 @@ Readiness does not cover this storage. If the directory becomes unavailable whil
 uploads and downloads fail and device check-ins continue. The same is true of a bucket, except that a
 node still serves the packages it already has a copy of.
 
+## When an upload fails
+
+If the package store has no room, free space or increase its quota. If it cannot be written,
+check that the directory is mounted read-write for the server and that the bucket permits uploads.
+Check the local directory even when you use a bucket. The server stages the upload there first.
+
+The health banner and **Settings > System** show the warning on the node that saw the failure.
+Retry the upload after repairing the store. A successful publication to the affected store on that
+node clears the warning. Restarting the node also clears its record of the failure.
+
 ## Use a bucket
 
 The server address must be an HTTPS origin with no path. Plain HTTP works only for a numeric loopback
