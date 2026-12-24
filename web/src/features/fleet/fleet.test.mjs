@@ -7558,6 +7558,64 @@ function queuedReceiptHrefs(links) {
   return [...markup.matchAll(/href="([^"]+)"/g)].map(([, href]) => href)
 }
 
+test('bulk command review overlaps a bounded set of reads and stops scheduling when cancelled', async () => {
+  const rows = allDevicesModel.mergeAllDevices({
+    agents: [],
+    mdm: Array.from({ length: 12 }, (_, index) => ({
+      ...iPhone,
+      enrolmentId: `30303030-3030-4030-8030-${String(index).padStart(12, '0')}`,
+    })),
+    ade: [],
+    compliance: null,
+    groups: null,
+  })
+  const pending = deferred()
+  const reads = []
+  const props = {
+    checkedRows: rows,
+    resultRows: [],
+    resultLabel: null,
+    resultComplete: false,
+    permissions: { restart: true, shutdown: false, lostMode: false },
+    api: {
+      async getMDMEnrolment(id) {
+        reads.push(id)
+        await pending.promise
+        return {
+          enrolment: { platform: 'ios' },
+          actions: [{ action: 'restart', available: true, reason: null }],
+        }
+      },
+    },
+    isCurrentSession: () => true,
+  }
+  const harness = createDeviceFactsHookHarness(bulkBar.FleetMDMBulkActions)
+  const render = () => harness.render(props)
+  clickLabel(render(), 'Review 12 checked devices')
+  clickLabel(render(), 'Restart')
+  await settleRead()
+  const started = reads.length
+  clickLabel(render(), 'Cancel review')
+  pending.resolve()
+  await settleRead()
+  assert.equal(
+    reads.length,
+    started,
+    'cancelled review schedules no more reads',
+  )
+  assert.equal(
+    findElement(
+      render(),
+      (node) => node.props?.actionLabel === 'Queue Restart',
+    ),
+    null,
+  )
+  assert.ok(
+    started > 1 && started <= 6,
+    `expected bounded overlap, saw ${started} reads`,
+  )
+})
+
 test('bulk Lost Mode reviews the complete result and links only queued command rows', async () => {
   const commandUuid = '44444444-4444-4444-8444-444444444444'
   const extraPhones = Array.from({ length: 100 }, (_, index) => ({
@@ -7701,9 +7759,15 @@ test('bulk power commands keep the role split and stop after declined step-up', 
     else globalThis.document = documentBefore
   })
   const sent = []
+  const reads = []
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     const command = JSON.parse(options.body).command
     sent.push({ url, command })
+    assert.deepEqual(
+      reads,
+      [mac.enrolmentId],
+      'only the command being sent is rechecked',
+    )
     return Response.json({ error: 'step-up-required' }, { status: 403 })
   })
   const props = {
@@ -7713,7 +7777,8 @@ test('bulk power commands keep the role split and stop after declined step-up', 
     resultComplete: false,
     permissions: { restart: true, shutdown: false, lostMode: false },
     api: {
-      async getMDMEnrolment() {
+      async getMDMEnrolment(id) {
+        reads.push(id)
         return {
           enrolment: { platform: 'macos' },
           actions: [{ action: 'shutdown', available: true, reason: null }],
@@ -7757,7 +7822,13 @@ test('bulk power commands keep the role split and stop after declined step-up', 
   button(harness.render(refreshed), 'Review 2 checked devices').props.onClick()
   button(harness.render(refreshed), 'Shut down').props.onClick()
   await settleRead()
+  reads.length = 0
   await review(harness.render(refreshed)).props.onConfirm()
+  assert.deepEqual(
+    reads,
+    [mac.enrolmentId],
+    'refusal stops further checks and commands',
+  )
   assert.deepEqual(sent, [
     {
       url: `/api/v1/mdm/enrolments/${mac.enrolmentId}/remote-operations`,
@@ -8261,11 +8332,15 @@ test('a bulk destructive command takes one confirmation that states the count', 
     [second.enrolmentId, 'SYNTHETIC-B'],
   ])
   const submitted = []
+  const detailReads = []
+  const firstRead = deferred()
   const props = {
     rows,
     hasCapability: (capability) => capability === 'device.destructive',
     api: {
       async getMDMEnrolment(id) {
+        detailReads.push(id)
+        if (id === rows[0].mdm.enrolmentId) await firstRead.promise
         return {
           enrolment: {
             ...iPhone,
@@ -8295,6 +8370,14 @@ test('a bulk destructive command takes one confirmation that states the count', 
   click('Send MDM command')
   click('Erase')
   await settleRead()
+  const started = [...detailReads]
+  firstRead.resolve()
+  await settleRead()
+  assert.deepEqual(
+    started,
+    rows.map(({ mdm }) => mdm.enrolmentId),
+    'review overlaps enrolment reads',
+  )
   const selected = findElement(
     bar.render(props),
     (node) => node.type === BulkDestructiveDialog,
@@ -8347,6 +8430,56 @@ test('a bulk destructive command takes one confirmation that states the count', 
     ],
   )
   assert.equal(new Set(submitted.map(({ key }) => key)).size, 2)
+})
+
+test('bulk erase refuses the whole selection when a fresh serial is invalid', async () => {
+  const rows = allDevicesModel.mergeAllDevices({
+    agents: [],
+    mdm: [iPhone, { ...iPhone, enrolmentId: iPad.enrolmentId }],
+    ade: [],
+    compliance: null,
+    groups: null,
+  })
+  const read = deferred()
+  const notices = []
+  const props = {
+    rows,
+    hasCapability: (capability) => capability === 'device.destructive',
+    api: {
+      async getMDMEnrolment(id) {
+        if (id === iPad.enrolmentId) await read.promise
+        return {
+          enrolment: {
+            ...iPhone,
+            enrolmentId: id,
+            serialNumber:
+              id === iPad.enrolmentId ? 'INVALID SERIAL' : 'SYNTHETIC',
+          },
+        }
+      },
+    },
+    groupsAPI: {},
+    groups: [],
+    mdmTargetCache: new Map(),
+    onNotice: (message) => notices.push(message),
+  }
+  const harness = createDeviceFactsHookHarness(bulkBar.DevicesBulkBar)
+  const render = () => harness.render(props)
+  const { BulkDestructiveDialog } = await server.ssrLoadModule(
+    '/src/features/fleet/device-bulk-destructive.tsx',
+  )
+  const dialog = () =>
+    findElement(render(), (node) => node.type === BulkDestructiveDialog)
+  render()
+  await settleRead()
+  clickLabel(render(), 'Send MDM command')
+  clickLabel(render(), 'Erase')
+  await settleRead()
+  assert.equal(dialog(), null)
+  read.resolve()
+  await settleRead()
+  assert.equal(dialog(), null)
+  assert.match(notices.at(-1), /Could not verify every selected MDM enrolment/)
 })
 
 test('leaving the page stops the rest of a bulk destructive batch', async () => {
