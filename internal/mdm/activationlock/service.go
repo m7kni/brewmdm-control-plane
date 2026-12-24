@@ -566,7 +566,7 @@ WHERE x.device_channel_id=$1 AND x.authentication_generation IS NOT DISTINCT FRO
 	if err != nil {
 		return PolicyReceipt{}, err
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at) VALUES($1,$2,'Settings',$3,$4)`, commandID, commandUUID.String(), raw, now.Add(policyCommandTTL)); err != nil {
+	if _, err = tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at,requested_by_user_id,request_authority,agent_use_id) VALUES($1,$2,'Settings',$3,$4,$5,'secret-owner',$6)`, commandID, commandUUID.String(), raw, now.Add(policyCommandTTL), actor, session.AgentUseID()); err != nil {
 		return PolicyReceipt{}, err
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO mdm_enrolment_queue(id,enrolment_id,command_id,queue_position,state) SELECT $1,$2,$3,COALESCE(MAX(queue_position),0)+1,'queued' FROM mdm_enrolment_queue WHERE enrolment_id=$2`, uuid.New(), enrolment, commandID); err != nil {

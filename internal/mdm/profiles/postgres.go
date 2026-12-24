@@ -617,6 +617,9 @@ WHERE e.id = $1 AND e.enabled AND NOT e.checked_out
 		if err := lockProfileDigest(ctx, tx, idempotencyDigest); err != nil {
 			return ErrInvalidDelivery
 		}
+		if err := RequireAssignmentScope(ctx, tx, session, enrolment); err != nil {
+			return err
+		}
 		// The adapter and fallback use separate transactions. Re-read exact
 		// claim ownership under this transaction's own target lock.
 		if err := GuardDirectProfileRemoval(ctx, tx, scope, session, enrolment, payloadIdentifier); err != nil {
@@ -675,7 +678,8 @@ WHERE receipt.idempotency_digest = $1`, idempotencyDigest[:])
 		if err != nil {
 			return classifyProfileError(err)
 		}
-		if err := queries.EnqueueMDMCommand(ctx, mdmdb.EnqueueMDMCommandParams{CommandID: toPGUUID(commandID), CommandUuid: commandUUID, RequestType: "RemoveProfile", RawPayload: append([]byte(nil), payload...), ExpiresAt: toPGTime(now.Add(mdmcommand.DefaultCommandTTL))}); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at,requested_by_user_id,request_authority,agent_use_id)
+ VALUES($1,$2,'RemoveProfile',$3,$4,$5,'native_owner',$6)`, commandID, commandUUID, payload, now.Add(mdmcommand.DefaultCommandTTL), userID, session.AgentUseID()); err != nil {
 			return classifyProfileError(err)
 		}
 		if err := queries.EnqueueMDMCommandForEnrolment(ctx, mdmdb.EnqueueMDMCommandForEnrolmentParams{QueueID: toPGUUID(queueID), EnrolmentID: toPGUUID(enrolment), CommandID: toPGUUID(commandID), QueuePosition: int64(position)}); err != nil {
@@ -896,9 +900,6 @@ func fromPGUUID(value pgtype.UUID) uuid.UUID {
 	}
 	return uuid.UUID(value.Bytes)
 }
-func toPGTime(value time.Time) pgtype.Timestamptz {
-	return pgtype.Timestamptz{Time: value.UTC(), Valid: true}
-}
 
 func classifyProfileError(err error) error {
 	var constraint *pgconn.PgError
@@ -910,6 +911,19 @@ func classifyProfileError(err error) error {
 	}
 	if err != nil {
 		return fmt.Errorf("persist MDM profile: %w", ErrInvalidDelivery)
+	}
+	return nil
+}
+
+// RequireAssignmentScope checks the current enrolment under the write
+// transaction's target lock, after any wait since HTTP admission.
+func RequireAssignmentScope(ctx context.Context, tx pgx.Tx, session auth.Session, enrolment uuid.UUID) error {
+	var admitted bool
+	if err := tx.QueryRow(ctx, `SELECT device_scope_admits_enrolment($1,$2)`, mustUUID(session.UserID), enrolment).Scan(&admitted); err != nil {
+		return err
+	}
+	if !admitted {
+		return ErrForbidden
 	}
 	return nil
 }

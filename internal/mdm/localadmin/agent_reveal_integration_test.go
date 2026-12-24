@@ -116,7 +116,7 @@ func TestAgentCredentialLocalAdminRotationKeepsItsScope(t *testing.T) {
 		t.Fatalf("scoped local-admin rotation = %d, want the queued receipt", w.Code)
 	}
 	var total, matched int
-	err := x.app.QueryRow(t.Context(), `SELECT count(*),count(*) FILTER (WHERE a.actor_user_id=$1 AND u.actor_user_id=$1 AND u.actor_token_id=$2 AND a.data->>'credentialId'=$4 AND a.data->>'commandUuid'=$5)
+	err := x.app.QueryRow(t.Context(), `SELECT count(*),count(*) FILTER (WHERE a.actor_user_id=$1 AND u.actor_user_id=$1 AND u.actor_token_id=$2 AND EXISTS(SELECT FROM mdm_commands c WHERE c.command_uuid=$5 AND c.agent_use_id=u.id) AND a.data->>'credentialId'=$4 AND a.data->>'commandUuid'=$5)
 FROM audit_events a LEFT JOIN api_agent_domain_events l ON l.event_id=a.id LEFT JOIN api_token_audit_events u ON u.id=l.use_event_id
 WHERE a.event_type='mdm.local-admin.credential-requested' AND a.subject_id=$3 AND a.data->>'operation'='rotate'`, owner.UserID, withSecrets.Token.ID, enrolment, receipt.CredentialID.String(), receipt.CommandUUID.String()).Scan(&total, &matched)
 	if err != nil || total != 1 || matched != 1 {

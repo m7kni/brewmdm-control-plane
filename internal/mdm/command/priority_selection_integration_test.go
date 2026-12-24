@@ -4,6 +4,7 @@ package command
 
 import (
 	"context"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"slices"
 	"testing"
 	"time"
@@ -64,7 +65,7 @@ func (f *priorityFixture) enqueue(requestType string) string {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	if err := f.queue.Enqueue(f.ctx, QueueCommand{EnrolmentID: f.id, UUID: commandUUID, RequestType: requestType, Raw: raw, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+	if err := f.queue.Enqueue(f.ctx, commandorigin.Automatic("fixture"), QueueCommand{EnrolmentID: f.id, UUID: commandUUID, RequestType: requestType, Raw: raw, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		f.t.Fatalf("enqueue %s: %v", requestType, err)
 	}
 	return commandUUID
@@ -357,4 +358,16 @@ func TestOverdueDeviceConfiguredPassesDeferredHead(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestSystemCommandHasNoRequester(t *testing.T) {
+	ctx := t.Context()
+	f := newPriorityFixture(ctx, t, startPriorityHarness(ctx, t), "system-inventory")
+	id := f.enqueue("DeviceInformation")
+	if f.count(`SELECT count(*) FROM mdm_commands WHERE command_uuid=$1 AND requested_by_user_id IS NULL AND request_authority IS NULL`, id) != 1 {
+		t.Fatal("system query acquired a requester")
+	}
+	f.pollExpect(id)
+	f.deferCommand(id)
+	f.pollExpect(id)
 }

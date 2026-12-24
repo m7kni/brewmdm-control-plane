@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"maps"
 	"slices"
 	"strings"
@@ -11,6 +12,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/customattribute"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/devicesubject"
@@ -449,7 +452,7 @@ func automaticRemovalConflicts(ctx context.Context, tx pgx.Tx, exits []ManagedAp
 // A nil request ID is reserved for automatic removal on unassignment. Its audited
 // check command UUID is also the outcome lookup ID, distinguishing it from
 // operator-confirmed requests for follow-up coverage checks.
-func QueueManagedAppRemoval(ctx context.Context, tx pgx.Tx, scope *mdm.TargetMutationScope, requestID, enrolment uuid.UUID, bundle string, at time.Time, sources ...*DynamicAppExit) (uuid.UUID, error) {
+func QueueManagedAppRemoval(ctx context.Context, tx pgx.Tx, scope *mdm.TargetMutationScope, actor, requestID, enrolment uuid.UUID, bundle string, at time.Time, sources ...*DynamicAppExit) (uuid.UUID, error) {
 	var source *DynamicAppExit
 	if len(sources) > 1 || (len(sources) > 0 && requestID != uuid.Nil) {
 		return uuid.Nil, ErrManagedAppRemovalIneligible
@@ -467,7 +470,16 @@ func QueueManagedAppRemoval(ctx context.Context, tx pgx.Tx, scope *mdm.TargetMut
 	if err := checkAppRemovalCoverage(ctx, tx, enrolment, bundle, requestID == uuid.Nil, source); err != nil {
 		return uuid.Nil, err
 	}
-	commandID, queueID, err := enqueueAppRemovalCommand(ctx, tx, enrolment, at.Add(DefaultCommandTTL), managedAppList, managedAppQuery(target, bundle))
+	var owner commandorigin.Origin
+	if requestID != uuid.Nil {
+		if actor == uuid.Nil {
+			return uuid.Nil, ErrManagedAppRemovalIneligible
+		}
+		owner = commandorigin.Personal(actor, auth.AdmittedUse(ctx), "assignment-removal")
+	} else {
+		owner = commandorigin.Automatic("assignment exit")
+	}
+	commandID, queueID, err := enqueueAppRemovalCommand(ctx, tx, enrolment, at.Add(DefaultCommandTTL), managedAppList, managedAppQuery(target, bundle), owner)
 	if err != nil {
 		return uuid.Nil, err
 	}
@@ -496,22 +508,22 @@ func QueueManagedAppRemoval(ctx context.Context, tx pgx.Tx, scope *mdm.TargetMut
 // app's check command UUID in order, or a nil UUID for an app that stays because
 // the device or other intent now rules the removal out.
 func QueueManagedAppExits(ctx context.Context, tx pgx.Tx, scope *mdm.TargetMutationScope, exits []ManagedAppExit, at time.Time) ([]uuid.UUID, error) {
-	return queueAppRemovalSet(ctx, tx, scope, uuid.Nil, exits, at)
+	return queueAppRemovalSet(ctx, tx, scope, uuid.Nil, exits, at, nil)
 }
 
 // QueueRequestedManagedAppRemovals is QueueManagedAppRemoval for one request of
 // a person across many devices, in a fixed number of statements. An intent that
 // keeps the app on any device refuses the whole request.
-func QueueRequestedManagedAppRemovals(ctx context.Context, tx pgx.Tx, scope *mdm.TargetMutationScope, requestID uuid.UUID, exits []ManagedAppExit, at time.Time) ([]uuid.UUID, error) {
-	if requestID == uuid.Nil {
+func QueueRequestedManagedAppRemovals(ctx context.Context, tx pgx.Tx, scope *mdm.TargetMutationScope, actor, requestID uuid.UUID, exits []ManagedAppExit, at time.Time) ([]uuid.UUID, error) {
+	if requestID == uuid.Nil || actor == uuid.Nil {
 		return nil, ErrManagedAppRemovalIneligible
 	}
-	return queueAppRemovalSet(ctx, tx, scope, requestID, exits, at)
+	return queueAppRemovalSet(ctx, tx, scope, requestID, exits, at, &actor)
 }
 
 // queueAppRemovalSet queues the management check of each app. A nil requestID
 // is an automatic removal.
-func queueAppRemovalSet(ctx context.Context, tx pgx.Tx, scope *mdm.TargetMutationScope, requestID uuid.UUID, exits []ManagedAppExit, at time.Time) ([]uuid.UUID, error) {
+func queueAppRemovalSet(ctx context.Context, tx pgx.Tx, scope *mdm.TargetMutationScope, requestID uuid.UUID, exits []ManagedAppExit, at time.Time, actor *uuid.UUID) ([]uuid.UUID, error) {
 	enrolments, _ := splitAppExits(exits)
 	if err := scope.Require(tx, enrolments); err != nil {
 		return nil, err
@@ -564,8 +576,8 @@ func queueAppRemovalSet(ctx context.Context, tx pgx.Tx, scope *mdm.TargetMutatio
 		payloads, positions = append(payloads, raw), append(positions, last[exit.Enrolment])
 		members, bundles, generations = append(members, exit.Enrolment), append(bundles, exit.Bundle), append(generations, target.generation)
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at)
- SELECT command.id,command.wire::text,$4::text,command.payload,$5::timestamptz FROM unnest($1::uuid[],$2::uuid[],$3::bytea[]) AS command(id,wire,payload)`, commands, wires, payloads, managedAppList, at.Add(DefaultCommandTTL)); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at,requested_by_user_id,request_authority,agent_use_id)
+ SELECT command.id,command.wire::text,$4::text,command.payload,$5::timestamptz,$6,CASE WHEN $6::uuid IS NOT NULL THEN $7::text END, CASE WHEN $6::uuid IS NOT NULL THEN $8::uuid END FROM unnest($1::uuid[],$2::uuid[],$3::bytea[]) AS command(id,wire,payload)`, commands, wires, payloads, managedAppList, at.Add(DefaultCommandTTL), actor, authz.DeviceDestructive, auth.AdmittedUse(ctx)); err != nil {
 		return nil, err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO mdm_enrolment_queue(id,enrolment_id,command_id,queue_position,state)
@@ -599,7 +611,15 @@ func appRemovalPayload(request string, payload map[string]any) (uuid.UUID, []byt
 	return wireID, raw, err
 }
 
-func enqueueAppRemovalCommand(ctx context.Context, tx pgx.Tx, enrolment uuid.UUID, expires time.Time, request string, payload map[string]any) (uuid.UUID, uuid.UUID, error) {
+// The management check and its follow-up removal share a requester.
+// Automatic withdrawals and assignment installs have none.
+type appRequester struct {
+	user  *uuid.UUID
+	right authz.Capability
+	use   uuid.NullUUID
+}
+
+func enqueueAppRemovalCommand(ctx context.Context, tx pgx.Tx, enrolment uuid.UUID, expires time.Time, request string, payload map[string]any, origin commandorigin.Origin) (uuid.UUID, uuid.UUID, error) {
 	id, queueID := uuid.New(), uuid.New()
 	wireID, raw, err := appRemovalPayload(request, payload)
 	if err != nil {
@@ -610,7 +630,7 @@ func enqueueAppRemovalCommand(ctx context.Context, tx pgx.Tx, enrolment uuid.UUI
 	if err != nil {
 		return uuid.Nil, uuid.Nil, err
 	}
-	if err = queries.EnqueueMDMCommand(ctx, mdmdb.EnqueueMDMCommandParams{CommandID: toPGUUID(id), CommandUuid: wireID.String(), RequestType: request, RawPayload: raw, ExpiresAt: toPGTime(expires)}); err != nil {
+	if err = commandorigin.Insert(ctx, tx, origin, id, wireID.String(), request, raw, expires); err != nil {
 		return uuid.Nil, uuid.Nil, err
 	}
 	err = queries.EnqueueMDMCommandForEnrolment(ctx, mdmdb.EnqueueMDMCommandForEnrolmentParams{QueueID: toPGUUID(queueID), EnrolmentID: toPGUUID(enrolment), CommandID: toPGUUID(id), QueuePosition: int64(position)})
@@ -622,9 +642,10 @@ func (queue *PostgresQueue) settleAppRemovalCheck(ctx context.Context, tx pgx.Tx
 	var generation uuid.UUID
 	var expires time.Time
 	var automatic, dynamic bool
-	err := tx.QueryRow(ctx, `SELECT a.bundle_identifier,a.authentication_generation,c.expires_at,a.request_id::text=c.command_uuid,a.dynamic_group_id IS NOT NULL
+	var owner appRequester
+	err := tx.QueryRow(ctx, `SELECT a.bundle_identifier,a.authentication_generation,c.expires_at,a.request_id::text=c.command_uuid,a.dynamic_group_id IS NOT NULL,c.requested_by_user_id,coalesce(c.request_authority,''),c.agent_use_id
  FROM mdm_managed_app_removal_checks a JOIN mdm_enrolment_queue q ON q.id=a.queue_id
- JOIN mdm_commands c ON c.id=q.command_id WHERE q.id=$1 AND q.enrolment_id=$2`, checkID, enrolment).Scan(&bundle, &generation, &expires, &automatic, &dynamic)
+ JOIN mdm_commands c ON c.id=q.command_id WHERE q.id=$1 AND q.enrolment_id=$2`, checkID, enrolment).Scan(&bundle, &generation, &expires, &automatic, &dynamic, &owner.user, &owner.right, &owner.use)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil // An ordinary inventory request, not an uninstall.
 	}
@@ -646,7 +667,13 @@ func (queue *PostgresQueue) settleAppRemovalCheck(ctx context.Context, tx pgx.Tx
 	} else if err != nil {
 		return err
 	}
-	_, removal, err := enqueueAppRemovalCommand(ctx, tx, enrolment, expires, removeApplication, map[string]any{"Identifier": bundle})
+	var origin commandorigin.Origin
+	if owner.user != nil {
+		origin = commandorigin.Personal(*owner.user, owner.use, owner.right)
+	} else {
+		origin = commandorigin.Automatic("automatic or legacy management check")
+	}
+	_, removal, err := enqueueAppRemovalCommand(ctx, tx, enrolment, expires, removeApplication, map[string]any{"Identifier": bundle}, origin)
 	if err != nil {
 		return err
 	}

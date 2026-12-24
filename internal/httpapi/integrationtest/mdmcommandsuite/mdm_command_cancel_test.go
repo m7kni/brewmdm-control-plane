@@ -3,6 +3,7 @@ package mdmcommandsuite
 import (
 	"context"
 	"encoding/json"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -49,7 +50,7 @@ func cancellationEnqueue(ctx context.Context, t *testing.T, queue *command.Postg
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := queue.Enqueue(ctx, command.QueueCommand{EnrolmentID: enrolment, UUID: id, RequestType: requestType, Raw: body, ExpiresAt: expiresAt}); err != nil {
+	if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), command.QueueCommand{EnrolmentID: enrolment, UUID: id, RequestType: requestType, Raw: body, ExpiresAt: expiresAt}); err != nil {
 		t.Fatal(err)
 	}
 	return id

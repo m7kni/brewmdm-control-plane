@@ -440,7 +440,7 @@ func TestPolicyRequiresEscrowBeforeAllowingUserActivationLock(t *testing.T) {
 		t.Fatalf("allow=%+v err=%v", allow, err)
 	}
 	var wire []byte
-	if err = f.h.MigrationPool().QueryRow(ctx, `SELECT raw_payload FROM mdm_commands WHERE command_uuid=$1`, allow.CommandUUID.String()).Scan(&wire); err != nil {
+	if err = f.h.MigrationPool().QueryRow(ctx, `SELECT raw_payload FROM mdm_commands WHERE command_uuid=$1 AND requested_by_user_id=$2 AND request_authority='secret-owner'`, allow.CommandUUID.String(), f.owner.UserID).Scan(&wire); err != nil {
 		t.Fatal(err)
 	}
 	var payload struct {
@@ -487,5 +487,69 @@ SELECT gen_random_uuid(),'refused-'||n,'refused-'||n,'device',true,true,'com.app
 	result, err := activationlock.Sweep(context.Background(), f.h.ApplicationPool(), time.Now().UTC())
 	if err != nil || result.Watched != 1 || result.Requested != 1 {
 		t.Fatalf("eligible device starved: %+v err=%v", result, err)
+	}
+}
+
+// A personal Settings command changes policy. The system owns the bypass
+// fetch and the code remains in custody throughout a policy change.
+func TestClosedPolicyPreservesBypassCode(t *testing.T) {
+	for _, expiry := range []bool{false, true} {
+		f := newFixture(t, "ios")
+		other := f.addUser(t, "owner")
+		ctx := t.Context()
+		sweep := func() {
+			t.Helper()
+			if _, err := activationlock.Sweep(ctx, f.h.ApplicationPool(), time.Now().UTC()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		sweep()
+		q := mdmcommand.NewPostgresQueue(f.h.ApplicationPool()).WithActivationLockCustody(f.manager)
+		fetch := f.deliver(t, q, bypassSentinel)
+		if f.count(t, `SELECT count(*) FROM mdm_commands WHERE command_uuid=$1 AND requested_by_user_id IS NULL AND agent_use_id IS NULL`, fetch) != 1 {
+			t.Fatal("personal fetch")
+		}
+		svc := f.service()
+		r, err := svc.SetPolicy(ctx, f.owner, f.enrolment, true, "activation-policy-1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		idle := func() *mdmcommand.QueueCommand {
+			t.Helper()
+			reply, err := q.ReportAndNext(ctx, f.enrolment, mdmcommand.Result{Status: "Idle"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return reply.Command
+		}
+		if idle() == nil {
+			t.Fatal("missing policy")
+		}
+		f.exec(t, `UPDATE users SET state='disabled',disabled_at=now() WHERE id=$1`, f.owner.UserID)
+		if idle() != nil {
+			t.Fatal("repeat")
+		}
+		sweep()
+		if _, err = svc.SetPolicy(ctx, other.session, f.enrolment, false, "activation-policy-2"); err != nil {
+			t.Fatal(err)
+		}
+		if expiry {
+			f.exec(t, `UPDATE mdm_commands SET expires_at=now()-interval '1 minute' WHERE command_uuid=$1`, r.CommandUUID.String())
+			if _, err = q.ParkExpired(ctx); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			wire := r.CommandUUID.String()
+			raw, err := plist.Marshal(map[string]any{"CommandUUID": wire, "Status": "Acknowledged", "UDID": f.device})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = q.ReportAndNext(ctx, f.enrolment, mdmcommand.Result{CommandUUID: wire, Status: "Acknowledged", Raw: raw}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if f.custody(t) != "escrowed" {
+			t.Fatal("policy changed bypass custody")
+		}
 	}
 }

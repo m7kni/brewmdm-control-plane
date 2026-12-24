@@ -3,6 +3,7 @@ package push
 import (
 	"context"
 	"errors"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"io/fs"
 	"os"
 	"sync"
@@ -452,7 +453,7 @@ func newRewakeFixture(t *testing.T) *rewakeFixture {
 		f.calls.Add(1)
 		return OutcomeDelivered, nil
 	}
-	if err := f.queue.Enqueue(t.Context(), mdmcommand.QueueCommand{EnrolmentID: id, UUID: "lost-reply", RequestType: "DeviceInformation", Raw: []byte("synthetic-command"), ExpiresAt: time.Now().Add(7 * 24 * time.Hour)}); err != nil {
+	if err := f.queue.Enqueue(t.Context(), commandorigin.Automatic("fixture"), mdmcommand.QueueCommand{EnrolmentID: id, UUID: "lost-reply", RequestType: "DeviceInformation", Raw: []byte("synthetic-command"), ExpiresAt: time.Now().Add(7 * 24 * time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	dispatchDue(t, h)

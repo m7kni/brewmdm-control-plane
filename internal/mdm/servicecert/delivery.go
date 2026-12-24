@@ -3,6 +3,7 @@ package servicecert
 import (
 	"context"
 	"errors"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"log/slog"
 	"time"
 
@@ -323,7 +324,7 @@ ORDER BY l.configuration_id,l.enrolment_id LIMIT $4`, nil, now, float64(s.limits
 					}
 				}
 			}
-			return s.queue(ctx, tx, item.configuration, revision, item.enrolment, "renewal", action, nil, now)
+			return s.queue(ctx, tx, item.configuration, revision, item.enrolment, "renewal", action, nil, commandorigin.Automatic("certificate renewal"), now)
 		})
 		switch {
 		case err == nil:

@@ -49,19 +49,14 @@ func RequireInstallAuthority(ctx context.Context, tx pgx.Tx, agent *auth.Session
 	return nil
 }
 
-// RequireTapAuthority requires software.manage for a tap that is not set up
-// already. The caller has already checked operations.create.
-func RequireTapAuthority(ctx context.Context, tx pgx.Tx, agent *auth.Session, owner, session uuid.UUID, now time.Time, name, remote string, endpoints []uuid.UUID) error {
-	refused := requireSoftwareAuthority(ctx, tx, agent, owner, session, now)
-	if !errors.Is(refused, auth.ErrSessionUnavailable) {
-		return refused
+// RequireTapAuthority reports whether the request needed software.manage.
+// The caller has already checked operations.create.
+func RequireTapAuthority(ctx context.Context, tx pgx.Tx, agent *auth.Session, owner, session uuid.UUID, now time.Time, name, remote string, endpoints []uuid.UUID) (bool, error) {
+	setUp, err := TapSetUp(ctx, tx, name, remote, endpoints, uuid.Nil)
+	if err != nil || setUp {
+		return false, err
 	}
-	if setUp, err := tapSetUp(ctx, tx, name, remote, endpoints); err != nil {
-		return err
-	} else if setUp {
-		return nil
-	}
-	return refused
+	return true, requireSoftwareAuthority(ctx, tx, agent, owner, session, now)
 }
 
 // namesTap reports whether Homebrew would add a tap that the target names.
@@ -69,12 +64,23 @@ func namesTap(operation protocol.HomebrewPolicyOperationV1, target protocol.Home
 	return operation == protocol.HomebrewPolicyOperationV1Install && strings.Count(target.Identity, "/") == 2
 }
 
-// InstallAddsTap reports whether an operation would put a tap on any endpoint
-// that is neither there already nor set up. Homebrew clones its default remote
-// for the name, so a tap set up with any other remote does not count.
-//
-// No Mac reports its taps. An installed package shows that its tap is there, and
-// so does an operation that added the tap, until the tap is given another remote.
+// The latest tap request sets the address, regardless of who could add
+// it or whether delivery succeeded. Only a request whose targets all
+// closed for requester access drops out. A legacy retry excludes itself.
+func tapAddress(ctx context.Context, tx pgx.Tx, identity string, exclude uuid.UUID) (string, error) {
+	var remote string
+	err := tx.QueryRow(ctx, `SELECT o.git_remote_url FROM tap_operations o
+ WHERE lower(o.tap_name)=ANY($1::text[]) AND o.id<>$2
+ AND EXISTS (SELECT FROM tap_operation_targets t WHERE t.operation_id=o.id AND t.closed_reason IS NULL)
+ ORDER BY o.created_at DESC,o.id DESC LIMIT 1`, tapNames(identity), exclude).Scan(&remote)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	return remote, err
+}
+
+// InstallAddsTap checks what Homebrew would clone on a Mac without
+// the tap. A package install never establishes a fleet address.
 func InstallAddsTap(ctx context.Context, tx pgx.Tx, operation protocol.HomebrewPolicyOperationV1, target protocol.HomebrewPackageReferenceV1, endpoints []uuid.UUID) (bool, error) {
 	if !namesTap(operation, target) {
 		return false, nil
@@ -84,13 +90,26 @@ func InstallAddsTap(ctx context.Context, tx pgx.Tx, operation protocol.HomebrewP
 	if !ok {
 		return true, nil
 	}
-	rows, err := tx.Query(ctx, `SELECT endpoint.id FROM unnest($1::uuid[]) AS endpoint(id)
-WHERE NOT EXISTS(SELECT 1 FROM device_homebrew_inventory_current_packages package
-  WHERE package.device_id=endpoint.id AND lower(package.tap_key)=ANY($2::text[]))
-AND NOT EXISTS(SELECT 1 FROM tap_operation_targets target JOIN tap_operations operation ON operation.id=target.operation_id
-  WHERE target.endpoint_id=endpoint.id AND target.state='succeeded' AND lower(operation.tap_name)=ANY($2::text[])
-  AND operation.git_remote_url=(SELECT newest.git_remote_url FROM tap_operations newest WHERE lower(newest.tap_name)=ANY($2::text[])
-    ORDER BY newest.created_at DESC,newest.id DESC LIMIT 1))`, endpoints, tapNames(identity))
+	if identity == "homebrew/core" || identity == "homebrew/cask" {
+		return false, nil
+	}
+	configured, err := tapAddress(ctx, tx, identity, uuid.Nil)
+	if err != nil {
+		return false, err
+	}
+	remote, known := taptrust.DefaultRemote(identity)
+	// GitHub serves one repository with and without the suffix.
+	if known && (configured == remote || configured == remote+".git") {
+		return false, nil
+	}
+	// A previous install or a successful add on this Mac establishes receipt.
+	// Where only policy supplies a tap, its delivered address counts locally.
+	rows, err := tx.Query(ctx, `SELECT e.id FROM unnest($1::uuid[]) e(id)
+WHERE NOT EXISTS (SELECT FROM device_homebrew_inventory_current_packages p
+    WHERE p.device_id=e.id AND lower(p.tap_key)=ANY($2::text[]))
+AND NOT EXISTS (SELECT FROM tap_operation_targets t JOIN tap_operations o ON o.id=t.operation_id
+    WHERE t.endpoint_id=e.id AND t.state='succeeded' AND lower(o.tap_name)=ANY($2::text[])
+    AND o.git_remote_url=$3)`, endpoints, tapNames(identity), configured)
 	if err != nil {
 		return false, err
 	}
@@ -98,25 +117,20 @@ AND NOT EXISTS(SELECT 1 FROM tap_operation_targets target JOIN tap_operations op
 	if err != nil || len(missing) == 0 {
 		return false, err
 	}
-	remote, ok := taptrust.DefaultRemote(identity)
-	if !ok {
+	if !known {
 		return true, nil
 	}
-	// GitHub serves one repository with and without the suffix.
 	for _, candidate := range []string{remote, remote + ".git"} {
-		if setUp, err := tapSetUp(ctx, tx, identity, candidate, missing); err != nil || setUp {
+		if trusted, err := policyTrustsTap(ctx, tx, identity, missing, candidate); err != nil || trusted {
 			return false, err
 		}
 	}
 	return true, nil
 }
 
-// tapSetUp reports whether a tap is already set up with exactly this remote for
-// every endpoint. A tap is its name and its remote together, so a known name
-// with another remote is a new tap. One is set up when it is a tap Homebrew
-// itself provides, when the newest tap operation for its name used this remote,
-// or when the policy selected for each endpoint trusts it with this remote.
-func tapSetUp(ctx context.Context, tx pgx.Tx, name, remote string, endpoints []uuid.UUID) (bool, error) {
+// TapSetUp checks a new request or reconstructs a previous writer's
+// decision at delivery. A pending request cannot approve its own address.
+func TapSetUp(ctx context.Context, tx pgx.Tx, name, remote string, endpoints []uuid.UUID, exclude uuid.UUID) (bool, error) {
 	identity, ok := taptrust.CanonicalIdentity(name)
 	if !ok || len(endpoints) == 0 {
 		return false, nil
@@ -124,15 +138,14 @@ func tapSetUp(ctx context.Context, tx pgx.Tx, name, remote string, endpoints []u
 	if official, ok := taptrust.DefaultRemote(identity); ok && remote == official && (identity == "homebrew/core" || identity == "homebrew/cask") {
 		return true, nil
 	}
-	var newest string
-	err := tx.QueryRow(ctx, `SELECT git_remote_url FROM tap_operations WHERE lower(tap_name)=ANY($1::text[])
-ORDER BY created_at DESC,id DESC LIMIT 1`, tapNames(identity)).Scan(&newest)
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return false, err
+	configured, err := tapAddress(ctx, tx, identity, exclude)
+	if err != nil || configured == remote {
+		return err == nil, err
 	}
-	if err == nil && newest == remote {
-		return true, nil
-	}
+	return policyTrustsTap(ctx, tx, identity, endpoints, remote)
+}
+
+func policyTrustsTap(ctx context.Context, tx pgx.Tx, identity string, endpoints []uuid.UUID, remote string) (bool, error) {
 	selected, err := policyservice.SelectedTapRemotes(ctx, tx, endpoints)
 	if errors.Is(err, policyservice.ErrPolicyNotFound) || errors.Is(err, policyservice.ErrPolicyUnavailable) {
 		return false, nil

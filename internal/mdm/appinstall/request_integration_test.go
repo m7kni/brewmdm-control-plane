@@ -390,3 +390,29 @@ func TestDelegatedDeliveryKeyIsScopedToTheCredential(t *testing.T) {
 		t.Fatalf("deliveries=%d commands=%d audits=%d receipts=%d; want 2 of each", d, c, a, r)
 	}
 }
+
+func TestInstallDeliveryFollowsRequesterAccess(t *testing.T) {
+	t.Parallel()
+	f := newAgentFixture(t)
+	delivery, err := f.service.Create(f.ctx, f.session, f.input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	setRole := func(role string) {
+		t.Helper()
+		if _, err := f.h.MigrationPool().Exec(f.ctx, `UPDATE users SET role=$2 WHERE id=$1`, f.session.UserID, role); err != nil {
+			t.Fatal(err)
+		}
+	}
+	queue := command.NewPostgresQueue(f.h.ApplicationPool())
+	for _, role := range []string{"auditor", "owner"} {
+		setRole(role)
+		reply, err := queue.ReportAndNext(f.ctx, uuid.MustParse(f.input.EnrolmentID), command.Result{Status: "Idle"})
+		if err != nil || reply.Command != nil {
+			t.Fatalf("install for %s returned a command or error: %v", role, err)
+		}
+	}
+	if got := readOne(t, f, delivery.ID).Queued.Command; got != "requester-ended" {
+		t.Fatalf("queue state = %q", got)
+	}
+}

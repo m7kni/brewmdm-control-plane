@@ -8,6 +8,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/x509"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"math/big"
 	"testing"
 	"time"
@@ -124,7 +125,7 @@ func TestConnectObservationPostgresBranches(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := queue.Enqueue(ctx, QueueCommand{EnrolmentID: id, UUID: commandID, RequestType: "DeviceInformation", Raw: raw, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+			if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), QueueCommand{EnrolmentID: id, UUID: commandID, RequestType: "DeviceInformation", Raw: raw, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 				t.Fatal(err)
 			}
 			defer exec(t, `DELETE FROM mdm_enrolment_queue WHERE enrolment_id=$1`, id)
@@ -144,7 +145,7 @@ func TestConnectObservationPostgresBranches(t *testing.T) {
 	// can never become an arbitrary telemetry field. No protocol policy changes.
 	t.Run("unknown delivery type omitted", func(t *testing.T) {
 		commandID := uuid.NewString()
-		if err := queue.Enqueue(ctx, QueueCommand{EnrolmentID: id, UUID: commandID, RequestType: "private-token-marker", Raw: []byte("private-machineinfo-marker"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+		if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), QueueCommand{EnrolmentID: id, UUID: commandID, RequestType: "private-token-marker", Raw: []byte("private-machineinfo-marker"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 			t.Fatal(err)
 		}
 		runCtx, signals := obstest.CaptureDeviceSignals(ctx, t)

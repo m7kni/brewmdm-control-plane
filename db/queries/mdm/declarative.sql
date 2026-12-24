@@ -45,7 +45,7 @@ WHERE queue.enrolment_id=sqlc.arg(enrolment_id) AND queue.state IN ('queued','in
  -- not a search through retained coverage or operator receipts.
  AND (
      SELECT coverage.is_automatic OR queue.id=sqlc.narg(tracked_queue_id)::uuid
-         OR (queue.state='queued' AND queue.attempts=0 AND queue.sent_at IS NULL)
+         OR (NOT sqlc.arg(automatic_only)::boolean AND queue.state='queued' AND queue.attempts=0 AND queue.sent_at IS NULL)
      FROM mdm_automatic_declarative_sync_coverage coverage
      JOIN mdm_commands command ON command.id=queue.command_id AND command.request_type='DeclarativeManagement'
      WHERE coverage.queue_id=queue.id AND coverage.enrolment_id=queue.enrolment_id
@@ -57,8 +57,8 @@ WHERE queue.enrolment_id=sqlc.arg(enrolment_id) AND queue.state IN ('queued','in
 ORDER BY queue.queue_position LIMIT 1 FOR UPDATE OF queue;
 
 -- name: RecordMDMAutomaticDeclarativeSyncCoverage :exec
-INSERT INTO mdm_automatic_declarative_sync_coverage (queue_id, enrolment_id, authentication_generation, declarations_token, is_automatic)
-VALUES (sqlc.arg(queue_id), sqlc.arg(enrolment_id), sqlc.arg(authentication_generation), sqlc.arg(declarations_token), sqlc.arg(is_automatic)::boolean);
+INSERT INTO mdm_automatic_declarative_sync_coverage (queue_id, enrolment_id, authentication_generation, declarations_token, is_automatic, first_enable)
+VALUES (sqlc.arg(queue_id), sqlc.arg(enrolment_id), sqlc.arg(authentication_generation), sqlc.arg(declarations_token), sqlc.arg(is_automatic)::boolean, sqlc.arg(first_enable)::boolean);
 
 -- name: RecordMDMAutomaticDeclarativeSync :exec
 INSERT INTO mdm_automatic_declarative_syncs (enrolment_id, authentication_generation, queue_id, declarations_token)

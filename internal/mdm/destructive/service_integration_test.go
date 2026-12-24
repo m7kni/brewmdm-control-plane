@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"io/fs"
 	"os"
 	"strings"
@@ -585,7 +586,7 @@ func TestDestructiveClearPasscodeWithStaleTokenParks(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err = queue.Enqueue(ctx, mdmcommand.QueueCommand{EnrolmentID: enrolment, UUID: next, RequestType: "DeviceInformation", Raw: nextRaw, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+			if err = queue.Enqueue(ctx, commandorigin.Automatic("fixture"), mdmcommand.QueueCommand{EnrolmentID: enrolment, UUID: next, RequestType: "DeviceInformation", Raw: nextRaw, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 				t.Fatal(err)
 			}
 			if materialiser != nil {

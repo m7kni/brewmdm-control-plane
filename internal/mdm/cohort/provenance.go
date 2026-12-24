@@ -52,8 +52,8 @@ func insertPublication(ctx context.Context, tx pgx.Tx, session auth.Session, act
 
 // closeAgentPublicationWriter rechecks time and authority without taking new
 // locks after the source fence. The issuing Owner and exact grant were locked above.
-func closeAgentPublicationWriter(ctx context.Context, tx pgx.Tx, session auth.Session, expires time.Time) error {
-	if err := auth.RequireAgentGrant(ctx, tx, session, authz.OperationsCreate, false); err != nil {
+func closeAgentPublicationWriter(ctx context.Context, tx pgx.Tx, session auth.Session, expires time.Time, extra ...authz.Capability) error {
+	if err := auth.RequireAgentGrant(ctx, tx, session, authz.OperationsCreate, false, extra...); err != nil {
 		if errors.Is(err, auth.ErrSessionUnavailable) {
 			return ErrForbidden
 		}

@@ -11,9 +11,10 @@ import (
 )
 
 const (
-	MDMCorrelationResolved  FoundationEventName = "mdm.correlation.resolved"
-	MDMLayerComposerPaused  FoundationEventName = "mdm.layer.composer-paused"
-	MDMLayerComposerResumed FoundationEventName = "mdm.layer.composer-resumed"
+	MDMProfileAssignmentChanged FoundationEventName = "mdm.profile.assignment-changed"
+	MDMCorrelationResolved      FoundationEventName = "mdm.correlation.resolved"
+	MDMLayerComposerPaused      FoundationEventName = "mdm.layer.composer-paused"
+	MDMLayerComposerResumed     FoundationEventName = "mdm.layer.composer-resumed"
 )
 
 type mdmLayerControlEntry struct {
@@ -26,7 +27,8 @@ type mdmLayerControlEntry struct {
 
 func (mdmLayerControlEntry) auditEntry() {}
 func (entry mdmLayerControlEntry) record() (postgresAuditRecord, error) {
-	if entry.actor == uuid.Nil || !validAuditOccurredAt(entry.occurredAt) || (entry.name != MDMCorrelationResolved && entry.name != MDMLayerComposerPaused && entry.name != MDMLayerComposerResumed) || (entry.name == MDMCorrelationResolved) != (entry.subject != uuid.Nil) || !json.Valid(entry.data) {
+	hasSubject := entry.name == MDMCorrelationResolved || entry.name == MDMProfileAssignmentChanged
+	if entry.actor == uuid.Nil || !validAuditOccurredAt(entry.occurredAt) || (!hasSubject && entry.name != MDMLayerComposerPaused && entry.name != MDMLayerComposerResumed) || hasSubject != (entry.subject != uuid.Nil) || !json.Valid(entry.data) {
 		return postgresAuditRecord{}, errors.New("invalid MDM layer audit entry")
 	}
 	return postgresAuditRecord{eventType: string(entry.name), actor: pgtype.UUID{Bytes: entry.actor, Valid: true}, subject: pgtype.UUID{Bytes: entry.subject, Valid: entry.subject != uuid.Nil}, data: entry.data, occurredAt: entry.occurredAt}, nil
@@ -86,4 +88,18 @@ func NewMDMComposerControl(actorUserID string, paused bool, reason string, occur
 		return nil, err
 	}
 	return entry, nil
+}
+
+// NewMDMProfileAssignmentChanged names the saved revision, before any
+// devices receive it. The payload stays in the profile store.
+func NewMDMProfileAssignmentChanged(user string, assignment uuid.UUID, revision int64, state string, at time.Time) (Entry, error) {
+	actor, err := parseCanonicalAuditUUID(user)
+	if err != nil || assignment == uuid.Nil || revision < 1 || (state != "claim" && state != "retracted") || !validAuditOccurredAt(at) {
+		return nil, errors.New("invalid profile assignment change")
+	}
+	data, err := json.Marshal(map[string]any{"schemaVersion": 1, "revision": revision, "state": state})
+	if err != nil {
+		return nil, err
+	}
+	return mdmLayerControlEntry{name: MDMProfileAssignmentChanged, actor: actor, subject: assignment, data: data, occurredAt: at}, nil
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/groups"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/command"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/devicename"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/settings"
 	"github.com/m7kni/brewmdm-control-plane/internal/runtimesettings"
@@ -106,7 +107,7 @@ func checkRenamePoll(t *testing.T, change string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := q.Enqueue(ctx, command.QueueCommand{EnrolmentID: id, UUID: auto, RequestType: devicename.Command, Raw: raw, ExpiresAt: time.Now().Add(command.DefaultCommandTTL)}); err != nil {
+	if err := q.Enqueue(ctx, commandorigin.Automatic("fixture"), command.QueueCommand{EnrolmentID: id, UUID: auto, RequestType: devicename.Command, Raw: raw, ExpiresAt: time.Now().Add(command.DefaultCommandTTL)}); err != nil {
 		t.Fatal(err)
 	}
 	cause, subject, wantReason := "device-group.rule.changed", root, `"Cancelled by a device group rule change"`

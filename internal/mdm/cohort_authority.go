@@ -13,11 +13,12 @@ import (
 )
 
 // AcceptedCohortAuthority is a transaction-bound durable publication grant.
-// Its constructor revalidates the actor's current capability and credential,
-// and the exact desired-head, enrolment and authentication-generation identity.
+// Its constructor revalidates the exact desired head, enrolment and
+// authentication generation. App assignments retain publication authority.
+// Other kinds recheck the actor's current capability and credential.
 // Browser session freshness was required for acceptance; an asynchronous
 // worker never reuses that session as if it were still fresh. Browser overrides
-// still require Owner proof. Delegated work retains the exact accepted use.
+// outside app assignments still require Owner proof. Delegated work retains the exact accepted use.
 type AcceptedCohortAuthority struct {
 	tx        pgx.Tx
 	enrolment uuid.UUID
@@ -42,10 +43,11 @@ func LockAcceptedCohortAgentTx(ctx context.Context, tx pgx.Tx, item uuid.UUID) e
 
 func requireAcceptedCohortAgent(ctx context.Context, tx pgx.Tx, item uuid.UUID, lock bool) (auth.Session, error) {
 	var actor uuid.UUID
+	var publishedApp bool
 	grant := auth.AgentGrant{Capability: authz.OperationsCreate}
 	// Ordinary publication links the use to the publication itself. An
 	// all-target withdrawal links it to its receipt, not a second resource.
-	err := tx.QueryRow(ctx, `SELECT p.actor_user_id,p.agent_use_id,u.actor_token_id
+	err := tx.QueryRow(ctx, `SELECT p.actor_user_id,p.agent_use_id,u.actor_token_id,r.kind='app'
 FROM mdm_cohort_outbox o JOIN mdm_cohort_desired_revisions r ON r.id=o.revision_id
 JOIN mdm_cohort_publications p ON p.id=r.publication_id
 JOIN api_token_audit_events u ON u.id=p.agent_use_id AND u.actor_user_id=p.actor_user_id AND u.operation='use'
@@ -54,7 +56,7 @@ LEFT JOIN mdm_configuration_withdrawal_receipts w ON w.preview_id=p.preview_id
 WHERE o.id=$1 AND (
  (w.id IS NULL AND f.resource_id=p.id) OR
  (w.id=f.resource_id AND w.publication_id=p.id AND w.agent_use_id=u.id AND w.actor_user_id=p.actor_user_id)
-)`, item).Scan(&actor, &grant.UseID, &grant.TokenID)
+)`, item).Scan(&actor, &grant.UseID, &grant.TokenID, &publishedApp)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return auth.Session{}, auth.ErrSessionUnavailable
 	}
@@ -64,6 +66,11 @@ WHERE o.id=$1 AND (
 	// Only the committed publication identifies the grant. Never use a
 	// request's session or an agent attempting to reconcile this item.
 	session := auth.Session{UserID: actor.String(), AgentGrant: &grant}
+	if publishedApp {
+		// Keep attribution to the exact publication use. The assignment
+		// owns all later installs, including after credential retirement.
+		return session, nil
+	}
 	if err = auth.RequireAgentGrant(ctx, tx, session, authz.OperationsCreate, lock); err != nil {
 		return auth.Session{}, err
 	}
@@ -82,7 +89,7 @@ func RequireAcceptedCohortAuthorityTx(ctx context.Context, tx pgx.Tx, scope *Tar
 	var overridden, mobileUpdate bool
 	var session, credential, identity, agentUse uuid.NullUUID
 	err := tx.QueryRow(ctx, `SELECT o.enrolment_id,p.actor_user_id,p.session_id,r.kind,r.body,o.desired_present,r.workload_id,
- u.state='active'
+ (r.kind='app' OR u.state='active')
  AND e.enabled AND NOT e.checked_out AND d.authentication_generation IS NOT NULL AND d.authentication_generation=o.authentication_generation
  AND head.effective_revision_id=r.id AND head.authority_outbox_id=o.id AND head.authentication_generation=o.authentication_generation AND head.desired_present=o.desired_present AND o.state='pending'
  AND NOT EXISTS(SELECT 1 FROM mdm_retired_device_channels retired WHERE retired.device_channel_id=e.device_channel_id)
@@ -120,6 +127,8 @@ func RequireAcceptedCohortAuthorityTx(ctx context.Context, tx pgx.Tx, scope *Tar
 			return nil, auth.ErrSessionUnavailable
 		}
 		a.session = session.UUID
+	}
+	if !agentUse.Valid && a.kind != "app" {
 		// The publication's exact browser proof must still be live: the OIDC
 		// identity of its session (#1668). A publication an old passkey proved
 		// is refused: that proof is gone.

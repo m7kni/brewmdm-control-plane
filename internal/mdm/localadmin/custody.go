@@ -50,6 +50,7 @@ type version struct {
 	generationCurrent bool
 	enrolmentActive   bool
 	live              bool
+	requesterClosed   bool
 	sent              pgtype.Bool
 	account           Account
 	rotationDays      int
@@ -62,6 +63,9 @@ type version struct {
 // Authenticate generation and its active enrolment.
 func (v version) fresh() bool { return v.generationCurrent && v.enrolmentActive }
 
+// A sent change closed for requester access is still live for custody
+// until its reply deadline. The queue will never deliver it again.
+//
 // effective is the state a reader may rely on. A pending version whose
 // command is no longer queued or in flight, or that belongs to an earlier
 // generation or enrolment, can no longer be answered: it failed when its
@@ -139,11 +143,15 @@ func readVersions(ctx context.Context, tx pgx.Tx, scope versionScope, limit, sel
   FROM mdm_devices d WHERE d.device_channel_id=$1)
 SELECT c.id, c.enrolment_id, c.operation, c.state,
   f.generation IS NOT NULL AND c.authentication_generation=f.generation, f.active IS NOT NULL AND c.enrolment_id=f.active,
-  EXISTS(SELECT 1 FROM mdm_enrolment_queue q WHERE q.enrolment_id=c.enrolment_id AND q.command_id=c.command_id AND q.state IN ('queued','in_flight')),
-  (SELECT q.sent_at IS NOT NULL FROM mdm_enrolment_queue q WHERE q.enrolment_id=c.enrolment_id AND q.command_id=c.command_id),
+  COALESCE(q.state IN ('queued','in_flight') OR
+    (q.closed_reason='requester-ended' AND q.attempts>0 AND m.expires_at>clock_timestamp()),false),
+  COALESCE(q.closed_reason='requester-ended' AND q.attempts>0,false),
+  CASE WHEN q.id IS NOT NULL THEN q.sent_at IS NOT NULL OR q.attempts>0 END,
   c.admin_short_name, c.admin_full_name, c.admin_hidden, c.primary_account, c.rotation_interval_days,
   c.requested_at, c.resolved_at, c.first_revealed_at
 FROM mdm_ade_local_admin_custody c CROSS JOIN f
+LEFT JOIN mdm_enrolment_queue q ON q.enrolment_id=c.enrolment_id AND q.command_id=c.command_id
+LEFT JOIN mdm_commands m ON m.id=q.command_id
 WHERE c.device_channel_id=$1 AND ($3::uuid IS NULL OR c.enrolment_id=$3::uuid)`
 	switch selection {
 	case selectPending:
@@ -177,7 +185,7 @@ WHERE c.device_channel_id=$1 AND ($3::uuid IS NULL OR c.enrolment_id=$3::uuid)`
 		var v version
 		var resolved, firstRevealed pgtype.Timestamptz
 		var fullName pgtype.Text
-		if err = rows.Scan(&v.id, &v.enrolment, &v.operation, &v.stored, &v.generationCurrent, &v.enrolmentActive, &v.live, &v.sent,
+		if err = rows.Scan(&v.id, &v.enrolment, &v.operation, &v.stored, &v.generationCurrent, &v.enrolmentActive, &v.live, &v.requesterClosed, &v.sent,
 			&v.account.ShortName, &fullName, &v.account.Hidden, &v.account.PrimaryAccount, &v.rotationDays, &v.requestedAt, &resolved, &firstRevealed); err != nil {
 			return nil, err
 		}

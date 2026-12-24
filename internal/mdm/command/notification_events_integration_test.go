@@ -4,6 +4,7 @@ package command
 
 import (
 	"context"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"testing"
 	"time"
 
@@ -30,7 +31,7 @@ func TestMDMCommandOutcomePublishesOneEventPerTerminalChange(t *testing.T) {
 	send := func(statuses ...string) (string, uuid.UUID) {
 		t.Helper()
 		commandUUID := uuid.NewString()
-		if err := queue.Enqueue(ctx, QueueCommand{EnrolmentID: enrolment, UUID: commandUUID, RequestType: "Settings", Raw: []byte("settings " + commandUUID), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+		if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), QueueCommand{EnrolmentID: enrolment, UUID: commandUUID, RequestType: "Settings", Raw: []byte("settings " + commandUUID), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 			t.Fatal(err)
 		}
 		for _, status := range statuses {

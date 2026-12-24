@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"errors"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"net/http"
 	"testing"
 	"time"
@@ -143,7 +144,7 @@ func TestRetirementClosesAssetConnectEscrowAndProvisionalAuthority(t *testing.T)
 	if err := enrol.NewPostgresIdentityStore(h.ApplicationPool()).AuthorizeIssuedCertificate(ctx, f.sibling); !errors.Is(err, enrol.ErrIdentityRefused) {
 		t.Fatalf("unbound sibling authorization=%v", err)
 	}
-	if err := queue.Enqueue(ctx, command.QueueCommand{EnrolmentID: f.target, UUID: uuid.NewString(), RequestType: "DeviceInformation", Raw: []byte("synthetic command"), ExpiresAt: time.Now().Add(time.Hour)}); !errors.Is(err, command.ErrUnauthenticated) {
+	if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), command.QueueCommand{EnrolmentID: f.target, UUID: uuid.NewString(), RequestType: "DeviceInformation", Raw: []byte("synthetic command"), ExpiresAt: time.Now().Add(time.Hour)}); !errors.Is(err, command.ErrUnauthenticated) {
 		t.Fatalf("retired enqueue=%v", err)
 	}
 	if _, err := queue.ReportAndNext(ctx, f.target, command.Result{Status: "Idle"}); !errors.Is(err, command.ErrUnauthenticated) {

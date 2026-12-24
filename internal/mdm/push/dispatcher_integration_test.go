@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"sync"
 	"testing"
 	"time"
@@ -71,7 +72,7 @@ func dispatchHarness(t *testing.T) (*testdb.Harness, *PostgresDispatcher, uuid.U
 
 func dispatchEnqueue(t *testing.T, h *testdb.Harness, id uuid.UUID, name string) {
 	t.Helper()
-	err := mdmcommand.NewPostgresQueue(h.ApplicationPool()).Enqueue(t.Context(), mdmcommand.QueueCommand{EnrolmentID: id, UUID: name, RequestType: "DeviceInformation", Raw: []byte("test-command"), ExpiresAt: time.Now().Add(time.Hour)})
+	err := mdmcommand.NewPostgresQueue(h.ApplicationPool()).Enqueue(t.Context(), commandorigin.Automatic("fixture"), mdmcommand.QueueCommand{EnrolmentID: id, UUID: name, RequestType: "DeviceInformation", Raw: []byte("test-command"), ExpiresAt: time.Now().Add(time.Hour)})
 	if err != nil {
 		t.Fatal(err)
 	}

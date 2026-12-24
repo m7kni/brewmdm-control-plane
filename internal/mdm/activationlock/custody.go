@@ -25,6 +25,7 @@ package activationlock
 import (
 	"context"
 	"errors"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"math"
 	"time"
 
@@ -441,7 +442,7 @@ func requestFetch(ctx context.Context, pool *pgxpool.Pool, enrolment uuid.UUID, 
 	if err != nil {
 		return false, err
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at) VALUES($1,$2,$3,$4,$5)`, commandID, commandUUID.String(), RequestType, raw, expires); err != nil {
+	if err = commandorigin.Insert(ctx, tx, commandorigin.Automatic("bypass escrow"), commandID, commandUUID.String(), RequestType, raw, expires); err != nil {
 		return false, err
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO mdm_enrolment_queue(id,enrolment_id,command_id,queue_position,state) SELECT $1,$2,$3,COALESCE(MAX(queue_position),0)+1,'queued' FROM mdm_enrolment_queue WHERE enrolment_id=$2`, uuid.New(), enrolment, commandID); err != nil {

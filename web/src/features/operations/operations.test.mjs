@@ -118,6 +118,7 @@ const {
   completeOperationListMutation,
   mergeDeviceGroupPages,
   OperationCreatePanel,
+  ClosedTaps,
   operationColumnsFromSearchParams,
   operationColumnsToSearchParams,
   OperationDetailActions,
@@ -1640,6 +1641,10 @@ test('campaign-managed operations expose provenance without generic cancellation
 test('terminal outcomes and diagnostic categories use the closed presentation vocabulary without inferring a cause', () => {
   assert.equal(terminalDispositionPresentation(null), 'In progress')
   assert.equal(
+    terminalDispositionPresentation('requester-ended'),
+    'Closed because the requester no longer has access',
+  )
+  assert.equal(
     terminalDispositionPresentation(
       'authority-revoked-postcondition-unavailable',
     ),
@@ -2335,4 +2340,31 @@ test('a missing Linux bottle is a wait, with no terminal result', async () => {
   target.offerBlockReason = 'missing-bottle'
   target.state = 'running'
   await assert.rejects(client.getOperation(operation.operationId))
+})
+
+test('the operations page explains a closed tap even with no package operations', async () => {
+  const closed = {
+    operationId: 'a246eeb2-36f3-441f-8f00-e3d8fc45c560',
+    endpointId: '6224a67e-fb1c-44a7-9d65-48b9588e96fe',
+    tapName: 'owner/tools',
+    reason: 'requester-ended',
+  }
+  const client = createOperationsApiClient({
+    cookies: () => csrfCookie,
+    fetch: async () =>
+      Response.json({
+        schemaVersion: 1,
+        items: [],
+        nextCursor: null,
+        closedTaps: [closed],
+      }),
+  })
+  const page = await client.listOperations()
+  assert.deepEqual(page.closedTaps, [closed])
+  const html = renderToStaticMarkup(
+    createElement(ClosedTaps, { items: page.closedTaps }),
+  )
+  assert.match(html, /owner\/tools/)
+  assert.match(html, /Closed because the requester no longer has access/)
+  assert.match(html, new RegExp(closed.endpointId))
 })

@@ -3,6 +3,7 @@ package appinstall
 import (
 	"context"
 	"errors"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -135,10 +136,20 @@ func linkOneOff(ctx context.Context, tx pgx.Tx, delivery string, item, revision 
 // has its issuing Owner's authority, rechecked here. The catalogue's attempt
 // numbering, not an Idempotency-Key, makes a reconciliation replay safe.
 func (service *Service) CreateCatalogueTx(ctx context.Context, tx pgx.Tx, scope *mdmboundary.TargetMutationScope, session auth.Session, input Input) (Delivery, error) {
+	return service.createCatalogueTx(ctx, tx, scope, session, input, false)
+}
+
+// CreateAssignedCatalogueTx records the person who reconciled an existing
+// assignment on the receipt. The assignment owns the install command.
+func (service *Service) CreateAssignedCatalogueTx(ctx context.Context, tx pgx.Tx, scope *mdmboundary.TargetMutationScope, session auth.Session, input Input) (Delivery, error) {
+	return service.createCatalogueTx(ctx, tx, scope, session, input, true)
+}
+
+func (service *Service) createCatalogueTx(ctx context.Context, tx pgx.Tx, scope *mdmboundary.TargetMutationScope, session auth.Session, input Input, assigned bool) (Delivery, error) {
 	if service == nil || tx == nil || scope == nil || input.IdempotencyKey != "" {
 		return Delivery{}, ErrInvalidDelivery
 	}
-	result, err := service.createTx(ctx, tx, scope, session, input, nil, catalogueAuthority{checked: true})
+	result, err := service.createTx(ctx, tx, scope, session, input, nil, catalogueAuthority{checked: true, assigned: assigned})
 	if err != nil {
 		return Delivery{}, err
 	}
@@ -190,6 +201,7 @@ func (service *Service) CreateSelfServiceTx(ctx context.Context, tx pgx.Tx, scop
 // their own producer after checking the recorded offer, ask or standing
 // assignment. id is the delivery id that an earlier ask reserved, if any.
 type catalogueAuthority struct {
-	checked, selfService, scheduled bool
-	id                              uuid.UUID
+	origin                                    commandorigin.Origin
+	checked, selfService, scheduled, assigned bool
+	id                                        uuid.UUID
 }

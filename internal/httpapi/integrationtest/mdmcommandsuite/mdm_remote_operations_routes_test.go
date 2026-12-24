@@ -21,6 +21,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/httpapi"
+	mdmcommand "github.com/m7kni/brewmdm-control-plane/internal/mdm/command"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/remoteops"
 	appschema "github.com/m7kni/brewmdm-control-plane/internal/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
@@ -62,7 +63,8 @@ func TestMDMRemoteOperationsPublicOwnerEnqueue(t *testing.T) {
 	if _, err := h.MigrationPool().Exec(ctx, `UPDATE mdm_enrolments SET supervised=true`); err != nil {
 		t.Fatal(err)
 	}
-	for _, command := range []string{"RestartDevice", "ShutDownDevice", "EnableRemoteDesktop", "DisableRemoteDesktop", "UnlockUserAccount", "DeleteUser"} {
+	commands := []string{"RestartDevice", "ShutDownDevice", "EnableRemoteDesktop", "DisableRemoteDesktop", "UnlockUserAccount", "DeleteUser"}
+	for _, command := range commands {
 		t.Run(command, func(t *testing.T) {
 			body := map[string]any{"command": command}
 			if command == "UnlockUserAccount" || command == "DeleteUser" {
@@ -113,6 +115,19 @@ func TestMDMRemoteOperationsPublicOwnerEnqueue(t *testing.T) {
 			}
 		})
 	}
+	if _, err := h.MigrationPool().Exec(ctx, `UPDATE users SET state='disabled',disabled_at=now() WHERE id IN (SELECT user_id FROM sessions)`); err != nil {
+		t.Fatal(err)
+	}
+	queue := mdmcommand.NewPostgresQueue(h.ApplicationPool())
+	result, err := queue.ReportAndNext(ctx, uuid.MustParse("33333333-3333-4333-8333-333333333333"), mdmcommand.Result{Status: "Idle"})
+	if err != nil || result.Command != nil {
+		t.Fatalf("remote operation after Owner left: sent=%t, %v", result.Command != nil, err)
+	}
+	var closed int
+	if err := h.ApplicationPool().QueryRow(ctx, `SELECT count(*) FROM mdm_enrolment_queue q JOIN mdm_commands c ON c.id=q.command_id JOIN sessions s ON s.user_id=c.requested_by_user_id WHERE q.closed_reason='requester-ended'`).Scan(&closed); err != nil || closed != len(commands) {
+		t.Fatalf("closed remote operations %d: %v", closed, err)
+	}
+
 }
 
 func remoteOperationsRouter(t *testing.T, role string) (http.Handler, []byte, []byte, *testdb.Harness) {

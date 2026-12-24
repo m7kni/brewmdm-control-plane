@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"os"
 	"strings"
 	"sync"
@@ -512,7 +513,7 @@ func TestDDMModelTargetUsesAppliedStateAndInvalidatesRemovedIdentity(t *testing.
 		t.Helper()
 		queue := command.NewPostgresQueue(h.ApplicationPool())
 		commandID := uuid.NewString()
-		if err := queue.Enqueue(ctx, command.QueueCommand{EnrolmentID: id, UUID: commandID, RequestType: "DeviceInformation", Raw: []byte("queued-command"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+		if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), command.QueueCommand{EnrolmentID: id, UUID: commandID, RequestType: "DeviceInformation", Raw: []byte("queued-command"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 			t.Fatal(err)
 		}
 		if reply, err := queue.ReportAndNext(ctx, id, command.Result{Status: "Idle"}); err != nil || reply.Command == nil || reply.Command.UUID != commandID {
@@ -614,7 +615,7 @@ func establishStatusDeviceInformationWithIdentity(ctx context.Context, t *testin
 	t.Helper()
 	queue := command.NewPostgresQueue(h.ApplicationPool())
 	commandID := uuid.NewString()
-	if err := queue.Enqueue(ctx, command.QueueCommand{EnrolmentID: id, UUID: commandID, RequestType: "DeviceInformation", Raw: []byte("queued-command"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+	if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), command.QueueCommand{EnrolmentID: id, UUID: commandID, RequestType: "DeviceInformation", Raw: []byte("queued-command"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	if reply, err := queue.ReportAndNext(ctx, id, command.Result{Status: "Idle"}); err != nil || reply.Command == nil || reply.Command.UUID != commandID {

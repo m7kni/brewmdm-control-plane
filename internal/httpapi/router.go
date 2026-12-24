@@ -2648,7 +2648,10 @@ func addOwnerOperationOpenAPI(document, paths map[string]any, schemas map[string
 	schemas["OwnerOperationCreateV1"] = create
 	schemas["OwnerOperationSummaryV1"], schemas["OwnerOperationDetailV1"] = summary, detail
 	schemas["OwnerOperationDetailEnvelopeV1"] = closedOpenAPIObject([]string{"operation"}, map[string]any{"operation": ref("OwnerOperationDetailV1")})
-	schemas["OwnerOperationListV1"] = closedOpenAPIObject([]string{"schemaVersion", "items", "nextCursor"}, map[string]any{"schemaVersion": map[string]any{"const": protocol.OperationCommandFormatVersion}, "items": map[string]any{"type": "array", "items": ref("OwnerOperationSummaryV1")}, "nextCursor": nullableString})
+	schemas["ClosedTapV1"] = closedOpenAPIObject([]string{"operationId", "endpointId", "tapName", "reason"}, map[string]any{
+		"operationId": map[string]any{"type": "string", "format": "uuid"}, "endpointId": map[string]any{"type": "string", "format": "uuid"}, "tapName": map[string]any{"type": "string"}, "reason": map[string]any{"const": "requester-ended"},
+	})
+	schemas["OwnerOperationListV1"] = closedOpenAPIObject([]string{"schemaVersion", "items", "nextCursor"}, map[string]any{"schemaVersion": map[string]any{"const": protocol.OperationCommandFormatVersion}, "items": map[string]any{"type": "array", "items": ref("OwnerOperationSummaryV1")}, "nextCursor": nullableString, "closedTaps": map[string]any{"type": "array", "items": ref("ClosedTapV1")}})
 	secure := []map[string]any{{"OwnerSessionCookie": []string{}, "OwnerCSRFCookie": []string{}}}
 	operation := func(path, method string) map[string]any { return paths[path].(map[string]any)[method].(map[string]any) }
 	operation("/api/v1/operations", "get")["parameters"] = []map[string]any{
@@ -2665,7 +2668,7 @@ func addOwnerOperationOpenAPI(document, paths map[string]any, schemas map[string
 	operation("/api/v1/operations/{operationId}", "get")["parameters"] = []map[string]any{
 		operationID,
 		{"name": "state", "in": "query", "required": false, "schema": map[string]any{"type": "string", "enum": []string{"queued", "offered", "acknowledged", "running", "succeeded", "failed", "cancelled", "expired", "target-authority-revoked"}}},
-		{"name": "terminalDisposition", "in": "query", "required": false, "schema": map[string]any{"type": "string", "enum": []string{"succeeded", "failed", "authority-revoked", "authority-revoked-postcondition-unavailable", "cancelled", "expired", "attempts-exhausted", "policy-changed", "policy-unavailable"}}},
+		{"name": "terminalDisposition", "in": "query", "required": false, "schema": map[string]any{"type": "string", "enum": []string{"succeeded", "failed", "authority-revoked", "requester-ended", "authority-revoked-postcondition-unavailable", "cancelled", "expired", "attempts-exhausted", "policy-changed", "policy-unavailable"}}},
 		{"name": "search", "in": "query", "required": false, "schema": map[string]any{"type": "string"}},
 		{"name": "sort", "in": "query", "required": false, "schema": map[string]any{"type": "string", "enum": []string{"endpointId"}}},
 		{"name": "direction", "in": "query", "required": false, "schema": map[string]any{"type": "string", "enum": []string{"asc", "desc"}}},

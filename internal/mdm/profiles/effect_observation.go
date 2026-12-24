@@ -3,6 +3,7 @@ package profiles
 import (
 	"context"
 	"errors"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -86,7 +87,7 @@ func (store *PostgresStore) enqueueEffectObservation(ctx context.Context, tx pgx
 	if _, err := tx.Exec(ctx, insertProfileRouteAction, actionID, owned.assignmentID, owned.generation, action, owned.profileID, nullableUUID(owned.declarationID)); err != nil {
 		return err
 	}
-	_, err = enqueueProfileCommand(ctx, store, tx, scope, enrolment, owned.assignmentID, owned.generation, actionID, owned.profileID, owned.declarationID, commandUUID, "ProfileList", payload, nowUTC())
+	_, err = enqueueProfileCommand(ctx, store, tx, scope, commandorigin.Automatic("profile observation"), enrolment, owned.assignmentID, owned.generation, actionID, owned.profileID, owned.declarationID, commandUUID, "ProfileList", payload, nowUTC())
 	return err
 }
 

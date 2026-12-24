@@ -185,6 +185,7 @@ type OwnerOperationDetail struct {
 }
 
 type OwnerOperationList struct {
+	ClosedTaps    []command.ClosedTap     `json:"closedTaps,omitempty"`
 	SchemaVersion int                     `json:"schemaVersion"`
 	Items         []OwnerOperationSummary `json:"items"`
 	NextCursor    *string                 `json:"nextCursor"`
@@ -647,6 +648,11 @@ func (routes ownerOperationRoutes) validList(value OwnerOperationList) bool {
 	if value.SchemaVersion != 1 || (value.NextCursor != nil && (*value.NextCursor == "" || !utf8.ValidString(*value.NextCursor) || uint64(len(*value.NextCursor)) > routes.config.CursorUTF8Bytes)) {
 		return false
 	}
+	for _, tap := range value.ClosedTaps {
+		if !canonicalUUID(tap.OperationID) || !canonicalUUID(tap.EndpointID) || tap.TapName == "" || tap.Reason != "requester-ended" {
+			return false
+		}
+	}
 	for _, item := range value.Items {
 		if !validOwnerOperationSummary(item) {
 			return false
@@ -753,7 +759,7 @@ func validOwnerOperationEvidence(value *OwnerOperationTransitionEvidence, source
 
 func validOwnerOperationTerminalDisposition(value string) bool {
 	switch value {
-	case "succeeded", "failed", "authority-revoked", "authority-revoked-postcondition-unavailable",
+	case "succeeded", "failed", "authority-revoked", "requester-ended", "authority-revoked-postcondition-unavailable",
 		"cancelled", "expired", "attempts-exhausted", "policy-changed", "policy-unavailable":
 		return true
 	default:

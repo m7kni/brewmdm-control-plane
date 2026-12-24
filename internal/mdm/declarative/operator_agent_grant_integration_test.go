@@ -12,6 +12,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	mdmcommand "github.com/m7kni/brewmdm-control-plane/internal/mdm/command"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/updateenforcement"
 )
 
@@ -253,5 +254,88 @@ func TestOperatorAgentGrantEnableRefusedAfterAuthorityIsLost(t *testing.T) {
 			}
 			requireOperatorEffectsUnchanged(t, fixture, before)
 		})
+	}
+}
+
+func TestEnableDeliveryCredentialAndSyncDebt(t *testing.T) {
+	fixture := newOperatorFixture(t, true)
+	grant := newOperatorAgentGrant(t, fixture)
+	ctx, agent, use := grant.admit(t, "POST /api/v1/mdm/enrolments/{enrolmentId}/declarative-management")
+	id := fixture.enrolmentB
+	enabled, err := newOperatorFixtureService(fixture).Enable(ctx, agent, id.String(), "agent-enable-key-0002")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body struct {
+		CommandUUID string `json:"commandUuid"`
+	}
+	if err := json.Unmarshal(enabled.Body, &body); err != nil {
+		t.Fatal(err)
+	}
+	pool := fixture.harness.ApplicationPool()
+	if err := grant.tokens.Revoke(t.Context(), fixture.session, grant.token); err != nil {
+		t.Fatal(err)
+	}
+	q := mdmcommand.NewPostgresQueue(pool)
+	reply, err := q.ReportAndNext(t.Context(), id, mdmcommand.Result{Status: "Idle"})
+	if err != nil || reply.Command == nil || reply.Command.UUID == body.CommandUUID {
+		t.Fatalf("want a separate system sync on closed enable: %#v %v", reply.Command, err)
+	}
+	var recorded bool
+	if err := pool.QueryRow(t.Context(), `SELECT c.agent_use_id=$2 AND q.closed_reason='requester-ended'
+ AND EXISTS (SELECT FROM mdm_commands WHERE command_uuid=$3 AND requested_by_user_id IS NULL AND request_type='DeclarativeManagement')
+ FROM mdm_commands c JOIN mdm_enrolment_queue q ON q.command_id=c.id WHERE c.command_uuid=$1`, body.CommandUUID, use, reply.Command.UUID).Scan(&recorded); err != nil || !recorded {
+		t.Fatalf("credential and sync: %t %v", recorded, err)
+	}
+}
+
+func TestIndependentSyncDebtForSameToken(t *testing.T) {
+	for _, owed := range []bool{false, true} {
+		f, service := prepareOperatorSyncFixture(t, false)
+		ctx := t.Context()
+		id := f.enrolmentA
+		pool := f.harness.ApplicationPool()
+		result, err := service.Sync(ctx, f.session, id.String(), "browser-sync-same-token")
+		if err != nil {
+			t.Fatal(err)
+		}
+		original := assertSyncResponse(t, f, result, currentSyncToken(t, f))
+		if owed {
+			seedMissedOperatorSyncEvaluation(ctx, t, f)
+			if err := NewPostgresEngine(pool, false).Enable(ctx, id, f.session.UserID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := f.harness.AdminPool().Exec(ctx, `UPDATE users SET state='disabled',disabled_at=now() WHERE id=$1`, f.session.UserID); err != nil {
+			t.Fatal(err)
+		}
+		reply, err := mdmcommand.NewPostgresQueue(pool).ReportAndNext(ctx, id, mdmcommand.Result{Status: "Idle"})
+		if err != nil || (reply.Command != nil) != owed {
+			t.Fatalf("owed=%t command=%v err=%v", owed, reply.Command != nil, err)
+		}
+		if !owed {
+			continue
+		}
+		var system bool
+		if err := pool.QueryRow(ctx, `SELECT c.command_uuid=$2 AND c.requested_by_user_id IS NULL AND q.state='in_flight' AND s.declarations_token=$3 AND NOT s.observed
+ AND EXISTS (SELECT FROM mdm_enrolment_queue old JOIN mdm_commands personal ON personal.id=old.command_id WHERE personal.command_uuid=$4 AND old.closed_reason='requester-ended')
+ FROM mdm_automatic_declarative_syncs s JOIN mdm_enrolment_queue q ON s.queue_id=q.id JOIN mdm_commands c ON c.id=q.command_id WHERE q.enrolment_id=$1`, id, reply.Command.UUID, original.DeclarationsToken, original.CommandUUID).Scan(&system); err != nil || !system {
+			t.Fatalf("system duty after closure=%t %v", system, err)
+		}
+	}
+}
+
+func TestOperatorSyncRecordsAdmittedUse(t *testing.T) {
+	f, svc := prepareOperatorSyncFixture(t, false)
+	ctx, actor, use := newOperatorAgentGrant(t, f).admit(t, "POST /api/v1/mdm/enrolments/{enrolmentId}/declarative-sync")
+	actor.AgentGrant.Capability = authz.MDMRemoteOperations
+	result, err := svc.Sync(ctx, actor, f.enrolmentA.String(), "delegated-sync-use")
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := assertSyncResponse(t, f, result, currentSyncToken(t, f))
+	var recorded uuid.UUID
+	if err := f.harness.ApplicationPool().QueryRow(ctx, `SELECT agent_use_id FROM mdm_commands WHERE command_uuid=$1`, response.CommandUUID).Scan(&recorded); err != nil || recorded != use {
+		t.Fatalf("sync use: %v", err)
 	}
 }

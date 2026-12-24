@@ -33,6 +33,7 @@ import {
   operationListFiltersFromSearchParams,
   operationListFiltersToSearchParams,
   withOperationFilters,
+  type ClosedTap,
   type OperationListFilters,
   type OperationListSort,
   type OperationSummaryV1,
@@ -53,6 +54,7 @@ import {
   OperationFilters,
   renderedOperationColumnKeys,
   OperationsPermissionDenied,
+  ClosedTaps,
   OperationsTable,
   type OperationColumnKey,
   type EndpointSelectionState,
@@ -151,6 +153,7 @@ function OperationLists() {
   const visibleColumnKeys = operationColumnsFromSearchParams(parameters)
   const [state, setState] = useState<OperationListLoadState>('loading')
   const [failure, setFailure] = useState<ConsoleAPIError | null>(null)
+  const [closedTaps, setClosedTaps] = useState<readonly ClosedTap[]>([])
   const [items, setItems] = useState<readonly OperationSummaryV1[]>([])
   const [devices, setDevices] = useState<readonly DeviceSummary[]>([])
   const [nextCursor, setNextCursor] = useState<string | null>(null)
@@ -209,6 +212,7 @@ function OperationLists() {
           )
         )
           return
+        if (mode !== 'append') setClosedTaps(operations.closedTaps ?? [])
         const currentRows =
           operationResponseQueryKey.current === activeQueryKey
             ? operationRows.current
@@ -638,6 +642,9 @@ function OperationLists() {
               >
                 {message}
               </p>
+            ) : null}
+            {showingOperationQuery && state !== 'failed' ? (
+              <ClosedTaps items={closedTaps} />
             ) : null}
             <QueryBoundary
               state={queryState}

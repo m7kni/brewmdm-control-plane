@@ -3,6 +3,7 @@ package cohort
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"testing"
 	"time"
 
@@ -108,8 +109,22 @@ AND EXISTS(SELECT 1 FROM api_agent_resource_effects WHERE use_event_id=$3 AND re
 	}
 }
 
-// An agent's publication installs a package with its issuing Owner's authority.
+// Publishing authorises an app assignment. The publication retains the actor.
 func TestAgentCohortApplicationInstallsAsItsOwner(t *testing.T) {
+	testPublishedApplication(t, "agent")
+}
+
+func TestPublishedApplicationKeepsWorkingAfterPublisherLeaves(t *testing.T) {
+	for _, kind := range []string{"disabled agent owner", "disabled browser owner"} {
+		t.Run(kind, func(t *testing.T) { testPublishedApplication(t, kind) })
+	}
+}
+
+func TestPublishApplicationRequiresSoftwareManage(t *testing.T) {
+	testPublishedApplication(t, "operator")
+}
+
+func testPublishedApplication(t *testing.T, kind string) {
 	t.Parallel()
 	s, h, owner, _, enrolment := publicationFixture(t)
 	ctx, pool := t.Context(), h.ApplicationPool()
@@ -133,8 +148,20 @@ func TestAgentCohortApplicationInstallsAsItsOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	actor := seedIssuedGrant(t, h, owner.UserID)
-	useCtx := audit.WithAgentUse(auth.WithAdmittedAgent(ctx, actor), actor.AgentGrant.UseID)
+	if kind == "operator" {
+		if _, err = h.MigrationPool().Exec(ctx, `UPDATE users SET role='operator' WHERE id=$1`, owner.UserID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = s.Publish(ctx, owner, preview.ID, ""); !errors.Is(err, ErrForbidden) {
+			t.Fatalf("publish without software.manage: %v", err)
+		}
+		return
+	}
+	actor, useCtx := owner, ctx
+	if kind != "disabled browser owner" {
+		actor = seedIssuedGrant(t, h, owner.UserID)
+		useCtx = audit.WithAgentUse(auth.WithAdmittedAgent(ctx, actor), actor.AgentGrant.UseID)
+	}
 	pub, err := s.Publish(useCtx, actor, preview.ID, "")
 	if err != nil || pub.Status != "accepted" || pub.Pending != 1 {
 		t.Fatalf("publication = %+v (%v), want one accepted pending target", pub, err)
@@ -144,6 +171,11 @@ func TestAgentCohortApplicationInstallsAsItsOwner(t *testing.T) {
 JOIN mdm_cohort_desired_revisions r ON r.id=o.revision_id
 WHERE r.publication_id=$1 AND o.enrolment_id=$2 AND o.state='pending'`, pub.ID, enrolment).Scan(&item); err != nil {
 		t.Fatal(err)
+	}
+	if kind == "disabled agent owner" || kind == "disabled browser owner" {
+		if _, err = h.MigrationPool().Exec(ctx, `UPDATE users SET state='disabled',disabled_at=now() WHERE id=$1`, owner.UserID); err != nil {
+			t.Fatal(err)
+		}
 	}
 	var refusal error
 	s.materialiseError = func(err error) { refusal = err }
@@ -158,7 +190,7 @@ WHERE r.publication_id=$1 AND o.enrolment_id=$2 AND o.state='pending'`, pub.ID, 
 	if err := pool.QueryRow(ctx, `SELECT o.state,
 (SELECT count(*) FROM mdm_enterprise_application_deliveries d WHERE d.enrolment_id=o.enrolment_id AND d.id<>$2),
 (SELECT count(*) FROM mdm_enrolment_queue q JOIN mdm_commands c ON c.id=q.command_id
- WHERE q.enrolment_id=o.enrolment_id AND q.state='queued' AND c.request_type='InstallEnterpriseApplication' AND c.command_uuid<>$3)
+ WHERE q.enrolment_id=o.enrolment_id AND q.state='queued' AND c.request_type='InstallEnterpriseApplication' AND c.command_uuid<>$3 AND c.agent_use_id IS NULL AND c.requested_by_user_id IS NULL)
 FROM mdm_cohort_outbox o WHERE o.id=$1`, item, source.ID, source.CommandUUID).Scan(&state, &deliveries, &queued); err != nil {
 		t.Fatal(err)
 	}
