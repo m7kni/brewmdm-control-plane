@@ -28,14 +28,15 @@ const accessKey = "synthetic-access-key"
 type Server struct {
 	url, secret string
 
-	mu      sync.Mutex
-	refused bool
-	held    chan struct{} // closed when held requests may go on
-	waiting chan struct{} // one value for each held request
-	objects map[string][]byte
-	parts   map[string]map[int][]byte
-	stored  int
-	read    int
+	mu       sync.Mutex
+	refused  bool
+	readOnly bool
+	held     chan struct{} // closed when held requests may go on
+	waiting  chan struct{} // one value for each held request
+	objects  map[string][]byte
+	parts    map[string]map[int][]byte
+	stored   int
+	read     int
 }
 
 // Start serves until the test ends.
@@ -58,6 +59,13 @@ func (server *Server) Refuse(refused bool) {
 	server.mu.Lock()
 	defer server.mu.Unlock()
 	server.refused = refused
+}
+
+// ReadOnly allows existing objects to be read but refuses changes.
+func (server *Server) ReadOnly(on bool) {
+	server.mu.Lock()
+	defer server.mu.Unlock()
+	server.readOnly = on
 }
 
 // Hold makes requests wait until release, or the end of the test. A value
@@ -136,7 +144,7 @@ func (server *Server) ServeHTTP(writer http.ResponseWriter, request *http.Reques
 	}
 	server.mu.Lock()
 	defer server.mu.Unlock()
-	if server.refused || !strings.Contains(request.Header.Get("Authorization"), "Credential="+accessKey+"/") {
+	if server.refused || (server.readOnly && request.Method != http.MethodGet && request.Method != http.MethodHead) || !strings.Contains(request.Header.Get("Authorization"), "Credential="+accessKey+"/") {
 		refuse(writer, http.StatusForbidden, "AccessDenied")
 		return
 	}

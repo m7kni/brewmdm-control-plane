@@ -18,6 +18,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/nodes"
+	"github.com/m7kni/brewmdm-control-plane/internal/packagebucket"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 )
 
@@ -382,6 +383,35 @@ func TestASingleNodeReadsAsOneRowWithNoWarningsAndNoStoredSecrets(t *testing.T) 
 			t.Fatalf("warnings with storage verified %t = %v, %v", verified, answer.Warnings, err)
 		}
 	}
+
+	var local nodes.LocalHealth
+	reader := nodes.NewReader(pool).WithLocalHealth(&local)
+	check := func(want ...string) {
+		t.Helper()
+		view, err := reader.Read(ctx, owner)
+		if err != nil || !slices.Equal(view.Warnings, want) {
+			t.Fatalf("local warnings = %v, %v want %v", view.Warnings, err, want)
+		}
+	}
+	local.Catalogue.Observe(packagebucket.ErrNoRoom)
+	local.Updates.Observe(packagebucket.ErrNoRoom)
+	check(nodes.WarningPackageFull)
+	local.Catalogue.Observe(nil)
+	check(nodes.WarningPackageFull)
+	local.Updates.Observe(packagebucket.ErrNotWritable)
+	check(nodes.WarningPackageUnwritable)
+	local.Updates.Observe(nil)
+	check()
+	local.DatabaseFull.Store(true)
+	check(nodes.WarningDatabaseFull)
+	check(nodes.WarningDatabaseFull)
+	failed := true
+	reader.WithSignInDiscovery(func() bool { return failed })
+	local.ClockStep.Store(true)
+	check(nodes.WarningSignInDiscovery, nodes.WarningDatabaseFull, nodes.WarningClockStep)
+	failed = false
+	local.ClockStep.Store(false)
+	check(nodes.WarningDatabaseFull)
 
 	encoded, err := json.Marshal(view)
 	if err != nil {

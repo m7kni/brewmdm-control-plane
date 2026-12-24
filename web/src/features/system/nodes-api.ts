@@ -1,7 +1,7 @@
 import { ConsoleAPIError } from '../../lib/console-api-error.ts'
 
 // Strict client for GET /api/v1/system/nodes: the control plane processes that serve this
-// deployment. A deployment with one node reads as one row and no warnings.
+// deployment. A healthy single node reads as one row without warnings.
 export type ControlPlaneNodeState = 'starting' | 'serving' | 'draining'
 export type ControlPlaneNodeWarning =
   | 'mixed-release'
@@ -9,6 +9,27 @@ export type ControlPlaneNodeWarning =
   | 'no-lease-holder'
   | 'superseded-waiting'
   | 'storage-not-verified'
+  | keyof typeof localWarningMessages
+
+export const localWarningMessages = {
+  'tls-unobserved':
+    'The server could not verify all TLS certificates. Check the console, device and asset origins, including any client certificate requirement.',
+  'issuer-renewal-due':
+    'The issuing CA has stopped issuing device identities or will stop within 60 days. Check Enrolment identity issuer in Setup and renew the CA.',
+  'device-path-unavailable':
+    'The device service is unavailable here or its SCEP check failed. Check the enrolment authority, DNS, TLS and the proxy or tunnel.',
+  'clock-step':
+    'The server clock jumped or disagrees with PostgreSQL. Check time synchronisation on both hosts.',
+  'sign-in-discovery-unavailable':
+    'This node could not verify the sign-in provider’s discovery document. New sign-ins may fail. Check the provider, DNS and TLS from this node.',
+  'database-disk-full':
+    'PostgreSQL reported a full disk since this node started. Check data and WAL volumes and tablespaces. Free space or extend storage, then verify writes.',
+  'package-store-full':
+    'The package store has no room. Free space or increase its quota, then retry the upload.',
+  'package-store-unwritable':
+    'The package store cannot be written. Check the mount, permissions and bucket access, then retry the upload.',
+} as const
+
 export type ControlPlaneNode = {
   nodeId: string
   hostLabel: string
@@ -54,7 +75,15 @@ export const controlPlaneNodeWarnings: readonly ControlPlaneNodeWarning[] = [
   'configuration-differs',
   'no-lease-holder',
   'superseded-waiting',
+  'sign-in-discovery-unavailable',
   'storage-not-verified',
+  'package-store-full',
+  'package-store-unwritable',
+  'database-disk-full',
+  'clock-step',
+  'device-path-unavailable',
+  'issuer-renewal-due',
+  'tls-unobserved',
 ]
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u
 

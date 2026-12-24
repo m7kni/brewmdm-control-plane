@@ -79,6 +79,34 @@ func TestCredentialExpiringRendersADEClaimsAndPushAuditFacts(t *testing.T) {
 			t.Fatalf("push facts %q missing %q", pushFacts, want)
 		}
 	}
+	expiredAt := expiresAt.Add(time.Minute)
+	if _, err := pool.Exec(ctx, `INSERT INTO mdm_credential_expiry_alarms(id,credential_kind,expires_at,alarm_window,recorded_at) VALUES($1,'push-certificate',$2,'expired',$3)`, uuid.New(), expiresAt, expiredAt); err != nil {
+		t.Fatal(err)
+	}
+	expired, err := audit.NewMDMPushCertificateExpiring(audit.Server(), expiresAt, expiredAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.WithTx(ctx, pool, pgx.TxOptions{}, func(tx pgx.Tx) error { return audit.NewPostgresAppender().Append(ctx, tx, expired) }); err != nil {
+		t.Fatal(err)
+	}
+	var expiredAudit uuid.UUID
+	if err := pool.QueryRow(ctx, `SELECT id FROM audit_events WHERE event_type='mdm.push-certificate.expiring' AND occurred_at=$1`, expiredAt).Scan(&expiredAudit); err != nil {
+		t.Fatal(err)
+	}
+	expiredFacts := facts(expiredAudit)
+	for id, want := range map[uuid.UUID]string{pushAudit: "The MDM push certificate needs renewal.", expiredAudit: "The MDM push certificate has expired."} {
+		_, data, err := dispatcher.notificationMessageData(ctx, MDMCredentialExpiring, id)
+		if err != nil || data.Summary != want {
+			t.Errorf("push summary = %q, %v, want %q", data.Summary, err, want)
+		}
+	}
+	if !strings.Contains(expiredFacts, "Certificate condition=Expired;") || !strings.Contains(expiredFacts, "Alarm window=Expired;") || !strings.Contains(expiredFacts, "same Apple Account") || strings.Contains(expiredFacts, "Renewal window reached") {
+		t.Errorf("expired push: %s", expiredFacts)
+	}
+	if !strings.Contains(pushFacts, "same Apple Account") {
+		t.Errorf("missing renewal instructions: %s", pushFacts)
+	}
 	// A push claim is never a notification record: push notifies through its
 	// audit fact, so its claim ID is not renderable.
 	for _, unknown := range []uuid.UUID{pushClaim, uuid.New()} {

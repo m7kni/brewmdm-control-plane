@@ -287,6 +287,25 @@ func packageTestName(material packageMaterial) string {
 	return fmt.Sprintf("%x", material.digest)
 }
 
+func TestLocalDuplicateDoesNotClearWriteWarning(t *testing.T) {
+	store := openPackageStores(t, t.TempDir())[0]
+	var writes packagebucket.WriteHealth
+	store.WatchWrites(&writes)
+	upload := func(payload string) error {
+		return store.Store(packageTestMaterial([]byte(payload)), bytes.NewReader([]byte(payload)))
+	}
+	if err := upload("first local package"); err != nil {
+		t.Fatal(err)
+	}
+	writes.Observe(packagebucket.ErrNoRoom)
+	if err := upload("first local package"); err != nil || !errors.Is(writes.Fault(), packagebucket.ErrNoRoom) {
+		t.Fatalf("duplicate: %v, warning %v", err, writes.Fault())
+	}
+	if err := upload("second local package"); err != nil || writes.Fault() != nil {
+		t.Fatalf("new package: %v, warning %v", err, writes.Fault())
+	}
+}
+
 // Two nodes with a bucket have no directory in common.
 func TestTwoPackageStoresShareOnlyABucket(t *testing.T) {
 	server := buckettest.Start(t)
@@ -317,6 +336,20 @@ func TestTwoPackageStoresShareOnlyABucket(t *testing.T) {
 	}
 	if _, err := second.Open(t.Context(), packageTestMaterial(other)); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("open a package the bucket never took = %v", err)
+	}
+	server.Refuse(false)
+	var writes packagebucket.WriteHealth
+	second.WatchWrites(&writes)
+	server.ReadOnly(true)
+	if err := second.Store(packageTestMaterial(other), bytes.NewReader(other)); !errors.Is(err, packagebucket.ErrNotWritable) || !errors.Is(writes.Fault(), packagebucket.ErrNotWritable) {
+		t.Fatalf("read-only upload: %v, warning %v", err, writes.Fault())
+	}
+	if err := second.Store(expected, bytes.NewReader(contents)); err != nil || server.Stored() != 1 || !errors.Is(writes.Fault(), packagebucket.ErrNotWritable) {
+		t.Fatalf("duplicate: %v, stores %d, warning %v", err, server.Stored(), writes.Fault())
+	}
+	server.ReadOnly(false)
+	if err := second.Store(packageTestMaterial(other), bytes.NewReader(other)); err != nil || server.Stored() != 2 || writes.Fault() != nil {
+		t.Fatalf("republish: %v, stores %d, warning %v", err, server.Stored(), writes.Fault())
 	}
 }
 

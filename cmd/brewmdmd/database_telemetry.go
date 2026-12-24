@@ -8,8 +8,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/m7kni/brewmdm-control-plane/internal/config"
+	"github.com/m7kni/brewmdm-control-plane/internal/nodes"
 	"github.com/m7kni/brewmdm-control-plane/internal/obs"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/trace"
@@ -20,11 +22,25 @@ import (
 // commands use OUTBOUND's startADECommandTelemetry seam at composition; this
 // constructor does not start a second lifecycle or infer labels from authority.
 func openPool(ctx context.Context, authority string, role obs.DatabasePoolRole) (*pgxpool.Pool, func(), error) {
+	return openPoolWithHealth(ctx, authority, role, new(nodes.LocalHealth))
+}
+
+func openPoolWithHealth(ctx context.Context, authority string, role obs.DatabasePoolRole, health *nodes.LocalHealth) (*pgxpool.Pool, func(), error) {
 	cfg, err := pgxpool.ParseConfig(authority)
 	if err != nil {
 		return nil, nil, closedStartupFailure(obs.StepPool, obs.CausePoolParse, "PostgreSQL authority is invalid", err)
 	}
 	cfg.MaxConns = poolSize(cfg, authority, role)
+	// Observe ErrorResponse before a service maps it to "unavailable". Even
+	// the registry write may be failing. Never log SQL or the server's detail.
+	logger := obs.Logger(ctx)
+	previous := cfg.ConnConfig.OnPgError
+	cfg.ConnConfig.OnPgError = func(conn *pgconn.PgConn, failure *pgconn.PgError) bool {
+		if failure.Code == "53100" && health.DatabaseFull.CompareAndSwap(false, true) {
+			logger.Error("PostgreSQL reported a full disk. Check data and WAL volumes and tablespaces. Free space or extend storage, then verify writes.")
+		}
+		return previous == nil || previous(conn, failure)
+	}
 	pool, closePool, err := obs.OpenDatabasePool(ctx, cfg, role, otel.GetTracerProvider(), otel.GetMeterProvider())
 	if err != nil {
 		return nil, nil, closedStartupFailure(obs.StepPool, obs.CausePoolStart, "PostgreSQL pool could not start", err)

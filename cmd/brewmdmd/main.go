@@ -346,7 +346,8 @@ func runServer(ctx context.Context) (resultErr error) {
 		return err
 	}
 
-	applicationPool, closeApplicationPool, err := openPool(ctx, processConfig.DatabaseURL, obs.DatabaseApplication)
+	var localHealth nodes.LocalHealth
+	applicationPool, closeApplicationPool, err := openPoolWithHealth(ctx, processConfig.DatabaseURL, obs.DatabaseApplication, &localHealth)
 	if err != nil {
 		return err
 	}
@@ -791,7 +792,11 @@ func runServer(ctx context.Context) (resultErr error) {
 	if err != nil {
 		return err
 	}
-	systemNodesRoutes := httpapi.SystemNodesRoutesConfig{Sessions: ownerSessions, Reader: nodes.NewReader(applicationPool).WithPackageStorage(packages.verified.Load), ExpectedOrigin: processConfig.PublicOrigin}
+	nodeReader := nodes.NewReader(applicationPool).
+		WithPackageStorage(packages.verified.Load).
+		WithSignInDiscovery(waveFour.signInWatch.failed.Load).
+		WithLocalHealth(&localHealth)
+	systemNodesRoutes := httpapi.SystemNodesRoutesConfig{Sessions: ownerSessions, Reader: nodeReader, ExpectedOrigin: processConfig.PublicOrigin}
 	reportSessions, err := httpapi.NewReportBrowserSessions(ownerSessions, applicationPool)
 	if err != nil {
 		return err
@@ -1030,7 +1035,7 @@ func runServer(ctx context.Context) (resultErr error) {
 		return err
 	}
 	var packageCatalogue *pkgcatalogue.Service
-	packages.attach(endpointUpdatePackageStore, hostedCatalogue)
+	packages.attach(endpointUpdatePackageStore, hostedCatalogue, &localHealth)
 	if hostedCatalogue != nil {
 		packageCatalogue = hostedCatalogue.Service
 		packageCatalogue.SetPolicyKeys(policyKeys)
@@ -1373,6 +1378,7 @@ func runServer(ctx context.Context) (resultErr error) {
 		return err
 	}
 	if maintenance, ok := mdmMaintenance.(*periodicMDMMaintenanceRunner); ok {
+		maintenance.localHealth = &localHealth
 		maintenance.migrationWaveNotices = migrationWaveService.RaiseNotices
 		if reads, ok := mdmDevices.Service.(*deviceread.Service); ok {
 			reads.WithMaintenanceRetries(maintenance.pendingRetries)
@@ -1416,6 +1422,7 @@ func runServer(ctx context.Context) (resultErr error) {
 	}
 	// Every start-up check has passed: record this node, and remove the row
 	// again on a clean stop.
+	node.WatchClock(&localHealth)
 	if err := node.Register(ctx); err != nil {
 		if errors.Is(err, nodes.ErrWrappingKeyMissing) {
 			return config.StoredKeyMismatch("BREWMDM_DEK_WRAPPING_KEY", err)
@@ -1444,6 +1451,8 @@ func runServer(ctx context.Context) (resultErr error) {
 	// scheduled_runners.go; only the node holding the lease runs the second.
 	maintenanceRuntime := observedServiceRunner{service: scheduledRunners{
 		Node:                      node,
+		DeviceWatch:               newDeviceWatch(processConfig.MDMDeviceOrigin(), mdmRoutes, &localHealth, logger),
+		SignInWatch:               waveFour.signInWatch,
 		MaintenanceDomains:        waveFour.maintenance,
 		ADEProfileWorker:          adeProfileWorker,
 		PushDispatcher:            mdmDispatch,
@@ -2180,6 +2189,5 @@ func (readiness databaseReadiness) Ready(ctx context.Context) error {
 	if readiness.pool == nil {
 		return errors.New("database unavailable")
 	}
-	var one int
-	return readiness.pool.QueryRow(ctx, "SELECT 1").Scan(&one)
+	return nodes.DatabaseReady(ctx, readiness.pool)
 }

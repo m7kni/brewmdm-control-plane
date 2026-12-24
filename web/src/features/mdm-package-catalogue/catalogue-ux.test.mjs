@@ -22,6 +22,7 @@ const { parseAssignment, parseItemDetail } = await server.ssrLoadModule(
   '/src/features/mdm-package-catalogue/package-catalogue-api.ts',
 )
 const {
+  mutationFailure,
   matchingCatalogueItems,
   PackageCataloguePage,
   CataloguePresentationPreview,
@@ -31,6 +32,25 @@ const {
 const { CapabilityProvider } = await server.ssrLoadModule(
   '/src/auth/CapabilityContext.tsx',
 )
+test('package storage failures distinguish capacity from refused writes', async () => {
+  const { OwnerApiError } = await server.ssrLoadModule('/src/admin-api.ts')
+  const { ConsoleAPIError } = await server.ssrLoadModule(
+    '/src/lib/console-api-error.ts',
+  )
+  for (const [error, expected] of [
+    ['package-store-full', /no room/],
+    ['package-store-unwritable', /cannot be written/],
+    ['unavailable', /admission is not available/],
+  ]) {
+    const failure = await ConsoleAPIError.fromHTTPResponse(
+      Response.json({ error, cause: 'private-directory' }, { status: 503 }),
+    )
+    const text = mutationFailure(new OwnerApiError(503, failure))
+    assert.match(text, expected)
+    assert.doesNotMatch(text, /private-directory/)
+  }
+})
+
 const fixture = async (name) =>
   JSON.parse(
     await readFile(

@@ -46,7 +46,13 @@ func openPackageStorage(connection *packagebucket.Connection) (*packageStorage, 
 
 // attach puts the bucket behind both stores. The directories become this node's
 // own checked copies.
-func (storage *packageStorage) attach(endpointUpdates *update.PackageStore, catalogue *hostedPackageCatalogue) {
+func (storage *packageStorage) attach(endpointUpdates *update.PackageStore, catalogue *hostedPackageCatalogue, health *nodes.LocalHealth) {
+	if endpointUpdates != nil {
+		endpointUpdates.WatchWrites(&health.Updates)
+	}
+	if catalogue != nil && catalogue.store != nil {
+		catalogue.store.WatchWrites(&health.Catalogue)
+	}
 	if storage.updates == nil {
 		return
 	}
