@@ -5,6 +5,7 @@ package enrol
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -190,5 +191,43 @@ func configureWebProfile(t *testing.T, f *platformSSOFixture) {
  SELECT server_id,profile_uuid,false,false,1,editor.id,now() FROM profile CROSS JOIN editor`, origin+ADEWebPath)
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestADEEnrolFixtureWebRetryDeadlock(t *testing.T) {
+	for _, tc := range []struct {
+		name, code     string
+		failures, want int64
+	}{
+		{"once", "40P01", 1, 2}, {"twice", "40P01", 2, 2}, {"serialization", "40001", 1, 2}, {"other", "23514", 1, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, start := adeWebStartFixture(t)
+			// Sequence increments survive rollback. The fixture refuses at the
+			// minimum OS check after a successful start and marks it interrupted.
+			pool := f.h.MigrationPool()
+			if _, err := pool.Exec(f.ctx, `CREATE SEQUENCE start_counter;
+ GRANT USAGE ON SEQUENCE start_counter TO brewmdm_app;
+ CREATE FUNCTION interrupt_start() RETURNS trigger LANGUAGE plpgsql AS $$
+ BEGIN
+ IF nextval('start_counter')<=TG_ARGV[0]::integer THEN
+ RAISE EXCEPTION 'interrupted' USING ERRCODE=TG_ARGV[1];
+ END IF;
+ RETURN NEW;
+ END;$$;`); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := pool.Exec(f.ctx, fmt.Sprintf("CREATE TRIGGER interrupt_start BEFORE INSERT ON mdm_ade_sign_in_attempts FOR EACH ROW EXECUTE FUNCTION interrupt_start('%d','%s')", tc.failures, tc.code)); err != nil {
+				t.Fatal(err)
+			}
+			w := start(t)
+			var attempts, committed int64
+			if err := pool.QueryRow(f.ctx, `SELECT last_value,(SELECT count(*) FROM mdm_ade_sign_in_attempts WHERE closed_reason='interrupted') FROM start_counter`).Scan(&attempts, &committed); err != nil {
+				t.Fatal(err)
+			}
+			if w.Code != http.StatusServiceUnavailable || attempts != tc.want || committed != tc.want-tc.failures {
+				t.Fatalf("status %d, attempts %d, committed %d", w.Code, attempts, committed)
+			}
+		})
 	}
 }

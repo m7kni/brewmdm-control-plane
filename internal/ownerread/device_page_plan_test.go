@@ -152,3 +152,55 @@ func TestDeviceSearchSharesTheEnrolmentLookup(t *testing.T) {
 		t.Fatalf("linking %d more Macs added %d correlation reads", size, extra)
 	}
 }
+
+// A platform filter within a small group must not walk every device outside
+// the group, even when the group has fewer members than a single page.
+func TestDevicePageByGroupAndPlatformReadsMembers(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	h := startAuthoritativeOwnerReadSchema(t)
+	owner := seedOwnerReadSession(ctx, t, h, "owner", "general", "active", false)
+	const group = "af421a47-89da-4447-864e-933d1a2592cd"
+	db := h.MigrationPool()
+	if _, err := db.Exec(ctx, `INSERT INTO managed_endpoints
+ (id,name,endpoint_update_variant,status,enrollment_approving_owner_user_id,created_at,platform,homebrew_prefix)
+ SELECT md5(n::text)::uuid, 'Device ' || n, 'production','active',$1,now(),
+ CASE WHEN n%3=0 THEN 'linux' ELSE 'macos' END,
+ CASE WHEN n%3=0 THEN '/home/linuxbrew/.linuxbrew' ELSE '/opt/homebrew' END
+ FROM generate_series(1,3000) n`, owner.UserID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, `WITH g AS (
+ INSERT INTO device_groups(id,name,current_revision,created_by_user_id,created_at,updated_at)
+ VALUES($1,'Team',1,$2,now(),now())), revision AS (
+ INSERT INTO device_group_revisions(group_id,revision,name_snapshot,membership_digest,created_by_user_id,created_at)
+ VALUES($1,1,'Team',sha256('team'),$2,now()))
+ INSERT INTO device_group_membership_spans(group_id,added_revision,endpoint_id)
+ SELECT $1,1,md5(n::text)::uuid FROM generate_series(1,30) n`, group, owner.UserID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(ctx, "ANALYZE managed_endpoints; ANALYZE device_group_membership_spans; ANALYZE device_group_revisions; ANALYZE device_groups"); err != nil {
+		t.Fatal(err)
+	}
+	reads := &pageReads{}
+	cfg := h.ApplicationPool().Config()
+	cfg.ConnConfig.Tracer = reads
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	service := NewService(pool, 50, 1<<20)
+	for platform, want := range map[string]int{"linux": 10, "macos": 20} {
+		pool.Reset()
+		reads.endpoints = 0
+		page, err := service.ListDevicesQuery(ctx, owner, ListQuery{Filters: map[string]string{"group": group, "platform": platform}})
+		if err != nil || reads.err != nil || len(page.Items) != want || page.NextCursor != nil {
+			t.Fatalf("%s devices = %d, want %d: %v, %v", platform, len(page.Items), want, err, reads.err)
+		}
+		t.Logf("%s page visited %d endpoints", platform, reads.endpoints)
+		if reads.endpoints == 0 || reads.endpoints > 100 {
+			t.Errorf("read %d endpoints for a 30-member group", reads.endpoints)
+		}
+	}
+}

@@ -213,7 +213,8 @@ func TestMDMDeadlineApprovalRechecksAuthorityAfterOuterWrites(t *testing.T) {
 	t.Parallel()
 	for _, operation := range []string{"save-audit", "unassign-receipt"} {
 		t.Run(operation, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			// The limit covers building the fixture too, which takes most of 20 seconds on a small CI runner.
+			ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
 			defer cancel()
 			g := newUpdateGuardRoutes(t)
 			key := "deadline-outer-expiry-" + operation

@@ -5,8 +5,9 @@ reader: operator
 
 # Choose a software delivery path
 
-Choose a delivery path by what you want to change. Homebrew policy controls
-which Homebrew operations a Mac may run. Signed packages and Apps and Books use Apple MDM to
+Choose a delivery path by what you want to change. On Linux, a live agent session that supports changes lets you [change one formula on one device](../homebrew-management/index.md#change-one-formula-on-linux). Group delivery and self-service requests do not apply.
+
+On Macs, Homebrew policy controls which operations the agent may run. Signed packages and Apps and Books use Apple MDM to
 deliver software. [App Auto-Patch](../../device-administration.md#third-party-patcher-profile)
 updates apps already on a Mac.
 

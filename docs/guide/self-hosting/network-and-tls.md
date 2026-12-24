@@ -32,8 +32,8 @@ origin, so the console and Owner routes are not served there. Add your own path 
 as a second fence, and keep the console off the device hostname. Without a device origin, device URLs
 use the public origin and the console shares that exposure.
 
-The device origin must pass these paths to the server with no sign-in of its own, because a Mac cannot
-answer one:
+The device origin must pass these paths to the server with no sign-in of its own, because an agent or
+managed device cannot answer one:
 
 - `/agent/` and `/api/v1/agent/`, the management agent;
 - `/app/v1/`, the management app;
@@ -162,5 +162,4 @@ assign no asset-backed declarations.
 ## What the host must reach
 
 Allow the outbound destinations in [requirements](requirements.md#outbound-network-access). The host
-needs a route out that is not an internal-only network, because the control plane calls Apple, the
-identity provider and the signing service directly.
+calls the identity provider directly. For Apple MDM, allow direct calls to Apple and the signing service too.

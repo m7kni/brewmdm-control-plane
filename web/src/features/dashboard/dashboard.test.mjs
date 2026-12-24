@@ -1616,3 +1616,28 @@ test('a refused maintenance read drops its value and says so', () => {
   assert.match(markup, /Maintenance health could not be loaded/u)
   assert.doesNotMatch(markup, /No issues recorded/u)
 })
+
+test('a Linux-only fleet needs no Apple setup but still sees its other setup steps', () => {
+  const setupRows = connectorRows({
+    ...configuredReads,
+    push: {
+      kind: 'ready',
+      value: { ...configuredReads.push.value, certificate: null },
+    },
+    identityProvider: { kind: 'ready', value: { connection: null } },
+  })
+  const dashboard = {
+    ...quietDashboard,
+    liveness: { ...quietDashboard.liveness, linuxOnly: true },
+  }
+  const markup = renderDashboard({
+    setupRows,
+    fleet: { status: 'loaded', dashboard, receivedAt },
+  })
+  assert.doesNotMatch(
+    markup,
+    /Set up push certificate|APNs certificate expiry/u,
+  )
+  assert.match(markup, /Next required step/u)
+  assert.match(markup, /href="\/settings\/authentication"/u)
+})
