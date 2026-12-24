@@ -114,14 +114,63 @@ func ReadLatestDeviceFactsTx(ctx context.Context, tx pgx.Tx, ids []uuid.UUID) (m
 	if err != nil {
 		return nil, err
 	}
+	found, err := readUpdateReceipts(ctx, tx, facts, enrolments, reports)
+	if err != nil {
+		return nil, err
+	}
+	if found != len(reports) {
+		return nil, errors.New("update report provenance unavailable")
+	}
+	return facts, nil
+}
+
+// ReadDeviceUpdateFactsManyTx is the preview's repeatable-read counterpart
+// to ReadDeviceUpdateFactsTx. Keep unreported devices, omit only the device
+// with bad evidence and fail the whole read on a query error.
+func ReadDeviceUpdateFactsManyTx(ctx context.Context, tx pgx.Tx, ids []uuid.UUID) (map[uuid.UUID]*DeviceUpdateFacts, error) {
+	docs, err := statusfacts.ReadEnrolments(ctx, tx, ids)
+	if err != nil {
+		return nil, err
+	}
+	facts := make(map[uuid.UUID]*DeviceUpdateFacts, len(docs))
+	expected := make(map[uuid.UUID]int)
+	var enrolments, reports []uuid.UUID
+	for id, doc := range docs {
+		if doc.Err != nil {
+			continue
+		}
+		witnesses, err := updateReportIDs(doc.DeviceFacts)
+		if err != nil {
+			continue
+		}
+		facts[id] = &DeviceUpdateFacts{EnrolmentID: id.String(), DeviceFacts: doc.DeviceFacts, ReportReceivedAt: make(map[string]time.Time, len(witnesses))}
+		for _, witness := range witnesses {
+			enrolments = append(enrolments, id)
+			reports = append(reports, witness)
+			expected[id]++
+		}
+	}
+	if _, err := readUpdateReceipts(ctx, tx, facts, enrolments, reports); err != nil {
+		return nil, err
+	}
+	for id, count := range expected {
+		if len(facts[id].ReportReceivedAt) != count {
+			delete(facts, id)
+		}
+	}
+	return facts, nil
+}
+
+// Both readers require a receipt for the exact enrolment and report pair.
+func readUpdateReceipts(ctx context.Context, tx pgx.Tx, facts map[uuid.UUID]*DeviceUpdateFacts, enrolments, reports []uuid.UUID) (int, error) {
 	if len(reports) == 0 {
-		return facts, nil
+		return 0, nil
 	}
 	rows, err := tx.Query(ctx, `SELECT r.enrolment_id,r.id,r.received_at
  FROM unnest($1::uuid[], $2::uuid[]) AS wanted(enrolment_id,id)
  JOIN mdm_declaration_status_reports r USING (enrolment_id,id)`, enrolments, reports)
 	if err != nil {
-		return nil, err
+		return 0, err
 	}
 	defer rows.Close()
 	found := 0
@@ -129,18 +178,15 @@ func ReadLatestDeviceFactsTx(ctx context.Context, tx pgx.Tx, ids []uuid.UUID) (m
 		var enrolment, report uuid.UUID
 		var at time.Time
 		if err := rows.Scan(&enrolment, &report, &at); err != nil {
-			return nil, err
+			return 0, err
 		}
 		facts[enrolment].ReportReceivedAt[report.String()] = at
 		found++
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return 0, err
 	}
-	if found != len(reports) {
-		return nil, errors.New("update report provenance unavailable")
-	}
-	return facts, nil
+	return found, nil
 }
 
 func validatedDocument(facts DeviceUpdateFacts) (statusfacts.DeviceFacts, error) {

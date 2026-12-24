@@ -1123,7 +1123,7 @@ test('a link review sends the selected claimant and rejects other agents', async
       })
     },
   })
-  const [link] = await client.getMDMLinkSuggestions()
+  const [link] = (await client.getMDMLinkSuggestions()).items
   assert.deepEqual(
     link!.agents.map((a) => a.deviceId),
     [first.deviceId, second.deviceId],
@@ -1135,6 +1135,26 @@ test('a link review sends the selected claimant and rejects other agents', async
   assert.deepEqual(sent, [
     { agentDeviceId: second.deviceId, expectedAgentDeviceId: null },
   ])
+})
+
+test('link review refuses a different record or a continuation on a record read', async () => {
+  const fixture = ownerReadResponseFixtures.getMDMLinkSuggestions
+  const suggestion = fixture.items[0]!
+  const other = '746d1475-956b-4500-8b08-7d840b287004'
+  let cursor: string | undefined
+  const client = createOwnerApiClient({
+    cookies: () => csrfCookie,
+    fetch: async () => Response.json({ ...fixture, nextCursor: cursor }),
+  })
+  await assert.rejects(client.getMDMLinkSuggestions({ deviceId: other }))
+  await assert.rejects(client.getMDMLinkSuggestions({ enrolmentId: other }))
+  cursor = 'YQ'
+  await assert.rejects(
+    client.getMDMLinkSuggestions({ enrolmentId: suggestion.enrolmentId }),
+  )
+  await assert.rejects(client.getMDMLinkSuggestions({ cursor }))
+  cursor = ''
+  await assert.rejects(client.getMDMLinkSuggestions())
 })
 
 test('rejecting a suggestion checks the agent and the returned decision', async () => {
@@ -1163,7 +1183,7 @@ test('rejecting a suggestion checks the agent and the returned decision', async 
       )
     },
   })
-  const [link] = await client.getMDMLinkSuggestions()
+  const [link] = (await client.getMDMLinkSuggestions()).items
   await assert.rejects(client.reviewMDMLink(link!, null))
   verified = false
   assert.equal((await client.reviewMDMLink(link!, null)).status, 'uncorrelated')
@@ -1327,7 +1347,7 @@ test('every strict-parsed Owner operation accepts its server-owned fixture', asy
     getDeviceSecurityBaseline: () => client.getDeviceSecurityBaseline(deviceID),
     getMDMLinkSuggestions: () => client.getMDMLinkSuggestions(),
     reviewMDMLink: async () => {
-      const [link] = await client.getMDMLinkSuggestions()
+      const [link] = (await client.getMDMLinkSuggestions()).items
       return client.reviewMDMLink(link!, link!.agents[0]!.deviceId)
     },
     getUncorrelatedMDMEnrolments: () => client.getUncorrelatedMDMEnrolments(),

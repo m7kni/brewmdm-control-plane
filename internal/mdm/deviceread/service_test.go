@@ -301,7 +301,7 @@ func TestReadAgentDevicesProjectsOnlyCorrelationTuple(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	items, err := readAgentDevices(ctx, tx, 10)
+	items, err := readAgentDevices(ctx, tx, 10, nil)
 	if err != nil {
 		t.Fatalf("readAgentDevices() error = %v", err)
 	}

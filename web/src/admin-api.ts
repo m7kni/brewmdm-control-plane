@@ -1126,6 +1126,11 @@ export interface MDMLinkRecord {
   readonly enrolledAt: string
 }
 
+export interface MDMLinkSuggestionPage {
+  readonly items: readonly MDMLinkSuggestion[]
+  readonly nextCursor?: string
+}
+
 export interface MDMLinkSuggestion {
   readonly enrolmentId: string
   readonly deviceChannelId: string
@@ -1964,7 +1969,7 @@ export interface OwnerApiClient {
   getMDMLocalAdmin(enrolmentId: string): Promise<MDMLocalAdminStatus>
   requestMDMLocalAdminRotation(enrolmentId: string, idempotencyKey: string): Promise<MDMLocalAdminReceipt>
   revealMDMLocalAdminPassword(enrolmentId: string, credentialId: string, reasonCode: MDMSecretRevealReasonCode): Promise<MDMLocalAdminReveal>
-  getMDMLinkSuggestions(): Promise<readonly MDMLinkSuggestion[]>
+  getMDMLinkSuggestions(query?: { deviceId: string } | { enrolmentId: string } | { cursor: string }): Promise<MDMLinkSuggestionPage>
   reviewMDMLink(link: MDMLinkSuggestion, agentDeviceId: string | null): Promise<MDMCorrelation>
 	getUncorrelatedMDMEnrolments(): Promise<readonly MDMUncorrelatedEnrolment[]>
   retireDevices(deviceIds: readonly string[], idempotencyKey: string): Promise<DeviceRetirementResult>
@@ -2591,8 +2596,19 @@ export function createOwnerApiClient(options: OwnerApiOptions = {}): OwnerApiCli
         method: 'POST', body: { credentialId, reasonCode }, suppressIdempotencyKey: true,
       }, (value) => parseMDMLocalAdminReveal(value, enrolmentId, credentialId))
     },
-    getMDMLinkSuggestions() {
-      return request('/api/v1/mdm/device-correlations/suggestions', {}, parseMDMLinkSuggestions)
+    getMDMLinkSuggestions(query) {
+      const suffix = query === undefined ? '' : '?' + new URLSearchParams(query).toString()
+      return request('/api/v1/mdm/device-correlations/suggestions' + suffix, {}, (value) => {
+        const page = parseMDMLinkSuggestions(value)
+        if (query && 'cursor' in query && page.nextCursor === query.cursor) throw ConsoleAPIError.invalidResponse()
+        if (query && !('cursor' in query)) {
+          const belongs = (item: MDMLinkSuggestion) => 'deviceId' in query
+            ? item.agents.some(agent => agent.deviceId === query.deviceId)
+            : item.enrolmentId === query.enrolmentId
+          if (page.nextCursor !== undefined || !page.items.every(belongs)) throw ConsoleAPIError.invalidResponse()
+        }
+        return page
+      })
     },
     reviewMDMLink(link, agentDeviceId) {
       if (agentDeviceId !== null && !link.agents.some(agent => agent.deviceId === agentDeviceId)) {
@@ -4590,8 +4606,9 @@ function isMDMEnrolmentSupportFlags(value: unknown): value is readonly MDMEnrolm
   })
 }
 
-function parseMDMLinkSuggestions(value: unknown): readonly MDMLinkSuggestion[] {
-  const { items } = exactResponseRecord(value, ['items'])
+function parseMDMLinkSuggestions(value: unknown): MDMLinkSuggestionPage {
+  const { items, nextCursor } = responseRecord(value, ['items'], ['nextCursor'])
+  if (nextCursor !== undefined && (typeof nextCursor !== 'string' || !/^[a-zA-Z0-9_-]+$/.test(nextCursor))) throw ConsoleAPIError.invalidResponse()
   if (!Array.isArray(items)) throw ConsoleAPIError.invalidResponse()
   const fields = ['serialNumber', 'modelIdentifier', 'osVersion', 'lastContactAt', 'enrolledAt']
   function record(input: unknown, agent: boolean) {
@@ -4620,7 +4637,7 @@ function parseMDMLinkSuggestions(value: unknown): readonly MDMLinkSuggestion[] {
       ids.add(agent.deviceId)
     }
   }
-  return items as readonly MDMLinkSuggestion[]
+  return nextCursor === undefined ? { items } : { items, nextCursor }
 }
 
 function isMDMCorrelation(value: unknown): value is MDMCorrelation {
