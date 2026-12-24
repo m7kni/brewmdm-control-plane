@@ -209,18 +209,13 @@ func TestNewTapNeedsAdminOrOwner(t *testing.T) {
 	s.accepted("install after failure", s.operator, installs["operation"]("reuse/tools/jq", mac()), http.StatusCreated)
 	s.refusedWithout("move after failure", tapTables, addTap("reuse/tools", movedTo("reuse"), mac()), s.operator)
 
-	for _, tc := range []struct {
-		label string
-		who   softwareCaller
-		want  int
-	}{
-		{"back", s.admin, http.StatusForbidden},
-		{"reusepolicy", s.operator, http.StatusCreated},
-	} {
-		name := tc.label + "/tools"
-		added(s.admin, name, movedTo(tc.label))
-		s.accepted("use policy address", tc.who, addTap(name, github(tc.label), mac()), http.StatusCreated)
-		s.accepted(tc.who.name+" used the policy address, reuse custom address", s.operator, addTap(name, movedTo(tc.label), mac()), tc.want)
+	// The latest request sets the address even when an Operator used the
+	// address already trusted by policy.
+	for label, who := range map[string]softwareCaller{"back": s.admin, "reusepolicy": s.operator} {
+		name := label + "/tools"
+		added(s.admin, name, movedTo(label))
+		s.accepted("use policy address", who, addTap(name, github(label), mac()), http.StatusCreated)
+		s.refusedWithout(who.name+" used the policy address, reuse custom address", tapTables, addTap(name, movedTo(label), mac()), s.operator)
 	}
 
 	// A policy can supply a custom tap. Homebrew still clones the default on a bare Mac.
