@@ -35,7 +35,8 @@ export const addDeviceMethods: Readonly<
 > = {
   agent: {
     label: 'Agent',
-    summary: 'Enrol a Mac using the BrewMDM agent.',
+    summary:
+      'Manage Homebrew on a Mac. The agent alone does not enrol the Mac in MDM.',
   },
   profile: {
     label: 'Manual MDM profile',

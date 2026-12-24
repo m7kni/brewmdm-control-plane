@@ -74,8 +74,12 @@ export function MDMEnrolmentProfileDownloads({
       const issued = await ownerApi.issueMDMEnrolmentProfile(item.platform)
       setLastDownload(issued.receipt.issuanceId)
       saveProfile(issued.profile, item.filename)
-    } catch {
-      setNotice(failureNotice)
+    } catch (error) {
+      setNotice(
+        error instanceof OwnerApiError && error.status === 503
+          ? 'The profile service is unavailable. Check the Apple push certificate in Settings > Setup, then try again.'
+          : failureNotice,
+      )
     } finally {
       inFlight.current = false
       setBusy(false)
@@ -151,6 +155,20 @@ function LastManualProfileRetry({
     } finally {
       setEnding(false)
     }
+  }
+  if (
+    state.status === 'ready' &&
+    !checking &&
+    state.data.length === 0 &&
+    !lastDownload &&
+    !endNotice
+  ) {
+    return (
+      <p>
+        Download a separate profile for each device. The device appears in All
+        devices after you install the profile and it checks in.
+      </p>
+    )
   }
   return (
     <section aria-label="Last manual profile retry">

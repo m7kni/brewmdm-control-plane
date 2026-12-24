@@ -17,7 +17,7 @@ BrewMDM is pre-release. A single server node is the default, and you can [run mo
 | 1. Plan | You know every origin, secret and Apple account you need. | [Self-host a BrewMDM server](../self-hosting/index.md) |
 | 2. Install and first start | The health probes report ready and you can reach the console over HTTPS. | [First start](../self-hosting/first-start.md) |
 | 3. Sign in and give people roles | The first Owner has signed in and the audit log shows the grant. | [Console identity and access](../identity/console-access.md) |
-| 4. Connect Apple | The push certificate is saved and the ADE connection has synced. | [Apple MDM onboarding](../apple-mdm-onboarding/index.md) |
+| 4. Connect Apple | The push certificate is active. For automated enrolment, also check that the first sync succeeded. | [Apple MDM onboarding](../apple-mdm-onboarding/index.md) |
 | 5. Enrol a test device | The device checks in and appears in **Devices > All devices**. | [Choose an enrolment method](../apple-mdm-onboarding/index.md#choose-an-enrolment-method) |
 | 6. Configure devices | A profile or declaration shows as reported by the device, not only as configured. | [Apple profiles, declarations and OS updates](../apple-configuration/index.md) |
 | 7. Deliver software and set Homebrew policy | The device reports the software and the policy result. | [Choose a software delivery path](../software-delivery/index.md) |
@@ -62,9 +62,9 @@ For a Linux-only fleet, go straight to [enrolling a Linux machine](#enrol-a-linu
 
 Apple push, device identity and Automated Device Enrolment (ADE) use separate credentials. Setting up one does not set up the others.
 
-1. As an Owner, open **Settings > Setup** and choose **Set up push certificate**. See [set up Apple push](../apple-mdm-onboarding/index.md#set-up-apple-push). Check the expiry shown in the console after you save it.
+1. As an Owner, open **Settings > Setup** and choose **Set up push certificate**. See [set up Apple push](../apple-mdm-onboarding/index.md#set-up-apple-push). Check the expiry shown in the console after you save it. For a first Mac you have in hand, choose **Enrol a Mac manually**. You can [enrol the Mac](#5-enrol-a-test-device) without an ADE token or an Apple Business device sync.
 2. If you enrol organisation-owned devices through Apple Business, import the ADE token with **Manage ADE token** on **Devices > Enrolment > Automated**. See [Automated Device Enrolment](../apple-mdm-onboarding/index.md#automated-device-enrolment-what-the-console-can-do). Saving a token is not evidence that a device has synced or enrolled, so check that the next full sync succeeds.
-3. Give the server your [Apple Business API account and key](../self-hosting/apple.md#apple-business-api-account), so that it can read your organisation's devices.
+3. To read your organisation’s devices from Apple Business, give the server your [Apple Business API account and key](../self-hosting/apple.md#apple-business-api-account).
 4. If you deliver apps and books, set them up in **Settings > Setup > Set up Apps and Books**. This is optional. See [Apps and Books](../software-delivery/index.md#apps-and-books).
 
 Put the renewals in your calendar now. The [renewal calendar](../self-hosting/renewal-calendar.md) lists what expires and how you are warned.
