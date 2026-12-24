@@ -34,7 +34,10 @@ import {
   type StatusWordStatus,
   type TableColumn,
 } from '../../components'
-import { hasCurrentMaintenanceFailure } from '../../lib/maintenance-health'
+import {
+  checkInWarningSentence,
+  hasCurrentMaintenanceFailure,
+} from '../../lib/maintenance-health'
 import { useConsoleQuery } from '../../lib/use-console-query'
 import './system.css'
 
@@ -373,6 +376,12 @@ export function ControlPlaneNodesView({
 }) {
   return (
     <>
+      {view.refusedDeviceCount !== undefined && (
+        <StatusWord
+          status="warn"
+          note={checkInWarningSentence(view.refusedDeviceCount)}
+        />
+      )}
       {view.warnings.length === 0 ? null : (
         <ul className="system-node-warnings">
           {view.warnings.map((warning) => (

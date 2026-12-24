@@ -30,7 +30,7 @@ func TestADERefusalDeletionExpiresEqualityAndHonoursBatch(t *testing.T) {
 	}
 	for _, want := range []int64{1, 1, 0} {
 		err := store.WithTx(ctx, h.ApplicationPool(), pgx.TxOptions{}, func(tx pgx.Tx) error {
-			count, err := deleteClass(ctx, tx, retentiondb.New(tx), ADEMinimumRefusals, cutoff, cutoff, 1)
+			count, err := deleteClass(ctx, tx, retentiondb.New(tx), ADEMinimumRefusals, cutoff, 1)
 			if err != nil {
 				return err
 			}

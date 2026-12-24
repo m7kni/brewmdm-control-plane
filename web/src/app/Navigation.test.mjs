@@ -1670,3 +1670,16 @@ test('tls-unobserved gives an administrator one recovery action', () => {
   assert.equal(conditions[0].href, '/settings/system')
   assert.match(conditions[0].message, /certificates.*origins/i)
 })
+
+test('a fleet refusal count adds one condition beside node warnings', () => {
+  const conditions = nodeHealthConditions({
+    warnings: ['no-lease-holder'],
+    refusedDeviceCount: 2,
+  })
+  assert.equal(conditions.length, 2)
+  assert.match(
+    conditions.map(({ message }) => message).join(' '),
+    /2 devices.*check-in/u,
+  )
+  assert.deepEqual(nodeHealthConditions({ warnings: [] }), [])
+})

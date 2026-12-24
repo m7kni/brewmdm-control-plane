@@ -326,6 +326,7 @@ export interface MDMReturnWiFiProfile {
 }
 
 export interface MDMFleetEnrolmentDetail {
+  readonly checkInWarning?: 'certificate' | 'request'
   readonly enrolment: MDMFleetEnrolment
   readonly enrolmentHistory?: readonly {
     readonly kind: (typeof mdmEnrolmentHistoryKinds)[number]
@@ -3051,7 +3052,8 @@ function parseMDMFleetEnrolmentDetail(value: unknown, expected: string, choiceRe
     'personallyOwned',
     'installedApplications',
     'certificates',
-  ], ['managementApp', 'fileVaultReveal', 'agentPackages', 'agentPackagesTruncated', 'enrolledBy', 'managedMigration', 'activationLockAtEnrolment', 'timeZoneAtEnrolment', 'inventoryAnswers', 'identity', 'intendedDeviceName', 'removeManagement', 'enrolmentHistory', 'enrolmentHistoryTruncated', 'statusFacts', 'declarativeChannel', 'sharedIpadRoster'])
+  ], ['checkInWarning', 'managementApp', 'fileVaultReveal', 'agentPackages', 'agentPackagesTruncated', 'enrolledBy', 'managedMigration', 'activationLockAtEnrolment', 'timeZoneAtEnrolment', 'inventoryAnswers', 'identity', 'intendedDeviceName', 'removeManagement', 'enrolmentHistory', 'enrolmentHistoryTruncated', 'statusFacts', 'declarativeChannel', 'sharedIpadRoster'])
+  if ('checkInWarning' in detail && detail.checkInWarning !== 'certificate' && detail.checkInWarning !== 'request') throw ConsoleAPIError.invalidResponse()
   if ('enrolmentHistory' in detail) {
     if (!Array.isArray(detail.enrolmentHistory) || detail.enrolmentHistory.length === 0) throw ConsoleAPIError.invalidResponse()
     for (const value of detail.enrolmentHistory) {

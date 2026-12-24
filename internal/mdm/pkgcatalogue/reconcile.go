@@ -810,7 +810,9 @@ func (s *Service) evaluateAssignments(ctx context.Context, tx pgx.Tx, item catal
 	// Prerequisites gate new attempts, not the status of an in-flight or
 	// already satisfied installation. Lack of app inventory can itself be
 	// the prerequisite block, before the dependent app is evaluated.
-	if out.decision.action != "" || out.decision.state == StateAwaitingInventory || out.decision.state == StateNotVerified {
+	// Finish a delivery's inventory follow-up before testing prerequisites again.
+	if out.decision.inventoryAfter.IsZero() &&
+		(out.decision.action != "" || out.decision.state == StateAwaitingInventory || out.decision.state == StateNotVerified) {
 		prerequisites, err := assignmentPrerequisites(ctx, tx, desired, assignments, limits)
 		if err != nil {
 			return evaluation{}, err
@@ -1108,7 +1110,7 @@ func (s *Service) reconcileOne(ctx context.Context, who actor, session auth.Sess
 				if err := recordScriptRetryExhausted(ctx, tx, enrolment, evaluated.scripts.spent); err != nil {
 					return enrolmentFailure{err}
 				}
-				if evaluated.wantsInventory() {
+				if evaluated.wantsInventory() && !now.Before(evaluated.decision.inventoryAfter) {
 					requestedInventory, err = s.requestInventoryTx(ctx, tx, scope, session, enrolment)
 					if err != nil {
 						return enrolmentFailure{err}
