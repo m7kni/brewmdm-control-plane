@@ -3077,6 +3077,10 @@ test('the MDM history row offers cancellation only on a fresh pending delivery',
         },
       }),
     )
+  assert.match(
+    results('requester-ended', 'ready'),
+    /Closed because the requester no longer has access/,
+  )
   const onCancel = () => assert.fail('rendering must not cancel a command')
   assert.match(
     results('deferred', 'ready', onCancel),

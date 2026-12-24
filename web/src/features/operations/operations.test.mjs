@@ -1631,6 +1631,10 @@ test('campaign-managed operations expose provenance without generic cancellation
 test('terminal outcomes and diagnostic categories use the closed presentation vocabulary without inferring a cause', () => {
   assert.equal(terminalDispositionPresentation(null), 'In progress')
   assert.equal(
+    terminalDispositionPresentation('requester-ended'),
+    'Closed because the requester no longer has access',
+  )
+  assert.equal(
     terminalDispositionPresentation(
       'authority-revoked-postcondition-unavailable',
     ),
