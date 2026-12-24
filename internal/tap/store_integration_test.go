@@ -838,7 +838,9 @@ func TestTapDeliveryAccessAtLeaseExpiry(t *testing.T) {
 			case "legacyKnown", "legacyNew", "legacyUnsent", "legacyClosed":
 				exec(`UPDATE tap_operations SET requires_software_manage=NULL WHERE id=$1`, offer.OperationID)
 				if change != "legacyNew" {
-					prior := uuid.New()
+					// The queue orders equal states by UUID. Keep the synthetic
+					// approval behind the real request when its lease lapses.
+					prior := uuid.Max
 					exec(`INSERT INTO tap_operations(id,tap_name,git_remote_url,connection_trust,credential_handoff,target_snapshot_digest,target_snapshot_json,request_digest,request_json,created_by_user_id,created_at)
  SELECT $2,tap_name,git_remote_url,connection_trust,credential_handoff,target_snapshot_digest,target_snapshot_json,sha256(request_digest),request_json,created_by_user_id,created_at-interval '1 minute' FROM tap_operations WHERE id=$1`, offer.OperationID, prior)
 					exec(`INSERT INTO tap_operation_targets(operation_id,endpoint_id,active_key_id,active_key_fingerprint,authority_version,policy_effective_revision,policy_envelope_digest,state,created_at)
@@ -861,8 +863,8 @@ func TestTapDeliveryAccessAtLeaseExpiry(t *testing.T) {
 			// A prior approval applies even if the first Mac has yet to collect it.
 			// The retry cannot supply its own approval or borrow one that closed.
 			if change == "legacyKnown" || change == "legacyUnsent" {
-				if _, err := s.NextOffer(ctx, binding); err != nil {
-					t.Fatalf("retry known source: %v", err)
+				if next, err := s.NextOffer(ctx, binding); err != nil || next.OperationID != offer.OperationID {
+					t.Fatalf("retry known source: same operation=%t, %v", next.OperationID == offer.OperationID, err)
 				}
 				return
 			}

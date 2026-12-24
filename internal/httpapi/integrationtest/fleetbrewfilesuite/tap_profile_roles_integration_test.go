@@ -225,7 +225,10 @@ func TestNewTapNeedsAdminOrOwner(t *testing.T) {
 
 	// A policy can supply a custom tap. Homebrew still clones the default on a bare Mac.
 	s.refusedWithout("install before custom tap arrived", tapTables, installs["operation"]("pinned/tools/jq", mac()), s.operator)
-	pinned := added(s.operator, "pinned/tools", movedTo("pinned"))
+	pinned := mac()
+	s.accepted("use the custom policy tap", s.operator, addTap("pinned/tools", movedTo("pinned"), pinned), http.StatusCreated)
+	s.refusedWithout("a queued add is no receipt", tapTables, installs["operation"]("pinned/tools/jq", pinned), s.operator)
+	setState(pinned, "succeeded")
 	s.accepted("install where policy provided the custom tap", s.operator, installs["operation"]("pinned/tools/jq", pinned), http.StatusCreated)
 
 	for label, who := range map[string]softwareCaller{"byowner": s.owner, "byadmin": s.admin, "byagent": s.agent} {
