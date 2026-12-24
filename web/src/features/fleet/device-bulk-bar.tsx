@@ -25,6 +25,7 @@ import {
 import type { AllDevicesRow } from './all-devices-model'
 import {
   nativeMDMTarget,
+  readMDMInBatches,
   resolveMDMTargets,
   type MDMTarget,
   type MDMTargetCache,
@@ -115,6 +116,7 @@ async function readFleetCommandTarget(
   api: FleetMDMRead,
   row: AllDevicesRow,
   command: FleetCommand,
+  current = () => true,
 ): Promise<ReviewedTarget> {
   const skip = (reason: string): ReviewedTarget => ({
     row,
@@ -125,7 +127,7 @@ async function readFleetCommandTarget(
     return skip('No supported active MDM enrolment.')
   const { targets } = await resolveMDMTargets(api, [row])
   const target = targets[0]
-  if (target === undefined)
+  if (target === undefined || !current())
     return skip('Could not resolve an active MDM enrolment.')
   const kind = command.command
   if (kind === 'EnableLostMode' || kind === 'DisableLostMode') {
@@ -243,6 +245,7 @@ export function FleetMDMBulkActions({
   } | null>(null)
   const running = useRef(false)
   const reviewing = useRef<symbol | null>(null)
+  const reviewReads = useRef(Promise.resolve())
   const active = useRef(false)
   const messageId = useId()
   useLayoutEffect(() => {
@@ -300,28 +303,38 @@ export function FleetMDMBulkActions({
     const pending = { command, signature, targets: null }
     setChoice(pending)
     setMessage('')
-    const prepared: ReviewedTarget[] = []
+    const current = () =>
+      active.current && reviewing.current === request && isCurrentSession()
+    // A replacement review waits for the previous review's in-flight reads.
+    const reads = reviewReads.current.then(() =>
+      readMDMInBatches(
+        rows,
+        (row) => readFleetCommandTarget(api, row, command, current),
+        current,
+      ),
+    )
+    reviewReads.current = reads.then(
+      () => undefined,
+      () => undefined,
+    )
+    const reviewed = await reads
+    if (!current()) return
+
     const seen = new Set<string>()
-    for (const row of rows) {
-      if (reviewing.current !== request || !isCurrentSession()) return
-      const target = await readFleetCommandTarget(api, row, command)
-      if (target.kind === 'eligible') {
-        if (seen.has(target.enrolmentId)) {
-          prepared.push({
-            row,
-            kind: 'skipped',
-            reason: 'This enrolment is already in the review.',
-          })
-          continue
+    const prepared = reviewed.map((target): ReviewedTarget => {
+      if (target.kind === 'skipped') return target
+      if (seen.has(target.enrolmentId))
+        return {
+          row: target.row,
+          kind: 'skipped',
+          reason: 'This enrolment is already in the review.',
         }
-        seen.add(target.enrolmentId)
-      }
-      prepared.push(target)
-    }
-    if (reviewing.current === request && isCurrentSession())
-      setChoice((current) =>
-        current === pending ? { ...pending, targets: prepared } : current,
-      )
+      seen.add(target.enrolmentId)
+      return target
+    })
+    setChoice((choice) =>
+      choice === pending ? { ...pending, targets: prepared } : choice,
+    )
   }
   const setReviewScope = (next: 'checked' | 'result') => {
     reviewing.current = null
@@ -725,9 +738,11 @@ export function DevicesBulkBar({
   useEffect(() => {
     let cancelled = false
     if (!discoverMDM) return
-    void resolveMDMTargets(api, rows, mdmTargetCache).then((result) => {
-      if (!cancelled) setResolution({ signature, ...result })
-    })
+    void resolveMDMTargets(api, rows, mdmTargetCache, () => !cancelled).then(
+      (result) => {
+        if (!cancelled) setResolution({ signature, ...result })
+      },
+    )
     return () => {
       cancelled = true
     }
@@ -796,6 +811,12 @@ export function DevicesBulkBar({
   if (bulkDestructiveChoice !== null && bulkDestructive === null)
     setBulkDestructive(null)
   const [mdmBusy, setMDMBusy] = useState(false)
+  const verifyingDestructive = useRef<symbol | null>(null)
+  useLayoutEffect(() => {
+    return () => {
+      verifyingDestructive.current = null
+    }
+  }, [currentResolution, canDestroy])
   const [groupChoice, setGroupChoice] = useState<{
     action: GroupAction
     signature: string
@@ -831,13 +852,17 @@ export function DevicesBulkBar({
     if (!canDestroy || mdmBusy || !bulkReady || currentResolution === null)
       return
     const choice = { action, resolution: currentResolution, targets: null }
+    const request = Symbol()
+    verifyingDestructive.current = request
+    const current = () => verifyingDestructive.current === request
     setBulkDestructive(choice)
     setMDMBusy(true)
     setNotice('')
     try {
       // Read every enrolment afresh; one that is not current voids the whole
       // review, so the count the admin confirms is the count that is sent.
-      const fresh = await resolveMDMTargets(api, rows)
+      const fresh = await resolveMDMTargets(api, rows, undefined, current)
+      if (!current()) return
       const expected = new Set(mdm.map((item) => item.enrolmentId))
       if (
         fresh.unresolved !== 0 ||
@@ -845,31 +870,36 @@ export function DevicesBulkBar({
         fresh.targets.some((item) => !expected.has(item.enrolmentId))
       )
         throw new Error('Enrolment selection changed')
-      const verified: BulkDestructiveTarget[] = []
-      for (const item of fresh.targets) {
-        const { enrolment } = await api.getMDMEnrolment(item.enrolmentId)
-        const serial = enrolment.serialNumber
-        if (
-          item.platform === null ||
-          enrolment.enrolmentId !== item.enrolmentId ||
-          enrolment.state !== 'active' ||
-          enrolment.platform !== item.platform ||
-          serial === null ||
-          serial === '' ||
-          /[^!-~]/.test(serial)
-        )
-          throw new Error('Enrolment is no longer current')
-        verified.push({
-          enrolmentId: item.enrolmentId,
-          name: item.name,
-          platform: item.platform,
-          serialNumber: serial,
-        })
-      }
-      setBulkDestructive((current) =>
-        current === choice ? { ...choice, targets: verified } : current,
+      const verified = await readMDMInBatches(
+        fresh.targets,
+        async (item): Promise<BulkDestructiveTarget> => {
+          const { enrolment } = await api.getMDMEnrolment(item.enrolmentId)
+          const serial = enrolment.serialNumber
+          if (
+            item.platform === null ||
+            enrolment.enrolmentId !== item.enrolmentId ||
+            enrolment.state !== 'active' ||
+            enrolment.platform !== item.platform ||
+            serial === null ||
+            serial === '' ||
+            /[^!-~]/.test(serial)
+          )
+            throw new Error('Enrolment is no longer current')
+          return {
+            enrolmentId: item.enrolmentId,
+            name: item.name,
+            platform: item.platform,
+            serialNumber: serial,
+          }
+        },
+        current,
       )
+      if (current())
+        setBulkDestructive((pending) =>
+          pending === choice ? { ...choice, targets: verified } : pending,
+        )
     } catch {
+      if (!current()) return
       setBulkDestructive((current) => (current === choice ? null : current))
       setNotice(
         'Could not verify every selected MDM enrolment. Nothing was sent. Refresh the device list and try again.',
