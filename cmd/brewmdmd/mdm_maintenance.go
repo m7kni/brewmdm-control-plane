@@ -30,6 +30,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/lostmode"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/push"
+	"github.com/m7kni/brewmdm-control-plane/internal/nodes"
 	"github.com/m7kni/brewmdm-control-plane/internal/obs"
 	"github.com/m7kni/brewmdm-control-plane/internal/runtimesettings"
 )
@@ -70,6 +71,7 @@ type periodicMDMMaintenanceRunner struct {
 	tlsPublisher     credentialalarm.Publisher
 	tlsProbeInterval time.Duration
 	lastTLSProbe     time.Time
+	localHealth      *nodes.LocalHealth
 	// appsBooksPublisher carries the Apps and Books token expiry alarm, nil
 	// where no notification publisher is composed. Its custody is the database.
 	appsBooksPublisher     credentialalarm.Publisher
@@ -187,7 +189,9 @@ func newMDMMaintenanceRuntimeWithOptionalPackages(process config.Config, pool *p
 		}
 	}
 	if publisher != nil && process.PublicOrigin != "" {
-		origins := []string{process.PublicOrigin}
+		// Check the device, enrolment and ACME endpoint first. The probe
+		// deduplicates it when the console or asset host also serves it.
+		origins := []string{process.MDMDeviceOrigin(), process.PublicOrigin}
 		if process.MDM.AssetOrigin != "" {
 			origins = append(origins, process.MDM.AssetOrigin)
 		}
@@ -203,6 +207,10 @@ func newMDMMaintenanceRuntimeWithOptionalPackages(process config.Config, pool *p
 func (runner *periodicMDMMaintenanceRunner) Run(ctx context.Context) error {
 	if ctx == nil || runner == nil || runner.queue == nil || runner.recorder == nil || runner.cadence <= 0 || runner.logger == nil {
 		return errors.New("MDM maintenance dependencies are unavailable")
+	}
+	if runner.localHealth != nil {
+		// This node stops observing TLS when the singleton lease moves.
+		defer runner.localHealth.TLSUnobserved.Store(false)
 	}
 	ticker := time.NewTicker(runner.cadence)
 	defer ticker.Stop()
@@ -305,7 +313,10 @@ func (runner *periodicMDMMaintenanceRunner) sweep(ctx context.Context) error {
 	// Alert at 60/30/14/7 days before the annual push certificate expires and
 	// once expired, through the existing audit-to-notification bridge, once
 	// per (certificate expiry, window).
-	_, certificateErr := runner.recorder.ReportCertificateExpiring(ctx)
+	recorded, certificateErr := runner.recorder.ReportCertificateExpiring(ctx)
+	if certificateErr == nil && recorded {
+		runner.logger.WarnContext(ctx, "MDM push certificate renewal due. Check the expiry in Settings > Setup and renew the existing certificate with the same Apple Account.")
+	}
 	var identityRenewalErr error
 	if runner.identityRenewal != nil {
 		identityRenewalErr = runner.identityRenewal(ctx)
@@ -504,6 +515,13 @@ func (runner *periodicMDMMaintenanceRunner) reportTLSChainExpiry(ctx context.Con
 	}
 	runner.lastTLSProbe = now
 	recorded, err := credentialalarm.ReportTLSChainExpiry(ctx, runner.queue.Pool(), runner.tlsExpiry, runner.tlsPublisher)
+	if runner.localHealth != nil && ctx.Err() == nil {
+		if err == nil {
+			runner.localHealth.TLSUnobserved.Store(false)
+		} else if errors.Is(err, credentialalarm.ErrTLSChainUnverified) {
+			runner.localHealth.TLSUnobserved.Store(true)
+		}
+	}
 	if err == nil || ctx.Err() != nil {
 		return
 	}

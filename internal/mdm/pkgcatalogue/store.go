@@ -27,6 +27,7 @@ type Store struct {
 	root     *os.Root
 	syncFile func(*os.File) error
 	bucket   *packagebucket.Store
+	writes   *packagebucket.WriteHealth
 }
 
 // NewStore opens rootPath, which must be absolute, clean, a real directory
@@ -68,6 +69,15 @@ func (s *Store) Marker() storemarker.Marker {
 // UseBucket keeps the packages in bucket. Call it before the store serves.
 func (s *Store) UseBucket(bucket *packagebucket.Store) { s.bucket = bucket }
 
+// WatchWrites reports failures to this node's administrator view.
+func (s *Store) WatchWrites(writes *packagebucket.WriteHealth) { s.writes = writes }
+
+func (s *Store) writeFailure(cause error) error {
+	err := packagebucket.WriteFailure(ErrAdmissionUnavailable, cause)
+	s.writes.Observe(err)
+	return err
+}
+
 // Identity is the identity of the storage every node must share: the bucket,
 // or the directory where there is none.
 func (s *Store) Identity() storemarker.Identity {
@@ -96,6 +106,7 @@ type quarantine struct {
 	size   int64
 	digest [sha256.Size]byte
 	shared bool
+	wrote  bool // published new bytes to the bucket, or to the directory when there is no bucket
 }
 
 const packageObjectMode = 0o400
@@ -113,9 +124,13 @@ func (s *Store) receive(source io.Reader, limit int64) (*quarantine, error) {
 		return nil, err
 	}
 	hash := sha256.New()
-	count, err := io.Copy(io.MultiWriter(q.file, hash), io.LimitReader(source, limit+1))
+	destination := &packagebucket.Destination{Writer: q.file}
+	count, err := io.Copy(io.MultiWriter(destination, hash), io.LimitReader(source, limit+1))
 	if err != nil {
 		q.discard()
+		if destination.Err != nil {
+			return nil, s.writeFailure(destination.Err)
+		}
 		return nil, ErrInvalid
 	}
 	if count > limit {
@@ -139,7 +154,7 @@ func (s *Store) quarantine() (*quarantine, error) {
 	name := ".quarantine-" + id.String()
 	file, err := s.root.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
-		return nil, ErrAdmissionUnavailable
+		return nil, s.writeFailure(err)
 	}
 	return &quarantine{store: s, name: name, file: file}, nil
 }
@@ -163,10 +178,12 @@ func (q *quarantine) share() error {
 	if q.store.bucket == nil || q.shared {
 		return nil
 	}
-	if err := q.store.bucket.Put(q.digest, q.file, q.size); err != nil {
-		return ErrAdmissionUnavailable
+	wrote, err := q.store.bucket.PutWithResult(q.digest, q.file, q.size)
+	if err != nil {
+		return q.store.writeFailure(err)
 	}
 	q.shared = true
+	q.wrote = wrote
 	return nil
 }
 
@@ -177,17 +194,23 @@ func (q *quarantine) publish() error {
 	if err := q.share(); err != nil {
 		return err
 	}
-	return q.keep()
+	if err := q.keep(); err != nil {
+		return err
+	}
+	if q.wrote {
+		q.store.writes.Observe(nil)
+	}
+	return nil
 }
 
 // keep makes the quarantined bytes the directory's object for their digest.
 func (q *quarantine) keep() error {
 	// Publish only an inode whose final mode and contents are already synced.
 	if err := q.file.Chmod(packageObjectMode); err != nil {
-		return ErrAdmissionUnavailable
+		return q.store.writeFailure(err)
 	}
 	if err := q.store.syncFile(q.file); err != nil {
-		return ErrAdmissionUnavailable
+		return q.store.writeFailure(err)
 	}
 	// Close can report a delayed write failure. Check it before linking
 	// the object, leaving the private name for discard on either outcome.
@@ -197,15 +220,22 @@ func (q *quarantine) keep() error {
 		return ErrAdmissionUnavailable
 	}
 	name := hex.EncodeToString(q.digest[:])
-	if err := q.store.root.Link(q.name, name); err != nil {
+	if err := q.store.root.Link(q.name, name); err == nil {
+		if q.store.bucket == nil {
+			q.wrote = true
+		}
+	} else {
 		if !errors.Is(err, os.ErrExist) {
-			return ErrAdmissionUnavailable
+			return q.store.writeFailure(err)
 		}
 		existing, err := q.store.openLocal(q.digest, q.size)
 		if err != nil && q.store.bucket != nil {
 			// Only this node's copy is damaged, and these bytes are the bucket's.
-			if q.store.root.Remove(name) != nil || q.store.root.Link(q.name, name) != nil {
-				return ErrAdmissionUnavailable
+			if err := q.store.root.Remove(name); err != nil {
+				return q.store.writeFailure(err)
+			}
+			if err := q.store.root.Link(q.name, name); err != nil {
+				return q.store.writeFailure(err)
 			}
 			return q.store.syncRoot()
 		}
@@ -215,7 +245,7 @@ func (q *quarantine) keep() error {
 		syncErr := q.store.syncFile(existing)
 		closeErr := existing.Close()
 		if syncErr != nil || closeErr != nil {
-			return ErrAdmissionUnavailable
+			return q.store.writeFailure(errors.Join(syncErr, closeErr))
 		}
 	}
 	// An existing link may have just been made by another upload, which has
@@ -226,12 +256,12 @@ func (q *quarantine) keep() error {
 func (s *Store) syncRoot() error {
 	directory, err := s.root.Open(".")
 	if err != nil {
-		return ErrAdmissionUnavailable
+		return s.writeFailure(err)
 	}
 	syncErr := s.syncFile(directory)
 	closeErr := directory.Close()
 	if syncErr != nil || closeErr != nil {
-		return ErrAdmissionUnavailable
+		return s.writeFailure(errors.Join(syncErr, closeErr))
 	}
 	return nil
 }
