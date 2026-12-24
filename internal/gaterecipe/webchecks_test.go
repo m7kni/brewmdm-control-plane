@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -31,7 +32,7 @@ func ciStep(t *testing.T, path, jobID, name string) workflowStep {
 // external test dependency that only that tag imports.
 func TestWebChecksPrefetchSelectsTheBundleTag(t *testing.T) {
 	t.Parallel()
-	step := ciStep(t, ".github/workflows/ci.yml", "web-checks", bundleDepsStep)
+	step := ciStep(t, ".github/workflows/ci.yml", "web-unit", bundleDepsStep)
 	command := strings.TrimSuffix(strings.TrimSpace(step.Run), " </dev/null")
 	args, ok := strings.CutPrefix(command, "just ")
 	if !ok {
@@ -48,19 +49,61 @@ func TestWebChecksPrefetchSelectsTheBundleTag(t *testing.T) {
 func TestWebChecksBundleCheckSurvivesUnrelatedFailures(t *testing.T) {
 	t.Parallel()
 	const ci = ".github/workflows/ci.yml"
-	if setup := ciStep(t, ci, "web-checks", "Verify just comes from the runner image"); setup.ID != "verify-just" {
+	if setup := ciStep(t, ci, "web-unit", "Verify just comes from the runner image"); setup.ID != "verify-just" {
 		t.Errorf("last setup step id = %q, want verify-just", setup.ID)
 	}
-	deps := ciStep(t, ci, "web-checks", bundleDepsStep)
-	if want := "${{ !cancelled() && steps.verify-just.outcome == 'success' }}"; deps.If != want {
+	if setup := ciStep(t, ci, "web-unit", "Set up Go"); setup.ID != "bundle-go" ||
+		setup.If != "${{ !cancelled() && startsWith(matrix.shard, '1/') && steps.verify-just.outcome == 'success' }}" {
+		t.Errorf("bundle Go setup must run on the first shard even if the SPA tests fail: %+v", setup)
+	}
+	deps := ciStep(t, ci, "web-unit", bundleDepsStep)
+	if want := "${{ !cancelled() && steps.bundle-go.outcome == 'success' }}"; deps.If != want {
 		t.Errorf("prefetch if = %q, want %q", deps.If, want)
 	}
 	if deps.ID != "console-bundle-go-deps" {
 		t.Errorf("prefetch id = %q, want console-bundle-go-deps", deps.ID)
 	}
-	check := ciStep(t, ci, "web-checks", bundleCheckStep)
+	check := ciStep(t, ci, "web-unit", bundleCheckStep)
 	if want := "${{ !cancelled() && steps.console-bundle-go-deps.outcome == 'success' }}"; check.If != want {
 		t.Errorf("bundle check if = %q, want %q", check.If, want)
+	}
+}
+
+func TestCIWebShardsCoverEveryDiscoveredTest(t *testing.T) {
+	t.Parallel()
+	const path = ".github/workflows/ci.yml"
+	var ci workflowFile
+	readYAML(t, path, &ci)
+	job := ci.Jobs["web-unit"]
+	var shards []string
+	matrix := job.Strategy.Matrix["shard"]
+	if err := matrix.Decode(&shards); err != nil || len(shards) < 2 || job.If != ci.Jobs["web-checks"].If ||
+		job.Strategy.FailFast == nil || *job.Strategy.FailFast {
+		t.Fatalf("web matrix must run all its shards on the same events as web checks: %v, %v", job, err)
+	}
+	step := ciStep(t, path, "web-unit", "Test SPA")
+	if step.Run != `just test-web --with-deps "$SHARD" </dev/null` || step.Env["SHARD"] != "${{ matrix.shard }}" {
+		t.Fatalf("web matrix does not reach the test runner: %+v", step)
+	}
+	list := func(shard ...string) []string {
+		t.Helper()
+		args := append([]string{"web/scripts/run-unit-tests.mjs", "--list"}, shard...)
+		cmd := exec.CommandContext(t.Context(), "node", args...) // #nosec G204 -- fixed runner and shard from checked-in CI.
+		cmd.Dir = repoRoot
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("list web tests %v: %v\n%s", shard, err, out)
+		}
+		return strings.Split(strings.TrimSuffix(string(out), "\n"), "\n")
+	}
+	want := list()
+	var got []string
+	for _, shard := range shards {
+		got = append(got, list("--shard="+shard)...)
+	}
+	slices.Sort(got)
+	if !slices.Equal(want, got) {
+		t.Errorf("the CI matrix covers %d files, want all %d files exactly once", len(got), len(want))
 	}
 }
 

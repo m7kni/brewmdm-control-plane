@@ -188,3 +188,25 @@ func init() { db.Exec(ctx, "DELETE FROM stale") }
 		t.Fatalf("regeneration differs: %v", err)
 	}
 }
+
+func TestDeliveryAttributionRequiresConstantSQL(t *testing.T) {
+	t.Parallel()
+	root := t.TempDir()
+	writeFixture(t, root, "internal/auth/expression.go", `package auth
+const DeliveryPrincipalSQL = "(" + principal + ")"`)
+	writeFixture(t, root, "internal/auth/facts.go", `package auth
+const principal = "SELECT 1"`)
+	writeFixture(t, root, "internal/delivery/poll.go", `package delivery
+import "github.com/m7kni/brewmdm-control-plane/internal/auth"
+func Poll(ctx, db any, suffix string) {
+ db.QueryRow(ctx, "SELECT " + auth.DeliveryPrincipalSQL + " FROM queue")
+ db.QueryRow(ctx, "SELECT " + auth.DeliveryPrincipalSQL + suffix)
+}`)
+	got, err := addHandwritten(root, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got["SELECT (SELECT 1) FROM queue"].name != "delivery.Poll" {
+		t.Fatalf("registered %v", got)
+	}
+}

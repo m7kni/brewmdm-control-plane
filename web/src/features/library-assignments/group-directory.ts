@@ -21,13 +21,15 @@ export interface GroupDirectory {
 /** Every device group the session can read, followed page by page. */
 export async function loadGroupDirectory(
   api: Pick<DeviceGroupsAPI, 'list'> = createDeviceGroupsAPI(),
+  kind?: 'static' | 'dynamic',
 ): Promise<GroupDirectory> {
   const groups: GroupOption[] = []
   let cursor: string | undefined
   for (let page = 0; page < groupDirectoryPageLimit; page += 1) {
     const read = await api.list(cursor === undefined ? {} : { cursor })
     for (const group of read.items)
-      groups.push({ id: group.id, name: group.name })
+      if (kind === undefined || group.kind === kind)
+        groups.push({ id: group.id, name: group.name })
     if (read.nextCursor === null) return { groups, complete: true }
     cursor = read.nextCursor
   }

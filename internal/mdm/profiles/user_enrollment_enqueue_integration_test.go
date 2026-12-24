@@ -3,6 +3,7 @@ package profiles
 import (
 	"context"
 	"errors"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"testing"
 	"time"
 
@@ -31,7 +32,7 @@ func TestEnqueueProfileCommandRefusesUserEnrollmentBeforeQueueing(t *testing.T) 
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = enqueueProfileCommand(ctx, store, tx, scope, enrolment, uuid.New(), 1, uuid.New(), uuid.New(), uuid.Nil, uuid.NewString(), requestType, []byte("<plist/>"), time.Now())
+		_, err = enqueueProfileCommand(ctx, store, tx, scope, commandorigin.Automatic("profile assignment"), enrolment, uuid.New(), 1, uuid.New(), uuid.New(), uuid.Nil, uuid.NewString(), requestType, []byte("<plist/>"), time.Now())
 		return err
 	}
 	queued := func(enrolment uuid.UUID) int {

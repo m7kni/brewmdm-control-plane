@@ -89,6 +89,10 @@ func TestInventoryEnqueueUsesPersistedPlatformQueries(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			var personal bool
+			if err := h.ApplicationPool().QueryRow(ctx, `SELECT requested_by_user_id=$2 AND request_authority=$3 FROM mdm_commands WHERE command_uuid=$1`, d.CommandUUID, session.UserID, authz.OperationsCreate).Scan(&personal); err != nil || !personal {
+				t.Fatalf("inventory requester = %t, %v", personal, err)
+			}
 			var raw []byte
 			if err := h.ApplicationPool().QueryRow(ctx, `SELECT raw_payload FROM mdm_commands WHERE command_uuid=$1`, d.CommandUUID).Scan(&raw); err != nil {
 				t.Fatal(err)

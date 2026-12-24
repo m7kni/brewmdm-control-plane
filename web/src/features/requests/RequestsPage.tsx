@@ -1,3 +1,4 @@
+import { useLivePage } from '../../lib/use-live-page'
 import { localPageSize } from '../../components/local-table-page'
 import { NativeSelect } from '@m7kni/ui'
 import {
@@ -221,9 +222,29 @@ export function RequestsPage() {
   const requestsRequestGuard = useRef(createRequestsListRequestGuard())
   const contentAvailableRef = useRef(false)
 
+  const {
+    status: liveStatus,
+    received,
+    invalidate,
+  } = useLivePage(
+    mayRead && requestsAvailable && !busy && state !== 'loading',
+    (options) => api.listRequests(requestQuery, options),
+    (page) => {
+      setRequests(page.items)
+      setRequestNextCursor(page.nextCursor)
+      setLimits(page.limits)
+      setRequestsFailure(null)
+    },
+    () => {
+      setRequests([])
+      setRequestsAvailable(false)
+      setLimits(null)
+    },
+  )
   const load = useCallback(
     async (preserveCurrent = false): Promise<boolean> => {
       if (!mayRead) return false
+      invalidate()
       const retainExisting = preserveCurrent && contentAvailableRef.current
       const loadRequest = loadRequestGuard.current.begin()
       const catalogueRequest = catalogueRequestGuard.current.begin()
@@ -267,6 +288,7 @@ export function RequestsPage() {
           setCatalogueAvailable(true)
         }
         if (requestsResult.status === 'fulfilled') {
+          received()
           setRequests(requestsResult.value.items)
           setRequestNextCursor(requestsResult.value.nextCursor)
           setLimits(requestsResult.value.limits)
@@ -305,7 +327,7 @@ export function RequestsPage() {
         return false
       }
     },
-    [api, catalogueQuery, mayRead, requestQuery],
+    [api, catalogueQuery, mayRead, requestQuery, received, invalidate],
   )
 
   const loadRef = useRef(load)
@@ -314,11 +336,12 @@ export function RequestsPage() {
   useEffect(() => {
     void load()
     return () => {
+      invalidate()
       loadRequestGuard.current.begin()
       catalogueRequestGuard.current.begin()
       requestsRequestGuard.current.begin()
     }
-  }, [load])
+  }, [load, invalidate])
 
   if (!deviceGroupScoped && !mayRead && hasCapability('fleet.read'))
     return (
@@ -365,6 +388,7 @@ export function RequestsPage() {
     if (!mayManage || busy) return
     const mutation = ++mutationGeneration.current
     activeMutation.current = mutation
+    invalidate()
     setBusy(true)
     setNotice(null)
     try {
@@ -443,6 +467,7 @@ export function RequestsPage() {
       return
     const mutation = ++mutationGeneration.current
     activeMutation.current = mutation
+    invalidate()
     setBusy(true)
     setNotice(null)
     try {
@@ -495,6 +520,7 @@ export function RequestsPage() {
     if (rejectionTarget === null || busy) return
     const mutation = ++mutationGeneration.current
     activeMutation.current = mutation
+    invalidate()
     setBusy(true)
     setNotice(null)
     try {
@@ -527,6 +553,7 @@ export function RequestsPage() {
     }
     if (catalogueNextCursor === null) return
     const request = catalogueRequestGuard.current.begin()
+    invalidate()
     setBusy(true)
     setNotice(null)
     try {
@@ -550,6 +577,7 @@ export function RequestsPage() {
   async function loadRequestMore() {
     if (requestNextCursor === null || busy) return
     const request = requestsRequestGuard.current.begin()
+    invalidate()
     setBusy(true)
     setNotice(null)
     setRequestMoreFailure(null)
@@ -559,6 +587,7 @@ export function RequestsPage() {
         cursor: requestNextCursor,
       })
       if (!requestsRequestGuard.current.isCurrent(request)) return
+      received(true)
       setRequests((current) => [...current, ...page.items])
       setRequestNextCursor(page.nextCursor)
       setRequestMoreFailure(null)
@@ -827,6 +856,7 @@ export function RequestsPage() {
           <div className="ui-panel__heading">
             <p className="ui-panel__eyebrow">Lifecycle</p>
             <h2 className="ui-panel__title">Requests</h2>
+            {liveStatus && <p>{liveStatus}</p>}
           </div>
         </header>
         {state === 'loading' ? (

@@ -15,8 +15,9 @@ import (
 var document []byte
 
 type limits struct {
-	MaximumMessageBytes     int   `json:"maximum_message_bytes"`
-	MaximumOperationSeconds int64 `json:"maximum_operation_seconds"`
+	MaximumWarningWriteMilliseconds int64 `json:"maximum_warning_write_milliseconds"`
+	MaximumMessageBytes             int   `json:"maximum_message_bytes"`
+	MaximumOperationSeconds         int64 `json:"maximum_operation_seconds"`
 }
 
 func decode(raw []byte) (limits, error) {
@@ -53,6 +54,9 @@ func decode(raw []byte) (limits, error) {
 	if result.MaximumMessageBytes <= 0 || result.MaximumMessageBytes == int(^uint(0)>>1) || result.MaximumOperationSeconds <= 0 || result.MaximumOperationSeconds > math.MaxInt64/int64(time.Second) {
 		return result, errors.New("invalid check-in limits")
 	}
+	if result.MaximumWarningWriteMilliseconds <= 0 || result.MaximumWarningWriteMilliseconds >= result.MaximumOperationSeconds*1000 {
+		return result, errors.New("invalid check-in warning write limit")
+	}
 	return result, nil
 }
 
@@ -71,4 +75,9 @@ func MaximumMessageBytes() int { return configured.MaximumMessageBytes }
 // including preparation, held-resource waits and the outer commit.
 func MaximumOperationDuration() time.Duration {
 	return time.Duration(configured.MaximumOperationSeconds) * time.Second
+}
+
+// MaximumWarningWriteDuration bounds best-effort health writes on the reply path.
+func MaximumWarningWriteDuration() time.Duration {
+	return time.Duration(configured.MaximumWarningWriteMilliseconds) * time.Millisecond
 }

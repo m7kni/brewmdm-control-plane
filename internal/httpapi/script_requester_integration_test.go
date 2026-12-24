@@ -160,6 +160,9 @@ func TestRunNowThatEndedNeedsAskingAgain(t *testing.T) {
 	f.wantWork(t, "without the right", f.fresh(t, mac))
 	f.role(t, person, authz.Operator)
 	f.wantWork(t, "with the right back", f.fresh(t, mac))
+	if f.count(t, `SELECT count(*) FROM audit_events WHERE event_type='operation.target.terminal' AND subject_id=$1 AND data->>'operationId'=$2`, mac.id, first) != 1 {
+		t.Fatal("missing script closure audit")
+	}
 	second := f.request(t, person, f.script, mac)
 	if second == first {
 		t.Fatal("asking again reused the run that ended")

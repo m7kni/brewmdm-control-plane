@@ -2,6 +2,7 @@ package deviceread
 
 import (
 	"encoding/json"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"slices"
 	"testing"
 	"time"
@@ -47,7 +48,7 @@ func TestNetworkPowerBackupInventoryFromAcknowledgedDeviceReply(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := queue.Enqueue(ctx, command.QueueCommand{EnrolmentID: tc.device.enrolment, UUID: id, RequestType: "DeviceInformation", Raw: raw, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+		if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), command.QueueCommand{EnrolmentID: tc.device.enrolment, UUID: id, RequestType: "DeviceInformation", Raw: raw, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 			t.Fatal(err)
 		}
 		reply, err := queue.ReportAndNext(ctx, tc.device.enrolment, command.Result{Status: "Idle"})

@@ -14,14 +14,14 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
-
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
+	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/targetplatform"
+	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
 )
 
 var (
@@ -48,6 +48,7 @@ type Definition struct {
 	Name         string `json:"name"`
 	ValueType    string `json:"valueType"`
 	AdminSet     bool   `json:"adminSet,omitempty"`
+	ReadOnly     bool   `json:"readOnly,omitempty"`
 	// Script, when set, computes the value on each Mac. Adding, changing or
 	// removing it also needs scripts.manage.
 	Script *Script `json:"script,omitempty"`
@@ -111,9 +112,35 @@ func (s *Service) Create(ctx context.Context, session auth.Session, expectedRevi
 	}
 	var result Definitions
 	err = store.WithTx(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
-		actor, err := fresh(ctx, tx, session, authz.Capability("custom-attributes.manage"), s.now().UTC())
+		// Fleet-wide publication can overlap a scheduled evaluation, which
+		// rechecks the definition revision before publishing its roster. A
+		// limited publisher must take the lease before locking authority.
+		user, err := canonicalid.Read(session.UserID)
+		if err != nil {
+			return ErrForbidden
+		}
+		var scoped bool
+		if err := tx.QueryRow(ctx, `SELECT device_scope_restricts($1)`, user).Scan(&scoped); err != nil {
+			return ErrUnavailable
+		}
+		if scoped {
+			if err := secrettarget.LockGroupDelivery(ctx, tx); err != nil {
+				return ErrUnavailable
+			}
+		}
+		actor, err := fresh(ctx, tx, session, authz.CustomAttributesManage, s.now().UTC())
 		if err != nil {
 			return err
+		}
+		if !scoped {
+			// The authority lock now excludes scope assignments. If one
+			// arrived since admission, refuse instead of reversing the locks.
+			if err := tx.QueryRow(ctx, `SELECT device_scope_restricts($1)`, actor).Scan(&scoped); err != nil {
+				return ErrUnavailable
+			}
+			if scoped {
+				return ErrForbidden
+			}
 		}
 		// The revision test and the increment are one statement, so two
 		// publishes built from the same revision cannot both succeed: the row
@@ -133,6 +160,15 @@ func (s *Service) Create(ctx context.Context, session auth.Session, expectedRevi
 		// A definition that leaves the set takes its script with it: it is no
 		// longer in authored, so its script counts as removed.
 		scriptChanged := scriptChanges(currentScript, authored, definitions)
+		facts, err := secrettarget.AccessFacts(ctx, tx, actor.String())
+		if err != nil {
+			return ErrUnavailable
+		}
+		if len(facts) > 0 {
+			if err := checkDefinitionChanges(ctx, tx, definitions, scriptChanged, facts); err != nil {
+				return err
+			}
+		}
 		if len(scriptChanged) > 0 {
 			if err := requireScriptAuthority(ctx, tx, session, s.now().UTC()); err != nil {
 				return err
@@ -170,6 +206,7 @@ func (s *Service) Create(ctx context.Context, session auth.Session, expectedRevi
 			return ErrUnavailable
 		}
 		result = Definitions{Revision: uint64(revision), IssuedAt: issuedAt, Definitions: withScripts(definitions, published)}
+		markReadOnly(result.Definitions, facts)
 		return nil
 	})
 	if err != nil {
@@ -316,8 +353,12 @@ func (s *Service) list(ctx context.Context, session auth.Session, deviceID *uuid
 	if s == nil || s.pool == nil || ctx == nil {
 		return Definitions{}, nil, ErrInvalidInput
 	}
-	if err := s.authorize(ctx, session, authz.Capability("custom-attributes.read")); err != nil {
+	if err := s.authorize(ctx, session, authz.CustomAttributesRead); err != nil {
 		return Definitions{}, nil, err
+	}
+	facts, err := secrettarget.AccessFacts(ctx, s.pool, session.UserID)
+	if err != nil {
+		return Definitions{}, nil, ErrUnavailable
 	}
 	var result Definitions
 	var raw []byte
@@ -351,6 +392,7 @@ func (s *Service) list(ctx context.Context, session auth.Session, deviceID *uuid
 			}
 		}
 	}
+	markReadOnly(result.Definitions, facts)
 	// Keep historical agent values visible, but a newer report that omits a
 	// value does not confirm it. Stored script observations keep their own
 	// freshness; they do not depend on the standalone agent report.
@@ -398,6 +440,53 @@ func (s *Service) skippedByScripts(ctx context.Context) (skipped []targetplatfor
 		return err
 	})
 	return skipped, err
+}
+
+func markReadOnly(definitions []Definition, facts map[string]bool) {
+	for i, d := range definitions {
+		definitions[i].ReadOnly = facts[secrettarget.CustomAttributeFactPrefix+d.DefinitionID]
+	}
+}
+
+// A publication replaces the set. Compare both sides under the revision
+// lock so withdrawal, restoration and source changes count as edits.
+func checkDefinitionChanges(ctx context.Context, tx pgx.Tx, next []Definition, scriptChanged []string, facts map[string]bool) error {
+	protected := func(id string) bool { return facts[secrettarget.CustomAttributeFactPrefix+id] }
+	if slices.ContainsFunc(scriptChanged, protected) {
+		return ErrForbidden
+	}
+	var raw []byte
+	var admins []string
+	err := tx.QueryRow(ctx, latestDefinitions).Scan(&raw, &admins)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return ErrUnavailable
+	}
+	prior := map[string]Definition{}
+	if len(raw) > 0 {
+		doc, err := protocol.DecodeCustomAttributeDefinitionsV1(raw)
+		if err != nil {
+			return ErrUnavailable
+		}
+		for _, d := range doc.Definitions {
+			if protected(d.DefinitionID) {
+				prior[d.DefinitionID] = Definition{Name: d.Name, ValueType: d.ValueType, AdminSet: slices.Contains(admins, d.DefinitionID)}
+			}
+		}
+	}
+	for _, d := range next {
+		if !protected(d.DefinitionID) {
+			continue
+		}
+		old, ok := prior[d.DefinitionID]
+		if !ok || old.Name != d.Name || old.ValueType != d.ValueType || old.AdminSet != d.AdminSet {
+			return ErrForbidden
+		}
+		delete(prior, d.DefinitionID)
+	}
+	if len(prior) > 0 {
+		return ErrForbidden
+	}
+	return nil
 }
 
 func (s *Service) authorize(ctx context.Context, session auth.Session, capability authz.Capability) error {

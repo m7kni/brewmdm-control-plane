@@ -122,7 +122,11 @@ func (service *IngestService) Ingest(ctx context.Context, tx pgx.Tx, input Inges
 	}
 	var boundReplyKey uuid.UUID
 	if input.RequestType == "RotateFileVaultKey" {
-		err := tx.QueryRow(ctx, `SELECT reply_key_id FROM mdm_filevault_rotations WHERE command_id=$1 AND device_channel_id=$2 AND enrolment_id=$3 AND state IN ('in_flight','queued')`, input.CommandID, input.DeviceChannelID, input.EnrolmentID).Scan(&boundReplyKey)
+		err := tx.QueryRow(ctx, `SELECT reply_key_id FROM mdm_filevault_rotations r
+ WHERE command_id=$1 AND device_channel_id=$2 AND enrolment_id=$3
+ AND (state IN ('in_flight','queued') OR (state='unknown_outcome' AND EXISTS (
+ SELECT FROM mdm_enrolment_queue q WHERE q.command_id=r.command_id AND q.enrolment_id=r.enrolment_id
+ AND q.closed_reason='requester-ended' AND q.attempts>0)))`, input.CommandID, input.DeviceChannelID, input.EnrolmentID).Scan(&boundReplyKey)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
@@ -756,7 +760,7 @@ func (service *IngestService) failNotApplied(ctx context.Context, tx pgx.Tx, inp
 func (service *IngestService) failRotateSameKey(ctx context.Context, tx pgx.Tx, input IngestInput, current *prkRow) error {
 	var rotationID uuid.UUID
 	var fromGeneration int64
-	err := tx.QueryRow(ctx, `UPDATE mdm_filevault_rotations SET state='failed',acknowledged_at=$2,completed_at=$2 WHERE command_id=$1 AND state IN ('queued','in_flight') RETURNING id,from_prk_generation`, input.CommandID, input.ReceivedAt).Scan(&rotationID, &fromGeneration)
+	err := tx.QueryRow(ctx, `UPDATE mdm_filevault_rotations SET state='failed',acknowledged_at=$2,completed_at=$2 WHERE command_id=$1 AND state IN ('queued','in_flight','unknown_outcome') RETURNING id,from_prk_generation`, input.CommandID, input.ReceivedAt).Scan(&rotationID, &fromGeneration)
 	if err != nil {
 		return err
 	}

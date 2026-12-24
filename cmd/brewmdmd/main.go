@@ -214,7 +214,7 @@ func logStartupFailureWithAttributes(output io.Writer, err error, disclosure []a
 	}
 	if rule != "" {
 		attributes = append(attributes, "error.cause", string(rule))
-		outcome := schemaCLIOutcome(rule)
+		outcome := schemaCLIOutcome(rule, err)
 		if outcome != "" {
 			attributes = append(attributes, "error.outcome", outcome)
 		}

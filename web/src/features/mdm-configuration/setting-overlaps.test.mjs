@@ -46,6 +46,8 @@ const { parseMDMConfiguration, parseGroupSettingOverlaps } =
   await server.ssrLoadModule('/src/features/mdm-configuration/parser.ts')
 
 const configuration = parseMDMConfiguration(fixture)
+const renderNotice = (notice) =>
+  renderToStaticMarkup(createElement(MemoryRouter, null, notice))
 
 test('the effective configuration marks the source that sets an overlapping setting and lists both payloads', () => {
   const rows = effectiveRows(configuration)
@@ -180,11 +182,15 @@ test('after an assignment the warning names the assigned payload, the other payl
   assert.deepEqual(reads, ['device-one', 'device-clean', 'device-unreadable'])
   assert.equal(warnings.length, 1)
   assert.equal(warnings[0].enrolmentId, 'device-one')
-  const markup = renderToStaticMarkup(
+  const markup = renderNotice(
     createElement(SettingOverlapWarnings, { warnings }),
   )
   assert.match(markup, /role="status"/u)
   assert.match(markup, /The assignment was made/u)
+  assert.match(
+    markup,
+    /href="\/devices\/enrolments\/device-one\?tab=configuration#effective-configuration"/u,
+  )
   assert.match(
     markup,
     /Passcode baseline \(declaration com\.apple\.configuration\.passcode\.settings MinimumLength\) and com\.example\.layer\.passcode \(profile com\.apple\.mobiledevice\.passwordpolicy minLength\) both set MinimumLength\./u,
@@ -208,9 +214,7 @@ test('after an assignment the warning names the assigned payload, the other payl
       [],
     )
   assert.equal(
-    renderToStaticMarkup(
-      createElement(SettingOverlapWarnings, { warnings: [] }),
-    ),
+    renderNotice(createElement(SettingOverlapWarnings, { warnings: [] })),
     '',
   )
 })
@@ -265,7 +269,7 @@ test('a read made while the layer evaluation is pending is repeated until it fin
     [1, false, true],
   ])
   assert.equal(slept.length, 2)
-  const checking = renderToStaticMarkup(
+  const checking = renderNotice(
     createElement(SettingOverlapWarnings, {
       warnings: [],
       evaluation: 'checking',
@@ -293,7 +297,7 @@ test('the pending re-read is bounded, says so when unfinished and stops on unmou
   assert.equal(states.length, 21)
   assert.equal(states.at(-1), true)
   assert.ok(states.slice(0, -1).every((finished) => !finished))
-  const unfinished = renderToStaticMarkup(
+  const unfinished = renderNotice(
     createElement(SettingOverlapWarnings, {
       warnings: [],
       evaluation: 'unfinished',
@@ -372,7 +376,7 @@ const groupView = (overrides = {}) => ({
 })
 const readState = (view, finished = true) => ({ kind: 'read', view, finished })
 const renderGroup = (state) =>
-  renderToStaticMarkup(createElement(GroupSettingOverlapWarnings, { state }))
+  renderNotice(createElement(GroupSettingOverlapWarnings, { state }))
 
 test('a group assignment warning names both payloads and the key for each affected member', () => {
   const view = parseGroupSettingOverlaps(groupView())
@@ -654,7 +658,7 @@ test('a cohort publish lists an all-devices claim of the same declaration and ne
   )
   assert.match(
     markup,
-    /href="\/devices\/enrolments\/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb\?tab=configuration"/u,
+    /href="\/devices\/enrolments\/bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb\?tab=configuration#effective-configuration"/u,
   )
   assert.doesNotMatch(markup, /No overlapping settings found/u)
   assert.throws(() =>
@@ -735,9 +739,7 @@ test('the warning after an assignment names the payload, the other profile and w
       },
     })
     assert.equal(state.clashes.length, expected)
-    const markup = renderToStaticMarkup(
-      createElement(SettingOverlapWarnings, state),
-    )
+    const markup = renderNotice(createElement(SettingOverlapWarnings, state))
     assert.equal(markup.includes(clashSentence), expected === 1)
     assert.doesNotMatch(markup, /rules for that setting/)
   }

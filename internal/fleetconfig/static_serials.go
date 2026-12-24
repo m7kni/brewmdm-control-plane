@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/groups"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/layercompose"
@@ -47,6 +48,15 @@ func canonicalSerialGroup(v any, limits Limits) (serialStaticSpec, error) {
 	}
 	if decodeValue(v, &s) != nil || display(s.Name, s.Description) != nil || limits.MaximumTargets < 0 || len(s.SerialNumbers)+len(s.OmittedMembers) > limits.MaximumTargets {
 		return s, invalid()
+	}
+	if s.LayerPriority != nil {
+		priorityLimits, err := adminapi.CohortLimitsV1()
+		if err != nil {
+			return s, failure("unavailable")
+		}
+		if !priorityLimits.AllowsGroupLayerPriority(int(*s.LayerPriority)) {
+			return s, invalid()
+		}
 	}
 	if s.OmittedMembers != nil && len(s.OmittedMembers) == 0 {
 		return s, invalid()

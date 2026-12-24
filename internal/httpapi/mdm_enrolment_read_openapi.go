@@ -225,6 +225,7 @@ func addMDMEnrolmentReadOpenAPI(document map[string]any, oidcOnly bool) {
 	}
 	schemas["MDMEnrolmentDeclarativeChannel"] = enrolmentDeclarativeChannelSchema()
 	schemas["MDMFleetEnrolmentDetail"] = closedOpenAPIObject([]string{"enrolment", "inventory", "declarativeStatus", "deviceFacts", "actions", "lostMode", "settingsCommands", "channelHold", "personallyOwned", "installedApplications", "certificates"}, map[string]any{"agentPackages": agentPackageHistorySchema(), "agentPackagesTruncated": agentPackageHistoryTruncatedSchema(), "installedApplications": installedApplications, "certificates": certificates, "enrolment": summary, "inventory": inventory, "inventoryAnswers": inventoryAnswers, "intendedDeviceName": intendedDeviceName, "declarativeStatus": map[string]any{"enum": []string{"observed", "unavailable"}}, "deviceFacts": map[string]any{"$ref": "#/components/schemas/MDMTypedDeviceFacts"}, "actions": map[string]any{"type": "array", "items": action}, "lostMode": lostMode, "settingsCommands": settingsCommands, "channelHold": channelHold, "personallyOwned": map[string]any{"type": "boolean"}, "managementApp": closedOpenAPIObject([]string{"appVersion", "lastSeenAt"}, map[string]any{"appVersion": map[string]any{"type": []string{"string", "null"}}, "lastSeenAt": map[string]any{"type": "string", "format": "date-time"}}), "fileVaultReveal": fileVaultReveal, "enrolledBy": enrolledBy, "identity": identity, "removeManagement": removeManagement,
+		"checkInWarning":            map[string]any{"type": "string", "enum": []string{"certificate", "request"}},
 		"managedMigration":          managedMigration,
 		"activationLockAtEnrolment": activationLockAtEnrolment,
 		"timeZoneAtEnrolment":       timeZoneAtEnrolment,
@@ -270,7 +271,7 @@ func addMDMEnrolmentReadOpenAPI(document map[string]any, oidcOnly bool) {
 	})
 	command := closedOpenAPIObject([]string{"commandUuid", "requestType", "queuedAt", "state", "failure"}, map[string]any{
 		"commandUuid": map[string]any{"type": "string"}, "requestType": map[string]any{"type": "string"}, "queuedAt": timestamp,
-		"state":   map[string]any{"enum": []string{"queued", "sent", "acknowledged", "failed", "deferred", "parked", "expired", "cancelled"}},
+		"state":   map[string]any{"enum": []string{"queued", "sent", "acknowledged", "failed", "deferred", "parked", "expired", "cancelled", "requester-ended"}},
 		"failure": map[string]any{"oneOf": []any{failure, null}},
 	})
 	schemas["MDMCommandHistoryPage"] = closedOpenAPIObject([]string{"commands", "nextCursor"}, map[string]any{

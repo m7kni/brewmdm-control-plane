@@ -307,6 +307,9 @@ test('first Mac setup leads from the dashboard through push to a manual profile'
   })
   await page.getByRole('button', { name: 'Save push certificate' }).click()
   await expect(page.getByText(/Recorded certificate: unexpired/)).toBeVisible()
+  await expect
+    .soft(page.getByRole('link', { name: 'Enrol an iPhone or iPad manually' }))
+    .toHaveAttribute('href', '/devices/enrolment?platform=ios&method=profile')
   const enrol = page.getByRole('link', { name: 'Enrol a Mac manually' })
   await expect(enrol).toBeVisible()
   await enrol.click()
@@ -347,4 +350,150 @@ test('first Mac profile explains prerequisites, an empty history and an unavaila
   await expect(
     page.getByRole('heading', { name: 'Push certificate onboarding' }),
   ).toBeVisible()
+})
+
+test('first iPhone separates a manual profile from account-driven sign-in', async ({
+  page,
+}) => {
+  await page.goto('/devices/enrolment')
+  await page.getByText('iPhone or iPad', { exact: true }).click()
+  const content = page.locator('#console-content')
+  await expect(
+    content.getByRole('button', {
+      name: 'Download iPhone/iPad enrolment profile',
+    }),
+  ).toBeVisible()
+  await expect
+    .soft(
+      content.getByRole('link', { name: 'Check the Apple push certificate' }),
+    )
+    .toHaveAttribute('href', '/settings/mdm-onboarding')
+  await expect.soft(content).toContainText('Profile Downloaded')
+  await expect(content).toContainText('Enrol in [organisation name]')
+  await expect
+    .soft(content)
+    .not.toContainText('does not offer new account-driven enrolments')
+  await expect
+    .soft(content.getByRole('link', { name: 'iPhone enrolment settings' }))
+    .toHaveAttribute(
+      'href',
+      '/settings/features#setting-mdm.accountDriven.iphone',
+    )
+  await content.getByRole('link', { name: 'iPad enrolment settings' }).click()
+  await expect(page).toHaveURL(/features#setting-mdm\.accountDriven\.ipad$/u)
+})
+
+test('account-driven enrolment shows where to sign in and how to check discovery', async ({
+  page,
+}) => {
+  await page.route('**/api/v1/settings/runtime', (route) =>
+    route.fulfill({
+      json: {
+        features: [],
+        writeAvailable: true,
+        settings: [
+          {
+            key: 'mdm.accountDriven.iphone',
+            group: 'account-driven-enrolment',
+            groupLabel: 'Account-driven enrolment',
+            label: 'iPhone enrolment',
+            description: 'Choose a mode.',
+            effect: null,
+            kind: 'text',
+            unit: null,
+            minimum: null,
+            maximum: null,
+            maxLength: 4,
+            maxItems: null,
+            default: 'BYOD',
+            value: 'BYOD',
+            isDefault: true,
+            revision: 0,
+            updatedAt: null,
+            updatedBy: null,
+          },
+        ],
+      },
+    }),
+  )
+  await page.goto('/settings/features#setting-mdm.accountDriven.iphone')
+  const group = page.getByRole('region', { name: 'Account-driven enrolment' })
+  await expect(
+    group.getByLabel('iPhone enrolment', { exact: true }),
+  ).toHaveValue('BYOD')
+  await expect.soft(group).toContainText('Sign In to Work or School Account')
+  await expect(
+    group.getByRole('link', { name: 'Check account-driven enrolment setup' }),
+  ).toHaveAttribute('href', /apple-mdm-onboarding\/#account-driven-enrolment$/u)
+})
+
+test('group delivery matches a reported phone name to its enrolment', async ({
+  page,
+}) => {
+  const assignmentId = '33333333-3333-4333-8333-333333333331'
+  const groupId = '33333333-3333-4333-8333-333333333332'
+  const enrolmentId = '33333333-3333-4333-8333-333333333334'
+  await page.route('**/api/v1/mdm/enrolments*', (route) => {
+    const original = consoleAnswer('/api/v1/mdm/enrolments').enrolments[0]
+    return route.fulfill({
+      json: {
+        enrolments: [
+          {
+            ...original,
+            enrolmentId,
+            platform: 'ios',
+            modelFamily: 'iPhone',
+            deviceName: 'Pilot phone',
+            state: 'active',
+          },
+        ],
+        nextCursor: null,
+      },
+    })
+  })
+  await page.route('**/api/v1/mdm/layer-assignments', (route) =>
+    route.fulfill({
+      json: {
+        items: [
+          {
+            assignmentId,
+            groupId,
+            displayName: 'Pilot settings',
+            groupName: 'Pilot group',
+            currentRevision: 1,
+            ownership: null,
+          },
+        ],
+        nextCursor: null,
+      },
+    }),
+  )
+  await page.route(
+    `**/api/v1/mdm/layer-assignments/${assignmentId}/members`,
+    (route) =>
+      route.fulfill({
+        json: {
+          assignmentId,
+          items: [
+            {
+              enrolmentId,
+              deviceName: null,
+              membership: 'member',
+              state: 'effective',
+              selectedRoute: 'imperative',
+              updatedAt: at,
+            },
+          ],
+          nextCursor: null,
+        },
+      }),
+  )
+  await page.goto('/library/configuration/import')
+  await expect(page.getByRole('option', { name: 'Pilot phone' })).toHaveCount(1)
+  await page
+    .getByRole('button', { name: 'View delivery for Pilot settings' })
+    .click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('effective')
+  await expect(dialog).toContainText('Pilot phone')
 })

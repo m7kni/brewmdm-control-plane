@@ -521,8 +521,14 @@ func TestOIDCOnlyCompositionOpenAPIDescribesOnlyWhatItServes(t *testing.T) {
 			t.Errorf("the session view still carries %s", name)
 		}
 	}
-	if len(required) != 9 || len(properties) != 13 {
-		t.Errorf("session view = %d required of %d properties, want 9 of 13", len(required), len(properties))
+	if len(required) != 9 || len(properties) != 15 {
+		t.Errorf("session view = %d required of %d properties, want 9 of 15", len(required), len(properties))
+	}
+	for _, hint := range []string{"appleMDMDisabled", "linuxEnrolmentDisabled"} {
+		field, ok := properties[hint].(map[string]any)
+		if !ok || field["type"] != "boolean" || field["const"] != true || slices.Contains(required, any(hint)) {
+			t.Errorf("OIDC session schema lost its optional positive-only %s member", hint)
+		}
 	}
 	if eligible, ok := properties["deviceDataErasureAuthority"].(map[string]any); !ok || eligible["const"] != true || slices.Contains(required, any("deviceDataErasureAuthority")) {
 		t.Error("OIDC session schema lost its optional positive-only device data erasure authority")

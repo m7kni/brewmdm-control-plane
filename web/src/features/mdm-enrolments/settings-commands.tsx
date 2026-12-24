@@ -561,7 +561,9 @@ export function SettingsCommandActions({
           deleteAllUsers,
           forceDeletion,
         })
+  const selectedItem = selected === null ? undefined : byAction.get(selected)
   const ready =
+    selectedItem?.available === true &&
     request !== null &&
     (selected !== 'clear-restrictions-password' || confirmation === phrase)
   const submit = async () => {
@@ -688,11 +690,14 @@ export function SettingsCommandActions({
               id={ids.name}
               value={name}
               maxLength={settingsCommandLimits.deviceNameBytes}
-              disabled={busy}
+              disabled={busy || !selectedItem?.available}
               autoComplete="off"
               onChange={(event) => edit(setName, event.target.value)}
             />
-            <p>Available on eligible Macs and supervised iPhones and iPads.</p>
+            <p>
+              {selectedItem?.reason ??
+                'Available on eligible Macs and supervised iPhones and iPads.'}
+            </p>
           </>
         ) : null}
         {selected === 'time-zone' ? (

@@ -14,6 +14,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/schema"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 )
@@ -123,7 +124,7 @@ JOIN mdm_profiles profile ON profile.id=COALESCE(assignment.desired_profile_id,a
 	if _, err := tx.Exec(ctx, `INSERT INTO mdm_profile_route_actions(id,assignment_id,generation,action,profile_id,declaration_id,state) VALUES($1,$2,$3,$4,$5,$6,'pending')`, actionID, current.id, generation, action, profileID, nullableUUID(current.declarationID)); err != nil {
 		return Removal{}, err
 	}
-	queueID, err := enqueueProfileCommand(ctx, store, tx, scope, enrolment, current.id, generation, actionID, profileID, current.declarationID, commandUUID, requestType, payload, now)
+	queueID, err := enqueueProfileCommand(ctx, store, tx, scope, commandorigin.Automatic("standing profile assignment"), enrolment, current.id, generation, actionID, profileID, current.declarationID, commandUUID, requestType, payload, now)
 	if err != nil {
 		return Removal{}, err
 	}

@@ -22,6 +22,7 @@ export interface CustomAttributeDefinition {
   readonly name: string
   readonly valueType: CustomAttributeType
   readonly adminSet?: boolean
+  readonly readOnly?: boolean
   readonly script?: CustomAttributeScript
 }
 export interface CustomAttributeDefinitions {
@@ -139,7 +140,13 @@ export async function createCustomAttributes(
     await request('/api/v1/custom-attributes', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ expectedRevision, definitions }),
+      body: JSON.stringify({
+        expectedRevision,
+        definitions: definitions.map((definition) => ({
+          ...definition,
+          readOnly: undefined,
+        })),
+      }),
     })
   ).json()
   if (

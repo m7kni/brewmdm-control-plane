@@ -699,8 +699,8 @@ func TestDeliveryVerificationCountsOnlyTheItemsVersionField(t *testing.T) {
 	if got.LatestAttempt == nil || got.LatestAttempt.Outcome != "verified" {
 		t.Fatalf("the enterprise verifier's own reading = %+v; want verified (it matches either field)", got.LatestAttempt)
 	}
-	if got.State == pkgcatalogue.StateVerified || got.Observation.Version == nil || *got.Observation.Version != "199" || got.State != pkgcatalogue.StateRetryPending {
-		t.Fatalf("assignment after a verification on the other field = %+v; want retry-pending at observed 199", got)
+	if got.Observation.Version == nil || *got.Observation.Version != "199" || got.State != pkgcatalogue.StateAwaitingInventory {
+		t.Fatalf("assignment after a verification on the other field = %+v; want awaiting-inventory at observed 199", got)
 	}
 }
 
@@ -1235,6 +1235,44 @@ func TestReconcileWaitsForAnotherDeliveryOfTheSameBundle(t *testing.T) {
 	}
 }
 
+// A one-off install closed because its requester lost access never reaches the
+// Mac, so it must not hold back the standing assignment of the same bundle.
+func TestReconcileContinuesAfterRequesterEndedDelivery(t *testing.T) {
+	t.Parallel()
+	f := newDeliveryFixture(t)
+	e := f.mac(t, 8191)
+	assign(t, f, "enrolment", e, pkgcatalogue.PolicyFixed, f.first.ID)
+	f.reconcile(t)
+	f.answerInventory(t, e, apps())
+	oneOff, err := appinstall.NewService(f.h.ApplicationPool(), "https://console.example.test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := oneOff.Create(f.ctx, f.owner, appinstall.Input{EnrolmentID: e.String(), Package: appinstall.Package{URL: "https://packages.example.test/one-off.pkg", SHA256: sha256.Sum256([]byte("one-off package")), Size: 15},
+		BundleIdentifier: "com.example.tool", ExpectedVersion: "1.2.3"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, role := range []string{"auditor", "owner"} {
+		if _, err := f.h.MigrationPool().Exec(f.ctx, `UPDATE users SET role=$2 WHERE id=$1`, f.owner.UserID, role); err != nil {
+			t.Fatal(err)
+		}
+		if role == "auditor" {
+			if reply, err := f.queue.ReportAndNext(f.ctx, e, command.Result{Status: "Idle"}); err != nil || reply.Command != nil {
+				t.Fatalf("check-in after the requester lost access = %+v, %v; want no command", reply.Command, err)
+			}
+		}
+	}
+	if n := f.count(t, `SELECT count(*) FROM mdm_enrolment_queue WHERE enrolment_id=$1 AND closed_reason='requester-ended'`, e); n != 1 {
+		t.Fatalf("requests closed for the requester = %d, want 1", n)
+	}
+	if got := f.target(t, e); got.State != pkgcatalogue.StateInstallPending {
+		t.Fatalf("after the one-off closed = %+v; want install-pending", got)
+	}
+	if result := f.reconcile(t); result.Queued != 1 || f.deliveries(t, e) != 2 {
+		t.Fatalf("reconcile after the one-off closed = %+v, deliveries %d; want one catalogue delivery", result, f.deliveries(t, e))
+	}
+}
+
 // #1562 review: the period boundary after a confirmed delivery does not depend
 // on how many later inventory answers omit the app. Fifty-five later absences
 // leave the earlier refusals behind the boundary.
@@ -1302,5 +1340,24 @@ func TestReconcileFindsAnOlderDeliveryBehindManyTerminalOnes(t *testing.T) {
 	}
 	if result := f.reconcile(t); result.Queued != 0 || f.count(t, `SELECT count(*) FROM mdm_package_catalogue_delivery_attempts`) != 0 {
 		t.Fatalf("reconcile queued beside it: %+v", result)
+	}
+}
+
+func TestGroupAssignmentOwnsReconciledInstall(t *testing.T) {
+	f := newDeliveryFixture(t)
+	enrolment := f.mac(t, 8191)
+	assign(t, f, "group", f.group(t, enrolment), pkgcatalogue.PolicyFixed, f.first.ID)
+	if f.reconcile(t).InventoryRequested != 1 {
+		t.Fatal("no inventory request")
+	}
+	f.answerInventory(t, enrolment, apps())
+	if f.reconcile(t).Queued != 1 {
+		t.Fatal("no assignment install")
+	}
+	if got := f.count(t, `SELECT count(*) FROM mdm_commands c JOIN mdm_enrolment_queue q ON c.id=q.command_id
+ JOIN mdm_enterprise_application_deliveries d ON d.command_uuid=c.command_uuid
+ WHERE q.enrolment_id=$1 AND q.state='queued' AND c.request_type='InstallEnterpriseApplication'
+ AND c.requested_by_user_id IS NULL AND c.agent_use_id IS NULL AND d.requested_by_user_id=$2`, enrolment, f.owner.UserID); got != 1 {
+		t.Fatalf("assignment commands with publisher on receipt only: %d", got)
 	}
 }

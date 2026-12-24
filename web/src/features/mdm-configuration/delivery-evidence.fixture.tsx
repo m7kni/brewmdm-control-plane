@@ -8,10 +8,20 @@ import type {
   MDMDeclarations,
 } from '../mdm-declarations/mdm-declarations-api'
 import dependenciesResponse from './dependencies.fixture.json'
+import configurationResponse from './configuration.fixture.json'
 import libraryResponse from './library.fixture.json'
 
+// The test supplies the server's sample: the image build has no Go testdata.
+const { mdmEnrolmentDetail } = window as unknown as {
+  readonly mdmEnrolmentDetail: { readonly enrolment: object }
+}
 const mode = new URLSearchParams(location.search).get('state')
-const mobile = mode === 'profile-mobile-assign'
+const unsetPriority = mode === 'profile-group-unset'
+const groupPin =
+  mode === 'profile-group-pin' ||
+  mode === 'profile-group-scoped' ||
+  unsetPriority
+const mobile = mode === 'profile-mobile-assign' || groupPin
 let cohortRead =
   mode === 'declaration-tv-cohort-delayed'
     ? 'delayed'
@@ -43,6 +53,24 @@ const profile = withheldProfile
       worst: 'INFO',
     }
   : libraryResponse.items[download ? 0 : 4]!
+const mobileOverlap = mode === 'profile-mobile-assign'
+const mobileClash = {
+  payloadType: 'com.apple.notificationsettings',
+  sources: [
+    {
+      kind: 'profile',
+      id: profile.revisionId,
+      identifier: profile.identifier,
+      name: profile.name,
+    },
+    {
+      kind: 'profile',
+      id: '00000000-0000-4000-8000-000000000023',
+      identifier: 'com.example.notifications',
+      name: 'Device notifications',
+    },
+  ],
+}
 const cohortSource = withheldProfile ? profile : item
 const id = (n: number) =>
   `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -206,7 +234,9 @@ window.fetch = async (input, init) => {
           download ||
           sweep ||
           targetRetry
-            ? profile
+            ? groupPin
+              ? { ...profile, libraryRevision: 2, worst: 'INFO' }
+              : profile
             : television
               ? {
                   ...item,
@@ -246,7 +276,7 @@ window.fetch = async (input, init) => {
                   description: null,
                   kind: 'static',
                   currentRevision: 1,
-                  memberCount: 1,
+                  memberCount: groupPin && !unsetPriority ? 4 : 1,
                   endpointCount: 0,
                   createdAt: assignedAt,
                   updatedAt: assignedAt,
@@ -256,6 +286,28 @@ window.fetch = async (input, init) => {
             : [],
         nextCursor: null,
       })
+    case `/api/v1/mdm/device-groups/${id(30)}/layer-priority`:
+      return Response.json({
+        groupId: id(30),
+        priority: unsetPriority ? null : 20,
+        priorityRevision: unsetPriority ? 0 : 1,
+        setInGit: false,
+      })
+    case '/api/v1/mdm/layer-assignments/group-preview': {
+      const body = JSON.parse(String(init?.body))
+      if (
+        body.libraryProfileId !== profile.revisionId ||
+        body.groupId !== id(30)
+      )
+        return new Response(null, { status: 400 })
+      return Response.json({
+        macos: 0,
+        iphone: unsetPriority ? 0 : 1,
+        ipad: unsetPriority ? 0 : 2,
+        ineligible: 1,
+        unlinked: 0,
+      })
+    }
     case '/api/v1/mdm/layer-assignments/mobile-preview': {
       if (!mobile || init?.method !== 'POST' || typeof init.body !== 'string')
         return new Response(null, { status: 400 })
@@ -278,6 +330,13 @@ window.fetch = async (input, init) => {
       if (!standing || init?.method !== 'POST' || typeof init.body !== 'string')
         return new Response(null, { status: 400 })
       const body = JSON.parse(init.body)
+      if (groupPin) {
+        document.documentElement.dataset.assignment = init.body
+        return Response.json(
+          { assignmentId: id(21), revision: 1, state: 'evaluation_pending' },
+          { status: 201 },
+        )
+      }
       if (
         body.authoringKind !==
           (declarationAssign ? 'native-declaration' : 'profile') ||
@@ -334,16 +393,21 @@ window.fetch = async (input, init) => {
               name: profile.name,
             },
         comparison: 'partial',
-        members: evaluated ? 1 : 0,
-        checked: evaluated ? 1 : 0,
+        members: mobileOverlap ? 2 : evaluated ? 1 : 0,
+        checked: mobileOverlap ? 2 : evaluated ? 1 : 0,
         unmatched: 0,
         agentless: 0,
         held: 0,
         uncomparable: 0,
         pending: false,
         truncated: false,
-        affected:
-          declarationAssign && evaluated
+        affected: mobileOverlap
+          ? [id(1), id(2)].map((enrolmentId) => ({
+              enrolmentId,
+              singleCopyClashes: [mobileClash],
+              overlaps: [],
+            }))
+          : declarationAssign && evaluated
             ? [
                 {
                   enrolmentId: id(1),
@@ -365,7 +429,7 @@ window.fetch = async (input, init) => {
                 },
               ]
             : [],
-        ...(declarationAssign
+        ...(declarationAssign || mobileOverlap
           ? {}
           : {
               layerIdentityOverlaps: [
@@ -383,6 +447,44 @@ window.fetch = async (input, init) => {
             }),
       })
     }
+    case '/api/v1/mdm/builder/types':
+      return Response.json({
+        format: 'brewmdm.mdm-builder/v1',
+        appleRevision: 'fixture',
+        types: [
+          {
+            family: 'profile',
+            schema: mobileClash.payloadType,
+            payloadType: mobileClash.payloadType,
+            class: '',
+            title: 'Notifications',
+            help: '',
+            support: [],
+            fieldCount: 1,
+          },
+        ],
+      })
+    case `/api/v1/mdm/enrolments/${id(1)}`: {
+      if (!mobileOverlap) return new Response(null, { status: 404 })
+      return Response.json({
+        ...mdmEnrolmentDetail,
+        enrolment: {
+          ...mdmEnrolmentDetail.enrolment,
+          enrolmentId: id(1),
+          platform: 'ios',
+          modelFamily: 'iPad',
+          ade: false,
+          deviceName: 'Fixture iPad',
+        },
+        inventory: { status: 'unavailable', items: [] },
+      })
+    }
+    case `/api/v1/mdm/enrolments/${id(1)}/configuration`:
+      return Response.json({
+        ...configurationResponse,
+        pending: false,
+        singleCopyClashes: [mobileClash],
+      })
     case '/api/v1/mdm/enrolments': {
       // The suggestions read every state; without a search they have a next page.
       const search = url.searchParams.get('search') ?? ''
@@ -596,28 +698,38 @@ const router = createMemoryRouter(
       path: '/library/configuration/:family/:configurationId',
       Component: ConfigurationDetailPage,
     },
-    {
-      path: `/devices/enrolments/${id(1)}`,
-      element: (
-        <DeviceRecordFrame
-          model={createDeviceRecordModel({
-            source: 'enrolment',
-            id: id(1),
-            title: 'Fixture test device',
-            subtitle: null,
-            platform: 'ipados',
-            facts: [],
-          })}
-          renderTab={(tab) => <p>Fixture device tab: {tab}</p>}
-        />
-      ),
-    },
+    mobileOverlap
+      ? {
+          path: '/devices/enrolments/:enrolmentId',
+          lazy: async () => ({
+            Component: (
+              await import('../mdm-enrolments/MDMEnrolmentDetailPage')
+            ).MDMEnrolmentDetailPage,
+          }),
+        }
+      : {
+          path: `/devices/enrolments/${id(1)}`,
+          element: (
+            <DeviceRecordFrame
+              model={createDeviceRecordModel({
+                source: 'enrolment',
+                id: id(1),
+                title: 'Fixture test device',
+                subtitle: null,
+                platform: 'ipados',
+                facts: [],
+              })}
+              renderTab={(tab) => <p>Fixture device tab: {tab}</p>}
+            />
+          ),
+        },
   ],
   { initialEntries: ['/library'] },
 )
 
 createRoot(document.getElementById('root')!).render(
   <CapabilityProvider
+    deviceGroupScoped={mode === 'profile-group-scoped'}
     role="custom"
     ownerAuthority={false}
     capabilities={

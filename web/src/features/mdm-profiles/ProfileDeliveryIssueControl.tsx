@@ -10,14 +10,19 @@ export function ProfileDeliveryIssueControl({
   enrolmentId,
   issue,
   mayRetry,
+  onRetrying,
 }: {
   readonly enrolmentId: string
   readonly issue: ProfileDeliveryIssue
   readonly mayRetry: boolean
+  readonly onRetrying?: (sending: boolean) => void
 }) {
-  const [result, setResult] = useState<
-    'idle' | 'sending' | 'requested' | 'failed'
-  >('idle')
+  // A new read can report another refusal even for the same action.
+  const [feedback, setFeedback] = useState<{
+    issue: ProfileDeliveryIssue
+    result: 'sending' | 'requested' | 'failed'
+  } | null>(null)
+  const result = feedback?.issue === issue ? feedback.result : 'idle'
   const state = result === 'requested' ? 'pending' : issue.state
   const label = {
     parked: 'Parked',
@@ -55,14 +60,16 @@ export function ProfileDeliveryIssueControl({
           variant="secondary"
           disabled={result === 'sending' || result === 'failed'}
           onClick={async () => {
-            setResult('sending')
+            onRetrying?.(true)
+            setFeedback({ issue, result: 'sending' })
             try {
               await retryProfileDelivery(enrolmentId, issue)
+              setFeedback({ issue, result: 'requested' })
             } catch {
-              setResult('failed')
-              return
+              setFeedback({ issue, result: 'failed' })
+            } finally {
+              onRetrying?.(false)
             }
-            setResult('requested')
           }}
         >
           {result === 'sending' ? 'Requesting retry…' : 'Retry'}

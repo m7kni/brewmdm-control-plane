@@ -110,6 +110,9 @@ func (service *Service) ReviseTx(ctx context.Context, tx pgx.Tx, groupID uuid.UU
 	if err != nil {
 		return 0, err
 	}
+	if err := RequireGroupScopeEdit(ctx, tx, groupID, input.ActorUserID); err != nil {
+		return 0, err
+	}
 	var current int64
 	if err := tx.QueryRow(ctx, `SELECT current_revision FROM device_groups WHERE id=$1 FOR UPDATE`, groupID).Scan(&current); errors.Is(err, pgx.ErrNoRows) {
 		return 0, ErrNotFound
@@ -165,6 +168,9 @@ func (service *Service) SetRuleTx(ctx context.Context, tx pgx.Tx, groupID, actor
 	if !service.valid() || ctx == nil || tx == nil || groupID == uuid.Nil || actor == uuid.Nil {
 		return ErrInvalid
 	}
+	if err := RequireGroupScopeEdit(ctx, tx, groupID, actor); err != nil {
+		return err
+	}
 	raw, err := canonicalRuleJSON(rule)
 	if err != nil {
 		return err
@@ -178,6 +184,10 @@ func (service *Service) SetRuleTx(ctx context.Context, tx pgx.Tx, groupID, actor
 	}
 	var stored []byte
 	var editedAt time.Time
+	prior, err := secrettarget.ReadNameProtection(ctx, tx)
+	if err != nil {
+		return ErrUnavailable
+	}
 	err = tx.QueryRow(ctx, `UPDATE device_group_rules SET rule=$2,updated_at=greatest($3,created_at) WHERE group_id=$1 RETURNING rule,updated_at`, groupID, raw, now).Scan(&stored, &editedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
@@ -187,6 +197,9 @@ func (service *Service) SetRuleTx(ctx context.Context, tx pgx.Tx, groupID, actor
 	}
 	if err := recordRuleEdit(ctx, tx, groupID, actor, stored, editedAt); err != nil {
 		return err
+	}
+	if err := prior.CloseNewlyProtectedRenames(ctx, tx, actor, editedAt); err != nil {
+		return ErrUnavailable
 	}
 	return appendRuleChange(ctx, tx, groupID, actor, audit.DeviceGroupRuleReplaced, stored, editedAt)
 }

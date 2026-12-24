@@ -117,7 +117,13 @@ export function useAccountElevation(
       value.elevatedUntil.getTime() - Date.now(),
       value.windowSeconds * 1000,
     )
-    const timer = window.setTimeout(refresh, Math.max(0, delay))
+    const timer = window.setTimeout(
+      () => {
+        if (document.hidden) setStatus({ kind: 'unknown' })
+        else refresh()
+      },
+      Math.max(0, delay),
+    )
     return () => window.clearTimeout(timer)
   }, [canRead, readback, refresh])
 

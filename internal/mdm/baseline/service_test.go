@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -26,7 +27,7 @@ type testCustody struct {
 	key       []byte
 	sealErr   error
 	openErr   error
-	sealCalls int
+	sealCalls atomic.Int64
 }
 
 func newTestCustody() *testCustody { return &testCustody{key: bytes.Repeat([]byte{0x5c}, 32)} }
@@ -38,7 +39,7 @@ func (c *testCustody) gcm() cipher.AEAD {
 }
 
 func (c *testCustody) SealMDMBaselineBinding(_ context.Context, recordID string, plaintext []byte) (brewcrypto.SealedMDMBaselineBinding, error) {
-	c.sealCalls++
+	c.sealCalls.Add(1)
 	if c.sealErr != nil {
 		return brewcrypto.SealedMDMBaselineBinding{}, c.sealErr
 	}
@@ -358,7 +359,7 @@ func TestValidateBindingBoundsAndShape(t *testing.T) {
 			assertNoCanary(t, name+" error", err.Error())
 		}
 	}
-	if len(repository.stored) != 0 || custody.sealCalls != 0 {
+	if len(repository.stored) != 0 || custody.sealCalls.Load() != 0 {
 		t.Fatal("an invalid binding reached custody or storage")
 	}
 }

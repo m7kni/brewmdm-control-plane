@@ -33,14 +33,14 @@ jobs:
         with:
           package_json_file: workers/email-inbound/package.json
       - name: Set up Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26.15.1
           cache: pnpm
           cache-dependency-path: workers/email-inbound/pnpm-lock.yaml
       - name: Install just
         if: ${{ runner.environment == 'github-hosted' }}
-        uses: rknightion/.github/.github/actions/setup-just@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0
+        uses: rknightion/.github/.github/actions/setup-just@296391240ac63a6a9b2d9a1682ff0fe0d96e04f6 # v1.65.0
       - name: Verify just comes from the runner image
         run: |
           command -v just >/dev/null 2>&1 || { echo "::error::just missing from the runner image"; exit 1; }
@@ -66,14 +66,14 @@ jobs:
         with:
           package_json_file: workers/email-inbound/package.json
       - name: Set up Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26.15.1
           cache: pnpm
           cache-dependency-path: workers/email-inbound/pnpm-lock.yaml
       - name: Install just
         if: ${{ runner.environment == 'github-hosted' }}
-        uses: rknightion/.github/.github/actions/setup-just@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0
+        uses: rknightion/.github/.github/actions/setup-just@296391240ac63a6a9b2d9a1682ff0fe0d96e04f6 # v1.65.0
       - name: Verify just comes from the runner image
         run: |
           command -v just >/dev/null 2>&1 || { echo "::error::just missing from the runner image"; exit 1; }
@@ -102,7 +102,7 @@ jobs:
         with:
           package_json_file: workers/email-inbound/package.json
       - name: Set up Node
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26.15.1
           cache: pnpm

@@ -330,6 +330,10 @@ func TestOperatorEnableEnqueuesExactDeclarativeManagementCommand(t *testing.T) {
 	if err := fixture.harness.ApplicationPool().QueryRow(ctx, `SELECT command.raw_payload, command.expires_at, queue_entry.queue_position, (SELECT count(*) FROM mdm_commands WHERE command_uuid=$1), (SELECT count(*) FROM mdm_enrolment_queue WHERE enrolment_id=$2) FROM mdm_commands AS command JOIN mdm_enrolment_queue AS queue_entry ON queue_entry.command_id=command.id WHERE command.command_uuid=$1 AND queue_entry.enrolment_id=$2`, response.CommandUUID, fixture.enrolmentA).Scan(&rawPayload, &expiresAt, &position, &commands, &queue); err != nil {
 		t.Fatal(err)
 	}
+	var requested bool
+	if err := fixture.harness.ApplicationPool().QueryRow(ctx, `SELECT requested_by_user_id=$2 AND request_authority=$3 FROM mdm_commands WHERE command_uuid=$1`, response.CommandUUID, fixture.session.UserID, authz.OperationsCreate).Scan(&requested); err != nil || !requested {
+		t.Fatalf("enable requester = %t, %v", requested, err)
+	}
 	if !bytes.Equal(rawPayload, declarativeManagementCommandPayload(uuid.MustParse(response.CommandUUID), response.Token, requestedAt)) {
 		t.Fatalf("raw payload=%s, want exact frozen encoder output", rawPayload)
 	}

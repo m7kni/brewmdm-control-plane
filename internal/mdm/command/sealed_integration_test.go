@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	appschema "github.com/m7kni/brewmdm-control-plane/internal/schema"
 	"log/slog"
 	"os/exec"
@@ -43,7 +44,7 @@ func TestClosedSealedPlaintextRefused(t *testing.T) {
 				t.Fatal("database did not refuse plaintext through the sealed contract")
 			}
 			queue := NewPostgresQueue(h.ApplicationPool())
-			if err := queue.Enqueue(ctx, QueueCommand{EnrolmentID: uuid.New(), UUID: uuid.NewString(), RequestType: typ, Raw: raw, ExpiresAt: time.Now().Add(time.Hour)}); !errors.Is(err, ErrInvalidCommand) {
+			if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), QueueCommand{EnrolmentID: uuid.New(), UUID: uuid.NewString(), RequestType: typ, Raw: raw, ExpiresAt: time.Now().Add(time.Hour)}); !errors.Is(err, ErrInvalidCommand) {
 				t.Fatal("plaintext was not rejected before database I/O")
 			}
 		})
@@ -93,7 +94,7 @@ func TestClosedSealedRepliesDoNotReachDurableSinks(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer func() { _ = tx.Rollback(ctx) }()
-			if err := prepared.Write(ctx, tx); err != nil {
+			if err := prepared.Write(ctx, tx, commandorigin.Automatic("fixture")); err != nil {
 				t.Fatal(err)
 			}
 			if err := tx.Commit(ctx); err != nil {
@@ -189,7 +190,7 @@ func TestClosedSealedPlaceholdersNeverDeliver(t *testing.T) {
 		t.Run(typ, func(t *testing.T) {
 			enrol := seedQueueEnrolment(ctx, t, h, "park-"+typ)
 			queue := NewPostgresQueue(h.ApplicationPool())
-			if err := queue.Enqueue(ctx, QueueCommand{EnrolmentID: enrol, UUID: uuid.NewString(), RequestType: typ, Raw: sealedPlaceholder(typ), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+			if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), QueueCommand{EnrolmentID: enrol, UUID: uuid.NewString(), RequestType: typ, Raw: sealedPlaceholder(typ), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 				t.Fatal(err)
 			}
 			reply, err := queue.ReportAndNext(ctx, enrol, Result{Status: "Idle"})

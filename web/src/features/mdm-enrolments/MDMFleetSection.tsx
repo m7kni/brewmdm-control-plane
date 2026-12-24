@@ -1,3 +1,4 @@
+import { useLivePage } from '../../lib/use-live-page'
 import { NativeSelect } from '@m7kni/ui'
 import {
   useCallback,
@@ -215,6 +216,21 @@ export function MDMFleetSection({
   const visibility = useColumnVisibility(columns, {
     storageKey: 'mdm-enrolments',
   })
+  const cursorRef = useRef<string | undefined>(undefined)
+  const { status: liveStatus, received } = useLivePage(
+    state === 'ready',
+    (options) =>
+      ownerApi.getMDMEnrolments(
+        { cursor: cursorRef.current, state: listState },
+        options,
+      ),
+    setPage,
+    () => {
+      setPage(null)
+      setState('failed')
+    },
+    listState,
+  )
   const generation = useRef(0)
   const load = useCallback(
     async (cursor?: string) => {
@@ -226,6 +242,8 @@ export function MDMFleetSection({
           state: listState,
         })
         if (request !== generation.current) return
+        cursorRef.current = cursor
+        received()
         setPage(next)
         setState('ready')
       } catch (error) {
@@ -237,7 +255,7 @@ export function MDMFleetSection({
           )
       }
     },
-    [listState],
+    [listState, received],
   )
   const invalidateRequests = useCallback(() => {
     generation.current++
@@ -323,6 +341,7 @@ export function MDMFleetSection({
         </>
       }
     >
+      {liveStatus && <p>{liveStatus}</p>}
       {overlays}
       <section aria-label="MDM-only devices">
         {state === 'absent' ? null : state === 'loading' ? (

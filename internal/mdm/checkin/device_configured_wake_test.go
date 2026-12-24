@@ -2,6 +2,7 @@ package checkin
 
 import (
 	"context"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"testing"
 	"time"
 
@@ -228,7 +229,7 @@ func (f *adeWakeFixture) enqueue(requestType string) string {
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	if err := f.queue.Enqueue(f.ctx, command.QueueCommand{EnrolmentID: f.id, UUID: id, RequestType: requestType, Raw: body, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+	if err := f.queue.Enqueue(f.ctx, commandorigin.Automatic("fixture"), command.QueueCommand{EnrolmentID: f.id, UUID: id, RequestType: requestType, Raw: body, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		f.t.Fatal(err)
 	}
 	return id

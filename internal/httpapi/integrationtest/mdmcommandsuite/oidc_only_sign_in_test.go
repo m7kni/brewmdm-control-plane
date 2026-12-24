@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -292,29 +293,40 @@ func (browser *oidcOnlyBrowser) signInWithClaims(provider *oidcOnlyProvider, sub
 	return callback.Code
 }
 
-func (browser *oidcOnlyBrowser) session(relayEligible bool) map[string]any {
+func (browser *oidcOnlyBrowser) session(wantRelay, wantLinuxEnrolmentDisabled bool) map[string]any {
 	browser.t.Helper()
 	recorder := browser.api(http.MethodGet, "/api/v1/session")
 	var view map[string]any
 	if err := json.Unmarshal(recorder.Body.Bytes(), &view); err != nil || recorder.Code != http.StatusOK {
 		browser.t.Fatalf("session = %d %s", recorder.Code, recorder.Body)
 	}
-	keys := make([]string, 0, len(view))
-	for key := range view {
-		keys = append(keys, key)
+	assertOIDCOnlySessionMembers(browser.t, view, wantRelay, wantLinuxEnrolmentDisabled)
+	return view
+}
+
+func assertOIDCOnlySessionMembers(t *testing.T, view map[string]any, wantRelay, wantLinuxEnrolmentDisabled bool) {
+	t.Helper()
+	want := []string{
+		"absoluteExpiresAt", "authenticated", "capabilities", "displayName", "idleExpiresAt",
+		"ownerAuthority", "role", "scope", "userId",
 	}
-	slices.Sort(keys)
-	want := "absoluteExpiresAt authenticated capabilities displayName idleExpiresAt ownerAuthority role scope userId"
-	if relayEligible {
-		want = "absoluteExpiresAt authenticated capabilities displayName idleExpiresAt ownerAuthority protectedRelayWriteEligible role scope userId"
+	if wantRelay {
+		want = append(want, "protectedRelayWriteEligible")
 		if view["protectedRelayWriteEligible"] != true {
-			browser.t.Fatal("the current browser session was not offered protected relay authoring")
+			t.Fatal("the current browser session was not offered protected relay authoring")
 		}
 	}
-	if got := strings.Join(keys, " "); got != want {
-		browser.t.Fatalf("session members = %s, want %s", got, want)
+	if wantLinuxEnrolmentDisabled {
+		want = append(want, "linuxEnrolmentDisabled")
+		if view["linuxEnrolmentDisabled"] != true {
+			t.Fatal("the current browser session did not report unconfigured Linux enrolment")
+		}
 	}
-	return view
+	keys := slices.Sorted(maps.Keys(view))
+	slices.Sort(want)
+	if !slices.Equal(keys, want) {
+		t.Fatalf("session members = %v, want %v", keys, want)
+	}
 }
 
 func TestOIDCOnlyCompositionSignsInFromAnEmptyDatabase(t *testing.T) {
@@ -335,7 +347,7 @@ func TestOIDCOnlyCompositionSignsInFromAnEmptyDatabase(t *testing.T) {
 	// Unassigned people and an unentitled emergency subject get no session.
 	for subject, entitled := range map[string]any{"somebody-else": true, "break-glass-subject": false} {
 		browser := open()
-		if code := browser.signIn(provider, subject, entitled); code != http.StatusUnauthorized || browser.session(false)["authenticated"] != false {
+		if code := browser.signIn(provider, subject, entitled); code != http.StatusUnauthorized || browser.session(false, false)["authenticated"] != false {
 			t.Fatalf("%s entitled=%v signed in: %d", subject, entitled, code)
 		}
 	}
@@ -344,13 +356,13 @@ func TestOIDCOnlyCompositionSignsInFromAnEmptyDatabase(t *testing.T) {
 	}
 
 	browser := open()
-	if browser.session(false)["authenticated"] != false {
+	if browser.session(false, false)["authenticated"] != false {
 		t.Fatal("a new browser is signed in")
 	}
 	if code := browser.signIn(provider, "break-glass-subject", true); code != http.StatusSeeOther {
 		t.Fatalf("first Owner sign-in = %d", code)
 	}
-	view := browser.session(true)
+	view := browser.session(true, true)
 	owner := view["userId"]
 	if view["authenticated"] != true || view["role"] != "owner" || owner == nil {
 		t.Fatalf("first Owner session = %v", view)
@@ -408,28 +420,27 @@ func TestOIDCOnlyCompositionSignsInFromAnEmptyDatabase(t *testing.T) {
 			if response.Code != tc.status || response.Header().Get("Cache-Control") != "no-store" || json.Unmarshal(response.Body.Bytes(), &projection) != nil {
 				t.Fatalf("expected no-store JSON with status %d, got status %d", tc.status, response.Code)
 			}
-			hint, present := projection["protectedRelayWriteEligible"]
-			if present != tc.relayEligible || (present && hint != true) {
-				t.Fatal("unexpected protected relay eligibility in session response")
-			}
 			if tc.status == http.StatusUnauthorized {
-				if _, hasSessionView := projection["authenticated"]; projection["error"] != "unauthorized" || hasSessionView || response.Header().Get("Set-Cookie") != "" {
+				_, hasSessionView := projection["authenticated"]
+				_, hasRelayHint := projection["protectedRelayWriteEligible"]
+				_, hasLinuxHint := projection["linuxEnrolmentDisabled"]
+				if projection["error"] != "unauthorized" || hasSessionView || hasRelayHint || hasLinuxHint || response.Header().Get("Set-Cookie") != "" {
 					t.Fatal("a mismatched proof must return the existing authentication refusal without a session view or cookie changes")
 				}
 				return
 			}
-			wantMembers := 9
-			if tc.relayEligible {
-				wantMembers++
-			}
-			if projection["authenticated"] != true || projection["userId"] != owner || len(projection) != wantMembers {
+			assertOIDCOnlySessionMembers(t, projection, tc.relayEligible, true)
+			if projection["authenticated"] != true || projection["userId"] != owner {
 				t.Fatal("expected the current Owner's OIDC-only session projection")
 			}
 		})
 	}
-	if refreshed := browser.api(http.MethodPost, "/api/v1/session/refresh"); refreshed.Code != http.StatusOK || !strings.Contains(refreshed.Body.String(), `"protectedRelayWriteEligible":true`) || strings.Contains(refreshed.Body.String(), "freshNative") || strings.Contains(refreshed.Body.String(), "recoveryAddress") {
+	refreshed := browser.api(http.MethodPost, "/api/v1/session/refresh")
+	var envelope map[string]map[string]any
+	if refreshed.Code != http.StatusOK || json.Unmarshal(refreshed.Body.Bytes(), &envelope) != nil || len(envelope) != 1 {
 		t.Fatalf("unexpected refresh projection, status %d", refreshed.Code)
 	}
+	assertOIDCOnlySessionMembers(t, envelope["session"], true, true)
 	if connection := browser.api(http.MethodGet, "/api/v1/oidc/connection"); connection.Code != http.StatusOK {
 		t.Fatalf("connection summary = %d %s", connection.Code, connection.Body)
 	}
@@ -441,10 +452,10 @@ func TestOIDCOnlyCompositionSignsInFromAnEmptyDatabase(t *testing.T) {
 	for key, value := range browser.cookies {
 		revoked.cookies[key] = value
 	}
-	if out := browser.api(http.MethodPost, "/api/v1/session/logout"); out.Code != http.StatusOK || browser.session(false)["authenticated"] != false {
+	if out := browser.api(http.MethodPost, "/api/v1/session/logout"); out.Code != http.StatusOK || browser.session(false, false)["authenticated"] != false {
 		t.Fatalf("sign out = %d %s", out.Code, out.Body)
 	}
-	if revoked.session(false)["authenticated"] != false {
+	if revoked.session(false, false)["authenticated"] != false {
 		t.Fatal("a revoked session remained authenticated")
 	}
 	if err := h.AdminPool().QueryRow(context.Background(), `SELECT count(*) FROM sessions WHERE user_id = $1 AND revoked_at IS NULL`, owner).Scan(&live); err != nil || live != 0 {
@@ -460,7 +471,7 @@ func TestOIDCOnlyCompositionSignsInFromAnEmptyDatabase(t *testing.T) {
 	console = oidcOnlyConsole(t, h, provider)
 	provider.down.Store(false)
 	browser = open()
-	if code := browser.signIn(provider, "break-glass-subject", true); code != http.StatusSeeOther || browser.session(true)["userId"] != owner {
+	if code := browser.signIn(provider, "break-glass-subject", true); code != http.StatusSeeOther || browser.session(true, true)["userId"] != owner {
 		t.Fatalf("sign-in after a restart did not restore the eligible Owner, status %d", code)
 	}
 
@@ -521,10 +532,11 @@ func TestStartupOIDCEnrolmentDeclarativeSyncAuthority(t *testing.T) {
 			request.Header.Set("Idempotency-Key", "oidc-declarative-sync-"+role)
 		})
 	}
+	ownerID, _ := owner.session(true, true)["userId"].(string)
 	for _, role := range []string{"owner", "admin", "operator", "auditor"} {
 		t.Run(role, func(t *testing.T) {
 			browser := owner
-			actor, _ := owner.session(true)["userId"].(string)
+			actor := ownerID
 			if role != "owner" {
 				actor = uuid.NewString()
 				subject := "sync-" + role
@@ -534,6 +546,9 @@ func TestStartupOIDCEnrolmentDeclarativeSyncAuthority(t *testing.T) {
 				browser = &oidcOnlyBrowser{t: t, console: console, cookies: map[string]*http.Cookie{}}
 				if code := browser.signIn(provider, subject, nil); code != http.StatusSeeOther {
 					t.Fatalf("sign-in = %d, want 303", code)
+				}
+				if view := browser.session(false, false); view["role"] != role || view["userId"] != actor {
+					t.Fatalf("session did not identify the %s actor", role)
 				}
 			}
 			allowed := role != "auditor"

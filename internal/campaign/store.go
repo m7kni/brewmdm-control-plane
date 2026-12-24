@@ -268,8 +268,17 @@ func (store *Store) Promote(ctx context.Context, input MutationInput) (View, err
 				return ErrUnavailable
 			}
 		}
-		materialization := CreateInput{Operation: view.Operation, Target: view.Package, CaskUpgradePolicy: view.CaskUpgradePolicy, RequestFingerprint: input.RequestFingerprint}
-		if err := store.materializeStage(ctx, tx, now, campaignID, ownerID, materialization, view.Stages[next-1], targets); err != nil {
+		stage := view.Stages[next-1]
+		if stage.StartTarget >= stage.EndTarget || stage.EndTarget > uint64(len(targets)) {
+			return ErrUnavailable
+		}
+		if err := command.RequireInstallAuthority(ctx, tx, input.Agent, ownerID, sessionID, now, view.Operation, view.Package, targets[stage.StartTarget:stage.EndTarget]); errors.Is(err, auth.ErrSessionUnavailable) {
+			return ErrForbidden
+		} else if err != nil {
+			return ErrUnavailable
+		}
+		materialization := CreateInput{Agent: input.Agent, Operation: view.Operation, Target: view.Package, CaskUpgradePolicy: view.CaskUpgradePolicy, RequestFingerprint: input.RequestFingerprint}
+		if err := store.materializeStage(ctx, tx, now, campaignID, ownerID, materialization, stage, targets); err != nil {
 			return err
 		}
 		if command, err := tx.Exec(ctx, `UPDATE operation_campaign_stages SET promoted_at=$3
@@ -692,7 +701,7 @@ func (store *Store) materializeStage(ctx context.Context, tx pgx.Tx, now time.Ti
 			endpointIDs = append(endpointIDs, endpointID.String())
 		}
 		idempotency, fingerprint := childDigests(campaignID, stage.Number, batch, input.RequestFingerprint)
-		created, err := store.commands.MaterializeAuthorizedInTx(ctx, tx, now, command.MaterializeInput{
+		created, err := store.commands.MaterializeAuthorizedInTx(ctx, tx, now, command.MaterializeInput{Agent: input.Agent,
 			CreatorUserID: ownerID.String(), IdempotencyDigest: idempotency, RequestFingerprint: fingerprint,
 			Operation: input.Operation, Target: input.Target, CaskUpgradePolicy: input.CaskUpgradePolicy, TargetEndpointIDs: endpointIDs,
 		})

@@ -22,6 +22,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/config"
 	mdmcommand "github.com/m7kni/brewmdm-control-plane/internal/mdm/command"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/softwareupdate"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 )
@@ -158,7 +159,7 @@ func TestMDMCatalogueProductionStartup(t *testing.T) {
 	enrolment := uuid.New()
 	catalogueSQL(ctx, t, h.ApplicationPool(), `INSERT INTO mdm_devices(device_channel_id,operating_system,os_version) VALUES('catalogue-concurrency','macOS','27.0')`)
 	catalogueSQL(ctx, t, h.ApplicationPool(), `INSERT INTO mdm_enrolments(id,normalised_id,device_channel_id,enrolment_type,enabled,topic,push_magic,token_hex,token_update_tally) VALUES($1,'catalogue-concurrency','catalogue-concurrency','device',true,'com.example.test','magic','aa',1)`, enrolment)
-	if err := mdmcommand.NewPostgresQueue(h.ApplicationPool()).Enqueue(ctx, mdmcommand.QueueCommand{EnrolmentID: enrolment, UUID: "catalogue-expired", RequestType: "DeviceInformation", Raw: []byte("test-command"), ExpiresAt: time.Now().Add(-time.Hour)}); err != nil {
+	if err := mdmcommand.NewPostgresQueue(h.ApplicationPool()).Enqueue(ctx, commandorigin.Automatic("fixture"), mdmcommand.QueueCommand{EnrolmentID: enrolment, UUID: "catalogue-expired", RequestType: "DeviceInformation", Raw: []byte("test-command"), ExpiresAt: time.Now().Add(-time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	legacy := catalogueServiceFunc(func(c context.Context) error {

@@ -13,10 +13,10 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/codeownership"
+	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -222,13 +222,19 @@ func GitOutOfOrder(ctx context.Context, q settingQueryer, proposed map[string]js
 	return "", nil
 }
 
-// GitLocks names the advisory locks a console save of these settings takes. A
-// setting in an ordered pair has its partner's too.
+// GitLocks lists the advisory locks to reserve before a Git apply begins.
+// Both keys of an ordered pair share that order. The naming template uses
+// the group lease inside the transaction instead.
 func GitLocks(keys []string) []string {
 	locks := []string{}
 	for _, key := range keys {
 		definition, reason := GitDefinition(key)
 		if reason != "" {
+			continue
+		}
+		// The template uses the group writer lease as its outer lock.
+		// Its publication versions that lease for a serializable apply.
+		if key == ADEDeviceNameTemplate.Key() {
 			continue
 		}
 		locks = append(locks, settingLock(key))
@@ -268,10 +274,18 @@ func ApplyGit(ctx context.Context, tx pgx.Tx, by GitActor, key string, value jso
 	if err != nil {
 		return ErrInvalidValue
 	}
+	if key == ADEDeviceNameTemplate.Key() {
+		if err := secrettarget.LockGroupWriter(ctx, tx); err != nil {
+			return err
+		}
+	}
 	if err := auth.RequireActiveUserCapability(ctx, tx, by.User, WriteCapability); err != nil {
 		if errors.Is(err, auth.ErrSessionUnavailable) {
 			return ErrForbidden
 		}
+		return err
+	}
+	if err := requireNameTemplateAccess(ctx, tx, key, by.User); err != nil {
 		return err
 	}
 	if err := checkAgainstState(ctx, tx, definition, canonical); err != nil {
@@ -299,12 +313,27 @@ func ApplyGit(ctx context.Context, tx pgx.Tx, by GitActor, key string, value jso
 		return err
 	}
 	at, next := now.UTC().Truncate(time.Microsecond), current+1
+	var prior secrettarget.NameProtection
+	if key == ADEDeviceNameTemplate.Key() {
+		prior, err = secrettarget.ReadNameProtection(ctx, tx)
+		if err != nil {
+			return err
+		}
+	}
 	if _, err := tx.Exec(ctx, `INSERT INTO runtime_settings(key, value, revision, updated_by_user_id, updated_by_session_id, updated_at, agent_use_id)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, revision = EXCLUDED.revision,
 	updated_by_user_id = EXCLUDED.updated_by_user_id, updated_by_session_id = EXCLUDED.updated_by_session_id, updated_at = EXCLUDED.updated_at, agent_use_id = EXCLUDED.agent_use_id`,
 		key, []byte(canonical), next, by.User, uuid.NullUUID{UUID: by.Session, Valid: by.Session != uuid.Nil}, at, uuid.NullUUID{UUID: by.Use, Valid: by.Use != uuid.Nil}); err != nil {
 		return err
+	}
+	if key == ADEDeviceNameTemplate.Key() {
+		if err := secrettarget.PublishAccessChange(ctx, tx); err != nil {
+			return err
+		}
+		if err := prior.CloseNewlyProtectedRenames(ctx, tx, by.User, at); err != nil {
+			return err
+		}
 	}
 	fact := audit.RuntimeSettingChangeFact{Actor: by.User, Session: by.Session, Key: key, Revision: next, At: at}
 	if by.Use != uuid.Nil {

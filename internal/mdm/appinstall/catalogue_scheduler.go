@@ -3,6 +3,8 @@ package appinstall
 import (
 	"context"
 	"errors"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -128,7 +130,7 @@ func (p *ScheduledCatalogueProducer) CreateTx(ctx context.Context, tx pgx.Tx, ta
 		}
 		a.hosted = p.origin + "/mdm/v1/package-catalogue/revisions/" + a.revision.String() + "/package"
 	}
-	return p.send(ctx, tx, target.scope, target.enrolment, a, uuid.Nil)
+	return p.send(ctx, tx, target.scope, target.enrolment, a, uuid.Nil, commandorigin.Automatic("catalogue assignment"))
 }
 
 // CreateRequestedTx sends the package that a person asked for on one Mac, after
@@ -144,8 +146,10 @@ func (p *ScheduledCatalogueProducer) CreateRequestedTx(ctx context.Context, tx p
 	var a approvedPackage
 	var item, enrolment, generation uuid.UUID
 	var oneOff bool
+	var user, use uuid.NullUUID
 	err := tx.QueryRow(ctx, `SELECT r.id, i.target_bundle_identifier, r.target_version, r.package_sha256, r.package_size, COALESCE(r.source_url,''),
- i.id, q.enrolment_id, q.authentication_generation, q.self_service_request_id IS NULL
+ i.id, q.enrolment_id, q.authentication_generation, q.self_service_request_id IS NULL,
+ COALESCE(q.requested_by_user_id,(SELECT actor_user_id FROM api_token_audit_events WHERE id=q.agent_use_id AND operation='use')),q.agent_use_id
  FROM mdm_package_catalogue_mac_requests q
  JOIN mdm_package_catalogue_items i ON i.id=q.item_id AND i.retired_at IS NULL AND i.delivery_route='command'
  JOIN mdm_package_catalogue_revisions r ON r.item_id=q.item_id AND r.id=q.revision_id AND r.approved_at IS NOT NULL AND r.retired_at IS NULL
@@ -159,7 +163,7 @@ func (p *ScheduledCatalogueProducer) CreateRequestedTx(ctx context.Context, tx p
   JOIN mdm_self_service_offers o ON o.id=ask.offer_id AND o.withdrawn_at IS NULL
   WHERE ask.id=q.self_service_request_id AND ask.enrolment_id=q.enrolment_id AND ask.revision_id=q.revision_id
   AND CASE ask.approval WHEN 'required' THEN ask.decision='approved' ELSE ask.decision IS NULL END))`, request).
-		Scan(&a.revision, &a.bundle, &a.version, &a.digest, &a.size, &a.url, &item, &enrolment, &generation, &oneOff)
+		Scan(&a.revision, &a.bundle, &a.version, &a.digest, &a.size, &a.url, &item, &enrolment, &generation, &oneOff, &user, &use)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Delivery{}, ErrForbidden
 	}
@@ -175,7 +179,13 @@ func (p *ScheduledCatalogueProducer) CreateRequestedTx(ctx context.Context, tx p
 			a.hosted = OneOffPackageURL(p.origin, a.revision, generation)
 		}
 	}
-	result, err := p.send(ctx, tx, scope, enrolment, a, request)
+	var origin commandorigin.Origin
+	if user.Valid || use.Valid {
+		origin = commandorigin.Personal(user.UUID, use, authz.OperationsCreate)
+	} else {
+		origin = commandorigin.Automatic("self-service offer or legacy request")
+	}
+	result, err := p.send(ctx, tx, scope, enrolment, a, request, origin)
 	if err != nil || !oneOff {
 		return result, err
 	}
@@ -193,7 +203,7 @@ type approvedPackage struct {
 
 // send queues one approved package and records the scheduler as its sender. A
 // nil id takes a new one.
-func (p *ScheduledCatalogueProducer) send(ctx context.Context, tx pgx.Tx, scope *mdmboundary.TargetMutationScope, enrolment uuid.UUID, a approvedPackage, id uuid.UUID) (Delivery, error) {
+func (p *ScheduledCatalogueProducer) send(ctx context.Context, tx pgx.Tx, scope *mdmboundary.TargetMutationScope, enrolment uuid.UUID, a approvedPackage, id uuid.UUID, origin commandorigin.Origin) (Delivery, error) {
 	var digest [32]byte
 	if len(a.digest) != len(digest) {
 		return Delivery{}, ErrInvalidDelivery
@@ -204,7 +214,7 @@ func (p *ScheduledCatalogueProducer) send(ctx context.Context, tx pgx.Tx, scope 
 	if a.hosted != "" {
 		input.HostedOrigin, input.Package.URL = p.origin, a.hosted
 	}
-	result, err := p.service.createTx(ctx, tx, scope, auth.Session{}, input, nil, catalogueAuthority{checked: true, scheduled: true, id: id})
+	result, err := p.service.createTx(ctx, tx, scope, auth.Session{}, input, nil, catalogueAuthority{checked: true, scheduled: true, id: id, origin: origin})
 	if err != nil {
 		return Delivery{}, err
 	}

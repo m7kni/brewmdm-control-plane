@@ -176,7 +176,7 @@ FROM audit_events WHERE subject_id=$1 AND (event_type='mdm.local-admin.password-
 		t.Fatal(err)
 	}
 	var queued, exact int
-	err = x.app.QueryRow(t.Context(), `SELECT count(*), count(*) FILTER (WHERE c.command_uuid=$2 AND q.state='queued' AND c.raw_payload=convert_to('BREWMDM-SEALED:SetAutoAdminPassword','UTF8') AND v.id=$3 AND v.requested_by=$4 AND v.account_guid=$5 AND v.enrolment_id=q.enrolment_id)
+	err = x.app.QueryRow(t.Context(), `SELECT count(*), count(*) FILTER (WHERE c.command_uuid=$2 AND q.state='queued' AND c.raw_payload=convert_to('BREWMDM-SEALED:SetAutoAdminPassword','UTF8') AND v.id=$3 AND v.requested_by=$4 AND c.requested_by_user_id=$4 AND c.request_authority='device-secrets.reveal' AND v.account_guid=$5 AND v.enrolment_id=q.enrolment_id)
 FROM mdm_enrolment_queue q JOIN mdm_commands c ON c.id=q.command_id LEFT JOIN mdm_ade_local_admin_custody v ON v.command_id=c.id
 WHERE q.enrolment_id=$1 AND c.request_type='SetAutoAdminPassword'`, enrolment, receipt.CommandUUID.String(), receipt.CredentialID, actor.UserID, guid).Scan(&queued, &exact)
 	if err != nil {

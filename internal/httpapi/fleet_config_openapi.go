@@ -30,6 +30,10 @@ func AddFleetConfigOpenAPI(document map[string]any) error {
 	if err != nil {
 		return err
 	}
+	cohortLimits, err := adminapi.CohortLimitsV1()
+	if err != nil {
+		return err
+	}
 	ruleDepth, rulePredicates := groups.RuleLimits()
 	paths := document["paths"].(map[string]any)
 	schemes, schemas := openAPIComponents(document)
@@ -98,7 +102,8 @@ func AddFleetConfigOpenAPI(document map[string]any) error {
 	serials := arr(serial, 0, members["maxItems"].(int))
 	serials["uniqueItems"] = true
 	serials["description"] = "Serial numbers of the member devices, in any letter case. A repository uses these, not members. A serial that names no device enrolled here is reported as waiting, and that device joins with a later plan. Serial numbers identify hardware: keep them in a private repository."
-	groupPriority := map[string]any{"type": "integer", "minimum": math.MinInt32, "maximum": math.MaxInt32, "description": "The group's layer priority, which a profile assignment needs. Only with serialNumbers. Omit it to leave the priority to the console."}
+	groupPriority := groupLayerPriorityOpenAPI(cohortLimits)
+	groupPriority["description"] = "The group's layer priority, which a profile assignment needs. Only with serialNumbers. Omit it to leave the priority to the console."
 	omissions := arr(object([]string{"kind", "id", "reason"}, map[string]any{"kind": enum("endpoint", "enrolment"), "id": instance, "reason": enum("no usable serial number", "left management", "now has an agent", "more than one serial number", "serial number names more than one device", "unconfirmed agent report")}), 1, members["maxItems"].(int))
 	omissions["description"] = "Stored members excluded from serialNumbers, by local id. A group with omissions is read-only until they are resolved."
 	staticGroup := object([]string{"name"}, map[string]any{"name": name, "description": str(int(display.DeviceGroupDescriptionUTF8Bytes)), "members": members, "serialNumbers": serials, "omittedMembers": omissions, "layerPriority": groupPriority}) // #nosec G115 -- limits authorities reject values at or above MaxInt64.
@@ -126,7 +131,7 @@ func AddFleetConfigOpenAPI(document map[string]any) error {
 	specs["Setting"].(map[string]any)["description"] = "One console setting by its key, with the value the console would accept. Saved connections, credentials and the repository connection are refused."
 	specs["PlatformDefault"] = object([]string{"platform", "definition"}, map[string]any{"platform": enum("macos", "ios", "ipados"), "definition": key})
 	specs["PlatformDefault"].(map[string]any)["description"] = "The default ADE profile of a platform, named by the Git key of an ADE definition."
-	addFleetMDMExportSpecs(specs, name, key, instance, str(int(limits.GeneralStringUTF8Bytes)), maxRequirementBytes, adeBounds.AssignmentDevices) // #nosec G115 -- limits authorities reject values at or above MaxInt64.
+	addFleetMDMExportSpecs(specs, name, key, instance, str(int(limits.GeneralStringUTF8Bytes)), maxRequirementBytes, adeBounds.AssignmentDevices, groupLayerPriorityOpenAPI(cohortLimits)) // #nosec G115 -- limits authorities reject values at or above MaxInt64.
 	variants := []any{}
 	for _, k := range resourceKinds {
 		schemas["FleetConfig"+k+"Spec"] = specs[k]

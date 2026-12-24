@@ -25,3 +25,11 @@ export function hasCurrentMaintenanceFailure(
       orderedTimestamp(domain.lastErrorAt)
   )
 }
+
+export function checkInWarningSentence(count: number) {
+  const affected =
+    count === 1
+      ? '1 device has a check-in warning'
+      : `${count} devices have check-in warnings`
+  return `${affected}. Open the device enrolment to see the reason.`
+}

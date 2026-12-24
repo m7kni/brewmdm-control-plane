@@ -42,6 +42,7 @@ type CommandFailure struct {
 
 const commandHistorySQL = `SELECT q.id, c.command_uuid, c.request_type, q.created_at,
  CASE
+   WHEN q.closed_reason='requester-ended' THEN 'requester-ended'
    WHEN q.state='parked' AND q.park_reason='expired' THEN 'expired'
    WHEN q.state IN ('queued','in_flight') AND c.expires_at<=statement_timestamp() THEN 'expired'
    WHEN q.state='queued' AND r.status='NotNow' THEN 'deferred'

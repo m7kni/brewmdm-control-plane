@@ -54,6 +54,7 @@ export const queuedCommandStates = [
   'failed',
   'parked',
   'cancelled',
+  'requester-ended',
   'unknown',
 ] as const
 export const acknowledgementStates = [

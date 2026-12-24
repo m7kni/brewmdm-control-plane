@@ -140,6 +140,9 @@ func (store *PostgresStore) RetryDelivery(ctx context.Context, session auth.Sess
 		if err := requireProfileRetryAuthority(ctx, tx, session); err != nil {
 			return err
 		}
+		if err := RequireAssignmentScope(ctx, tx, session, enrolment); err != nil {
+			return err
+		}
 		var assignment uuid.UUID
 		var route string
 		var generation int64
@@ -171,11 +174,11 @@ WHERE e.id=$1 AND a.id=$2 AND p.transition_state<>'absent' FOR UPDATE OF a,p`, e
 				return err
 			}
 		}
-		return armProfileRetryTx(auditCtx, tx, store.appender, session.UserID, action, assignment, generation, route, failedPosition)
+		return armProfileRetryTx(auditCtx, tx, store.appender, session, action, assignment, generation, route, failedPosition)
 	})
 }
 
-func armProfileRetryTx(ctx context.Context, tx pgx.Tx, appender audit.Appender, actor string, action, assignment uuid.UUID, generation int64, route string, failedPosition int64) error {
+func armProfileRetryTx(ctx context.Context, tx pgx.Tx, appender audit.Appender, session auth.Session, action, assignment uuid.UUID, generation int64, route string, failedPosition int64) error {
 	now, err := storepkg.DatabaseNow(ctx, tx)
 	if err != nil {
 		return err
@@ -188,7 +191,7 @@ func armProfileRetryTx(ctx context.Context, tx pgx.Tx, appender audit.Appender, 
 	if _, err := tx.Exec(ctx, `UPDATE mdm_profile_assignments SET retry_after=NULL WHERE id=$1`, assignment); err != nil {
 		return err
 	}
-	entry, err := audit.NewMDMProfileIntentEvent(audit.MDMProfileDeliveryRetryRequested, actor, assignment.String(), generation, route, now)
+	entry, err := audit.NewMDMProfileIntentEvent(audit.MDMProfileDeliveryRetryRequested, session.UserID, assignment.String(), generation, route, now)
 	if err != nil {
 		return err
 	}

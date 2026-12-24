@@ -111,24 +111,54 @@ export function nativeMDMTarget(row: AllDevicesRow): MDMTarget | null {
     : null
 }
 
+const concurrentMDMReads = 4
+
+/**
+ * Read at most one small batch at a time, preserving target order.
+ * The caller discards the result when its review is no longer current.
+ */
+export async function readMDMInBatches<T, R>(
+  items: readonly T[],
+  read: (item: T) => Promise<R>,
+  current = () => true,
+): Promise<R[]> {
+  const results: R[] = []
+  for (
+    let start = 0;
+    start < items.length && current();
+    start += concurrentMDMReads
+  ) {
+    const batch = items.slice(start, start + concurrentMDMReads)
+    // Drain the running reads before propagating a refusal.
+    const settled = await Promise.allSettled(batch.map(read))
+    for (const result of settled) {
+      if (result.status === 'rejected') throw result.reason
+      results.push(result.value)
+    }
+  }
+  return results
+}
+
+/** Resolved device channels by agent device ID, for the page's lifetime. */
+export type MDMTargetCache = Map<string, string | null>
+
 /**
  * The exact MDM channels for checked rows. An MDM-only row is its enrolment;
  * a dual-channel row reads its device's MDM identity, the one correlated
  * device channel the device detail also uses. Rows with none are counted.
  */
-/** Resolved device channels by agent device ID, for the page's lifetime. */
-export type MDMTargetCache = Map<string, string | null>
-
 export async function resolveMDMTargets(
   api: Pick<OwnerApiClient, 'getDeviceMDM'>,
   rows: readonly AllDevicesRow[],
   cache: MDMTargetCache = new Map(),
+  current?: () => boolean,
 ): Promise<{
   readonly targets: readonly MDMTarget[]
   readonly unresolved: number
 }> {
-  const resolved = await Promise.all(
-    rows.map(async (row): Promise<MDMTarget | null | undefined> => {
+  const resolved = await readMDMInBatches(
+    rows,
+    async (row): Promise<MDMTarget | null | undefined> => {
       if (row.mdm !== null) return nativeMDMTarget(row)
       if (row.agent === null || row.managementValue !== 'both') return undefined
       const deviceId = row.agent.id
@@ -147,7 +177,8 @@ export async function resolveMDMTargets(
       return enrolmentId === null
         ? null
         : { enrolmentId, name: row.name, platform: targetPlatform(row) }
-    }),
+    },
+    current,
   )
   const targets = new Map<string, MDMTarget>()
   let unresolved = 0

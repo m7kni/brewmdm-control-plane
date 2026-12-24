@@ -74,6 +74,7 @@ type version struct {
 	generationCurrent bool
 	enrolmentActive   bool
 	live              bool
+	requesterClosed   bool
 	sent              pgtype.Bool
 	// lockOffConfirmed is, for a retiring version, a current-generation
 	// SecurityInfo report of the lock off received after the clear that
@@ -90,6 +91,9 @@ type version struct {
 // what the device holds now.
 func (v version) fresh() bool { return v.generationCurrent && v.enrolmentActive }
 
+// A sent change closed for requester access is still live for custody
+// until its reply deadline. The queue will never deliver it again.
+//
 // effective is the state a reader may rely on. An open version whose command
 // is no longer queued or in flight, or that belongs to an earlier generation
 // or enrolment, can no longer be answered: it failed when its SetRecoveryLock
@@ -147,10 +151,10 @@ func readVersions(ctx context.Context, tx pgx.Tx, facts deviceFacts, limit, sele
 func readVersionsWhere(ctx context.Context, tx pgx.Tx, facts deviceFacts, limit, selection int, id uuid.UUID, lock bool) ([]version, error) {
 	query := `SELECT c.id, c.enrolment_id, c.operation, c.state, c.ciphertext IS NOT NULL,
   c.authentication_generation IS NOT DISTINCT FROM $2::uuid, c.enrolment_id IS NOT DISTINCT FROM $3::uuid,
-  EXISTS(SELECT 1 FROM mdm_enrolment_queue q WHERE q.enrolment_id=c.enrolment_id
-    AND q.command_id=CASE WHEN c.state='verifying' THEN c.verify_command_id ELSE c.command_id END
-    AND q.state IN ('queued','in_flight')),
-  (SELECT q.sent_at IS NOT NULL FROM mdm_enrolment_queue q WHERE q.enrolment_id=c.enrolment_id AND q.command_id=c.command_id),
+  COALESCE(q.state IN ('queued','in_flight') OR
+    (q.closed_reason='requester-ended' AND q.attempts>0 AND m.expires_at>clock_timestamp()),false),
+  COALESCE(sent.closed_reason='requester-ended' AND sent.attempts>0,false),
+  CASE WHEN sent.id IS NOT NULL THEN sent.sent_at IS NOT NULL OR sent.attempts>0 END,
   c.state='retiring' AND EXISTS(
     SELECT 1 FROM mdm_inventory_facts f
     JOIN mdm_activation_lock_authentications a ON a.device_channel_id=c.device_channel_id AND a.authentication_generation=$2::uuid
@@ -158,6 +162,9 @@ func readVersionsWhere(ctx context.Context, tx pgx.Tx, facts deviceFacts, limit,
       AND f.observed_at > (SELECT max(k.resolved_at) FROM mdm_recovery_lock_custody k WHERE k.current_from_id=c.id AND k.operation='clear' AND k.state='cleared')),
   c.requested_at, c.resolved_at
 FROM mdm_recovery_lock_custody c
+LEFT JOIN mdm_enrolment_queue q ON q.enrolment_id=c.enrolment_id AND q.command_id=CASE WHEN c.state='verifying' THEN c.verify_command_id ELSE c.command_id END
+LEFT JOIN mdm_enrolment_queue sent ON sent.enrolment_id=c.enrolment_id AND sent.command_id=c.command_id
+LEFT JOIN mdm_commands m ON m.id=q.command_id
 WHERE c.device_channel_id=$1`
 	switch selection {
 	case selectSettle:
@@ -188,7 +195,7 @@ WHERE c.device_channel_id=$1`
 	for rows.Next() {
 		var v version
 		var resolved pgtype.Timestamptz
-		if err = rows.Scan(&v.id, &v.enrolment, &v.operation, &v.stored, &v.sealed, &v.generationCurrent, &v.enrolmentActive, &v.live, &v.sent, &v.lockOffConfirmed, &v.requestedAt, &resolved); err != nil {
+		if err = rows.Scan(&v.id, &v.enrolment, &v.operation, &v.stored, &v.sealed, &v.generationCurrent, &v.enrolmentActive, &v.live, &v.requesterClosed, &v.sent, &v.lockOffConfirmed, &v.requestedAt, &resolved); err != nil {
 			return nil, err
 		}
 		// A device with no recorded generation proves no currentness.
@@ -224,6 +231,9 @@ func recoveryLockReadiness(ctx context.Context, tx pgx.Tx, facts deviceFacts, ve
 		}
 		switch state {
 		case StatePending, StateVerifying:
+			if v.requesterClosed {
+				return Readiness{Credential: CredentialUncertain}, nil
+			}
 			return Readiness{Credential: CredentialPending}, nil
 		}
 	}

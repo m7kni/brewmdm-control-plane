@@ -90,9 +90,9 @@ func observedDesired(evaluated evaluation, limits Limits) bool {
 	case StateVerified, StateNewerInstalled:
 		return true
 	case StateAwaitingInventory, StateNotVerified, StateWaitingPrerequisite:
-		// Gates on the next attempt do not erase an earlier inventory witness. A
-		// post-install script that has not passed still does.
-		if evaluated.scripts.unfinished {
+		// A settled witness can outlast the next attempt's gates. Both its
+		// version and any post-install script still need to be confirmed.
+		if evaluated.scripts.unfinished || !evaluated.decision.inventoryAfter.IsZero() {
 			return false
 		}
 	default:

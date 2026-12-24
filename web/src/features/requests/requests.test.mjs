@@ -527,11 +527,11 @@ function mountRequestsPage(t, { role, ownerAuthority, capabilities }) {
 
 test('RequestsPage gates combined policy activation on server ownerAuthority rather than role name', async (t) => {
   const previousDocument = globalThis.document
-  globalThis.document = { cookie: '__Host-brewmdm-csrf=test-csrf' }
-  t.after(() => {
-    if (previousDocument === undefined) delete globalThis.document
-    else globalThis.document = previousDocument
+  const previousWindow = globalThis.window
+  globalThis.document = Object.assign(new EventTarget(), {
+    cookie: '__Host-brewmdm-csrf=test-csrf',
   })
+  globalThis.window = { setInterval: () => 1, clearInterval() {} }
   t.mock.method(globalThis, 'fetch', async (path) => {
     if (path.startsWith('/api/v1/catalogue/requests'))
       return Response.json({
@@ -572,12 +572,21 @@ test('RequestsPage gates combined policy activation on server ownerAuthority rat
     )
   }
 
-  const nonAuthorityOwner = await renderFor('owner', false)
-  assert.match(nonAuthorityOwner, />Approve<\/button>/u)
-  assert.doesNotMatch(nonAuthorityOwner, />Approve and activate<\/button>/u)
+  try {
+    const nonAuthorityOwner = await renderFor('owner', false)
+    assert.match(nonAuthorityOwner, />Approve<\/button>/u)
+    assert.doesNotMatch(nonAuthorityOwner, />Approve and activate<\/button>/u)
 
-  const customOwner = await renderFor('custom', true)
-  assert.match(customOwner, />Approve and activate<\/button>/u)
+    const customOwner = await renderFor('custom', true)
+    assert.match(customOwner, />Approve and activate<\/button>/u)
+  } finally {
+    t.after(() => {
+      if (previousWindow === undefined) delete globalThis.window
+      else globalThis.window = previousWindow
+      if (previousDocument === undefined) delete globalThis.document
+      else globalThis.document = previousDocument
+    })
+  }
 })
 
 test('only a pending request with both authorities offers the combined confirmation', () => {

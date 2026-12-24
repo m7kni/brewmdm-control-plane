@@ -1,3 +1,5 @@
+import type { ConsoleReadOptions } from '../../lib/console-poll'
+import { useConsolePoll } from '../../lib/use-console-poll'
 import { NativeSelect, NativeSelectOption, Input } from '@m7kni/ui'
 import { actionClassName } from '../../components/action-class-name'
 import { SavedViewsMenu } from '../../components/saved-views-menu'
@@ -155,6 +157,7 @@ type FleetSort = AllDevicesSort
 const sortedDisplayPageParam = 'devicePage'
 const sortedDisplayPageSize = 25
 type FleetListResult = {
+  readonly readOnlyFields: readonly string[]
   readonly queryKey: string
   readonly rows: readonly DeviceSummary[]
   readonly checkInWindow: FleetCheckInWindow | undefined
@@ -911,6 +914,7 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
     role,
     deviceGroupScoped,
     hasCapability,
+    appleMDMDisabled,
     ownerAuthority,
     sessionIdentity,
   } = useCapabilities()
@@ -1083,64 +1087,61 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
   const [incrementalLoading, setIncrementalLoading] = useState(false)
   // Filter/cursor supersession is for results, not authority. A refusal from
   // an older view still applies to its session until the read scope retires.
-  const currentFleetRead = useCallback(
-    () =>
-      fleetRequest.current.sessionEpoch === sessionScope.epoch &&
-      readAccessRef.current.generation === readAccess.generation,
-    [sessionScope.epoch, readAccess.generation],
-  )
-  const retireFleetRead = useCallback(
-    (failure: ConsoleAPIError) => {
-      if (!currentFleetRead()) return
-      const next = {
-        generation: readAccess.generation + 1,
-        refusal: { sessionEpoch: sessionScope.epoch, failure },
+  const { currentFleetRead, retireFleetRead, readFleetEvidence } =
+    useMemo(() => {
+      const currentFleetRead = () =>
+        fleetRequest.current.sessionEpoch === sessionScope.epoch &&
+        readAccessRef.current.generation === readAccess.generation
+      const retireFleetRead = (failure: ConsoleAPIError) => {
+        if (!currentFleetRead()) return
+        const next = {
+          generation: readAccess.generation + 1,
+          refusal: { sessionEpoch: sessionScope.epoch, failure },
+        }
+        readAccessRef.current = next
+        setReadAccess(next)
+        fleetRequest.current.generation++
+        publishFleet(null)
+        setNextCursor(null)
+        livenessEvaluationRef.current = null
+        setLivenessEvaluation(null)
+        setSelection((current) => ({ ...current, keys: [] }))
+        setMDMTargetCache(new Map())
+        setBulkNotice(null)
+        setIncrementalLoading(false)
+        setFleetFailure(null)
+        setLoadState('failed')
       }
-      readAccessRef.current = next
-      setReadAccess(next)
-      fleetRequest.current.generation++
-      publishFleet(null)
-      setNextCursor(null)
-      livenessEvaluationRef.current = null
-      setLivenessEvaluation(null)
-      setSelection((current) => ({ ...current, keys: [] }))
-      setMDMTargetCache(new Map())
-      setBulkNotice(null)
-      setIncrementalLoading(false)
-      setFleetFailure(null)
-      setLoadState('failed')
-    },
-    [currentFleetRead, publishFleet, readAccess.generation, sessionScope.epoch],
-  )
-  // Only wrap reads whose routes share fleet.read. Group and Conformance
-  // grants are separate; their denials are local to those reads.
-  const readFleetEvidence = useCallback(
-    async <T,>(read: () => Promise<T>): Promise<T> => {
-      const current = () =>
+      // Only wrap reads whose routes share fleet.read. Group and Conformance
+      // grants are separate; their denials are local to those reads.
+      const mayReadEvidence = () =>
         currentFleetRead() &&
         readAccessRef.current.refusal?.sessionEpoch !== sessionScope.epoch
-      if (!current()) throw ConsoleAPIError.invalidResponse()
-      try {
-        const result = await read()
-        if (!current()) throw ConsoleAPIError.invalidResponse()
-        return result
-      } catch (error) {
-        const failure = toConsoleAPIError(error)
-        if (
-          current() &&
-          failure?.cause.kind === 'http-status' &&
-          (failure.cause.status === 401 || failure.cause.status === 403)
-        )
-          retireFleetRead(failure)
-        throw error
+      const readFleetEvidence = async <T,>(
+        read: () => Promise<T>,
+      ): Promise<T> => {
+        if (!mayReadEvidence()) throw ConsoleAPIError.invalidResponse()
+        try {
+          const result = await read()
+          if (!mayReadEvidence()) throw ConsoleAPIError.invalidResponse()
+          return result
+        } catch (error) {
+          const failure = toConsoleAPIError(error)
+          if (
+            mayReadEvidence() &&
+            failure?.cause.kind === 'http-status' &&
+            (failure.cause.status === 401 || failure.cause.status === 403)
+          )
+            retireFleetRead(failure)
+          throw error
+        }
       }
-    },
-    [currentFleetRead, retireFleetRead, sessionScope.epoch],
-  )
+      return { currentFleetRead, retireFleetRead, readFleetEvidence }
+    }, [publishFleet, readAccess.generation, sessionScope.epoch])
   // Each loaded agent page owns its own assignment read. Later agent pages
   // can load while an earlier assignment read is still in flight.
   const readAssignments = useCallback(
-    async (cursor: string | null) => {
+    async (cursor: string | null, options?: ConsoleReadOptions) => {
       const currentFleet = () => {
         const result = fleetResponse.current
         return currentFleetRead() &&
@@ -1162,7 +1163,7 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
       let settled: AssignmentRead
       try {
         const response = await readFleetEvidence(() =>
-          policyAssignmentStateAPI.read(page.endpointIds),
+          policyAssignmentStateAPI.read(page.endpointIds, options),
         )
         settled = {
           ...page,
@@ -1212,7 +1213,8 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
   const linuxOnly =
     fleetFilters.platform === 'linux' ||
     (scopedGroup !== null && linuxOnlyGroup(scopedGroup))
-  const agentOnly = linuxOnly || fleetFiltersAreAgentOnly(fleetFilters)
+  const agentOnly =
+    appleMDMDisabled || linuxOnly || fleetFiltersAreAgentOnly(fleetFilters)
   const includesMDMOnly =
     !agentOnly &&
     (fleetFilters.management === undefined || fleetFilters.management === 'mdm')
@@ -1270,7 +1272,7 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
   const mdmPager = useDeviceSourcePager(
     pagerReadScope,
     secondaryRefresh,
-    canShowFleet,
+    canShowFleet && !appleMDMDisabled,
     readMDMPage,
     mdmRowID,
     'MDM-only devices',
@@ -1279,7 +1281,7 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
   const adePager = useDeviceSourcePager(
     pagerReadScope,
     secondaryRefresh,
-    canShowFleetWideEvidence,
+    canShowFleetWideEvidence && !appleMDMDisabled,
     readADE,
     adeRowID,
     'ADE records',
@@ -1337,8 +1339,15 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
     sessionScope.epoch,
     readAccess.generation,
   )
+  const [lastRead, setLastRead] = useState<Date | null>(null)
+  const [extended, setExtended] = useState(false)
   const loadDevices = useCallback(
-    async (append = false, cursor: string | null = null, recheck = false) => {
+    async (
+      append = false,
+      cursor: string | null = null,
+      recheck = false,
+      options?: ConsoleReadOptions,
+    ) => {
       const { queryKey, sessionEpoch } = fleetRequest.current
       if (
         queryKey === null ||
@@ -1351,7 +1360,7 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
         return
       const request = ++fleetRequest.current.generation
       if (append) setIncrementalLoading(true)
-      else setLoadState('loading')
+      else if (!options?.background) setLoadState('loading')
       setFleetFailure(null)
       try {
         const query = new URLSearchParams(queryKey)
@@ -1363,11 +1372,14 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
           query.get('canReadMetadata') === 'true',
           query.get('canReadGroups') === 'true',
         )
-        const response = await ownerApi.listDevices({
-          ...agentFilters,
-          filters: fleetFiltersToAPIParameters(agentFilters),
-          ...(append && cursor !== null ? { cursor } : {}),
-        })
+        const response = await ownerApi.listDevices(
+          {
+            ...agentFilters,
+            filters: fleetFiltersToAPIParameters(agentFilters),
+            ...(append && cursor !== null ? { cursor } : {}),
+          },
+          options,
+        )
         if (
           !fleetListRequestIsCurrent(request, fleetRequest.current.generation)
         )
@@ -1400,11 +1412,14 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
         publishFleet({
           queryKey,
           checkInWindow: response.checkInWindow,
+          readOnlyFields: response.readOnlyFields ?? [],
           rows: append
             ? mergeDevices(previous?.rows ?? [], response.items)
             : response.items,
           assignments,
         })
+        setLastRead(new Date())
+        setExtended(append)
         setNextCursor(response.nextCursor)
         livenessEvaluationRef.current = response.livenessEvaluation
         setLivenessEvaluation(response.livenessEvaluation)
@@ -1414,7 +1429,11 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
           setReadAccess(next)
         }
         setLoadState('ready')
-        if (canReadFleetWideEvidence) void readAssignments(cursor)
+        if (
+          canReadFleetWideEvidence &&
+          (!options?.background || !document.hidden)
+        )
+          await readAssignments(cursor, options)
       } catch (error) {
         const failure =
           toConsoleAPIError(error) ?? ConsoleAPIError.invalidResponse()
@@ -1503,6 +1522,16 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
   )
   const autoReadAgents =
     complianceFilterActive || (sortCanAdvance && includesAgents)
+  const pauseList = extended || selectedDeviceIDs.length > 0 || autoReadAgents
+  useConsolePoll(
+    (options) => loadDevices(false, null, false, options),
+    canShowFleet &&
+      includesAgents &&
+      showingFleetQuery &&
+      !pauseList &&
+      !incrementalLoading &&
+      loadState !== 'loading',
+  )
   useEffect(() => {
     if (
       !autoReadAgents ||
@@ -1959,6 +1988,7 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
       viewPreferences.reviewBrowser()
   }
 
+  const ringLocked = deviceResult?.readOnlyFields.includes('updateRing')
   const deviceTable =
     visibleRows.length > 0 ? (
       <DeviceTable
@@ -1970,7 +2000,7 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
         policyAssignmentStates={policyAssignmentStates}
         staleAssignments={staleAssignments}
         canReadRing={canReadRing}
-        canManageRing={canManageRing}
+        canManageRing={canManageRing && !ringLocked}
         canSelect={canSelect}
         selectedKeys={selectedKeys}
         selectedPlatform={canReviewMixed ? undefined : selectedPlatform}
@@ -2209,6 +2239,13 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
       }
     >
       <div className="fleet-page">
+        {includesAgents && lastRead && (
+          <p>
+            Agent devices last read {lastRead.toLocaleTimeString()}.{' '}
+            {pauseList &&
+              'Updates paused for this selection or multi-page view.'}
+          </p>
+        )}
         {canShowFleetWideEvidence && !linuxOnly ? (
           <MigrationWaveTotals state={waveTotalsQuery.state} />
         ) : null}
@@ -2427,6 +2464,7 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
             rows={selectedRows}
             hasCapability={hasCapability}
             deviceGroupScoped={deviceGroupScoped}
+            tagsLocked={deviceResult?.readOnlyFields.includes('tags') === true}
             offerRename={ownerAuthority}
             api={scopedReadAPI}
             groupsAPI={deviceGroupsAPI}
@@ -2549,6 +2587,12 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
             {complianceNotice}
           </p>
         )}
+        {ringLocked && visibleColumnKeys.includes('updateRing') ? (
+          <p className="fleet-muted">
+            Update rings are read-only because changing who can manage devices
+            requires fleet-wide access.
+          </p>
+        ) : null}
         {showingFleetQuery &&
         deviceResult?.checkInWindow !== undefined &&
         visibleColumnKeys.includes('lastSeenAt') &&

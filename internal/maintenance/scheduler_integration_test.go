@@ -429,6 +429,36 @@ func TestSchedulerContinuesPastBoundedRecordedTaskFailures(t *testing.T) {
 	}
 }
 
+func TestSchedulerRunsTransientAfterOtherDueDomains(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	pool := startMaintenanceSchema(t).ApplicationPool()
+	transient := &receiptTask{pool: pool, domain: DomainTransient}
+	scheduler, err := NewScheduler(pool, time.Minute, []Schedule{
+		{Domain: DomainTransient, Cadence: time.Hour, BatchSize: 1},
+		{Domain: DomainRetention, Cadence: time.Hour, BatchSize: 1},
+		{Domain: DomainQuota, Cadence: time.Hour, BatchSize: 1},
+	}, []Task{
+		&receiptTask{pool: pool, domain: DomainQuota},
+		&receiptTask{pool: pool, domain: DomainRetention},
+		transient,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if ran, err := scheduler.RunOnce(ctx); !ran || err != nil {
+			t.Fatalf("run other due domain: ran=%t, err=%v", ran, err)
+		}
+		if transient.count() != 0 {
+			t.Fatal("transient ran before other due domains")
+		}
+	}
+	if ran, err := scheduler.RunOnce(ctx); !ran || err != nil || transient.count() != 1 {
+		t.Fatalf("run last due domain: ran=%t, transient calls=%d, err=%v", ran, transient.count(), err)
+	}
+}
+
 func TestSchedulerFailingDomainDoesNotStarveLaterDomains(t *testing.T) {
 	t.Parallel()
 	harness := startMaintenanceSchema(t)

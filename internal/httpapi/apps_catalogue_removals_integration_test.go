@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/appsbooks"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/command"
@@ -306,6 +307,10 @@ func TestAppsCatalogueRemovalRequiresManagedAndUnassigned(t *testing.T) {
 		}
 		if remove.Command == nil || remove.Command.RequestType != "RemoveApplication" {
 			t.Fatalf("no removal for %s: %+v", device.name, remove.Command)
+		}
+		var recorded int
+		if err := h.ApplicationPool().QueryRow(ctx, `SELECT count(*) FROM mdm_commands WHERE command_uuid IN ($1,$2) AND requested_by_user_id=$3 AND request_authority=$4`, check.Command.UUID, remove.Command.UUID, user, authz.DeviceDestructive).Scan(&recorded); err != nil || recorded != 2 {
+			t.Fatalf("management check and removal requesters = %d, %v", recorded, err)
 		}
 		var wire struct{ Command struct{ Identifier string } }
 		if err := plist.Unmarshal(remove.Body, &wire); err != nil || wire.Command.Identifier != bundle {

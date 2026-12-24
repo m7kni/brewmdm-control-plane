@@ -16,6 +16,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
+	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/command"
 	"github.com/m7kni/brewmdm-control-plane/internal/groups"
 	appschema "github.com/m7kni/brewmdm-control-plane/internal/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
@@ -790,5 +793,138 @@ func TestCreateRefusesALinuxTarget(t *testing.T) {
 	})
 	if !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "Linux") {
 		t.Fatalf("Create() on a Linux device error = %v, want a conflict naming Linux", err)
+	}
+}
+
+func TestTapRetryFollowsRequesterAccess(t *testing.T) {
+	ctx := t.Context()
+	h := startTapSchema(t)
+	s, binding, offer := prepareTapOffer(ctx, t, h)
+	if _, err := h.AdminPool().Exec(ctx, `WITH ended AS (UPDATE users SET role='auditor'
+ WHERE id=(SELECT created_by_user_id FROM tap_operations WHERE id=$1))
+ UPDATE tap_operation_delivery_attempts SET offered_at=now()-interval '3 minutes',lease_expires_at=now()-interval '1 second' WHERE id=$2`, offer.OperationID, offer.DeliveryAttemptID); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if _, err := s.NextOffer(ctx, binding); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("retry: %v", err)
+		}
+	}
+	if _, err := h.AdminPool().Exec(ctx, `UPDATE users SET role='owner' WHERE id=(SELECT created_by_user_id FROM tap_operations WHERE id=$1)`, offer.OperationID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.NextOffer(ctx, binding); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("closed request came back: %v", err)
+	}
+}
+
+func TestTapDeliveryAccessAtLeaseExpiry(t *testing.T) {
+	for _, change := range []string{"software", "scope", "legacyKnown", "legacyNew", "legacyUnsent", "legacyClosed"} {
+		t.Run(change, func(t *testing.T) {
+			ctx := t.Context()
+			h := startTapSchema(t)
+			s, binding, offer := prepareTapOffer(ctx, t, h)
+			exec := func(sql string, args ...any) {
+				t.Helper()
+				if _, err := h.AdminPool().Exec(ctx, sql, args...); err != nil {
+					t.Fatal(err)
+				}
+			}
+			exec(`UPDATE users SET role='operator' WHERE id=(SELECT created_by_user_id FROM tap_operations WHERE id=$1)`, offer.OperationID)
+			switch change {
+			case "scope":
+				exec(`UPDATE users SET role='admin' WHERE id=(SELECT created_by_user_id FROM tap_operations WHERE id=$1)`, offer.OperationID)
+				exec(`WITH setter AS (INSERT INTO users(role,state) VALUES('owner','active') RETURNING id) INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) SELECT created_by_user_id,(SELECT id FROM setter),now() FROM tap_operations WHERE id=$1`, offer.OperationID)
+			case "legacyKnown", "legacyNew", "legacyUnsent", "legacyClosed":
+				exec(`UPDATE tap_operations SET requires_software_manage=NULL WHERE id=$1`, offer.OperationID)
+				if change != "legacyNew" {
+					// The queue orders equal states by UUID. Keep the synthetic
+					// approval behind the real request when its lease lapses.
+					prior := uuid.Max
+					exec(`INSERT INTO tap_operations(id,tap_name,git_remote_url,connection_trust,credential_handoff,target_snapshot_digest,target_snapshot_json,request_digest,request_json,created_by_user_id,created_at)
+ SELECT $2,tap_name,git_remote_url,connection_trust,credential_handoff,target_snapshot_digest,target_snapshot_json,sha256(request_digest),request_json,created_by_user_id,created_at-interval '1 minute' FROM tap_operations WHERE id=$1`, offer.OperationID, prior)
+					exec(`INSERT INTO tap_operation_targets(operation_id,endpoint_id,active_key_id,active_key_fingerprint,authority_version,policy_effective_revision,policy_envelope_digest,state,created_at)
+ SELECT $2,endpoint_id,active_key_id,active_key_fingerprint,authority_version,policy_effective_revision,policy_envelope_digest,'queued',created_at-interval '1 minute' FROM tap_operation_targets WHERE operation_id=$1`, offer.OperationID, prior)
+					if change == "legacyClosed" {
+						exec(`UPDATE tap_operation_targets SET state='failed',terminal_at=now(),terminal_disposition='failed',closed_reason='requester-ended' WHERE operation_id=$1`, prior)
+					}
+					if change == "legacyKnown" {
+						exec(`INSERT INTO tap_operation_delivery_attempts(id,operation_id,endpoint_id,offer_digest,offer_json,state,offered_at,lease_expires_at,completed_at)
+ SELECT gen_random_uuid(),$2,endpoint_id,offer_digest,offer_json,'completed',offered_at-interval '6 minutes',offered_at-interval '4 minutes',offered_at-interval '5 minutes' FROM tap_operation_delivery_attempts WHERE operation_id=$1`, offer.OperationID, prior)
+						exec(`UPDATE tap_operation_targets SET state='succeeded',terminal_at=clock_timestamp(),terminal_disposition='succeeded',current_delivery_attempt_id=(SELECT id FROM tap_operation_delivery_attempts WHERE operation_id=$1) WHERE operation_id=$1`, prior)
+					}
+
+				}
+			}
+			exec(`UPDATE tap_operation_delivery_attempts SET offered_at=now()-interval '3 minutes',lease_expires_at=now()-interval '1 second' WHERE id=$1`, offer.DeliveryAttemptID)
+			if _, err := s.NextOffer(ctx, binding); !errors.Is(err, ErrNotFound) {
+				t.Fatalf("expired: %v", err)
+			}
+			// A prior approval applies even if the first Mac has yet to collect it.
+			// The retry cannot supply its own approval or borrow one that closed.
+			if change == "legacyKnown" || change == "legacyUnsent" {
+				if next, err := s.NextOffer(ctx, binding); err != nil || next.OperationID != offer.OperationID {
+					t.Fatalf("retry known source: same operation=%t, %v", next.OperationID == offer.OperationID, err)
+				}
+				return
+			}
+			var closed bool
+			if err := h.AdminPool().QueryRow(ctx, `SELECT state='failed' AND terminal_at IS NOT NULL AND closed_reason IS NOT DISTINCT FROM 'requester-ended' FROM tap_operation_targets WHERE operation_id=$1`, offer.OperationID).Scan(&closed); err != nil || !closed {
+				t.Fatalf("closure at expiry: %t %v", closed, err)
+			}
+			// The previous version selects only queued or offered work.
+			var selectable bool
+			if err := h.AdminPool().QueryRow(ctx, `SELECT EXISTS(SELECT FROM tap_operation_targets WHERE operation_id=$1 AND state IN ('queued','offered'))`, offer.OperationID).Scan(&selectable); err != nil || selectable {
+				t.Fatalf("older writer can select a closed tap: %v", err)
+			}
+		})
+	}
+}
+
+func TestTapDeliveryCredentialAndOperationsList(t *testing.T) {
+	ctx := t.Context()
+	h := startTapSchema(t)
+	user, sid := seedTapOwner(ctx, t, h)
+	endpoint, key, device := seedTapEndpoint(ctx, t, h, user)
+	seedTapPolicy(ctx, t, h, endpoint, user)
+	token, use := uuid.New(), uuid.New()
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := h.AdminPool().Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO api_tokens(id,name,token_digest,created_by_user_id,created_at,expires_at)
+ VALUES($1,'taps',sha256('fixture'),$2,now(),now()+interval '1 hour')`, token, user)
+	exec(`INSERT INTO api_token_scopes(token_id,scope) VALUES($1,'agent:operations')`, token)
+	exec(`INSERT INTO api_token_audit_events(id,operation,actor_kind,actor_user_id,actor_token_id,subject_token_id,scopes,request_operation,occurred_at)
+ VALUES($1,'use','api-token',$2,$3,$3,ARRAY['agent:operations'],'POST /api/v1/tap-operations',now())`, use, user, token)
+	actor := auth.Session{UserID: user, AgentGrant: &auth.AgentGrant{TokenID: token, UseID: use, Capability: authz.OperationsCreate}}
+	recorder, err := NewPostgresAuditRecorder(audit.NewPostgresAppender())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := NewStore(h.ApplicationPool(), recorder, 16)
+	if _, err := s.Create(auth.WithAdmittedAgent(ctx, actor), CreateInput{OwnerUserID: user, Agent: &actor, IdempotencyDigest: testDigest("tap-create"), RequestFingerprint: testDigest("tap-request"), TapName: "owner/tools", GitRemoteURL: "https://git.example.com/owner/tools.git", TargetEndpointIDs: []string{endpoint}}); err != nil {
+		t.Fatal(err)
+	}
+	exec(`DELETE FROM api_token_scopes WHERE token_id=$1`, token)
+	if _, err := s.NextOffer(ctx, DeviceBinding{EndpointID: endpoint, KeyID: key, SessionID: device}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing scope: %v", err)
+	}
+	var terminal bool
+	if err := h.AdminPool().QueryRow(ctx, `SELECT state='failed' AND current_delivery_attempt_id IS NULL AND terminal_at IS NOT NULL FROM tap_operation_targets WHERE endpoint_id=$1`, endpoint).Scan(&terminal); err != nil || !terminal {
+		t.Fatalf("unsent closure terminal: %t %v", terminal, err)
+	}
+	list := command.NewStore(h.ApplicationPool())
+	query := command.ListInput{OwnerUserID: user, SessionID: sid, PageItems: 10}
+	page, err := list.List(ctx, query)
+	if err != nil || len(page.ClosedTaps) != 1 || page.ClosedTaps[0].Reason != "requester-ended" || page.ClosedTaps[0].EndpointID != endpoint || page.ClosedTaps[0].TapName != "owner/tools" {
+		t.Fatalf("tap closures=%v err=%v", page.ClosedTaps, err)
+	}
+	exec(`UPDATE users SET role='admin' WHERE id=$1`, user)
+	exec(`WITH setter AS (INSERT INTO users(role,state) VALUES('owner','active') RETURNING id) INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) SELECT $1,id,now() FROM setter`, user)
+	if page, err := list.List(ctx, query); err != nil || len(page.ClosedTaps) != 0 {
+		t.Fatalf("scope changed: closures=%v err=%v", page.ClosedTaps, err)
 	}
 }

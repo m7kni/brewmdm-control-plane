@@ -3,6 +3,7 @@ package agentrollout
 import (
 	"context"
 	"errors"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"time"
 
 	"github.com/google/uuid"
@@ -172,7 +173,7 @@ func (service *Service) start(ctx context.Context, tx pgx.Tx, enrolment uuid.UUI
 // the Mac's locks and has checked it is e.enrolment_type='device' on its device
 // channel, with the right to install profiles.
 func (service *Service) queueCommand(ctx context.Context, tx pgx.Tx, id, enrolment uuid.UUID, requestType string, raw []byte, now time.Time) error {
-	if _, err := tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at) VALUES($1,$2,$3,$4,$5)`, id, id.String(), requestType, raw, now.Add(seconds(service.limits.CommandLifetimeSeconds))); err != nil {
+	if err := commandorigin.Insert(ctx, tx, commandorigin.Automatic("agent rollout"), id, id.String(), requestType, raw, now.Add(seconds(service.limits.CommandLifetimeSeconds))); err != nil {
 		return err
 	}
 	_, err := tx.Exec(ctx, `INSERT INTO mdm_enrolment_queue(id,enrolment_id,command_id,queue_position,state)

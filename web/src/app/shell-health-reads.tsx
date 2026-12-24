@@ -182,10 +182,16 @@ export function ShellHealthReadsProvider({
 }: {
   readonly children: ReactNode
 }) {
-  const { sessionIdentity, hasCapability, deviceGroupScoped } =
-    useCapabilities()
+  const {
+    sessionIdentity,
+    hasCapability,
+    deviceGroupScoped,
+    appleMDMDisabled,
+  } = useCapabilities()
   const alarms =
-    !deviceGroupScoped && hasCapability(shellHealthReadCapabilities.alarms)
+    !appleMDMDisabled &&
+    !deviceGroupScoped &&
+    hasCapability(shellHealthReadCapabilities.alarms)
   const notificationSinks =
     !deviceGroupScoped &&
     hasCapability(shellHealthReadCapabilities.notificationSinks)
@@ -239,7 +245,14 @@ export function ShellHealthReadsProvider({
     },
     [],
   )
-  const { reads, generation, fleetRefusal, dashboardPush } = current
+  const { generation, fleetRefusal, dashboardPush } = current
+  const reads = useMemo<ShellHealthReads>(
+    () =>
+      appleMDMDisabled && hasCapability(shellHealthReadCapabilities.alarms)
+        ? { ...current.reads, alarms: { kind: 'not-read' } }
+        : current.reads,
+    [appleMDMDisabled, hasCapability, current.reads],
+  )
   const pushExpiry = useMemo(
     () =>
       decidePushExpiry(

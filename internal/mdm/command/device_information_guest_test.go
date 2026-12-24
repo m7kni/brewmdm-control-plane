@@ -5,6 +5,7 @@ package command
 import (
 	"bytes"
 	"context"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -55,7 +56,7 @@ func TestAuthenticatedGuestQueriesThroughMDMQueue(t *testing.T) {
 	for range 13 {
 		commandID := uuid.NewString()
 		raw := encode(map[string]any{"CommandUUID": commandID, "Command": map[string]any{"RequestType": "DeviceInformation", "Queries": baseQueries}})
-		if err := queue.Enqueue(ctx, QueueCommand{EnrolmentID: id, UUID: commandID, RequestType: "DeviceInformation", Raw: raw, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+		if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), QueueCommand{EnrolmentID: id, UUID: commandID, RequestType: "DeviceInformation", Raw: raw, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 			t.Fatal(err)
 		}
 	}

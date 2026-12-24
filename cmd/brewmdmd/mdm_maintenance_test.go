@@ -20,6 +20,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/httpapi"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/checkin"
 	mdmcommand "github.com/m7kni/brewmdm-control-plane/internal/mdm/command"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/declarative"
 	mdmschema "github.com/m7kni/brewmdm-control-plane/internal/mdm/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
@@ -295,7 +296,7 @@ func TestMDMMaintenanceSchedulesDurableExpiryAndStops(t *testing.T) {
 	queue := mdmcommand.NewPostgresQueue(pool)
 	enqueue := func(name string, expiry time.Time) {
 		t.Helper()
-		if err := queue.Enqueue(ctx, mdmcommand.QueueCommand{EnrolmentID: id, UUID: name, RequestType: "DeviceInformation", Raw: []byte("test-command"), ExpiresAt: expiry}); err != nil {
+		if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), mdmcommand.QueueCommand{EnrolmentID: id, UUID: name, RequestType: "DeviceInformation", Raw: []byte("test-command"), ExpiresAt: expiry}); err != nil {
 			t.Fatal(err)
 		}
 	}

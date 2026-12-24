@@ -4,6 +4,7 @@ package command
 
 import (
 	"context"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"testing"
 	"time"
 
@@ -20,7 +21,7 @@ func TestNotNowRequeueLeavesNoPushWake(t *testing.T) {
 	enqueue := func() string {
 		t.Helper()
 		commandID := uuid.NewString()
-		if err := queue.Enqueue(ctx, QueueCommand{EnrolmentID: id, UUID: commandID, RequestType: "DeviceInformation", Raw: []byte(commandID), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+		if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), QueueCommand{EnrolmentID: id, UUID: commandID, RequestType: "DeviceInformation", Raw: []byte(commandID), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 			t.Fatal(err)
 		}
 		return commandID
@@ -79,7 +80,7 @@ func TestNotNowWakeFollowsTheLiveHead(t *testing.T) {
 			enqueue := func(ttl time.Duration) string {
 				t.Helper()
 				commandID := uuid.NewString()
-				if err := queue.Enqueue(ctx, QueueCommand{EnrolmentID: id, UUID: commandID, RequestType: "DeviceInformation", Raw: []byte(commandID), ExpiresAt: time.Now().Add(ttl)}); err != nil {
+				if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), QueueCommand{EnrolmentID: id, UUID: commandID, RequestType: "DeviceInformation", Raw: []byte(commandID), ExpiresAt: time.Now().Add(ttl)}); err != nil {
 					t.Fatal(err)
 				}
 				return commandID
@@ -126,7 +127,7 @@ func TestExpirySweepWakesWorkBehindDeferredCommand(t *testing.T) {
 	enqueue := func(ttl time.Duration) string {
 		t.Helper()
 		id := uuid.NewString()
-		if err := f.queue.Enqueue(ctx, QueueCommand{EnrolmentID: f.id, UUID: id, RequestType: "ProfileList", Raw: []byte(id), ExpiresAt: now.Add(ttl)}); err != nil {
+		if err := f.queue.Enqueue(ctx, commandorigin.Automatic("fixture"), QueueCommand{EnrolmentID: f.id, UUID: id, RequestType: "ProfileList", Raw: []byte(id), ExpiresAt: now.Add(ttl)}); err != nil {
 			t.Fatal(err)
 		}
 		return id

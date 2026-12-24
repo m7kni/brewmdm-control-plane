@@ -1351,3 +1351,81 @@ test('overview stops reading deviations older than the bounded agent roster', as
     globalThis.fetch = realFetch
   }
 })
+
+test('overview and baseline batch the same first 2000 agents, including deviations', async () => {
+  const realFetch = globalThis.fetch
+  globalThis.fetch = async () => {
+    throw new Error('no other evidence')
+  }
+  try {
+    for (const posturePolicyOnly of [false, true]) {
+      const reads = { roster: 0, deviations: 0 }
+      const sources = await api.loadComplianceSources(
+        {
+          listDevices: async ({ filters, cursor }) => {
+            const kind = filters.policyDeviation ? 'deviations' : 'roster'
+            const page = reads[kind]++
+            assert.equal(cursor, page === 0 ? undefined : String(page))
+            const size = filters.view === 'compliance' ? 500 : 50
+            return {
+              items: Array.from({ length: size }, (_, i) => ({
+                id: String(page * size + i),
+                name: 'Mac',
+                platform: 'macos',
+                createdAt: '2026-09-02T00:00:00Z',
+              })),
+              nextCursor: String(page + 1),
+            }
+          },
+          getMDMEnrolments: async () => ({ enrolments: [], nextCursor: null }),
+          ade: {
+            list: async () => ({ status: 'ok', devices: [], nextCursor: null }),
+          },
+          getMDMDeclarationDrift: async () => ({ items: [], nextCursor: null }),
+        },
+        { posturePolicyOnly },
+      )
+      assert.equal(sources.rows.length, 2000)
+      assert.equal(sources.rows.at(-1).agent.id, '1999')
+      assert.ok(
+        sources.notes.includes(
+          'Only the first 2000 agent-managed devices were counted.',
+        ),
+      )
+      if (!posturePolicyOnly)
+        assert.equal(sources.evidence.deviating.size, 2000)
+      assert.deepEqual(reads, {
+        roster: 4,
+        deviations: posturePolicyOnly ? 0 : 4,
+      })
+    }
+  } finally {
+    globalThis.fetch = realFetch
+  }
+})
+
+test('short roster pages preserve the cutoff and an exact final page is complete', async () => {
+  for (const total of [2000, 2100]) {
+    let calls = 0
+    const result = await api.loadAgentEndpoints(
+      {
+        listDevices: async ({ cursor }) => {
+          calls++
+          const start = Number(cursor ?? 0)
+          const end = Math.min(start + 375, total)
+          return {
+            items: Array.from({ length: end - start }, (_, i) => ({
+              id: start + i,
+            })),
+            nextCursor: end === total ? null : String(end),
+          }
+        },
+      },
+      { view: 'compliance' },
+    )
+    assert.equal(calls, 6)
+    assert.equal(result.items.length, 2000)
+    assert.equal(result.items.at(-1).id, 1999)
+    assert.equal(result.truncated, total > 2000)
+  }
+})

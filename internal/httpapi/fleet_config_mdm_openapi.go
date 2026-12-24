@@ -1,8 +1,6 @@
 package httpapi
 
 import (
-	"math"
-
 	"github.com/m7kni/brewmdm-control-plane/internal/fleetconfig"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/ade"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/profiles"
@@ -43,13 +41,13 @@ func fleetMDMGroupRef(key map[string]any) map[string]any {
 	return closedOpenAPIObject([]string{"kind", "key"}, map[string]any{"kind": map[string]any{"type": "string", "enum": []string{"StaticGroup", "DynamicGroup"}}, "key": key})
 }
 
-func fleetLayerPrioritySpec(name, key map[string]any) map[string]any {
+func fleetLayerPrioritySpec(name, key, priority map[string]any) map[string]any {
 	return closedOpenAPIObject([]string{"name", "group", "priority"}, map[string]any{
-		"name": name, "group": fleetMDMGroupRef(key), "priority": map[string]any{"type": "integer", "minimum": math.MinInt32, "maximum": math.MaxInt32},
+		"name": name, "group": fleetMDMGroupRef(key), "priority": priority,
 	})
 }
 
-func addFleetMDMExportSpecs(specs map[string]any, name, key, instance, text map[string]any, maxRequirementBytes, maxADEDevices int) {
+func addFleetMDMExportSpecs(specs map[string]any, name, key, instance, text map[string]any, maxRequirementBytes, maxADEDevices int, priority map[string]any) {
 	obj := closedOpenAPIObject
 	boolean := map[string]any{"type": "boolean"}
 	integer := map[string]any{"type": "integer"}
@@ -60,7 +58,7 @@ func addFleetMDMExportSpecs(specs map[string]any, name, key, instance, text map[
 		"name": stringEnum("Apple Business"), "serviceId": ref, "credentialVersion": ref,
 	})
 	specs["ADEProfile"] = fleetADEProfileSpec(name, text, maxADEDevices)
-	specs["MDMLayerPriority"] = fleetLayerPrioritySpec(name, key)
+	specs["MDMLayerPriority"] = fleetLayerPrioritySpec(name, key, priority)
 	policy := obj([]string{"mode", "location"}, map[string]any{
 		"mode": stringEnum("enforce", "escrow_only", "exclude"), "location": text,
 		"deferForceAtUserLoginMaxBypassAttempts": integer, "deferDontAskAtUserLogout": boolean, "showRecoveryKey": boolean,

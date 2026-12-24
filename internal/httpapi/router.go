@@ -964,7 +964,11 @@ func newRouterWithManifest(config RouterConfig, manifest map[string]routeAuthori
 			Store:                config.BrowserSessions,
 			OIDCOnly:             oidcOnly,
 			DeviceErasureMounted: config.DeviceErasure != nil,
-			DeviceGroupScopes:    config.DeviceGroupScopes,
+			// The device read runtime is composed whenever Apple MDM is
+			// configured, before any credential is installed.
+			AppleMDMDisabled:       config.MDMDevices == nil,
+			LinuxEnrolmentDisabled: config.PreauthorizedEnrollment == nil,
+			DeviceGroupScopes:      config.DeviceGroupScopes,
 		}
 		if config.MDMDeclarations != nil {
 			sessions.ProtectedRelayWriter, _ = config.MDMDeclarations.Service.(protectedRelayEligibility)
@@ -2644,7 +2648,10 @@ func addOwnerOperationOpenAPI(document, paths map[string]any, schemas map[string
 	schemas["OwnerOperationCreateV1"] = create
 	schemas["OwnerOperationSummaryV1"], schemas["OwnerOperationDetailV1"] = summary, detail
 	schemas["OwnerOperationDetailEnvelopeV1"] = closedOpenAPIObject([]string{"operation"}, map[string]any{"operation": ref("OwnerOperationDetailV1")})
-	schemas["OwnerOperationListV1"] = closedOpenAPIObject([]string{"schemaVersion", "items", "nextCursor"}, map[string]any{"schemaVersion": map[string]any{"const": protocol.OperationCommandFormatVersion}, "items": map[string]any{"type": "array", "items": ref("OwnerOperationSummaryV1")}, "nextCursor": nullableString})
+	schemas["ClosedTapV1"] = closedOpenAPIObject([]string{"operationId", "endpointId", "tapName", "reason"}, map[string]any{
+		"operationId": map[string]any{"type": "string", "format": "uuid"}, "endpointId": map[string]any{"type": "string", "format": "uuid"}, "tapName": map[string]any{"type": "string"}, "reason": map[string]any{"const": "requester-ended"},
+	})
+	schemas["OwnerOperationListV1"] = closedOpenAPIObject([]string{"schemaVersion", "items", "nextCursor"}, map[string]any{"schemaVersion": map[string]any{"const": protocol.OperationCommandFormatVersion}, "items": map[string]any{"type": "array", "items": ref("OwnerOperationSummaryV1")}, "nextCursor": nullableString, "closedTaps": map[string]any{"type": "array", "items": ref("ClosedTapV1")}})
 	secure := []map[string]any{{"OwnerSessionCookie": []string{}, "OwnerCSRFCookie": []string{}}}
 	operation := func(path, method string) map[string]any { return paths[path].(map[string]any)[method].(map[string]any) }
 	operation("/api/v1/operations", "get")["parameters"] = []map[string]any{
@@ -2661,7 +2668,7 @@ func addOwnerOperationOpenAPI(document, paths map[string]any, schemas map[string
 	operation("/api/v1/operations/{operationId}", "get")["parameters"] = []map[string]any{
 		operationID,
 		{"name": "state", "in": "query", "required": false, "schema": map[string]any{"type": "string", "enum": []string{"queued", "offered", "acknowledged", "running", "succeeded", "failed", "cancelled", "expired", "target-authority-revoked"}}},
-		{"name": "terminalDisposition", "in": "query", "required": false, "schema": map[string]any{"type": "string", "enum": []string{"succeeded", "failed", "authority-revoked", "authority-revoked-postcondition-unavailable", "cancelled", "expired", "attempts-exhausted", "policy-changed", "policy-unavailable"}}},
+		{"name": "terminalDisposition", "in": "query", "required": false, "schema": map[string]any{"type": "string", "enum": []string{"succeeded", "failed", "authority-revoked", "requester-ended", "authority-revoked-postcondition-unavailable", "cancelled", "expired", "attempts-exhausted", "policy-changed", "policy-unavailable"}}},
 		{"name": "search", "in": "query", "required": false, "schema": map[string]any{"type": "string"}},
 		{"name": "sort", "in": "query", "required": false, "schema": map[string]any{"type": "string", "enum": []string{"endpointId"}}},
 		{"name": "direction", "in": "query", "required": false, "schema": map[string]any{"type": "string", "enum": []string{"asc", "desc"}}},
@@ -2709,6 +2716,14 @@ func addBrowserSessionOpenAPI(document, paths map[string]any) {
 			"ownerAuthority":    map[string]any{"type": "boolean", "description": "True exactly when the session holds the Owner role. The console gates structural Owner-only actions on this member, never on the role name, so a custom role is judged by capability."},
 			"idleExpiresAt":     nullableString("date-time"),
 			"absoluteExpiresAt": nullableString("date-time"),
+			"appleMDMDisabled": map[string]any{
+				"type": "boolean", "const": true,
+				"description": "Present on an authenticated session with access to Apple device management functions when the Apple device management runtime is not configured.",
+			},
+			"linuxEnrolmentDisabled": map[string]any{
+				"type": "boolean", "const": true,
+				"description": "Present on an authenticated session with enrolment approval permission when the server cannot issue pre-authorised enrolment tokens.",
+			},
 			"deviceDataErasureAuthority": map[string]any{
 				"type": "boolean", "const": true,
 				"description": "Present only on an OIDC-only authenticated browser session when the device data erasure route is served and the session holds a built-in Owner or Admin preset (never a custom role). The erasure route rechecks fresh identity-provider proof on every write.",
@@ -3105,7 +3120,7 @@ func addOwnerWaveTwoOpenAPI(document, paths map[string]any) {
 	securitySchemes["OwnerCSRFCookie"] = map[string]any{"type": "apiKey", "in": "cookie", "name": "__Host-brewmdm-csrf"}
 	ownerSchemas := map[string]any{
 		"WaveTwoDevice":                          deviceDetail,
-		"WaveTwoDevicePage":                      closedOpenAPIObject([]string{"items", "nextCursor", "livenessEvaluation"}, map[string]any{"items": map[string]any{"type": "array", "items": device}, "nextCursor": nullableString(), "livenessEvaluation": livenessEvaluation, "checkInWindow": checkInWindow}),
+		"WaveTwoDevicePage":                      closedOpenAPIObject([]string{"items", "nextCursor", "livenessEvaluation"}, map[string]any{"items": map[string]any{"type": "array", "items": device}, "nextCursor": nullableString(), "livenessEvaluation": livenessEvaluation, "checkInWindow": checkInWindow, "readOnlyFields": deviceReadOnlyFieldsSchema("tags", "updateRing")}),
 		"WaveTwoInventoryCatalogueMetadataEntry": catalogueMetadata,
 		"WaveTwoInventoryPage": closedOpenAPIObject([]string{"deviceId", "collectedAt", "acceptedAt", "catalogueMetadata", "catalogueMetadataComplete", "items", "itemsComplete", "nextCursor"}, map[string]any{
 			"deviceId": map[string]any{"type": "string", "format": "uuid"}, "collectedAt": map[string]any{"type": "string", "format": "date-time"},
@@ -3164,6 +3179,7 @@ func addOwnerWaveTwoOpenAPI(document, paths map[string]any) {
 	devices := operation("/api/v1/devices", "get")
 	secure(devices, false)
 	devices["parameters"] = append(devices["parameters"].([]map[string]any),
+		map[string]any{"name": "view", "in": "query", "required": false, "description": "Browser JSON only. The compliance view batches newest-first devices without check-in history. Requires sort=createdAt and direction=desc. Only cursor and policyDeviation=true may accompany these controls. Follow nextCursor even on a short page.", "schema": map[string]any{"type": "string", "enum": []string{"compliance"}}},
 		map[string]any{"name": "search", "in": "query", "required": false, "schema": map[string]any{"type": "string"}},
 		map[string]any{"name": "status", "in": "query", "required": false, "schema": map[string]any{"type": "string", "enum": []string{"active", "revoked"}}},
 		map[string]any{"name": "liveness", "in": "query", "required": false, "schema": map[string]any{"type": "string", "enum": []string{"current", "stale", "never-seen"}}},

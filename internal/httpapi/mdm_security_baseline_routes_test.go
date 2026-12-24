@@ -11,6 +11,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/json"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"io"
 	"math/big"
 	"net/http"
@@ -259,7 +260,7 @@ func (proof baselineCommandTransport) acknowledge(t *testing.T, requestType stri
 	t.Helper()
 	id := uuid.NewString()
 	raw, _ := plist.Marshal(map[string]any{"CommandUUID": id, "Command": map[string]any{"RequestType": requestType}})
-	if err := proof.queue.Enqueue(proof.f.ctx, command.QueueCommand{EnrolmentID: proof.f.enrolment, UUID: id, RequestType: requestType, Raw: raw, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+	if err := proof.queue.Enqueue(proof.f.ctx, commandorigin.Automatic("fixture"), command.QueueCommand{EnrolmentID: proof.f.enrolment, UUID: id, RequestType: requestType, Raw: raw, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	if status := proof.send(t, map[string]any{"Status": "Idle"}); status != 200 {
@@ -548,7 +549,7 @@ func TestSecurityBaselineRealIngestionSignedInventoryAndAuthorizedHTTP(t *testin
 	}
 	userCommand := uuid.NewString()
 	userRaw, _ := plist.Marshal(map[string]any{"CommandUUID": userCommand, "Command": map[string]any{"RequestType": "SecurityInfo"}})
-	if err := proof.queue.Enqueue(f.ctx, command.QueueCommand{EnrolmentID: userEnrolment, UUID: userCommand, RequestType: "SecurityInfo", Raw: userRaw, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+	if err := proof.queue.Enqueue(f.ctx, commandorigin.Automatic("fixture"), command.QueueCommand{EnrolmentID: userEnrolment, UUID: userCommand, RequestType: "SecurityInfo", Raw: userRaw, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	if status := proof.send(t, map[string]any{"Status": "Idle", "UserID": userID}); status != 200 {

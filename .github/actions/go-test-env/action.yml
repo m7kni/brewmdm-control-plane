@@ -12,13 +12,21 @@ inputs:
     description: Use race for Go tests, plain for builds, or none for different compiler settings.
     required: false
     default: race
+  restore-fallback:
+    description: Restore an older compiler archive when the exact key is missing.
+    required: false
+    default: 'true'
+  test-runtime:
+    description: Prepare zsh, sqlc and the database for running tests.
+    required: false
+    default: 'true'
 
 outputs:
   cache-key:
     description: Exact Go compiler key.
     value: ${{ steps.compiler.outputs.cache-key }}
   cache-hit:
-    description: Whether this compiler archive was restored.
+    description: Whether an exact compiler archive was restored.
     value: ${{ steps.compiler.outputs.cache-hit }}
   testcontainers-session-id:
     description: Unique Testcontainers session for the caller's final container sweep.
@@ -51,7 +59,7 @@ runs:
     # 127.0.0.1 or postgres. Naming the gateway postgres keeps that rule intact.
     # A GitHub-hosted runner has its own daemon and reaches PostgreSQL on localhost.
     - name: Reach the host's Docker daemon as postgres
-      if: ${{ runner.environment != 'github-hosted' }}
+      if: ${{ inputs.test-runtime == 'true' && runner.environment != 'github-hosted' }}
       shell: bash
       run: |
         gw=$(awk '$2 == "00000000" { print $3; exit }' /proc/net/route)
@@ -61,8 +69,16 @@ runs:
         echo "postgres is $gw"
     # Script parameter tests run the shells a Mac runs (#2938), and the runner image has no zsh.
     - name: Install zsh
+      if: ${{ inputs.test-runtime == 'true' }}
       shell: bash
-      run: command -v zsh >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends zsh; }
+      # A stuck package mirror must not hold the job until its own time limit.
+      run: |
+        for attempt in 1 2 3; do
+          command -v zsh >/dev/null && exit 0
+          sudo timeout --kill-after=10s 60s apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=10 -o Acquire::https::Timeout=10 update -q || true
+          sudo timeout --kill-after=10s 90s apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=10 -o Acquire::https::Timeout=10 install -y -q --no-install-recommends zsh || echo "attempt $attempt failed"
+        done
+        command -v zsh
     # The pool cache already holds the module and build caches; saving them to the Actions cache as
     # well would only upload them again.
     - name: Set up Go
@@ -71,16 +87,16 @@ runs:
       with:
         go-version-file: go.mod
         cache: false
-    # Discovery lists packages without downloading the test archive.
     - name: Set up Go with the shared build cache
       id: compiler
       if: ${{ steps.pool-cache.outputs.used != 'true' }}
       uses: ./.github/actions/go-build-cache
       with:
-        mode: ${{ github.job == 'go-test-scope' && 'none' || inputs.cache-mode }}
+        mode: ${{ inputs.cache-mode }}
+        restore-fallback: ${{ inputs.restore-fallback }}
     - name: Install just
       if: ${{ runner.environment == 'github-hosted' }}
-      uses: rknightion/.github/.github/actions/setup-just@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0
+      uses: rknightion/.github/.github/actions/setup-just@296391240ac63a6a9b2d9a1682ff0fe0d96e04f6 # v1.65.0
     - name: Verify just comes from the runner image
       if: ${{ runner.environment != 'github-hosted' }}
       shell: bash
@@ -95,7 +111,7 @@ runs:
     # A schema test runs sqlc, and a GitHub-hosted runner does not have it. The justfile owns the
     # version. SQLC_SHA256 is that release's linux_amd64 archive: a version bump changes both.
     - name: Install the pinned sqlc
-      if: ${{ github.job != 'go-test-scope' && github.job != 'compile' }}
+      if: ${{ inputs.test-runtime == 'true' }}
       shell: bash
       env:
         SQLC_SHA256: 497ae4fcdfa64c5b0c311ffe4c2bd991e43991e82e5367792ed78bc2dca27354
@@ -114,7 +130,7 @@ runs:
         sudo install -m 0755 "$dir/sqlc" /usr/local/bin/sqlc
         sqlc version
     - name: Cache the test database image
-      if: ${{ github.job != 'go-test-scope' && github.job != 'compile' }}
+      if: ${{ inputs.test-runtime == 'true' }}
       shell: bash
       run: |
         set -euo pipefail
@@ -129,6 +145,7 @@ runs:
     # TestMain still stops its own containers. With Ryuk off, the caller's final step removes any
     # survivors. Testcontainers Go labels containers with this session ID even with Ryuk disabled.
     - name: Register this job's Testcontainers session
+      if: ${{ inputs.test-runtime == 'true' }}
       id: testcontainers
       shell: bash
       run: |

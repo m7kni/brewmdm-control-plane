@@ -1,3 +1,4 @@
+import { RevealedPasswordVersion } from './revealed-password-version'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { NativeSelect, NativeSelectOption } from '@m7kni/ui'
 import {
@@ -708,10 +709,11 @@ function RevealDialog({
               the Mac. Verify it with an adoption before relying on it.
             </p>
           )}
-          <p>
-            Version {shortCredentialId(stage.reveal.credentialId)}, state{' '}
-            {stateLabels[stage.reveal.state].toLowerCase()}.
-          </p>
+          <RevealedPasswordVersion
+            version={shortCredentialId(stage.reveal.credentialId)}
+            state={stage.reveal.state}
+            label={stateLabels[stage.reveal.state]}
+          />
         </>
       ) : (
         <>
