@@ -1,0 +1,126 @@
+package command
+
+import (
+	"errors"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+)
+
+func TestPackageDeliveryFollowsRequesterAccess(t *testing.T) {
+	for _, change := range []string{"disabled", "role", "scope"} {
+		t.Run(change, func(t *testing.T) {
+			t.Parallel()
+			ctx := t.Context()
+			h := startOperationSchema(t)
+			admin, _ := seedOperationOwner(ctx, t, h)
+			actor, session := seedOperationUser(ctx, t, h, "admin")
+			endpoint := seedOperationEndpoint(ctx, t, h, actor)
+			seedOperationEffectivePolicy(ctx, t, h, endpoint.endpointID, 1)
+			binding := DeviceBinding{EndpointID: endpoint.endpointID, KeyID: endpoint.keyID, SessionID: seedOperationDeviceSession(ctx, t, h, endpoint)}
+			s := NewStore(h.ApplicationPool())
+			exec := func(sql string, args ...any) {
+				t.Helper()
+				if _, err := h.AdminPool().Exec(ctx, sql, args...); err != nil {
+					t.Fatal(err)
+				}
+			}
+			group := uuid.New()
+			if change == "scope" {
+				exec(`WITH g AS (INSERT INTO device_groups(id,name,current_revision,created_by_user_id,created_at,updated_at)
+ VALUES($1,'Delivery',1,$2,now(),now()) RETURNING id)
+ INSERT INTO device_group_revisions(group_id,revision,name_snapshot,membership_digest,created_by_user_id,created_at)
+ SELECT id,1,'Delivery',sha256('first'),$2,now() FROM g`, group, admin)
+				exec(`INSERT INTO device_group_membership_spans(group_id,added_revision,endpoint_id) VALUES($1,1,$2)`, group, endpoint.endpointID)
+				exec(`INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,now())`, actor, admin)
+				exec(`INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, actor, group)
+			}
+			created, err := s.Create(ctx, operationCreateInput(actor, session, []string{endpoint.endpointID}, change))
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch change {
+			case "disabled":
+				exec(`UPDATE users SET state='disabled',disabled_at=now() WHERE id=$1`, actor)
+			case "role":
+				exec(`UPDATE users SET role='auditor' WHERE id=$1`, actor)
+			case "scope":
+				exec(`UPDATE device_group_membership_spans SET removed_revision=2 WHERE group_id=$1`, group)
+				exec(`WITH rev AS (INSERT INTO device_group_revisions(group_id,revision,previous_revision,name_snapshot,membership_digest,created_by_user_id,created_at)
+ VALUES($1,2,1,'Delivery',sha256('empty'),$2,now()) RETURNING group_id)
+ UPDATE device_groups SET current_revision=2 FROM rev WHERE id=rev.group_id`, group, admin)
+			}
+			if _, err = s.NextOffer(ctx, binding); !errors.Is(err, ErrNotFound) {
+				t.Fatalf("closed request returned %v", err)
+			}
+			exec(`UPDATE users SET state='active',disabled_at=NULL,role='owner' WHERE id=$1`, actor)
+			if _, err = s.NextOffer(ctx, binding); !errors.Is(err, ErrNotFound) {
+				t.Fatalf("restored access returned %v", err)
+			}
+			var closed bool
+			if err = h.AdminPool().QueryRow(ctx, `SELECT state='target-authority-revoked' AND terminal_disposition='requester-ended'
+ AND current_delivery_attempt_id IS NULL AND (SELECT count(*) FROM audit_events WHERE event_type='operation.target.terminal'
+ AND data->>'operationId'=$1::uuid::text AND data->>'terminalDisposition'='authority-revoked')=1
+ FROM operation_targets WHERE operation_id=$1`, created.Request.OperationID).Scan(&closed); err != nil || !closed {
+				t.Fatalf("terminal record and audit = %t, %v", closed, err)
+			}
+		})
+	}
+}
+
+func TestCommandDeliveryFollowsRequesterAccess(t *testing.T) {
+	ctx := t.Context()
+	f := startWedge(ctx, t)
+	id := f.queue(ctx, t)
+	sent := f.poll(ctx, t)
+	f.exec(ctx, t, `UPDATE users SET role='auditor' WHERE id=$1`, f.owner)
+	if again := f.poll(ctx, t); again.DeliveryAttemptID != sent.DeliveryAttemptID {
+		t.Fatal("replaced a live offer")
+	}
+	f.lapse(ctx, t, sent)
+	if _, err := f.service.NextCommandOffer(ctx, f.endpoint); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("new attempt returned %v", err)
+	}
+	f.exec(ctx, t, `UPDATE users SET role='owner' WHERE id=$1`, f.owner)
+	if _, err := f.service.NextCommandOffer(ctx, f.endpoint); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("reopened command: %v", err)
+	}
+	value, err := f.service.ListCommands(ctx, auth.Session{UserID: f.owner, ID: f.session, Scope: auth.GeneralSession}, "", 10)
+	page, ok := value.(commandListResponse)
+	if err != nil || !ok || len(page.Items) != 1 || page.Items[0].ID != id || len(page.Items[0].Failures) != 1 || page.Items[0].Failures[0].Reason != "requester-ended" {
+		t.Fatalf("closed command: %#v %v", page, err)
+	}
+}
+
+func TestCommandDeliveryReadsRequesterInSelection(t *testing.T) {
+	ctx := t.Context()
+	f := startWedge(ctx, t)
+	for range 500 {
+		f.queue(ctx, t)
+	}
+	pool, counter := countingPool(ctx, t, f.harness)
+	f.service = NewStore(pool)
+	counter.count.Store(0)
+	f.poll(ctx, t)
+	// Begin, database clock, locked selection, attempt, target and commit.
+	if queries := counter.count.Load(); queries > 6 {
+		t.Fatalf("delivery used %d statements", queries)
+	}
+}
+
+func TestScheduledOperationUsesScheduleAuthority(t *testing.T) {
+	ctx := t.Context()
+	h := startOperationSchema(t)
+	s, binding, created := prepareQueuedOperation(ctx, t, h, "scheduled")
+	if _, err := h.AdminPool().Exec(ctx, `WITH scheduled AS (
+ INSERT INTO operation_schedules(id,creator_user_id,command_kind,package_kind,package_identity,not_before,not_after,state,operation_id,created_at,terminal_at)
+ SELECT gen_random_uuid(),creator_user_id,command_kind,package_kind,package_identity,now(),now()+interval '1 hour','materialized',id,now(),now()
+ FROM operations WHERE id=$1 RETURNING creator_user_id)
+ UPDATE users SET role='auditor' FROM scheduled WHERE id=scheduled.creator_user_id`, created.Request.OperationID); err != nil {
+		t.Fatal(err)
+	}
+	if offer, err := s.NextOffer(ctx, binding); err != nil || offer.OperationID != created.Request.OperationID {
+		t.Fatalf("scheduled delivery: %v", err)
+	}
+}
