@@ -69,6 +69,7 @@ import { allMacOSDevices } from '../mdm-cohorts/cohort-api'
 import { useAssignedGroups } from '../library-assignments/use-assigned-groups'
 import { NotFoundPage } from '../../app/NotFoundPage'
 import { ConfigurationWithdrawal } from './ConfigurationWithdrawal'
+import { AssignProfileToGroup } from './AssignProfileToGroup'
 import { StandingAssignment } from './StandingAssignment'
 import { ConfigurationArchive } from './ConfigurationArchive'
 import { LibraryProfileReplace } from './LibraryProfileReplace'
@@ -708,6 +709,15 @@ export function ConfigurationDetail({
       actions={
         <>
           <StatusWord status={statusWord(item.worst)} note={stateNote(item)} />
+          {!isDeclaration &&
+          item.libraryRevision !== undefined &&
+          item.worst !== 'RETIRED' ? (
+            <AssignProfileToGroup
+              profileId={item.revisionId}
+              name={displayName(item)}
+              onSaved={refreshAssignments}
+            />
+          ) : null}
           {!isDeclaration && hasCapability('operations.read') ? (
             <SavedProfileDownloadButton
               key={archiveScope.key}

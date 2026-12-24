@@ -149,6 +149,7 @@ export type DynamicRulePreview = {
 
 // setInGit means the priority can only be changed in Git.
 export type GroupLayerPriority = {
+  readonly priorityRevision: number
   readonly priority: number | null
   readonly setInGit: boolean
 }
@@ -182,6 +183,12 @@ export type GroupAppRemovals = {
 export type DeviceGroupsAPI = {
   appRemovals(groupId: string, edit: GroupEdit): Promise<GroupAppRemovals>
   readLayerPriority(groupId: string): Promise<GroupLayerPriority>
+  setLayerPriority(
+    groupId: string,
+    priority: number,
+    expectedPriorityRevision: number,
+    key: string,
+  ): Promise<GroupLayerPriority>
   list(query?: DeviceGroupQuery): Promise<DeviceGroupPage>
   read(groupId: string): Promise<DeviceGroupDetail>
   readRevision(groupId: string, revision: number): Promise<DeviceGroupRevision>
@@ -293,15 +300,43 @@ export function createDeviceGroupsAPI(
         ),
         ['groupId', 'priority', 'priorityRevision', 'setInGit'],
       )
-      const { priority, setInGit } = value
+      const { priority, priorityRevision, setInGit } = value
       if (
         value.groupId !== groupId ||
+        typeof priorityRevision !== 'number' ||
+        !Number.isSafeInteger(priorityRevision) ||
+        priorityRevision < 0 ||
+        (priority === null) !== (priorityRevision === 0) ||
         (priority !== null &&
           (typeof priority !== 'number' || !Number.isSafeInteger(priority))) ||
         typeof setInGit !== 'boolean'
       )
         throw ConsoleAPIError.invalidResponse()
-      return { priority, setInGit }
+      return { priority, priorityRevision, setInGit }
+    },
+    async setLayerPriority(groupId, priority, expectedPriorityRevision, key) {
+      const receipt = exact(
+        await request(
+          `/api/v1/mdm/device-groups/${encodeURIComponent(groupId)}/layer-priority`,
+          {
+            method: 'PUT',
+            headers: mutationHeaders(key),
+            body: JSON.stringify({ priority, expectedPriorityRevision }),
+          },
+        ),
+        ['groupId', 'priority', 'priorityRevision'],
+      )
+      if (
+        receipt.groupId !== groupId ||
+        receipt.priority !== priority ||
+        receipt.priorityRevision !== expectedPriorityRevision + 1
+      )
+        throw ConsoleAPIError.invalidResponse()
+      return {
+        priority,
+        priorityRevision: receipt.priorityRevision,
+        setInGit: false,
+      }
     },
     async create(input, idempotencyKey) {
       return parseResult(

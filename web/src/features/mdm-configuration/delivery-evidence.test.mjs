@@ -936,3 +936,75 @@ test(
       await expect(platforms).toHaveValue('')
     }),
 )
+
+test(
+  'a static group receives the reviewed profile revision without uploading a file',
+  { timeout: 60000 },
+  () =>
+    withEvidence('profile-group-pin', async ({ page }) => {
+      const action = page.getByRole('button', {
+        name: 'Assign to a group',
+        exact: true,
+      })
+      await expect(action).toBeVisible()
+      await action.click()
+      const dialog = page.getByRole('dialog', { name: 'Assign to a group' })
+      await dialog.getByLabel('Static group').selectOption(id(30))
+      await expect(dialog).toContainText('iPhone: 1')
+      await expect(dialog).toContainText('iPad: 2')
+      await expect(dialog).toContainText('Mac: 0')
+      await expect(dialog).toContainText('Not eligible: 1')
+      const assignment = () =>
+        page.locator('html').getAttribute('data-assignment')
+      assert.equal(await assignment(), null)
+      await dialog.getByRole('button', { name: 'Assign profile' }).click()
+      await expect(
+        page.getByText(/Assigned to Fixture exceptions/u),
+      ).toBeVisible()
+      const sent = JSON.parse(await assignment())
+      assert.deepEqual(sent.selector, { kind: 'group', groupId: id(30) })
+      assert.deepEqual(sent.claim, {
+        libraryProfileId: profileDetail.split('/').at(-1),
+      })
+    }),
+)
+test(
+  'profile group assignment is hidden when the session is group scoped',
+  { timeout: 60000 },
+  () =>
+    withEvidence('profile-group-scoped', async ({ page }) => {
+      await expect(
+        page.getByRole('tab', { name: 'Delivery evidence' }),
+      ).toBeVisible()
+      await expect(
+        page.getByRole('button', { name: 'Assign to a group' }),
+      ).toHaveCount(0)
+    }),
+)
+
+test(
+  'a static group without a priority explains zero and links to its own settings',
+  { timeout: 60000 },
+  () =>
+    withEvidence('profile-group-unset', async ({ page }) => {
+      await page
+        .getByRole('button', { name: 'Assign to a group', exact: true })
+        .click()
+      const dialog = page.getByRole('dialog', { name: 'Assign to a group' })
+      await dialog.getByLabel('Static group').selectOption(id(30))
+      await expect(dialog).toContainText('No members currently qualify.')
+      await expect(dialog).toContainText('Not eligible: 1')
+      await expect(
+        dialog.getByRole('link', {
+          name: 'Set configuration priority for Fixture exceptions',
+        }),
+      ).toHaveAttribute('href', `/devices/groups/${id(30)}`)
+      await expect(
+        dialog.getByRole('button', { name: 'Assign profile' }),
+      ).toBeDisabled()
+      assert.equal(
+        await page.locator('html').getAttribute('data-assignment'),
+        null,
+      )
+    }),
+)

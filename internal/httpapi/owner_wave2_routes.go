@@ -125,7 +125,7 @@ func (routes ownerWaveTwoRoutes) devices(writer http.ResponseWriter, request *ht
 
 func (routes ownerWaveTwoRoutes) deviceListQuery(query url.Values, csv bool) (ownerread.ListQuery, string, bool) {
 	result := ownerread.ListQuery{Filters: map[string]string{}}
-	allowed := map[string]bool{"search": true, "sort": true, "direction": true, "cursor": true, "status": true, "placement": true, "ring": true, "liveness": true, "agentReleaseMismatch": true, "policyDeviation": true, "retired": true, "license": true, "licenseUnknown": true, "vulnerabilityKind": true, "vulnerabilityIdentity": true, "vulnerabilityAdvisoryId": true, "osVersion": true, "supervised": true, "enrolmentType": true, "user": true, "group": true, "tag": true, "platform": true, "warrantyEndsWithinDays": true, "leaseEndsWithinDays": true}
+	allowed := map[string]bool{"view": true, "search": true, "sort": true, "direction": true, "cursor": true, "status": true, "placement": true, "ring": true, "liveness": true, "agentReleaseMismatch": true, "policyDeviation": true, "retired": true, "license": true, "licenseUnknown": true, "vulnerabilityKind": true, "vulnerabilityIdentity": true, "vulnerabilityAdvisoryId": true, "osVersion": true, "supervised": true, "enrolmentType": true, "user": true, "group": true, "tag": true, "platform": true, "warrantyEndsWithinDays": true, "leaseEndsWithinDays": true}
 	for key, values := range query {
 		if key == "showHidden" {
 			// This is an export projection of authorised rows, not a source filter.
@@ -150,6 +150,9 @@ func (routes ownerWaveTwoRoutes) deviceListQuery(query url.Values, csv bool) (ow
 		default:
 			result.Filters[key] = value
 		}
+	}
+	if query.Has("view") && (csv || !result.ComplianceRoster()) {
+		return ownerread.ListQuery{}, "view", false
 	}
 	if result.Sort == "" && result.Direction != "" {
 		return ownerread.ListQuery{}, "sort", false

@@ -33,7 +33,7 @@ these credentials.
 | [mdm-declarations](mdm-declarations.md) | 8 |
 | [mdm-enrolment-issuer](mdm-enrolment-issuer.md) | 7 |
 | [mdm-enrolments](mdm-enrolments.md) | 34 |
-| [mdm-layer-assignments](mdm-layer-assignments.md) | 6 |
+| [mdm-layer-assignments](mdm-layer-assignments.md) | 7 |
 | [mdm-migration-waves](mdm-migration-waves.md) | 10 |
 | [mdm-package-catalogue](mdm-package-catalogue.md) | 38 |
 | [mdm-profile-editors](mdm-profile-editors.md) | 15 |

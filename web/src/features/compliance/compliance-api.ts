@@ -1,3 +1,4 @@
+import adminLimits from '../../../../api/admin-api-limits.v1.json' with { type: 'json' }
 import { useEffect, useState } from 'react'
 import {
   createOwnerApiClient,
@@ -32,9 +33,8 @@ import {
   type ComplianceEvidence,
 } from './compliance-model'
 
-// The agent endpoint list is read page by page, never in one request. Both the
-// Overview and the All devices filter stop after this many pages and say that
-// they stopped, so a count is never presented as the whole fleet when it is not.
+// Compliance batches reads but stops at the same number of agents as
+// the All devices filter. Keep the page guard too for short responses.
 export const agentPageLimit = 40
 
 // The All devices list reads agent endpoints newest first; the Overview reads
@@ -64,6 +64,11 @@ export async function loadAgentEndpoints(
       filters,
       ...(cursor === undefined ? {} : { cursor }),
     })
+    const remaining = pageLimit * adminLimits.pageItems - items.length
+    if (next.items.length > remaining) {
+      items.push(...next.items.slice(0, remaining))
+      return { items, truncated: true }
+    }
     items.push(...next.items)
     if (next.nextCursor === null) return { items, truncated: false }
     // The deviation filter is a subset in the same newest-first order.
@@ -80,6 +85,7 @@ export async function loadAgentEndpoints(
       )
         return { items, truncated: false }
     }
+    if (next.items.length === remaining) return { items, truncated: true }
     cursor = next.nextCursor
   }
   return { items, truncated: true }
@@ -93,7 +99,7 @@ export async function loadPolicyDeviationIds(
 ): Promise<{ readonly ids: ReadonlySet<string>; readonly truncated: boolean }> {
   const list = await loadAgentEndpoints(
     api,
-    { policyDeviation: 'true' },
+    { view: 'compliance', policyDeviation: 'true' },
     pageLimit,
     roster,
   )
@@ -257,7 +263,7 @@ export async function loadComplianceSources(
   // The per-control panel only needs posture. A pending ADE record has no
   // posture verdict, so it has no place in its counts.
   const evidence = options.posturePolicyOnly !== true
-  const agentRead = loadAgentEndpoints(api)
+  const agentRead = loadAgentEndpoints(api, { view: 'compliance' })
   const mdmRead = loadMDMOnlyEnrolments(api, 'active')
   const roster = Promise.allSettled([agentRead, mdmRead]).then(
     ([agents, mdm]) => {

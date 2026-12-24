@@ -498,3 +498,22 @@ func addOwnerWaveTwoCredentials(request *http.Request) {
 	request.Header.Set("Sec-Fetch-Site", "same-origin")
 	request.Header.Set("Sec-Fetch-Mode", "cors")
 }
+
+func TestOwnerWaveTwoComplianceRosterControls(t *testing.T) {
+	t.Parallel()
+	routes := ownerWaveTwoRoutes{config: OwnerWaveTwoRoutesConfig{CursorUTF8Bytes: 4096}}
+	for _, raw := range []string{"view=compliance&sort=createdAt&direction=desc", "view=compliance&sort=createdAt&direction=desc&policyDeviation=true&cursor=next"} {
+		values := httptest.NewRequest(http.MethodGet, "/api/v1/devices?"+raw, nil).URL.Query()
+		if q, _, ok := routes.deviceListQuery(values, false); !ok || q.Filters["view"] != "compliance" || q.Filters["policyDeviation"] != values.Get("policyDeviation") || q.Cursor != values.Get("cursor") {
+			t.Fatalf("roster query rejected or changed: %s", raw)
+		}
+		if _, _, ok := routes.deviceListQuery(values, true); ok {
+			t.Fatal("roster accepted for export")
+		}
+	}
+	for _, raw := range []string{"view=other", "view=compliance&view=compliance", "view=compliance&sort=name&direction=desc", "view=compliance&search=test", "view=compliance&group=bad", "view=compliance&status=active"} {
+		if _, _, ok := routes.deviceListQuery(httptest.NewRequest(http.MethodGet, "/api/v1/devices?"+raw, nil).URL.Query(), false); ok {
+			t.Fatalf("unexpected roster controls accepted: %s", raw)
+		}
+	}
+}
