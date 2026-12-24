@@ -911,6 +911,7 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
     role,
     deviceGroupScoped,
     hasCapability,
+    appleMDMDisabled,
     ownerAuthority,
     sessionIdentity,
   } = useCapabilities()
@@ -1212,7 +1213,8 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
   const linuxOnly =
     fleetFilters.platform === 'linux' ||
     (scopedGroup !== null && linuxOnlyGroup(scopedGroup))
-  const agentOnly = linuxOnly || fleetFiltersAreAgentOnly(fleetFilters)
+  const agentOnly =
+    appleMDMDisabled || linuxOnly || fleetFiltersAreAgentOnly(fleetFilters)
   const includesMDMOnly =
     !agentOnly &&
     (fleetFilters.management === undefined || fleetFilters.management === 'mdm')
@@ -1270,7 +1272,7 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
   const mdmPager = useDeviceSourcePager(
     pagerReadScope,
     secondaryRefresh,
-    canShowFleet,
+    canShowFleet && !appleMDMDisabled,
     readMDMPage,
     mdmRowID,
     'MDM-only devices',
@@ -1279,7 +1281,7 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
   const adePager = useDeviceSourcePager(
     pagerReadScope,
     secondaryRefresh,
-    canShowFleetWideEvidence,
+    canShowFleetWideEvidence && !appleMDMDisabled,
     readADE,
     adeRowID,
     'ADE records',

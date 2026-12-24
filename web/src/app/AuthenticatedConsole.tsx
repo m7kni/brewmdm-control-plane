@@ -47,6 +47,8 @@ export function AuthenticatedConsole({
       ownerAuthority={session.ownerAuthority}
       deviceDataErasureAuthority={session.deviceDataErasureAuthority === true}
       deviceGroupScoped={session.deviceGroupScoped === true}
+      appleMDMDisabled={session.appleMDMDisabled === true}
+      linuxEnrolmentDisabled={session.linuxEnrolmentDisabled === true}
       sessionIdentity={session}
       capabilities={session.capabilities}
     >

@@ -9,7 +9,6 @@ import {
   type DeviceOptionPage,
   type DeviceOptionSource,
 } from '../../components/device-picker'
-import { toConsoleAPIError } from '../../lib/console-api-error'
 import {
   deviceListPlatformLabels,
   mdmEnrolmentName,
@@ -169,23 +168,12 @@ async function readRosterPage(
           })),
     mdmAt === null
       ? null
-      : owner.getMDMEnrolments({ search, state: 'active', ...mdmAt }).then(
-          ({ enrolments, nextCursor }) => ({
+      : owner
+          .getMDMEnrolments({ search, state: 'active', ...mdmAt })
+          .then(({ enrolments, nextCursor }) => ({
             items: enrolments,
             next: nextPosition(mdmAt, nextCursor),
-          }),
-          (error: unknown) => {
-            // A server without MDM has no enrolment list at all.
-            const cause = toConsoleAPIError(error)?.cause
-            if (
-              mdmAt.cursor === undefined &&
-              cause?.kind === 'http-status' &&
-              cause.status === 404
-            )
-              return { items: [], next: null }
-            throw error
-          },
-        ),
+          })),
   ])
   const read = [agents, mdm].filter(
     (result) => result.status === 'rejected' || result.value !== null,
@@ -294,12 +282,13 @@ interface RosterEvidence {
 async function readRoster(
   owner: GroupRosterClient,
   search: string,
+  agentsOnly: boolean,
   pageLimit = Number.POSITIVE_INFINITY,
 ): Promise<RosterEvidence> {
   const options: DeviceOption[] = []
   const conflicts: string[] = []
   let read: (() => Promise<RosterPage>) | null = () =>
-    readRosterPage(owner, search)
+    readRosterPage(owner, search, {}, agentsOnly ? null : {})
   for (let page = 0; read !== null && page < pageLimit; page++) {
     const next: RosterPage = await read()
     if (next.incomplete)
@@ -315,6 +304,7 @@ async function readRoster(
 export async function matchRosterSerials(
   owner: GroupRosterClient,
   draft: string,
+  agentsOnly = false,
 ): Promise<RosterSerialReview> {
   const serials = pastedSerials(draft)
   const options: DeviceOption[] = []
@@ -326,7 +316,7 @@ export async function matchRosterSerials(
   }
   if (serials.size > serialSearchLimit) {
     try {
-      accept(await readRoster(owner, ''))
+      accept(await readRoster(owner, '', agentsOnly))
     } catch {
       return {
         options: [],
@@ -342,7 +332,12 @@ export async function matchRosterSerials(
       for (let next = queue.shift(); next; next = queue.shift()) {
         const [serial, label] = next
         try {
-          const evidence = await readRoster(owner, label, serialSearchPages)
+          const evidence = await readRoster(
+            owner,
+            label,
+            agentsOnly,
+            serialSearchPages,
+          )
           accept(evidence)
           // Too little of a serial number to name one device.
           if (!evidence.complete) unresolved.add(serial)
