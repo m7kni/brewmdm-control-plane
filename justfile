@@ -42,21 +42,22 @@ go_test_timeout := env('GO_TEST_TIMEOUT', '15m')
 checkin_package := "github.com/m7kni/brewmdm-control-plane/internal/mdm/checkin"
 checkin_shard_dir := "internal/mdm/checkin/testdata/shards"
 
-# Packages scheduled alone outside the main package peak. Schema and cmd/brewmdmd remain one
+# Packages scheduled alone outside the main package peak. Each remains one
 # scheduling unit each so every caller keeps the same coverage, but run as several processes with
 # separate watchdogs: each migration adds a serial proof to internal/schema, and as one or two
 # processes it reached the 30 minute watchdog on a loaded host (CI runs 46405750804 and
 # 46412675048); cmd/brewmdmd reached 407 s as one binary. When a part nears its watchdog, add one
-# here and its row in go_package_seconds. The template-cloned integration packages (httpapi, cohort,
-# ade, declarative, layercompose) run in the normal -p main pool rather than holding shards in a
-# serial tail after main.
+# here and its row in go_package_seconds. Split internal/httpapi across runners so its whole
+# 481 s of recorded tests does not set the earliest finish for every reader shard.
 schema_package := "github.com/m7kni/brewmdm-control-plane/internal/schema"
 schema_test_sources := "internal/schema"
 schema_parts := "1 2 3 4 5 6"
 brewmdmd_package := "github.com/m7kni/brewmdm-control-plane/cmd/brewmdmd"
 brewmdmd_test_sources := "cmd/brewmdmd"
 brewmdmd_parts := "1 2 3 4"
-whole_go_packages := brewmdmd_package + " " + schema_package
+httpapi_package := "github.com/m7kni/brewmdm-control-plane/internal/httpapi"
+httpapi_parts := "1 2 3"
+whole_go_packages := brewmdmd_package + " " + schema_package + " " + httpapi_package
 
 # Recorded seconds per Go test package (and per checkin list, as checkin:<name>) on a CI host,
 # used only to balance `just test-go-shard`. Refresh it from a gate log's `ok` lines when the
@@ -124,10 +125,10 @@ tools_dir := justfile_directory() / ".tools"
 # Finds and classifies the licences of the Go code we ship (just gen-notices).
 # renovate: datasource=go depName=github.com/google/go-licenses/v2
 go_licenses_version := "v2.0.1"
-go_licenses_dir := tools_dir / ("go-licenses-" + go_licenses_version)
+go_licenses_dir := env('GO_CI_TOOLS', tools_dir) / ("go-licenses-" + go_licenses_version)
 
 # renovate: datasource=go depName=github.com/go-gremlins/gremlins
-gremlins_version := "v0.10.1"
+gremlins_version := "v0.10.2"
 gremlins_dir := tools_dir / ("gremlins-" + gremlins_version)
 
 # show the task surface
@@ -339,7 +340,7 @@ fmt: _web-deps _worker-deps fmt-python
 [group('check')]
 fmt-check: fmt-check-web fmt-check-worker fmt-check-python
 
-# The existing Go, SPA and justfile formatting checks run together in the web CI job.
+# The local formatter covers the Go and web CI jobs together.
 fmt-check-web: _web-deps _fmt-check-go-and-just _fmt-check-spa
 
 [no-exit-message]
@@ -366,8 +367,14 @@ lint: lint-go lint-web lint-worker lint-workflows lint-python
 # run golangci-lint (its standard set includes govet, run with the http2legacy tag) over every Go package, plus go vet for the tagged-only files
 [group('check')]
 [no-exit-message]
+lint-go: _lint-go-vet _lint-go-analysis _lint-go-store-imports
+
+_lint-go-vet:
+    @echo "Running go vet on the server and enrolment packages."
+    go vet -tags=http2legacy,brewmdm_ade_fixture ./cmd/brewmdmd ./internal/mdm/enrol
+
 [script('bash')]
-lint-go:
+_lint-go-analysis:
     set -euo pipefail
     if command -v go >/dev/null 2>&1; then
         gopath="$(go env GOPATH)"
@@ -386,10 +393,10 @@ lint-go:
         fi
         echo "warning: golangci-lint $have on PATH, the justfile pins {{ golangci_version }}; findings may differ from CI; run 'just setup' to match" >&2
     fi
-    echo "Running go vet on the server and enrolment packages."
-    go vet -tags=http2legacy,brewmdm_ade_fixture ./cmd/brewmdmd ./internal/mdm/enrol
     echo "Running golangci-lint on all Go packages. The first run can take several minutes."
     golangci-lint run{{ if env('CI', '') == 'true' { ' -v' } else { '' } }}
+
+_lint-go-store-imports:
     go run ./tools/checkstoreimports
 
 # run the SPA lint chain: prettier check, oxlint, design-system adherence
@@ -519,7 +526,7 @@ test-go filter="" shard="":
     # never extra invocations. A nonempty inventory need not contain any main packages.
     listed_packages="$(go list ./...)"
     [ -n "$listed_packages" ] || { echo "test-go: no packages discovered" >&2; exit 1; }
-    # test-go-fast narrows the run to its selection; every phase below then applies unchanged.
+    # Scoped recipes narrow the run to their selection; every phase below then applies unchanged.
     if [ -n "${GATE_GO_PACKAGES_FILE:-}" ]; then
         listed_packages="$(printf '%s\n' "$listed_packages" | grep -Fx -f "$GATE_GO_PACKAGES_FILE" || true)"
         [ -n "$listed_packages" ] || { echo "test-go: none of the selected packages exist" >&2; exit 1; }
@@ -629,11 +636,12 @@ test-go filter="" shard="":
     # declared whole units and checkin lists. Every unit goes to exactly one shard: heaviest
     # first, each to the least-loaded shard, by the seconds in go_package_seconds (30 if absent), so a
     # stale or missing weight only unbalances the shards and never drops a package. A serial unit
-    # weighs go_shard_serial_factor times its seconds. internal/schema and cmd/brewmdmd are one unit
+    # weighs go_shard_serial_factor times its seconds. Each split package is one unit
     # per part (_test-go-parts), each dealt to as many different shards as there are; unsharded, all
     # run, one after another.
     schema_parts=({{ schema_parts }})
     brewmdmd_parts=({{ brewmdmd_parts }})
+    httpapi_parts=({{ httpapi_parts }})
     if [ -n "$shard" ]; then
         if ! [[ $shard =~ ^([1-9][0-9]*)/([1-9][0-9]*)$ ]] || [ "${BASH_REMATCH[1]}" -gt "${BASH_REMATCH[2]}" ]; then
             echo "test-go: shard must be INDEX/COUNT with 1 <= INDEX <= COUNT, not '$shard'" >&2
@@ -646,6 +654,8 @@ test-go filter="" shard="":
                     for part in "${schema_parts[@]}"; do printf 'schema:%s\n' "$part"; done
                 elif [ "$package" = {{ quote(brewmdmd_package) }} ]; then
                     for part in "${brewmdmd_parts[@]}"; do printf 'brewmdmd:%s\n' "$part"; done
+                elif [ "$package" = {{ quote(httpapi_package) }} ]; then
+                    for part in "${httpapi_parts[@]}"; do printf 'httpapi:%s\n' "$part"; done
                 else
                     printf '%s\n' "$package"
                 fi
@@ -657,7 +667,7 @@ test-go filter="" shard="":
                 while ((getline line < file) > 0) { if (line ~ /^#/ || line == "") continue; split(line, f, "\t"); w[f[2]] = f[1] + 0 }
                 nw = split(whole, list, " "); for (i = 1; i <= nw; i++) declared[list[i]] = 1
             }
-            { c++; item[c] = $0; wt[c] = (($0 in w) ? w[$0] : 30) * (($0 in declared || $0 ~ /^(checkin|schema|brewmdmd):/) ? serial : 1); ord[c] = c }
+            { c++; item[c] = $0; wt[c] = (($0 in w) ? w[$0] : 30) * (($0 in declared || $0 ~ /^(checkin|schema|brewmdmd|httpapi):/) ? serial : 1); ord[c] = c }
             END {
                 for (i = 2; i <= c; i++) {
                     k = ord[i]; j = i - 1
@@ -666,7 +676,7 @@ test-go filter="" shard="":
                 }
                 for (i = 1; i <= c; i++) {
                     k = ord[i]; best = 1
-                    grp = (item[k] ~ /^schema:/) ? "schema" : ((item[k] ~ /^brewmdmd:/) ? "brewmdmd" : "")
+                    grp = item[k] ~ /^(schema|brewmdmd|httpapi):/ ? substr(item[k], 1, index(item[k], ":") - 1) : ""
                     for (b = 2; b <= n; b++) {
                         if (grp != "" && held[grp, b] + 0 != held[grp, best] + 0) { if (held[grp, b] + 0 < held[grp, best] + 0) best = b }
                         else if (load[b] + 0 < load[best] + 0) best = b
@@ -679,6 +689,7 @@ test-go filter="" shard="":
         kept_whole=()
         kept_schema_parts=()
         kept_brewmdmd_parts=()
+        kept_httpapi_parts=()
         for package in "${whole_packages[@]}"; do
             if [ "$package" = {{ quote(schema_package) }} ]; then
                 for part in "${schema_parts[@]}"; do
@@ -690,6 +701,11 @@ test-go filter="" shard="":
                     if grep -Fxq "brewmdmd:$part" <<<"$mine"; then kept_brewmdmd_parts+=("$part"); fi
                 done
                 if [ "${#kept_brewmdmd_parts[@]}" -gt 0 ]; then kept_whole+=("$package"); fi
+            elif [ "$package" = {{ quote(httpapi_package) }} ]; then
+                for part in "${httpapi_parts[@]}"; do
+                    if grep -Fxq "httpapi:$part" <<<"$mine"; then kept_httpapi_parts+=("$part"); fi
+                done
+                if [ "${#kept_httpapi_parts[@]}" -gt 0 ]; then kept_whole+=("$package"); fi
             elif grep -Fxq "$package" <<<"$mine"; then
                 kept_whole+=("$package")
             fi
@@ -697,6 +713,7 @@ test-go filter="" shard="":
         whole_packages=("${kept_whole[@]}")
         schema_parts=("${kept_schema_parts[@]}")
         brewmdmd_parts=("${kept_brewmdmd_parts[@]}")
+        httpapi_parts=("${kept_httpapi_parts[@]}")
         kept_names=()
         kept_patterns=()
         for i in "${!names[@]}"; do
@@ -707,7 +724,7 @@ test-go filter="" shard="":
         done
         names=("${kept_names[@]}")
         patterns=("${kept_patterns[@]}")
-        echo "test-go: shard $shard runs $(printf '%s\n' $packages | grep -c . || true) main packages, whole packages: ${whole_packages[*]:-none}, checkin lists: ${names[*]:-none}, schema parts: ${schema_parts[*]:-none}, brewmdmd parts: ${brewmdmd_parts[*]:-none}"
+        echo "test-go: shard $shard runs $(printf '%s\n' $packages | grep -c . || true) main packages, whole packages: ${whole_packages[*]:-none}, checkin lists: ${names[*]:-none}, schema parts: ${schema_parts[*]:-none}, brewmdmd parts: ${brewmdmd_parts[*]:-none}, httpapi parts: ${httpapi_parts[*]:-none}"
     fi
     # The main run goes first and alone, in the background so a signal reaches the trap at once
     # and not after the run ends. Whole packages run one at a time after it, then checkin;
@@ -776,6 +793,8 @@ test-go filter="" shard="":
             GOFLAGS={{ quote(caller_goflags) }} just --justfile {{ quote(justfile()) }} --working-directory "$PWD" --no-deps _test-go-parts {{ quote(schema_package) }} {{ quote(schema_test_sources) }} {{ quote(schema_parts) }} {{ quote(go_test_timeout) }} "${schema_parts[*]}" >"$logs/whole-$i.log" 2>&1 &
         elif [ "${whole_packages[$i]}" = {{ quote(brewmdmd_package) }} ]; then
             GOFLAGS={{ quote(caller_goflags) }} just --justfile {{ quote(justfile()) }} --working-directory "$PWD" --no-deps _test-go-parts {{ quote(brewmdmd_package) }} {{ quote(brewmdmd_test_sources) }} {{ quote(brewmdmd_parts) }} {{ quote(go_test_timeout) }} "${brewmdmd_parts[*]}" >"$logs/whole-$i.log" 2>&1 &
+        elif [ "${whole_packages[$i]}" = {{ quote(httpapi_package) }} ]; then
+            GOFLAGS={{ quote(caller_goflags) }} just --justfile {{ quote(justfile()) }} --working-directory "$PWD" --no-deps _test-go-parts {{ quote(httpapi_package) }} internal/httpapi {{ quote(httpapi_parts) }} {{ quote(go_test_timeout) }} "${httpapi_parts[*]}" >"$logs/whole-$i.log" 2>&1 &
         else
             go test "${whole_packages[$i]}" -race -timeout={{ go_test_timeout }} >"$logs/whole-$i.log" 2>&1 &
         fi
@@ -1046,11 +1065,13 @@ test-go-fast:
 # run the Go guard tests
 [group('check')]
 [no-exit-message]
-test-go-guards list=go_guard_tests:
+test-go-guards list=go_guard_tests shard="" plan="":
     #!/usr/bin/env bash
     set -uo pipefail
     work="$(mktemp -d)"
     trap 'rm -rf "$work"' EXIT
+    shard={{ quote(shard) }}
+    case "$shard" in ''|server|schema|other) ;; *) echo "test-go-guards: unknown shard $shard" >&2; exit 1 ;; esac
     packages=()
     names=()
     while read -r dir name extra; do
@@ -1059,10 +1080,20 @@ test-go-guards list=go_guard_tests:
             echo "test-go-guards: bad line in {{ list }}: $dir $name $extra" >&2
             exit 1
         fi
+        # Keep each test binary on one runner. Separate the large server/API
+        # binaries and the migration work from the many small source readers.
+        case "$dir" in
+            cmd/brewmdmd|internal/httpapi) part=server ;;
+            internal/schema|tools/migrationcheck) part=schema ;;
+            *) part=other ;;
+        esac
+        if [ -n "$shard" ] && [ "$shard" != "$part" ]; then continue; fi
+        printf '%s %s\n' "$dir" "$name" >>"$work/selected"
         packages+=("./$dir")
         names+=("$name")
     done <{{ quote(list) }}
     [ "${#names[@]}" -gt 0 ] || { echo "test-go-guards: {{ list }} lists no guard" >&2; exit 1; }
+    if [ {{ quote(plan) }} = --list ]; then cat "$work/selected"; exit 0; fi
     mapfile -t packages < <(printf '%s\n' "${packages[@]}" | sort -u)
     pattern="^($(IFS='|'; echo "${names[*]}"))\$"
     echo "test-go-guards: running ${#names[@]} guard tests"
@@ -2041,6 +2072,42 @@ _ci-go-deps target='' tags='':
         fetch=(go mod download -modfile="$scratch/go.mod")
     fi
     timeout -k 10 120 "${fetch[@]}" >/dev/null || timeout -k 10 120 "${fetch[@]}" >/dev/null
+
+# The main cache writer and its readers use the same versioned binary. A
+# fallback compiler archive may contain older tools, which never go on PATH.
+[script('bash')]
+_ci-go-tool tool:
+    set -euo pipefail
+    tool={{ quote(tool) }}
+    case "$tool" in
+        golangci-lint) module=github.com/golangci/golangci-lint/v2/cmd/golangci-lint; version={{ golangci_version }} ;;
+        sqlc) module=github.com/sqlc-dev/sqlc/cmd/sqlc; version={{ sqlc_version }} ;;
+        actionlint) module=github.com/rhysd/actionlint/cmd/actionlint; version={{ actionlint_version }} ;;
+        *) echo "Unknown CI Go tool: $tool" >&2; exit 1 ;;
+    esac
+    dir="${GO_CI_TOOLS:-$RUNNER_TEMP/pinned-tools}/$tool-$version"
+    if [ ! -x "$dir/$tool" ] && ! command -v "$tool" >/dev/null 2>&1; then
+        # Keep tool compilation out of the cache that every Go check restores.
+        export GOCACHE="$RUNNER_TEMP/go-tool-build" GOBIN="$dir" CGO_ENABLED=0 GOFLAGS=
+        timeout -k 10 300 go install -ldflags='-s -w' "$module@$version" ||
+            timeout -k 10 300 go install -ldflags='-s -w' "$module@$version"
+    fi
+    if [ -x "$dir/$tool" ]; then
+        export PATH="$dir:$PATH"
+        printf '%s\n' "$dir" >> "$GITHUB_PATH"
+    fi
+    case "$tool" in
+        golangci-lint) have=$(golangci-lint --version | awk '{print $4}') ;;
+        sqlc) have=$(sqlc version) ;;
+        actionlint) have=$(actionlint -version | head -1) ;;
+    esac
+    [ "${have#v}" = "${version#v}" ] || { echo "$tool $have on PATH, the justfile pins $version" >&2; exit 1; }
+    printf '%s %s\n' "$tool" "$have"
+
+# x/tools/go/packages loads this graph for golangci-lint, including compiler
+# exports for test variants and the dependencies that go build ./... omits.
+_ci-go-lint-exports:
+    go list -buildvcs=false -pgo=off -compiled -deps -export -test ./... >/dev/null
 
 # Pause or release Renovate auto-merge while this loop owns the queue
 [group('infra')]

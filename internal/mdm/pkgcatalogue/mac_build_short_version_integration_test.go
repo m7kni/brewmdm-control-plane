@@ -40,6 +40,8 @@ func TestPackageIdentifiedByBuildIsConfirmedByShortVersion(t *testing.T) {
 	if got := f.target(t, mac); got.State != pkgcatalogue.StateVerified {
 		t.Fatalf("after the Mac listed the package's short version = %+v; want verified", got)
 	}
+	// These later lists describe the app after the verified delivery has settled.
+	f.elapseVerification(t, mac)
 	for _, test := range []struct{ version, state string }{
 		{"2.0", pkgcatalogue.StateUpdatePending},
 		{"2.2", pkgcatalogue.StateIncomparable},

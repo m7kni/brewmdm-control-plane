@@ -1502,3 +1502,54 @@ func TestCreateRefusesALinuxTargetInALaterStage(t *testing.T) {
 		t.Fatalf("Create() with a Linux device error = %v, want a conflict naming Linux", err)
 	}
 }
+
+func TestPromotionRequiresSoftwareForNewTap(t *testing.T) {
+	t.Parallel()
+	harness := startCampaignDatabase(t)
+	ctx := context.Background()
+	ownerID, sessionID := seedCampaignOwner(ctx, t, harness)
+	endpoints := make([]string, 0, 3)
+	for index := 0; index < 3; index++ {
+		endpointID := seedCampaignEndpoint(ctx, t, harness, ownerID)
+		seedCampaignPolicy(ctx, t, harness, endpointID, int64(index+1))
+		endpoints = append(endpoints, endpointID)
+	}
+	store := NewStore(harness.ApplicationPool(), command.NewStore(harness.ApplicationPool()))
+	created, err := store.Create(ctx, CreateInput{
+		OwnerUserID: ownerID, SessionID: sessionID,
+		IdempotencyDigest: campaignDigest("promotion-create-idempotency"), RequestFingerprint: campaignDigest("promotion-create-request"),
+		Operation:         protocol.HomebrewPolicyOperationV1Install,
+		Target:            protocol.HomebrewPackageReferenceV1{Kind: protocol.HomebrewPackageKindV1Formula, Identity: "owner/tools/sl"},
+		TargetEndpointIDs: endpoints,
+		CumulativeStageBasisPoints: []uint64{
+			protocol.OperationCampaignV1AutomaticHaltFailureRatioBasisPoints,
+			protocol.OperationCampaignV1StagedRatioBasisPointsDenominator,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := harness.AdminPool().Exec(ctx, `UPDATE operation_targets
+		SET state='succeeded',terminal_at=clock_timestamp(),terminal_disposition='succeeded'
+		WHERE operation_id=$1`, created.Children[0].OperationID); err != nil {
+		t.Fatal(err)
+	}
+	var persistedState string
+	if err := harness.ApplicationPool().QueryRow(ctx, `SELECT state FROM operation_campaigns WHERE id=$1`, created.CampaignID).Scan(&persistedState); err != nil || persistedState != "awaiting-promotion" {
+		t.Fatalf("persisted campaign state = %q, %v", persistedState, err)
+	}
+	waiting, err := store.Read(ctx, ownerID, sessionID, created.CampaignID)
+	if err != nil || waiting.State != "awaiting-promotion" {
+		t.Fatalf("waiting campaign = (%#v, %v)", waiting, err)
+	}
+	mutation := MutationInput{
+		OwnerUserID: ownerID, SessionID: sessionID, CampaignID: created.CampaignID,
+		IdempotencyDigest: campaignDigest("promote-idempotency"), RequestFingerprint: campaignDigest("promote-request"),
+	}
+	if _, err := harness.AdminPool().Exec(ctx, `UPDATE users SET role='operator' WHERE id=$1`, ownerID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Promote(ctx, mutation); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("promote new source: %v", err)
+	}
+}

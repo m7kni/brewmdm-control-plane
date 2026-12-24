@@ -1,10 +1,7 @@
 import adminLimits from '../../../../api/admin-api-limits.v1.json' with { type: 'json' }
 import { searchSessionProofMatches } from '../../auth-client'
 import { ConsoleAPIError } from '../../lib/console-api-error'
-import {
-  uploadMDMProfile,
-  type MDMProfileDelivery,
-} from '../mdm-profiles/mdm-profiles-api'
+import { uploadMDMProfile } from '../mdm-profiles/mdm-profiles-api'
 import {
   managementPropertiesType,
   managementPropertiesWire,
@@ -445,31 +442,21 @@ export function profilePlist(
 }
 
 export async function saveGeneratedProfile(
-  input: {
-    readonly payloadType: string
-    readonly payload: Record<string, unknown>
-    readonly identity: ProfileIdentity
-    readonly enrolmentId: string
-    readonly fields: readonly PlistField[]
-  },
+  enrolmentId: string,
+  contents: string,
+  identifier: string,
   idempotencyKey: string,
-): Promise<MDMProfileDelivery> {
+): Promise<string> {
   const delivery = await uploadMDMProfile(
-    input.enrolmentId,
-    new TextEncoder().encode(
-      profilePlist(
-        input.payloadType,
-        input.payload,
-        input.identity,
-        input.fields,
-      ),
-    ),
+    enrolmentId,
+    new TextEncoder().encode(contents),
     idempotencyKey,
   )
   if (
-    delivery.profileIdentifier !== input.identity.identifier ||
-    delivery.source !== 'raw_upload'
+    delivery.profileIdentifier !== identifier ||
+    delivery.source !== 'raw_upload' ||
+    delivery.profileId === null
   )
     throw ConsoleAPIError.invalidResponse()
-  return delivery
+  return delivery.profileId
 }

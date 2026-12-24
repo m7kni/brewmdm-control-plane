@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -16,10 +17,15 @@ import (
 // longer be answered: its queue entry was removed (Authenticate clears the
 // queue) or left queued/in_flight without the result path settling the
 // rotation (expiry park, secret-unavailable park, Lost Mode park).
-const unanswerable = `SELECT r.id,r.device_channel_id,r.state,r.from_prk_generation,q.id,q.state,q.park_reason
+// A requester closure ends delivery only. Keep the rotation and its reply
+// key bound until the normal deadline, including across another request.
+const unanswerable = `SELECT r.id,r.device_channel_id,r.state,r.from_prk_generation,q.id,q.state,q.park_reason,
+ COALESCE(q.closed_reason='requester-ended' AND q.attempts>0,false) AS awaiting_device
 FROM mdm_filevault_rotations r
 LEFT JOIN mdm_enrolment_queue q ON q.command_id=r.command_id
-WHERE r.state IN ('queued','in_flight') AND (q.id IS NULL OR q.state NOT IN ('queued','in_flight'))`
+LEFT JOIN mdm_commands c ON c.id=r.command_id
+WHERE r.state IN ('queued','in_flight') AND (q.id IS NULL OR q.state NOT IN ('queued','in_flight'))
+ AND NOT (q.closed_reason IS NOT DISTINCT FROM 'requester-ended' AND q.attempts>0 AND c.expires_at>clock_timestamp())`
 
 type stranded struct {
 	id, queue      uuid.UUID
@@ -28,6 +34,7 @@ type stranded struct {
 	fromGeneration int64
 	queueState     string
 	parkReason     string
+	awaitingDevice bool
 }
 
 // outcome maps a stranded rotation to its r2.1 section 5.3 row:
@@ -45,6 +52,10 @@ type stranded struct {
 //     the device and fails.
 func (s stranded) outcome() (state, failure string) {
 	switch {
+	case s.awaitingDevice:
+		// No reply by the deadline. Require fresh device evidence before
+		// relying on either key, as for a lost in-flight rotation.
+		return "unknown_outcome", "unknown_outcome"
 	case s.queue == uuid.Nil:
 		if s.state == "in_flight" {
 			return "unknown_outcome", "enrolment_changed"
@@ -65,7 +76,7 @@ func scanStranded(rows pgx.Rows) ([]stranded, error) {
 		var s stranded
 		var queue pgtype.UUID
 		var queueState, parkReason *string
-		if err := rows.Scan(&s.id, &s.device, &s.state, &s.fromGeneration, &queue, &queueState, &parkReason); err != nil {
+		if err := rows.Scan(&s.id, &s.device, &s.state, &s.fromGeneration, &queue, &queueState, &parkReason, &s.awaitingDevice); err != nil {
 			return nil, err
 		}
 		if queue.Valid {
@@ -142,7 +153,7 @@ func Sweep(ctx context.Context, pool *pgxpool.Pool, limit int) (int, error) {
 		}
 		settled++
 	}
-	return settled, failures
+	return settled, mdm.TargetFailures(failures)
 }
 
 // settleOne stamps outcomes with database time, the clock mdm_commands.created_at

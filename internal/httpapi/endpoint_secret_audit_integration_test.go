@@ -12,7 +12,6 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
@@ -40,8 +39,7 @@ type endpointAuditFixture struct {
 
 func newEndpointAuditFixture(t *testing.T) *endpointAuditFixture {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
-	t.Cleanup(cancel)
+	ctx := t.Context()
 	f := &endpointAuditFixture{ctx: ctx}
 	// Read the candidate fragments: generated schema custody remains with root.
 	entries, err := os.ReadDir("../../db/schema")

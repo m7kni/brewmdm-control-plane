@@ -339,3 +339,129 @@ func TestADEEnrolFixtureWebPublicationDeadlock(t *testing.T) {
 		t.Fatalf("publication returned %d with %d exchanges, one winner %t", w.Code, b.provider.completions.Load(), exact)
 	}
 }
+
+func TestADEEnrolFixtureWebBridgeRetry(t *testing.T) {
+	for _, tc := range []struct {
+		stage, code string
+		failures    int
+	}{
+		{"begin", "40001", 1},
+		{"record", "40P01", 1},
+		{"recheck", "40001", 1},
+		{"record", "40001", 2},
+		{"record", "23514", 1},
+		{"publish", "23514", 1},
+	} {
+		t.Run(tc.stage+"_"+tc.code, func(t *testing.T) {
+			b := newADETestBrowser(t)
+			state, c := b.start(t)
+			pool := b.f.h.MigrationPool()
+			// A sequence survives rollback. The empty retirement view injects an
+			// error on the reservation read or on the final combined lineage read.
+			trigger := `CREATE TRIGGER interrupt_bridge BEFORE INSERT ON mdm_ade_profile_provenance FOR EACH ROW EXECUTE FUNCTION interrupt_bridge();`
+			if tc.stage == "publish" {
+				// Publication returns the database error to the HTTP layer.
+				// The bridge failures deliberately reduce it before then.
+				trigger = `CREATE TRIGGER interrupt_bridge BEFORE UPDATE ON mdm_ade_sign_in_attempts
+					FOR EACH ROW WHEN (NEW.state='issued') EXECUTE FUNCTION interrupt_bridge();`
+			}
+			fault := `CREATE FUNCTION interrupt_bridge() RETURNS trigger LANGUAGE plpgsql AS $$
+   BEGIN
+    IF nextval('bridge_counter')<=%d THEN
+     RAISE EXCEPTION 'private bridge detail' USING ERRCODE='%s';
+    END IF;
+    RETURN NEW;
+   END;$$;` + trigger
+			if tc.stage == "begin" || tc.stage == "recheck" {
+				fault = `ALTER TABLE mdm_retired_device_channels RENAME TO original_retired_channels;
+    CREATE FUNCTION retired_channels() RETURNS SETOF text LANGUAGE plpgsql AS $$
+    BEGIN
+     IF (position('mdm_retired_profile_lineages' in current_query())>0)=` + fmt.Sprint(tc.stage == "recheck") + ` THEN
+      IF nextval('bridge_counter')<=%d THEN
+       RAISE EXCEPTION 'private bridge detail' USING ERRCODE='%s';
+      END IF;
+     END IF;
+     RETURN;
+    END;$$;
+    CREATE VIEW mdm_retired_device_channels AS SELECT retired_channels() AS device_channel_id;
+    GRANT SELECT ON mdm_retired_device_channels TO brewmdm_app;`
+			}
+			if _, err := pool.Exec(b.f.ctx, `CREATE SEQUENCE bridge_counter;
+   GRANT USAGE ON SEQUENCE bridge_counter TO brewmdm_app;`+fmt.Sprintf(fault, tc.failures, tc.code)); err != nil {
+				t.Fatal(err)
+			}
+			w := b.finish(state, "one", c)
+			var attempts, bridges int
+			if err := pool.QueryRow(b.f.ctx, `SELECT last_value,(SELECT count(*) FROM mdm_ade_enrolment_bridges) FROM bridge_counter`).Scan(&attempts, &bridges); err != nil {
+				t.Fatal(err)
+			}
+			wantCalls, wantStatus, wantBridges := 2, http.StatusOK, 1
+			if tc.code == "23514" {
+				wantCalls = 1
+			}
+			if tc.failures == wantCalls {
+				wantStatus, wantBridges = http.StatusForbidden, 0
+			}
+			if attempts != wantCalls || w.Code != wantStatus || bridges != wantBridges || b.provider.completions.Load() != 1 {
+				t.Fatalf("got %d attempts, status %d, %d bridges, %d exchanges", attempts, w.Code, bridges, b.provider.completions.Load())
+			}
+			if strings.Contains(w.Body.String(), "private bridge detail") {
+				t.Fatal("ADE reply exposed database detail")
+			}
+		})
+	}
+}
+
+func TestADEEnrolFixtureWebRetryRefusesAnAttemptThatExpiredBetweenTries(t *testing.T) {
+	b := newADETestBrowser(t)
+	state, cookie := b.start(t)
+	attempt, _, _ := strings.Cut(cookie.Value, ".")
+	pool := b.f.h.MigrationPool()
+	ctx := b.f.ctx
+	if _, err := pool.Exec(ctx, `CREATE SEQUENCE bridge_counter;
+		GRANT USAGE ON SEQUENCE bridge_counter TO brewmdm_app;
+		CREATE FUNCTION interrupt_first_bridge() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			IF nextval('bridge_counter')=1 THEN
+				RAISE EXCEPTION 'fixture rollback' USING ERRCODE='40001';
+			END IF;
+			RETURN NEW;
+		END;$$;
+		CREATE TRIGGER interrupt_first_bridge BEFORE INSERT ON mdm_ade_profile_provenance
+			FOR EACH ROW EXECUTE FUNCTION interrupt_first_bridge();`); err != nil {
+		t.Fatal(err)
+	}
+	expired := false
+	// The second session ends the attempt once the first try has released
+	// its locks, before the same request starts its second try.
+	b.f.queries.armAfter("INSERT INTO mdm_ade_profile_provenance", func() {
+		b.f.queries.armAfter("rollback", func() {
+			// Only the fixture's timestamp moves. The serving connection
+			// keeps every transition guard enabled for both attempts.
+			err := pgx.BeginFunc(ctx, b.f.h.AdminPool(), func(tx pgx.Tx) error {
+				if _, err := tx.Exec(ctx, "SET LOCAL session_replication_role = replica"); err != nil {
+					return err
+				}
+				tag, err := tx.Exec(ctx, `UPDATE mdm_ade_sign_in_attempts SET expires_at=clock_timestamp()
+					WHERE id=$1 AND state='authenticated'`, attempt)
+				expired = err == nil && tag.RowsAffected() == 1
+				return err
+			})
+			if err != nil || !expired {
+				t.Errorf("expire the authenticated attempt between tries: %v", err)
+			}
+		})
+	})
+	w := b.finish(state, "one", cookie)
+	var tries, profiles int
+	if err := pool.QueryRow(ctx, `SELECT last_value,
+		(SELECT count(*) FROM mdm_ade_enrolment_bridges) +
+		(SELECT count(*) FROM mdm_issued_profile_rights) +
+		(SELECT count(*) FROM mdm_scep_challenges)
+		FROM bridge_counter`).Scan(&tries, &profiles); err != nil {
+		t.Fatal(err)
+	}
+	if !expired || tries != 2 || profiles != 0 || w.Code != http.StatusForbidden || b.provider.completions.Load() != 1 {
+		t.Fatalf("expired=%t, tries=%d, issuance rows=%d, status=%d, provider exchanges=%d", expired, tries, profiles, w.Code, b.provider.completions.Load())
+	}
+}

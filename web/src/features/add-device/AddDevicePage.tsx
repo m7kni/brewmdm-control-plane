@@ -59,10 +59,11 @@ function EnrolmentWorkLink({
 }
 
 function EnrolmentWork() {
-  const { hasCapability } = useCapabilities()
+  const { hasCapability, linuxEnrolmentDisabled } = useCapabilities()
   const visible = visibleEnrolmentHubTabs(hasCapability)
   const tasks = enrolmentTasks.flatMap<{ href: string; label: string }>(
     ({ id, label }) => {
+      if (id === 'preauthorisations' && linuxEnrolmentDisabled) return []
       const destination = visible.find((tab) => tab.id === id)
       return destination === undefined
         ? []
@@ -289,7 +290,7 @@ const installSteps: Readonly<Record<ApplePlatform, readonly string[]>> = {
   ],
   ios: [
     'Download the profile below.',
-    'Send it to the iPhone or iPad and open it, then install it from Settings.',
+    'Open the profile on the iPhone or iPad. In Settings, tap Profile Downloaded or Enrol in [organisation name], then Install.',
     'The device enrols over MDM and appears in All devices.',
   ],
   tv: [
@@ -313,13 +314,38 @@ const deviceNames: Readonly<
   vision: { one: 'an Apple Vision', many: 'Apple Vision devices' },
 }
 
-function AppleEnrolmentScope() {
+function AppleEnrolmentScope({
+  mobile = false,
+}: {
+  readonly mobile?: boolean
+}) {
+  const mayReadSettings = useCapability('governance.read')
   const mayReadEnrolments = useCapability('fleet.read')
   return (
     <p>
-      This is Device Enrolment, not Apple User Enrolment. Apple User Enrolment
-      keeps work data separate on a personal device. BrewMDM does not offer new
-      account-driven enrolments from Apple Settings.
+      The manual profile uses Device Enrolment. For a personal device,
+      account-driven User Enrolment keeps work data separate. The user starts in
+      Settings with a Managed Apple Account.
+      {mobile && mayReadSettings ? (
+        <>
+          {' '}
+          Check which option you offer in{' '}
+          <Link
+            className="ui-inline-link"
+            to={settingHref('mdm.accountDriven.iphone')}
+          >
+            iPhone enrolment settings
+          </Link>{' '}
+          or{' '}
+          <Link
+            className="ui-inline-link"
+            to={settingHref('mdm.accountDriven.ipad')}
+          >
+            iPad enrolment settings
+          </Link>
+          .
+        </>
+      ) : null}
       {mayReadEnrolments ? (
         <>
           {' '}
@@ -352,10 +378,10 @@ function ProfileMethod({ platform }: { readonly platform: ApplePlatform }) {
       >
         <h2 id="add-device-profile">Enrol {name} with a manual MDM profile</h2>
         {platform === 'mac' || platform === 'ios' ? (
-          <AppleEnrolmentScope />
+          <AppleEnrolmentScope mobile={platform === 'ios'} />
         ) : null}
         <ol className="add-device__steps">
-          {platform === 'mac' && mayIssue ? (
+          {(platform === 'mac' || platform === 'ios') && mayIssue ? (
             <li>
               <EnrolmentWorkLink to={consoleHref('mdm-onboarding')}>
                 Check the Apple push certificate

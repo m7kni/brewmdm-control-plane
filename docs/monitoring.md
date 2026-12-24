@@ -87,6 +87,39 @@ Start with an external probe every 30 seconds. Warn after two consecutive failur
 `/readyz/database`; page when the condition persists for five minutes. A failing database probe
 with a healthy process probe distinguishes a dependency incident from a process or routing incident.
 
+### Why the unsigned check-in probe returns 400
+
+A monitor can send an empty, unsigned `PUT /mdm/v1/checkin` to check that the device route
+is reachable and refuses unauthenticated traffic. The expected response is HTTP 400
+with an empty body. A 2xx response needs investigation. These probes never add to the
+affected device count.
+
+Check the `error.type` on the refusal log or the `cause` on `brewmdm.refusals`.
+`checkin-signature-missing` means the request lacked a signature header.
+`checkin-signature-refused` means a signature was supplied and refused.
+The check-in policy counter groups both under `signature-refused`. Frequency alone
+cannot tell you whether devices are affected.
+
+### Device check-in warnings
+
+**Settings > System** and the health banner count active devices with a check-in warning.
+Open a device’s MDM enrolment to see the reason. The server verifies the signature
+over the request body and matches the exact signing certificate to the current device
+enrolment. A certificate refusal, including an expired or not yet valid certificate,
+raises a warning immediately. A missing or invalid signature leaves no proof of identity.
+Those refusals stay in telemetry. A zero count cannot rule out failures before authentication.
+
+Other signed requests that return HTTP 4xx raise a warning on the second refusal since
+the last successful CheckIn or Connect. A missing declaration, a GetToken policy
+refusal and a UserAuthenticate exchange leave the warning unchanged. An empty HTTP 410
+on the initial [UserAuthenticate](https://developer.apple.com/documentation/devicemanagement/user-authenticate)
+declines management of that network user for the login session.
+
+A successful CheckIn or Connect clears the warning across all servers. A service error
+acknowledged with HTTP 200 leaves it in place. If the database is busy, the server
+limits how long it waits to record or clear a warning. The device still receives the
+original reply and the console may show stale information until the next check-in.
+
 ## Request signal
 
 `brewmdm.http.server.requests` is a monotonic counter with the closed attributes

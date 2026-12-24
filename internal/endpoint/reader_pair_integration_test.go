@@ -328,6 +328,8 @@ func exerciseReaderPair(t *testing.T, agentWithdrawal func(*testing.T, *preautho
 				}
 			case "projection":
 				afterWithdrawal = proveGroupProjection(t, &projectionMac{f: f, key: key, device: device, keyID: keyID, enrol: enrol, generation: generation})
+			case "contention":
+				proveReaderContention(t, &projectionMac{f: f, key: key, device: device, keyID: keyID, enrol: enrol, generation: generation})
 			case "combined":
 				afterWithdrawal = proveCombinedReader(t, &projectionMac{f: f, key: key, device: device, keyID: keyID, enrol: enrol, generation: generation})
 			case "tap-states":

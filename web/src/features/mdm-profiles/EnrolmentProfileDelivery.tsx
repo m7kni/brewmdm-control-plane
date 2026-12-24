@@ -1,3 +1,4 @@
+import { useLivePage } from '../../lib/use-live-page'
 import { useEffect, useState } from 'react'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import {
@@ -44,16 +45,11 @@ export function EnrolmentProfileDelivery({
     <Panel>
       <h2>Profile delivery</h2>
       <p>Actions on this enrolment with a recorded device refusal.</p>
-      <Button
-        variant="secondary"
-        onClick={() => setAttempt((value) => value + 1)}
-      >
-        Refresh profile delivery
-      </Button>
       <EnrolmentDeliveryRead
         key={`${enrolmentId}:${scope.key}:${attempt}`}
         enrolmentId={enrolmentId}
         mayRetry={hasCapability('operations.create')}
+        onRefresh={() => setAttempt((value) => value + 1)}
       />
     </Panel>
   )
@@ -62,16 +58,33 @@ export function EnrolmentProfileDelivery({
 function EnrolmentDeliveryRead({
   enrolmentId,
   mayRetry,
+  onRefresh,
 }: {
   readonly enrolmentId: string
   readonly mayRetry: boolean
+  readonly onRefresh: () => void
 }) {
+  const [retrying, setRetrying] = useState(0)
   const [read, setRead] = useState<DeliveryRead>({ kind: 'loading' })
+  const {
+    status: liveStatus,
+    received,
+    invalidate,
+  } = useLivePage(
+    read.kind === 'loaded' && retrying === 0,
+    (options) => listProfileDeliveryIssues(enrolmentId, options),
+    (issues) => setRead({ kind: 'loaded', issues }),
+    () => setRead({ kind: 'failed' }),
+    enrolmentId,
+  )
   useEffect(() => {
     let active = true
     void listProfileDeliveryIssues(enrolmentId).then(
       (issues) => {
-        if (active) setRead({ kind: 'loaded', issues })
+        if (active) {
+          received()
+          setRead({ kind: 'loaded', issues })
+        }
       },
       () => {
         if (active) setRead({ kind: 'failed' })
@@ -80,44 +93,60 @@ function EnrolmentDeliveryRead({
     return () => {
       active = false
     }
-  }, [enrolmentId])
+  }, [enrolmentId, received])
   if (read.kind === 'loading') {
     return (
       <DataLoadingState label="Loading profile delivery evidence" rows={2} />
     )
   }
+  const refresh = (
+    <Button variant="secondary" disabled={retrying > 0} onClick={onRefresh}>
+      Refresh profile delivery
+    </Button>
+  )
   if (read.kind === 'failed') {
     return (
-      <DataErrorState
-        subject="profile delivery evidence"
-        unchanged="Nothing was changed."
-      />
+      <>
+        {refresh}
+        <DataErrorState
+          subject="profile delivery evidence"
+          unchanged="Nothing was changed."
+        />
+      </>
     )
   }
   return (
-    <Table
-      caption="Profile delivery actions with device refusals"
-      empty="No current profile actions have a recorded refusal."
-      rows={read.issues}
-      rowKey={(issue) => issue.actionId}
-      columns={[
-        {
-          key: 'profileIdentifier',
-          header: 'Profile identifier',
-          render: (issue) => <code>{issue.profileIdentifier}</code>,
-        },
-        {
-          key: 'state',
-          header: 'Delivery state and last device response',
-          render: (issue) => (
-            <ProfileDeliveryIssueControl
-              enrolmentId={enrolmentId}
-              issue={issue}
-              mayRetry={mayRetry}
-            />
-          ),
-        },
-      ]}
-    />
+    <>
+      {refresh}
+      {liveStatus && <p>{liveStatus}</p>}
+      <Table
+        caption="Profile delivery actions with device refusals"
+        empty="No current profile actions have a recorded refusal."
+        rows={read.issues}
+        rowKey={(issue) => issue.actionId}
+        columns={[
+          {
+            key: 'profileIdentifier',
+            header: 'Profile identifier',
+            render: (issue) => <code>{issue.profileIdentifier}</code>,
+          },
+          {
+            key: 'state',
+            header: 'Delivery state and last device response',
+            render: (issue) => (
+              <ProfileDeliveryIssueControl
+                enrolmentId={enrolmentId}
+                issue={issue}
+                mayRetry={mayRetry}
+                onRetrying={(sending) => {
+                  invalidate()
+                  setRetrying((count) => count + (sending ? 1 : -1))
+                }}
+              />
+            ),
+          },
+        ]}
+      />
+    </>
   )
 }

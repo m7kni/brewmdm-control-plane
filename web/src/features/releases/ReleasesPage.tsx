@@ -1,3 +1,4 @@
+import { useConsolePoll } from '../../lib/use-console-poll'
 import { NativeSelect } from '@m7kni/ui'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
@@ -172,22 +173,10 @@ export function ReleasesPage({
       requestGuard.current.begin()
     }
   }, [load, queryKey])
-  useEffect(() => {
-    const refreshWhenVisible = (options?: ConsoleReadOptions) => {
-      if (!document.hidden && !incrementalLoading)
-        void load('poll', null, queryKey, options)
-    }
-    const refreshOnVisibility = () => refreshWhenVisible()
-    const timer = window.setInterval(
-      () => refreshWhenVisible({ background: true }),
-      30_000,
-    )
-    document.addEventListener('visibilitychange', refreshOnVisibility)
-    return () => {
-      window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', refreshOnVisibility)
-    }
-  }, [load, queryKey, incrementalLoading])
+  useConsolePoll(
+    (options) => load('poll', null, queryKey, options),
+    !incrementalLoading,
+  )
 
   if (!mayRead)
     return (

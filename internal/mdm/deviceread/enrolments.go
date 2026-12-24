@@ -12,7 +12,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
@@ -34,6 +33,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/statusfacts"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/validationtarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/runtimesettings"
+	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 )
@@ -141,8 +141,9 @@ func readEnrolmentManagementApp(ctx context.Context, tx pgx.Tx, enrolment uuid.U
 }
 
 type EnrolmentDetail struct {
-	Enrolment EnrolmentSummary   `json:"enrolment"`
-	Inventory EnrolmentInventory `json:"inventory"`
+	CheckInWarning string             `json:"checkInWarning,omitempty"`
+	Enrolment      EnrolmentSummary   `json:"enrolment"`
+	Inventory      EnrolmentInventory `json:"inventory"`
 	// History is the latest retained lifecycle events for this exact record.
 	History          []EnrolmentHistoryEvent `json:"enrolmentHistory,omitempty"`
 	HistoryTruncated bool                    `json:"enrolmentHistoryTruncated,omitempty"`
@@ -660,6 +661,7 @@ func (service *Service) EnrolmentWithRuntime(ctx context.Context, session auth.S
 				return ErrUnavailable
 			}
 			result.DeclarativeChannel = &declarations.Channels[0]
+			service.attachRetries(result.DeclarativeChannel)
 		}
 		if target.Platform == "ios" && !result.PersonallyOwned && result.Enrolment.State == "active" {
 			result.StatusFacts, err = readMDMDeclarativeStatusFacts(ctx, mdmdb.New(tx), id, service.maximumItems, &budget, target)
@@ -738,6 +740,9 @@ func (service *Service) EnrolmentWithRuntime(ctx context.Context, session auth.S
 		}
 		result.ChannelHold, err = readEnrolmentChannelHold(ctx, tx, id)
 		if err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT reason FROM mdm_checkin_warnings WHERE enrolment_id=$1),'')`, id).Scan(&result.CheckInWarning); err != nil {
 			return err
 		}
 		result.Identity, err = readEnrolmentIdentity(ctx, tx, id, runtimesettings.NewStore(service.pool, runtimesettings.Shipped).InTx(tx))
@@ -1014,6 +1019,10 @@ func (service *Service) enrolmentSettingsCommands(ctx context.Context, tx pgx.Tx
 			return nil, nil
 		}
 	}
+	nameRestricted, err := secrettarget.NameRestricted(ctx, tx, session.UserID, target.OS == "macOS")
+	if err != nil {
+		return nil, ErrUnavailable
+	}
 	result := &EnrolmentSettingsCommands{Actions: []EnrolmentAction{}}
 	for _, item := range settingsCommandActions {
 		if (target.OS != "iOS" && item.kind != settings.ItemDeviceName) || (item.sharedIPad && !target.SharedIPad) {
@@ -1024,6 +1033,8 @@ func (service *Service) enrolmentSettingsCommands(ctx context.Context, tx pgx.Tx
 		}
 		reason := ""
 		switch {
+		case item.kind == settings.ItemDeviceName && nameRestricted:
+			reason = secrettarget.AccessFieldHint
 		case state != "active":
 			reason = "Enrolment is " + state + "."
 		case target.Enrollment == "user":

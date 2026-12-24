@@ -13,7 +13,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
-
 	"github.com/m7kni/brewmdm-control-plane/internal/apitoken"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
@@ -737,6 +736,15 @@ func (service *ApplyService) executeDeletes(ctx context.Context, tx pgx.Tx, writ
 			return nil, failure("unavailable")
 		}
 		class := resourceClass(entry.Kind)
+		if class == "group" {
+			id, err := uuid.Parse(resource.ID)
+			if err != nil {
+				return nil, failure("unavailable")
+			}
+			if err := groups.RequireGroupScopeEdit(ctx, tx, id, write.actor); err != nil {
+				return nil, domainFailure(err)
+			}
+		}
 		if !softwareKind(entry.Kind) {
 			if _, err := tx.Exec(ctx, `SELECT fleet_config_delete_resource($1,$2::uuid)`, class, resource.ID); err != nil {
 				return nil, deleteFailure(err)
@@ -1119,6 +1127,8 @@ func optionalText(value string) *string {
 func domainFailure(err error) error {
 	var limit groups.TargetLimitError
 	switch {
+	case errors.Is(err, groups.ErrForbidden):
+		return ErrForbidden
 	case errors.As(err, &limit), errors.Is(err, groups.ErrConflict):
 		return failure("resource-conflict")
 	case errors.Is(err, groups.ErrNotFound), errors.Is(err, brewfile.ErrNotFound):

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { CreateDrawer } from '../../components/create-drawer'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import {
@@ -14,6 +14,7 @@ import { ProfileImportTarget } from '../mdm-configuration/ProfileImportTarget'
 import {
   noImportTarget,
   type ResolvedImportTarget,
+  type ImportTargets,
 } from '../mdm-configuration/import-target'
 import {
   profileAPIErrorMessage,
@@ -70,6 +71,23 @@ const systemExtensionsAPI = {
 export function MDMProfilesPage() {
   const { hasCapability, ownerAuthority, sessionIdentity } = useCapabilities()
   const canRead = hasCapability('operations.read')
+  // Reuse the device selector's authorised read. The assignment read may
+  // only know an enrolment ID for a device without an agent.
+  const [names, setNames] = useState<{
+    session: object
+    byEnrolment: ReadonlyMap<string, string>
+  }>()
+  const rememberNames = useCallback(
+    (targets: ImportTargets) => {
+      const byEnrolment = new Map<string, string>()
+      for (const option of targets.devices) {
+        if (option.via === 'enrolment')
+          byEnrolment.set(option.enrolmentId, option.name)
+      }
+      setNames({ session: sessionIdentity, byEnrolment })
+    },
+    [sessionIdentity],
+  )
   const canUpload = hasCapability('operations.create')
   const canEdit = canUpload && ownerAuthority
   // A file and the custom preferences editor take content of the author's own.
@@ -510,6 +528,7 @@ export function MDMProfilesPage() {
         }
         filters={
           <ProfileImportTarget
+            onTargets={rememberNames}
             disabled={locked}
             onChange={(next) => {
               requestKeys.current.clear()
@@ -571,7 +590,16 @@ export function MDMProfilesPage() {
         }
       >
         {!drawerOpen && !importOpen ? alerts : null}
-        <GroupDeliveryPanel reloadKey={assignmentsVersion} />
+        <GroupDeliveryPanel
+          reloadKey={assignmentsVersion}
+          names={
+            names !== undefined &&
+            names.session === sessionIdentity &&
+            hasCapability('fleet.read')
+              ? names.byEnrolment
+              : undefined
+          }
+        />
         <Table
           caption="Delivery history"
           columns={deliveryColumns}

@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"slices"
 	"strings"
 	"testing"
@@ -161,7 +162,7 @@ func (c *contract) queueCommand(d device, requestType, payload string) string {
 	c.t.Helper()
 	id := uuid.NewString()
 	raw := plist("<key>Command</key><dict><key>RequestType</key><string>" + requestType + "</string>" + payload + "</dict><key>CommandUUID</key><string>" + id + "</string>")
-	if err := c.queue.Enqueue(c.t.Context(), command.QueueCommand{EnrolmentID: d.id, UUID: id, RequestType: requestType, Raw: raw, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+	if err := c.queue.Enqueue(c.t.Context(), commandorigin.Automatic("fixture"), command.QueueCommand{EnrolmentID: d.id, UUID: id, RequestType: requestType, Raw: raw, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		c.t.Fatal(err)
 	}
 	return id

@@ -5,6 +5,7 @@ package command
 import (
 	"bytes"
 	"context"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"os"
 	"testing"
 	"time"
@@ -485,7 +486,7 @@ func identityResult(t *testing.T, id string, identity, responses map[string]any)
 func enqueueInformationCommand(t *testing.T, queue *PostgresQueue, enrolment uuid.UUID, requestType string) string {
 	t.Helper()
 	id := uuid.NewString()
-	if err := queue.Enqueue(context.Background(), QueueCommand{EnrolmentID: enrolment, UUID: id, RequestType: requestType, Raw: []byte("queued-command"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+	if err := queue.Enqueue(context.Background(), commandorigin.Automatic("fixture"), QueueCommand{EnrolmentID: enrolment, UUID: id, RequestType: requestType, Raw: []byte("queued-command"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	if reply, err := queue.ReportAndNext(context.Background(), enrolment, Result{Status: "Idle"}); err != nil || reply.Command == nil || reply.Command.UUID != id {

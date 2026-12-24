@@ -1,6 +1,7 @@
 {
   "formatVersion": 1,
   "pageItems": 50,
+  "compliancePageItems": 500,
   "cursorUtf8Bytes": 4096,
   "responseBytes": 4194304,
   "custodianLabelUtf8Bytes": 256,

@@ -1,3 +1,4 @@
+import { useLivePage } from '../../lib/use-live-page'
 import { Alert, AlertAction, AlertDescription, AlertTitle } from '@m7kni/ui'
 import {
   lazy,
@@ -134,6 +135,7 @@ export function DeviceDetailPage() {
     ownerAuthority,
     deviceDataErasureAuthority,
     deviceGroupScoped,
+    appleMDMDisabled,
     hasCapability,
   } = useCapabilities()
   const headingRef = useRef<HTMLHeadingElement>(null)
@@ -157,8 +159,63 @@ export function DeviceDetailPage() {
     error: boolean
   } | null>(null)
 
+  // Keep the record header separate from the editable workspace. Replacing
+  // that object would restart the editor's link checks and reset its draft.
+  const [summary, setSummary] = useState<{
+    base: DeviceWorkspace
+    device: DeviceSummary
+  } | null>(null)
+  const { status: liveStatus, received } = useLivePage(
+    hasCapability('fleet.read') &&
+      workspace !== null &&
+      workspace.device.id === deviceId &&
+      workspaceState !== 'loading' &&
+      erasedRecord === null,
+    (options) => ownerApi.getDevice(workspace!.device.id, options),
+    (device) => setSummary({ base: workspace!, device }),
+    () => {
+      workspaceGeneration.current++
+      workspaceRef.current = null
+      setWorkspace(null)
+      setSummary(null)
+      setWorkspaceState('absent')
+    },
+    workspace,
+  )
+  const profiles = useLivePage(
+    selectedTab === 'configuration' &&
+      workspace !== null &&
+      configurationRead?.workspace === workspace &&
+      hasCapability('fleet.read'),
+    async (options) => {
+      const enrolmentId = await loadDeviceMDMIdentity(
+        ownerApi,
+        workspace!.device.id,
+        options,
+      )
+      return enrolmentId === null || document.hidden
+        ? null
+        : ownerApi.getMDMConfiguration(enrolmentId, options)
+    },
+    (configuration) =>
+      setConfigurationRead({
+        workspace: workspace!,
+        configuration,
+        loading: false,
+        error: false,
+      }),
+    () =>
+      setConfigurationRead({
+        workspace: workspace!,
+        configuration: null,
+        loading: false,
+        error: true,
+      }),
+    configurationRead,
+  )
   useEffect(() => {
     if (
+      appleMDMDisabled ||
       selectedTab !== 'configuration' ||
       workspace === null ||
       workspace.device.id !== deviceId ||
@@ -202,7 +259,7 @@ export function DeviceDetailPage() {
       active = false
       setConfigurationRead(null)
     }
-  }, [deviceId, workspace, selectedTab, hasCapability])
+  }, [appleMDMDisabled, deviceId, workspace, selectedTab, hasCapability])
 
   const loadWorkspace = useCallback(async () => {
     if (deviceId === undefined) return
@@ -233,6 +290,7 @@ export function DeviceDetailPage() {
               },
             }
           : loaded
+      received()
       workspaceRef.current = next
       setWorkspace(next)
       setWorkspaceState('ready')
@@ -260,7 +318,7 @@ export function DeviceDetailPage() {
         )
       }
     }
-  }, [deviceId])
+  }, [deviceId, received])
 
   useEffect(() => {
     void loadWorkspace()
@@ -359,13 +417,16 @@ export function DeviceDetailPage() {
   }
 
   const model = agentDeviceRecordModel(
-    workspace,
+    summary?.base === workspace
+      ? { ...workspace, device: summary.device }
+      : workspace,
     <DeviceRecordActions
       device={workspace.device}
       api={ownerApi}
       client={authClient}
       hasCapability={hasCapability}
       deviceGroupScoped={deviceGroupScoped}
+      appleMDMDisabled={appleMDMDisabled}
       refreshing={workspaceState === 'loading'}
       onRefresh={() => void loadWorkspace()}
       role={role}
@@ -405,6 +466,10 @@ export function DeviceDetailPage() {
                 onResolved={() => void loadWorkspace()}
               />
             ) : null}
+            {liveStatus && <p>{liveStatus}</p>}
+            {selectedTab === 'configuration' && profiles.status && (
+              <p>{profiles.status}</p>
+            )}
             {workspaceState === 'loading' ? (
               <p className="fleet-muted" role="status">
                 Refreshing device summary…
@@ -449,6 +514,7 @@ export function DeviceDetailPage() {
               workspace={workspace}
               hasCapability={hasCapability}
               deviceGroupScoped={deviceGroupScoped}
+              appleMDMDisabled={appleMDMDisabled}
               onRefresh={loadWorkspace}
               onNameSaved={() => void refreshName(workspace)}
             />
@@ -485,6 +551,7 @@ export interface DeviceRecordActionsProps {
   readonly deviceDataErasureAuthority: boolean
   readonly hasCapability: (capability: ConsoleCapability) => boolean
   readonly deviceGroupScoped?: boolean
+  readonly appleMDMDisabled?: boolean
   readonly refreshing: boolean
   readonly onRefresh: () => void
   readonly onRevoked: () => void
@@ -500,6 +567,7 @@ export function DeviceRecordActions({
   deviceDataErasureAuthority,
   hasCapability,
   deviceGroupScoped = false,
+  appleMDMDisabled = false,
   refreshing,
   onRefresh,
   onRevoked,
@@ -526,6 +594,7 @@ export function DeviceRecordActions({
         client={client}
         hasCapability={hasCapability}
         deviceGroupScoped={deviceGroupScoped}
+        appleMDMDisabled={appleMDMDisabled}
         refreshing={refreshing}
         onRefresh={onRefresh}
         role={role}
@@ -683,6 +752,7 @@ export function DeviceDetailTabContents({
   workspace,
   hasCapability,
   deviceGroupScoped = false,
+  appleMDMDisabled = false,
   onRefresh,
   onNameSaved = onRefresh,
 }: {
@@ -694,10 +764,12 @@ export function DeviceDetailTabContents({
   readonly workspace: DeviceWorkspace
   readonly hasCapability: (capability: ConsoleCapability) => boolean
   readonly deviceGroupScoped?: boolean
+  readonly appleMDMDisabled?: boolean
   readonly onRefresh: () => Promise<void>
 }) {
   // Linux supports single-formula operations but has no Apple MDM channel.
   const linux = workspace.device.platform === 'linux'
+  const offersAppleMDM = !linux && !appleMDMDisabled
   if (selectedTab === 'inventory') {
     const enrolmentId = workspace.device.mdmEnrolment?.enrolmentId
     const agentFacts = (
@@ -730,13 +802,14 @@ export function DeviceDetailTabContents({
           />
           <InventoryHistorySection deviceId={workspace.device.id} />
         </RecordTabGroup>
-        {linux ? null : (
+        {!linux ? (
           <RecordTabGroup id="delivery" title="Delivery and updates">
             <PackageAdoptionSection deviceId={workspace.device.id} />
             {hasCapability('endpoint.update.read') ? (
               <DeviceUpdateStatus deviceId={workspace.device.id} />
             ) : null}
-            {hasCapability('fleet.read') &&
+            {offersAppleMDM &&
+            hasCapability('fleet.read') &&
             workspace.device.mdmEnrolment?.status === 'enrolled' &&
             workspace.device.mdmEnrolment.enrolmentId !== undefined ? (
               <DeviceAppAutoPatchPanel
@@ -744,22 +817,23 @@ export function DeviceDetailTabContents({
                 enrolmentId={workspace.device.mdmEnrolment.enrolmentId}
               />
             ) : null}
-            {hasCapability('fleet.read') ? (
+            {offersAppleMDM && hasCapability('fleet.read') ? (
               <DeviceManagedAppRequests
                 key={`self-service-${workspace.device.id}`}
                 mac={{ deviceId: workspace.device.id }}
               />
             ) : null}
           </RecordTabGroup>
-        )}
+        ) : null}
       </RecordTabGroups>
     )
-  if (selectedTab === 'configuration' && linux)
+  if (selectedTab === 'configuration' && !offersAppleMDM)
     return (
       <>
         <p className="fleet-muted">
-          MDM configuration, declarations and security baselines are not
-          applicable to a Linux device.
+          {linux
+            ? 'MDM configuration, declarations and security baselines are not applicable to a Linux device.'
+            : 'Apple device management is not configured on this server.'}
         </p>
         <DeviceEffectiveSections
           deviceId={workspace.device.id}
@@ -822,24 +896,26 @@ export function DeviceDetailTabContents({
             lookupId={workspace.device.id}
           />
         </RecordTabGroup>
-        <RecordTabGroup id="recovery" title="Enrolment and recovery">
-          {workspace.device.mdmEnrolment?.status === 'enrolled' &&
-          workspace.device.mdmEnrolment.enrolmentId !== undefined ? (
-            <CorrelatedBetaPolicy
-              key={workspace.device.mdmEnrolment.enrolmentId}
-              enrolmentId={workspace.device.mdmEnrolment.enrolmentId}
+        {offersAppleMDM ? (
+          <RecordTabGroup id="recovery" title="Enrolment and recovery">
+            {workspace.device.mdmEnrolment?.status === 'enrolled' &&
+            workspace.device.mdmEnrolment.enrolmentId !== undefined ? (
+              <CorrelatedBetaPolicy
+                key={workspace.device.mdmEnrolment.enrolmentId}
+                enrolmentId={workspace.device.mdmEnrolment.enrolmentId}
+              />
+            ) : null}
+            <ADEPanel api={ownerApi.ade} deviceId={workspace.device.id} />
+            <MDMDevicePanel
+              key={workspace.device.id}
+              deviceId={workspace.device.id}
+              mayRevealFileVault={
+                workspace.device.platform === 'macos' &&
+                hasCapability('device-secrets.reveal')
+              }
             />
-          ) : null}
-          <ADEPanel api={ownerApi.ade} deviceId={workspace.device.id} />
-          <MDMDevicePanel
-            key={workspace.device.id}
-            deviceId={workspace.device.id}
-            mayRevealFileVault={
-              workspace.device.platform === 'macos' &&
-              hasCapability('device-secrets.reveal')
-            }
-          />
-        </RecordTabGroup>
+          </RecordTabGroup>
+        ) : null}
       </RecordTabGroups>
     )
   if (selectedTab === 'activity') {
@@ -868,7 +944,7 @@ export function DeviceDetailTabContents({
           </RecordTabGroup>
         ) : null}
         <RecordTabGroup id="commands" title="Command history">
-          {!linux && hasCapability('fleet.read') && (
+          {offersAppleMDM && hasCapability('fleet.read') && (
             <AgentMDMCommandHistory
               key={workspace.device.id}
               deviceId={workspace.device.id}
@@ -953,7 +1029,7 @@ export function DeviceDetailTabContents({
       <div className="device-detail-page__name-editor">
         <LogicalNameEditor device={workspace.device} onSaved={onNameSaved} />
       </div>
-      {hasCapability('fleet.read') && workspace.device.platform !== 'linux' ? (
+      {hasCapability('fleet.read') && offersAppleMDM ? (
         <SetupProgressPanel
           key={`setup-progress-${workspace.device.id}`}
           api={ownerApi.setupProgress}

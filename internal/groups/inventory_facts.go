@@ -32,6 +32,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	mdminventory "github.com/m7kni/brewmdm-control-plane/internal/mdm/inventory"
+	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -41,7 +42,7 @@ const migrationWaveFact = "migration_wave"
 
 // CustomAttributeFactPrefix names a custom attribute fact; the rest of the
 // fact is the attribute's definition ID.
-const CustomAttributeFactPrefix = "custom_attribute."
+const CustomAttributeFactPrefix = secrettarget.CustomAttributeFactPrefix
 
 // gigabyte is Apple's base-10 storage unit: DeviceInformation reports
 // DeviceCapacity and AvailableDeviceCapacity in GB on iOS and macOS 12 or

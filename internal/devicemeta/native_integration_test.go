@@ -65,6 +65,13 @@ func TestNativeMetadataAssignmentAndDetailsStayOnExactEnrolment(t *testing.T) {
 	}
 	asset := "fixture asset"
 	details := map[string]*string{"assetTag": &asset, "location": nil}
+	missing := uuid.NewString()
+	if _, err := service.SetNativeDetails(ctx, reader, missing, "missing-reader", details); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("reader must not learn whether the target exists: %v", err)
+	}
+	if _, err := service.SetNativeDetails(ctx, actor, missing, "missing-writer", details); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("authorised writer with missing target: %v", err)
+	}
 	if _, err := service.SetNativeDetails(ctx, actor, id, "native-details-first", details); err != nil {
 		t.Fatal(err)
 	}

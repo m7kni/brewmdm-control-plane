@@ -1,3 +1,9 @@
+import { getControlPlaneNodes } from '../../app/platform-health-api'
+import { useLivePage } from '../../lib/use-live-page'
+import {
+  consolePollHeaders,
+  type ConsoleReadOptions,
+} from '../../lib/console-poll'
 import { Button } from '@m7kni/ui'
 import { ArrowsClockwiseIcon, CopyIcon } from '@phosphor-icons/react'
 import { useEffect, useState } from 'react'
@@ -28,7 +34,10 @@ import {
   type StatusWordStatus,
   type TableColumn,
 } from '../../components'
-import { hasCurrentMaintenanceFailure } from '../../lib/maintenance-health'
+import {
+  checkInWarningSentence,
+  hasCurrentMaintenanceFailure,
+} from '../../lib/maintenance-health'
 import { useConsoleQuery } from '../../lib/use-console-query'
 import './system.css'
 
@@ -46,8 +55,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 async function readJSON(
   path: string,
   accepted: readonly number[] = [200],
+  options?: ConsoleReadOptions,
 ): Promise<{ httpStatus: number; payload: Record<string, unknown> }> {
   const response = await fetch(path, {
+    headers: consolePollHeaders(options?.background),
     credentials: 'same-origin',
     redirect: 'error',
   })
@@ -57,11 +68,13 @@ async function readJSON(
   return { httpStatus: response.status, payload }
 }
 
-export async function loadSystemSnapshot(): Promise<SystemSnapshot | null> {
+export async function loadSystemSnapshot(
+  options?: ConsoleReadOptions,
+): Promise<SystemSnapshot | null> {
   const [infoResult, health, readiness] = await Promise.allSettled([
-    readJSON('/api/v1/system/info'),
-    readJSON('/healthz'),
-    readJSON('/readyz', [200, 503]).then(({ httpStatus, payload }) =>
+    readJSON('/api/v1/system/info', undefined, options),
+    readJSON('/healthz', undefined, options),
+    readJSON('/readyz', [200, 503], options).then(({ httpStatus, payload }) =>
       httpStatus !== 200 && payload.status === 'ready'
         ? 'unavailable'
         : payload.status,
@@ -128,6 +141,7 @@ export function SystemPage() {
   const snapshotQuery = useConsoleQuery<SystemSnapshot | null>({
     key: `system-snapshot-${refresh}`,
     load: () => loadSystemSnapshot(),
+    poll: loadSystemSnapshot,
     missing: 'Version, health and readiness',
   })
 
@@ -162,6 +176,9 @@ export function SystemPage() {
           </Button>
         }
       />
+      {snapshotQuery.lastRead && (
+        <p>Last read {snapshotQuery.lastRead.toLocaleTimeString()}.</p>
+      )}
       <QueryBoundary
         state={snapshotQuery.state}
         subject="system status"
@@ -359,6 +376,12 @@ export function ControlPlaneNodesView({
 }) {
   return (
     <>
+      {view.refusedDeviceCount !== undefined && (
+        <StatusWord
+          status="warn"
+          note={checkInWarningSentence(view.refusedDeviceCount)}
+        />
+      )}
       {view.warnings.length === 0 ? null : (
         <ul className="system-node-warnings">
           {view.warnings.map((warning) => (
@@ -392,6 +415,13 @@ function ControlPlaneNodesPanel({ refresh }: { readonly refresh: number }) {
     readonly view: ControlPlaneNodes | null
   } | null>(null)
 
+  const live = useLivePage(
+    canRead && result?.refresh === refresh,
+    (options) => getControlPlaneNodes(options),
+    (value) => setResult({ refresh, view: value }),
+    () => setResult({ refresh, view: null }),
+    refresh,
+  )
   useEffect(() => {
     if (!canRead) return
     let active = true
@@ -417,6 +447,7 @@ function ControlPlaneNodesPanel({ refresh }: { readonly refresh: number }) {
           <h2 className="ui-panel__title">Control plane nodes</h2>
         </div>
       </header>
+      {live.status && <p>{live.status}</p>}
       {!canRead ? (
         <p>Governance read access required.</p>
       ) : current === null ? (
@@ -631,6 +662,13 @@ function MaintenanceHealthPanel({ refresh }: { readonly refresh: number }) {
     readonly failed: boolean
   } | null>(null)
 
+  const live = useLivePage(
+    canRead && result?.refresh === refresh,
+    (options) => createOwnerApiClient().getMaintenanceHealth(options),
+    (value) => setResult({ refresh, domains: value.domains, failed: false }),
+    () => setResult({ refresh, domains: null, failed: true }),
+    refresh,
+  )
   useEffect(() => {
     if (!canRead) return
     let active = true
@@ -661,6 +699,7 @@ function MaintenanceHealthPanel({ refresh }: { readonly refresh: number }) {
           <h2 className="ui-panel__title">Maintenance</h2>
         </div>
       </header>
+      {live.status && <p>{live.status}</p>}
       <dl className="system-summary">
         <div>
           <dt>Maintenance health</dt>

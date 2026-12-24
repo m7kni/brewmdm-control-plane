@@ -20,6 +20,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/managedscript"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/capture"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/declarative"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/deviceread"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/migrationwave"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/thirdpartypatcher"
 
@@ -213,7 +214,7 @@ func logStartupFailureWithAttributes(output io.Writer, err error, disclosure []a
 	}
 	if rule != "" {
 		attributes = append(attributes, "error.cause", string(rule))
-		outcome := schemaCLIOutcome(rule)
+		outcome := schemaCLIOutcome(rule, err)
 		if outcome != "" {
 			attributes = append(attributes, "error.outcome", outcome)
 		}
@@ -1379,6 +1380,9 @@ func runServer(ctx context.Context) (resultErr error) {
 	if maintenance, ok := mdmMaintenance.(*periodicMDMMaintenanceRunner); ok {
 		maintenance.localHealth = &localHealth
 		maintenance.migrationWaveNotices = migrationWaveService.RaiseNotices
+		if reads, ok := mdmDevices.Service.(*deviceread.Service); ok {
+			reads.WithMaintenanceRetries(maintenance.pendingRetries)
+		}
 	}
 	if maintenance, ok := mdmMaintenance.(*periodicMDMMaintenanceRunner); ok && mdmRoutes != nil {
 		if assetCipher != nil && processConfig.MDM.AssetOrigin != "" {

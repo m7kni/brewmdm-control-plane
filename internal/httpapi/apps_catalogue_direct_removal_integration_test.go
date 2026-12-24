@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -824,7 +825,7 @@ func TestAppsCatalogueDirectWithdrawalRequiresConfirmedManagedRemoval(t *testing
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := queue.Enqueue(ctx, command.QueueCommand{EnrolmentID: id, UUID: infoID, RequestType: "DeviceInformation", Raw: payload, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+			if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), command.QueueCommand{EnrolmentID: id, UUID: infoID, RequestType: "DeviceInformation", Raw: payload, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 				t.Fatal(err)
 			}
 			if got := poll(t, id, answer); got.Command == nil || got.Command.UUID != infoID {

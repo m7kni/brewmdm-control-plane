@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { chromium, expect } from '@playwright/test'
 import { createServer } from 'vite'
 import { browserLaunchOptions } from '../../../e2e/fixtures/browser-network-isolation.ts'
+import mdmEnrolmentDetail from '../../../../internal/httpapi/testdata/mdm-enrolment-read/detail.json' with { type: 'json' }
 
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const profileDetail =
@@ -23,6 +24,9 @@ async function withEvidence(state, run, theme) {
     })
     try {
       const page = await browser.newPage({ serviceWorkers: 'block' })
+      await page.addInitScript((detail) => {
+        window.mdmEnrolmentDetail = detail
+      }, mdmEnrolmentDetail)
       await page.goto(
         `${server.resolvedUrls.local[0]}src/features/mdm-configuration/delivery-evidence.fixture.html?state=${state}`,
       )
@@ -289,7 +293,7 @@ test(
       await expect(overlaps).toContainText('This assignment: suppressed.')
       await expect(overlaps.getByRole('link', { name: id(1) })).toHaveAttribute(
         'href',
-        `/devices/enrolments/${id(1)}?tab=configuration`,
+        `/devices/enrolments/${id(1)}?tab=configuration#effective-configuration`,
       )
     }),
 )
@@ -324,7 +328,7 @@ test(
       await expect(overlaps).toContainText('MaximumVirtualDisplays')
       await expect(overlaps.getByRole('link', { name: id(1) })).toHaveAttribute(
         'href',
-        `/devices/enrolments/${id(1)}?tab=configuration`,
+        `/devices/enrolments/${id(1)}?tab=configuration#effective-configuration`,
       )
     }),
 )
@@ -615,7 +619,7 @@ test(
 )
 
 test(
-  'an iPhone and iPad standing target requires a fresh preview after selecting excluded groups',
+  'an iPad overlap warning opens the device evidence after a fresh standing target preview',
   { timeout: 60_000 },
   () =>
     withEvidence('profile-mobile-assign', async ({ page }) => {
@@ -640,6 +644,31 @@ test(
       await save.click()
       await expect(dialog).toBeHidden()
       await expect(page.getByText(/Standing assignment.*saved/u)).toBeVisible()
+      const warning = page.getByRole('status', { name: 'Overlapping settings' })
+      await expect(warning).toContainText(
+        'each carry the Notifications payload',
+      )
+      const visibleDevice = warning.getByRole('link', { name: 'Fixture iPad' })
+      const evidenceHref = (n) =>
+        `/devices/enrolments/${id(n)}?tab=configuration#effective-configuration`
+      await expect(visibleDevice).toHaveAttribute('href', evidenceHref(1))
+      await expect(warning.getByRole('link', { name: id(2) })).toHaveAttribute(
+        'href',
+        evidenceHref(2),
+      )
+      await visibleDevice.click()
+      const effective = page.getByRole('region', {
+        name: 'Effective configuration',
+        exact: true,
+      })
+      await expect(
+        effective.getByRole('heading', { name: 'Effective configuration' }),
+      ).toBeInViewport()
+      await expect(
+        effective.getByText(
+          /Device notifications each carry the Notifications payload/u,
+        ),
+      ).toBeVisible()
     }),
 )
 
@@ -934,5 +963,77 @@ test(
       await page.getByRole('button', { name: 'Discard', exact: true }).click()
       await all.click()
       await expect(platforms).toHaveValue('')
+    }),
+)
+
+test(
+  'a static group receives the reviewed profile revision without uploading a file',
+  { timeout: 60000 },
+  () =>
+    withEvidence('profile-group-pin', async ({ page }) => {
+      const action = page.getByRole('button', {
+        name: 'Assign to a group',
+        exact: true,
+      })
+      await expect(action).toBeVisible()
+      await action.click()
+      const dialog = page.getByRole('dialog', { name: 'Assign to a group' })
+      await dialog.getByLabel('Static group').selectOption(id(30))
+      await expect(dialog).toContainText('iPhone: 1')
+      await expect(dialog).toContainText('iPad: 2')
+      await expect(dialog).toContainText('Mac: 0')
+      await expect(dialog).toContainText('Not eligible: 1')
+      const assignment = () =>
+        page.locator('html').getAttribute('data-assignment')
+      assert.equal(await assignment(), null)
+      await dialog.getByRole('button', { name: 'Assign profile' }).click()
+      await expect(
+        page.getByText(/Assigned to Fixture exceptions/u),
+      ).toBeVisible()
+      const sent = JSON.parse(await assignment())
+      assert.deepEqual(sent.selector, { kind: 'group', groupId: id(30) })
+      assert.deepEqual(sent.claim, {
+        libraryProfileId: profileDetail.split('/').at(-1),
+      })
+    }),
+)
+test(
+  'profile group assignment is hidden when the session is group scoped',
+  { timeout: 60000 },
+  () =>
+    withEvidence('profile-group-scoped', async ({ page }) => {
+      await expect(
+        page.getByRole('tab', { name: 'Delivery evidence' }),
+      ).toBeVisible()
+      await expect(
+        page.getByRole('button', { name: 'Assign to a group' }),
+      ).toHaveCount(0)
+    }),
+)
+
+test(
+  'a static group without a priority explains zero and links to its own settings',
+  { timeout: 60000 },
+  () =>
+    withEvidence('profile-group-unset', async ({ page }) => {
+      await page
+        .getByRole('button', { name: 'Assign to a group', exact: true })
+        .click()
+      const dialog = page.getByRole('dialog', { name: 'Assign to a group' })
+      await dialog.getByLabel('Static group').selectOption(id(30))
+      await expect(dialog).toContainText('No members currently qualify.')
+      await expect(dialog).toContainText('Not eligible: 1')
+      await expect(
+        dialog.getByRole('link', {
+          name: 'Set configuration priority for Fixture exceptions',
+        }),
+      ).toHaveAttribute('href', `/devices/groups/${id(30)}`)
+      await expect(
+        dialog.getByRole('button', { name: 'Assign profile' }),
+      ).toBeDisabled()
+      assert.equal(
+        await page.locator('html').getAttribute('data-assignment'),
+        null,
+      )
     }),
 )

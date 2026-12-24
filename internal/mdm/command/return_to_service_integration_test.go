@@ -110,7 +110,15 @@ func TestReturnToServiceQueueRollsBackRejectedPreparation(t *testing.T) {
 	// legal. Recheck those outcomes after upgrade, then stage the actual
 	// profile delivery transition for each refusal on the current schema.
 	var retained []func(*testing.T)
+	// The current reader selects the two nullable requester fields even for
+	// historical system work. Restore the exact predecessor before upgrading.
+	if _, err := h.MigrationPool().Exec(t.Context(), `ALTER TABLE mdm_commands ADD COLUMN requested_by_user_id uuid, ADD COLUMN request_authority text`); err != nil {
+		t.Fatal(err)
+	}
 	t.Run("predecessor", func(t *testing.T) { exerciseRejectedRTS(t, h, true, &retained) })
+	if _, err := h.MigrationPool().Exec(t.Context(), `ALTER TABLE mdm_commands DROP COLUMN requested_by_user_id, DROP COLUMN request_authority`); err != nil {
+		t.Fatal(err)
+	}
 	fingerprinttest.Apply(t.Context(), t, h, source)
 	for _, verify := range retained {
 		verify(t)
@@ -305,4 +313,36 @@ func seedProfileQueue(ctx context.Context, t *testing.T, h *testdb.Harness, lega
 		t.Fatal(err)
 	}
 	return enrolment, id
+}
+
+func TestClosedReturnToServiceReleasesHandoff(t *testing.T) {
+	for _, state := range []string{"queued", "delivered"} {
+		t.Run(state, func(t *testing.T) {
+			ctx := t.Context()
+			h := startCommandSchema(t)
+			enrolment, wire := seedQueuedRTSErase(ctx, t, h)
+			if _, err := h.MigrationPool().Exec(ctx, `UPDATE mdm_commands c SET requested_by_user_id=h.approved_by,request_authority='native_owner' FROM mdm_rts_successor_handoffs h WHERE h.command_id=c.id AND c.command_uuid=$1`, wire); err != nil {
+				t.Fatal(err)
+			}
+			if state == "delivered" {
+				if _, err := h.ApplicationPool().Exec(ctx, `WITH delivered AS (
+ UPDATE mdm_rts_successor_handoffs h SET state='delivered',delivered_at=clock_timestamp(),successor_challenge_sha256=r.challenge_sha256
+ FROM mdm_profile_issuance_receipts r WHERE h.predecessor_enrolment_id=$1 AND h.profile_issuance_id=r.id AND h.state='queued' RETURNING h.command_id)
+ UPDATE mdm_enrolment_queue q SET state='in_flight',attempts=1,sent_at=clock_timestamp() FROM delivered d WHERE d.command_id=q.command_id`, enrolment); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := h.MigrationPool().Exec(ctx, `UPDATE users SET state='disabled',disabled_at=now() WHERE id IN (SELECT approved_by FROM mdm_rts_successor_handoffs)`); err != nil {
+				t.Fatal(err)
+			}
+			q := NewPostgresQueue(h.ApplicationPool())
+			if r, err := q.ReportAndNext(ctx, enrolment, Result{Status: "Idle"}); err != nil || r.Command != nil {
+				t.Fatalf("closed erase: %v", err)
+			}
+			var released bool
+			if err := h.ApplicationPool().QueryRow(ctx, `SELECT h.state='revoked' AND h.terminal_at IS NOT NULL AND q.closed_reason='requester-ended' FROM mdm_rts_successor_handoffs h JOIN mdm_enrolment_queue q USING(command_id) WHERE q.enrolment_id=$1`, enrolment).Scan(&released); err != nil || !released {
+				t.Fatalf("handoff released=%t: %v", released, err)
+			}
+		})
+	}
 }

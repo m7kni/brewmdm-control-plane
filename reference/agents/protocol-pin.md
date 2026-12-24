@@ -1,7 +1,7 @@
 # Protocol pin
 
 The `protocol` revision is pinned in `go.mod`, the two `go.sum` lines for it, and as full SHAs in
-`.github/workflows/ci.yml`, `.github/actions/console-browser-tests/action.yml` and
+`.github/workflows/ci.yml`, `.github/workflows/ci-image.yml`, `.github/actions/console-browser-tests/action.yml` and
 `.github/actions/go-test-env/action.yml` (each job asserts `rev-parse HEAD`; the actions hold the browser
 and Go test jobs' pins, shared by `ci.yml` and the nightly workflow).
 A repin touching only `go.mod` fails CI, and so does one that misses a file. Count the sites, never trust a written number:

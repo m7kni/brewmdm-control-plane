@@ -16,10 +16,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/m7kni/brewmdm-protocol/go/deviceauthv2"
-	"github.com/m7kni/brewmdm-protocol/go/enrollmentcommitment"
-	"github.com/m7kni/brewmdm-protocol/go/enrollmentrecord"
-
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
@@ -31,6 +27,9 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/store/devicedb"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/endpointdb"
 	"github.com/m7kni/brewmdm-control-plane/internal/updatevariant"
+	"github.com/m7kni/brewmdm-protocol/go/deviceauthv2"
+	"github.com/m7kni/brewmdm-protocol/go/enrollmentcommitment"
+	"github.com/m7kni/brewmdm-protocol/go/enrollmentrecord"
 )
 
 var (
@@ -549,6 +548,12 @@ func lockPreauthorizedTargetGroup(ctx context.Context, tx pgx.Tx, placement *pre
 		return false, nil
 	}
 	if err != nil || placement.groupRevision <= 0 || placement.groupName == "" {
+		return false, err
+	}
+	// Check the minter's scope at placement, when membership changes.
+	if err := groups.RequireGroupScopeEdit(ctx, tx, uuid.UUID(placement.groupID.Bytes), uuid.UUID(placement.actorID.Bytes)); errors.Is(err, groups.ErrForbidden) {
+		return false, nil
+	} else if err != nil {
 		return false, err
 	}
 	placement.groupEligible, err = secrettarget.GroupEligible(ctx, tx, uuid.UUID(placement.groupID.Bytes))

@@ -26,6 +26,17 @@ A claim with rawBase64 adds a custom profile and requires software.manage (Owner
 - Request body: `application/json` with `authoringKind` (required), `claim` (required), `displayName` (required), `selector` (required).
 - Responses: 201 Create a layer assignment; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 404 Not Found; 409 Conflict (invalid-state). An existing group without a layer priority returns cause group-priority-unset. A raw opaque claim for a device or group can return cause profile-uuid-reused if a target has already materialised the same UUID with different bytes; 422 Unprocessable Entity; 429 Too Many Requests; 503 Service Unavailable.
 
+## `POST /api/v1/mdm/layer-assignments/group-preview`
+
+Preview a stored profile revision for a static group
+
+Count currently eligible Macs, iPhones and iPads, ineligible enrolments and members without a verified MDM link. This requires operations.create, fleet.read and device-groups.read. The preview makes no assignment. Group priority, individual settings and later membership changes can affect delivery.
+
+- Agent credential: `operations.create`.
+- Parameters: `Idempotency-Key` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
+- Request body: `application/json` with `groupId` (required), `libraryProfileId` (required).
+- Responses: 200 Preview a stored profile revision for a static group; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 404 Not Found; 409 Conflict; 422 Unprocessable Entity; 429 Too Many Requests; 503 Service Unavailable.
+
 ## `POST /api/v1/mdm/layer-assignments/mobile-preview`
 
 Preview eligible iPhone and iPad targets

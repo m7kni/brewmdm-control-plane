@@ -4,12 +4,14 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
+
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	mdmcommand "github.com/m7kni/brewmdm-control-plane/internal/mdm/command"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/userenrollment"
@@ -179,7 +181,7 @@ WHERE e.id=$1 AND e.user_channel_id IS NULL AND e.enabled AND NOT e.checked_out`
 	}
 	credential, sealed := prepared.id, prepared.sealed
 	commandID, commandUUID := uuid.New(), uuid.New()
-	if err = enqueuePlaceholder(ctx, tx, enrolment, commandID, commandUUID, commandAccountConfiguration, now); err != nil {
+	if err = enqueuePlaceholder(ctx, tx, enrolment, commandID, commandUUID, commandAccountConfiguration, now, commandorigin.Automatic("account provisioning")); err != nil {
 		return false, err
 	}
 	if prefill != nil {
@@ -214,7 +216,7 @@ VALUES($1,$2,$3,$4,'create','pending',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16
 // the enrolment's target-mutation lock, which serialises queue positions.
 // Apple forbids both commands on a User Enrollment; the shared refusal is
 // checked here too, although only an ADE device enrolment ever reaches it.
-func enqueuePlaceholder(ctx context.Context, tx pgx.Tx, enrolment, commandID, commandUUID uuid.UUID, requestType string, now time.Time) error {
+func enqueuePlaceholder(ctx context.Context, tx pgx.Tx, enrolment, commandID, commandUUID uuid.UUID, requestType string, now time.Time, origin commandorigin.Origin) error {
 	if err := userenrollment.RefuseCommand(ctx, tx, enrolment, requestType); err != nil {
 		return err
 	}
@@ -225,7 +227,7 @@ func enqueuePlaceholder(ctx context.Context, tx pgx.Tx, enrolment, commandID, co
 	} else if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at) VALUES($1,$2,$3,$4,$5)`, commandID, commandUUID.String(), requestType, []byte("BREWMDM-SEALED:"+requestType), now.Add(mdmcommand.DefaultCommandTTL)); err != nil {
+	if err := commandorigin.Insert(ctx, tx, origin, commandID, commandUUID.String(), requestType, []byte("BREWMDM-SEALED:"+requestType), now.Add(mdmcommand.DefaultCommandTTL)); err != nil {
 		return err
 	}
 	_, err := tx.Exec(ctx, `INSERT INTO mdm_enrolment_queue(id,enrolment_id,command_id,queue_position,state) SELECT $1,$2,$3,COALESCE(MAX(queue_position),0)+1,'queued' FROM mdm_enrolment_queue WHERE enrolment_id=$2`, uuid.New(), enrolment, commandID)

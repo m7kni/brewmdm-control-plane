@@ -339,8 +339,9 @@ func queueWithdrawalCommands(ctx context.Context, tx pgx.Tx, actor uuid.UUID, de
 		commands[i], commandUUIDs[i], payloads[i] = uuid.New(), commandUUID, payload
 		generations[i], held[i] = device.generation, device.named
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at)
-SELECT next.id,next.command_uuid,next.request_type,next.payload,$1 FROM unnest($2::uuid[],$3::text[],$4::text[],$5::bytea[]) AS next(id,command_uuid,request_type,payload)`, now.Add(mdmcommand.DefaultCommandTTL), commands, commandUUIDs, requestTypes, payloads); err != nil {
+	// The withdrawal receipt records the person. These commands carry out the saved assignment.
+	if _, err := tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at,requested_by_user_id,request_authority,agent_use_id)
+SELECT next.id,next.command_uuid,next.request_type,next.payload,$1,NULL,NULL,NULL FROM unnest($2::uuid[],$3::text[],$4::text[],$5::bytea[]) AS next(id,command_uuid,request_type,payload)`, now.Add(mdmcommand.DefaultCommandTTL), commands, commandUUIDs, requestTypes, payloads); err != nil {
 		return err
 	}
 	// The scope holds every enrolment row, so no other writer takes a position.

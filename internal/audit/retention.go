@@ -74,7 +74,7 @@ func validRetentionClass(class retention.Class) bool {
 	switch class {
 	case retention.RawInventoryEvidence, retention.NormalizedInventoryHistory,
 		retention.AuditEvents, retention.TransientAuthDeviceState,
-		retention.CommandOutput, retention.OperationDeliveryAttempts, retention.Operations,
+		retention.CommandOutput, retention.OperationDeliveryAttempts, retention.Operations, retention.CommandAnalytics,
 		retention.EndpointLogDiagnostic, retention.EndpointLogAudit, retention.ADEMinimumRefusals:
 		return true
 	default:

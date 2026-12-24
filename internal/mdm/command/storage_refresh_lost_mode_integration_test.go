@@ -4,6 +4,7 @@ package command
 
 import (
 	"context"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"testing"
 	"time"
 
@@ -56,7 +57,7 @@ func TestStorageRefreshRefusesReplayedDisableLostModeAcknowledgement(t *testing.
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := queue.Enqueue(ctx, QueueCommand{EnrolmentID: enrolment, UUID: id, RequestType: kind, Raw: raw, ExpiresAt: now.Add(4 * cadence)}); err != nil {
+		if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), QueueCommand{EnrolmentID: enrolment, UUID: id, RequestType: kind, Raw: raw, ExpiresAt: now.Add(4 * cadence)}); err != nil {
 			t.Fatal(err)
 		}
 		reply, err := queue.ReportAndNext(ctx, enrolment, Result{Status: "Idle"})

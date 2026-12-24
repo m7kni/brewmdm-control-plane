@@ -177,8 +177,7 @@ func (h *adeHTTPHandler) admitWebFloor(w http.ResponseWriter, r *http.Request, i
 // A direct request, ambiguous commit or cancellation must never issue twice.
 func runADETransaction(ctx context.Context, attempt uuid.UUID, run func() error) error {
 	err := run()
-	var dbErr *pgconn.PgError
-	if attempt != uuid.Nil && ctx.Err() == nil && errors.As(err, &dbErr) && (dbErr.Code == "40P01" || dbErr.Code == "40001") {
+	if attempt != uuid.Nil && ctx.Err() == nil && adeRollbackCode(err) != "" {
 		return run()
 	}
 	return err

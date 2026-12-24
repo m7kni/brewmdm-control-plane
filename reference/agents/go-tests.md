@@ -18,18 +18,22 @@
   any other directive, or when a changed file under the
   Go tree is in no package. A selection
   weighing over 300 s in `go-package-seconds.tsv` (`go_fast_split_seconds`) is `split`: a local `just test-go-fast` runs it
-  in one job, and CI runs the guards in `go-test-fast` and the selection across the race shards
+  in one job. CI runs the guards across the `go-test-guards` matrix and the selection across the race shards
   (`just test-go-scope-shard`; their number is the `go-test-race` matrix in `.github/workflows/ci.yml`,
-  and the nightly's is the same). On a main push CI runs a
+  and the nightly's is the same). For a `targeted` selection CI runs the selection in `go-test-fast`
+  alongside the guard matrix. Each guard package has one runner, including packages added to the list
+  later. On a main push CI runs a
   `targeted` selection, and a `split` one up to 1800 s (`go_fast_wide_seconds`) in the shards; anything
   wider is `deferred` to the nightly, with the guards still run. Shards balance serial units (declared
-  whole packages, checkin lists and `internal/schema`'s six processes, which go to separate shards) at
+  whole packages, checkin lists and the parts of `internal/schema`, `cmd/brewmdmd` and `internal/httpapi`,
+  which each go to separate shards) at
   `go_shard_serial_factor` times their seconds.
 - On a self-hosted runner the Go jobs can share a cache on the host. On GitHub-hosted runners only
-  `go-test-cache.yml` on `main` saves compiler output. The race shards share one archive and plain
-  builds use another. Keeping the writer separate from tests and lint keeps results and tools out
-  of the archives. The writer reserves space for other jobs and gives race builds first use of
-  the budget. A miss costs compilation time. It never changes which tests run.
+  `go-test-cache.yml` on `main` saves compiler output. The race shards share one archive. The plain
+  archive holds build output, lint exports for the test variants, golangci-lint analysis and checked,
+  versioned tool binaries. Its key refreshes weekly. Race entries contain compiler output only.
+  The writer checks both the compiler and repository totals and gives race builds first use of
+  the budget. On a miss, the jobs compile what they need and verify the tool versions.
 - `just check` runs its cheap legs in order and stops at the first failure, then runs `test-go-fast` and `image` side by side; a failure in one
   stops the others. `just check-full` uses `test-go` instead of `test-go-fast`. `test-go` stops at its
   first `FAIL` package. `GATE_FAIL_FAST=0` runs every package (the CI race job sets it, so CI still

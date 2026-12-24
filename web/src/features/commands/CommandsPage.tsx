@@ -614,9 +614,11 @@ function InvocationResults({
             <CopyIdentifier label="device ID" value={failure.endpointId} />
           )}
           {': '}
-          {failure.reason === 'attempts-exhausted'
-            ? 'Ended after 5 attempts with no report from the Mac.'
-            : `Not run (${failure.reason}).`}
+          {failure.reason === 'requester-ended'
+            ? 'Closed because the requester no longer has access.'
+            : failure.reason === 'attempts-exhausted'
+              ? 'Ended after 5 attempts with no report from the Mac.'
+              : `Not run (${failure.reason}).`}
         </p>
       ))}
       {selected === undefined ? (

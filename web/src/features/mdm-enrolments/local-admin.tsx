@@ -1,3 +1,4 @@
+import { RevealedPasswordVersion } from './revealed-password-version'
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { NativeSelect, NativeSelectOption } from '@m7kni/ui'
 import {
@@ -588,10 +589,11 @@ function LocalAdminRevealDialog({
               {stage.reveal.password}
             </code>
           </p>
-          <p>
-            Version {shortId(stage.reveal.credentialId)}, state{' '}
-            {localAdminVersionPresentation(stage.reveal).label.toLowerCase()}.
-          </p>
+          <RevealedPasswordVersion
+            version={shortId(stage.reveal.credentialId)}
+            state={stage.reveal.state}
+            label={localAdminVersionPresentation(stage.reveal).label}
+          />
         </>
       ) : (
         <>

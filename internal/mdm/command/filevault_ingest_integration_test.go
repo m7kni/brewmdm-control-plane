@@ -8,6 +8,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/asn1"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -111,7 +112,7 @@ func TestFileVaultAcceptAndRejectHaveIdenticalDeviceReply(t *testing.T) {
 		if requestType == "RotateFileVaultKey" {
 			raw = []byte(`<?xml version="1.0"?><dict><key>FileVaultUnlock</key><dict><key>Password</key><string>BREWMDM-SEALED</string></dict></dict>`)
 		}
-		if err := queue.Enqueue(ctx, QueueCommand{EnrolmentID: bound, UUID: commandUUID, RequestType: requestType, Raw: raw, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+		if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), QueueCommand{EnrolmentID: bound, UUID: commandUUID, RequestType: requestType, Raw: raw, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 			t.Fatal(err)
 		}
 		var commandID uuid.UUID

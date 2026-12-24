@@ -6,10 +6,28 @@ reader: operator
 # MDM maintenance
 
 With MDM enabled, the server runs a maintenance pass at startup and normally
-once a minute. If a pass fails, the server logs the failure and retries.
-Repeated failures can stretch the interval to five minutes. Check the
+once a minute. A shared failure, such as losing the database connection,
+can stretch the interval to five minutes. Check the
 [maintenance and worker signals](guide/troubleshooting/background-work.md)
 if the console responds but work stops advancing.
+
+## One device is waiting
+
+Open the device record and choose **Configuration > Declarative device
+management**. A warning names the work the server will retry for that
+enrolment. This can be a status subscription, app configuration, app
+installation check or push reminder. Other devices keep their usual schedule.
+
+After a failure the server tries again on the next pass. Repeated failures
+space attempts two, four and then five passes apart. A large fleet can take
+longer to revisit because the server processes some jobs a page at a time.
+Refresh the record after the retry and check the device report or command
+history to confirm delivery.
+
+Only the node running scheduled work shows these retry warnings. Find it
+in **Settings > System**. A restart or change of node clears the local
+retry schedule and can bring the next attempt forward. A saved manifest
+failure remains visible until the server can evaluate the manifest again.
 
 ## What expires
 

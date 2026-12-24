@@ -57,6 +57,13 @@ func newScopeFixture(t *testing.T, weights map[string]float64) *fastFixture {
 	f.put(t, "internal/gaterecipe/go-guard-tests.txt", scopeGuards)
 	f.put(t, "internal/gaterecipe/race-repo-readers.txt", "# fixture readers\n"+pkg("internal/p2")+"\n"+pkg("internal/p3")+"\n")
 	f.put(t, "internal/mdm/checkin/testdata/shards/shard-1.txt", "TestCheckin\n")
+	f.put(t, "internal/httpapi/httpapi_test.go", `package httpapi
+import "testing"
+func TestHTTPAPIAlpha(t *testing.T) {}
+func TestHTTPAPIBeta(t *testing.T) {}
+func TestHTTPAPIGamma(t *testing.T) {}
+func TestHTTPAPIDelta(t *testing.T) {}
+`)
 	f.git(t, "add", "-A")
 	f.git(t, "commit", "-q", "-m", "fixture lists")
 	f.git(t, "update-ref", "refs/remotes/origin/main", "HEAD")
@@ -972,10 +979,10 @@ func TestCIRunsTheFastSetAndRequiresIt(t *testing.T) {
 		scoped = scoped || strings.Contains(step.Run, "just test-go-scope")
 	}
 	for _, step := range fast.Steps {
-		ranFast = ranFast || strings.Contains(step.Run, "just test-go-fast")
+		ranFast = ranFast || strings.Contains(step.Run, "just test-go-scope-shard 1 1")
 	}
 	if !ranFast || !scoped {
-		t.Errorf("go-test-scope must decide with just test-go-scope and go-test-fast must run just test-go-fast: scope %v, run %v", scoped, ranFast)
+		t.Errorf("go-test-scope must decide with just test-go-scope and go-test-fast must run the one-shard selection: scope %v, run %v", scoped, ranFast)
 	}
 	smoke, ok := ci.Jobs["console-smoke"]
 	if !ok || !usesConsoleAction(smoke) {
@@ -998,25 +1005,66 @@ func TestCIRunsTheFastSetAndRequiresIt(t *testing.T) {
 	if !scopedShards {
 		t.Error("go-test-race must run just test-go-scope-shard from go-test-scope's base, so a split selection is what the shards run")
 	}
-	var guards bool
-	for _, step := range fast.Steps {
-		guards = guards || (strings.Contains(step.Run, "just test-go-guards") && strings.Contains(step.If, "'split'") && strings.Contains(step.If, "'deferred'"))
-	}
-	if !guards {
-		t.Error("go-test-fast must run just test-go-guards when the selection is split or deferred")
+	guards := ci.Jobs["go-test-guards"]
+	if !strings.Contains(guards.If, `["targeted", "split", "deferred"]`) {
+		t.Errorf("guard matrix must run in targeted, split and deferred modes: %s", guards.If)
 	}
 	needs, _ := ci.Jobs["ci-success"].Needs.([]any)
-	for _, want := range []string{"go-checks", "web-checks", "python-checks", "spec-checks", "go-test-scope", "go-test-fast", "go-test-race", "console-smoke", "container", "image-rehearsal"} {
-		found := false
-		for _, n := range needs {
-			found = found || n == want
-		}
-		if !found {
-			t.Errorf("ci-success needs %v, want %s among them", needs, want)
+	for id := range ci.Jobs {
+		if id != "ci-success" && !slices.Contains(needs, any(id)) {
+			t.Errorf("ci-success does not require %s", id)
 		}
 	}
 	if ci.Jobs["ci-success"].Name != "ci-success" {
 		t.Errorf("the required check is named %q", ci.Jobs["ci-success"].Name)
+	}
+}
+
+func TestCIGuardShardsCoverTheWholeList(t *testing.T) {
+	t.Parallel()
+	const list = "internal/gaterecipe/go-guard-tests.txt"
+	const workflow = ".github/workflows/ci.yml"
+	var ci workflowFile
+	readYAML(t, workflow, &ci)
+	job := ci.Jobs["go-test-guards"]
+	matrix := job.Strategy.Matrix["shard"]
+	var shards []string
+	if err := matrix.Decode(&shards); err != nil || len(shards) < 2 || job.Strategy.FailFast == nil || *job.Strategy.FailFast {
+		t.Fatalf("guard matrix must report every shard: %v, %v", shards, err)
+	}
+	step := ciStep(t, workflow, "go-test-guards", "Run the guard tests")
+	if step.Run != `just test-go-guards `+list+` "$SHARD" </dev/null` || step.Env["SHARD"] != "${{ matrix.shard }}" {
+		t.Fatalf("guard matrix does not pass the registered tests and the shard: %+v", step)
+	}
+	data, err := os.ReadFile(filepath.Join(repoRoot, list)) // #nosec G304 -- fixed repository file.
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want []string
+	for _, line := range strings.Split(string(data), "\n") {
+		if line != "" && !strings.HasPrefix(line, "#") {
+			want = append(want, line)
+		}
+	}
+	// A package introduced after this matrix was written must have a home as well.
+	want = append(want, "internal/future TestNewGuard")
+	fixture := filepath.Join(t.TempDir(), "guards.txt")
+	write(t, fixture, strings.Join(want, "\n")+"\n")
+	var got []string
+	for _, shard := range shards {
+		cmd := exec.CommandContext(t.Context(), "just", "test-go-guards", fixture, shard, "--list") // #nosec G204 -- checked-in recipe, synthetic input.
+		cmd.Dir = repoRoot
+		cmd.Env = recipeEnv()
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("list guard shard %s: %v\n%s", shard, err, out)
+		}
+		got = append(got, strings.Split(strings.TrimSpace(string(out)), "\n")...)
+	}
+	slices.Sort(want)
+	slices.Sort(got)
+	if !slices.Equal(want, got) {
+		t.Errorf("the CI matrix lists %d guards, want all %d guards exactly once", len(got), len(want))
 	}
 }
 
@@ -1059,14 +1107,19 @@ func TestCISuccessAcceptsSkippedShardsOnlyForATargetedRun(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cmd := exec.Command("bash", "-euo", "pipefail", "-c", script) // #nosec G204 -- the repository's own workflow step.
-			cmd.Env = append(os.Environ(), "CHANGES=success", "DOCS_ONLY=false", "RUN_DOCS=false", "DOC_TESTS=skipped", "RUN_WEB=true", "RUN_PYTHON=true", "WEB_UNIT=success", "GO_CHECKS=success", "WEB_CHECKS=success", "CONSOLE_SMOKE=success", "CONTAINER=success",
+			cmd.Env = append(os.Environ(), "CHANGES=success", "DOCS_ONLY=false", "RUN_DOCS=false", "DOC_TESTS=skipped", "RUN_WEB=true", "RUN_PYTHON=true", "WEB_UNIT=success", "GO_CHECKS=success", "GO_BUILD=success", "GO_LINT=success", "WEB_CHECKS=success", "CONSOLE_SMOKE=success",
 				"GO_SCOPE="+tc.scope, "GO_FAST="+tc.fast, "GO_RACE="+tc.race, "GO_MODE="+tc.mode, "PYTHON_CHECKS="+tc.python, "SPEC_CHECKS="+tc.spec,
 				"REHEARSAL_REQUIRED=false", "REHEARSAL=skipped")
-			event := "push"
-			if tc.name == "deferred on a pull request" {
-				event = "pull_request"
+			guards := "success"
+			if tc.mode == "full" {
+				guards = "skipped"
 			}
-			cmd.Env = append(cmd.Env, "GITHUB_EVENT_NAME="+event)
+			cmd.Env = append(cmd.Env, "GO_GUARDS="+guards)
+			if tc.name == "deferred on main, shards skipped" || tc.name == "deferred, fast failed" {
+				cmd.Env = append(cmd.Env, "GITHUB_EVENT_NAME=push", "PUBLISH=true", "CONTAINER=skipped", "CONTAINER_PUBLISH=success")
+			} else {
+				cmd.Env = append(cmd.Env, "GITHUB_EVENT_NAME=pull_request", "PUBLISH=false", "CONTAINER=success", "CONTAINER_PUBLISH=skipped")
+			}
 			out, err := cmd.CombinedOutput()
 			if (err == nil) != tc.pass {
 				t.Errorf("exit %v, want pass=%v\n%s", err, tc.pass, out)
@@ -1090,8 +1143,8 @@ func TestCISuccessRequiresSelectedImageRehearsal(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cmd := exec.CommandContext(t.Context(), "bash", "-euo", "pipefail", "-c", script) // #nosec G204 -- the repository's own workflow step.
-			cmd.Env = append(os.Environ(), "CHANGES=success", "DOCS_ONLY=false", "RUN_DOCS=false", "DOC_TESTS=skipped", "RUN_WEB=true", "RUN_PYTHON=true", "WEB_UNIT=success", "GO_CHECKS=success", "WEB_CHECKS=success",
-				"CONSOLE_SMOKE=success", "CONTAINER=success", "GO_SCOPE=success", "GO_FAST=success", "GO_RACE=skipped",
+			cmd.Env = append(os.Environ(), "CHANGES=success", "DOCS_ONLY=false", "RUN_DOCS=false", "DOC_TESTS=skipped", "RUN_WEB=true", "RUN_PYTHON=true", "WEB_UNIT=success", "GO_CHECKS=success", "GO_BUILD=success", "GO_LINT=success", "WEB_CHECKS=success",
+				"CONSOLE_SMOKE=success", "CONTAINER=success", "CONTAINER_PUBLISH=skipped", "PUBLISH=false", "GO_SCOPE=success", "GO_FAST=success", "GO_GUARDS=success", "GO_RACE=skipped",
 				"GO_MODE=targeted", "PYTHON_CHECKS=success", "SPEC_CHECKS=success", "REHEARSAL_REQUIRED="+tc.required, "REHEARSAL="+tc.result)
 			out, err := cmd.CombinedOutput()
 			if (err == nil) != tc.pass || (!tc.pass && !strings.Contains(string(out), "required private image rehearsal")) {

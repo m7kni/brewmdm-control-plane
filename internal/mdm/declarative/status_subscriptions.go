@@ -11,7 +11,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/schema"
-	"github.com/m7kni/brewmdm-control-plane/internal/mdm/validationtarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/obs"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
@@ -106,20 +105,12 @@ func referencesStatusSubscription(declarationType string, payload map[string]any
 
 // Caller holds the existing enrolment-manifest lock and transaction. This path
 // neither calls generic Save nor recursively recomputes the manifest.
-func reconcileStatusSubscriptions(ctx context.Context, queries *mdmdb.Queries, enrolmentID pgtype.UUID) error {
+func reconcileStatusSubscriptions(ctx context.Context, queries *mdmdb.Queries, enrolmentID pgtype.UUID, basis eligibility) error {
 	eligible, err := queries.GetMDMStatusSubscriptionEligibility(ctx, enrolmentID)
 	if err != nil {
 		return err
 	}
-	target, err := validationtarget.Read(ctx, queries, uuid.UUID(enrolmentID.Bytes))
-	if err != nil {
-		return err
-	}
-	raw, err := queries.GetMDMEnrolmentDeclarativeCapabilities(ctx, enrolmentID)
-	if err != nil {
-		return err
-	}
-	payload, err := BuildStatusSubscriptionPayload(ParseClientCapabilities(raw), target)
+	payload, err := BuildStatusSubscriptionPayload(basis.capabilities, basis.target)
 	if err != nil {
 		return err
 	}
@@ -138,15 +129,15 @@ func reconcileStatusSubscriptions(ctx context.Context, queries *mdmdb.Queries, e
 		{"configuration", statusSubscriptionType, identifier, payload},
 		{"activation", "com.apple.activation.simple", identifier + ".activation", activation},
 	} {
-		id, err := queries.UpsertMDMStatusSubscriptionDeclaration(ctx, mdmdb.UpsertMDMStatusSubscriptionDeclarationParams{ID: pgUUID(uuid.New()), DeclarationClass: declaration.class, DeclarationType: declaration.kind, Identifier: declaration.identifier})
+		stored, err := queries.UpsertMDMStatusSubscriptionDeclaration(ctx, mdmdb.UpsertMDMStatusSubscriptionDeclarationParams{ID: pgUUID(uuid.New()), DeclarationClass: declaration.class, DeclarationType: declaration.kind, Identifier: declaration.identifier})
 		if err != nil {
 			return err
 		}
-		revision, err := queries.GetMDMDeclarationOperatorRevisionByPayload(ctx, mdmdb.GetMDMDeclarationOperatorRevisionByPayloadParams{DeclarationID: id, Payload: declaration.payload})
+		revision, err := queries.GetMDMDeclarationOperatorRevisionByPayload(ctx, mdmdb.GetMDMDeclarationOperatorRevisionByPayloadParams{DeclarationID: stored.ID, Payload: declaration.payload})
 		var revisionID pgtype.UUID
 		if errors.Is(err, pgx.ErrNoRows) {
 			revisionID = pgUUID(uuid.New())
-			if _, err := queries.CreateMDMDeclarationRevision(ctx, mdmdb.CreateMDMDeclarationRevisionParams{ID: revisionID, DeclarationID: id, Payload: declaration.payload}); err != nil {
+			if _, err := queries.CreateMDMDeclarationRevision(ctx, mdmdb.CreateMDMDeclarationRevisionParams{ID: revisionID, DeclarationID: stored.ID, Payload: declaration.payload}); err != nil {
 				return err
 			}
 		} else if err != nil {
@@ -154,10 +145,12 @@ func reconcileStatusSubscriptions(ctx context.Context, queries *mdmdb.Queries, e
 		} else {
 			revisionID = revision
 		}
-		if _, err := queries.SetMDMDeclarationCurrentRevision(ctx, mdmdb.SetMDMDeclarationCurrentRevisionParams{DeclarationID: id, RevisionID: revisionID}); err != nil {
-			return err
+		if stored.CurrentRevisionID != revisionID {
+			if _, err := queries.SetMDMDeclarationCurrentRevision(ctx, mdmdb.SetMDMDeclarationCurrentRevisionParams{DeclarationID: stored.ID, RevisionID: revisionID}); err != nil {
+				return err
+			}
 		}
-		if err := queries.CreateMDMDeclarationAssignment(ctx, mdmdb.CreateMDMDeclarationAssignmentParams{ID: pgUUID(uuid.New()), DeclarationID: id, EnrolmentID: enrolmentID}); err != nil {
+		if err := queries.CreateMDMDeclarationAssignment(ctx, mdmdb.CreateMDMDeclarationAssignmentParams{ID: pgUUID(uuid.New()), DeclarationID: stored.ID, EnrolmentID: enrolmentID}); err != nil {
 			return err
 		}
 	}
@@ -198,8 +191,11 @@ func sweepManifest(ctx context.Context, queries *mdmdb.Queries, enrolmentID pgty
 	}
 	// A changed all-devices assignment set reaches the device only if it is
 	// told to synchronise: nothing else asks it to.
-	standingChanged, err := storeManifestWith(ctx, queries, enrolmentID, true, statusSubscriptionsEnabled)
+	standingChanged, err := reconcileStandingDeclarations(ctx, queries, enrolmentID)
 	if err != nil {
+		return err
+	}
+	if err := evaluateManifestWithBasis(ctx, queries, enrolmentID, basis, stored.DeclarationsToken, statusSubscriptionsEnabled); err != nil {
 		return err
 	}
 	missed, err := clearMissedEvaluation(ctx, queries, enrolmentID)
@@ -221,28 +217,63 @@ var ErrSubscriptionSweepIncomplete = errors.New("status subscription sweep incom
 // ReconcileStatusSubscriptionsCount counts committed enrolment transactions.
 // A recorded failure diagnostic is work. A rolled-back transaction is not.
 func (engine *PostgresEngine) ReconcileStatusSubscriptionsCount(ctx context.Context) (int, error) {
+	return engine.SweepStatusSubscriptions(ctx, nil)
+}
+
+// StatusSubscriptionSweep belongs to the maintenance runner. Only the runner
+// advances the cursor. Device reads may inspect pending retries concurrently.
+type StatusSubscriptionSweep struct {
+	mdmboundary.EnrolmentRetries
+	after uuid.UUID
+}
+
+// SweepStatusSubscriptions visits at most one page per tick. At one minute
+// per full page, 10,000 enrolments take ten minutes, inside the fifteen-minute
+// package renewal window. A nil state requests explicit reconciliation of the
+// whole list, without retry pacing.
+func (engine *PostgresEngine) SweepStatusSubscriptions(ctx context.Context, state *StatusSubscriptionSweep) (int, error) {
 	if engine == nil || engine.pool == nil {
 		return 0, errors.New("declarative store is unavailable")
 	}
 	if !engine.statusSubscriptionsEnabled {
 		return 0, nil
 	}
+	const pageSize = 1024
 	// The zero UUID is the lower-bound sentinel, not SQL NULL.
 	after := pgtype.UUID{Valid: true}
+	var retries *mdmboundary.EnrolmentRetries
+	if state != nil {
+		after.Bytes = state.after
+		retries = &state.EnrolmentRetries
+	}
 	committed := 0
 	var sweepErr error
 	for {
-		ids, err := mdmdb.New(engine.pool).ListMDMStatusSubscriptionEnrolments(ctx, after)
+		ids, err := mdmdb.New(engine.pool).ListMDMStatusSubscriptionEnrolments(ctx, mdmdb.ListMDMStatusSubscriptionEnrolmentsParams{AfterID: after, PageSize: pageSize + 1})
 		if err != nil {
 			return committed, err
 		}
-		if len(ids) == 0 {
-			return committed, sweepErr
+		retries.Advance(after.Bytes == uuid.Nil)
+		// Look ahead one ID so even exact multiples wrap without an idle tick.
+		more := len(ids) > pageSize
+		if more {
+			ids = ids[:pageSize]
 		}
 		for _, id := range ids {
-			if err := storepkg.WithTx(ctx, engine.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+			if ctx.Err() != nil {
+				return committed, ctx.Err()
+			}
+			after = id
+			enrolment := uuid.UUID(id.Bytes)
+			if state != nil {
+				state.after = enrolment
+			}
+			if !retries.Ready(enrolment) {
+				continue
+			}
+			diagnostic := false
+			err := storepkg.WithTx(ctx, engine.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 				queries := mdmdb.New(engine.pool).WithTx(tx)
-				enrolment := uuid.UUID(id.Bytes)
 				scope, err := mdmboundary.LockTargetMutationScope(ctx, tx, mdmboundary.TargetMutationPlan{EnrolmentIDs: []uuid.UUID{enrolment}})
 				if err != nil {
 					return err
@@ -261,13 +292,16 @@ func (engine *PostgresEngine) ReconcileStatusSubscriptionsCount(ctx context.Cont
 					if err := queries.MarkMDMDeclarationStatusManifestRecomputeFailure(ctx, id); err != nil {
 						return err
 					}
+					diagnostic = true
 					return queries.RecordMDMDeclarationManifestEvaluationFailure(ctx, id)
 				}
 				if err := nested.Commit(ctx); err != nil {
 					return err
 				}
 				return engine.renewOptionalPackageLinks(ctx, tx, scope, enrolment)
-			}); err != nil {
+			})
+			retries.Record(enrolment, err != nil || diagnostic)
+			if err != nil {
 				// One broken enrolment must not stop expiry/verification maintenance
 				// or prevent a later bounded-page candidate from being processed.
 				obs.Logger(ctx).WarnContext(ctx, "status subscription enrolment transaction failed")
@@ -275,7 +309,12 @@ func (engine *PostgresEngine) ReconcileStatusSubscriptionsCount(ctx context.Cont
 			} else {
 				committed++
 			}
-			after = id
+		}
+		if state != nil && !more {
+			state.after = uuid.Nil
+		}
+		if state != nil || !more {
+			return committed, sweepErr
 		}
 	}
 }

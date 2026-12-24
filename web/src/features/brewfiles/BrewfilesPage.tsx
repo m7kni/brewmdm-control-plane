@@ -1,3 +1,4 @@
+import { tablePage, TablePageControls } from '../../components/local-table-page'
 import { NativeSelect } from '@m7kni/ui'
 import { LegacyPublicationCutover } from './LegacyPublicationCutover'
 import { OwnershipSummary } from '../code-ownership/ownership'
@@ -63,9 +64,10 @@ export function BrewfilesPage() {
   const [groupNames, setGroupNames] = useState<
     ReadonlyMap<string, string> | 'failed' | null
   >(null)
-  const [counts, setCounts] = useState<
-    Readonly<Record<string, BrewfileCounts | 'failed'>>
-  >({})
+  const [counts, setCounts] = useState<{
+    readonly page: readonly Brewfile[]
+    readonly values: Readonly<Record<string, BrewfileCounts | 'failed'>>
+  } | null>(null)
   const [message, setMessage] = useState<string | null>(null)
   // Apart from `message`: opening the drawer clears that, and a list that has
   // not been read must not go back to loading.
@@ -175,24 +177,10 @@ export function BrewfilesPage() {
         .catch(() => {
           if (live) setGroupNames('failed')
         })
-    for (const item of items)
-      api
-        .history(item.id)
-        .then((history) => {
-          if (live)
-            setCounts((current) => ({
-              ...current,
-              [item.id]: brewfileCounts(history, item.compiledPolicyRevision),
-            }))
-        })
-        .catch(() => {
-          if (live)
-            setCounts((current) => ({ ...current, [item.id]: 'failed' }))
-        })
     return () => {
       live = false
     }
-  }, [items, api])
+  }, [items])
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (busy) return
@@ -321,28 +309,76 @@ export function BrewfilesPage() {
     options: { readonly replace?: boolean } = {},
   ) => {
     const values = new URLSearchParams(parameters)
+    if (!('page' in next)) values.delete('page')
     for (const [key, value] of Object.entries(next))
       if (value === null || value === '') values.delete(key)
       else values.set(key, value)
     setParameters(values, { replace: options.replace })
   }
-  const displayedItems = [...(items ?? [])]
-    .filter(
-      (item) =>
-        search === '' ||
-        item.name.toLocaleLowerCase().includes(search.toLocaleLowerCase()) ||
-        item.id.toLocaleLowerCase().includes(search.toLocaleLowerCase()),
-    )
-    .sort((left, right) => {
-      const value = (item: Brewfile) =>
-        sortKey === 'status'
-          ? String(item.compiledPolicyRevision ?? '')
-          : item[sortKey]
-      const comparison = value(left).localeCompare(value(right), undefined, {
-        numeric: true,
+  const displayedItems = useMemo(() => {
+    const compare = new Intl.Collator(undefined, { numeric: true }).compare
+    const needle = search.toLocaleLowerCase()
+    const value = (item: Brewfile) =>
+      sortKey === 'status'
+        ? String(item.compiledPolicyRevision ?? '')
+        : item[sortKey]
+    return (items ?? [])
+      .filter(
+        (item) =>
+          needle === '' ||
+          item.name.toLocaleLowerCase().includes(needle) ||
+          item.id.toLocaleLowerCase().includes(needle),
+      )
+      .sort((left, right) => {
+        const comparison = compare(value(left), value(right))
+        return sortDirection === 'ascending' ? comparison : -comparison
       })
-      return sortDirection === 'ascending' ? comparison : -comparison
-    })
+  }, [items, search, sortKey, sortDirection])
+  const page = tablePage(displayedItems.length, parameters.get('page'))
+  const visible = useMemo(
+    () => displayedItems.slice(page.start, page.end),
+    [displayedItems, page.start, page.end],
+  )
+  useEffect(() => {
+    if (!mayManage || !visible.length) return
+    const controller = new AbortController()
+    const { signal } = controller
+    // A delivery history can cover the whole fleet. Bound the outstanding
+    // reads and stop work on the old page as soon as the filter changes.
+    async function loadCounts() {
+      const batchSize = 6
+      for (
+        let start = 0;
+        start < visible.length && !signal.aborted;
+        start += batchSize
+      ) {
+        const batch = visible.slice(start, start + batchSize)
+        const results = await Promise.all(
+          batch.map(async (item) => {
+            try {
+              const history = await api.history(item.id, signal)
+              return [
+                item.id,
+                brewfileCounts(history, item.compiledPolicyRevision),
+              ] as const
+            } catch {
+              return [item.id, 'failed'] as const
+            }
+          }),
+        )
+        if (!signal.aborted)
+          setCounts((current) => ({
+            page: visible,
+            values: {
+              ...(current?.page === visible ? current.values : {}),
+              ...Object.fromEntries(results),
+            },
+          }))
+      }
+    }
+    void loadCounts()
+    return () => controller.abort()
+  }, [api, mayManage, visible])
   if (!mayManage)
     return (
       <ErrorState message="Brewfiles unavailable. This session is not permitted to manage Brewfile policy inputs." />
@@ -409,7 +445,8 @@ export function BrewfilesPage() {
       key: 'id',
       header: 'Deployment',
       render: (item) => {
-        const count = counts[item.id]
+        const count =
+          counts?.page === visible ? counts.values[item.id] : undefined
         return count === undefined
           ? 'Loading deployment'
           : count === 'failed'
@@ -611,7 +648,9 @@ export function BrewfilesPage() {
               )
             }
           >
-            Download visible CSV
+            {page.last > 1
+              ? 'Download all matching Brewfiles CSV'
+              : 'Download visible CSV'}
           </Button>
           <Button
             variant="secondary"
@@ -848,19 +887,26 @@ export function BrewfilesPage() {
             description="Create a saved Brewfile to compile it through the signed policy service."
           />
         ) : (
-          <Table
-            caption="Saved Brewfiles"
-            columns={columns}
-            rows={displayedItems}
-            rowKey={(item) => item.id}
-            sort={{ key: sortKey, direction: sortDirection }}
-            onSortChange={(sort) =>
-              update({
-                sort: sort.key,
-                direction: sort.direction === 'ascending' ? 'asc' : 'desc',
-              })
-            }
-          />
+          <>
+            <TablePageControls
+              page={page}
+              label="Brewfile pages"
+              onChange={(n) => update({ page: String(n) })}
+            />
+            <Table
+              caption="Saved Brewfiles"
+              columns={columns}
+              rows={visible}
+              rowKey={(item) => item.id}
+              sort={{ key: sortKey, direction: sortDirection }}
+              onSortChange={(sort) =>
+                update({
+                  sort: sort.key,
+                  direction: sort.direction === 'ascending' ? 'asc' : 'desc',
+                })
+              }
+            />
+          </>
         )}
       </Panel>
       {pendingActivation === null ? null : (

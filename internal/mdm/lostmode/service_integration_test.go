@@ -179,6 +179,10 @@ func TestEnqueueIdempotencyIsPerActor(t *testing.T) {
 	if err != nil {
 		t.Fatalf("second admin with the same key = %v; the digest must include the actor", err)
 	}
+	var recorded bool
+	if err := f.h.AdminPool().QueryRow(ctx, `SELECT requested_by_user_id=$2 AND request_authority=$3 FROM mdm_commands WHERE command_uuid=$1`, a.CommandUUID.String(), first.UserID, authz.MDMLostModeManage).Scan(&recorded); err != nil || !recorded {
+		t.Fatalf("lost mode requester: %v %v", recorded, err)
+	}
 	if a.CommandUUID == b.CommandUUID || a.CommandUUID == uuid.Nil || b.CommandUUID == uuid.Nil {
 		t.Fatalf("receipts share a command: %v %v", a.CommandUUID, b.CommandUUID)
 	}

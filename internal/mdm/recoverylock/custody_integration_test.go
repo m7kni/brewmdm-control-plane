@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"io/fs"
 	"os"
 	"strings"
@@ -263,7 +264,7 @@ func TestRecoveryLockCustodyLifecycleKeepsPasswordsOutOfEveryDurableCopy(t *test
 	}
 	record(receipt)
 	var raw []byte
-	if err = x.app.QueryRow(ctx, `SELECT raw_payload FROM mdm_commands WHERE command_uuid=$1`, receipt.CommandUUID.String()).Scan(&raw); err != nil || string(raw) != "BREWMDM-SEALED:SetRecoveryLock" {
+	if err = x.app.QueryRow(ctx, `SELECT raw_payload FROM mdm_commands WHERE command_uuid=$1 AND requested_by_user_id=$2 AND request_authority='secret-owner'`, receipt.CommandUUID.String(), owner.UserID).Scan(&raw); err != nil || string(raw) != "BREWMDM-SEALED:SetRecoveryLock" {
 		t.Fatalf("queued body %q err=%v, want the sealed placeholder", raw, err)
 	}
 	if got := x.readiness(t, owner, enrolment); got.RecoveryLock.Credential != recoverylock.CredentialPending || got.RecoveryLock.Ready {
@@ -925,7 +926,7 @@ func TestRecoveryLockSupportResolvesOnceDeviceInformationIsAnswered(t *testing.T
 		t.Fatalf("support before DeviceInformation = %q (%v), want unknown (hardware-unknown)", before.Support, before.Reason)
 	}
 	commandUUID := uuid.NewString()
-	if err := x.queue.Enqueue(ctx, mdmcommand.QueueCommand{EnrolmentID: enrolment, UUID: commandUUID, RequestType: "DeviceInformation", Raw: []byte("queued-command"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+	if err := x.queue.Enqueue(ctx, commandorigin.Automatic("fixture"), mdmcommand.QueueCommand{EnrolmentID: enrolment, UUID: commandUUID, RequestType: "DeviceInformation", Raw: []byte("queued-command"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	if reply := x.deliver(t, enrolment); reply.Command == nil || reply.Command.UUID != commandUUID {
@@ -1006,5 +1007,132 @@ func TestRecoveryLockRefusesTheUserChannelEnrolmentID(t *testing.T) {
 	}
 	if after := x.counts(t); after != before {
 		t.Fatalf("user-channel refusals effects %v -> %v", before, after)
+	}
+}
+
+func TestClosedRecoveryChangeWaitsForDevice(t *testing.T) {
+	for _, expiry := range []bool{false, true} {
+		x := newHarness(t)
+		owner, other := x.session(t, "owner"), x.session(t, "owner")
+		id, _ := x.enrol(t, appleSiliconMac)
+		oldReceipt, err := x.service.RequestChange(t.Context(), owner, id, change(recoverylock.OperationSet), key())
+		if err != nil {
+			t.Fatal(err)
+		}
+		x.complete(t, id, true)
+		old := oldReceipt.CredentialID
+		set := func(who auth.Session) (recoverylock.Receipt, error) {
+			return x.service.RequestChange(t.Context(), who, id, change(recoverylock.OperationRotate), key())
+		}
+		r, err := set(owner)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if x.deliver(t, id).Command == nil {
+			t.Fatal("no set")
+		}
+		x.exec(t, `UPDATE users SET state='disabled',disabled_at=now() WHERE id=$1`, owner.UserID)
+		if x.deliver(t, id).Command != nil {
+			t.Fatal("repeat")
+		}
+		if _, err := x.queue.ParkExpired(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		// RequestChange runs custody settlement before deciding on a second change.
+		if _, err := set(other); !errors.Is(err, recoverylock.ErrConflict) {
+			t.Fatalf("second change: %v", err)
+		}
+		status := x.status(t, other, id)
+		if status.Readiness.Ready || status.Readiness.Credential != recoverylock.CredentialUncertain {
+			t.Errorf("readiness with answer outstanding: %+v", status.Readiness)
+		}
+		if len(status.Credentials) != 2 || status.Credentials[0].State != recoverylock.StateUncertain || status.Credentials[1].State != recoverylock.StateUncertain {
+			t.Error("both possible passwords must be uncertain")
+		}
+		revealed := x.reveal(t, other, id, old)
+		if revealed.State != "uncertain" {
+			t.Errorf("reveal state = %s", revealed.State)
+		}
+		var auditState string
+		if err := x.h.MigrationPool().QueryRow(t.Context(), `SELECT data->>'credentialState' FROM audit_events WHERE event_type='mdm.recovery-lock.password-revealed' AND actor_user_id=$1 ORDER BY occurred_at DESC LIMIT 1`, other.UserID).Scan(&auditState); err != nil || auditState != "uncertain" {
+			t.Errorf("audit state = %s: %v", auditState, err)
+		}
+		if expiry {
+			x.exec(t, `UPDATE mdm_commands SET expires_at=clock_timestamp()-interval '1 minute' WHERE command_uuid=$1`, r.CommandUUID.String())
+			if got := x.readiness(t, other, id).RecoveryLock; got.Ready || got.Credential != recoverylock.CredentialUncertain {
+				t.Fatalf("expired: %+v", got)
+			}
+			continue
+		}
+		next := x.answer(t, id, r.CommandUUID.String(), "Acknowledged", nil)
+		if next.Command == nil || next.Command.RequestType != "VerifyRecoveryLock" {
+			t.Fatal("missing verification")
+		}
+		x.answer(t, id, next.Command.UUID, "Acknowledged", map[string]any{"PasswordVerified": true})
+		if got := x.state(t, r.CredentialID); got != recoverylock.StateCurrent {
+			t.Fatalf("late: %s", got)
+		}
+	}
+}
+
+func TestRecoveryChangeRecordsAdmittedUse(t *testing.T) {
+	x := newHarness(t)
+	actor := x.session(t, "owner").UserID
+	id, _ := x.enrol(t, appleSiliconMac)
+
+	token, use := uuid.New(), uuid.New()
+	x.exec(t, `INSERT INTO api_tokens(id,name,token_digest,created_by_user_id,created_at,expires_at) VALUES($1,'custody request',sha256(uuid_send($1)),$2,now(),now()+interval '1 hour')`, token, actor)
+	x.exec(t, `INSERT INTO api_token_scopes(token_id,scope) VALUES($1,'agent:operations'),($1,'agent:device-secrets')`, token)
+	x.exec(t, `INSERT INTO api_token_audit_events(id,operation,actor_kind,actor_user_id,actor_token_id,subject_token_id,scopes,request_operation,occurred_at)
+ VALUES($1,'use','api-token',$2,$3,$3,ARRAY['agent:operations'],'POST /test',now())`, use, actor, token)
+	delegated := auth.Session{UserID: actor, AgentGrant: &auth.AgentGrant{TokenID: token, UseID: use}}
+	ctx := audit.WithAgentUse(auth.WithAdmittedAgent(t.Context(), delegated), use)
+
+	r, err := x.service.RequestChange(ctx, delegated, id, change(recoverylock.OperationSet), key())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var recorded uuid.UUID
+	if err := x.app.QueryRow(ctx, `SELECT agent_use_id FROM mdm_commands WHERE command_uuid=$1`, r.CommandUUID.String()).Scan(&recorded); err != nil || recorded != use {
+		t.Fatalf("recorded credential: %v", err)
+	}
+}
+
+func TestClosedUnsentRecoveryChangeSettles(t *testing.T) {
+	x := newHarness(t)
+	owner, other := x.session(t, "owner"), x.session(t, "owner")
+	id, _ := x.enrol(t, appleSiliconMac)
+	oldReceipt, err := x.service.RequestChange(t.Context(), owner, id, change(recoverylock.OperationSet), key())
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.complete(t, id, true)
+	old := oldReceipt.CredentialID
+	set := func(who auth.Session) (recoverylock.Receipt, error) {
+		return x.service.RequestChange(t.Context(), who, id, change(recoverylock.OperationRotate), key())
+	}
+	r, err := set(owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.exec(t, `UPDATE users SET state='disabled',disabled_at=now() WHERE id=$1`, owner.UserID)
+	if x.deliver(t, id).Command != nil {
+		t.Fatal("repeat")
+	}
+	if _, err := x.queue.ParkExpired(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	// RequestChange runs custody settlement before deciding on a second change.
+
+	status := x.status(t, other, id)
+	states := map[uuid.UUID]string{}
+	for _, c := range status.Credentials {
+		states[c.CredentialID] = c.State
+	}
+	if states[old] != "current" || states[r.CredentialID] != "failed" {
+		t.Errorf("unsent change old=%s proposed=%s", states[old], states[r.CredentialID])
+	}
+	if _, err := set(other); err != nil {
+		t.Fatalf("second change after unsent closure: %v", err)
 	}
 }

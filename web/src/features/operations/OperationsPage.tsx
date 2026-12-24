@@ -1,3 +1,4 @@
+import { useConsolePoll } from '../../lib/use-console-poll'
 import {
   Button as PublishedButton,
   buttonVariants,
@@ -32,6 +33,7 @@ import {
   operationListFiltersFromSearchParams,
   operationListFiltersToSearchParams,
   withOperationFilters,
+  type ClosedTap,
   type OperationListFilters,
   type OperationListSort,
   type OperationSummaryV1,
@@ -52,6 +54,7 @@ import {
   OperationFilters,
   renderedOperationColumnKeys,
   OperationsPermissionDenied,
+  ClosedTaps,
   OperationsTable,
   type OperationColumnKey,
   type EndpointSelectionState,
@@ -150,6 +153,7 @@ function OperationLists() {
   const visibleColumnKeys = operationColumnsFromSearchParams(parameters)
   const [state, setState] = useState<OperationListLoadState>('loading')
   const [failure, setFailure] = useState<ConsoleAPIError | null>(null)
+  const [closedTaps, setClosedTaps] = useState<readonly ClosedTap[]>([])
   const [items, setItems] = useState<readonly OperationSummaryV1[]>([])
   const [devices, setDevices] = useState<readonly DeviceSummary[]>([])
   const [nextCursor, setNextCursor] = useState<string | null>(null)
@@ -208,6 +212,7 @@ function OperationLists() {
           )
         )
           return
+        if (mode !== 'append') setClosedTaps(operations.closedTaps ?? [])
         const currentRows =
           operationResponseQueryKey.current === activeQueryKey
             ? operationRows.current
@@ -294,22 +299,10 @@ function OperationLists() {
     void load(filters, 'replace', queryKey)
   }, [filters, load, queryKey])
 
-  useEffect(() => {
-    const refreshWhenVisible = (options?: ConsoleReadOptions) => {
-      if (!document.hidden && !incrementalLoading)
-        void load(filtersRef.current, 'poll', undefined, options)
-    }
-    const refreshOnVisibility = () => refreshWhenVisible()
-    const timer = window.setInterval(
-      () => refreshWhenVisible({ background: true }),
-      30_000,
-    )
-    document.addEventListener('visibilitychange', refreshOnVisibility)
-    return () => {
-      window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', refreshOnVisibility)
-    }
-  }, [load, incrementalLoading])
+  useConsolePoll(
+    (options) => load(filtersRef.current, 'poll', undefined, options),
+    !incrementalLoading,
+  )
 
   const reloadActiveOperations = useCallback(
     () => load(filtersRef.current),
@@ -649,6 +642,9 @@ function OperationLists() {
               >
                 {message}
               </p>
+            ) : null}
+            {showingOperationQuery && state !== 'failed' ? (
+              <ClosedTaps items={closedTaps} />
             ) : null}
             <QueryBoundary
               state={queryState}

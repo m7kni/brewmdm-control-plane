@@ -270,21 +270,32 @@ func TestSignerHoldsNothingForAPersonsAsk(t *testing.T) {
 	}
 }
 
-// Once the package went, the script that completes it still runs.
+// Each script of a personal package needs the credential, including after install.
 func TestAgentPackageThatWentGetsItsSecondScript(t *testing.T) {
-	t.Parallel()
-	f := newPackageScripts(t)
-	f.attach(t, nil, &scriptChoice{f.script(t, "Write the licence", "root"), 1})
-	f.reportRunner(t)
-	agent := f.agent(t, "POST /api/v1/mdm/enrolments/{enrolmentId}/catalogue-applications", authz.OperationsCreate)
-	if _, err := f.service.InstallOnMac(auth.WithAdmittedAgent(f.ctx, agent), agent, f.enrolment, f.item, uuid.MustParse(f.first.ID), "fixture-agent-second"); err != nil {
-		t.Fatal(err)
+	for _, revoked := range []bool{true, false} {
+		t.Run(map[bool]string{true: "revoked", false: "active"}[revoked], func(t *testing.T) {
+			t.Parallel()
+			f := newPackageScripts(t)
+			f.attach(t, nil, &scriptChoice{f.script(t, "Write the licence", "root"), 1})
+			f.reportRunner(t)
+			agent := f.agent(t, "POST /api/v1/mdm/enrolments/{enrolmentId}/catalogue-applications", authz.OperationsCreate)
+			if _, err := f.service.InstallOnMac(auth.WithAdmittedAgent(f.ctx, agent), agent, f.enrolment, f.item, uuid.MustParse(f.first.ID), "fixture-agent-second"); err != nil {
+				t.Fatal(err)
+			}
+			command, _ := f.sent(t, f.enrolment)
+			f.answered(t, f.enrolment, command, "Acknowledged")
+			f.inventoried(t, tool(f.first.TargetVersion))
+			if revoked {
+				f.exec(t, revokeAgent, agent.AgentGrant.TokenID)
+				if got := len(f.collect(t).Entries); got != 0 {
+					t.Errorf("signed %d scripts after credential ended", got)
+				}
+				f.asks(t, pkgcatalogue.MacRequestCredentialEnded, 1)
+				return
+			}
+			f.asks(t, pkgcatalogue.MacRequestWaitingForScript, 1)
+			f.run(t, "post-install", 0)
+			f.asks(t, pkgcatalogue.MacRequestDone, 1)
+		})
 	}
-	command, _ := f.sent(t, f.enrolment)
-	f.answered(t, f.enrolment, command, "Acknowledged")
-	f.inventoried(t, tool(f.first.TargetVersion))
-	f.exec(t, revokeAgent, agent.AgentGrant.TokenID)
-	f.asks(t, pkgcatalogue.MacRequestWaitingForScript, 1)
-	f.run(t, "post-install", 0)
-	f.asks(t, pkgcatalogue.MacRequestDone, 1)
 }

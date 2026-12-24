@@ -170,3 +170,8 @@ func TestBrewmdmdShardPartitionsTheCompiledSuite(t *testing.T) {
 	t.Parallel()
 	assertPackageShardPartitionsCompiledSuite(t, brewmdmdPkg, "cmd/brewmdmd", "brewmdmd_parts")
 }
+
+func TestHTTPAPIShardPartitionsTheCompiledSuite(t *testing.T) {
+	t.Parallel()
+	assertPackageShardPartitionsCompiledSuite(t, httpapiPkg, "internal/httpapi", "httpapi_parts")
+}

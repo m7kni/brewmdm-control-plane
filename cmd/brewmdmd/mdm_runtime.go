@@ -132,8 +132,8 @@ func newMDMRuntimeWithOptionalPackages(process config.Config, pool *pgxpool.Pool
 	}
 	routes := &httpapi.MDMRoutesConfig{
 		SCEP:    &mdmSCEPHandler{authority: authority, core: core, renewal: renewal},
-		CheckIn: mdmOperationHandler(checkin.NewHandler(checkin.HandlerConfig{Verifier: issuedMDMVerifier{verifier, identities}, Service: service, Capture: evidenceCapture})),
-		Connect: mdmcommand.NewHandler(mdmcommand.HandlerConfig{Verifier: issuedMDMVerifier{verifier, identities}, Service: mdmcommand.NewPostgresQueue(pool, profileStore.ObserveCommandResult).WithProfilePollGuard(pollGuard).WithFileVaultIngestor(ingestor).WithCapture(evidenceCapture).WithRequireIssuedIdentity(true).WithADEReturnAuthority(core, credentials, process.MDMDeviceOrigin()).WithLocationRetentionSource(locationRetentionTxSource(settings)).WithActivationLockCustody(manager).WithSecretMaterialiser(renewal).WithVariableEmailOpener(manager).WithProfileDispatchCustody(manager).WithDynamicAppRemovalEvaluator(groups.DynamicAppRemovalCurrent).WithServerAppConfiguration(managementAppConfigurationSource(settings, process.MDMDeviceOrigin(), appSessions))}),
+		CheckIn: mdmOperationHandler(mdm.WatchCheckIns(pool, checkin.NewHandler(checkin.HandlerConfig{Verifier: issuedMDMVerifier{verifier, identities}, Service: service, Capture: evidenceCapture}))),
+		Connect: mdm.WatchCheckIns(pool, mdmcommand.NewHandler(mdmcommand.HandlerConfig{Verifier: issuedMDMVerifier{verifier, identities}, Service: mdmcommand.NewPostgresQueue(pool, profileStore.ObserveCommandResult).WithProfilePollGuard(pollGuard).WithFileVaultIngestor(ingestor).WithCapture(evidenceCapture).WithRequireIssuedIdentity(true).WithADEReturnAuthority(core, credentials, process.MDMDeviceOrigin()).WithLocationRetentionSource(locationRetentionTxSource(settings)).WithActivationLockCustody(manager).WithSecretMaterialiser(renewal).WithVariableEmailOpener(manager).WithProfileDispatchCustody(manager).WithDynamicAppRemovalEvaluator(groups.DynamicAppRemovalCurrent).WithServerAppConfiguration(managementAppConfigurationSource(settings, process.MDMDeviceOrigin(), appSessions))})),
 	}
 	if adeEnrolment {
 		routes.ACME, err = enrol.NewACMEIssuer(process.MDMDeviceOrigin(), authority, identities, manager)
@@ -220,6 +220,9 @@ func (reconciler adeReleaseReconciler) Reconcile(ctx context.Context) error {
 	if sweepErr == nil {
 		sweepErr = reconciler.sweeper.Sweep(ctx)
 	}
+	if mdm.IsTargetDeferred(sweepErr) && (profileErr == nil || profiles.IsReconcileDeferred(profileErr)) {
+		return mdm.ErrTargetDeferred
+	}
 	if profiles.IsReconcileDeferred(profileErr) {
 		// Emit the exact deferral outcome only if the sweep also succeeded.
 		if sweepErr == nil {
@@ -275,6 +278,7 @@ func (verifier issuedMDMVerifier) VerifyRequest(request *http.Request, body []by
 	}
 	if err := verifier.identities.AuthorizeIssuedCertificate(request.Context(), certificate); err != nil {
 		if errors.Is(err, enrol.ErrIdentityRefused) {
+			mdm.CertificateRefused(request)
 			return nil, mdm.ErrInvalidMDMSignature
 		}
 		return nil, err

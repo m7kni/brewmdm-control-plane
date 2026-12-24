@@ -3,11 +3,13 @@ package filevault
 import (
 	"context"
 	"errors"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/schema"
 	"github.com/micromdm/plist"
 )
@@ -91,7 +93,7 @@ func EnqueueSecurityInfo(ctx context.Context, pool *pgxpool.Pool, enrolment uuid
 	if err != nil {
 		return false, err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at) VALUES($1,$2,'SecurityInfo',$3,$4)`, id, id.String(), raw, now.Add(time.Hour))
+	err = commandorigin.Insert(ctx, tx, commandorigin.Automatic("escrow observation"), id, id.String(), "SecurityInfo", raw, now.Add(time.Hour))
 	if err != nil {
 		return false, err
 	}
@@ -145,5 +147,5 @@ func SweepSecurityInfo(ctx context.Context, pool *pgxpool.Pool, now time.Time, l
 			count++
 		}
 	}
-	return count, failures
+	return count, mdm.TargetFailures(failures)
 }

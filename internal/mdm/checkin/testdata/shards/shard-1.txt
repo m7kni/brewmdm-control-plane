@@ -122,3 +122,6 @@ TestSignedADEHoldWaitsForRuleGroupEvaluation
 TestErasedADEReenrolmentRedeliversProfiles
 TestStuckErasedDeviceRecoversByItself
 TestReenrolmentResumesWithdrawals
+
+# device_configured_hold_test.go
+TestHeldReleasePacesOnlyAFailedEnrolment

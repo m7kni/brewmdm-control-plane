@@ -61,7 +61,7 @@ func (service *Service) SetDirectoryAssignment(ctx context.Context, session auth
 	if input.Action == DirectoryActionClear {
 		action = "directory.clear"
 	}
-	return service.mutate(ctx, session, mutationRequest{action: action, deviceID: deviceID, idempotencyKey: idempotencyKey, fingerprint: mutationFingerprint(action, deviceID, input)}, authz.FleetMetadataManage, func(tx pgx.Tx, now time.Time) (mutationEffect, error) {
+	return service.mutate(ctx, session, mutationRequest{field: fieldDirectory, action: action, deviceID: deviceID, idempotencyKey: idempotencyKey, fingerprint: mutationFingerprint(action, deviceID, input)}, authz.FleetMetadataManage, func(tx pgx.Tx, now time.Time) (mutationEffect, error) {
 		if err := requireDevice(ctx, tx, deviceID, true); err != nil {
 			return mutationEffect{}, err
 		}

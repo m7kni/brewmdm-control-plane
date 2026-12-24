@@ -43,8 +43,9 @@ func (s *Service) MaterialiseOne(ctx context.Context, id string) error {
 		}
 		var enrolment, workload, revisionID, actor uuid.UUID
 		var credential, identity, agentUse uuid.NullUUID
+		var publishedApp bool
 		item := uuid.MustParse(id)
-		err := tx.QueryRow(ctx, `SELECT o.enrolment_id,r.workload_id,r.id,p.actor_user_id,p.credential_id,p.oidc_identity_id,p.agent_use_id FROM mdm_cohort_outbox o JOIN mdm_cohort_desired_revisions r ON r.id=o.revision_id JOIN mdm_cohort_publications p ON p.id=r.publication_id WHERE o.id=$1`, item).Scan(&enrolment, &workload, &revisionID, &actor, &credential, &identity, &agentUse)
+		err := tx.QueryRow(ctx, `SELECT o.enrolment_id,r.workload_id,r.id,p.actor_user_id,p.credential_id,p.oidc_identity_id,p.agent_use_id,r.kind='app' FROM mdm_cohort_outbox o JOIN mdm_cohort_desired_revisions r ON r.id=o.revision_id JOIN mdm_cohort_publications p ON p.id=r.publication_id WHERE o.id=$1`, item).Scan(&enrolment, &workload, &revisionID, &actor, &credential, &identity, &agentUse, &publishedApp)
 		if err != nil {
 			return err
 		}
@@ -53,19 +54,23 @@ func (s *Service) MaterialiseOne(ctx context.Context, id string) error {
 		// no session here to hold off its namespace's retirement, so its connection
 		// is held first, in the sign-in lock order.
 		var agentRefused bool
-		if agentUse.Valid {
-			err = mdm.LockAcceptedCohortAgentTx(ctx, tx, item)
-			if errors.Is(err, auth.ErrSessionUnavailable) {
-				// First classify the exact item as pending or superseded. A
-				// refused grant cannot be revived by a later read in this pass.
-				agentRefused, err = true, nil
+		// The publication authorises app installs. The outbox, head
+		// and device generation are still checked below.
+		if !publishedApp {
+			if agentUse.Valid {
+				err = mdm.LockAcceptedCohortAgentTx(ctx, tx, item)
+				if errors.Is(err, auth.ErrSessionUnavailable) {
+					// First classify the exact item as pending or superseded. A
+					// refused grant cannot be revived by a later read in this pass.
+					agentRefused, err = true, nil
+				}
+			} else if credential.Valid {
+				// A publication an old passkey proved. The authority check below
+				// refuses it: that proof is gone.
+				_, err = tx.Exec(ctx, `SELECT id FROM users WHERE id=$1 FOR UPDATE`, actor)
+			} else if err = auth.LockOIDCIdentityConnection(ctx, tx, identity.UUID); err == nil {
+				_, err = tx.Exec(ctx, `SELECT id FROM users WHERE id=$1 FOR UPDATE`, actor)
 			}
-		} else if credential.Valid {
-			// A publication an old passkey proved. The authority check below
-			// refuses it: that proof is gone.
-			_, err = tx.Exec(ctx, `SELECT id FROM users WHERE id=$1 FOR UPDATE`, actor)
-		} else if err = auth.LockOIDCIdentityConnection(ctx, tx, identity.UUID); err == nil {
-			_, err = tx.Exec(ctx, `SELECT id FROM users WHERE id=$1 FOR UPDATE`, actor)
 		}
 		if err != nil {
 			return err

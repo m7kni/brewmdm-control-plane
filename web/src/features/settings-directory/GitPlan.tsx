@@ -1,7 +1,17 @@
 import { useState, type ReactNode } from 'react'
+import { NativeSelect } from '@m7kni/ui'
 import { Link } from 'react-router'
 import { useCapability } from '../../auth/CapabilityContext'
-import { Button, Panel, Table } from '../../components'
+import {
+  Badge,
+  Button,
+  Field,
+  FilterBar,
+  Panel,
+  Table,
+  Timestamp,
+  type BadgeProps,
+} from '../../components'
 import { downloadBlob } from '../../lib/download'
 import { readCSRFCookie } from '../../lib/session-elevation'
 import {
@@ -10,6 +20,7 @@ import {
   ApplyGitPlan,
   laterAppRemovals,
 } from './GitApply'
+import { GitDocumentDiff } from './GitDocumentDiff'
 import { GitRefresh } from './GitRefresh'
 import { gitResourceKinds } from './git-resource-kinds'
 import { settingHref } from '../runtime-settings/runtime-settings-model'
@@ -234,13 +245,21 @@ export function planFile({ bundle, plan }: GitPlanResult) {
   return JSON.stringify({ bundle, plan })
 }
 
-const actions = new Map([
-  ['create', 'Create'],
-  ['update', 'Change'],
-  ['adopt', 'Adopt existing'],
-  ['delete', 'Delete'],
-  ['noop', 'No change'],
-  ['unmanaged', 'Not in Git, left alone'],
+const actions = new Map<string, { label: string; tone?: BadgeProps['tone'] }>([
+  ['create', { label: 'Create', tone: 'success' }],
+  ['update', { label: 'Change', tone: 'warn' }],
+  ['adopt', { label: 'Adopt existing', tone: 'warn' }],
+  ['delete', { label: 'Delete', tone: 'danger' }],
+  ['noop', { label: 'No change' }],
+  ['unmanaged', { label: 'Not in Git, left alone' }],
+])
+
+const planFilters = new Map([
+  ['all', 'All items'],
+  ['create', 'Creates'],
+  ['update', 'Changes'],
+  ['delete', 'Deletions'],
+  ['warnings', 'Warnings'],
 ])
 
 const definitionStates = new Map([
@@ -260,14 +279,6 @@ const definitionStates = new Map([
   ],
 ])
 
-function documentText(value: string | null) {
-  return value === null
-    ? 'None'
-    : new TextDecoder().decode(
-        Uint8Array.from(atob(value), (character) => character.charCodeAt(0)),
-      )
-}
-
 const memberLists = new Map([
   ['joining', 'Joins the group'],
   ['leaving', 'Leaves the group'],
@@ -278,6 +289,28 @@ const memberLists = new Map([
   ],
   ['agentOnly', 'Serial numbers reported by the agent only'],
 ] as const)
+
+function membersChange(members?: Members) {
+  return (
+    (members?.joining?.length ?? 0) +
+      (members?.leaving?.length ?? 0) +
+      (members?.leavingUnidentified ?? 0) >
+    0
+  )
+}
+
+function hasPlanWarning(entry: Entry, effect?: AssignmentEffect) {
+  const { members } = entry
+  return Boolean(
+    entry.notes?.length ||
+    members?.appRemovals?.length ||
+    members?.waiting?.length ||
+    members?.ambiguous?.length ||
+    members?.agentOnly?.length ||
+    membersChange(members) ||
+    (effect?.licencesShort ?? 0) > 0,
+  )
+}
 
 export function MemberChanges({
   members,
@@ -314,10 +347,7 @@ export function MemberChanges({
           <code className="break-all">{removalTargets(removal)}</code>
         </p>
       ))}
-      {(members.joining ?? []).length +
-        (members.leaving ?? []).length +
-        unidentified >
-      0 ? (
+      {membersChange(members) ? (
         <p>
           This {subject} does not list apps that a dynamic group may remove
           later because its rule uses this group.
@@ -343,6 +373,7 @@ export function GitPlanResultView({
   error,
   applyAction,
 }: View & { applyAction?: ReactNode }) {
+  const [filter, setFilter] = useState('all')
   if (error) return <p role="alert">{error}</p>
   if (!result) return null
   const { plan } = result
@@ -350,78 +381,103 @@ export function GitPlanResultView({
   const effects = new Map(
     (result.assignmentEffects ?? []).map((effect) => [
       `${effect.kind}:${effect.key}`,
-      effectText(effect),
+      effect,
     ]),
   )
+  const effectFor = (entry: Entry) => effects.get(`${entry.kind}:${entry.key}`)
+  const rows = plan.entries.filter((entry) => {
+    if (filter === 'all') return true
+    if (filter === 'warnings') return hasPlanWarning(entry, effectFor(entry))
+    return (
+      entry.action === filter ||
+      (filter === 'update' && entry.action === 'adopt')
+    )
+  })
   const name = `brewmdm-${result.environment}-${plan.sourceRevision.slice(0, 12)}.json`
   return (
     <>
       <p>
         {result.repository} · {result.ref} · {result.environment} · commit{' '}
         <code className="break-all">{plan.sourceRevision}</code> · expires{' '}
-        <time dateTime={plan.expiresAt}>{plan.expiresAt}</time>
+        <Timestamp value={{ kind: 'rfc3339', value: plan.expiresAt }} />
       </p>
       {plan.entries.length > 0 ? (
-        <Table
-          caption="Planned changes to this installation"
-          rowKey={(row) => `${row.kind}:${row.key}`}
-          rows={plan.entries}
-          columns={[
-            {
-              key: 'key',
-              header: 'Git key',
-              primary: true,
-              render: (row) => row.key,
-            },
-            {
-              key: 'kind',
-              header: 'Type',
-              render: (row) => gitResourceKinds.get(row.kind) ?? row.kind,
-            },
-            {
-              key: 'action',
-              header: 'Change',
-              render: (row) => actions.get(row.action) ?? row.action,
-            },
-            ...(effects.size === 0
-              ? []
-              : [
-                  {
-                    key: 'after' as const,
-                    header: 'Affects',
-                    render: (row: Entry) =>
-                      effects.get(`${row.kind}:${row.key}`) ?? 'Not counted',
-                  },
-                ]),
-            {
-              key: 'before',
-              header: 'Details',
-              render: (row) => (
-                <>
-                  <MemberChanges members={row.members} />
-                  {(row.notes ?? []).map((note) => (
-                    <p key={note}>{planNotes.get(note)}</p>
-                  ))}
-                  <details>
-                    <summary>Before and after</summary>
-                    <p>
-                      Before:{' '}
-                      <code className="break-all">
-                        {documentText(row.before)}
-                      </code>
-                    </p>
-                    <p>
-                      After:{' '}
-                      <code className="break-all">
-                        {documentText(row.after)}
-                      </code>
-                    </p>
-                  </details>
-                </>
-              ),
-            },
-          ]}
-        />
+        <>
+          <FilterBar label="Git plan filters">
+            <Field id="git-plan-filter" label="Show plan items">
+              <NativeSelect
+                value={filter}
+                onChange={(event) => setFilter(event.currentTarget.value)}
+              >
+                {[...planFilters].map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </NativeSelect>
+            </Field>
+          </FilterBar>
+          <Table
+            caption="Planned changes to this installation"
+            rowKey={(row) => `${row.kind}:${row.key}`}
+            rows={rows}
+            empty="No plan items match this filter."
+            columns={[
+              {
+                key: 'key',
+                header: 'Git key',
+                primary: true,
+                render: (row) => row.key,
+              },
+              {
+                key: 'kind',
+                header: 'Type',
+                render: (row) => gitResourceKinds.get(row.kind) ?? row.kind,
+              },
+              {
+                key: 'action',
+                header: 'Change',
+                render: (row) => {
+                  const action = actions.get(row.action)
+                  return (
+                    <Badge tone={action?.tone}>
+                      {action?.label ?? row.action}
+                    </Badge>
+                  )
+                },
+              },
+              ...(effects.size === 0
+                ? []
+                : [
+                    {
+                      key: 'after' as const,
+                      header: 'Affects',
+                      render: (row: Entry) => {
+                        const effect = effectFor(row)
+                        return effect ? effectText(effect) : 'Not counted'
+                      },
+                    },
+                  ]),
+              {
+                key: 'before',
+                header: 'Details',
+                render: (row) => (
+                  <>
+                    <MemberChanges members={row.members} />
+                    {(row.notes ?? []).map((note) => (
+                      <p key={note}>{planNotes.get(note)}</p>
+                    ))}
+                    <GitDocumentDiff
+                      before={row.before}
+                      after={row.after}
+                      action={row.action}
+                    />
+                  </>
+                ),
+              },
+            ]}
+          />
+        </>
       ) : null}
       {(result.adeDefinitions ?? []).map(({ key, state, cause }) => (
         <p key={`${state}:${key}`}>
@@ -451,19 +507,11 @@ export function GitPlanResultView({
               key: 'preprod',
               header: 'Details',
               render: (row) => (
-                <details>
-                  <summary>Preprod and prod</summary>
-                  <p>
-                    Preprod:{' '}
-                    <code className="break-all">
-                      {documentText(row.preprod)}
-                    </code>
-                  </p>
-                  <p>
-                    Prod:{' '}
-                    <code className="break-all">{documentText(row.prod)}</code>
-                  </p>
-                </details>
+                <GitDocumentDiff
+                  before={row.preprod}
+                  after={row.prod}
+                  comparison
+                />
               ),
             },
           ]}
@@ -597,11 +645,11 @@ export function GitPlan() {
       </Button>
       <AdoptGroups groups={groups} chosen={chosen} onChange={setChosen} />
       <GitPlanResultView
+        key={view.result?.plan.planDigest}
         {...view}
         applyAction={
           mayApply && view.result ? (
             <ApplyGitPlan
-              key={view.result.plan.planDigest}
               reviewed={view.result}
               onPlanAgain={() => void prepare()}
             />

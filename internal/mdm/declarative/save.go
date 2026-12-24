@@ -1259,6 +1259,12 @@ func evaluateManifest(ctx context.Context, queries *mdmdb.Queries, enrolmentID p
 	if err != nil {
 		return err
 	}
+	return evaluateManifestWithBasis(ctx, queries, enrolmentID, basis, "", statusSubscriptionsEnabled...)
+}
+
+// The sweep already read the token under the manifest lock. Other callers
+// pass an empty token and let the store resolve the previous generation.
+func evaluateManifestWithBasis(ctx context.Context, queries *mdmdb.Queries, enrolmentID pgtype.UUID, basis eligibility, storedToken string, statusSubscriptionsEnabled ...bool) error {
 	if !basis.capabilities.Known {
 		// A missing report is not a withdrawal. Keep only exact revisions
 		// from the last list which are still assigned and target-eligible.
@@ -1293,7 +1299,7 @@ func evaluateManifest(ctx context.Context, queries *mdmdb.Queries, enrolmentID p
 			}
 		}
 	} else if len(statusSubscriptionsEnabled) == 1 && statusSubscriptionsEnabled[0] {
-		if err := reconcileStatusSubscriptions(ctx, queries, enrolmentID); err != nil {
+		if err := reconcileStatusSubscriptions(ctx, queries, enrolmentID, basis); err != nil {
 			return err
 		}
 	}
@@ -1304,6 +1310,9 @@ func evaluateManifest(ctx context.Context, queries *mdmdb.Queries, enrolmentID p
 	manifest, err := manifestFromRows(eligible)
 	if err != nil {
 		return err
+	}
+	if manifest.DeclarationsToken == storedToken {
+		return nil
 	}
 	encoded, err := json.Marshal(manifest)
 	if err != nil {

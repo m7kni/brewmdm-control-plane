@@ -340,3 +340,17 @@ func TestFailoverDropsAPooledConnectionBeforeBegin(t *testing.T) {
 		t.Fatalf("new transaction returned %v, calls %d, want one", err, calls)
 	}
 }
+
+func TestQueryFailurePreservesOnlyPureInterruptions(t *testing.T) {
+	t.Parallel()
+	unavailable := errors.New("service unavailable")
+	for _, cause := range []error{context.Canceled, context.DeadlineExceeded} {
+		mapped := store.QueryFailure(errors.Join(cause, cause), unavailable)
+		if !errors.Is(mapped, unavailable) || !errors.Is(mapped, cause) || mapped.Error() != unavailable.Error() {
+			t.Errorf("lost interruption or domain failure for %v", cause)
+		}
+		if mixed := store.QueryFailure(errors.Join(cause, errAcquireProbe), unavailable); mixed != unavailable { //nolint:errorlint // A mixed failure must return only the domain sentinel.
+			t.Errorf("independent failure classified as %v", cause)
+		}
+	}
+}

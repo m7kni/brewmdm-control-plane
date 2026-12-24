@@ -26,10 +26,14 @@ type workflowJob struct {
 	Name           string
 	If             string
 	Needs          any
+	Uses           string
 	TimeoutMinutes int `yaml:"timeout-minutes"`
 	Permissions    map[string]string
-	Strategy       struct{ Matrix map[string]yaml.Node }
-	Steps          []workflowStep
+	Strategy       struct {
+		Matrix   map[string]yaml.Node
+		FailFast *bool `yaml:"fail-fast"`
+	}
+	Steps []workflowStep
 }
 
 type workflowFile struct {
@@ -142,8 +146,7 @@ func TestBrowserStepsHaveOneDefinitionAndTheProtocolPinStaysWhole(t *testing.T) 
 		t.Error("console-browser-tests never runs just test-console-smoke --with-deps unconditionally")
 	}
 
-	// The protocol is pinned in ci.yml and in the action (AGENTS.md, "Protocol pin"): a repin that
-	// misses one of the two files leaves a job on the old revision.
+	// The rehearsal pin must match the reusable image build and the two test actions.
 	ciText, err := os.ReadFile(filepath.Join(repoRoot, ".github/workflows/ci.yml")) // #nosec G304 -- fixed repository path.
 	if err != nil {
 		t.Fatal(err)
@@ -152,7 +155,7 @@ func TestBrowserStepsHaveOneDefinitionAndTheProtocolPinStaysWhole(t *testing.T) 
 	pins := func(text string) map[string]bool {
 		set := map[string]bool{}
 		for _, line := range strings.Split(text, "\n") {
-			if strings.Contains(line, "ref:") || strings.Contains(line, "rev-parse") || strings.HasPrefix(strings.TrimSpace(line), "'") {
+			if strings.Contains(line, "ref:") || strings.Contains(line, "PROTOCOL_REF:") || strings.Contains(line, "rev-parse") || strings.HasPrefix(strings.TrimSpace(line), "'") {
 				for _, m := range sha.FindAllString(line, -1) {
 					set[m] = true
 				}
@@ -165,7 +168,14 @@ func TestBrowserStepsHaveOneDefinitionAndTheProtocolPinStaysWhole(t *testing.T) 
 		t.Fatal(err)
 	}
 	inCI := pins(string(ciText))
-	for name, text := range map[string]string{"console-browser-tests": string(actionText), "go-test-env": string(goActionText)} {
+	if len(inCI) != 1 {
+		t.Fatalf("ci.yml pins %d distinct protocol revisions, want exactly one: %v", len(inCI), inCI)
+	}
+	imageText, err := os.ReadFile(filepath.Join(repoRoot, ".github/workflows/ci-image.yml")) // #nosec G304 -- fixed repository path.
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{"console-browser-tests": string(actionText), "go-test-env": string(goActionText), "ci-image.yml": string(imageText)} {
 		inAction := pins(text)
 		if len(inAction) != 1 {
 			t.Errorf("%s pins %d distinct protocol revisions, want exactly one: %v", name, len(inAction), inAction)

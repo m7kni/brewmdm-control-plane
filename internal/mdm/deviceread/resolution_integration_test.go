@@ -279,3 +279,29 @@ func TestUnconfirmedConflictClearsWhenTheOtherReportLeaves(t *testing.T) {
 	}
 	check("high", &agent)
 }
+
+func TestAccessGroupCorrelation(t *testing.T) {
+	h := startDeviceReadHarness(t)
+	ctx := t.Context()
+	admin := resolutionSession(t, h, "admin")
+	owner := resolutionSession(t, h, "owner")
+	agent := resolutionAgent(t, h, admin.UserID)
+	group := testdb.DeviceAccessGroup(t, h, owner.UserID, admin.UserID, agent.String())
+	testdb.SetAccessRule(t, h, owner.UserID, group, `{"predicate":{"fact":"supervised","op":"equals","value":"true"}}`)
+	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO mdm_devices(device_channel_id,serial_number,model_identifier,operating_system,os_version) VALUES('correlation-a','SERIAL','Mac1','macOS','14.0')`); err != nil {
+		t.Fatal(err)
+	}
+	service, err := NewService(h.ApplicationPool(), ProfileIdentity{Identifier: "app.brewmdm.enrollment", UUID: uuid.NewString()}, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.ResolveCorrelation(ctx, admin, "correlation-a", &agent, uuid.NewString()); !errors.Is(err, ErrForbidden) {
+		t.Errorf("limited link: %v", err)
+	}
+	if _, err := service.ResolveCorrelation(ctx, owner, "correlation-a", &agent, uuid.NewString()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.ResolveCorrelation(ctx, admin, "correlation-a", nil, uuid.NewString()); !errors.Is(err, ErrForbidden) {
+		t.Errorf("limited unlink: %v", err)
+	}
+}

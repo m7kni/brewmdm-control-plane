@@ -35,7 +35,11 @@ func (s *Service) InstallOnMac(ctx context.Context, session auth.Session, enrolm
 		if err != nil {
 			return appinstall.CatalogueSelection{}, err
 		}
-		asked := macRequest{id: uuid.New(), item: item, revision: resolved, enrolment: enrolment, generation: generation, agentUse: agentUseOf(session)}
+		person, err := browserActor(session)
+		if err != nil {
+			return appinstall.CatalogueSelection{}, err
+		}
+		asked := macRequest{id: uuid.New(), item: item, revision: resolved, enrolment: enrolment, generation: generation, user: hostedUUID(person.user), agentUse: agentUseOf(session)}
 		if scripts.pre == nil {
 			selected.Sent = func(delivery appinstall.Delivery) error {
 				if asked.id, err = canonicalid.Read(delivery.ID); err != nil {

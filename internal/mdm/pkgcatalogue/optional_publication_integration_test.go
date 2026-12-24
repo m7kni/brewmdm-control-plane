@@ -1,6 +1,7 @@
 package pkgcatalogue_test
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -22,8 +23,59 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/declarative"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue/flatpkg/flatpkgtest"
+	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	"github.com/micromdm/plist"
 )
+
+func TestOptionalOfferWaitsForEnrolmentBeforeGroupLease(t *testing.T) {
+	t.Parallel()
+	f, _ := newHostedFixture(t)
+	f.route(t, pkgcatalogue.RouteDeclaration)
+	e := f.mac(t, 8191)
+	f.optionalDevice(t, declarative.NewPostgresEngine(f.h.ApplicationPool(), false), e)
+	input := pkgcatalogue.OfferInput{GroupID: f.groupOf(t, e).String(), Approval: pkgcatalogue.ApprovalNotRequired,
+		RevisionID: f.first.ID, VersionPolicy: pkgcatalogue.PolicyFixed, SystemViewEnrolmentID: e.String()}
+
+	ctx, cancel := context.WithTimeout(f.ctx, 30*time.Second)
+	defer cancel()
+	edit, err := f.h.ApplicationPool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = edit.Rollback(f.ctx) }()
+	if _, err := mdm.LockTargetMutationScope(ctx, edit, mdm.TargetMutationPlan{EnrolmentIDs: []uuid.UUID{e}}); err != nil {
+		t.Fatal(err)
+	}
+	published := make(chan error, 1)
+	go func() {
+		_, _, err := f.service.SetSelfServiceOffer(ctx, f.owner, f.item, input)
+		published <- err
+	}()
+	for {
+		var waiting bool
+		if err := f.h.AdminPool().QueryRow(ctx, `SELECT EXISTS(SELECT FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid)))`, edit.Conn().PgConn().PID()).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting {
+			break
+		}
+		select {
+		case err := <-published:
+			t.Fatalf("offer finished before the enrolment was released: %v", err)
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	// The native edit must still be able to read the group rules.
+	if err := secrettarget.LockGroupDelivery(ctx, edit); err != nil {
+		t.Fatal(err)
+	}
+	if err := edit.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-published; err != nil {
+		t.Fatalf("publish offer after edit: %v", err)
+	}
+}
 
 func TestOptionalOfferRejectsMacBelowSystemViewFloor(t *testing.T) {
 	t.Parallel()

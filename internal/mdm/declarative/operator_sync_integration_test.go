@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"reflect"
 	"strings"
 	"testing"
@@ -212,7 +213,7 @@ func TestSettlementLeavesUnattributedLegacyCommandIndependent(t *testing.T) {
 	legacy := uuid.New()
 	now := time.Now().UTC()
 	payload := declarativeManagementCommandPayload(legacy, token, now)
-	if err := mdmcommand.NewPostgresQueue(pool).Enqueue(ctx, mdmcommand.QueueCommand{
+	if err := mdmcommand.NewPostgresQueue(pool).Enqueue(ctx, commandorigin.Automatic("fixture"), mdmcommand.QueueCommand{
 		EnrolmentID: id, UUID: legacy.String(), RequestType: "DeclarativeManagement", Raw: payload, ExpiresAt: now.Add(mdmcommand.DefaultCommandTTL),
 	}); err != nil {
 		t.Fatal(err)

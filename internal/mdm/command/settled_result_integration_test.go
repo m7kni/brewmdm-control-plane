@@ -4,6 +4,7 @@ package command
 
 import (
 	"context"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"slices"
 	"testing"
 	"time"
@@ -30,7 +31,7 @@ func TestLateContraryAnswerKeepsTheSettledResult(t *testing.T) {
 	fetch := func(t *testing.T) string {
 		t.Helper()
 		commandUUID := uuid.NewString()
-		if err := queue.Enqueue(ctx, QueueCommand{EnrolmentID: enrolment, UUID: commandUUID, RequestType: "ProfileList", Raw: []byte("list " + commandUUID), ExpiresAt: now.Add(time.Hour)}); err != nil {
+		if err := queue.Enqueue(ctx, commandorigin.Automatic("fixture"), QueueCommand{EnrolmentID: enrolment, UUID: commandUUID, RequestType: "ProfileList", Raw: []byte("list " + commandUUID), ExpiresAt: now.Add(time.Hour)}); err != nil {
 			t.Fatal(err)
 		}
 		if reply, err := queue.ReportAndNext(ctx, enrolment, Result{Status: "Idle"}); err != nil || reply.Command == nil || reply.Command.UUID != commandUUID {

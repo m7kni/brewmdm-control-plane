@@ -11,6 +11,7 @@ import (
 	"crypto/x509/pkix"
 	"errors"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"io"
 	"math/big"
 	"net/http"
@@ -241,7 +242,7 @@ func (rig *captureRig) issue(identity captureIdentity, id uuid.UUID, channel str
 	consumeCaptureInitialQueries(rig.ctx, rig.t, rig.db.ApplicationPool(), id, channel, connect)
 	commandID := uuid.NewString()
 	raw := captureFixtureCommand(rig.t, commandID, "DeviceInformation")
-	if err := rig.queue.Enqueue(rig.ctx, command.QueueCommand{EnrolmentID: id, UUID: commandID, RequestType: "DeviceInformation", Raw: raw, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+	if err := rig.queue.Enqueue(rig.ctx, commandorigin.Automatic("fixture"), command.QueueCommand{EnrolmentID: id, UUID: commandID, RequestType: "DeviceInformation", Raw: raw, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		rig.t.Fatal(err)
 	}
 	if delivered := connect(map[string]any{"UDID": channel, "Status": "Idle"}); !bytes.Equal(delivered, raw) {
@@ -374,7 +375,7 @@ func TestConnectOldSignerCannotDrainCurrentQueueAcrossReauthenticate(t *testing.
 				t.Fatal("UUID changed")
 			}
 			next := uuid.NewString()
-			if err := rig.queue.Enqueue(rig.ctx, command.QueueCommand{EnrolmentID: id, UUID: next, RequestType: "DeviceInformation", Raw: []byte("current-command"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+			if err := rig.queue.Enqueue(rig.ctx, commandorigin.Automatic("fixture"), command.QueueCommand{EnrolmentID: id, UUID: next, RequestType: "DeviceInformation", Raw: []byte("current-command"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 				t.Fatal(err)
 			}
 			close(pause.release)

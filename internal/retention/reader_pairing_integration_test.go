@@ -233,7 +233,7 @@ func readerSweep(t *testing.T, h *testdb.Harness, updates, deletes int) pgx.Tx {
 		t.Fatal(err)
 	}
 	cutoff := toPGTimestamp(now.Add(-time.Hour))
-	n, err := deleteTransientState(ctx, tx, retentiondb.New(tx), cutoff, cutoff, now, 1)
+	n, err := deleteTransientState(ctx, tx, retentiondb.New(tx), cutoff, cutoff, now, 1, nil, &transientBacklog{})
 	if err != nil || n != int64(updates+deletes) {
 		t.Fatalf("one-slot sweep: %d, %v", n, err)
 	}

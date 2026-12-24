@@ -3,6 +3,7 @@ package profiles
 import (
 	"context"
 	"errors"
+	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -15,7 +16,7 @@ import (
 // covers both recorded device refusals and stalled deliveries with no runnable
 // command (cancelled, parked, or acknowledged declarative apply without effect).
 // The reconciler still owns delivery and rechecks authority.
-func RetryIdenticalLayerUploadTx(ctx context.Context, tx pgx.Tx, scope *mdm.TargetMutationScope, enrolment, source uuid.UUID, revision int64, actor string) error {
+func RetryIdenticalLayerUploadTx(ctx context.Context, tx pgx.Tx, scope *mdm.TargetMutationScope, enrolment, source uuid.UUID, revision int64, session auth.Session) error {
 	if err := scope.Require(tx, []uuid.UUID{enrolment}); err != nil {
 		return err
 	}
@@ -82,5 +83,5 @@ ORDER BY latest.queue_position DESC,action.id LIMIT 1 FOR UPDATE OF a,action`, e
 	if err != nil {
 		return err
 	}
-	return armProfileRetryTx(ctx, tx, audit.NewPostgresAppender(), actor, action, assignment, generation, route, retryFromPosition)
+	return armProfileRetryTx(ctx, tx, audit.NewPostgresAppender(), session, action, assignment, generation, route, retryFromPosition)
 }

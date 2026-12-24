@@ -581,6 +581,7 @@ var routeAuthorityManifest = map[string]routeAuthority{
 	"GET /api/v1/mdm/filevault/enrolments/{enrolmentId}/anomalies":                            needs(authz.OperationsRead),
 	"POST /api/v1/mdm/inventory-queries":                                                      needs(authz.OperationsCreate),
 	"POST /api/v1/mdm/layer-assignments":                                                      needs(authz.OperationsCreate, authz.SoftwareManage), // software.manage for a claim with a profile file; a FileVault layer also needs the fresh native Owner step-up
+	"POST /api/v1/mdm/layer-assignments/group-preview":                                        needs(authz.OperationsCreate),                       // the preview also checks fleet and any referenced groups
 	"POST /api/v1/mdm/layer-assignments/mobile-preview":                                       needs(authz.OperationsCreate),                       // the preview also checks fleet and any referenced groups
 	"GET /api/v1/mdm/layer-assignments":                                                       needs(authz.OperationsRead),
 	"GET /api/v1/mdm/layer-assignments/{assignmentId}":                                        needs(authz.OperationsRead),
