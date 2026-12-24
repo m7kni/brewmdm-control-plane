@@ -281,6 +281,14 @@ func TestGoCachePruneKeepsTheNewestArchiveOfEachMode(t *testing.T) {
 	if !reflect.DeepEqual(job.Permissions, map[string]string{"actions": "write"}) {
 		t.Errorf("prune permissions = %v, want actions: write alone", job.Permissions)
 	}
+	if len(wf.Permissions) != 0 {
+		t.Errorf("the workflow must grant nothing by default, got %v", wf.Permissions)
+	}
+	for id, other := range wf.Jobs {
+		if id != "prune" && !reflect.DeepEqual(other.Permissions, map[string]string{"contents": "read", "actions": "read"}) {
+			t.Errorf("job %s must stay read-only, got %v", id, other.Permissions)
+		}
+	}
 	if len(job.Steps) != 1 || job.Steps[0].Uses != "" {
 		t.Fatalf("prune must be one shell step with no action, got %v", job.Steps)
 	}
@@ -288,6 +296,7 @@ func TestGoCachePruneKeepsTheNewestArchiveOfEachMode(t *testing.T) {
 	for name, tc := range map[string]struct {
 		caches [][4]string // created, id, ref, key
 		want   string
+		refuse string // an id whose deletion fails
 	}{
 		"nothing stored": {},
 		"one of each":    {caches: [][4]string{{"2026-01-01", "1", main, "go-compile-v1-race-go1-a"}, {"2026-01-01", "2", main, "go-compile-v2-plain-linux-amd64-go1-a"}}},
@@ -300,9 +309,24 @@ func TestGoCachePruneKeepsTheNewestArchiveOfEachMode(t *testing.T) {
 		"other caches and branches stay": {caches: [][4]string{
 			{"2026-01-03", "3", main, "go-compile-v1-race-go1-c"},
 			{"2026-01-02", "2", "refs/pull/1/merge", "go-compile-v1-race-go1-b"},
-			{"2026-01-01", "1", main, "node-cache-Linux-a"},
-			{"2026-01-01", "4", main, "go-compile-tools-a"},
+			{"2026-01-01", "1", "refs/pull/1/merge", "go-compile-v1-race-go1-a"},
+			{"2026-01-02", "5", main, "node-cache-Linux-b"},
+			{"2026-01-01", "4", main, "node-cache-Linux-a"},
+			{"2026-01-02", "7", main, "go-compile-tools-linux-b"},
+			{"2026-01-01", "6", main, "go-compile-tools-linux-a"},
+			{"2026-01-02", "9", main, "x-go-compile-v1-race-go1-b"},
+			{"2026-01-01", "8", main, "x-go-compile-v1-race-go1-a"},
 		}},
+		"an archive listed twice is still the newest": {caches: [][4]string{
+			{"2026-01-03", "3", main, "go-compile-v1-race-go1-c"},
+			{"2026-01-03", "3", main, "go-compile-v1-race-go1-c"},
+			{"2026-01-01", "1", main, "go-compile-v1-race-go1-a"},
+		}, want: "1"},
+		"a refused deletion fails the job after trying the rest": {caches: [][4]string{
+			{"2026-01-03", "3", main, "go-compile-v1-race-go1-c"},
+			{"2026-01-02", "2", main, "go-compile-v1-race-go1-b"},
+			{"2026-01-01", "1", main, "go-compile-v1-race-go1-a"},
+		}, want: "1", refuse: "2"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -327,16 +351,21 @@ func TestGoCachePruneKeepsTheNewestArchiveOfEachMode(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			// The stand-in applies the workflow's own filter and records each deletion.
+			// The stand-in requires the exact listing request, applies the workflow's own filter
+			// and records each deletion.
 			cmd := exec.CommandContext(t.Context(), "bash", "-c", `gh() {
-  if [[ "$*" == *"--method DELETE"* ]]; then printf '%s\n' "${@: -1}" >> "$DELETED"; return; fi
-  jq -r "${@: -1}" <<< "$PAGE"
+  if [[ "$1 $2 $3" == "api --method DELETE" ]]; then
+    [[ "${4##*/}" != "$REFUSE" ]] || return 1
+    printf '%s\n' "$4" >> "$DELETED"; return
+  fi
+  [[ "$1 $2 $3 $4" == "api --paginate repos/example/test/actions/caches?ref=refs/heads/main&key=go-compile-&per_page=100 --jq" ]] || { echo "unexpected request: $*" >&2; return 2; }
+  jq -r "$5" <<< "$PAGE"
 }
 `+job.Steps[0].Run) // #nosec G204 -- the checked-in prune script.
 			deleted := filepath.Join(dir, "deleted")
-			cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "PAGE=" + string(data), "DELETED=" + deleted,
+			cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "PAGE=" + string(data), "DELETED=" + deleted, "REFUSE=" + tc.refuse,
 				"GITHUB_REPOSITORY=example/test", "GITHUB_STEP_SUMMARY=" + filepath.Join(dir, "summary")}
-			if b, err := cmd.CombinedOutput(); err != nil {
+			if b, err := cmd.CombinedOutput(); (err != nil) != (tc.refuse != "") {
 				t.Fatalf("prune: %v: %s", err, b)
 			}
 			b, err := os.ReadFile(deleted) // #nosec G304 -- this test's output.
