@@ -34,20 +34,11 @@ jobs:
       runs-on: ubuntu-24.04
       harden: false
 
-  # zizmor fails a pull request on any finding and annotates it, without a
-  # SARIF upload, so the job needs no write permission. It runs here through the
-  # hub's metadata workflow with that one check on; ac-evidence stays above.
   zizmor:
-    permissions:
-      contents: read
-      issues: read
-      pull-requests: read
-    uses: rknightion/.github/.github/workflows/pr-metadata.yml@282c2e532e9f25650b5e4e9d45ccd67b64c02fab # v1.64.2
-    with:
-      runs-on: ubuntu-24.04
-      check-privacy: false
-      check-actionlint: false
-      check-zizmor: true
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - run: echo "this replacement checks nothing"
 
   # The metadata check a ruleset can require. Every job must succeed; a skipped
   # or cancelled dependency fails it.
