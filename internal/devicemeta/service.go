@@ -17,7 +17,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
-
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
@@ -269,7 +268,7 @@ func (service *Service) CreateNote(ctx context.Context, session auth.Session, de
 		return MutationReceipt{}, ErrInvalidInput
 	}
 	return service.mutate(ctx, session, mutationRequest{field: FieldNotes, action: "note.create", deviceID: deviceID, idempotencyKey: idempotencyKey, fingerprint: mutationFingerprint("note.create", deviceID, input)}, authz.FleetMetadataManage, func(tx pgx.Tx, now time.Time) (mutationEffect, error) {
-		if err := requireDevice(ctx, tx, deviceID, false); err != nil {
+		if err := requireDevice(ctx, tx, deviceID, true); err != nil {
 			return mutationEffect{}, err
 		}
 		entryID, err := createNoteTx(ctx, tx, deviceID, session.UserID, input.Body, now)
@@ -297,6 +296,9 @@ func (service *Service) SupersedeNote(ctx context.Context, session auth.Session,
 		return MutationReceipt{}, ErrInvalidInput
 	}
 	return service.mutate(ctx, session, mutationRequest{field: FieldNotes, action: "note.supersede", deviceID: deviceID, idempotencyKey: idempotencyKey, fingerprint: mutationFingerprint("note.supersede", deviceID, noteID, input)}, authz.FleetMetadataManage, func(tx pgx.Tx, now time.Time) (mutationEffect, error) {
+		if err := requireDevice(ctx, tx, deviceID, true); err != nil {
+			return mutationEffect{}, err
+		}
 		current, err := lockNote(ctx, tx, deviceID, noteID)
 		if err != nil {
 			return mutationEffect{}, err
@@ -319,13 +321,19 @@ func (service *Service) RedactNote(ctx context.Context, session auth.Session, de
 	if !canonicalUUID(deviceID) || !canonicalUUID(noteID) || !validIdempotencyKey(idempotencyKey) {
 		return MutationReceipt{}, ErrInvalidInput
 	}
-	return service.mutate(ctx, session, mutationRequest{field: FieldNotes, action: "note.redact", deviceID: deviceID, idempotencyKey: idempotencyKey, fingerprint: mutationFingerprint("note.redact", deviceID, noteID)}, authz.FleetMetadataRedact, func(tx pgx.Tx, now time.Time) (mutationEffect, error) {
+	return service.mutate(ctx, session, mutationRequest{action: "note.redact", deviceID: deviceID, idempotencyKey: idempotencyKey, fingerprint: mutationFingerprint("note.redact", deviceID, noteID)}, authz.FleetMetadataRedact, func(tx pgx.Tx, now time.Time) (mutationEffect, error) {
+		if err := requireDevice(ctx, tx, deviceID, true); err != nil {
+			return mutationEffect{}, err
+		}
 		current, err := lockNote(ctx, tx, deviceID, noteID)
 		if err != nil {
 			return mutationEffect{}, err
 		}
 		if current.Redacted {
 			return mutationEffect{}, ErrConflict
+		}
+		if err := requireSafeRedaction(ctx, tx, session.UserID, deviceID, noteID); err != nil {
+			return mutationEffect{}, err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE device_operator_note_entries SET redacted_at=$2,redacted_by_user_id=$3::uuid WHERE id=$1::uuid AND redacted_at IS NULL`, noteID, now, session.UserID); err != nil {
 			return mutationEffect{}, ErrUnavailable

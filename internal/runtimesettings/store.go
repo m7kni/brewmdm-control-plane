@@ -11,13 +11,13 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/codeownership"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/timezone"
+	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -420,6 +420,15 @@ func (s *Store) OwnerView(ctx context.Context, session auth.Session) (OwnerView,
 // to a reader who may see them.
 func (s *Store) notices(ctx context.Context, tx pgx.Tx, session auth.Session, now time.Time) (map[string]string, error) {
 	out := map[string]string{}
+	if _, ok := s.registry.Lookup(ADEDeviceNameTemplate.Key()); ok && session.UserID != "" {
+		restricted, err := secrettarget.NameRestricted(ctx, tx, session.UserID, true)
+		if err != nil {
+			return nil, err
+		}
+		if restricted {
+			out[ADEDeviceNameTemplate.Key()] = secrettarget.AccessFieldHint
+		}
+	}
 	if _, registered := s.registry.Lookup(ADEDefaultTimeZone.Key()); !registered {
 		return out, nil
 	}
@@ -527,6 +536,11 @@ func (s *Store) write(ctx context.Context, session auth.Session, key string, val
 				return err
 			}
 		}
+		if key == ADEDeviceNameTemplate.Key() {
+			if err := secrettarget.LockGroupDelivery(ctx, tx); err != nil {
+				return ErrUnavailable
+			}
+		}
 		now, err := store.DatabaseNow(ctx, tx)
 		if err != nil {
 			return ErrUnavailable
@@ -543,6 +557,9 @@ func (s *Store) write(ctx context.Context, session auth.Session, key string, val
 				return ErrForbidden
 			}
 			return ErrUnavailable
+		}
+		if err := requireNameTemplateAccess(ctx, tx, key, userID); err != nil {
+			return err
 		}
 		if !reset {
 			if err := checkAgainstState(ctx, tx, definition, canonical); err != nil {
@@ -785,4 +802,20 @@ ORDER BY e.occurred_at DESC, (e.data->>'revision')::bigint DESC LIMIT $3`, strin
 		return SettingHistory{}, ErrUnavailable
 	}
 	return history, nil
+}
+
+// The ADE name template supplies the name and the Mac hostname. Its
+// scheduled delivery continues independently of the editing session.
+func requireNameTemplateAccess(ctx context.Context, tx pgx.Tx, key string, user uuid.UUID) error {
+	if key != ADEDeviceNameTemplate.Key() {
+		return nil
+	}
+	restricted, err := secrettarget.NameRestricted(ctx, tx, user.String(), true)
+	if err != nil {
+		return ErrUnavailable
+	}
+	if restricted {
+		return ErrForbidden
+	}
+	return nil
 }

@@ -3,11 +3,11 @@ package testdb
 import (
 	"context"
 	"crypto/sha256"
-	"github.com/jackc/pgx/v5"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 // DeviceAccessGroup gives actor a scope containing device. The owner may

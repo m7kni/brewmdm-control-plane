@@ -178,7 +178,7 @@ func (s *Service) AddDevices(ctx context.Context, session auth.Session, wave str
 	}
 	valid, invalid := checkEntries(entries, s.limits)
 	var result AddResult
-	err = s.withWrite(ctx, session, func(tx pgx.Tx, by actor) error {
+	err = s.writeWave(ctx, session, id, func(tx pgx.Tx, by actor) error {
 		current, err := lockOpenWave(ctx, tx, id)
 		if err != nil {
 			return err
@@ -353,7 +353,7 @@ func (s *Service) RemoveDevices(ctx context.Context, session auth.Session, wave 
 	slices.Sort(serials)
 	serials = slices.Compact(serials)
 	var result RemoveResult
-	err = s.withWrite(ctx, session, func(tx pgx.Tx, by actor) error {
+	err = s.writeWave(ctx, session, id, func(tx pgx.Tx, by actor) error {
 		current, err := lockWave(ctx, tx, id)
 		if err != nil {
 			return err

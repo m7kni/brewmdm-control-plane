@@ -475,7 +475,14 @@ export function DeviceMetadataPanel({
       await client.redactNote(deviceId, note.id)
       await loadNotes()
     } catch (error) {
-      setNoteSaveMessage(`Note could not be redacted. ${metadataError(error)}`)
+      setNoteSaveMessage(
+        notesLocked &&
+          error instanceof ConsoleAPIError &&
+          error.cause.kind === 'http-status' &&
+          error.cause.status === 403
+          ? 'If redaction changes a device access rule, ask someone with fleet-wide access and permission to redact notes.'
+          : `Note could not be redacted. ${metadataError(error)}`,
+      )
     } finally {
       setSaving(null)
     }
@@ -644,10 +651,7 @@ export function DeviceMetadataPanel({
               </Button>
             </form>
           ) : null}
-          {canRedact &&
-          readOnlyFields !== null &&
-          !notesLocked &&
-          !note.redacted ? (
+          {canRedact && readOnlyFields !== null && !note.redacted ? (
             <Button
               variant="destructive"
               disabled={saving !== null}
@@ -862,7 +866,11 @@ export function DeviceMetadataPanel({
           </Field>
         </FilterBar>
         {(canManage || canRedact) && notesLocked ? (
-          <p>{accessFieldHint}</p>
+          <p>
+            {accessFieldHint}{' '}
+            {canRedact &&
+              'You can redact a note if the result of every access rule stays the same.'}
+          </p>
         ) : canManage && readOnlyFields !== null ? (
           <form onSubmit={(event) => void submitNote(event)}>
             <Field id="device-metadata-draft" label="New note">

@@ -103,6 +103,12 @@ func requireGroupEdit(ctx context.Context, tx pgx.Tx, groupID, actor uuid.UUID) 
 	if err := lockBrowserGroup(ctx, tx, groupID); err != nil {
 		return err
 	}
+	return RequireGroupScopeEdit(ctx, tx, groupID, actor)
+}
+
+// RequireGroupScopeEdit protects the group and its dependants under the
+// writer lease. Git-owned groups use their own ownership check.
+func RequireGroupScopeEdit(ctx context.Context, tx pgx.Tx, groupID, actor uuid.UUID) error {
 	var restricted bool
 	if err := tx.QueryRow(ctx, secrettarget.GroupDependentsCTE+`SELECT device_scope_restricts($2::uuid) AND EXISTS(
  SELECT 1 FROM user_device_group_scope_groups g JOIN dependants d ON d.id=g.group_id::text)`, groupID, actor).Scan(&restricted); err != nil {

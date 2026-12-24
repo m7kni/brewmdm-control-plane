@@ -2,9 +2,11 @@ package devicemeta
 
 import (
 	"context"
+	"errors"
 	"slices"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/groups/textpredicate"
 	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 )
 
@@ -44,6 +46,47 @@ func requireEditable(ctx context.Context, tx pgx.Tx, actor string, changed ...st
 	}
 	for _, field := range changed {
 		if slices.Contains(fields, field) {
+			return ErrForbidden
+		}
+	}
+	return nil
+}
+
+// Group rules use the latest unredacted note, including its current
+// revision. All note writers hold the endpoint row, including CSV imports.
+// An earlier note is safe to redact. For the latest, compare every affected
+// predicate with the note that would take its place. Unknown is distinct
+// from false, including under negation.
+func requireSafeRedaction(ctx context.Context, tx pgx.Tx, actor, device, note string) error {
+	predicates, err := secrettarget.AccessPredicates(ctx, tx, actor, FieldNotes)
+	if err != nil {
+		return ErrUnavailable
+	}
+	if len(predicates) == 0 {
+		return nil
+	}
+	var current string
+	var next *string
+	err = tx.QueryRow(ctx, `SELECT body,following FROM (
+ SELECT e.id,r.body,lead(r.body) OVER (ORDER BY e.created_at DESC,e.id DESC) AS following,
+ row_number() OVER (ORDER BY e.created_at DESC,e.id DESC) AS position
+ FROM device_operator_note_entries e JOIN device_operator_note_revisions r
+ ON r.entry_id=e.id AND r.revision_number=e.current_revision_number
+ WHERE e.device_id=$1 AND e.redacted_at IS NULL
+ ) ranked WHERE position=1 AND id=$2`, device, note).Scan(&current, &next)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return ErrUnavailable
+	}
+	if next == nil || *next == "" || current == "" {
+		return ErrForbidden
+	}
+	for _, p := range predicates {
+		before, known := textpredicate.Match(current, p.Op, p.Value)
+		after, stillKnown := textpredicate.Match(*next, p.Op, p.Value)
+		if !known || !stillKnown || before != after {
 			return ErrForbidden
 		}
 	}

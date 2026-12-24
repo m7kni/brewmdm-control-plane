@@ -29,6 +29,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/appsbooks"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/statusfacts"
 	"github.com/m7kni/brewmdm-control-plane/internal/obs"
+	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -952,10 +953,13 @@ func recordRuleEdit(ctx context.Context, tx pgx.Tx, groupID, editor uuid.UUID, s
 	return nil
 }
 
-// appendRuleChange audits one rule edit in the transaction that stores it, with
+// appendRuleChange publishes and audits one rule edit in the transaction that stores it, with
 // the digest an evaluation of the stored rule records. An agent's edit names its
 // credential beside the issuing Owner.
 func appendRuleChange(ctx context.Context, tx pgx.Tx, groupID, editor uuid.UUID, change string, stored []byte, at time.Time) error {
+	if err := secrettarget.PublishAccessChange(ctx, tx); err != nil {
+		return ErrUnavailable
+	}
 	fact := audit.DeviceGroupRule{Actor: editor, Group: groupID, Change: change, RuleDigest: sha256.Sum256(stored), At: at.UTC()}
 	if actor, delegated := auth.AdmittedAgent(ctx); delegated {
 		fact.AgentCredential = actor.AgentGrant.TokenID

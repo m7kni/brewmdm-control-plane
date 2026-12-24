@@ -2,10 +2,12 @@ package groups
 
 import (
 	"errors"
-	"github.com/google/uuid"
-	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	"testing"
 
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 )
 
@@ -78,5 +80,30 @@ func TestAccessGroupApplyTx(t *testing.T) {
 				t.Errorf("%s limited=%v: %v", action, actor == admin.UserID, err)
 			}
 		}
+	}
+}
+
+func TestAccessGroupApplySnapshotBeforeRuleChange(t *testing.T) {
+	ctx := t.Context()
+	h := startGroupSchema(t)
+	owner := seedGroupSession(ctx, t, h, "owner")
+	admin := seedGroupSession(ctx, t, h, "admin")
+	device := seedGroupEndpoint(ctx, t, h, owner.UserID, "first")
+	root := testdb.DeviceAccessGroup(t, h, owner.UserID, admin.UserID, device)
+	tx, err := h.ApplicationPool().BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT pg_current_snapshot()`); err != nil {
+		t.Fatal(err)
+	}
+	rule := Rule{Predicate: &Predicate{Fact: "device_name", Op: "equals", Value: "Office"}}
+	if err := newGroupService(h).SetRule(ctx, SetRuleInput{UserID: owner.UserID, SessionID: owner.ID, GroupID: root, Rule: rule}); err != nil {
+		t.Fatal(err)
+	}
+	var pg *pgconn.PgError
+	if err := secrettarget.LockGroupWriter(ctx, tx); !errors.As(err, &pg) || pg.Code != "40001" {
+		t.Fatalf("apply with a snapshot before the access rule change: %v", err)
 	}
 }

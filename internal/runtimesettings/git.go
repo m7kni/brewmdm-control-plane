@@ -13,7 +13,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/codeownership"
@@ -272,6 +271,9 @@ func ApplyGit(ctx context.Context, tx pgx.Tx, by GitActor, key string, value jso
 		if errors.Is(err, auth.ErrSessionUnavailable) {
 			return ErrForbidden
 		}
+		return err
+	}
+	if err := requireNameTemplateAccess(ctx, tx, key, by.User); err != nil {
 		return err
 	}
 	if err := checkAgainstState(ctx, tx, definition, canonical); err != nil {

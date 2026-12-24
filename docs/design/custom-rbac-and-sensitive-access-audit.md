@@ -30,6 +30,17 @@ shown in the console. Browser writes here need fresh proof in the existing sessi
   lists and searches, refuse outside targets and fleet-wide administration, and never widen an
   empty remaining group set to fleet-wide. An explicit scope change revokes minted tokens and is
   audited. See `internal/access/device_scope.go` and `internal/devicescope`.
+- **Edit a fact used for device access.** Only people with fleet-wide access can change a group
+  that limits access, its rules and members, or the facts its rules read. This includes nested
+  groups and exclusions. It covers direct edits such as renaming a device, changing a tag or
+  a custom attribute, linking a person or device, and placing a device in a migration wave.
+  The same checks apply to credentials, imports and changes from Git. Other fields remain
+  editable. Someone with permission to redact notes can still redact one if every affected
+  access test keeps its result. Otherwise, someone with that permission and fleet-wide access
+  must redact it.
+- **Changes with indirect effects.** Installing an app, updating the operating system or assigning
+  a policy still requires the usual permissions. These actions can affect a later report without
+  choosing the reported value. Device reports, directory sync and scheduled work continue.
 - **Mint credentials.** Operator, Auditor and custom holders cannot delegate access or mint
   credentials. `access.mutate` is preset-only. Owner and Admin still need the requested token
   scopes' authority. Only an Owner can issue an agent grant. Changing to a custom role through

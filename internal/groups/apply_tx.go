@@ -110,6 +110,9 @@ func (service *Service) ReviseTx(ctx context.Context, tx pgx.Tx, groupID uuid.UU
 	if err != nil {
 		return 0, err
 	}
+	if err := RequireGroupScopeEdit(ctx, tx, groupID, input.ActorUserID); err != nil {
+		return 0, err
+	}
 	var current int64
 	if err := tx.QueryRow(ctx, `SELECT current_revision FROM device_groups WHERE id=$1 FOR UPDATE`, groupID).Scan(&current); errors.Is(err, pgx.ErrNoRows) {
 		return 0, ErrNotFound
@@ -164,6 +167,9 @@ func (service *Service) ReviseTx(ctx context.Context, tx pgx.Tx, groupID uuid.UU
 func (service *Service) SetRuleTx(ctx context.Context, tx pgx.Tx, groupID, actor uuid.UUID, rule Rule) error {
 	if !service.valid() || ctx == nil || tx == nil || groupID == uuid.Nil || actor == uuid.Nil {
 		return ErrInvalid
+	}
+	if err := RequireGroupScopeEdit(ctx, tx, groupID, actor); err != nil {
+		return err
 	}
 	raw, err := canonicalRuleJSON(rule)
 	if err != nil {

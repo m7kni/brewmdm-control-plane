@@ -305,7 +305,10 @@ func TestAccessGroupDefinitionAndValueLease(t *testing.T) {
 	}
 	changed := f
 	changed.AdminSet = false
-	if _, err := s.Create(ctx, actor, 1, []Definition{changed}); !errors.Is(err, ErrForbidden) {
+	if err := testdb.BehindGroupWriter(t, h, nil, func(ctx context.Context) error {
+		_, err := s.Create(ctx, actor, 1, []Definition{changed})
+		return err
+	}); !errors.Is(err, ErrForbidden) {
 		t.Errorf("change source: %v", err)
 	}
 	if _, err := s.Create(ctx, actor, 1, []Definition{definition("Other")}); !errors.Is(err, ErrForbidden) {

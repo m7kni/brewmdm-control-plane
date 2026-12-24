@@ -367,7 +367,12 @@ export function CustomAttributesPage() {
     {
       key: 'adminSet',
       header: 'Collected by',
-      render: (definition) => customAttributeSourceLabel(definition),
+      render: (definition) => (
+        <>
+          {customAttributeSourceLabel(definition)}
+          {definition.readOnly && ' (read-only)'}
+        </>
+      ),
     },
     {
       key: 'definitionId',
@@ -386,7 +391,9 @@ export function CustomAttributesPage() {
                 <Button
                   variant="secondary"
                   size="sm"
-                  disabled={!canEdit || publishNeedsAttention}
+                  disabled={
+                    !canEdit || publishNeedsAttention || definition.readOnly
+                  }
                   onClick={() => setScriptEditId(definition.definitionId)}
                 >
                   Edit script
@@ -668,7 +675,9 @@ export function CustomAttributesPage() {
                 Create definition
               </Button>
               <CustomAttributeValueEditor definitions={adminSetDefinitions} />
-              <CustomAttributeImport enabled={adminSetDefinitions.length > 0} />
+              <CustomAttributeImport
+                enabled={adminSetDefinitions.some((item) => !item.readOnly)}
+              />
               {canEdit && adminSetDefinitions.length === 0 ? (
                 <span className="ui-text-secondary">
                   Publish an admin-set definition first.
