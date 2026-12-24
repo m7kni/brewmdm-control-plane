@@ -3173,7 +3173,18 @@ test('a value of another type than the schema gives is named before it is saved'
   assert.equal(facts.fieldHint(field('any'), 7), null)
 })
 
-function mountTargetsStep(t, props) {
+function mountTargetsStep(t, props, CapabilityProvider) {
+  const capabilityProps = {
+    role: 'owner',
+    ownerAuthority: props.owner,
+    sessionIdentity: {},
+    capabilities: [
+      'operations.create',
+      'operations.read',
+      'fleet.read',
+      'device-groups.read',
+    ],
+  }
   const slots = []
   const effects = []
   const internals =
@@ -3187,6 +3198,7 @@ function mountTargetsStep(t, props) {
     let hookIndex = 0
     const pendingEffects = []
     const previous = internals.H
+    let provider
     internals.H = {
       useState(initial) {
         const index = hookIndex++
@@ -3222,7 +3234,9 @@ function mountTargetsStep(t, props) {
         return callback
       },
       useContext(context) {
-        return context._currentValue
+        return context === provider?.type
+          ? provider.props.value
+          : context._currentValue
       },
       useId() {
         return 'test-targets-step'
@@ -3240,6 +3254,7 @@ function mountTargetsStep(t, props) {
     }
     let output
     try {
+      provider = CapabilityProvider(capabilityProps)
       output = TargetsStep(props)
     } finally {
       internals.H = previous
@@ -3261,6 +3276,9 @@ function mountTargetsStep(t, props) {
 test('TargetsStep gates blocked-preview Owner override on ownerAuthority', async (t) => {
   const { TargetsStep } = await server.ssrLoadModule(
     '/src/features/mdm-configuration/ConfigurationBuilderPage.tsx',
+  )
+  const { CapabilityProvider } = await server.ssrLoadModule(
+    '/src/auth/CapabilityContext.tsx',
   )
   const groupId = '22222222-2222-4222-8222-222222222222'
   const previewId = '33333333-3333-4333-8333-333333333333'
@@ -3315,6 +3333,7 @@ test('TargetsStep gates blocked-preview Owner override on ownerAuthority', async
   }
   const baseProps = {
     type,
+    canSaveProfile: false,
     title: 'Safari settings: targets',
     identifier: 'com.example.safari',
     editing: true,
@@ -3339,7 +3358,11 @@ test('TargetsStep gates blocked-preview Owner override on ownerAuthority', async
     onRetry: () => {},
   }
   const renderFor = async (owner) => {
-    const render = mountTargetsStep(t, { ...baseProps, owner })
+    const render = mountTargetsStep(
+      t,
+      { ...baseProps, owner },
+      CapabilityProvider,
+    )
     render(TargetsStep)
     await setImmediate()
     await setImmediate()

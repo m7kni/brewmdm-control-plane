@@ -1,3 +1,4 @@
+import { localWarningMessages } from '../system/nodes-api'
 import { NativeSelect } from '@m7kni/ui'
 import {
   useCallback,
@@ -342,8 +343,16 @@ export function mutationFailure(
       return 'This conflicts with the catalogue: another item already manages that installer or app, the revision changed, or it is not approved. Refresh the catalogue and check the current item and revision before trying again. Nothing changed.'
     case 429:
       return 'The server is already importing as many vendor packages as it allows at once. Try again shortly. Nothing changed.'
-    case 503:
+    case 503: {
+      const cause = error instanceof OwnerApiError ? error.failure?.cause : null
+      if (
+        cause?.kind === 'http-status' &&
+        (cause.code === 'package-store-full' ||
+          cause.code === 'package-store-unwritable')
+      )
+        return localWarningMessages[cause.code]
       return 'Package admission is not available on this server. Nothing changed.'
+    }
     default:
       return 'The outcome is unknown. Refresh the catalogue to see the current state.'
   }

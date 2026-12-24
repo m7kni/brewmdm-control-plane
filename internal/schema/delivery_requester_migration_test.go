@@ -9,7 +9,7 @@ import (
 func TestDeliveryRequesterUpgrade(t *testing.T) {
 	ctx := t.Context()
 	current := currentSchemaCached(t)
-	before, index := auditSchemaAt(t, current, "318")
+	before, index := auditSchemaAt(t, current, "319")
 	h := startEmptyParallel(t)
 	fingerprinttest.Apply(ctx, t, h, before)
 	const oldWriter = `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at)

@@ -214,6 +214,7 @@ SET next_due_at = last.completed_at + make_interval(secs => $2::double precision
 FROM (SELECT completed_at FROM maintenance_domain_runs
       WHERE domain = $1 AND completed_at IS NOT NULL ORDER BY scheduled_at DESC LIMIT 1) AS last
 WHERE cursor.domain = $1 AND cursor.run_id IS NULL
+  AND NOT (cursor.domain='transient' AND cursor.next_due_at=last.completed_at)
   AND cursor.next_due_at IS DISTINCT FROM last.completed_at + make_interval(secs => $2::double precision)`, string(domain), seconds, 2*seconds); err != nil {
 			return storeFailure(err)
 		}
@@ -829,6 +830,23 @@ FROM maintenance_domain_cursors WHERE domain = $1 FOR UPDATE`, string(domain)).S
 				return ErrUnavailable
 			}
 			nextDue := now.Add(schedule.Cadence)
+			// A full transient batch asks for another pass. Release the lease
+			// and let the scheduler visit other due domains before reclaiming.
+			// Equality with completed_at survives a restart or a live schedule
+			// refresh. The first short batch resumes the configured cadence.
+			if domain == DomainTransient {
+				var more bool
+				if err := tx.QueryRow(ctx, `SELECT EXISTS (
+ SELECT 1 FROM maintenance_domain_runs r JOIN retention_maintenance_receipts m USING (run_id)
+ WHERE r.run_id=$1 AND m.retention_class='transient-auth-device-state'
+ AND m.affected_count >= r.transient_batch_size
+)`, pgUUID(runID)).Scan(&more); err != nil {
+					return ErrUnavailable
+				}
+				if more {
+					nextDue = now
+				}
+			}
 			command, err = tx.Exec(ctx, `UPDATE maintenance_domain_cursors
 SET next_due_at = $4, overdue_at = $5, run_id = NULL, lease_owner = NULL, lease_expires_at = NULL
 WHERE domain = $1 AND run_id = $2 AND lease_owner = $3`, string(domain), pgUUID(runID), pgUUID(scheduler.owner), nextDue, nextDue.Add(schedule.Cadence))

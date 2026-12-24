@@ -141,8 +141,9 @@ func readEnrolmentManagementApp(ctx context.Context, tx pgx.Tx, enrolment uuid.U
 }
 
 type EnrolmentDetail struct {
-	Enrolment EnrolmentSummary   `json:"enrolment"`
-	Inventory EnrolmentInventory `json:"inventory"`
+	CheckInWarning string             `json:"checkInWarning,omitempty"`
+	Enrolment      EnrolmentSummary   `json:"enrolment"`
+	Inventory      EnrolmentInventory `json:"inventory"`
 	// History is the latest retained lifecycle events for this exact record.
 	History          []EnrolmentHistoryEvent `json:"enrolmentHistory,omitempty"`
 	HistoryTruncated bool                    `json:"enrolmentHistoryTruncated,omitempty"`
@@ -660,6 +661,7 @@ func (service *Service) EnrolmentWithRuntime(ctx context.Context, session auth.S
 				return ErrUnavailable
 			}
 			result.DeclarativeChannel = &declarations.Channels[0]
+			service.attachRetries(result.DeclarativeChannel)
 		}
 		if target.Platform == "ios" && !result.PersonallyOwned && result.Enrolment.State == "active" {
 			result.StatusFacts, err = readMDMDeclarativeStatusFacts(ctx, mdmdb.New(tx), id, service.maximumItems, &budget, target)
@@ -738,6 +740,9 @@ func (service *Service) EnrolmentWithRuntime(ctx context.Context, session auth.S
 		}
 		result.ChannelHold, err = readEnrolmentChannelHold(ctx, tx, id)
 		if err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `SELECT COALESCE((SELECT reason FROM mdm_checkin_warnings WHERE enrolment_id=$1),'')`, id).Scan(&result.CheckInWarning); err != nil {
 			return err
 		}
 		result.Identity, err = readEnrolmentIdentity(ctx, tx, id, runtimesettings.NewStore(service.pool, runtimesettings.Shipped).InTx(tx))

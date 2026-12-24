@@ -34,6 +34,19 @@ func TestCohortLimitsRejectAmbiguousOrUnsafeAuthority(t *testing.T) {
 		"lock duration overflow": changed(func(fields map[string]json.RawMessage) {
 			fields["lockTimeoutMilliseconds"] = json.RawMessage(`18446744073709551615`)
 		}),
+		"missing priority bound": changed(func(fields map[string]json.RawMessage) {
+			delete(fields, "groupLayerPriorityMinimum")
+		}),
+		"null priority bound": changed(func(fields map[string]json.RawMessage) {
+			fields["groupLayerPriorityMinimum"] = json.RawMessage(`null`)
+		}),
+		"priority bound outside storage width": changed(func(fields map[string]json.RawMessage) {
+			fields["groupLayerPriorityMaximum"] = json.RawMessage(`2147483648`)
+		}),
+		"reversed priority bounds": changed(func(fields map[string]json.RawMessage) {
+			fields["groupLayerPriorityMinimum"] = json.RawMessage(`1`)
+			fields["groupLayerPriorityMaximum"] = json.RawMessage(`-1`)
+		}),
 		"cleanup zero": changed(func(fields map[string]json.RawMessage) { fields["cleanupItems"] = json.RawMessage(`0`) }),
 		"trailing":     append(append([]byte(nil), cohortLimitsJSON...), []byte(`{}`)...),
 	} {

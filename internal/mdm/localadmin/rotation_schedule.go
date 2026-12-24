@@ -153,7 +153,10 @@ func (s *Service) SweepRotations(ctx context.Context, asOf time.Time) (int, erro
 			break
 		}
 	}
-	return count, errors.Join(firstFailure, ctx.Err())
+	if ctx.Err() != nil {
+		return count, errors.Join(firstFailure, ctx.Err())
+	}
+	return count, mdm.TargetFailures(firstFailure)
 }
 
 func (s *Service) sweepRotation(ctx context.Context, settings *runtimesettings.Store, enrolment uuid.UUID, asOf time.Time) (bool, error) {

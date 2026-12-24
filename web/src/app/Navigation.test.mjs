@@ -1570,6 +1570,22 @@ test('the health strip waits for the node read wherever it asks for it', () => {
   )
 })
 
+test('the health strip explains why a clock offset matters', () => {
+  const [warning] = nodeHealthConditions({ warnings: ['clock-step'] })
+  assert.match(warning?.message ?? '', /time synchronisation/)
+  assert.match(warning.message, /PostgreSQL/)
+  assert.equal(warning.href, '/settings/system')
+})
+
+test('the health strip warns about sign-in discovery until the provider recovers', () => {
+  const [warning] = nodeHealthConditions({
+    warnings: ['sign-in-discovery-unavailable'],
+  })
+  assert.match(warning?.message ?? '', /sign-in provider/i)
+  assert.equal(warning.href, '/settings/system')
+  assert.deepEqual(nodeHealthConditions({ warnings: [] }), [])
+})
+
 test('the health strip reports the node warnings that mean work has stopped', () => {
   assert.deepEqual(
     nodeHealthConditions({
@@ -1599,4 +1615,71 @@ test('the health strip reports the node warnings that mean work has stopped', ()
       },
     ],
   )
+})
+
+test('package storage failures appear once in the health banner', () => {
+  for (const warning of ['package-store-full', 'package-store-unwritable']) {
+    const conditions = nodeHealthConditions({ warnings: [warning, warning] })
+    assert.equal(conditions.length, 1)
+    assert.equal(conditions[0].href, '/settings/system')
+    assert.match(conditions[0].message, /package store/)
+  }
+})
+
+test('database-disk-full gives an administrator one recovery action', () => {
+  const conditions = nodeHealthConditions({
+    warnings: ['database-disk-full', 'database-disk-full'],
+  })
+  assert.equal(conditions.length, 1)
+  assert.equal(conditions[0].href, '/settings/system')
+  assert.match(conditions[0].message, /PostgreSQL.*data and WAL/i)
+})
+
+test('clock-step gives an administrator one recovery action', () => {
+  const conditions = nodeHealthConditions({
+    warnings: ['clock-step', 'clock-step'],
+  })
+  assert.equal(conditions.length, 1)
+  assert.equal(conditions[0].href, '/settings/system')
+  assert.match(conditions[0].message, /clock.*synchronisation/i)
+})
+
+test('device-path-unavailable gives an administrator one recovery action', () => {
+  const conditions = nodeHealthConditions({
+    warnings: ['device-path-unavailable', 'device-path-unavailable'],
+  })
+  assert.equal(conditions.length, 1)
+  assert.equal(conditions[0].href, '/settings/system')
+  assert.match(conditions[0].message, /device.*tunnel/i)
+})
+
+test('issuer-renewal-due gives an administrator one recovery action', () => {
+  const conditions = nodeHealthConditions({
+    warnings: ['issuer-renewal-due', 'issuer-renewal-due'],
+  })
+  assert.equal(conditions.length, 1)
+  assert.equal(conditions[0].href, '/settings/system')
+  assert.match(conditions[0].message, /issuing CA.*renew/i)
+})
+
+test('tls-unobserved gives an administrator one recovery action', () => {
+  const conditions = nodeHealthConditions({
+    warnings: ['tls-unobserved', 'tls-unobserved'],
+  })
+  assert.equal(conditions.length, 1)
+  assert.equal(conditions[0].href, '/settings/system')
+  assert.match(conditions[0].message, /certificates.*origins/i)
+})
+
+test('a fleet refusal count adds one condition beside node warnings', () => {
+  const conditions = nodeHealthConditions({
+    warnings: ['no-lease-holder'],
+    refusedDeviceCount: 2,
+  })
+  assert.equal(conditions.length, 2)
+  assert.match(
+    conditions.map(({ message }) => message).join(' '),
+    /2 devices.*check-in/u,
+  )
+  assert.deepEqual(nodeHealthConditions({ warnings: [] }), [])
 })

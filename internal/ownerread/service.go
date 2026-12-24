@@ -23,6 +23,7 @@ import (
 	catalogueprotocol "github.com/m7kni/brewmdm-protocol/go/catalogue"
 	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
 
+	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/actorname"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
@@ -453,12 +454,22 @@ func (service *Service) ListDevices(ctx context.Context, session auth.Session, c
 	return result, nil
 }
 
+// ComplianceRoster admits only the two newest-first reads that feed the
+// compliance counts. Keeping the view in Filters binds it to the cursor.
+func (q ListQuery) ComplianceRoster() bool {
+	if q.Filters["view"] != "compliance" || q.Sort != "createdAt" || q.Direction != "desc" || q.Search != "" {
+		return false
+	}
+	return len(q.Filters) == 1 || (len(q.Filters) == 2 && q.Filters["policyDeviation"] == "true")
+}
+
 // ListDevicesQuery is the server-ordered Fleet projection of classified devices. Its cursor binds
 // the normalized controls and the authorised view, so neither can change
 // between pages.
 func (service *Service) ListDevicesQuery(ctx context.Context, session auth.Session, query ListQuery) (DevicePage, error) {
+	roster := query.ComplianceRoster()
 	query, err := normalizeDeviceListQuery(query)
-	if err != nil {
+	if err != nil || (roster && (session.ReadGrant != nil || session.AgentGrant != nil)) {
 		return DevicePage{}, ErrInvalidInput
 	}
 	view := fleetConsoleView
@@ -520,7 +531,7 @@ func (service *Service) ListDevicesQuery(ctx context.Context, session auth.Sessi
 		// names. When many devices were created at once, a sort above the joins
 		// can otherwise consume every device after the cursor.
 		endpointSource := "managed_endpoints"
-		if query.Sort == "createdAt" && search == "" && len(query.Filters) == 0 && !scope.narrowed {
+		if query.Sort == "createdAt" && search == "" && (len(query.Filters) == 0 || (roster && len(query.Filters) == 1)) && !scope.narrowed {
 			endpointSource = `(SELECT * FROM managed_endpoints AS endpoint
 				WHERE endpoint.platform IS NOT NULL ` + keyset + `
 				ORDER BY ` + order + ` LIMIT $19)`
@@ -543,6 +554,16 @@ func (service *Service) ListDevicesQuery(ctx context.Context, session auth.Sessi
 				return err
 			}
 		}
+		pageItems := service.pageItems
+		if roster {
+			limits, err := adminapi.LimitsV1()
+			if err != nil {
+				return ErrUnavailable
+			}
+			pageItems = limits.CompliancePageItems
+		}
+		// Materialise a selected group's current IDs once. A correlated
+		// membership check can walk the entire fleet to fill a short page.
 		rows, err := tx.Query(ctx, `
 			SELECT endpoint.id, endpoint.name, endpoint.placement, endpoint.platform,
 			       endpoint.status,
@@ -617,12 +638,12 @@ func (service *Service) ListDevicesQuery(ctx context.Context, session auth.Sessi
 			  AND ($24::boolean IS NULL OR (`+deviceMDMChannelSQL("bool_and(e.supervised)")+`) = $24)
 			  AND ($25::text = '' OR EXISTS (`+deviceMDMChannelSQL("1")+` AND e.enrolment_type = $25))
 			  AND ($26::text = '' OR `+deviceAssignedUserSQL+`)
-			  AND ($27::uuid IS NULL OR EXISTS (
-			       SELECT 1 FROM device_groups AS filter_group
+			  AND ($27::uuid IS NULL OR endpoint.id = ANY (ARRAY(
+			       SELECT filter_member.endpoint_id FROM device_groups AS filter_group
 			       JOIN device_group_memberships AS filter_member
 			         ON filter_member.group_id = filter_group.id AND filter_member.revision = filter_group.current_revision
-			       WHERE filter_group.id = $27 AND filter_member.endpoint_id = endpoint.id
-			  ))
+			       WHERE filter_group.id = $27
+			  )))
 			  `+detailFilterSQL+`
 			  AND (NOT $15::boolean OR EXISTS (
 			       SELECT 1 FROM device_homebrew_inventory_current_packages AS unknown_licence_package
@@ -638,7 +659,7 @@ func (service *Service) ListDevicesQuery(ctx context.Context, session auth.Sessi
 			  ))
 			  `+keyset+`
 			ORDER BY `+order+`
-			LIMIT $19`, append(scope.args(append([]any{search, query.Filters["status"], query.Filters["placement"], query.Filters["ring"], canReadRing}, append(keyArgs, query.Filters["liveness"], evaluation.StaleCutoff, optionalTrueFilter(query.Filters["agentReleaseMismatch"]), optionalTrueFilter(query.Filters["policyDeviation"]), optionalTrueFilter(query.Filters["retired"]), query.Filters["license"], query.Filters["licenseUnknown"] == "true", query.Filters["vulnerabilityKind"], query.Filters["vulnerabilityIdentity"], query.Filters["vulnerabilityAdvisoryId"], service.queryLimit(), behindActiveRelease, mdminventory.AdditionalInformationPaths(), session.AgentGrant == nil && session.ReadGrant == nil, query.Filters["osVersion"], optionalBoolFilter(query.Filters["supervised"]), query.Filters["enrolmentType"], escapeILIKE(query.Filters["user"]), optionalUUIDFilter(query.Filters["group"]), emailIndex)...)...), detailFilterArgs...)...)
+			LIMIT $19`, append(scope.args(append([]any{search, query.Filters["status"], query.Filters["placement"], query.Filters["ring"], canReadRing}, append(keyArgs, query.Filters["liveness"], evaluation.StaleCutoff, optionalTrueFilter(query.Filters["agentReleaseMismatch"]), optionalTrueFilter(query.Filters["policyDeviation"]), optionalTrueFilter(query.Filters["retired"]), query.Filters["license"], query.Filters["licenseUnknown"] == "true", query.Filters["vulnerabilityKind"], query.Filters["vulnerabilityIdentity"], query.Filters["vulnerabilityAdvisoryId"], pageItems+1, behindActiveRelease, mdminventory.AdditionalInformationPaths(), session.AgentGrant == nil && session.ReadGrant == nil, query.Filters["osVersion"], optionalBoolFilter(query.Filters["supervised"]), query.Filters["enrolmentType"], escapeILIKE(query.Filters["user"]), optionalUUIDFilter(query.Filters["group"]), emailIndex)...)...), detailFilterArgs...)...)
 		if err != nil {
 			return fmt.Errorf("list queried devices: %w", err)
 		}
@@ -654,8 +675,8 @@ func (service *Service) ListDevicesQuery(ctx context.Context, session auth.Sessi
 			return fmt.Errorf("iterate queried devices: %w", err)
 		}
 		selected := result.Items
-		if uint64(len(result.Items)) > service.pageItems {
-			result.Items = result.Items[:service.pageItems]
+		if uint64(len(result.Items)) > pageItems {
+			result.Items = result.Items[:pageItems]
 			last := result.Items[len(result.Items)-1]
 			nextCursor := deviceListCursorFromItem(query.Sort, last)
 			if deviceSortKeySQL(query.Sort) != "" {
@@ -674,6 +695,26 @@ func (service *Service) ListDevicesQuery(ctx context.Context, session auth.Sessi
 		}
 		if err := service.attachDeviceProjection(ctx, tx, result.Items, deviceProjection{sourceVersions: selected, inactivity: session.AgentGrant == nil && session.ReadGrant == nil, metadata: capabilities.Has(authz.FleetMetadataRead)}); err != nil {
 			return err
+		}
+		if roster {
+			// A large projection can reach the response limit before the row
+			// limit. Resume at the last returned row, including on a short
+			// final page. The counts do not need the Fleet history charts.
+			for len(result.Items) > 0 {
+				fits, err := fitsJSONResponse(result, service.responseBytes)
+				if err != nil || fits {
+					return err
+				}
+				result.Items = result.Items[:len(result.Items)/2]
+				if len(result.Items) == 0 {
+					return ErrUnavailable
+				}
+				next := deviceListCursorFromItem(query.Sort, result.Items[len(result.Items)-1])
+				next.Evaluation = evaluation
+				encoded := encodeBoundListCursor(next, query, view, evaluationState.SigningKey)
+				result.NextCursor = &encoded
+			}
+			return nil
 		}
 		if session.ReadGrant == nil && session.AgentGrant == nil {
 			return attachCheckInHistory(ctx, tx, &result, evaluationState.TransactionAt, capabilities.Has(authz.PolicyRead))
@@ -3421,6 +3462,10 @@ func normalizeDeviceListQuery(input ListQuery) (ListQuery, error) {
 			return ListQuery{}, ErrInvalidInput
 		}
 		switch key {
+		case "view":
+			if !input.ComplianceRoster() {
+				return ListQuery{}, ErrInvalidInput
+			}
 		case "status":
 			if value != "active" && value != "revoked" {
 				return ListQuery{}, ErrInvalidInput

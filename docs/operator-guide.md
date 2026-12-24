@@ -629,7 +629,10 @@ The device origin admits only the reviewed methods and paths in the
 device-host gate. It uses the existing
 device authentication. New claims on it require pre-authorised enrolment; an
 interactive claim must not write anonymously to the Owner approval queue from this
-origin. If the agent is bound to the separate device origin, the **Agent** method
+origin. For Linux, [enrol with a single-use token](guide/getting-started/index.md#enrol-a-linux-machine)
+at the origin bound to the agent API for this instance.
+
+If the Mac agent is bound to the separate device origin, the **Agent** method
 under **Devices > Add a device > Mac** explains the restriction. Configure
 [pre-authorised enrolment custody](#pre-authorised-enrolment-custody) first.
 As an Owner, go to **Devices > Enrolment > Pre-authorisations**, select **New authorisations**
@@ -732,7 +735,7 @@ not be read is shown as unknown, which is not the same as off.
 | `compliance.offlineDeadlineSeconds` | 604800 (seven days) | 86400 to 10368000, from `api/posture-limits.v1.json`, and never less than `compliance.evidenceMaximumAgeSeconds` | Every device posture evaluation: a device not seen for longer than this is non-compliant, whatever its last reports said |
 | `maintenance.quota.cadenceSeconds` | 300 (five minutes), the protocol default | 60 to 86400, the protocol limits | The maintenance scheduler: how often the job that removes spent request-quota counters runs. A job that is waiting moves to the new cadence within about half a minute |
 | `maintenance.quota.batchSize` | 1000, the protocol default | 1 to 10000, the protocol limits | The same job, at the start of each pass: how many counters it examines |
-| `maintenance.transient.cadenceSeconds` | 300 (five minutes), the protocol default | 60 to 86400, the protocol limits | The maintenance scheduler: how often the job that removes expired sign-in and device state runs. How long that state is kept is fixed |
+| `maintenance.transient.cadenceSeconds` | 300 (five minutes), the protocol default | 60 to 86400, the protocol limits | The maintenance scheduler: how often the job that removes expired sign-in and device state runs. When a pass is full, the next one follows at once until the backlog is gone. How long that state is kept is fixed |
 | `maintenance.transient.batchSize` | 1000 | 1 to 10000 | The next cleanup pass for expired sign-in and device state. A retry keeps the original batch size |
 | `system.shutdownDrainSeconds` | 5 | 0 to 60, from `api/admin-api-limits.v1.json` | Each control plane node, when it is told to stop while another node is serving: it reports not ready at once and keeps answering requests for this long before it shuts down. A deployment with one node never waits |
 | `organisation.displayName` | empty | Printable text on one line; lengths from `api/organisation-limits.v1.json` | Scheduled report email, as it is sent, the management app, and the `PayloadOrganization` of each newly issued enrolment profile. Set it in Settings > Setup > Organisation |

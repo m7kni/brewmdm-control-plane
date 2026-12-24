@@ -1,6 +1,6 @@
--- brewmdm-migration: 318
--- from-digest: 3962984c2cd708eee01c63d52857ad328c6d33e95c715ccae4866ae72b2249c9
--- to-digest: 0984cc95ad9cc3acef626cfb1c6e8786afd0375f8e9ff85b8e264b2645a5c55e
+-- brewmdm-migration: 319
+-- from-digest: 708f7a427e7ee2639ee1f13094e6ec238936219103c6eb2caa03d4aac53b753b
+-- to-digest: a0c32d2d57b233303738bb12a528f4d02d8c6cee767cc18fcc78c6ac01b40d36
 -- Resolve a scheduled operation or campaign without walking past schedules.
 CREATE INDEX operation_schedules_operation_idx ON public.operation_schedules(operation_id)
     WHERE operation_id IS NOT NULL;

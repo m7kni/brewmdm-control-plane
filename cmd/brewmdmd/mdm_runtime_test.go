@@ -7,6 +7,8 @@ import (
 	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/asn1"
@@ -34,8 +36,10 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/httpapi"
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/capture"
+	checkinpkg "github.com/m7kni/brewmdm-control-plane/internal/mdm/checkin"
 	mdmcommand "github.com/m7kni/brewmdm-control-plane/internal/mdm/command"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/declarative"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/enrol"
 	"github.com/micromdm/nanomdm/mdm"
 	"github.com/micromdm/nanomdm/test/protocol"
@@ -44,6 +48,20 @@ import (
 	"github.com/smallstep/scep"
 	"github.com/smallstep/scep/x509util"
 )
+
+type degradedCheckIn struct{}
+
+func (degradedCheckIn) AuthorizeCertificate(context.Context, *x509.Certificate, *mdm.Enrollment) error {
+	return nil
+}
+
+func (degradedCheckIn) DeclarativeManagementWithCertificate(context.Context, *x509.Certificate, *mdm.Enrollment, string, []byte) ([]byte, string, error) {
+	return nil, "", declarative.ErrDeclarationNotFound
+}
+
+func (degradedCheckIn) TokenUpdate(context.Context, *mdm.TokenUpdate) error {
+	return io.ErrUnexpectedEOF
+}
 
 func TestMDMProductionCompositionSCEPAndCommandLoop(t *testing.T) {
 	testMDMCompositionSCEPAndCommandLoop(t, nil)
@@ -347,6 +365,198 @@ func testMDMCompositionSCEPAndCommandLoop(t *testing.T, fixture captureCompositi
 		fixture(t, enrolmentID, captureDirectory, process.MDM.SCEPCASecretReference, compose, transportFor, renewSigner, harness.ApplicationPool())
 		return
 	}
+	t.Run("only verified senders can raise or clear a device warning", func(t *testing.T) {
+		// Exercise both mounted handlers. A separate pool reads the result.
+		var target http.Handler = router
+		sendRequest := func(path string, body []byte, signature string, client *x509.Certificate, want int) {
+			t.Helper()
+			r := httptest.NewRequest(http.MethodPut, path, bytes.NewReader(body))
+			if signature != "" {
+				r.Header.Set("Mdm-Signature", signature)
+			}
+			r.TLS = &tls.ConnectionState{PeerCertificates: []*x509.Certificate{signer}}
+			if client != nil {
+				r.TLS.VerifiedChains = [][]*x509.Certificate{{client}}
+			}
+			out := httptest.NewRecorder()
+			target.ServeHTTP(out, r)
+			if out.Code != want {
+				t.Fatalf("%s returned %d, want %d", path, out.Code, want)
+			}
+		}
+		assertState := func(rows int, warning string) {
+			t.Helper()
+			var count int
+			var reason string
+			err := harness.ApplicationPool().QueryRow(ctx, `SELECT (SELECT count(*) FROM mdm_enrolment_refusals),
+				COALESCE((SELECT reason FROM mdm_checkin_warnings WHERE enrolment_id=$1),'')`, enrolmentID).Scan(&count, &reason)
+			if err != nil || count != rows || reason != warning {
+				t.Fatalf("got %d rows and warning %q, want %d and %q: %v", count, reason, rows, warning, err)
+			}
+		}
+		sign := func(body []byte) string {
+			t.Helper()
+			signature, err := transport.SignMessage(ctx, body)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return signature
+		}
+		good, err := plist.Marshal(token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		const checkin, connect = "/mdm/v1/checkin", "/mdm/v1/connect"
+		for range 3 {
+			sendRequest(checkin, nil, "", nil, 400)
+			sendRequest(checkin, good, sign([]byte("other content")), nil, 400)
+			sendRequest(connect, good, "invalid", selfSigned, 400)
+		}
+		assertState(0, "")
+
+		sendRequest(checkin, nil, "", signer, 400)
+		assertState(0, "")
+		sendRequest(checkin, good, "invalid", signer, 400)
+		assertState(0, "")
+
+		exec := func(query string, args ...any) {
+			t.Helper()
+			tag, err := harness.MigrationPool().Exec(ctx, query, args...)
+			if err != nil || tag.RowsAffected() != 1 {
+				t.Fatalf("fixture affected %d rows: %v", tag.RowsAffected(), err)
+			}
+		}
+		digest := sha256.Sum256(signer.Raw)
+		actor, receipt := uuid.New(), uuid.New()
+		exec(`INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, actor)
+		exec(`INSERT INTO mdm_enrolment_retirement_receipts(id,idempotency_digest,actor_user_id,request_fingerprint,target_enrolment_id,device_channel_id,retired_at,enrolment_count,identity_count,lineage_count,parked_command_count)
+ VALUES($1,$2,$3,$2,$4,$5,clock_timestamp(),1,1,1,0)`, receipt, digest[:], actor, enrolmentID, authenticate.UDID)
+		// Keep the association intact and vary only one exclusion at a time.
+		exec(`UPDATE mdm_scep_identities SET revoked_at=now() WHERE certificate_sha256=$1`, digest[:])
+		sendRequest(checkin, good, sign(good), nil, 400)
+		assertState(0, "")
+		exec(`UPDATE mdm_scep_identities SET revoked_at=NULL WHERE certificate_sha256=$1`, digest[:])
+		exec(`INSERT INTO mdm_retired_device_channels VALUES($1,$2,now())`, authenticate.UDID, receipt)
+		sendRequest(checkin, []byte("bad"), sign([]byte("bad")), nil, 400)
+		assertState(0, "")
+		exec(`DELETE FROM mdm_retired_device_channels WHERE retirement_id=$1`, receipt)
+		exec(`INSERT INTO mdm_retired_profile_lineages SELECT challenge_sha256,$1,now() FROM mdm_issued_profile_identities WHERE certificate_sha256=$2`, receipt, digest[:])
+		sendRequest(checkin, []byte("bad"), sign([]byte("bad")), nil, 400)
+		assertState(0, "")
+		exec(`DELETE FROM mdm_retired_profile_lineages WHERE retirement_id=$1`, receipt)
+
+		for _, offset := range []time.Duration{-24 * time.Hour, 24 * time.Hour} {
+			leaf := *template
+			leaf.NotBefore, leaf.NotAfter = time.Now().Add(offset), time.Now().Add(offset+time.Hour)
+			raw, err := x509.CreateCertificate(rand.Reader, &leaf, &leaf, &deviceKey.PublicKey, deviceKey)
+			if err != nil {
+				t.Fatal(err)
+			}
+			issued := signer
+			signer, err = x509.ParseCertificate(raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			signature := sign(good)
+			signer = issued
+			// The same key with a different certificate is not the enrolled leaf.
+			sendRequest(checkin, good, signature, nil, 400)
+			assertState(0, "")
+			hash := sha256.Sum256(raw)
+			exec(`INSERT INTO mdm_scep_identities(certificate_sha256,certificate_der,expires_at,device_channel_id) VALUES($1,$2,$3,$4)`, hash[:], raw, leaf.NotAfter, authenticate.UDID)
+			exec(`INSERT INTO mdm_certificate_auth_associations(device_channel_id,certificate_sha256) VALUES($1,$2)`, authenticate.UDID, hash[:])
+			sendRequest(checkin, []byte("changed"), signature, nil, 400)
+			assertState(0, "")
+			sendRequest(checkin, good, signature, nil, 400)
+			assertState(1, "certificate")
+			sendRequest(checkin, good, sign(good), nil, 200)
+			assertState(0, "")
+			exec(`DELETE FROM mdm_certificate_auth_associations WHERE certificate_sha256=$1`, hash[:])
+			exec(`DELETE FROM mdm_scep_identities WHERE certificate_sha256=$1`, hash[:])
+		}
+		verifier, err := mdmboundary.NewSignatureVerifier(0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		serviceErrors := mdmboundary.WatchCheckIns(pool, checkinpkg.NewHandler(checkinpkg.HandlerConfig{Verifier: verifier, Service: degradedCheckIn{}}))
+		for _, tc := range []struct {
+			handler http.Handler
+			message any
+			status  int
+		}{
+			{serviceErrors, &mdm.DeclarativeManagement{Enrollment: authenticate.Enrollment, MessageType: mdm.MessageType{MessageType: "DeclarativeManagement"}, Endpoint: "declaration/configuration/missing"}, 404},
+			{router, &mdm.GetToken{Enrollment: authenticate.Enrollment, MessageType: mdm.MessageType{MessageType: "GetToken"}, TokenServiceType: "unsupported"}, 400},
+			{router, &mdm.GetToken{Enrollment: authenticate.Enrollment, MessageType: mdm.MessageType{MessageType: "GetToken"}, TokenServiceType: "com.apple.watch.pairing", TokenParameters: &mdm.TokenParameters{}}, 400},
+		} {
+			body, err := plist.Marshal(tc.message)
+			if err != nil {
+				t.Fatal(err)
+			}
+			target = tc.handler
+			sendRequest(checkin, body, sign(body), nil, tc.status)
+		}
+		target = router
+		assertState(0, "")
+		// The initial network login precedes any user TokenUpdate.
+		login := &mdm.UserAuthenticate{Enrollment: mdm.Enrollment{UDID: authenticate.UDID, UserID: uuid.NewString()}, MessageType: mdm.MessageType{MessageType: "UserAuthenticate"}}
+		for range 2 {
+			if code, body := send(login); code != http.StatusGone || len(body) != 0 {
+				t.Errorf("UserAuthenticate returned %d with %d bytes, want empty 410", code, len(body))
+			}
+		}
+		assertState(0, "")
+		for _, invalid := range []mdm.Enrollment{
+			{UDID: "different-device", UserID: login.UserID},
+			{UDID: authenticate.UDID},
+			{UDID: authenticate.UDID, UserID: login.UserID, EnrollmentID: "mixed"},
+		} {
+			other := *login
+			other.Enrollment = invalid
+			if code, _ := send(&other); code != 400 {
+				t.Fatalf("invalid UserAuthenticate returned %d", code)
+			}
+		}
+		unsolicited := *login
+		unsolicited.DigestResponse = "unsolicited"
+		if code, _ := send(&unsolicited); code != 400 {
+			t.Fatalf("unsolicited digest returned %d", code)
+		}
+		assertState(0, "")
+		bad := []byte("not a property list")
+		sendRequest(checkin, bad, sign(bad), nil, 400)
+		assertState(1, "")
+		for range 3 {
+			sendRequest(connect, bad, sign(bad), nil, 400)
+		}
+		assertState(1, "request")
+		if code, _ := send(login); code != http.StatusGone {
+			t.Fatalf("UserAuthenticate returned %d", code)
+		}
+		assertState(1, "request")
+		target = serviceErrors
+		sendRequest(checkin, good, sign(good), nil, 200)
+		assertState(1, "request")
+		target = router
+		sendRequest(checkin, nil, "", nil, 400)
+		assertState(1, "request")
+		sendRequest(checkin, good, sign(good), nil, 200)
+		assertState(0, "")
+		// The signer still proves possession when the issued identity expires.
+		if _, err := harness.MigrationPool().Exec(ctx, `UPDATE mdm_scep_identities SET expires_at=clock_timestamp() WHERE device_channel_id=$1`, authenticate.UDID); err != nil {
+			t.Fatal(err)
+		}
+		sendRequest(checkin, good, sign(good), nil, 400)
+		assertState(1, "certificate")
+		if _, err := harness.MigrationPool().Exec(ctx, `UPDATE mdm_scep_identities SET expires_at=$2 WHERE device_channel_id=$1`, authenticate.UDID, signer.NotAfter); err != nil {
+			t.Fatal(err)
+		}
+		idle, err := plist.Marshal(map[string]any{"UDID": authenticate.UDID, "Status": "Idle"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sendRequest(connect, idle, sign(idle), nil, 200)
+		assertState(0, "")
+	})
 	commandUUID := uuid.NewString()
 	commandRaw, err := plist.Marshal(map[string]any{"CommandUUID": commandUUID, "Command": map[string]any{"RequestType": "DeviceInformation", "Queries": []string{"DeviceName"}}})
 	if err != nil {

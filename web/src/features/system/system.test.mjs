@@ -440,6 +440,20 @@ test('the nodes client reads the closed registry view and refuses anything else'
     await assert.rejects(readNodes(body), name)
 })
 
+test('the System page explains sign-in checks and what needs a host monitor', async () => {
+  const view = await readNodes({
+    ...singleNodeView,
+    warnings: ['sign-in-discovery-unavailable'],
+  })
+  const html = renderToStaticMarkup(
+    createElement(ControlPlaneNodesView, { view }),
+  )
+  assert.match(html, /sign-in provider/i)
+  assert.match(html, /DNS and TLS/)
+  assert.match(html, /backup/i)
+  assert.match(html, /free space/i)
+})
+
 test('one node shows one row and no warning', () => {
   const html = renderToStaticMarkup(
     createElement(ControlPlaneNodesView, { view: singleNodeView }),
@@ -517,5 +531,16 @@ test('a node reads by whether it still answers, then by its state', () => {
     const sentence = nodeWarningSentence(warning)
     assert.equal(typeof sentence, 'string', warning)
     assert.match(sentence, /^[A-Z].*\.$/u, warning)
+  }
+})
+
+test('System counts affected devices once and rejects invalid refusal counts', async () => {
+  const view = await readNodes({ ...singleNodeView, refusedDeviceCount: 1 })
+  const html = renderToStaticMarkup(
+    createElement(ControlPlaneNodesView, { view }),
+  )
+  assert.equal(html.match(/1 device has a check-in warning/gu)?.length, 1)
+  for (const refusedDeviceCount of [-1, 0, 1.1, '2', null]) {
+    await assert.rejects(readNodes({ ...singleNodeView, refusedDeviceCount }))
   }
 })

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -48,11 +49,13 @@ const (
 // head advance.
 type Service struct {
 	refreshTimeout time.Duration
-	pool           *pgxpool.Pool
-	mapper         Mapper
-	provider       Provider
-	enricher       ExploitationEnricher
-	publisher      notification.TransactionalPublisher
+	// A restart can repeat a cleanup page. Eligibility always comes from the database.
+	pruneAfter atomic.Pointer[uuid.UUID]
+	pool       *pgxpool.Pool
+	mapper     Mapper
+	provider   Provider
+	enricher   ExploitationEnricher
+	publisher  notification.TransactionalPublisher
 }
 
 // AttachPublisher is called once during process wiring, before the scheduler
@@ -275,15 +278,25 @@ func (service *Service) publishAndPrune(ctx context.Context, sample refreshSampl
 func (service *Service) pruneSupersededAssessments(ctx context.Context) (int64, error) {
 	pruneCtx, cancel := context.WithTimeout(ctx, advisoryPruneTimeout)
 	defer cancel()
+	// Always visit the most recently superseded refresh. Use the rest of
+	// the page to walk older headers, including pages missed during outages.
+	after := service.pruneAfter.Load()
 	rows, err := service.pool.Query(pruneCtx, `WITH retained AS (
 	SELECT id FROM (SELECT id FROM advisory_refreshes ORDER BY completed_at DESC, id DESC LIMIT 1) AS newest
 	UNION
 	SELECT id FROM (SELECT DISTINCT ON (provider) id FROM advisory_refreshes WHERE provider_state = 'available' ORDER BY provider, completed_at DESC, id DESC) AS available
+), recent AS (
+ SELECT id FROM advisory_refreshes WHERE id NOT IN (SELECT id FROM retained)
+ ORDER BY completed_at DESC,id DESC LIMIT 1
+), backlog AS (
+ SELECT id FROM advisory_refreshes
+ WHERE id NOT IN (SELECT id FROM retained) AND id NOT IN (SELECT id FROM recent)
+ AND ($2::uuid IS NULL OR id>$2)
+ ORDER BY id LIMIT $1::int-1
 )
-SELECT id FROM advisory_refreshes
-WHERE id NOT IN (SELECT id FROM retained)
-ORDER BY completed_at DESC, id DESC
-LIMIT $1`, advisoryPruneRefreshes)
+SELECT id FROM (
+ SELECT 0 AS priority,id FROM recent UNION ALL SELECT 1,id FROM backlog
+) candidates ORDER BY priority,id`, advisoryPruneRefreshes, after)
 	if err != nil {
 		return 0, err
 	}
@@ -324,6 +337,12 @@ LIMIT $1`, advisoryPruneRefreshes)
 			}
 		}
 	}
+	var next *uuid.UUID
+	if len(superseded) == advisoryPruneRefreshes {
+		last := superseded[len(superseded)-1]
+		next = &last
+	}
+	service.pruneAfter.CompareAndSwap(after, next)
 	return pruned, nil
 }
 

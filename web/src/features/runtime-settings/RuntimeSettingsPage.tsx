@@ -1,3 +1,5 @@
+import { DocumentationLink } from '../../components/documentation-link'
+import { connectorGuideHrefs } from '../../lib/runbook-links'
 import { NativeSelect, Input, Textarea } from '@m7kni/ui'
 import { useEffect, useReducer, useState, type Dispatch } from 'react'
 import { Link, useLocation } from 'react-router'
@@ -505,6 +507,16 @@ function SettingsPanel({
           aria-label={group.label}
         >
           <h3>{group.label}</h3>
+          {group.group === 'account-driven-enrolment' ? (
+            <p>
+              <DocumentationLink href={connectorGuideHrefs.accountDriven}>
+                Check account-driven enrolment setup
+              </DocumentationLink>{' '}
+              for your account domain and directory. On the iPhone or iPad, open
+              Settings › General › VPN &amp; Device Management and tap Sign In
+              to Work or School Account.
+            </p>
+          ) : null}
           {groupEditor(group.group) !== null ? (
             <p data-testid="runtime-settings-group-editor">
               <Link to={groupEditor(group.group) ?? ''}>

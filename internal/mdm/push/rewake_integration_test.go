@@ -523,3 +523,31 @@ func (f *rewakeFixture) sweep(now time.Time) {
 		f.t.Fatal(err)
 	}
 }
+
+func TestPostgresRewakeContinuesPastFailedTarget(t *testing.T) {
+	t.Parallel()
+	f := newRewakeFixture(t)
+	f.dispatch(true)
+	_, due := f.deadline()
+	ctx := t.Context()
+	// An earlier disabled target needs a deletion, which fails. The later,
+	// healthy target still needs its ordinary wake in this pass.
+	if _, err := f.h.MigrationPool().Exec(ctx, `WITH device AS (
+	INSERT INTO mdm_devices(device_channel_id) VALUES('disabled') RETURNING device_channel_id
+	), enrolment AS (
+	INSERT INTO mdm_enrolments(id,normalised_id,device_channel_id,enrolment_type,enabled)
+	SELECT gen_random_uuid(),device_channel_id,device_channel_id,'device',false FROM device RETURNING id
+	) INSERT INTO mdm_push_rewakes(enrolment_id,accepted_at,due_at,delay_hours)
+	SELECT id,$1::timestamptz-interval '2 hours',$1::timestamptz-interval '1 hour',1 FROM enrolment`, due); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.h.MigrationPool().Exec(ctx, `CREATE FUNCTION fail_rewake_drop() RETURNS trigger LANGUAGE plpgsql AS $$
+	BEGIN RAISE EXCEPTION 'injected failure'; END $$;
+	CREATE TRIGGER fail_rewake_drop BEFORE DELETE ON mdm_push_rewakes FOR EACH ROW EXECUTE FUNCTION fail_rewake_drop()`); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.sweeper.sweep(ctx, f.h.ApplicationPool(), due); err == nil {
+		t.Fatal("missing failed re-wake")
+	}
+	f.assertWakes(1)
+}

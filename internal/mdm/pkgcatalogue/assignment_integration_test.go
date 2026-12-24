@@ -699,8 +699,8 @@ func TestDeliveryVerificationCountsOnlyTheItemsVersionField(t *testing.T) {
 	if got.LatestAttempt == nil || got.LatestAttempt.Outcome != "verified" {
 		t.Fatalf("the enterprise verifier's own reading = %+v; want verified (it matches either field)", got.LatestAttempt)
 	}
-	if got.State == pkgcatalogue.StateVerified || got.Observation.Version == nil || *got.Observation.Version != "199" || got.State != pkgcatalogue.StateRetryPending {
-		t.Fatalf("assignment after a verification on the other field = %+v; want retry-pending at observed 199", got)
+	if got.Observation.Version == nil || *got.Observation.Version != "199" || got.State != pkgcatalogue.StateAwaitingInventory {
+		t.Fatalf("assignment after a verification on the other field = %+v; want awaiting-inventory at observed 199", got)
 	}
 }
 

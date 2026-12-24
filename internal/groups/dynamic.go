@@ -1393,9 +1393,38 @@ func (service *Service) matchingEndpointVerdicts(ctx context.Context, tx pgx.Tx,
 	})
 }
 
+// The endpoint records its platform at enrolment. A rule that only asks
+// about platform can use the usual evaluator without fetching every device's
+// inventory, policy and hardware observations.
+func endpointPlatformVerdicts(ctx context.Context, tx pgx.Tx, rule Rule, opts verdictReadOptions) (map[uuid.UUID]Verdict, bool, error) {
+	rows, err := tx.Query(ctx, `SELECT id, platform FROM managed_endpoints
+		WHERE status='active' AND ($1::uuid[] IS NULL OR id=ANY($1::uuid[]))`, opts.subjects)
+	if err != nil {
+		return nil, false, verdictReadFailure{cause: err}
+	}
+	defer rows.Close()
+	ids := map[uuid.UUID]Verdict{}
+	for rows.Next() {
+		var id uuid.UUID
+		var platform string
+		if err := rows.Scan(&id, &platform); err != nil {
+			return nil, false, verdictReadFailure{cause: err}
+		}
+		ids[id] = opts.verdict(rule, CurrentFacts{Platform: platform})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, false, verdictReadFailure{cause: err}
+	}
+	return ids, true, nil
+}
+
 func (service *Service) readEndpointVerdicts(ctx context.Context, tx pgx.Tx, rule Rule, now time.Time, opts verdictReadOptions) (map[uuid.UUID]Verdict, bool, error) {
 	if opts.ordinaryInputsUnavailable(rule) {
 		return nil, false, nil
+	}
+	// Keep deadline-sensitive reads on the path that records fact expiry.
+	if opts.validUntil == nil && opts.maximumAge == 0 && !ruleUsesFact(rule, func(p Predicate) bool { return p.Fact != "platform" }) {
+		return endpointPlatformVerdicts(ctx, tx, rule, opts)
 	}
 	var deadlines []*time.Time
 	if opts.validUntil != nil {

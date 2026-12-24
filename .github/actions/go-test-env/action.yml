@@ -12,13 +12,17 @@ inputs:
     description: Use race for Go tests, plain for builds, or none for different compiler settings.
     required: false
     default: race
+  restore-fallback:
+    description: Restore an older compiler archive when the exact key is missing.
+    required: false
+    default: 'true'
 
 outputs:
   cache-key:
     description: Exact Go compiler key.
     value: ${{ steps.compiler.outputs.cache-key }}
   cache-hit:
-    description: Whether this compiler archive was restored.
+    description: Whether an exact compiler archive was restored.
     value: ${{ steps.compiler.outputs.cache-hit }}
   testcontainers-session-id:
     description: Unique Testcontainers session for the caller's final container sweep.
@@ -78,6 +82,7 @@ runs:
       uses: ./.github/actions/go-build-cache
       with:
         mode: ${{ github.job == 'go-test-scope' && 'none' || inputs.cache-mode }}
+        restore-fallback: ${{ inputs.restore-fallback }}
     - name: Install just
       if: ${{ runner.environment == 'github-hosted' }}
       uses: rknightion/.github/.github/actions/setup-just@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0

@@ -87,6 +87,26 @@ During a failover no node can write, so every node reports not ready and request
 the database, and scheduled work restarts on whichever node takes the lease next. Afterwards, check that
 **Settings > System** lists every node, and restart any node that stopped.
 
+### Clock changes
+
+Keep time synchronised on the database and every server. The registry heartbeat checks for a jump
+in the server clock and for disagreement with PostgreSQL. A difference of 30 seconds can invalidate
+node liveness. **Settings > System** and the health banner warn when either check fails.
+Check time synchronisation, then confirm that the scheduled work lease is held and that devices
+can check in. The warning clears after a stable interval and a successful heartbeat that confirms
+the clocks agree. The server logs both the incident and the recovery.
+
+### Disk space
+
+Monitor free space and quotas on the PostgreSQL data, WAL and tablespace volumes at the host or
+storage provider. Database size alone cannot tell BrewMDM how much space remains.
+
+When PostgreSQL reports a full disk during a request, the affected node logs one error and shows
+a warning in **Settings > System** and the health banner. The warning records what happened since
+the node started. A successful read cannot prove that writes work again. If you cannot sign in,
+check the server and database logs directly. Free space or extend the affected volume, verify that
+writes succeed and check the outcome of interrupted work before retrying it.
+
 ### Connection budget
 
 Divide the database's connection limit by the largest number of nodes that can run at once. An upgrade

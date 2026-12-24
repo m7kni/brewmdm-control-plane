@@ -1,4 +1,5 @@
 {
   "maximum_message_bytes": 1048576,
-  "maximum_operation_seconds": 60
+  "maximum_operation_seconds": 60,
+  "maximum_warning_write_milliseconds": 250
 }

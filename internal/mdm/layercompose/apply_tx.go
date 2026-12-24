@@ -116,6 +116,9 @@ func (a *Authoring) ApplyGroupPriorityTx(ctx context.Context, tx pgx.Tx, input G
 	if a == nil || tx == nil || input.ActorUserID == uuid.Nil || (input.ActorSessionID == uuid.Nil) == (input.TokenUseID == uuid.Nil) || input.GroupID == uuid.Nil || input.IdempotencyKey == "" {
 		return ErrInvalid
 	}
+	if err := validateGroupLayerPriority(int(input.Priority)); err != nil {
+		return err
+	}
 	if err := requireApplyAuthor(ctx, tx, input.ActorUserID); err != nil {
 		return err
 	}

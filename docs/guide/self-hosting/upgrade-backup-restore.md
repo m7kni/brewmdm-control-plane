@@ -204,7 +204,7 @@ every node.
   SCEP root stays offline. An [external enrolment CA](external-enrolment-ca.md) is backed up at that CA.
   The database holds only the connection to it, sealed under the data-encryption key.
   Take a new backup after you change the [policy signing key](../../backup-and-restore.md#policy-signing-key).
-  An older backup does not hold the new key, so Macs that enrolled under it would get no policy after a restore.
+  An older backup does not hold the new key, so agents that enrolled under it would get no policy after a restore.
 - **Runtime context:** Record the image digest, configuration, origins and secret references that
   go with the backup. Keep that record free of secret values. Store protected copies away from
   the application host so the same loss cannot remove both the instance and its recovery set.
@@ -246,11 +246,11 @@ permanently unreadable. Generate each key once, at install, and escrow it before
 | Item | Where it matters | If it is lost or regenerated |
 | --- | --- | --- |
 | Data-encryption wrapping key (and previous version while rotating) | Seals the data-encryption keys that protect stored credentials, including the push key | Everything sealed under it is unrecoverable. The server refuses to start on a mismatch. |
-| Policy wrapping key | Seals the key that signs every Mac's policy | Macs get no new policy. The server starts and logs the setting, and `recovery-check` fails. Restore the right value: that repairs every Mac. See [the policy signing key](../../backup-and-restore.md#policy-signing-key). |
+| Policy wrapping key | Seals the key that signs each agent’s policy | Agents get no new policy. The server starts and logs the setting, and `recovery-check` fails. Restore the original value for all agents. See [the policy signing key](../../backup-and-restore.md#policy-signing-key). |
 | SBOM attestation wrapping key, source ID and reference | Signed SBOM export | Earlier attestations cannot be opened or verified. |
 | Mail quota key | Per-recipient send quota | Every recipient's quota starts again. This is the least harmful loss. |
 | Sign-in attempt key | In-flight sign-in and step-up attempts, and the stored sign-in trust binding | Sign-in stops until you run the [binding change procedure](../../operator-guide.md#oidc-startup-binding). |
-| Pre-authorised enrolment keys | Blind enrolment lookups and wrapped responses | Pending pre-authorisations stop resolving. |
+| [Pre-authorised enrolment lookup key and version](../../operator-guide.md#pre-authorised-enrolment-custody) | Lookups for enrolment tokens, including Linux tokens | Restore every referenced key version. Even a spent token can prevent startup if its version is missing. |
 | Asset keyring | Credential assets served to devices | Stored credential assets cannot be opened. Keep the previous key until every envelope is rewrapped. |
 | Push private key and certificate (sealed in the database) | Waking enrolled devices | A replacement certificate can have a different topic, which orphans every enrolled device. See [push custody](../../mdm-push-custody.md#backup-and-recovery-contract). |
 | SCEP issuing key | Issuing and renewing device identities | No further issuance. Escrow a recovery copy. |

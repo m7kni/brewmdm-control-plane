@@ -26,6 +26,7 @@ import (
 type PackageStore struct {
 	root   *os.Root
 	bucket *packagebucket.Store
+	writes *packagebucket.WriteHealth
 }
 
 type packageMaterial struct {
@@ -70,6 +71,9 @@ func (store *PackageStore) Marker() storemarker.Marker {
 // UseBucket keeps the packages in bucket. Call it before the store serves.
 func (store *PackageStore) UseBucket(bucket *packagebucket.Store) { store.bucket = bucket }
 
+// WatchWrites reports failures to this node's administrator view.
+func (store *PackageStore) WatchWrites(writes *packagebucket.WriteHealth) { store.writes = writes }
+
 // Identity is the identity of the storage every node must share: the bucket,
 // or the directory where there is none.
 func (store *PackageStore) Identity() storemarker.Identity {
@@ -113,18 +117,25 @@ func (store *PackageStore) Store(expected packageMaterial, source io.Reader) err
 	if source == nil {
 		return ErrUnavailable
 	}
-	return store.receive(expected, func(file *os.File) error {
+	var uploaded bool
+	err := store.receive(expected, func(file *os.File) error {
 		if err := copyPackage(file, source, expected); err != nil {
 			return err
 		}
 		if store.bucket == nil {
 			return nil
 		}
-		if err := store.bucket.Put(expected.digest, file, int64(expected.size)); err != nil { // #nosec G115 -- receive bounds expected.size by the manifest maximum.
-			return ErrUnavailable
+		var err error
+		uploaded, err = store.bucket.PutWithResult(expected.digest, file, int64(expected.size)) // #nosec G115 -- receive bounds expected.size by the manifest maximum.
+		if err != nil {
+			return packagebucket.WriteFailure(ErrUnavailable, err)
 		}
 		return nil
 	})
+	if store != nil && (err != nil || uploaded) {
+		store.writes.Observe(err)
+	}
+	return err
 }
 
 // receive fills a private file and makes it the directory's object.
@@ -139,7 +150,7 @@ func (store *PackageStore) receive(expected packageMaterial, fill func(*os.File)
 	temporaryName := ".package-" + temporary.String()
 	file, err := store.root.OpenFile(temporaryName, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
-		return ErrUnavailable
+		return packagebucket.WriteFailure(ErrUnavailable, err)
 	}
 	removeTemporary := true
 	defer func() {
@@ -152,8 +163,8 @@ func (store *PackageStore) receive(expected packageMaterial, fill func(*os.File)
 	if err := fill(file); err != nil {
 		return err
 	}
-	if err := file.Sync(); err != nil || file.Close() != nil {
-		return ErrUnavailable
+	if err := errors.Join(file.Sync(), file.Close()); err != nil {
+		return packagebucket.WriteFailure(ErrUnavailable, err)
 	}
 	name := hex.EncodeToString(expected.digest[:])
 	if err := store.publish(temporaryName, name, expected); err != nil {
@@ -226,25 +237,12 @@ func openedPackageMatches(listed, opened os.FileInfo, statErr error, size uint64
 	return openedSize >= 0 && uint64(openedSize) == size // #nosec G115 -- negativity is rejected before conversion.
 }
 
-type packageDestination struct {
-	writer io.Writer
-	failed bool
-}
-
-func (destination *packageDestination) Write(p []byte) (int, error) {
-	n, err := destination.writer.Write(p)
-	if err != nil || n != len(p) {
-		destination.failed = true
-	}
-	return n, err
-}
-
 func copyPackage(destination io.Writer, source io.Reader, expected packageMaterial) error {
-	tracked := &packageDestination{writer: destination}
+	tracked := &packagebucket.Destination{Writer: destination}
 	hash := sha256.New()
 	count, copyErr := io.Copy(io.MultiWriter(tracked, hash), io.LimitReader(source, int64(expected.size)+1)) // #nosec G115 -- Store bounds expected.size by the manifest maximum before calling here.
-	if tracked.failed {
-		return ErrUnavailable
+	if tracked.Err != nil {
+		return packagebucket.WriteFailure(ErrUnavailable, tracked.Err)
 	}
 	if copyErr != nil || count != int64(expected.size) || !equalDigest(hash.Sum(nil), expected.digest[:]) { // #nosec G115 -- Store bounds expected.size by the manifest maximum before calling here.
 		return ErrInvalidInput
@@ -253,23 +251,27 @@ func copyPackage(destination io.Writer, source io.Reader, expected packageMateri
 }
 
 func (store *PackageStore) publish(temporaryName, name string, expected packageMaterial) error {
-	if err := store.root.Link(temporaryName, name); err != nil {
-		if !errors.Is(err, os.ErrExist) {
-			return ErrUnavailable
+	linkErr := store.root.Link(temporaryName, name)
+	if linkErr != nil {
+		if !errors.Is(linkErr, os.ErrExist) {
+			return packagebucket.WriteFailure(ErrUnavailable, linkErr)
 		}
 		// Another upload, perhaps on another node, published these bytes first.
 		existing, err := store.openLocal(expected)
 		switch {
 		case err == nil:
 			if err := existing.Close(); err != nil {
-				return ErrUnavailable
+				return packagebucket.WriteFailure(ErrUnavailable, err)
 			}
 		case store.bucket == nil:
 			return err
 		default:
 			// Only this node's copy is damaged, and these bytes are the bucket's.
-			if store.root.Remove(name) != nil || store.root.Link(temporaryName, name) != nil {
-				return ErrUnavailable
+			if err := store.root.Remove(name); err != nil {
+				return packagebucket.WriteFailure(ErrUnavailable, err)
+			}
+			if err := store.root.Link(temporaryName, name); err != nil {
+				return packagebucket.WriteFailure(ErrUnavailable, err)
 			}
 		}
 	}
@@ -279,20 +281,29 @@ func (store *PackageStore) publish(temporaryName, name string, expected packageM
 		return err
 	}
 	if err := store.root.Remove(temporaryName); err != nil {
-		return ErrUnavailable
+		return packagebucket.WriteFailure(ErrUnavailable, err)
 	}
-	return store.syncRoot()
+	if err := store.syncRoot(); err != nil {
+		return err
+	}
+	// With a bucket the directory is only a cache. A local link cannot
+	// demonstrate that the bucket has started accepting writes again.
+	if store.bucket == nil && linkErr == nil {
+		store.writes.Observe(nil)
+	}
+	return nil
 }
 
 func (store *PackageStore) syncRoot() error {
 	directory, err := store.root.Open(".")
 	if err != nil {
-		return ErrUnavailable
+		return packagebucket.WriteFailure(ErrUnavailable, err)
 	}
 	syncErr := directory.Sync()
 	closeErr := directory.Close()
 	if syncErr != nil || closeErr != nil {
-		return ErrUnavailable
+		err = errors.Join(syncErr, closeErr)
+		return packagebucket.WriteFailure(ErrUnavailable, err)
 	}
 	return nil
 }

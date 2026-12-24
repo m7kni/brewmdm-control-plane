@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -152,7 +153,7 @@ func Sweep(ctx context.Context, pool *pgxpool.Pool, limit int) (int, error) {
 		}
 		settled++
 	}
-	return settled, failures
+	return settled, mdm.TargetFailures(failures)
 }
 
 // settleOne stamps outcomes with database time, the clock mdm_commands.created_at

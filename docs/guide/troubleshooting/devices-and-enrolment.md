@@ -5,6 +5,10 @@ reader: operator
 
 # Devices and enrolment
 
+## A Linux machine has not reported
+
+Check **Devices > All devices** for the host name and Linux platform. On the machine, run `sudo brewmdm status` to check the stored enrolment and `sudo systemctl status brewmdm-report.service` to check inventory reporting. A used token can mean that enrolment succeeded even if the first report failed. Check that Homebrew is installed before you retry. See [Linux enrolment and recovery](../getting-started/index.md#enrol-a-linux-machine).
+
 ## An enrolment download failed
 
 For an invitation, open the original link in Safari. Check **Enrolment links**

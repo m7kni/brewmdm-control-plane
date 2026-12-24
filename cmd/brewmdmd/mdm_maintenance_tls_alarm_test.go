@@ -3,8 +3,11 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"errors"
 	"log/slog"
+	"net/http/httptest"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -12,6 +15,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/config"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/credentialalarm"
+	"github.com/m7kni/brewmdm-control-plane/internal/nodes"
 )
 
 type maintenanceTLSSource struct {
@@ -53,6 +57,40 @@ func TestMDMMaintenanceComposesTheTLSChainAlarm(t *testing.T) {
 	}
 }
 
+// Probe the device endpoint even when the console certificate is untrusted.
+// The test servers use self-signed certificates, so observe the ClientHello.
+func TestMaintenanceWatchesTheDeviceOriginWithOrWithoutAssets(t *testing.T) {
+	pool, err := pgxpool.New(t.Context(), "postgres://composition@127.0.0.1:1/composition")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	console := httptest.NewTLSServer(nil)
+	defer console.Close()
+	assets := httptest.NewTLSServer(nil)
+	defer assets.Close()
+	var contacted atomic.Bool
+	device := httptest.NewUnstartedServer(nil)
+	device.TLS = &tls.Config{MinVersion: tls.VersionTLS12, GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) {
+		contacted.Store(true)
+		return nil, nil
+	}}
+	device.StartTLS()
+	defer device.Close()
+	for _, asset := range []string{"", assets.URL} {
+		contacted.Store(false)
+		process := config.Config{PublicOrigin: console.URL, MDM: &config.MDMConfig{DeviceOrigin: device.URL, AssetOrigin: asset}}
+		service, err := newMDMMaintenanceRuntime(process, pool, audit.NewPostgresAppender(), nil, &countingPublisher{}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = service.(*periodicMDMMaintenanceRunner).tlsExpiry.ChainExpiry(t.Context())
+		if !errors.Is(err, credentialalarm.ErrTLSChainUnverified) || !contacted.Load() {
+			t.Errorf("device contacted = %t, err = %v with asset origin %q", contacted.Load(), err, asset)
+		}
+	}
+}
+
 // The TLS chain observation runs at most once per interval, alarms through
 // the shared catalogue entry, and a failed observation never ends the
 // runner: it logs one fixed warning with the closed cause class only.
@@ -66,6 +104,7 @@ func TestMDMMaintenanceSweepPacesAndSurvivesTLSChainObservations(t *testing.T) {
 		t.Fatal(err)
 	}
 	runner := service.(*periodicMDMMaintenanceRunner)
+	runner.localHealth = new(nodes.LocalHealth)
 	publisher := &countingPublisher{}
 	fake := &maintenanceTLSSource{err: errors.Join(credentialalarm.ErrTLSChainUnverified, errors.New("x509: certificate is valid for console.secret.example, not assets"))}
 	runner.tlsExpiry, runner.tlsPublisher, runner.tlsProbeInterval = fake, publisher, time.Hour
@@ -73,6 +112,9 @@ func TestMDMMaintenanceSweepPacesAndSurvivesTLSChainObservations(t *testing.T) {
 		if err := runner.sweep(ctx); err != nil {
 			t.Fatalf("tick %d: sweep returned %v, want nil", tick, err)
 		}
+	}
+	if !runner.localHealth.TLSUnobserved.Load() {
+		t.Fatal("failed observation omitted from node health")
 	}
 	if fake.reads != 1 {
 		t.Fatalf("observations=%d within one interval, want 1", fake.reads)
@@ -99,6 +141,9 @@ func TestMDMMaintenanceSweepPacesAndSurvivesTLSChainObservations(t *testing.T) {
 		if err := runner.sweep(ctx); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if runner.localHealth.TLSUnobserved.Load() {
+		t.Fatal("recovered observation still shows as unverified")
 	}
 	if fake.reads != 3 || len(publisher.events) != 2 || !bytes.HasPrefix([]byte(publisher.events[1]), []byte("mdm.credential.expiring:")) {
 		t.Fatalf("reads=%d published=%v, want one more observation and one more alarm", fake.reads, publisher.events)

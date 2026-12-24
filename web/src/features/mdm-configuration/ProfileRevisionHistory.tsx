@@ -1,3 +1,4 @@
+import { AssignProfileToGroup } from './AssignProfileToGroup'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { NotFoundPage } from '../../app/NotFoundPage'
@@ -135,7 +136,12 @@ export function ProfileRevisionHistory({
       title={identifier}
       actions={
         hasCapability('operations.read') ? (
-          <SavedProfileDownloadButton profileId={profile.id} />
+          <>
+            {profile.reinstall !== null ? (
+              <AssignProfileToGroup profileId={profile.id} name={identifier} />
+            ) : null}
+            <SavedProfileDownloadButton profileId={profile.id} />
+          </>
         ) : undefined
       }
     >

@@ -10,10 +10,11 @@ import {
   type MaintenanceHealthDomain,
 } from '../../admin-api'
 import type { AvailabilityBaseline } from './availability-baseline-api'
-import type {
-  ControlPlaneNode,
-  ControlPlaneNodeWarning,
-  ControlPlaneNodes,
+import {
+  localWarningMessages,
+  type ControlPlaneNode,
+  type ControlPlaneNodeWarning,
+  type ControlPlaneNodes,
 } from './nodes-api'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import {
@@ -27,7 +28,10 @@ import {
   type StatusWordStatus,
   type TableColumn,
 } from '../../components'
-import { hasCurrentMaintenanceFailure } from '../../lib/maintenance-health'
+import {
+  checkInWarningSentence,
+  hasCurrentMaintenanceFailure,
+} from '../../lib/maintenance-health'
 import { useConsoleQuery } from '../../lib/use-console-query'
 import './system.css'
 
@@ -288,6 +292,7 @@ export function nodeStateReading(
 }
 
 const nodeWarningText: Record<ControlPlaneNodeWarning, string> = {
+  ...localWarningMessages,
   'mixed-release':
     'Nodes are running different releases. This is expected during an upgrade and clears when every node runs the new release.',
   'configuration-differs':
@@ -357,6 +362,12 @@ export function ControlPlaneNodesView({
 }) {
   return (
     <>
+      {view.refusedDeviceCount !== undefined && (
+        <StatusWord
+          status="warn"
+          note={checkInWarningSentence(view.refusedDeviceCount)}
+        />
+      )}
       {view.warnings.length === 0 ? null : (
         <ul className="system-node-warnings">
           {view.warnings.map((warning) => (
@@ -373,6 +384,11 @@ export function ControlPlaneNodesView({
         rowKey={(node) => node.nodeId}
         empty="No node has registered yet."
       />
+      <p>
+        Check free space on the database host and the age of the latest
+        successful backup in your storage and backup tools. These checks are
+        outside the server’s view.
+      </p>
     </>
   )
 }
@@ -415,7 +431,10 @@ function ControlPlaneNodesPanel({ refresh }: { readonly refresh: number }) {
       ) : current === null ? (
         <p role="status">Loading control plane nodes…</p>
       ) : current.view === null ? (
-        <p role="alert">Control plane nodes unavailable. Refresh to retry.</p>
+        <p role="alert">
+          Control plane nodes unavailable. Check the server logs and confirm
+          that the server can write to the primary database, then refresh.
+        </p>
       ) : (
         <ControlPlaneNodesView view={current.view} />
       )}

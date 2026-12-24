@@ -348,42 +348,33 @@ func (s *Service) updateDevices(ctx context.Context, tx pgx.Tx, now time.Time, h
 	if err := tx.QueryRow(ctx, `SELECT `+latestActiveGroupIDs).Scan(&selector.ids); err != nil {
 		return nil, nil, err
 	}
-	after := uuid.Nil
-	for {
-		pageLimit := min(s.limits.PageItems, s.limits.Targets+1-uint64(len(found)))
-		rows, err := tx.Query(ctx, `SELECT e.id,COALESCE(d.serial_number,e.id::text),d.platform,fact.value,fact.observed_at,EXISTS(SELECT 1 FROM mdm_device_escrow escrow WHERE escrow.device_channel_id=e.device_channel_id AND escrow.token_kind='bootstrap'), CASE WHEN d.platform='macos' AND $4 THEN `+latestCorrelatedAgent+` END
+	rows, err := tx.Query(ctx, `SELECT e.id,COALESCE(d.serial_number,e.id::text),d.platform,fact.value,fact.observed_at,EXISTS(SELECT 1 FROM mdm_device_escrow escrow WHERE escrow.device_channel_id=e.device_channel_id AND escrow.token_kind='bootstrap'), CASE WHEN d.platform='macos' AND $4 THEN `+latestCorrelatedAgent+` END
 FROM mdm_enrolments e JOIN mdm_devices d USING(device_channel_id)
 LEFT JOIN mdm_inventory_facts fact ON fact.enrolment_id=e.id AND fact.path=$2
 WHERE `+latestEnrolmentPredicate+`
 AND e.id>$3
-ORDER BY e.id LIMIT $1`, signedBound(pageLimit), bootstrapRequiredFactPath, after, len(selector.ids) > 0)
-		if err != nil {
+ORDER BY e.id LIMIT $1`, signedBound(s.limits.Targets+1), bootstrapRequiredFactPath, uuid.Nil, len(selector.ids) > 0)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	for rows.Next() {
+		var item row
+		if err = rows.Scan(&item.id, &item.name, &item.platform, &item.required, &item.observed, &item.escrowed, &item.agent); err != nil {
+			rows.Close()
 			return nil, nil, err
 		}
-		pageCount := uint64(0)
-		for rows.Next() {
-			var item row
-			if err = rows.Scan(&item.id, &item.name, &item.platform, &item.required, &item.observed, &item.escrowed, &item.agent); err != nil {
-				rows.Close()
-				return nil, nil, err
-			}
-			found = append(found, item)
-			pageCount++
-			after = item.id
-		}
-		err = rows.Err()
-		rows.Close()
-		if err != nil {
-			return nil, nil, err
-		}
-		if uint64(len(found)) > s.limits.Targets {
-			found = found[:s.limits.Targets]
-			*complete = false
-			break
-		}
-		if pageCount < pageLimit {
-			break
-		}
+		found = append(found, item)
+
+	}
+	err = rows.Err()
+	rows.Close()
+	if err != nil {
+		return nil, nil, err
+	}
+	if uint64(len(found)) > s.limits.Targets {
+		found = found[:s.limits.Targets]
+		*complete = false
 	}
 	known := map[softwareupdate.PolicyRef]bool{}
 	for _, head := range heads {
@@ -394,10 +385,75 @@ ORDER BY e.id LIMIT $1`, signedBound(pageLimit), bootstrapRequiredFactPath, afte
 	for _, head := range heads {
 		sourceBytes += uint64(len(head.Payload))
 	}
+	if len(found) == 0 {
+		return []softwareupdate.DeviceInput{}, effectiveOnly, nil
+	}
+	ids := make([]uuid.UUID, 0, len(found))
+	var macs, phones []uuid.UUID
+	byDevice := make(map[uuid.UUID][]softwareupdate.PolicyRef, len(found))
+	for _, item := range found {
+		ids = append(ids, item.id)
+		byDevice[item.id] = []softwareupdate.PolicyRef{}
+		if item.platform == "ios" {
+			phones = append(phones, item.id)
+		} else {
+			macs = append(macs, item.id)
+		}
+	}
+	roles, err := readProfileRoles(ctx, tx, macs)
+	if err != nil {
+		return nil, nil, err
+	}
+	mobile, err := readIOSUpdateTargets(ctx, tx, phones)
+	if err != nil {
+		return nil, nil, err
+	}
+	facts, err := softwareupdate.ReadDeviceUpdateFactsManyTx(ctx, tx, ids)
+	if err != nil {
+		return nil, nil, err
+	}
+	// The revision in effect on this device, not the workload's desired head:
+	// an audited override can leave the device on the prior revision.
+	effective, err := tx.Query(ctx, `SELECT head.enrolment_id,head.workload_id::text,r.id::text,r.body,EXISTS(SELECT 1 FROM mdm_cohort_desired_heads desired WHERE desired.workload_id=head.workload_id AND desired.revision_id=r.id) FROM mdm_cohort_target_heads head JOIN mdm_cohort_desired_revisions r ON r.id=head.effective_revision_id WHERE head.enrolment_id=ANY($1::uuid[]) AND head.desired_present AND r.kind=$2 ORDER BY head.enrolment_id,head.workload_id`, ids, string(UpdateWorkload))
+	if err != nil {
+		return nil, nil, err
+	}
+	for effective.Next() {
+		var enrolment uuid.UUID
+		var workload, revisionID string
+		var raw []byte
+		var isHead bool
+		if err = effective.Scan(&enrolment, &workload, &revisionID, &raw, &isHead); err != nil {
+			effective.Close()
+			return nil, nil, err
+		}
+		ref := softwareupdate.PolicyRef{WorkloadID: workload, RevisionID: revisionID}
+		byDevice[enrolment] = append(byDevice[enrolment], ref)
+		if known[ref] {
+			continue
+		}
+		sourceBytes += uint64(len(raw))
+		if sourceBytes > s.limits.ResponseBytes {
+			effective.Close()
+			return nil, nil, ErrUnavailable
+		}
+		policy, err := policyInput(revisionID, raw, isHead)
+		if err != nil {
+			effective.Close()
+			return nil, nil, err
+		}
+		known[ref] = true
+		effectiveOnly = append(effectiveOnly, policy)
+	}
+	err = effective.Err()
+	effective.Close()
+	if err != nil {
+		return nil, nil, err
+	}
 	devices := make([]softwareupdate.DeviceInput, 0, len(found))
 	var until time.Time
 	for _, item := range found {
-		device := softwareupdate.DeviceInput{ID: item.id.String(), Name: item.name, BootstrapFactObservedAt: item.observed, BootstrapEscrowed: item.escrowed, Effective: []softwareupdate.PolicyRef{}}
+		device := softwareupdate.DeviceInput{ID: item.id.String(), Name: item.name, BootstrapFactObservedAt: item.observed, BootstrapEscrowed: item.escrowed, Effective: byDevice[item.id], Facts: facts[item.id]}
 		// Only a JSON boolean is evidence; null, strings and numbers stay unknown.
 		var required *bool
 		if item.required != nil && json.Unmarshal(item.required, &required) == nil && required != nil {
@@ -405,17 +461,15 @@ ORDER BY e.id LIMIT $1`, signedBound(pageLimit), bootstrapRequiredFactPath, afte
 		}
 		if item.platform == "ios" {
 			device.Role = softwareupdate.LatestIOSRole
-			_, refusal, err := readIOSUpdateTarget(ctx, tx, item.id)
-			if err != nil {
-				return nil, nil, err
+			target, ok := mobile[item.id]
+			if !ok {
+				return nil, nil, ErrUnavailable
 			}
+			refusal := target.refusal
 			device.UpdateRefusal = refusal
 			device.NeedsDeclarativeEnablement = refusal == mdm.IOSCohortUpdateDDMNotEnabled
 		} else {
-			role, _, err := ReadCurrentProfileRoleTx(ctx, tx, item.id)
-			if err != nil {
-				return nil, nil, err
-			}
+			role := roles[item.id].role
 			if role.Current {
 				device.Role = role.Role
 				device.LatestGroup, err = selector.winner(ctx, tx, s, item.id, item.agent, now, &until)
@@ -423,57 +477,6 @@ ORDER BY e.id LIMIT $1`, signedBound(pageLimit), bootstrapRequiredFactPath, afte
 					return nil, nil, err
 				}
 			}
-		}
-		// The revision in effect on this device, not the workload's desired head:
-		// an audited override can leave the device on the prior revision.
-		effective, err := tx.Query(ctx, `SELECT head.workload_id::text,r.id::text,r.body,EXISTS(SELECT 1 FROM mdm_cohort_desired_heads desired WHERE desired.workload_id=head.workload_id AND desired.revision_id=r.id) FROM mdm_cohort_target_heads head JOIN mdm_cohort_desired_revisions r ON r.id=head.effective_revision_id WHERE head.enrolment_id=$1 AND head.desired_present AND r.kind=$2 ORDER BY head.workload_id`, item.id, string(UpdateWorkload))
-		if err != nil {
-			return nil, nil, err
-		}
-		for effective.Next() {
-			var workload, revisionID string
-			var raw []byte
-			var isHead bool
-			if err = effective.Scan(&workload, &revisionID, &raw, &isHead); err != nil {
-				effective.Close()
-				return nil, nil, err
-			}
-			ref := softwareupdate.PolicyRef{WorkloadID: workload, RevisionID: revisionID}
-			device.Effective = append(device.Effective, ref)
-			if known[ref] {
-				continue
-			}
-			sourceBytes += uint64(len(raw))
-			if sourceBytes > s.limits.ResponseBytes {
-				effective.Close()
-				return nil, nil, ErrUnavailable
-			}
-			policy, err := policyInput(revisionID, raw, isHead)
-			if err != nil {
-				effective.Close()
-				return nil, nil, err
-			}
-			known[ref] = true
-			effectiveOnly = append(effectiveOnly, policy)
-		}
-		err = effective.Err()
-		effective.Close()
-		if err != nil {
-			return nil, nil, err
-		}
-		// Content the reader refuses (decode, provenance) leaves this device's
-		// facts unknown; a database or context failure aborts the transaction and
-		// is returned instead of being read as "no evidence".
-		facts, err := softwareupdate.ReadDeviceUpdateFactsTx(ctx, tx, item.id)
-		var database *pgconn.PgError
-		if errors.As(err, &database) {
-			return nil, nil, err
-		}
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return nil, nil, ctxErr
-		}
-		if err == nil {
-			device.Facts = &facts
 		}
 		devices = append(devices, device)
 	}

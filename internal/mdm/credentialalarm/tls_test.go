@@ -159,6 +159,22 @@ func TestOriginProbeObservesAnExpiredChainButRefusesAnUnverifiedOne(t *testing.T
 
 // Every origin is observed and the earliest expiry wins: the asset origin's
 // chain can expire before the console origin's.
+func TestOriginProbeDetectsDeviceCertificateExpiringTonight(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	day := 24 * time.Hour
+	roots := x509.NewCertPool()
+	var origins []string
+	for _, lifetime := range []time.Duration{4 * time.Hour, 100 * day, 80 * day} {
+		chain := newTestChain(t, now, now.Add(300*day), now.Add(-day), now.Add(lifetime))
+		roots.AddCert(chain.root.certificate)
+		origins = append(origins, chain.serve(t))
+	}
+	expiry, err := probeFor(t, roots, now, origins...).ChainExpiry(t.Context())
+	if err != nil || !expiry.Equal(now.Add(4*time.Hour)) {
+		t.Fatalf("three-origin expiry = %s, %v", expiry, err)
+	}
+}
+
 func TestOriginProbeTakesTheEarliestAcrossOrigins(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	day := 24 * time.Hour

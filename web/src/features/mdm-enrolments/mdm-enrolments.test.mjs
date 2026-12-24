@@ -4789,3 +4789,43 @@ test('a revealed password warns when the Mac has not confirmed a change', () => 
   assert.doesNotMatch(uncertain, /state current/)
   assert.doesNotMatch(render('current', 'Current'), /either password/)
 })
+
+test('an enrolment shows a single actionable check-in warning until recovery', () => {
+  const detail = recordDetail()
+  for (const [checkInWarning, cause] of [
+    ['certificate', /certificate/u],
+    ['request', /repeatedly/u],
+  ]) {
+    const html = renderRecord({ ...detail, checkInWarning })
+    assert.equal(html.match(/Check-in refused/gu)?.length, 1)
+    assert.match(html, cause)
+    assert.match(html, /next successful check-in/u)
+  }
+  assert.doesNotMatch(renderRecord(detail), /Check-in refused/u)
+})
+
+test('the device detail client accepts only known check-in warning reasons', async () => {
+  const detail = await readRosterDetail('Mac', {
+    checkInWarning: 'certificate',
+  })
+  assert.equal(detail.checkInWarning, 'certificate')
+  for (const checkInWarning of ['signature', 'unknown', null, true]) {
+    await assert.rejects(
+      readRosterDetail('Mac', { checkInWarning }),
+      isInvalidRosterReply,
+    )
+  }
+})
+
+test('the linked device inventory also shows the check-in warning', async () => {
+  const { MDMInventory } = await server.ssrLoadModule(
+    '/src/features/mdm-enrolments/MDMEnrolmentDetailPage.tsx',
+  )
+  const detail = { ...recordDetail(), checkInWarning: 'certificate' }
+  const markup = renderToStaticMarkup(createElement(MDMInventory, { detail }))
+  assert.equal(markup.match(/Check-in refused/gu)?.length, 1)
+  assert.equal(
+    renderRecord(detail, '?tab=inventory').match(/Check-in refused/gu)?.length,
+    1,
+  )
+})

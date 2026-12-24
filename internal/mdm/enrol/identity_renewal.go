@@ -217,7 +217,7 @@ func (s *IdentityRenewal) Sweep(ctx context.Context) error {
 			break
 		}
 	}
-	return result
+	return mdmboundary.TargetFailures(result)
 }
 
 func queueIdentityRenewal(ctx context.Context, tx pgx.Tx, id, commandID uuid.UUID, predecessor []byte, current, expires time.Time, protocol, reason string) error {
