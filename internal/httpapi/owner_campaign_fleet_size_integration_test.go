@@ -23,8 +23,7 @@ import (
 // it leaves many devices out of. One device more is refused and nothing is
 // saved.
 func TestOwnerCampaignRoutesServeAWholeFleet(t *testing.T) {
-	// The maximum-size write and its readbacks share one fixture deadline.
-	// Give them the postmaster to themselves, including both refusals.
+	// Give the maximum-size writes and readbacks the postmaster to themselves.
 	f := newEndpointAuditFixture(t)
 	limits, err := adminapi.LimitsV1()
 	if err != nil {
