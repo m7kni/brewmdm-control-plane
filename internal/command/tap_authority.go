@@ -3,7 +3,6 @@ package command
 import (
 	"context"
 	"errors"
-	"slices"
 	"strings"
 	"time"
 
@@ -50,15 +49,26 @@ func RequireInstallAuthority(ctx context.Context, tx pgx.Tx, agent *auth.Session
 	return nil
 }
 
-// RequireTapAuthority requires software.manage for a tap that is not set up
-// already. It reports whether that right was required. The caller has
-// already checked operations.create.
+// RequireTapAuthority reports whether the request approves a new fleet
+// address. An Admin can move the fleet back to an address that a policy
+// already provides. Using just that policy grants no right to move the fleet.
 func RequireTapAuthority(ctx context.Context, tx pgx.Tx, agent *auth.Session, owner, session uuid.UUID, now time.Time, name, remote string, endpoints []uuid.UUID) (bool, error) {
-	setUp, err := tapApproved(ctx, tx, name, remote, endpoints, nil)
+	identity, ok := taptrust.CanonicalIdentity(name)
+	if !ok || len(endpoints) == 0 {
+		return true, requireSoftwareAuthority(ctx, tx, agent, owner, session, now)
+	}
+	setUp, err := fleetTap(ctx, tx, identity, remote, uuid.Nil)
 	if err != nil || setUp {
 		return false, err
 	}
-	return true, requireSoftwareAuthority(ctx, tx, agent, owner, session, now)
+	refused := requireSoftwareAuthority(ctx, tx, agent, owner, session, now)
+	if !errors.Is(refused, auth.ErrSessionUnavailable) {
+		return true, refused
+	}
+	if allowed, err := policyTrustsTap(ctx, tx, identity, endpoints, remote); err != nil || allowed {
+		return false, err
+	}
+	return true, refused
 }
 
 // namesTap reports whether Homebrew would add a tap that the target names.
@@ -66,20 +76,22 @@ func namesTap(operation protocol.HomebrewPolicyOperationV1, target protocol.Home
 	return operation == protocol.HomebrewPolicyOperationV1Install && strings.Count(target.Identity, "/") == 2
 }
 
-// configuredTapRemote is the fleet address chosen when a source was added
-// or moved. An Operator reusing that source (or a device-specific policy)
-// cannot publish a new fleet address. Older writers left the decision null.
-// A request whose targets all closed cannot establish a source.
-func configuredTapRemote(ctx context.Context, tx pgx.Tx, identity string, exclude uuid.UUID) (string, error) {
+// tapAddress returns the latest fleet approval. Older writers left the
+// decision null. A failed delivery leaves the approval in force, but a
+// request whose targets all closed establishes nothing. If there is only
+// policy reuse, the address can confirm a receipt on a Mac, never a fleet grant.
+func tapAddress(ctx context.Context, tx pgx.Tx, identity string, exclude uuid.UUID) (string, bool, error) {
 	var remote string
-	err := tx.QueryRow(ctx, `SELECT o.git_remote_url FROM tap_operations o
- WHERE lower(o.tap_name)=ANY($1::text[]) AND o.id<>$2 AND o.requires_software_manage IS NOT FALSE
- AND EXISTS (SELECT FROM tap_operation_targets t WHERE t.operation_id=o.id AND t.state IN ('queued','offered','succeeded'))
- ORDER BY o.created_at DESC,o.id DESC LIMIT 1`, tapNames(identity), exclude).Scan(&remote)
+	var approved bool
+	err := tx.QueryRow(ctx, `SELECT o.git_remote_url, o.requires_software_manage IS NOT FALSE AS approved
+ FROM tap_operations o
+ WHERE lower(o.tap_name)=ANY($1::text[]) AND o.id<>$2
+ AND EXISTS (SELECT FROM tap_operation_targets t WHERE t.operation_id=o.id AND t.closed_reason IS NULL)
+ ORDER BY approved DESC,o.created_at DESC,o.id DESC LIMIT 1`, tapNames(identity), exclude).Scan(&remote, &approved)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil
+		return "", false, nil
 	}
-	return remote, err
+	return remote, approved, err
 }
 
 // InstallAddsTap checks what Homebrew would clone on a Mac without
@@ -96,79 +108,63 @@ func InstallAddsTap(ctx context.Context, tx pgx.Tx, operation protocol.HomebrewP
 	if identity == "homebrew/core" || identity == "homebrew/cask" {
 		return false, nil
 	}
-	configured, err := configuredTapRemote(ctx, tx, identity, uuid.Nil)
+	configured, approved, err := tapAddress(ctx, tx, identity, uuid.Nil)
 	if err != nil {
 		return false, err
 	}
 	remote, known := taptrust.DefaultRemote(identity)
 	// GitHub serves one repository with and without the suffix.
-	if known && (configured == remote || configured == remote+".git") {
+	if approved && known && (configured == remote || configured == remote+".git") {
 		return false, nil
 	}
-	missing, err := missingTap(ctx, tx, identity, configured, endpoints, uuid.Nil, true)
+	// A previous install or a successful add on this Mac establishes receipt.
+	// Where only policy supplies a tap, its delivered address counts locally.
+	rows, err := tx.Query(ctx, `SELECT e.id FROM unnest($1::uuid[]) e(id)
+WHERE NOT EXISTS (SELECT FROM device_homebrew_inventory_current_packages p
+    WHERE p.device_id=e.id AND lower(p.tap_key)=ANY($2::text[]))
+AND NOT EXISTS (SELECT FROM tap_operation_targets t JOIN tap_operations o ON o.id=t.operation_id
+    WHERE t.endpoint_id=e.id AND t.state='succeeded' AND lower(o.tap_name)=ANY($2::text[])
+    AND o.git_remote_url=$3)`, endpoints, tapNames(identity), configured)
+	if err != nil {
+		return false, err
+	}
+	missing, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
 	if err != nil || len(missing) == 0 {
 		return false, err
 	}
 	if !known {
 		return true, nil
 	}
-	trusted, err := policyTrustsTap(ctx, tx, identity, missing, remote, remote+".git")
-	return !trusted, err
+	for _, candidate := range []string{remote, remote + ".git"} {
+		if trusted, err := policyTrustsTap(ctx, tx, identity, missing, candidate); err != nil || trusted {
+			return false, err
+		}
+	}
+	return true, nil
 }
 
-// TapSetUp reconstructs a legacy delivery decision. Exclude the request
-// itself and count only successful deliveries as evidence of receipt.
+// TapSetUp reconstructs the earlier writer's decision. A pending approval
+// counts for the fleet, but this request cannot approve its own address.
 func TapSetUp(ctx context.Context, tx pgx.Tx, name, remote string, endpoints []uuid.UUID, exclude uuid.UUID) (bool, error) {
-	return tapApproved(ctx, tx, name, remote, endpoints, &exclude)
-}
-
-// A new request can distribute an approved fleet address to additional Macs.
-// A legacy retry needs its own evidence for each Mac.
-func tapApproved(ctx context.Context, tx pgx.Tx, name, remote string, endpoints []uuid.UUID, retry *uuid.UUID) (bool, error) {
 	identity, ok := taptrust.CanonicalIdentity(name)
 	if !ok || len(endpoints) == 0 {
 		return false, nil
 	}
-	if official, ok := taptrust.DefaultRemote(identity); ok && remote == official && (identity == "homebrew/core" || identity == "homebrew/cask") {
-		return true, nil
-	}
-	var exclude uuid.UUID
-	if retry != nil {
-		exclude = *retry
-	}
-	configured, err := configuredTapRemote(ctx, tx, identity, exclude)
-	if err != nil {
-		return false, err
-	}
-	if configured == remote {
-		if retry == nil {
-			return true, nil
-		}
-		endpoints, err = missingTap(ctx, tx, identity, remote, endpoints, exclude, false)
-		if err != nil || len(endpoints) == 0 {
-			return err == nil, err
-		}
+	if setUp, err := fleetTap(ctx, tx, identity, remote, exclude); err != nil || setUp {
+		return setUp, err
 	}
 	return policyTrustsTap(ctx, tx, identity, endpoints, remote)
 }
 
-// A successful target proves receipt on that Mac only while its latest
-// successful address matches the fleet address. Inventory also shows a
-// tap is present for an install, but cannot approve a particular remote.
-func missingTap(ctx context.Context, tx pgx.Tx, identity, remote string, endpoints []uuid.UUID, exclude uuid.UUID, inventory bool) ([]uuid.UUID, error) {
-	rows, err := tx.Query(ctx, `SELECT e.id FROM unnest($1::uuid[]) e(id)
-WHERE (SELECT o.git_remote_url FROM tap_operation_targets t JOIN tap_operations o ON o.id=t.operation_id
-    WHERE t.endpoint_id=e.id AND t.state='succeeded' AND lower(o.tap_name)=ANY($2::text[]) AND o.id<>$3
-    ORDER BY t.terminal_at DESC,o.id DESC LIMIT 1) IS DISTINCT FROM $4
-AND NOT ($5::boolean AND EXISTS (SELECT FROM device_homebrew_inventory_current_packages p
-    WHERE p.device_id=e.id AND lower(p.tap_key)=ANY($2::text[])))`, endpoints, tapNames(identity), exclude, remote, inventory)
-	if err != nil {
-		return nil, err
+func fleetTap(ctx context.Context, tx pgx.Tx, identity, remote string, exclude uuid.UUID) (bool, error) {
+	if official, ok := taptrust.DefaultRemote(identity); ok && remote == official && (identity == "homebrew/core" || identity == "homebrew/cask") {
+		return true, nil
 	}
-	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	configured, approved, err := tapAddress(ctx, tx, identity, exclude)
+	return approved && configured == remote, err
 }
 
-func policyTrustsTap(ctx context.Context, tx pgx.Tx, identity string, endpoints []uuid.UUID, remotes ...string) (bool, error) {
+func policyTrustsTap(ctx context.Context, tx pgx.Tx, identity string, endpoints []uuid.UUID, remote string) (bool, error) {
 	selected, err := policyservice.SelectedTapRemotes(ctx, tx, endpoints)
 	if errors.Is(err, policyservice.ErrPolicyNotFound) || errors.Is(err, policyservice.ErrPolicyUnavailable) {
 		return false, nil
@@ -177,7 +173,7 @@ func policyTrustsTap(ctx context.Context, tx pgx.Tx, identity string, endpoints 
 		return false, err
 	}
 	for _, endpoint := range endpoints {
-		if !slices.Contains(remotes, selected[endpoint][identity]) {
+		if selected[endpoint][identity] != remote {
 			return false, nil
 		}
 	}
