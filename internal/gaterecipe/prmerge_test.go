@@ -390,4 +390,17 @@ func TestCISuccessRefusesMissingAndUnknownResults(t *testing.T) {
 			t.Errorf("%q: gate returned %v: %s", bad, err, out)
 		}
 	}
+
+	// On main the publishing job replaces the pull request build, and must have passed.
+	main := append(slices.Clone(env), "PUBLISH=true", "CONTAINER=skipped", "CONTAINER_PUBLISH=success")
+	for _, bad := range []string{"", "CONTAINER_PUBLISH=skipped", "CONTAINER_PUBLISH=failure", "CONTAINER_PUBLISH=", "CONTAINER=success"} {
+		cmd := exec.CommandContext(t.Context(), "bash", "-euo", "pipefail", "-c", gate) // #nosec G204 -- fixed workflow step and synthetic results.
+		cmd.Env = main
+		if bad != "" {
+			cmd.Env = append(slices.Clone(main), bad)
+		}
+		if out, err := cmd.CombinedOutput(); (err == nil) != (bad == "") {
+			t.Errorf("main, %q: gate returned %v: %s", bad, err, out)
+		}
+	}
 }

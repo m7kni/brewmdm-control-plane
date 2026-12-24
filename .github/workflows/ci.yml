@@ -910,9 +910,10 @@ jobs:
 
   container-publish:
     name: Publish non-root container
-    # Main still waits for the full Go compile. Lint, generated files and tests
-    # gate ci-success independently of the registry push.
-    needs: [changes, go-build]
+    # Operators can pull the main tag, so publication waits for the compile, lint, generated
+    # files and policy. Two pull requests can each pass and fail together. The tests gate
+    # ci-success independently of the registry push.
+    needs: [changes, go-build, go-lint, go-checks]
     if: ${{ needs.changes.outputs.docs_only != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     permissions:
       contents: read

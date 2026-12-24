@@ -24,7 +24,7 @@ func TestCIImagePublicationWaitsForCompilation(t *testing.T) {
 		!strings.Contains(build.If, "github.event_name != 'push'") {
 		t.Errorf("the unpublished build should start after path selection with a read-only token: %+v", build)
 	}
-	if needs, _ := publish.Needs.([]any); !slices.Equal(needs, []any{"changes", "go-build"}) ||
+	if needs, _ := publish.Needs.([]any); !slices.Equal(needs, []any{"changes", "go-build", "go-lint", "go-checks"}) ||
 		publish.Uses != workflow || len(publish.Permissions) != 2 || publish.Permissions["packages"] != "write" ||
 		publish.Permissions["contents"] != "read" || !strings.Contains(publish.If, "github.event_name == 'push' && github.ref == 'refs/heads/main'") ||
 		strings.Contains(publish.If, "()") {
