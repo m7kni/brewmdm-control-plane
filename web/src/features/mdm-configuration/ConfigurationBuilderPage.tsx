@@ -52,6 +52,7 @@ import {
 import {
   assignBaselineDeclaration,
   importMDMProfile,
+  replaceLibraryProfile,
   unassignBaselineDeclaration,
 } from '../mdm-profiles/mdm-profiles-api'
 import { useOwnHeading } from '../../components/page-header-slot'
@@ -852,6 +853,7 @@ interface Saved {
   readonly sourceId: string
   readonly kind: 'declaration' | 'profile'
   readonly protectedRelay?: boolean
+  readonly libraryRevision?: number
   readonly revisionId: string | null
   readonly assigned: number
   readonly enrolmentIds: readonly string[]
@@ -1361,7 +1363,11 @@ function BuilderWorkspace({
   const canSaveProfile = hasCapability('software.manage')
   const uploadProfiles = async (
     enrolmentIds: readonly string[],
-  ): Promise<{ sourceId: string | null; done: string[] }> => {
+  ): Promise<{
+    sourceId: string | null
+    done: string[]
+    libraryRevision?: number
+  }> => {
     if (type === null) return { sourceId: null, done: [] }
     const profileIdentity = {
       identifier,
@@ -1370,18 +1376,46 @@ function BuilderWorkspace({
     }
     // A group preview needs a saved profile. Save it to the library without
     // assigning a device before the operator has reviewed the group.
-    if (enrolmentIds.length === 0 && saved === null && canSaveProfile) {
+    const libraryRevision = saved?.libraryRevision
+    if (
+      enrolmentIds.length === 0 &&
+      canSaveProfile &&
+      (saved === null || libraryRevision !== undefined)
+    ) {
+      // Different bytes need new UUIDs. An exact retry uses the same bytes
+      // and key, scoped to the saved revision this edit replaces.
+      const revisionKey = JSON.stringify([saved?.sourceId, fingerprint])
+      const draftIdentity =
+        saved === null
+          ? profileIdentity
+          : {
+              ...profileIdentity,
+              profileUuid: stableKey('profile-uuid:' + revisionKey),
+              payloadUuid: stableKey('payload-uuid:' + revisionKey),
+            }
       const contents = profilePlist(
         type.payloadType,
         payload,
-        profileIdentity,
+        draftIdentity,
         type.fields,
       )
-      const sourceId = await importMDMProfile(
-        new TextEncoder().encode(contents),
-        stableKey(contents),
-      )
-      return { sourceId, done: [] }
+      const bytes = new TextEncoder().encode(contents)
+      if (saved !== null && libraryRevision !== undefined) {
+        const replacement = await replaceLibraryProfile(
+          saved.sourceId,
+          bytes,
+          libraryRevision,
+          false,
+          stableKey('profile-replacement:' + revisionKey),
+        )
+        return {
+          sourceId: replacement.profileId,
+          done: [],
+          libraryRevision: replacement.revision,
+        }
+      }
+      const sourceId = await importMDMProfile(bytes, stableKey(contents))
+      return { sourceId, done: [], libraryRevision: 1 }
     }
     let sourceId: string | null = null
     const done: string[] = []
@@ -1659,12 +1693,13 @@ function BuilderWorkspace({
           setRelayDraft((current) => (current === stagedRelay ? null : current))
         return result
       }
-      const { sourceId } = await uploadProfiles(enrolmentIds)
+      const { sourceId, libraryRevision } = await uploadProfiles(enrolmentIds)
       if (sourceId === null) throw ConsoleAPIError.invalidResponse()
       const result: Saved = {
         sourceId,
         kind: 'profile',
         revisionId: sourceId,
+        libraryRevision,
         assigned: enrolmentIds.length,
         enrolmentIds: [...enrolmentIds],
         fingerprint,
@@ -2140,7 +2175,11 @@ function BuilderWorkspace({
                 id="builder-identifier"
                 className="font-mono"
                 value={identifier}
-                disabled={editId !== undefined}
+                disabled={
+                  busy ||
+                  editId !== undefined ||
+                  saved?.libraryRevision !== undefined
+                }
                 aria-invalid={identifierError !== null || undefined}
                 aria-describedby={
                   identifierError !== null
@@ -2733,6 +2772,7 @@ export function TargetsStep({
   const hasNewDirect = devices.length > retained.length
   const priorProfile =
     saved?.kind === 'profile' &&
+    saved.enrolmentIds.length > 0 &&
     (pending || saved.enrolmentIds.some((id) => !devices.includes(id)))
       ? saved
       : null
@@ -2861,7 +2901,7 @@ export function TargetsStep({
   const saveForGroup =
     grouped &&
     !missingGroupInclude &&
-    saved === null &&
+    (saved === null || (pending && saved.libraryRevision !== undefined)) &&
     devices.length === 0 &&
     type.family === 'profile' &&
     canSaveProfile
@@ -2880,7 +2920,9 @@ export function TargetsStep({
         : grouped
           ? previewable
             ? false
-            : saveForGroup || devices.length > 0 || (saved !== null && pending)
+            : saveForGroup ||
+              devices.length > 0 ||
+              (saved?.kind === 'declaration' && pending)
           : devices.length > 0))
   // Unticking alone only withdraws, so the button says that; otherwise it
   // names both counts.

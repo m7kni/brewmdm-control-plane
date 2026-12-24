@@ -64,6 +64,9 @@ func MountMDMLayerRoutes(router chi.Router, config MDMLayerRoutesConfig) error {
 	if router == nil || config.Sessions == nil || config.Authoring == nil || config.Correlation == nil || config.Control == nil || !validHTTPSOrigin(config.ExpectedOrigin) || config.UploadBytes == 0 || config.UploadBytes > 16<<20 {
 		return errors.New("complete MDM layer route dependencies required")
 	}
+	if _, err := adminapi.CohortLimitsV1(); err != nil {
+		return err
+	}
 	routes := mdmLayerRoutes{config: config, browser: ownerEnrollmentRoutes{sessions: config.Sessions, expectedOrigin: config.ExpectedOrigin}}
 	router.Method(http.MethodPost, "/api/v1/mdm/layer-assignments", agentOperation{authz.OperationsCreate, routes.create})
 	router.Method(http.MethodPost, "/api/v1/mdm/layer-assignments/group-preview", agentOperation{authz.OperationsCreate, routes.previewGroupProfile})

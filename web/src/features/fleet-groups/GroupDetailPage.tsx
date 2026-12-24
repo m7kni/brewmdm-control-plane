@@ -1,3 +1,7 @@
+import {
+  groupLayerPriorityMaximum,
+  groupLayerPriorityMinimum,
+} from '../../../../api/cohort-limits.v1.json'
 import { Input } from '@m7kni/ui'
 import { toConsoleAPIError } from '../../lib/console-api-error'
 import { OwnershipSummary } from '../code-ownership/ownership'
@@ -148,7 +152,9 @@ function LayerPriority({ groupId }: { readonly groupId: string }) {
     )
   const value = Number(draft)
   const valid =
-    /^-?\d+$/u.test(draft) && value >= -2147483648 && value <= 2147483647
+    /^-?\d+$/u.test(draft) &&
+    value >= groupLayerPriorityMinimum &&
+    value <= groupLayerPriorityMaximum
   const save = async () => {
     if (!valid || saving || read.setInGit || value === read.priority) return
     setSaving(true)
@@ -219,7 +225,10 @@ function LayerPriority({ groupId }: { readonly groupId: string }) {
         take precedence when group settings conflict.
       </p>
       {draft !== '' && !valid ? (
-        <p role="alert">Enter a whole number from -2147483648 to 2147483647.</p>
+        <p role="alert">
+          Enter a whole number from {groupLayerPriorityMinimum} to{' '}
+          {groupLayerPriorityMaximum}.
+        </p>
       ) : null}
       {notice !== '' ? <p role="status">{notice}</p> : null}
     </Panel>

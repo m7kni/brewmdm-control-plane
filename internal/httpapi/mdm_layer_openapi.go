@@ -14,8 +14,16 @@ func layerRejectionReasonOpenAPI() map[string]any {
 	}
 }
 
+func groupLayerPriorityOpenAPI(limits adminapi.CohortLimits) map[string]any {
+	return map[string]any{"type": "integer", "minimum": limits.GroupLayerPriorityMinimum, "maximum": limits.GroupLayerPriorityMaximum}
+}
+
 // addMDMLayerOpenAPI describes only routes mounted by MountMDMLayerRoutes.
 func addMDMLayerOpenAPI(document map[string]any) {
+	limits, err := adminapi.CohortLimitsV1()
+	if err != nil {
+		return
+	}
 	paths := document["paths"].(map[string]any)
 	security, schemas := openAPIComponents(document)
 	security["BrowserSessionCookie"] = map[string]any{"type": "apiKey", "in": "cookie", "name": "__Host-brewmdm-session"}
@@ -25,10 +33,10 @@ func addMDMLayerOpenAPI(document map[string]any) {
 	integer := map[string]any{"type": "integer"}
 	platform := map[string]any{"type": "string", "enum": []string{"macos", "ios", "tvos", "watchos", "visionos"}}
 	additionalNativePlatforms := map[string]any{"type": "string", "enum": []string{"tvos", "watchos", "visionos"}}
-	groupIDs := map[string]any{"type": "array", "items": id, "uniqueItems": true}
-	if limits, err := adminapi.CohortLimitsV1(); err == nil {
-		groupIDs["maxItems"] = limits.Rules
-	}
+	groupIDs := map[string]any{"type": "array", "items": id, "uniqueItems": true, "maxItems": limits.Rules}
+	priority := groupLayerPriorityOpenAPI(limits)
+	nullablePriority := groupLayerPriorityOpenAPI(limits)
+	nullablePriority["type"] = []string{"integer", "null"}
 	selector := map[string]any{"oneOf": []map[string]any{
 		closedOpenAPIObject([]string{"kind", "enrolmentId"}, map[string]any{"kind": map[string]any{"const": "device"}, "enrolmentId": id}),
 		closedOpenAPIObject([]string{"kind", "groupId"}, map[string]any{"kind": map[string]any{"const": "group"}, "groupId": id}),
@@ -60,7 +68,7 @@ func addMDMLayerOpenAPI(document map[string]any) {
 		{"required": []string{"claim"}, "properties": map[string]any{"state": map[string]any{"const": "claim"}, "claim": map[string]any{"required": []string{"libraryProfileId"}, "maxProperties": 1}}},
 	}}}
 	schemas["MDMLayerRevisionRequest"] = revisionRequest
-	schemas["MDMLayerPriorityRequest"] = closedOpenAPIObject([]string{"priority"}, map[string]any{"priority": integer, "expectedPriorityRevision": map[string]any{
+	schemas["MDMLayerPriorityRequest"] = closedOpenAPIObject([]string{"priority"}, map[string]any{"priority": priority, "expectedPriorityRevision": map[string]any{
 		"type": "integer", "format": "int64", "minimum": 0, "description": "The priorityRevision from the group layer priority read, or 0 for a group that has none. When supplied, the write is refused unless the group is still at that revision.",
 	}})
 	schemas["MDMLayerResolutionRequest"] = closedOpenAPIObject([]string{"agentDeviceId"}, map[string]any{
@@ -95,8 +103,8 @@ func addMDMLayerOpenAPI(document map[string]any) {
 	memberState := closedOpenAPIObject([]string{"enrolmentId", "deviceName", "membership", "state", "selectedRoute", "updatedAt"}, map[string]any{"enrolmentId": id, "deviceName": map[string]any{"type": []string{"string", "null"}}, "membership": map[string]any{"type": "string", "enum": []string{"member", "removed"}}, "state": map[string]any{"type": "string", "description": "Rejected means the current assignment revision was refused for this member, with no selected route or failed command."}, "selectedRoute": map[string]any{"type": []string{"string", "null"}}, "updatedAt": map[string]any{"type": []string{"string", "null"}, "format": "date-time"}, "issue": profileDeliveryIssueOpenAPI(), "rejectionReason": layerRejectionReasonOpenAPI()})
 	schemas["MDMLayerAssignmentMembers"] = closedOpenAPIObject([]string{"assignmentId", "items", "nextCursor"}, map[string]any{"assignmentId": id, "items": map[string]any{"type": "array", "items": memberState}, "nextCursor": map[string]any{"type": []string{"string", "null"}}})
 	schemas["MDMLayerGroupAssignmentPage"] = closedOpenAPIObject([]string{"items", "nextCursor"}, map[string]any{"items": map[string]any{"type": "array", "items": closedOpenAPIObject([]string{"assignmentId", "groupId", "groupName", "displayName", "currentRevision", "ownership"}, map[string]any{"assignmentId": id, "groupId": id, "groupName": str, "displayName": str, "currentRevision": integer, "ownership": nullableCodeOwnershipSchema()})}, "nextCursor": map[string]any{"type": []string{"string", "null"}}})
-	schemas["MDMLayerPriorityRevision"] = closedOpenAPIObject([]string{"groupId", "priority", "priorityRevision"}, map[string]any{"groupId": id, "priority": integer, "priorityRevision": integer})
-	schemas["MDMLayerGroupPriority"] = closedOpenAPIObject([]string{"groupId", "priority", "priorityRevision", "setInGit"}, map[string]any{"groupId": id, "setInGit": map[string]any{"type": "boolean", "description": "Git sets this priority, so a write here is refused with code-owned until the group's Git ownership is suspended."}, "priority": map[string]any{"type": []string{"integer", "null"}}, "priorityRevision": map[string]any{"type": "integer", "format": "int64", "minimum": 0}})
+	schemas["MDMLayerPriorityRevision"] = closedOpenAPIObject([]string{"groupId", "priority", "priorityRevision"}, map[string]any{"groupId": id, "priority": priority, "priorityRevision": integer})
+	schemas["MDMLayerGroupPriority"] = closedOpenAPIObject([]string{"groupId", "priority", "priorityRevision", "setInGit"}, map[string]any{"groupId": id, "setInGit": map[string]any{"type": "boolean", "description": "Git sets this priority, so a write here is refused with code-owned until the group's Git ownership is suspended."}, "priority": nullablePriority, "priorityRevision": map[string]any{"type": "integer", "format": "int64", "minimum": 0}})
 	schemas["MDMLayerCorrelation"] = closedOpenAPIObject([]string{"status", "confidence", "evidence", "evaluatedAt"}, map[string]any{"status": str, "confidence": str, "evidence": closedOpenAPIObject([]string{"basis", "tuple"}, map[string]any{"basis": str, "tuple": str}), "evaluatedAt": map[string]any{"type": "string", "format": "date-time"}})
 	schemas["MDMLayerComposerControl"] = closedOpenAPIObject([]string{"paused", "changedAt"}, map[string]any{"paused": map[string]any{"type": "boolean"}, "reason": str, "changedAt": map[string]any{"type": "string", "format": "date-time"}})
 	parameter := func(name string) map[string]any {
@@ -166,10 +174,10 @@ func addMDMLayerOpenAPI(document map[string]any) {
 		key := map[string]any{"type": "string", "minLength": 1, "maxLength": fleetRouteBounds.ResourceKeyASCIIBytes, "pattern": "^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$"}
 		schemas["MDMLayerPriorityBackupRestoreRequest"] = closedOpenAPIObject([]string{"apiVersion", "kind", "key", "desiredState", "spec"}, map[string]any{
 			"apiVersion": map[string]any{"const": fleetconfig.APIVersion}, "kind": map[string]any{"const": "MDMLayerPriority"},
-			"key": key, "desiredState": map[string]any{"const": "present"}, "spec": fleetLayerPrioritySpec(name, key),
+			"key": key, "desiredState": map[string]any{"const": "present"}, "spec": fleetLayerPrioritySpec(name, key, priority),
 		})
 		schemas["MDMLayerPriorityBackupReceipt"] = closedOpenAPIObject([]string{"groupId", "priority", "priorityRevision", "state"}, map[string]any{
-			"groupId": id, "priority": integer, "priorityRevision": integer, "state": map[string]any{"const": "evaluation_pending"},
+			"groupId": id, "priority": priority, "priorityRevision": integer, "state": map[string]any{"const": "evaluation_pending"},
 		})
 		restore := operation("restoreMDMLayerGroupPriority", "Restore an initial group layer priority from a fleet export", "202", "MDMLayerPriorityBackupReceipt", "MDMLayerPriorityBackupRestoreRequest", "groupId", true)
 		restore["description"] = "Send one MDMLayerPriority resource file, not the fleet root. The path group is the destination; the resource's source group is not resolved. Requires operations.create. A 202 records a priority revision and queues evaluation, not device delivery. Read the affected enrolment configuration for its evaluated selection or conflict."
