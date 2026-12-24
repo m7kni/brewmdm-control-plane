@@ -254,7 +254,11 @@ func request(ctx context.Context, pool *pgxpool.Pool, device string, who request
 	if err != nil {
 		return Receipt{}, err
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at) VALUES($1,$2,$3,$4,$5)`, commandID, commandUUID.String(), RequestType, Placeholder, expires); err != nil {
+	var actor *uuid.UUID
+	if owner, ok := who.(ownerRequester); ok {
+		actor = &owner.owner
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at,requested_by_user_id,request_authority) VALUES($1,$2,$3,$4,$5,$6,CASE WHEN $6::uuid IS NOT NULL THEN 'native_owner' END)`, commandID, commandUUID.String(), RequestType, Placeholder, expires, actor); err != nil {
 		return Receipt{}, err
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO mdm_enrolment_queue(id,enrolment_id,command_id,queue_position,state) VALUES($1,$2,$3,$4,'queued')`, uuid.New(), enrolment, commandID, int64(position)); err != nil {

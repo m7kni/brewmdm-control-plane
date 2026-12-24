@@ -753,7 +753,7 @@ func validOwnerOperationEvidence(value *OwnerOperationTransitionEvidence, source
 
 func validOwnerOperationTerminalDisposition(value string) bool {
 	switch value {
-	case "succeeded", "failed", "authority-revoked", "authority-revoked-postcondition-unavailable",
+	case "succeeded", "failed", "authority-revoked", "requester-ended", "authority-revoked-postcondition-unavailable",
 		"cancelled", "expired", "attempts-exhausted", "policy-changed", "policy-unavailable":
 		return true
 	default:

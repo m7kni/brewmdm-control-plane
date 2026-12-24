@@ -30,7 +30,7 @@ func QueueManagedAppInstall(ctx context.Context, tx pgx.Tx, scope *mdm.TargetMut
 	if err != nil {
 		return uuid.Nil, err
 	}
-	_, queueID, err := enqueueAppRemovalCommand(ctx, tx, enrolment, at.Add(DefaultCommandTTL), installApplication, payload)
+	_, queueID, err := enqueueAppRemovalCommand(ctx, tx, enrolment, at.Add(DefaultCommandTTL), installApplication, payload, appRequester{})
 	return queueID, err
 }
 

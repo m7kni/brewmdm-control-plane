@@ -16,6 +16,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/micromdm/nanomdm/mdm"
 
+	"github.com/m7kni/brewmdm-control-plane/internal/audit"
+	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	brewcrypto "github.com/m7kni/brewmdm-control-plane/internal/crypto"
 	"github.com/m7kni/brewmdm-control-plane/internal/customattribute"
@@ -138,13 +140,16 @@ const liveQueuePrioritySQL = `
 
 const liveQueueHeadSQL = `SELECT q.id, q.state, q.created_at ` + liveQueueCandidatesSQL + liveQueuePrioritySQL
 
-const lockNextCommandSQL = `SELECT q.id,q.enrolment_id,q.state,q.attempts,c.id,c.command_uuid,c.request_type,c.raw_payload,c.expires_at ` +
+const lockNextCommandSQL = `SELECT q.id,q.enrolment_id,q.state,q.attempts,c.id,c.command_uuid,c.request_type,c.raw_payload,c.expires_at,
+ c.request_authority,c.agent_use_id IS NOT NULL,
+ c.requested_by_user_id IS NULL OR device_scope_admits_enrolment(c.requested_by_user_id,q.enrolment_id),
+ (SELECT ` + auth.DeliveryPrincipalSQL + ` FROM (SELECT c.requested_by_user_id AS user_id) requester) ` +
 	liveQueueCandidatesSQL + ` AND q.id <> ALL($5::uuid[])` + liveQueuePrioritySQL + ` FOR UPDATE OF q`
 
-func lockNextCommand(ctx context.Context, tx pgx.Tx, enrolment uuid.UUID, now time.Time, held []uuid.UUID) (next mdmdb.LockNextMDMCommandForEnrolmentRow, err error) {
+func lockNextCommand(ctx context.Context, tx pgx.Tx, enrolment uuid.UUID, now time.Time, held []uuid.UUID, access *deliveryAccess) (next mdmdb.LockNextMDMCommandForEnrolmentRow, err error) {
 	err = tx.QueryRow(ctx, lockNextCommandSQL, enrolment, now, priorityRequestTypes, ordinaryHoldCutoff(now), held).Scan(
 		&next.QueueID, &next.EnrolmentID, &next.State, &next.Attempts, &next.CommandID, &next.CommandUuid,
-		&next.RequestType, &next.RawPayload, &next.ExpiresAt)
+		&next.RequestType, &next.RawPayload, &next.ExpiresAt, &access.authority, &access.delegated, &access.inScope, &access.person)
 	return next, err
 }
 
@@ -869,7 +874,8 @@ func (queue *PostgresQueue) reportAndNextOnce(ctx context.Context, enrolmentID u
 	var dynamic bool
 selectNext:
 	for {
-		next, err = lockNextCommand(ctx, tx, enrolmentID, now, held)
+		var access deliveryAccess
+		next, err = lockNextCommand(ctx, tx, enrolmentID, now, held, &access)
 		if errors.Is(err, pgx.ErrNoRows) || err == nil && budget.remaining == 0 {
 			if commitErr := commit(); commitErr != nil {
 				return Reply{}, commitErr
@@ -885,6 +891,22 @@ selectNext:
 		now = queue.now().UTC()
 		if !next.ExpiresAt.Time.After(now) {
 			if _, err := parkExpiredForPoll(ctx, tx, enrolmentID, now); err != nil {
+				return Reply{}, err
+			}
+			continue
+		}
+		// NotNow returns a command to queued. An in-flight command already
+		// belongs to the device and must still accept its original result.
+		if next.State == string(StateQueued) && !access.allowed() {
+			id := fromPGUUID(next.QueueID)
+			if _, err := tx.Exec(ctx, `UPDATE mdm_enrolment_queue SET state='cancelled',closed_reason='requester-ended',updated_at=$2 WHERE id=$1`, id, now); err != nil {
+				return Reply{}, err
+			}
+			entry, err := audit.NewOperationTargetTerminal(audit.Server(), id.String(), enrolmentID.String(), audit.OperationTargetAuthorityRevoked, audit.OperationTerminalAuthorityRevoked, now)
+			if err != nil {
+				return Reply{}, err
+			}
+			if err := audit.NewPostgresAppender().Append(ctx, tx, entry); err != nil {
 				return Reply{}, err
 			}
 			continue

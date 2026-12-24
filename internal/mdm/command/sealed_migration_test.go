@@ -11,14 +11,17 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
 	"time"
 
 	"github.com/google/uuid"
+	dbschema "github.com/m7kni/brewmdm-control-plane/db/schema"
 	brewcrypto "github.com/m7kni/brewmdm-control-plane/internal/crypto"
 	appschema "github.com/m7kni/brewmdm-control-plane/internal/schema"
+	"github.com/m7kni/brewmdm-control-plane/internal/schema/fingerprinttest"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 )
 
@@ -107,7 +110,15 @@ func TestClosedSealedMigrationPreservesCustodyAndRefusesPlaintext(t *testing.T) 
 	if headers[2] != "-- to-digest: "+target.HexDigest() || headers[3] != string(body) {
 		t.Fatal("migration target/body mismatch")
 	}
-	if err := appschema.Apply(ctx, h.MigrationPool(), prior); err != nil {
+	source, err := dbschema.Source()
+	if err != nil {
+		t.Fatal(err)
+	}
+	index := slices.IndexFunc(source.Steps, func(step appschema.Step) bool { return step.ID == "075" })
+	if index < 0 || source.Steps[index].FromDigest != prior.HexDigest() {
+		t.Fatal("missing historical upgrade")
+	}
+	if err := appschema.Apply(ctx, h.MigrationPool(), fingerprinttest.SnapshotSource(t, source, index)); err != nil {
 		t.Fatal(err)
 	}
 	enrol := seedQueueEnrolment(ctx, t, h, "migration-custody")
@@ -140,7 +151,7 @@ func TestClosedSealedMigrationPreservesCustodyAndRefusesPlaintext(t *testing.T) 
 	if _, err := h.MigrationPool().Exec(ctx, `DELETE FROM mdm_commands WHERE id=$1`, bad); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.MigrationPool().Exec(ctx, string(step)); err != nil {
+	if err := appschema.Apply(ctx, h.MigrationPool(), fingerprinttest.SnapshotSource(t, source, index+1)); err != nil {
 		t.Fatal(err)
 	}
 	var count int
@@ -148,24 +159,10 @@ func TestClosedSealedMigrationPreservesCustodyAndRefusesPlaintext(t *testing.T) 
 		t.Fatal("existing sealed custody changed", err)
 	}
 
-	// The historical upgrade and custody checks above use their own schema.
-	// Supply the later connect, push and Setup Assistant tables only for
-	// the current poll of the command enqueued before the upgrade.
-	if _, err := h.MigrationPool().Exec(ctx, `CREATE TABLE mdm_enrolment_connects (enrolment_id uuid PRIMARY KEY REFERENCES mdm_enrolments(id) ON DELETE CASCADE, last_connect_at timestamptz NOT NULL); GRANT SELECT, INSERT, UPDATE (last_connect_at) ON mdm_enrolment_connects TO brewmdm_app; CREATE TABLE mdm_push_observations (enrolment_id uuid PRIMARY KEY REFERENCES mdm_enrolments(id) ON DELETE CASCADE, outcome text NOT NULL, reason_class text, observed_at timestamptz NOT NULL); GRANT SELECT, INSERT ON mdm_push_observations TO brewmdm_app`); err != nil {
+	// Poll through the current server after upgrading the same rows through
+	// the rest of the chain, including the nullable command requester.
+	if err := appschema.Apply(ctx, h.MigrationPool(), source); err != nil {
 		t.Fatal(err)
-	}
-	if _, err := h.MigrationPool().Exec(ctx, `CREATE TABLE mdm_setup_assistant_states (enrolment_id uuid PRIMARY KEY REFERENCES mdm_enrolments(id) ON DELETE CASCADE, awaiting_configuration boolean NOT NULL, observed_at timestamptz NOT NULL, hold_started_at timestamptz, hold_authentication_generation uuid); GRANT SELECT ON mdm_setup_assistant_states TO brewmdm_app`); err != nil {
-		t.Fatal(err)
-	}
-	// Queue ordering also reads ADE migration releases. The canonical fragment
-	// from step 212 only adds a table referencing the existing bridge and
-	// enrolment tables; it neither changes nor copies the historical rows.
-	adeMigrationDDL, err := fs.ReadFile(root, "000000001623_ade_managed_migration.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := h.MigrationPool().Exec(ctx, string(adeMigrationDDL)); err != nil {
-		t.Fatalf("install ADE migration schema for current poll: %v", err)
 	}
 	served, err := queue.ReportAndNext(ctx, enrol, Result{Status: "Idle"})
 	if err != nil || served.Command == nil || served.Command.UUID != fetchUUID {

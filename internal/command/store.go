@@ -353,6 +353,10 @@ func (service *Store) prepareMaterializationInTx(ctx context.Context, tx pgx.Tx,
 	if err != nil {
 		return nil, err
 	}
+	needsSoftware, err := InstallAddsTap(ctx, tx, input.Operation, input.Target, targetIDs)
+	if err != nil {
+		return nil, ErrUnavailable
+	}
 	coordinates, err := policyservice.LockSelectedCoordinatesMany(ctx, tx, targetIDs)
 	if err != nil || len(coordinates) != len(targetIDs) {
 		return nil, ErrConflict
@@ -384,7 +388,7 @@ func (service *Store) prepareMaterializationInTx(ctx context.Context, tx pgx.Tx,
 		entries = append(entries, target.snapshotEntry())
 	}
 	return func() (CreateResult, error) {
-		result, err := service.persistPreparedMaterialization(ctx, tx, input, creatorID, locked, entries)
+		result, err := service.persistPreparedMaterialization(ctx, tx, input, creatorID, locked, entries, needsSoftware)
 		result.LeftOut = leftOut
 		return result, err
 	}, nil
@@ -448,7 +452,7 @@ func (service *Store) keepServedMacs(ctx context.Context, tx pgx.Tx, macs []uuid
 	return kept, leftOut, nil
 }
 
-func (service *Store) persistPreparedMaterialization(ctx context.Context, tx pgx.Tx, input MaterializeInput, creatorID uuid.UUID, locked []creationTarget, entries []protocol.OperationTargetSnapshotEntryV1) (CreateResult, error) {
+func (service *Store) persistPreparedMaterialization(ctx context.Context, tx pgx.Tx, input MaterializeInput, creatorID uuid.UUID, locked []creationTarget, entries []protocol.OperationTargetSnapshotEntryV1, needsSoftware bool) (CreateResult, error) {
 	now, err := store.DatabaseNow(ctx, tx)
 	if err != nil || now.Unix() < 0 {
 		return CreateResult{}, ErrUnavailable
@@ -523,7 +527,7 @@ func (service *Store) persistPreparedMaterialization(ctx context.Context, tx pgx
 			return CreateResult{}, ErrUnavailable
 		}
 	}
-	if err := insertCreationTargets(ctx, tx, operationID, locked, now); err != nil {
+	if err := insertCreationTargets(ctx, tx, operationID, locked, now, needsSoftware); err != nil {
 		return CreateResult{}, err
 	}
 	entry, err := audit.NewOperationCreated(creatorID.String(), operationID.String(), now)
@@ -538,7 +542,7 @@ func (service *Store) persistPreparedMaterialization(ctx context.Context, tx pgx
 	return CreateResult{Request: request, Targets: entries, ExpiresAt: expiresAt.UTC(), Group: cloneGroupProvenance(input.GroupProvenance)}, nil
 }
 
-func insertCreationTargets(ctx context.Context, tx pgx.Tx, operationID uuid.UUID, locked []creationTarget, now time.Time) error {
+func insertCreationTargets(ctx context.Context, tx pgx.Tx, operationID uuid.UUID, locked []creationTarget, now time.Time, needsSoftware bool) error {
 	endpoints, keys := make([]uuid.UUID, len(locked)), make([]uuid.UUID, len(locked))
 	fingerprints, digests := make([][]byte, len(locked)), make([][]byte, len(locked))
 	versions, revisions := make([]int64, len(locked)), make([]int64, len(locked))
@@ -549,12 +553,12 @@ func insertCreationTargets(ctx context.Context, tx pgx.Tx, operationID uuid.UUID
 	}
 	inserted, err := tx.Exec(ctx, `INSERT INTO operation_targets (
 			operation_id, endpoint_id, active_key_id, active_key_fingerprint, authority_version,
-			policy_effective_revision, policy_envelope_digest, state, next_eligible_at, created_at
+			policy_effective_revision, policy_envelope_digest, state, next_eligible_at, created_at,requires_software_manage
 		) SELECT $1, target.endpoint_id, target.key_id, target.fingerprint, target.authority_version,
-			target.policy_revision, target.policy_digest, 'queued', $8, $8
+			target.policy_revision, target.policy_digest, 'queued', $8, $8,$9
 		FROM unnest($2::uuid[],$3::uuid[],$4::bytea[],$5::bigint[],$6::bigint[],$7::bytea[])
 			AS target(endpoint_id,key_id,fingerprint,authority_version,policy_revision,policy_digest)`,
-		operationID, endpoints, keys, fingerprints, versions, revisions, digests, now)
+		operationID, endpoints, keys, fingerprints, versions, revisions, digests, now, needsSoftware)
 	if err != nil || inserted.RowsAffected() != int64(len(locked)) {
 		return ErrUnavailable
 	}

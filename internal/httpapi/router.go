@@ -2661,7 +2661,7 @@ func addOwnerOperationOpenAPI(document, paths map[string]any, schemas map[string
 	operation("/api/v1/operations/{operationId}", "get")["parameters"] = []map[string]any{
 		operationID,
 		{"name": "state", "in": "query", "required": false, "schema": map[string]any{"type": "string", "enum": []string{"queued", "offered", "acknowledged", "running", "succeeded", "failed", "cancelled", "expired", "target-authority-revoked"}}},
-		{"name": "terminalDisposition", "in": "query", "required": false, "schema": map[string]any{"type": "string", "enum": []string{"succeeded", "failed", "authority-revoked", "authority-revoked-postcondition-unavailable", "cancelled", "expired", "attempts-exhausted", "policy-changed", "policy-unavailable"}}},
+		{"name": "terminalDisposition", "in": "query", "required": false, "schema": map[string]any{"type": "string", "enum": []string{"succeeded", "failed", "authority-revoked", "requester-ended", "authority-revoked-postcondition-unavailable", "cancelled", "expired", "attempts-exhausted", "policy-changed", "policy-unavailable"}}},
 		{"name": "search", "in": "query", "required": false, "schema": map[string]any{"type": "string"}},
 		{"name": "sort", "in": "query", "required": false, "schema": map[string]any{"type": "string", "enum": []string{"endpointId"}}},
 		{"name": "direction", "in": "query", "required": false, "schema": map[string]any{"type": "string", "enum": []string{"asc", "desc"}}},

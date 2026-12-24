@@ -65,13 +65,7 @@ WHERE session.id = $1
 // commit once, as if it had run just before. The next one is refused.
 func requireOIDCActor(ctx context.Context, tx pgx.Tx, userID uuid.UUID) error {
 	var active bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1
-FROM oidc_identities AS identity
-JOIN oidc_connections AS connection ON connection.id = identity.connection_id AND connection.issuer = identity.issuer
-WHERE identity.user_id = $1
-  AND identity.state = 'active'
-  AND connection.state = 'active'
-  AND connection.trust_digest IS NOT NULL)`, userID).Scan(&active); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT `+activeOIDCActorSQL+` FROM (SELECT $1::uuid AS user_id) requester`, userID).Scan(&active); err != nil {
 		return err
 	}
 	if !active {
@@ -79,6 +73,14 @@ WHERE identity.user_id = $1
 	}
 	return nil
 }
+
+const activeOIDCActorSQL = `EXISTS (SELECT 1
+FROM oidc_identities AS identity
+JOIN oidc_connections AS connection ON connection.id = identity.connection_id AND connection.issuer = identity.issuer
+WHERE identity.user_id = requester.user_id
+  AND identity.state = 'active'
+  AND connection.state = 'active'
+  AND connection.trust_digest IS NOT NULL)`
 
 // OIDCIdentityActive reports whether identityID is still userID's active
 // identity on the active startup-bound connection. A background worker uses it

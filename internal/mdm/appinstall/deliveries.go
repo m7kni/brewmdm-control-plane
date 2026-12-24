@@ -46,7 +46,7 @@ type DeliveryStatus struct {
 }
 
 // QueuedFact is the server's own record. Command is the queue entry's state:
-// queued, sent, answered, failed, parked, or unknown once the queue entry is
+// queued, sent, answered, failed, parked, cancelled, requester-ended or unknown once the entry is
 // gone (a later MDM Authenticate clears it).
 type QueuedFact struct {
 	At      time.Time `json:"at"`
@@ -79,7 +79,7 @@ type VerifyFact struct {
 	ObservedAt      *time.Time `json:"observedAt"`
 }
 
-var queueStates = map[string]string{"queued": "queued", "in_flight": "sent", "acknowledged": "answered", "failed": "failed", "parked": "parked", "cancelled": "cancelled"}
+var queueStates = map[string]string{"queued": "queued", "in_flight": "sent", "acknowledged": "answered", "failed": "failed", "parked": "parked", "cancelled": "cancelled", "requester-ended": "requester-ended"}
 var verificationStates = map[string]string{"pending": "not-started", "acknowledged": "checking", "installed": "installed", "not-installed": "not-verified"}
 
 // ReadDeliveries needs fleet.read on a browser session or an admitted agent
@@ -138,7 +138,7 @@ func (service *Service) ReadDeliveries(ctx context.Context, session auth.Session
 func readDeliveryStatuses(ctx context.Context, tx pgx.Tx, where string, args ...any) ([]DeliveryStatus, error) {
 	rows, err := tx.Query(ctx, `SELECT d.id, EXISTS(SELECT 1 FROM mdm_agent_package_deliveries a WHERE a.enterprise_delivery_id=d.id),
  d.bundle_identifier, d.expected_version, d.package_sha256, d.package_size, d.requested_by_user_id, d.requested_at,
- q.state, q.sent_at, result.status, d.acknowledged_at, d.verification_state, d.verified_at, d.verification_deadline, d.verification_attempts,
+ coalesce(q.closed_reason,q.state), q.sent_at, result.status, d.acknowledged_at, d.verification_state, d.verified_at, d.verification_deadline, d.verification_attempts,
  d.observed_version, d.observed_at
  FROM mdm_enterprise_application_deliveries d
  LEFT JOIN mdm_commands c ON c.command_uuid=d.command_uuid

@@ -482,7 +482,7 @@ func (s *Service) enqueue(ctx context.Context, actor, sessionID, enrolment uuid.
 	if profile != nil {
 		expires = profile.receipt.ExpiresAt
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at,agent_use_id) VALUES($1,$2,$3,$4,$5,$6)`, commandID, commandUUID.String(), r.Command, queued, expires, agentUse); err != nil {
+	if _, err = tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at,agent_use_id,requested_by_user_id,request_authority) VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, commandID, commandUUID.String(), r.Command, queued, expires, agentUse, actor, authz.DeviceDestructive); err != nil {
 		return Receipt{}, err
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO mdm_enrolment_queue(id,enrolment_id,command_id,queue_position,state) SELECT $1,$2,$3,COALESCE(MAX(queue_position),0)+1,'queued' FROM mdm_enrolment_queue WHERE enrolment_id=$2`, queueID, enrolment, commandID); err != nil {

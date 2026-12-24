@@ -34,6 +34,7 @@ export const commandStateLabels: Record<
   parked: 'Parked',
   expired: 'Expired',
   cancelled: 'Cancelled',
+  'requester-ended': 'Closed because the requester no longer has access',
 }
 
 export function MDMCommandReceiptLink({

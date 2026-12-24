@@ -626,7 +626,7 @@ func (s *Service) requestChange(ctx context.Context, actor, sessionID, enrolment
 	if prepared != nil {
 		credential = prepared.id
 	}
-	if err = enqueuePlaceholder(ctx, tx, enrolment, commandID, commandUUID, requestType, now); err != nil {
+	if err = enqueuePlaceholder(ctx, tx, enrolment, commandID, commandUUID, requestType, now, &actor); err != nil {
 		return Receipt{}, err
 	}
 	state := StatePending
@@ -720,8 +720,8 @@ func adoptable(ctx context.Context, tx pgx.Tx, facts deviceFacts, enrolment uuid
 
 // enqueuePlaceholder queues the exact sealed placeholder. The caller holds
 // the enrolment's target-mutation lock, which serialises queue positions.
-func enqueuePlaceholder(ctx context.Context, tx pgx.Tx, enrolment, commandID, commandUUID uuid.UUID, requestType string, now time.Time) error {
-	if _, err := tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at) VALUES($1,$2,$3,$4,$5)`, commandID, commandUUID.String(), requestType, []byte("BREWMDM-SEALED:"+requestType), now.Add(mdmcommand.DefaultCommandTTL)); err != nil {
+func enqueuePlaceholder(ctx context.Context, tx pgx.Tx, enrolment, commandID, commandUUID uuid.UUID, requestType string, now time.Time, actor *uuid.UUID) error {
+	if _, err := tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at,requested_by_user_id,request_authority) VALUES($1,$2,$3,$4,$5,$6,CASE WHEN $6::uuid IS NOT NULL THEN 'native_owner' END)`, commandID, commandUUID.String(), requestType, []byte("BREWMDM-SEALED:"+requestType), now.Add(mdmcommand.DefaultCommandTTL), actor); err != nil {
 		return err
 	}
 	_, err := tx.Exec(ctx, `INSERT INTO mdm_enrolment_queue(id,enrolment_id,command_id,queue_position,state) SELECT $1,$2,$3,COALESCE(MAX(queue_position),0)+1,'queued' FROM mdm_enrolment_queue WHERE enrolment_id=$2`, uuid.New(), enrolment, commandID)

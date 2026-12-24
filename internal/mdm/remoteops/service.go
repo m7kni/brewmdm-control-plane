@@ -103,6 +103,24 @@ func MacOperationRefusal(command string, target schema.Target, rights *int64) st
 	return ""
 }
 
+// Store the authority of the console action, which may differ from
+// the command name sent to the device.
+func deliveryAuthority(command string, delegated bool) string {
+	if delegated {
+		return "native_owner"
+	}
+	switch command {
+	case RemoveManagement:
+		return "remove-management"
+	case mdmboundary.DeviceConfiguredRequestType:
+		return "native_owner"
+	case "RestartDevice":
+		return string(authz.MDMRemoteOperations)
+	default:
+		return "remote-destructive"
+	}
+}
+
 func requireBrowserAuthority(ctx context.Context, tx pgx.Tx, actor, sessionID uuid.UUID, now time.Time, command string) error {
 	if command == RemoveManagement {
 		return requireRemovalAuthority(ctx, tx, actor, sessionID, now)
@@ -326,7 +344,7 @@ func (s *Service) Enqueue(ctx context.Context, session auth.Session, enrolment u
 	if err != nil {
 		return Receipt{}, err
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at,agent_use_id,created_at) VALUES($1,$2,$3,$4,$5,$6,$7)`, commandID, commandUUID.String(), wireCommand, raw, now.Add(mdmcommand.DefaultCommandTTL), session.AgentUseID(), now); err != nil {
+	if _, err = tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at,agent_use_id,created_at,requested_by_user_id,request_authority) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, commandID, commandUUID.String(), wireCommand, raw, now.Add(mdmcommand.DefaultCommandTTL), session.AgentUseID(), now, actor, deliveryAuthority(r.Command, session.AgentGrant != nil)); err != nil {
 		return Receipt{}, err
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO mdm_enrolment_queue(id,enrolment_id,command_id,queue_position,state) SELECT $1,$2,$3,COALESCE(MAX(queue_position),0)+1,'queued' FROM mdm_enrolment_queue WHERE enrolment_id=$2`, uuid.New(), enrolment, commandID); err != nil {

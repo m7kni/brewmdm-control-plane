@@ -50,18 +50,14 @@ func RequireInstallAuthority(ctx context.Context, tx pgx.Tx, agent *auth.Session
 }
 
 // RequireTapAuthority requires software.manage for a tap that is not set up
-// already. The caller has already checked operations.create.
-func RequireTapAuthority(ctx context.Context, tx pgx.Tx, agent *auth.Session, owner, session uuid.UUID, now time.Time, name, remote string, endpoints []uuid.UUID) error {
-	refused := requireSoftwareAuthority(ctx, tx, agent, owner, session, now)
-	if !errors.Is(refused, auth.ErrSessionUnavailable) {
-		return refused
+// already. It reports whether that right was required. The caller has
+// already checked operations.create.
+func RequireTapAuthority(ctx context.Context, tx pgx.Tx, agent *auth.Session, owner, session uuid.UUID, now time.Time, name, remote string, endpoints []uuid.UUID) (bool, error) {
+	setUp, err := tapSetUp(ctx, tx, name, remote, endpoints)
+	if err != nil || setUp {
+		return false, err
 	}
-	if setUp, err := tapSetUp(ctx, tx, name, remote, endpoints); err != nil {
-		return err
-	} else if setUp {
-		return nil
-	}
-	return refused
+	return true, requireSoftwareAuthority(ctx, tx, agent, owner, session, now)
 }
 
 // namesTap reports whether Homebrew would add a tap that the target names.
@@ -83,6 +79,9 @@ func InstallAddsTap(ctx context.Context, tx pgx.Tx, operation protocol.HomebrewP
 	identity, ok := taptrust.CanonicalIdentity(parts[0] + "/" + parts[1])
 	if !ok {
 		return true, nil
+	}
+	if identity == "homebrew/core" || identity == "homebrew/cask" {
+		return false, nil
 	}
 	rows, err := tx.Query(ctx, `SELECT endpoint.id FROM unnest($1::uuid[]) AS endpoint(id)
 WHERE NOT EXISTS(SELECT 1 FROM device_homebrew_inventory_current_packages package

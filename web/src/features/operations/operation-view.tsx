@@ -1415,6 +1415,9 @@ export function OperationTargetFilters({
               Completed successfully
             </NativeSelectOption>
             <NativeSelectOption value="failed">Failed</NativeSelectOption>
+            <NativeSelectOption value="requester-ended">
+              Requester no longer has access
+            </NativeSelectOption>
             <NativeSelectOption value="authority-revoked">
               Authority revoked
             </NativeSelectOption>
@@ -1592,6 +1595,7 @@ function targetDispositionTone(
     return 'danger'
   if (
     disposition === 'authority-revoked' ||
+    disposition === 'requester-ended' ||
     disposition === 'expired' ||
     disposition === 'policy-changed'
   )

@@ -163,7 +163,7 @@ func (schedule inventorySchedule) enqueue(ctx context.Context, pool *pgxpool.Poo
 				return nil
 			}
 		}
-		if _, err := insertQuery(ctx, tx, enrolment, schedule.requestType, target, *rights.Mask, nil); err != nil {
+		if _, err := insertQuery(ctx, tx, enrolment, schedule.requestType, target, *rights.Mask, nil, ""); err != nil {
 			return err
 		}
 		queued = true

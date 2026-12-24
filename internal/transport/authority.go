@@ -30,7 +30,7 @@ func (resolver *PostgresAuthorityResolver) HasPendingOffer(ctx context.Context, 
 	}
 	var pending bool
 	if err := resolver.pool.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM operation_targets WHERE endpoint_id=$1 AND state IN ('queued','offered','acknowledged'))
-		OR EXISTS(SELECT 1 FROM tap_operation_targets WHERE endpoint_id=$1 AND state IN ('queued','offered'))`, binding.EndpointID).Scan(&pending); err != nil {
+		OR EXISTS(SELECT 1 FROM tap_operation_targets WHERE endpoint_id=$1 AND closed_reason IS NULL AND state IN ('queued','offered'))`, binding.EndpointID).Scan(&pending); err != nil {
 		return false, ErrUnavailable
 	}
 	return pending, nil

@@ -570,7 +570,8 @@ func (service *OperatorService) Enable(ctx context.Context, session auth.Session
 			return OperatorResult{}, ErrOperatorUnavailable
 		}
 		commandID, queueID := uuid.New(), uuid.New()
-		if err := queries.EnqueueMDMCommand(ctx, mdmdb.EnqueueMDMCommandParams{CommandID: pgUUID(commandID), CommandUuid: commandUUID.String(), RequestType: "DeclarativeManagement", RawPayload: rawPayload, ExpiresAt: operatorPGTime(requestedAt.Add(mdmcommand.DefaultCommandTTL))}); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at,requested_by_user_id,request_authority)
+ VALUES($1,$2,'DeclarativeManagement',$3,$4,$5,$6)`, commandID, commandUUID.String(), rawPayload, requestedAt.Add(mdmcommand.DefaultCommandTTL), actor, authz.OperationsCreate); err != nil {
 			return OperatorResult{}, classifyOperatorMutation(err)
 		}
 		if err := queries.EnqueueMDMCommandForEnrolment(ctx, mdmdb.EnqueueMDMCommandForEnrolmentParams{QueueID: pgUUID(queueID), EnrolmentID: pgUUID(enrolment), CommandID: pgUUID(commandID), QueuePosition: int64(position)}); err != nil {
@@ -838,7 +839,8 @@ func (service *OperatorService) runSync(ctx context.Context, actor, sessionID, e
 			return ErrOperatorUnavailable
 		}
 		commandID, queueID := uuid.New(), uuid.New()
-		if err := queries.EnqueueMDMCommand(ctx, mdmdb.EnqueueMDMCommandParams{CommandID: pgUUID(commandID), CommandUuid: commandUUID.String(), RequestType: "DeclarativeManagement", RawPayload: rawPayload, ExpiresAt: operatorPGTime(requestedAt.Add(mdmcommand.DefaultCommandTTL))}); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at,requested_by_user_id,request_authority)
+ VALUES($1,$2,'DeclarativeManagement',$3,$4,$5,$6)`, commandID, commandUUID.String(), rawPayload, requestedAt.Add(mdmcommand.DefaultCommandTTL), actor, authz.MDMRemoteOperations); err != nil {
 			return classifyOperatorMutation(err)
 		}
 		if err := queries.EnqueueMDMCommandForEnrolment(ctx, mdmdb.EnqueueMDMCommandForEnrolmentParams{QueueID: pgUUID(queueID), EnrolmentID: pgUUID(enrolment), CommandID: pgUUID(commandID), QueuePosition: int64(position)}); err != nil {

@@ -3423,7 +3423,7 @@ function parseMDMCommandCancellation(value: unknown, single: boolean): number {
   return cancelledCount
 }
 
-const mdmCommandStates = ['queued', 'sent', 'acknowledged', 'failed', 'deferred', 'parked', 'expired', 'cancelled'] as const
+const mdmCommandStates = ['queued', 'sent', 'acknowledged', 'failed', 'deferred', 'parked', 'expired', 'cancelled', 'requester-ended'] as const
 
 export interface MDMCommandHistoryItem {
   readonly commandUuid: string

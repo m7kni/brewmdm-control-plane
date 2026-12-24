@@ -548,7 +548,7 @@ func (s *Service) queueRotation(ctx context.Context, tx pgx.Tx, facts deviceFact
 		return Receipt{}, err
 	}
 	commandID, commandUUID := uuid.New(), uuid.New()
-	if err = enqueuePlaceholder(ctx, tx, enrolment, commandID, commandUUID, commandSetAutoAdminPassword, now); err != nil {
+	if err = enqueuePlaceholder(ctx, tx, enrolment, commandID, commandUUID, commandSetAutoAdminPassword, now, actor); err != nil {
 		return Receipt{}, err
 	}
 	account := created.account

@@ -30,6 +30,7 @@ export type TerminalDisposition =
   | 'succeeded'
   | 'failed'
   | 'authority-revoked'
+  | 'requester-ended'
   | 'authority-revoked-postcondition-unavailable'
   | 'cancelled'
   | 'expired'
@@ -740,6 +741,7 @@ function isTerminalDisposition(
     value === 'succeeded' ||
     value === 'failed' ||
     value === 'authority-revoked' ||
+    value === 'requester-ended' ||
     value === 'authority-revoked-postcondition-unavailable' ||
     value === 'cancelled' ||
     value === 'expired' ||

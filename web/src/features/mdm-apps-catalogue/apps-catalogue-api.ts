@@ -448,6 +448,7 @@ function removalConfirmation(value: unknown): string {
 
 export const removalStateLabel = {
   checking: 'Checking whether this app is managed',
+  'requester-ended': 'Closed because the requester no longer has access',
   'check-incomplete': 'Management check did not complete',
   'not-confirmed-managed': 'Not confirmed as managed - no removal sent',
   'target-changed': 'Enrolment changed - no removal sent',

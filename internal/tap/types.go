@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	policyservice "github.com/m7kni/brewmdm-control-plane/internal/policy"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/targetplatform"
@@ -132,7 +133,7 @@ func (store *Store) NextOffer(ctx context.Context, binding DeviceBinding) (proto
 		return protocol.TapOperationOfferV1{}, ErrUnauthorized
 	}
 	var offer protocol.TapOperationOfferV1
-	leaseLost := false
+	noOffer := false
 	err = storepkg.WithTx(ctx, store.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		now, err := storepkg.DatabaseNow(ctx, tx)
 		if err != nil || now.Unix() < 0 {
@@ -145,12 +146,16 @@ func (store *Store) NextOffer(ctx context.Context, binding DeviceBinding) (proto
 		var currentAttempt *uuid.UUID
 		var operationID uuid.UUID
 		var requestDigest, requestJSON []byte
-		err = tx.QueryRow(ctx, `SELECT target.operation_id,target.active_key_id,target.active_key_fingerprint,target.authority_version,target.policy_effective_revision,target.policy_envelope_digest,target.state,target.current_delivery_attempt_id,operation.request_digest,operation.request_json
+		var principal *auth.DeliveryPrincipal
+		var inScope, needsSoftware bool
+		err = tx.QueryRow(ctx, `SELECT target.operation_id,target.active_key_id,target.active_key_fingerprint,target.authority_version,target.policy_effective_revision,target.policy_envelope_digest,target.state,target.current_delivery_attempt_id,operation.request_digest,operation.request_json,
+ coalesce(operation.requires_software_manage,true),device_scope_admits_endpoint(requester.user_id,target.endpoint_id),`+auth.DeliveryPrincipalSQL+`
 			FROM tap_operation_targets target JOIN tap_operations operation ON operation.id=target.operation_id
-			WHERE target.endpoint_id=$1 AND target.state IN ('offered','queued')
+			CROSS JOIN LATERAL (SELECT operation.created_by_user_id AS user_id) requester
+ WHERE target.endpoint_id=$1 AND target.closed_reason IS NULL AND target.state IN ('offered','queued')
 			ORDER BY (target.state='offered') DESC,target.operation_id LIMIT 1 FOR UPDATE OF target`, endpointID).Scan(
 			&operationID, &activeKeyID, &keyFingerprint, &authorityVersion,
-			&policyRevision, &policyDigest, &state, &currentAttempt, &requestDigest, &requestJSON)
+			&policyRevision, &policyDigest, &state, &currentAttempt, &requestDigest, &requestJSON, &needsSoftware, &inScope, &principal)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -183,7 +188,7 @@ func (store *Store) NextOffer(ctx context.Context, binding DeviceBinding) (proto
 				}
 				if attempts >= protocol.OperationTransportMaximumDeliveryAttempts {
 					// A tap that keeps lapsing ends, as a package operation does.
-					leaseLost = true
+					noOffer = true
 					return store.failExhaustedTarget(ctx, tx, operationID, endpointID, now)
 				}
 				if tag, err := tx.Exec(ctx, `UPDATE tap_operation_targets SET state='queued',current_delivery_attempt_id=NULL WHERE operation_id=$1 AND endpoint_id=$2 AND state='offered' AND current_delivery_attempt_id=$3`, operationID, endpointID, *currentAttempt); err != nil {
@@ -191,7 +196,7 @@ func (store *Store) NextOffer(ctx context.Context, binding DeviceBinding) (proto
 				} else if tag.RowsAffected() != 1 {
 					return ErrConflict
 				}
-				leaseLost = true
+				noOffer = true
 				return nil
 			}
 			stored, err := protocol.DecodeTapOperationOfferV1(offerJSON)
@@ -203,6 +208,16 @@ func (store *Store) NextOffer(ctx context.Context, binding DeviceBinding) (proto
 		}
 		if currentAttempt != nil {
 			return ErrUnavailable
+		}
+		if !inScope || !principal.Has(authz.OperationsCreate) || (needsSoftware && !principal.Has(authz.SoftwareManage)) {
+			if _, err := tx.Exec(ctx, `UPDATE tap_operation_targets SET closed_reason='requester-ended' WHERE operation_id=$1 AND endpoint_id=$2`, operationID, endpointID); err != nil {
+				return storeFault(err)
+			}
+			if err := store.audit.RecordTargetTerminal(ctx, tx, operationID.String(), endpointID.String(), "failed", now); err != nil {
+				return ErrUnavailable
+			}
+			noOffer = true
+			return nil
 		}
 		request, err := protocol.DecodeTapOperationRequestV1(requestJSON)
 		if err != nil {
@@ -245,7 +260,7 @@ func (store *Store) NextOffer(ctx context.Context, binding DeviceBinding) (proto
 	if err != nil {
 		return protocol.TapOperationOfferV1{}, err
 	}
-	if leaseLost {
+	if noOffer {
 		return protocol.TapOperationOfferV1{}, ErrNotFound
 	}
 	return offer, nil

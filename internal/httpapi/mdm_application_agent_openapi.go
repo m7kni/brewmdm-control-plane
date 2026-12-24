@@ -110,7 +110,7 @@ func addMDMApplicationDeliveriesOpenAPI(document map[string]any) {
 		"requestedByUserId": map[string]any{"type": []string{"string", "null"}, "format": "uuid", "description": "Null for deliveries recorded before requesters were stored."},
 		"queued": closedOpenAPIObject([]string{"at", "command"}, map[string]any{
 			"at":      timestamp,
-			"command": map[string]any{"type": "string", "enum": []string{"queued", "sent", "answered", "failed", "parked", "cancelled", "unknown"}, "description": "The queue entry's state; unknown once a later MDM Authenticate removed it."},
+			"command": map[string]any{"type": "string", "enum": []string{"queued", "sent", "answered", "failed", "parked", "cancelled", "requester-ended", "unknown"}, "description": "The queue entry's state; unknown once a later MDM Authenticate removed it."},
 		}),
 		"acknowledgement": closedOpenAPIObject([]string{"state", "at", "deviceStatus"}, map[string]any{
 			"state":        map[string]any{"type": "string", "enum": []string{"awaiting", "acknowledged", "refused"}, "description": "acknowledged means the Mac accepted the command for validation. It never means installed."},

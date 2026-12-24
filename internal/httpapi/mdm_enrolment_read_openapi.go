@@ -270,7 +270,7 @@ func addMDMEnrolmentReadOpenAPI(document map[string]any, oidcOnly bool) {
 	})
 	command := closedOpenAPIObject([]string{"commandUuid", "requestType", "queuedAt", "state", "failure"}, map[string]any{
 		"commandUuid": map[string]any{"type": "string"}, "requestType": map[string]any{"type": "string"}, "queuedAt": timestamp,
-		"state":   map[string]any{"enum": []string{"queued", "sent", "acknowledged", "failed", "deferred", "parked", "expired", "cancelled"}},
+		"state":   map[string]any{"enum": []string{"queued", "sent", "acknowledged", "failed", "deferred", "parked", "expired", "cancelled", "requester-ended"}},
 		"failure": map[string]any{"oneOf": []any{failure, null}},
 	})
 	schemas["MDMCommandHistoryPage"] = closedOpenAPIObject([]string{"commands", "nextCursor"}, map[string]any{

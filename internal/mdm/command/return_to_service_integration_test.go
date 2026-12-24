@@ -110,7 +110,15 @@ func TestReturnToServiceQueueRollsBackRejectedPreparation(t *testing.T) {
 	// legal. Recheck those outcomes after upgrade, then stage the actual
 	// profile delivery transition for each refusal on the current schema.
 	var retained []func(*testing.T)
+	// The current reader selects the two nullable requester fields even for
+	// historical system work. Restore the exact predecessor before upgrading.
+	if _, err := h.MigrationPool().Exec(t.Context(), `ALTER TABLE mdm_commands ADD COLUMN requested_by_user_id uuid, ADD COLUMN request_authority text`); err != nil {
+		t.Fatal(err)
+	}
 	t.Run("predecessor", func(t *testing.T) { exerciseRejectedRTS(t, h, true, &retained) })
+	if _, err := h.MigrationPool().Exec(t.Context(), `ALTER TABLE mdm_commands DROP COLUMN requested_by_user_id, DROP COLUMN request_authority`); err != nil {
+		t.Fatal(err)
+	}
 	fingerprinttest.Apply(t.Context(), t, h, source)
 	for _, verify := range retained {
 		verify(t)
