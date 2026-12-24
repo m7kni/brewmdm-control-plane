@@ -1386,8 +1386,8 @@ type Querier interface {
 	//  JOIN mdm_enrolment_declarative_state state ON state.enrolment_id = enrolment.id
 	//  WHERE enrolment.enabled AND NOT enrolment.checked_out
 	//  AND enrolment.id > $1::uuid
-	//  ORDER BY enrolment.id LIMIT 128
-	ListMDMStatusSubscriptionEnrolments(ctx context.Context, afterID pgtype.UUID) ([]pgtype.UUID, error)
+	//  ORDER BY enrolment.id LIMIT $2::int
+	ListMDMStatusSubscriptionEnrolments(ctx context.Context, arg ListMDMStatusSubscriptionEnrolmentsParams) ([]pgtype.UUID, error)
 	//LockADEOnboardingHead
 	//
 	//  SELECT intent_id,terminal_id,updated_at FROM mdm_ade_onboarding_head WHERE singleton FOR UPDATE
@@ -2077,13 +2077,13 @@ type Querier interface {
 	//  WITH inserted AS (
 	//      INSERT INTO mdm_declarations (id, declaration_class, declaration_type, identifier, origin)
 	//      VALUES ($1, $2, $3, $4, 'status_subscription')
-	//      ON CONFLICT (identifier) DO NOTHING RETURNING id
+	//      ON CONFLICT (identifier) DO NOTHING RETURNING id, current_revision_id
 	//  )
-	//  SELECT id FROM inserted
+	//  SELECT id, current_revision_id FROM inserted
 	//  UNION ALL
-	//  SELECT id FROM mdm_declarations WHERE identifier = $4 AND origin = 'status_subscription'
+	//  SELECT id, current_revision_id FROM mdm_declarations WHERE identifier = $4 AND origin = 'status_subscription'
 	//  LIMIT 1
-	UpsertMDMStatusSubscriptionDeclaration(ctx context.Context, arg UpsertMDMStatusSubscriptionDeclarationParams) (pgtype.UUID, error)
+	UpsertMDMStatusSubscriptionDeclaration(ctx context.Context, arg UpsertMDMStatusSubscriptionDeclarationParams) (UpsertMDMStatusSubscriptionDeclarationRow, error)
 	//UpsertMDMUser
 	//
 	//  INSERT INTO mdm_users (user_channel_id, device_channel_id, short_name, long_name, updated_at)

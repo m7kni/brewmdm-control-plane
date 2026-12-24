@@ -2,11 +2,11 @@
 WITH inserted AS (
     INSERT INTO mdm_declarations (id, declaration_class, declaration_type, identifier, origin)
     VALUES (sqlc.arg(id), sqlc.arg(declaration_class), sqlc.arg(declaration_type), sqlc.arg(identifier), 'status_subscription')
-    ON CONFLICT (identifier) DO NOTHING RETURNING id
+    ON CONFLICT (identifier) DO NOTHING RETURNING id, current_revision_id
 )
-SELECT id FROM inserted
+SELECT id, current_revision_id FROM inserted
 UNION ALL
-SELECT id FROM mdm_declarations WHERE identifier = sqlc.arg(identifier) AND origin = 'status_subscription'
+SELECT id, current_revision_id FROM mdm_declarations WHERE identifier = sqlc.arg(identifier) AND origin = 'status_subscription'
 LIMIT 1;
 
 -- name: WithdrawMDMStatusSubscriptionAssignments :exec
@@ -21,7 +21,7 @@ SELECT enrolment.id FROM mdm_enrolments enrolment
 JOIN mdm_enrolment_declarative_state state ON state.enrolment_id = enrolment.id
 WHERE enrolment.enabled AND NOT enrolment.checked_out
 AND enrolment.id > sqlc.arg(after_id)::uuid
-ORDER BY enrolment.id LIMIT 128;
+ORDER BY enrolment.id LIMIT sqlc.arg(page_size)::int;
 
 -- name: GetMDMAutomaticDeclarativeSync :one
 SELECT device.authentication_generation, sync.queue_id,

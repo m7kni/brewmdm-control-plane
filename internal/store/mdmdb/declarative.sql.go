@@ -1652,8 +1652,13 @@ SELECT enrolment.id FROM mdm_enrolments enrolment
 JOIN mdm_enrolment_declarative_state state ON state.enrolment_id = enrolment.id
 WHERE enrolment.enabled AND NOT enrolment.checked_out
 AND enrolment.id > $1::uuid
-ORDER BY enrolment.id LIMIT 128
+ORDER BY enrolment.id LIMIT $2::int
 `
+
+type ListMDMStatusSubscriptionEnrolmentsParams struct {
+	AfterID  pgtype.UUID
+	PageSize int32
+}
 
 // ListMDMStatusSubscriptionEnrolments
 //
@@ -1661,9 +1666,9 @@ ORDER BY enrolment.id LIMIT 128
 //	JOIN mdm_enrolment_declarative_state state ON state.enrolment_id = enrolment.id
 //	WHERE enrolment.enabled AND NOT enrolment.checked_out
 //	AND enrolment.id > $1::uuid
-//	ORDER BY enrolment.id LIMIT 128
-func (q *Queries) ListMDMStatusSubscriptionEnrolments(ctx context.Context, afterID pgtype.UUID) ([]pgtype.UUID, error) {
-	rows, err := q.db.Query(ctx, listMDMStatusSubscriptionEnrolments, afterID)
+//	ORDER BY enrolment.id LIMIT $2::int
+func (q *Queries) ListMDMStatusSubscriptionEnrolments(ctx context.Context, arg ListMDMStatusSubscriptionEnrolmentsParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, listMDMStatusSubscriptionEnrolments, arg.AfterID, arg.PageSize)
 	if err != nil {
 		return nil, err
 	}
@@ -2300,11 +2305,11 @@ const upsertMDMStatusSubscriptionDeclaration = `-- name: UpsertMDMStatusSubscrip
 WITH inserted AS (
     INSERT INTO mdm_declarations (id, declaration_class, declaration_type, identifier, origin)
     VALUES ($1, $2, $3, $4, 'status_subscription')
-    ON CONFLICT (identifier) DO NOTHING RETURNING id
+    ON CONFLICT (identifier) DO NOTHING RETURNING id, current_revision_id
 )
-SELECT id FROM inserted
+SELECT id, current_revision_id FROM inserted
 UNION ALL
-SELECT id FROM mdm_declarations WHERE identifier = $4 AND origin = 'status_subscription'
+SELECT id, current_revision_id FROM mdm_declarations WHERE identifier = $4 AND origin = 'status_subscription'
 LIMIT 1
 `
 
@@ -2315,27 +2320,32 @@ type UpsertMDMStatusSubscriptionDeclarationParams struct {
 	Identifier       string
 }
 
+type UpsertMDMStatusSubscriptionDeclarationRow struct {
+	ID                pgtype.UUID
+	CurrentRevisionID pgtype.UUID
+}
+
 // UpsertMDMStatusSubscriptionDeclaration
 //
 //	WITH inserted AS (
 //	    INSERT INTO mdm_declarations (id, declaration_class, declaration_type, identifier, origin)
 //	    VALUES ($1, $2, $3, $4, 'status_subscription')
-//	    ON CONFLICT (identifier) DO NOTHING RETURNING id
+//	    ON CONFLICT (identifier) DO NOTHING RETURNING id, current_revision_id
 //	)
-//	SELECT id FROM inserted
+//	SELECT id, current_revision_id FROM inserted
 //	UNION ALL
-//	SELECT id FROM mdm_declarations WHERE identifier = $4 AND origin = 'status_subscription'
+//	SELECT id, current_revision_id FROM mdm_declarations WHERE identifier = $4 AND origin = 'status_subscription'
 //	LIMIT 1
-func (q *Queries) UpsertMDMStatusSubscriptionDeclaration(ctx context.Context, arg UpsertMDMStatusSubscriptionDeclarationParams) (pgtype.UUID, error) {
+func (q *Queries) UpsertMDMStatusSubscriptionDeclaration(ctx context.Context, arg UpsertMDMStatusSubscriptionDeclarationParams) (UpsertMDMStatusSubscriptionDeclarationRow, error) {
 	row := q.db.QueryRow(ctx, upsertMDMStatusSubscriptionDeclaration,
 		arg.ID,
 		arg.DeclarationClass,
 		arg.DeclarationType,
 		arg.Identifier,
 	)
-	var id pgtype.UUID
-	err := row.Scan(&id)
-	return id, err
+	var i UpsertMDMStatusSubscriptionDeclarationRow
+	err := row.Scan(&i.ID, &i.CurrentRevisionID)
+	return i, err
 }
 
 const withdrawMDMStatusSubscriptionAssignments = `-- name: WithdrawMDMStatusSubscriptionAssignments :exec
