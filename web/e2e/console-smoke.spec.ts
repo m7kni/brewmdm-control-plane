@@ -2976,6 +2976,248 @@ for (const colorScheme of ['light', 'dark'] as const) {
 const providerPath = '/api/v1/external-device-metadata/providers'
 const metadataPath = `/api/v1/devices/${device.id}/external-device-metadata`
 
+const gitReviewDocument = (value: object) =>
+  Buffer.from(JSON.stringify(value)).toString('base64')
+const gitReviewBefore = gitReviewDocument({
+  spec: {
+    name: 'Old café',
+    active: null,
+    owner: 'Original owner',
+    password: 'brewmdm-masked-value',
+    serialNumbers: ['EXAMPLE-OLD', 'EXAMPLE-STAYS'],
+  },
+})
+const gitReviewAfter = gitReviewDocument({
+  spec: {
+    name: 'New café',
+    active: false,
+    password: 'brewmdm-masked-value',
+    recoveryKey: 'brewmdm-masked-value',
+    serialNumbers: ['EXAMPLE-STAYS'],
+    description: '',
+  },
+})
+
+async function openGitPlanReview(page: Page) {
+  const bundle = { root: { path: 'fleet.json' }, files: [] }
+  const sourceRevision = 'a'.repeat(40)
+  const request = {
+    ...bundle,
+    sourceRevision,
+    bundleDigest: 'b'.repeat(64),
+    planDigest: 'c'.repeat(64),
+    expiresAt: '2026-12-31T12:00:00.000000Z',
+  }
+  const removal = {
+    bundleIdentifier: 'com.example.review-app',
+    serialNumbers: ['EXAMPLE-OLD'],
+    unidentified: 1,
+  }
+  await installConsole(page, { signedInOwner: true })
+  await page.route('**/api/v1/fleet-config/plan', (route) =>
+    route.fulfill({
+      json: {
+        repository: 'example/config',
+        ref: 'main',
+        environment: 'preprod',
+        bundle,
+        plan: {
+          ...request,
+          entries: [
+            {
+              kind: 'StaticGroup',
+              key: 'studio-macs',
+              action: 'update',
+              before: gitReviewBefore,
+              after: gitReviewAfter,
+              members: { appRemovals: [removal] },
+            },
+            {
+              kind: 'DynamicGroup',
+              key: 'old-group',
+              action: 'delete',
+              before: gitReviewBefore,
+              after: gitReviewDocument({ desiredState: 'absent' }),
+            },
+            {
+              kind: 'DynamicGroup',
+              key: 'new-group',
+              action: 'create',
+              before: null,
+              after: gitReviewAfter,
+            },
+            {
+              kind: 'StaticGroup',
+              key: 'waiting-group',
+              action: 'noop',
+              before: gitReviewAfter,
+              after: gitReviewAfter,
+              members: { waiting: ['EXAMPLE-WAIT'] },
+            },
+            {
+              kind: 'DynamicGroup',
+              key: 'rule-change',
+              action: 'adopt',
+              before: gitReviewBefore,
+              after: gitReviewAfter,
+              notes: ['later-app-removals'],
+            },
+          ],
+        },
+        environmentDifferences: [
+          {
+            kind: 'StaticGroup',
+            key: 'studio-macs',
+            preprod: gitReviewBefore,
+            prod: gitReviewAfter,
+          },
+        ],
+      },
+    }),
+  )
+  await page.goto('/settings/all')
+  await page.getByRole('link', { name: 'Plan changes from Git' }).click()
+  await page.getByRole('button', { name: 'Prepare plan' }).click()
+  return request
+}
+
+test('Git plan review shows changed fields and keeps warnings visible by default', async ({
+  page,
+}) => {
+  await openGitPlanReview(page)
+  const plan = page.getByRole('table', {
+    name: 'Planned changes to this installation',
+  })
+  const studio = plan.getByRole('row', { name: /studio-macs/u })
+  await expect(plan.getByText('old-group', { exact: true })).toBeVisible()
+  await expect(studio.getByText('com.example.review-app')).toBeVisible()
+  await expect(plan.getByText('EXAMPLE-WAIT')).toBeVisible()
+  await studio.getByText('Before and after', { exact: true }).click()
+  const fields = studio.getByRole('table', { name: 'Changed fields' })
+  const valuesFor = (field: string) =>
+    fields
+      .getByRole('row')
+      .filter({ has: page.getByText(field, { exact: true }) })
+      .getByRole('cell')
+  await expect(valuesFor('/spec/name')).toHaveText([
+    '/spec/name',
+    '"Old café"',
+    '"New café"',
+  ])
+  await expect(valuesFor('/spec/active')).toHaveText([
+    '/spec/active',
+    'null',
+    'false',
+  ])
+  await expect(valuesFor('/spec/description')).toHaveText([
+    '/spec/description',
+    'Not present',
+    '""',
+  ])
+  await expect(valuesFor('/spec/owner')).toHaveText([
+    '/spec/owner',
+    '"Original owner"',
+    'Not present',
+  ])
+  await expect(valuesFor('/spec/recoveryKey')).toHaveText([
+    '/spec/recoveryKey',
+    'Not present',
+    '"brewmdm-masked-value"',
+  ])
+  await expect(valuesFor('/spec/serialNumbers')).toHaveText([
+    '/spec/serialNumbers',
+    '["EXAMPLE-OLD","EXAMPLE-STAYS"]',
+    '["EXAMPLE-STAYS"]',
+  ])
+  await expect(fields.getByText('/spec/password')).toHaveCount(0)
+  const documents = studio.getByText('Full documents', { exact: true })
+  const fullBefore = studio.locator('pre').first()
+  await expect(fullBefore).toBeHidden()
+  await documents.click()
+  await expect(fullBefore).toBeVisible()
+  await expect(fullBefore).toContainText('"password": "brewmdm-masked-value"')
+
+  const environments = page.getByRole('table', {
+    name: 'Differences between preprod and prod in Git',
+  })
+  await environments.getByText('Preprod and prod', { exact: true }).click()
+  const difference = environments.getByRole('table', { name: 'Changed fields' })
+  await expect(difference.getByRole('columnheader')).toHaveText([
+    'Field',
+    'Preprod',
+    'Prod',
+  ])
+  await expect(difference.getByText('"New café"')).toBeVisible()
+
+  const filter = page.getByRole('combobox', { name: 'Show plan items' })
+  for (const [option, keys] of [
+    ['Creates', ['new-group']],
+    ['Changes', ['studio-macs', 'rule-change']],
+    ['Deletions', ['old-group']],
+    ['Warnings', ['studio-macs', 'waiting-group', 'rule-change']],
+  ] as const) {
+    await filter.selectOption({ label: option })
+    await expect(
+      plan.locator(':scope > tbody > tr > td:first-child'),
+    ).toHaveText([...keys])
+  }
+})
+
+test('Git plan apply confirms named deletions and app removals before submitting', async ({
+  page,
+}) => {
+  const reviewed = await openGitPlanReview(page)
+  const requests: { body: unknown; key?: string }[] = []
+  await page.route('**/api/v1/fleet-config/git-apply', (route) => {
+    requests.push({
+      body: route.request().postDataJSON(),
+      key: route.request().headers()['idempotency-key'],
+    })
+    return requests.length === 1
+      ? route.fulfill({ status: 409, json: { error: 'apply-conflict' } })
+      : route.fulfill({ json: { mutations: [{}] } })
+  })
+  const apply = page.getByRole('button', { name: 'Apply plan', exact: true })
+  const dialog = page.getByRole('dialog', { name: 'Apply Git plan' })
+  await apply.click()
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
+  await expect(dialog.getByText('example/config · preprod')).toBeVisible()
+  await expect(
+    dialog.getByText(/1 to create, 2 to change and 1 to delete/u),
+  ).toBeVisible()
+  await expect(dialog.getByText('old-group', { exact: true })).toBeVisible()
+  await expect(dialog.getByText('com.example.review-app')).toBeVisible()
+  await expect(
+    dialog.getByText('2 devices (EXAMPLE-OLD, 1 with no usable serial number)'),
+  ).toBeVisible()
+  await expect(dialog.getByText('What is not undone:')).toBeVisible()
+  await expect(dialog.getByText('rule-change', { exact: true })).toBeVisible()
+  await expect(dialog.getByText(/cannot list those devices/u)).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  expect(requests).toHaveLength(0)
+
+  await page
+    .getByRole('combobox', { name: 'Show plan items' })
+    .selectOption({ label: 'Creates' })
+  const confirm = dialog.getByRole('button', { name: 'Apply', exact: true })
+  await apply.click()
+  await expect(dialog.getByText('old-group', { exact: true })).toBeVisible()
+  await expect(dialog.getByText('com.example.review-app')).toBeVisible()
+  await confirm.click()
+  await expect(
+    page.getByText(/Another change was being applied/u),
+  ).toBeVisible()
+  await apply.click()
+  await confirm.click()
+  await expect(
+    page.getByText(/Applied\. 1 resources were written/u),
+  ).toBeVisible()
+  expect(requests[0]?.body).toEqual(reviewed)
+  expect(requests[0]?.key).toBeTruthy()
+  expect(requests[1]).toEqual(requests[0])
+})
+
 test('All settings shows directory rows before fleet comparisons at desktop width', async ({
   page,
 }) => {
