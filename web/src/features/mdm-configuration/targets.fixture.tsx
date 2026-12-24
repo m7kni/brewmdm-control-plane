@@ -108,16 +108,22 @@ const assignments = [id(3), id(4)].map((enrolmentId) => ({
 }))
 const source = id(5)
 const revisedGroupProfile = id(36)
+const importedUUID = (contents: string) =>
+  contents.match(/<key>PayloadUUID<\/key><string>([^<]+)/u)?.[1]
 let groupProfileSource = source
 let importedGroupProfile = ''
+let currentGroupProfile = ''
 const revision = id(6)
 const newPath = '/library/configuration/new'
 const libraryPath = '/library?search=Fixture+profile'
 const editPath = `/library/configuration/declaration/${source}/edit`
 const sessionIdentity = {}
 const allDevicesScenario = fixtureMode === 'all-devices'
+const profileRevisions = fixtureMode === 'profile-revisions'
 const groupOnly =
-  fixtureMode === 'group-only' || fixtureMode === 'no-group-read'
+  fixtureMode === 'group-only' ||
+  fixtureMode === 'no-group-read' ||
+  profileRevisions
 const previewRetry = fixtureMode === 'preview-retry'
 let previewAttempts = 0
 let publicationAttempts = 0
@@ -605,6 +611,7 @@ window.fetch = async (input, init) => {
           )?.[0]
       )
         break
+      currentGroupProfile = profile
       groupProfileSource = revisedGroupProfile
       return Response.json(
         {
@@ -624,7 +631,20 @@ window.fetch = async (input, init) => {
         retryEvidence.profileWrites = String(
           Number(retryEvidence.profileWrites ?? 0) + 1,
         )
-        if ('enrolmentId' in body) retryEvidence.directDelivery = 'true'
+        if ('enrolmentId' in body) {
+          retryEvidence.directDelivery = 'true'
+          if (profileRevisions) {
+            const matches = body.profile === currentGroupProfile
+            retryEvidence.directProfile = matches
+              ? 'saved-revision'
+              : 'different-bytes'
+            if (!matches)
+              return Response.json(
+                { error: 'invalid-state', cause: 'profile-uuid-reused' },
+                { status: 409 },
+              )
+          }
+        }
       }
       if (
         (walk || groupOnly) &&
@@ -638,7 +658,10 @@ window.fetch = async (input, init) => {
         )
           break
         profilePublished = true
-        if (groupOnly) importedGroupProfile = atob(body.profile)
+        if (groupOnly) {
+          importedGroupProfile = atob(body.profile)
+          currentGroupProfile = body.profile
+        }
         return Response.json({ profileId: source }, { status: 201 })
       }
       if (init?.method !== 'POST') break
@@ -650,9 +673,11 @@ window.fetch = async (input, init) => {
       return Response.json(
         {
           id: id(8),
-          profileId: source,
+          profileId: profileRevisions ? groupProfileSource : source,
           profileIdentifier: identifier,
-          profileUuid: revision,
+          profileUuid: profileRevisions
+            ? importedUUID(atob(currentGroupProfile))
+            : revision,
           displayName: 'Fixture profile',
           commandUuid: null,
           source: 'raw_upload',
@@ -886,7 +911,7 @@ function render(identity: object) {
           ? blockCapabilities
           : walk || groupOnly
             ? [
-                ...(fixtureMode === 'group-only'
+                ...(fixtureMode === 'group-only' || profileRevisions
                   ? ['device-groups.read' as const]
                   : []),
                 'fleet.read',

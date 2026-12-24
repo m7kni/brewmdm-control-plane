@@ -1645,3 +1645,54 @@ test(
     })
   },
 )
+
+test(
+  'direct delivery reuses the exact bytes of a saved profile revision',
+  { timeout: 60_000 },
+  async () => {
+    await withTargetBuilder('?profile-revisions', async (page) => {
+      const click = (name) =>
+        page.getByRole('button', { name, exact: true }).click()
+      const evidence = page.locator('html')
+      await page.getByLabel('Search types').fill('com.apple.loginwindow')
+      await page.getByRole('button', { name: /Login Window/u }).click()
+      await page
+        .getByLabel('Identifier', { exact: true })
+        .fill('example.test.targets')
+      await click('Next: targets')
+      const group = page.getByRole('checkbox', {
+        name: 'Pilot ring',
+        exact: true,
+      })
+      await group.check()
+      await click('Save and preview group')
+      await expect(evidence).toHaveAttribute('data-preview-source', targetID(5))
+      await click('‹ Configure')
+      await page
+        .getByLabel('Name', { exact: true })
+        .fill('Revised sign-in options')
+      await click('Next: targets')
+      await click('Save and preview group')
+      await expect(evidence).toHaveAttribute(
+        'data-preview-source',
+        targetID(36),
+      )
+      await group.uncheck()
+      await (await targetDevice(page, 'Mac')).check()
+      await click('Publish to 1 device')
+      await expect(evidence).toHaveAttribute(
+        'data-direct-profile',
+        'saved-revision',
+      )
+      await expect(
+        page.getByRole('link', { name: 'View delivery evidence' }),
+      ).toHaveAttribute(
+        'href',
+        '/library/configuration/profile/' +
+          targetID(36) +
+          '?enrolment=' +
+          targetID(1),
+      )
+    })
+  },
+)
