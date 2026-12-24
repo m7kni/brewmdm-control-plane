@@ -101,3 +101,31 @@ jobs:
         with:
           key: ${{ steps.setup.outputs.cache-key }}
           path: ${{ runner.temp }}/go-compile
+
+  # Old archives fill the repository's cache allowance and stop new ones being saved. Keep main's
+  # newest archive of each mode. Deleting a cache needs actions: write, which also covers runs, so
+  # this job checks out nothing and uses no actions.
+  prune:
+    name: Remove outdated Go caches
+    needs: [compile]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Keep the newest archive of each mode
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          caches=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?ref=refs/heads/main&key=go-compile-&per_page=100" \
+            --jq '.actions_caches[] | select(.ref == "refs/heads/main") | [.created_at, .id, .key] | @tsv')
+          outdated=$(sort -r <<< "$caches" | awk -F '\t' '
+            match($3, /^go-compile-v[0-9]+-(race|plain)-/) {
+              split(substr($3, RSTART, RLENGTH), part, "-")
+              if (seen[part[4]]++) print $2
+            }')
+          for id in $outdated; do
+            gh api --method DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id"
+            echo "Removed outdated Go cache $id." >> "$GITHUB_STEP_SUMMARY"
+          done

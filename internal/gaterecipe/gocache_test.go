@@ -1,10 +1,12 @@
 package gaterecipe
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -264,5 +266,90 @@ zstd() { cat; }
 		if err != nil || (strings.TrimSpace(string(b)) == "save=true") != tc.save {
 			t.Errorf("%s with %q: got %q, %v, want save=%v", tc.mode, tc.pages, b, err, tc.save)
 		}
+	}
+}
+
+// Only the prune job may delete caches, and it must hold no other permission and run no other code.
+func TestGoCachePruneKeepsTheNewestArchiveOfEachMode(t *testing.T) {
+	t.Parallel()
+	var wf workflowFile
+	readYAML(t, ".github/workflows/go-test-cache.yml", &wf)
+	job := wf.Jobs["prune"]
+	if !reflect.DeepEqual(job.Needs, []any{"compile"}) || job.If != "" {
+		t.Errorf("prune must follow a successful compile job, got needs %v, if %q", job.Needs, job.If)
+	}
+	if !reflect.DeepEqual(job.Permissions, map[string]string{"actions": "write"}) {
+		t.Errorf("prune permissions = %v, want actions: write alone", job.Permissions)
+	}
+	if len(job.Steps) != 1 || job.Steps[0].Uses != "" {
+		t.Fatalf("prune must be one shell step with no action, got %v", job.Steps)
+	}
+	const main = "refs/heads/main"
+	for name, tc := range map[string]struct {
+		caches [][4]string // created, id, ref, key
+		want   string
+	}{
+		"nothing stored": {},
+		"one of each":    {caches: [][4]string{{"2026-01-01", "1", main, "go-compile-v1-race-go1-a"}, {"2026-01-01", "2", main, "go-compile-v2-plain-linux-amd64-go1-a"}}},
+		"older archives go, across formats and Go versions": {caches: [][4]string{
+			{"2026-01-02", "2", main, "go-compile-v1-race-go1-b"},
+			{"2026-01-04", "4", main, "go-compile-v2-plain-linux-amd64-go2-a"},
+			{"2026-01-01", "1", main, "go-compile-v1-plain-go1-a"},
+			{"2026-01-03", "3", main, "go-compile-v1-race-go2-a"},
+		}, want: "2 1"},
+		"other caches and branches stay": {caches: [][4]string{
+			{"2026-01-03", "3", main, "go-compile-v1-race-go1-c"},
+			{"2026-01-02", "2", "refs/pull/1/merge", "go-compile-v1-race-go1-b"},
+			{"2026-01-01", "1", main, "node-cache-Linux-a"},
+			{"2026-01-01", "4", main, "go-compile-tools-a"},
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			type cache struct {
+				CreatedAt string `json:"created_at"`
+				ID        int    `json:"id"`
+				Ref       string `json:"ref"`
+				Key       string `json:"key"`
+			}
+			page := struct {
+				Caches []cache `json:"actions_caches"`
+			}{Caches: []cache{}}
+			for _, c := range tc.caches {
+				id, err := strconv.Atoi(c[1])
+				if err != nil {
+					t.Fatal(err)
+				}
+				page.Caches = append(page.Caches, cache{c[0], id, c[2], c[3]})
+			}
+			data, err := json.Marshal(page)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// The stand-in applies the workflow's own filter and records each deletion.
+			cmd := exec.CommandContext(t.Context(), "bash", "-c", `gh() {
+  if [[ "$*" == *"--method DELETE"* ]]; then printf '%s\n' "${@: -1}" >> "$DELETED"; return; fi
+  jq -r "${@: -1}" <<< "$PAGE"
+}
+`+job.Steps[0].Run) // #nosec G204 -- the checked-in prune script.
+			deleted := filepath.Join(dir, "deleted")
+			cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "PAGE=" + string(data), "DELETED=" + deleted,
+				"GITHUB_REPOSITORY=example/test", "GITHUB_STEP_SUMMARY=" + filepath.Join(dir, "summary")}
+			if b, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("prune: %v: %s", err, b)
+			}
+			b, err := os.ReadFile(deleted) // #nosec G304 -- this test's output.
+			if err != nil && !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
+			var got []string
+			for path := range strings.FieldsSeq(string(b)) {
+				got = append(got, strings.TrimPrefix(path, "repos/example/test/actions/caches/"))
+			}
+			if strings.Join(got, " ") != tc.want {
+				t.Errorf("deleted %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
