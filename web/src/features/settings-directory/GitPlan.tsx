@@ -470,9 +470,7 @@ export function GitPlanResultView({
                     <GitDocumentDiff
                       before={row.before}
                       after={row.after}
-                      unchanged={
-                        row.action === 'noop' || row.action === 'unmanaged'
-                      }
+                      action={row.action}
                     />
                   </>
                 ),

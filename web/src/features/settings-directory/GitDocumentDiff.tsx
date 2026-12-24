@@ -1,21 +1,24 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Table } from '../../components'
 
 const absent = 'Not present'
+const decoder = new TextDecoder('utf-8', { fatal: true })
 
 function readDocument(encoded: string | null) {
   if (encoded === null) return { text: absent, valid: true, value: undefined }
   let text: string
   try {
-    text = new TextDecoder('utf-8', { fatal: true }).decode(
-      Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0)),
-    )
+    const binary = atob(encoded)
+    const bytes = new Uint8Array(binary.length)
+    for (let index = 0; index < binary.length; index++)
+      bytes[index] = binary.charCodeAt(index)
+    text = decoder.decode(bytes)
   } catch {
     return { text: 'Document unavailable', valid: false }
   }
   try {
     const value: unknown = JSON.parse(text)
-    return { text: JSON.stringify(value, null, 2), valid: true, value }
+    return { text, valid: true, value }
   } catch {
     return { text, valid: false }
   }
@@ -28,11 +31,26 @@ function fields(value: unknown): Record<string, unknown> | undefined {
     return value as Record<string, unknown>
 }
 
-function fieldChanges(
+function sameArray(before: unknown[], after: unknown[]) {
+  return (
+    before.length === after.length &&
+    before.every(
+      (item, index) =>
+        item === after[index] ||
+        (item !== null &&
+          typeof item === 'object' &&
+          JSON.stringify(item) === JSON.stringify(after[index])),
+    )
+  )
+}
+
+function visitChanges(
   before: unknown,
   after: unknown,
-  path = '',
-): FieldChange[] {
+  visit: (path: string[], before: unknown, after: unknown) => void,
+  path: string[] = [],
+) {
+  if (before === after) return
   const left = fields(before)
   const right = fields(after)
   if ((left || before === undefined) && (right || after === undefined)) {
@@ -40,50 +58,102 @@ function fieldChanges(
       ...Object.keys(left ?? {}),
       ...Object.keys(right ?? {}),
     ])
-    if (keys.size)
-      return [...keys]
-        .sort()
-        .flatMap((key) =>
-          fieldChanges(
-            left && Object.hasOwn(left, key) ? left[key] : undefined,
-            right && Object.hasOwn(right, key) ? right[key] : undefined,
-            `${path}/${key.replaceAll('~', '~0').replaceAll('/', '~1')}`,
-          ),
+    if (keys.size) {
+      for (const key of [...keys].sort())
+        visitChanges(
+          left && Object.hasOwn(left, key) ? left[key] : undefined,
+          right && Object.hasOwn(right, key) ? right[key] : undefined,
+          visit,
+          [...path, key],
         )
+      return
+    }
   }
-  // Arrays are field values. Show their order without implying that an item
-  // that moved to another position was edited.
-  const oldText = JSON.stringify(before) ?? absent
-  const newText = JSON.stringify(after) ?? absent
-  return oldText === newText
-    ? []
-    : [{ path: path || 'Document', before: oldText, after: newText }]
+  // An array is one field. Compare its ordered contents without formatting
+  // the whole array for each collapsed row.
+  if (Array.isArray(before) && Array.isArray(after) && sameArray(before, after))
+    return
+  visit(path, before, after)
+}
+
+function changeSummary(
+  before: string | null,
+  after: string | null,
+  action?: string,
+) {
+  if (action === 'noop' || action === 'unmanaged')
+    return 'No planned field changes.'
+  const left = readDocument(before)
+  const right = before === after ? left : readDocument(after)
+  if (!left.valid || !right.valid) return 'Field comparison unavailable.'
+  const names: string[] = []
+  let count = 0
+  visitChanges(left.value, right.value, (path) => {
+    count++
+    if (names.length < 3) {
+      const name = path[0] === 'spec' && path.length > 1 ? path.slice(1) : path
+      names.push(name.join('.') || 'document')
+    }
+  })
+  if (count === 0)
+    return action === 'update'
+      ? 'No visible fields differ. A masked value may have changed.'
+      : 'No visible fields differ.'
+  const more = count > names.length ? ` and ${count - names.length} more` : ''
+  return `${count} ${count === 1 ? 'field' : 'fields'} changed (${names.join(', ')}${more})`
+}
+
+function documentText(document: ReturnType<typeof readDocument>) {
+  return document.valid
+    ? (JSON.stringify(document.value, null, 2) ?? absent)
+    : document.text
 }
 
 export function GitDocumentDiff({
   before,
   after,
   comparison = false,
-  unchanged = false,
+  action,
 }: {
   before: string | null
   after: string | null
   comparison?: boolean
-  unchanged?: boolean
+  action?: string
 }) {
   const [open, setOpen] = useState(false)
+  const summary = useMemo(
+    () => changeSummary(before, after, action),
+    [before, after, action],
+  )
   const leftLabel = comparison ? 'Preprod' : 'Before'
   const rightLabel = comparison ? 'Prod' : 'After'
   const left = open ? readDocument(before) : undefined
-  const right = open ? readDocument(after) : undefined
-  const readable = left?.valid && right?.valid
-  const changes =
-    readable && !unchanged ? fieldChanges(left.value, right.value) : []
+  const right = before === after ? left : open ? readDocument(after) : undefined
+  const changes: FieldChange[] = []
+  if (
+    left?.valid &&
+    right?.valid &&
+    action !== 'noop' &&
+    action !== 'unmanaged'
+  )
+    visitChanges(left.value, right.value, (path, previous, next) => {
+      changes.push({
+        path: path.length
+          ? `/${path.map((key) => key.replaceAll('~', '~0').replaceAll('/', '~1')).join('/')}`
+          : 'Document',
+        before: JSON.stringify(previous) ?? absent,
+        after: JSON.stringify(next) ?? absent,
+      })
+    })
 
   return (
     <details onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary>
-        {leftLabel} and {rightLabel.toLowerCase()}
+        <span>
+          {leftLabel} and {rightLabel.toLowerCase()}
+        </span>
+        {' · '}
+        <span>{summary}</span>
       </summary>
       {left && right ? (
         <>
@@ -111,16 +181,12 @@ export function GitDocumentDiff({
                 },
               ]}
             />
-          ) : (
-            <p>
-              {readable ? 'No field changes.' : 'Field comparison unavailable.'}
-            </p>
-          )}
+          ) : null}
           <details>
             <summary>Full documents</summary>
             {[
-              [leftLabel, left.text],
-              [rightLabel, right.text],
+              [leftLabel, documentText(left)],
+              [rightLabel, documentText(right)],
             ].map(([label, value]) => (
               <div key={label}>
                 <p>{label}</p>

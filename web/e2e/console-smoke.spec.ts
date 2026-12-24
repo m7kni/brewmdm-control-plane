@@ -3062,6 +3062,13 @@ async function openGitPlanReview(page: Page) {
               after: gitReviewAfter,
               notes: ['later-app-removals'],
             },
+            {
+              kind: 'ProfileAssignment',
+              key: 'masked-change',
+              action: 'update',
+              before: gitReviewBefore,
+              after: gitReviewBefore,
+            },
           ],
         },
         environmentDifferences: [
@@ -3092,6 +3099,12 @@ test('Git plan review shows changed fields and keeps warnings visible by default
   await expect(plan.getByText('old-group', { exact: true })).toBeVisible()
   await expect(studio.getByText('com.example.review-app')).toBeVisible()
   await expect(plan.getByText('EXAMPLE-WAIT')).toBeVisible()
+  await expect(
+    studio.getByText('6 fields changed (active, description, name and 3 more)'),
+  ).toBeVisible()
+  await expect(studio.getByRole('table', { includeHidden: true })).toHaveCount(
+    0,
+  )
   await studio.getByText('Before and after', { exact: true }).click()
   const fields = studio.getByRole('table', { name: 'Changed fields' })
   const valuesFor = (field: string) =>
@@ -3152,7 +3165,7 @@ test('Git plan review shows changed fields and keeps warnings visible by default
   const filter = page.getByRole('combobox', { name: 'Show plan items' })
   for (const [option, keys] of [
     ['Creates', ['new-group']],
-    ['Changes', ['studio-macs', 'rule-change']],
+    ['Changes', ['studio-macs', 'rule-change', 'masked-change']],
     ['Deletions', ['old-group']],
     ['Warnings', ['studio-macs', 'waiting-group', 'rule-change']],
   ] as const) {
@@ -3161,6 +3174,22 @@ test('Git plan review shows changed fields and keeps warnings visible by default
       plan.locator(':scope > tbody > tr > td:first-child'),
     ).toHaveText([...keys])
   }
+})
+
+test('Git plan review explains changes with no visible field differences', async ({
+  page,
+}) => {
+  await openGitPlanReview(page)
+  const item = page.getByRole('row', { name: /masked-change/u })
+  await item.getByText('Before and after', { exact: true }).click()
+  await expect(
+    item.getByText(
+      'No visible fields differ. A masked value may have changed.',
+    ),
+  ).toBeVisible()
+  await expect(
+    item.getByText('No field changes.', { exact: true }),
+  ).toHaveCount(0)
 })
 
 test('Git plan apply confirms named deletions and app removals before submitting', async ({
@@ -3183,7 +3212,7 @@ test('Git plan apply confirms named deletions and app removals before submitting
   await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
   await expect(dialog.getByText('example/config · preprod')).toBeVisible()
   await expect(
-    dialog.getByText(/1 to create, 2 to change and 1 to delete/u),
+    dialog.getByText(/1 to create, 3 to change and 1 to delete/u),
   ).toBeVisible()
   await expect(dialog.getByText('old-group', { exact: true })).toBeVisible()
   await expect(dialog.getByText('com.example.review-app')).toBeVisible()
