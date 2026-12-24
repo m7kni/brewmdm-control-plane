@@ -12,13 +12,17 @@ inputs:
     description: Use race for Go tests, plain for builds, or none for different compiler settings.
     required: false
     default: race
+  restore-fallback:
+    description: Restore an older compiler archive when the exact key is missing.
+    required: false
+    default: 'true'
 
 outputs:
   cache-key:
     description: Exact Go compiler key.
     value: ${{ steps.compiler.outputs.cache-key }}
   cache-hit:
-    description: Whether this compiler archive was restored.
+    description: Whether an exact compiler archive was restored.
     value: ${{ steps.compiler.outputs.cache-hit }}
   testcontainers-session-id:
     description: Unique Testcontainers session for the caller's final container sweep.
@@ -62,7 +66,14 @@ runs:
     # Script parameter tests run the shells a Mac runs (#2938), and the runner image has no zsh.
     - name: Install zsh
       shell: bash
-      run: command -v zsh >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends zsh; }
+      # A stuck package mirror must not hold the job until its own time limit.
+      run: |
+        for attempt in 1 2 3; do
+          command -v zsh >/dev/null && exit 0
+          sudo timeout --kill-after=10s 60s apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=10 -o Acquire::https::Timeout=10 update -q || true
+          sudo timeout --kill-after=10s 90s apt-get -o Acquire::Retries=2 -o Acquire::http::Timeout=10 -o Acquire::https::Timeout=10 install -y -q --no-install-recommends zsh || echo "attempt $attempt failed"
+        done
+        command -v zsh
     # The pool cache already holds the module and build caches; saving them to the Actions cache as
     # well would only upload them again.
     - name: Set up Go
@@ -78,6 +89,7 @@ runs:
       uses: ./.github/actions/go-build-cache
       with:
         mode: ${{ github.job == 'go-test-scope' && 'none' || inputs.cache-mode }}
+        restore-fallback: ${{ inputs.restore-fallback }}
     - name: Install just
       if: ${{ runner.environment == 'github-hosted' }}
       uses: rknightion/.github/.github/actions/setup-just@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0

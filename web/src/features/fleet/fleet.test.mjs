@@ -2842,6 +2842,21 @@ function sourcePagerHarness() {
   )
 }
 
+test('Devices reports a missing expected source as a read failure', async () => {
+  const harness = sourcePagerHarness()
+  const failure = ConsoleAPIError.fromHTTPStatus(404)
+  const scope = {
+    identity: {},
+    refresh: 0,
+    async read() {
+      throw failure
+    },
+  }
+  harness.render(scope)
+  await settleRead()
+  assert.deepEqual(harness.render(scope).state, { status: 'error', failure })
+})
+
 test('Devices source state clears data and continuation on source loss', async () => {
   const harness = sourcePagerHarness()
   const cursors = []

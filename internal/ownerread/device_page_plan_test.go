@@ -2,11 +2,13 @@ package ownerread
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 )
 
 // Count heap tuples in the actual page transaction, including those discarded
@@ -201,6 +203,73 @@ func TestDevicePageByGroupAndPlatformReadsMembers(t *testing.T) {
 		t.Logf("%s page visited %d endpoints", platform, reads.endpoints)
 		if reads.endpoints == 0 || reads.endpoints > 100 {
 			t.Errorf("read %d endpoints for a 30-member group", reads.endpoints)
+		}
+	}
+}
+
+func TestComplianceRosterUsesBoundedBatchesAndKeepsFleetOrder(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	h := startAuthoritativeOwnerReadSchema(t)
+	owner := seedOwnerReadSession(ctx, t, h, "owner", "general", "active", false)
+	limits, err := adminapi.LimitsV1()
+	if err != nil {
+		t.Fatal(err)
+	}
+	service := NewService(h.ApplicationPool(), limits.PageItems, limits.ResponseBytes)
+	if _, err := h.MigrationPool().Exec(ctx, `INSERT INTO managed_endpoints
+	(id,name,endpoint_update_variant,status,enrollment_approving_owner_user_id,created_at,platform,homebrew_prefix)
+	SELECT md5(n::text)::uuid, 'Mac ' || n, 'production','active',$1,now(),'macos','/opt/homebrew'
+	FROM generate_series(1,2001) n`, owner.UserID); err != nil {
+		t.Fatal(err)
+	}
+	q := ListQuery{Sort: "createdAt", Direction: "desc", Filters: map[string]string{"view": "compliance"}}
+	var ids []string
+	for i := 0; i < 4; i++ {
+		page, err := service.ListDevicesQuery(ctx, owner, q)
+		if err != nil || len(page.Items) != 500 || page.NextCursor == nil {
+			t.Fatalf("batch %d: got %d items, more=%t err=%v", i, len(page.Items), page.NextCursor != nil, err)
+		}
+		for _, item := range page.Items {
+			if len(ids) > 0 && item.ID >= ids[len(ids)-1] {
+				t.Fatal("missing descending tie break")
+			}
+			ids = append(ids, item.ID)
+		}
+		q.Cursor = *page.NextCursor
+	}
+	last, err := service.ListDevicesQuery(ctx, owner, q)
+	if err != nil || len(last.Items) != 1 || last.NextCursor != nil || last.Items[0].ID >= ids[len(ids)-1] {
+		t.Fatalf("last batch: %d items, more=%t err=%v", len(last.Items), last.NextCursor != nil, err)
+	}
+	if _, err := service.ListDevicesQuery(ctx, owner, ListQuery{Cursor: q.Cursor}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatal("roster cursor accepted outside its view")
+	}
+	// If a batch is too large, resume at the last row that actually fit.
+	limited := NewService(h.ApplicationPool(), limits.PageItems, 64<<10)
+	q.Cursor = ""
+	offset := 0
+	for range 2 {
+		page, err := limited.ListDevicesQuery(ctx, owner, q)
+		fits, encodeErr := fitsJSONResponse(page, limited.responseBytes)
+		if err != nil || encodeErr != nil || !fits || len(page.Items) == 0 || len(page.Items) >= 500 || page.NextCursor == nil {
+			t.Fatalf("byte bound: %d items fit=%v err=%v encode=%v", len(page.Items), fits, err, encodeErr)
+		}
+		for _, item := range page.Items {
+			if item.ID != ids[offset] {
+				t.Fatalf("different device at byte boundary %d", offset)
+			}
+			offset++
+		}
+		q.Cursor = *page.NextCursor
+	}
+	ordinary, err := service.ListDevicesQuery(ctx, owner, ListQuery{})
+	if err != nil || uint64(len(ordinary.Items)) != limits.PageItems || ordinary.NextCursor == nil {
+		t.Fatalf("ordinary page: %d items err=%v", len(ordinary.Items), err)
+	}
+	for i, item := range ordinary.Items {
+		if item.ID != ids[i] {
+			t.Fatalf("different device at %d", i)
 		}
 	}
 }

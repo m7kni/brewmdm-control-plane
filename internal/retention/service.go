@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -163,8 +164,9 @@ func (result Result) CompletedAt() time.Time { return result.completedAt }
 func (result Result) ReportCount() int64 { return result.reportCount }
 
 type Service struct {
-	pool     *pgxpool.Pool
-	appender Appender
+	pool      *pgxpool.Pool
+	appender  Appender
+	transient atomic.Pointer[transientBacklog]
 }
 
 // SweepFindingTransitions applies the dedicated transition-retention policy.
@@ -385,6 +387,7 @@ func (service *Service) Run(ctx context.Context, input RunInput) (Result, error)
 
 	var result Result
 	var sweepReports bool
+	var previous, next *transientBacklog
 	var txOptions pgx.TxOptions
 	if input.Class == TransientAuthDeviceState {
 		// Browser-session deletion must recheck author references with a fresh
@@ -442,11 +445,15 @@ func (service *Service) Run(ctx context.Context, input RunInput) (Result, error)
 		}
 		cutoff := now.Add(-window)
 		var affectedCount int64
-		if !input.TransitionsOnly {
-			affectedCount, err = deleteClass(ctx, tx, queries, input.Class, cutoff, now, batchSize32)
-			if err != nil {
-				return err
-			}
+		if input.Class == TransientAuthDeviceState {
+			previous = service.transient.Load()
+			next = &transientBacklog{}
+			affectedCount, err = deleteTransientState(ctx, tx, queries, toPGTimestamp(cutoff), toPGTimestamp(now.Add(-deviceSessionReceiptRetentionWindow)), now, batchSize32, previous, next)
+		} else if !input.TransitionsOnly {
+			affectedCount, err = deleteClass(ctx, tx, queries, input.Class, cutoff, batchSize32)
+		}
+		if err != nil {
+			return err
 		}
 		classAffectedCount := affectedCount
 		var transitionCutoff time.Time
@@ -524,6 +531,9 @@ func (service *Service) Run(ctx context.Context, input RunInput) (Result, error)
 		sweepReports = input.Class == RawInventoryEvidence
 		return nil
 	})
+	if err == nil && next != nil {
+		service.transient.CompareAndSwap(previous, next)
+	}
 	if err == nil && sweepReports {
 		result.reportCount, err = service.drainStatusReports(ctx, result, int64(batchSize32))
 		result.affectedCount += result.reportCount
@@ -752,7 +762,7 @@ func implementedClass(class Class) bool {
 	}
 }
 
-func deleteClass(ctx context.Context, tx pgx.Tx, queries *retentiondb.Queries, class Class, cutoff, now time.Time, batchSize int32) (int64, error) {
+func deleteClass(ctx context.Context, tx pgx.Tx, queries *retentiondb.Queries, class Class, cutoff time.Time, batchSize int32) (int64, error) {
 	var affectedCount int64
 	cutoffAt := toPGTimestamp(cutoff)
 	switch class {
@@ -844,8 +854,6 @@ func deleteClass(ctx context.Context, tx pgx.Tx, queries *retentiondb.Queries, c
 			return 0, fmt.Errorf("delete expired command analytics: %w", ErrUnavailable)
 		}
 		return affectedCount, nil
-	case TransientAuthDeviceState:
-		return deleteTransientState(ctx, tx, queries, cutoffAt, toPGTimestamp(now.Add(-deviceSessionReceiptRetentionWindow)), now, batchSize)
 	default:
 		return 0, ErrUnsupportedClass
 	}
@@ -926,7 +934,12 @@ func resultFromReceipt(receipt retentiondb.RetentionMaintenanceReceipt) (Result,
 	return Result{runID: uuid.UUID(receipt.RunID.Bytes).String(), class: Class(receipt.RetentionClass), cutoffAt: cutoffAt, affectedCount: receipt.AffectedCount, completedAt: completedAt}, nil
 }
 
-func deleteTransientState(ctx context.Context, tx pgx.Tx, queries *retentiondb.Queries, cutoffAt, deviceSessionReceiptCutoffAt pgtype.Timestamptz, now time.Time, batchSize int32) (int64, error) {
+// A committed full page hints which relations can fill the next page. It
+// carries no row IDs or authority. Each deletion still checks the live policy
+// and references, and a restart simply resumes the ordinary fair sweep.
+type transientBacklog struct{ busy []int }
+
+func deleteTransientState(ctx context.Context, tx pgx.Tx, queries *retentiondb.Queries, cutoffAt, deviceSessionReceiptCutoffAt pgtype.Timestamptz, now time.Time, batchSize int32, previous, next *transientBacklog) (int64, error) {
 	steps := []func(int32) (int64, error){
 		func(size int32) (int64, error) {
 			return deleteExpiredDeviceAuthorityAdmission(ctx, queries, cutoffAt, size)
@@ -992,7 +1005,24 @@ func deleteTransientState(ctx context.Context, tx pgx.Tx, queries *retentiondb.Q
 	if err != nil {
 		return 0, fmt.Errorf("select transient retention relation: %w", ErrUnavailable)
 	}
-	return runFairSteps(steps, start, batchSize, "delete expired transient authority state")
+	// Empty anti-joins can visit every live session. Between turns of the
+	// durable cursor, first offer a page to a relation that filled its share.
+	// A short page spends the remainder on a full sweep. Always revisit every
+	// relation on wrap and preserve rotation for small batches.
+	var used int64
+	if start != 0 && int(batchSize) > len(steps) && previous != nil && len(previous.busy) > 0 {
+		index := previous.busy[(start-1)%len(previous.busy)]
+		used, err = steps[index](batchSize)
+		if err != nil {
+			return 0, fmt.Errorf("delete transient backlog: %w", ErrUnavailable)
+		}
+		if used >= int64(batchSize) {
+			next.busy = previous.busy
+			return used, nil
+		}
+	}
+	n, err := runFairSteps(steps, start, batchSize-int32(used), next)
+	return n + used, err
 }
 
 // runFairSteps spends one batch across relations. Each relation first gets an
@@ -1000,7 +1030,8 @@ func deleteTransientState(ctx context.Context, tx pgx.Tx, queries *retentiondb.Q
 // more, so the unused part of the batch is offered again to those relations
 // only. The maintenance task stops paging a class when the total is below
 // batchSize. Rows skipped due to concurrent locks can wait for the next run.
-func runFairSteps(steps []func(int32) (int64, error), start int, batchSize int32, what string) (int64, error) {
+func runFairSteps(steps []func(int32) (int64, error), start int, batchSize int32, next *transientBacklog) (int64, error) {
+	const what = "delete expired transient authority state"
 	var affectedCount int64
 	pending := make([]int, 0, len(steps))
 	for offset := range steps {
@@ -1031,6 +1062,9 @@ func runFairSteps(steps []func(int32) (int64, error), start int, batchSize int32
 			}
 		}
 		pending = saturated
+		if affectedCount >= int64(batchSize) {
+			next.busy = saturated
+		}
 	}
 	return affectedCount, nil
 }

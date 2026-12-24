@@ -1,5 +1,6 @@
+import { scheduleConsolePoll } from '../../lib/use-console-poll'
 import { NativeSelect } from '@m7kni/ui'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Button, Field, Timestamp } from '../../components'
 import { createOwnerApiClient, OwnerApiError } from '../../admin-api'
 import { stepUpFailureText } from './audit-stream-step-up'
@@ -14,8 +15,6 @@ import {
   type AuditStreamApiClient,
   type AuditStreamKind,
 } from './audit-stream-api'
-
-const refreshMilliseconds = 15_000
 
 /**
  * The text for a failed call. The shared owner client reports a refusal as an
@@ -42,10 +41,13 @@ export function AuditStreamPanel({
   client?: AuditStreamApiClient
 }) {
   const [api] = useState(() => client ?? createOwnerApiClient().auditStream)
+  const [lastRead, setLastRead] = useState<Date | null>(null)
   const [stream, setStream] = useState<AuditStream | null | 'loading'>(
     'loading',
   )
   const [error, setError] = useState<string | null>(null)
+  const [changeError, setChangeError] = useState<string | null>(null)
+  const change = useRef(0)
   const [busy, setBusy] = useState(false)
   const [kind, setKind] = useState<AuditStreamKind>('https')
   const [endpoint, setEndpoint] = useState('')
@@ -57,44 +59,42 @@ export function AuditStreamPanel({
     let reading = false
     const refresh = async (background: boolean) => {
       if (document.hidden || reading) return
+      const before = change.current
       reading = true
       try {
         const value = await api.read(signal, { background })
-        if (signal.aborted) return
+        if (signal.aborted || before !== change.current) return
+        setLastRead(new Date())
         setStream(value)
         setError(null)
       } catch (cause) {
-        if (signal.aborted) return
+        if (signal.aborted || before !== change.current) return
         setError(failureText(cause, 'The log destination could not be read.'))
         setStream((current) => (current === 'loading' ? null : current))
       } finally {
         reading = false
       }
     }
-    const onVisibility = () => void refresh(false)
-    onVisibility()
-    const timer = window.setInterval(
-      () => void refresh(true),
-      refreshMilliseconds,
-    )
-    document.addEventListener('visibilitychange', onVisibility)
+    void refresh(false)
+    const stop = scheduleConsolePoll(() => void refresh(true))
     return () => {
       controller.abort()
-      window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', onVisibility)
+      stop()
     }
   }, [api])
 
   async function run(action: () => Promise<AuditStream | void>) {
     setBusy(true)
+    setChangeError(null)
     setError(null)
     try {
       const result = await action()
       if (result === undefined) setStream(null)
       else setStream(result)
     } catch (cause) {
-      setError(failureText(cause, 'The change was not saved.'))
+      setChangeError(failureText(cause, 'The change was not saved.'))
     } finally {
+      change.current++
       setBusy(false)
     }
   }
@@ -113,6 +113,7 @@ export function AuditStreamPanel({
   return (
     <section aria-labelledby="audit-stream-heading">
       <h2 id="audit-stream-heading">Log stream destination</h2>
+      {lastRead && <p>Last read {lastRead.toLocaleTimeString()}.</p>}
       <p>
         Send every audit event, in order, to your log platform as it happens:
         JSON lines over HTTPS, signed with a shared secret, or syslog over TLS.
@@ -121,6 +122,18 @@ export function AuditStreamPanel({
         than once and can use its ID to discard repeats.
       </p>
       {error ? <p role="alert">{error}</p> : null}
+      {changeError && (
+        <>
+          <p role="alert">{changeError}</p>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => setChangeError(null)}
+          >
+            Dismiss notice
+          </Button>
+        </>
+      )}
       {stream === 'loading' ? <p>Loading the log destination.</p> : null}
       {configured ? (
         <>

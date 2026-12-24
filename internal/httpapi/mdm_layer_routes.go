@@ -28,6 +28,7 @@ import (
 type MDMLayerAuthoringService interface {
 	Create(context.Context, auth.Session, layercompose.AssignmentInput, string) (layercompose.AssignmentRevision, error)
 	CreateStandingDeclaration(context.Context, auth.Session, layercompose.StandingDeclarationInput, string) (layercompose.AssignmentRevision, error)
+	PreviewGroupProfile(context.Context, auth.Session, uuid.UUID, uuid.UUID) (layercompose.GroupProfilePreview, error)
 	PreviewStandingMobile(context.Context, auth.Session, uuid.UUID, []uuid.UUID) (layercompose.StandingMobilePreview, error)
 	Revise(context.Context, auth.Session, uuid.UUID, layercompose.RevisionInput, string) (layercompose.AssignmentRevision, error)
 	Read(context.Context, auth.Session, uuid.UUID) (layercompose.AssignmentDetail, error)
@@ -63,8 +64,12 @@ func MountMDMLayerRoutes(router chi.Router, config MDMLayerRoutesConfig) error {
 	if router == nil || config.Sessions == nil || config.Authoring == nil || config.Correlation == nil || config.Control == nil || !validHTTPSOrigin(config.ExpectedOrigin) || config.UploadBytes == 0 || config.UploadBytes > 16<<20 {
 		return errors.New("complete MDM layer route dependencies required")
 	}
+	if _, err := adminapi.CohortLimitsV1(); err != nil {
+		return err
+	}
 	routes := mdmLayerRoutes{config: config, browser: ownerEnrollmentRoutes{sessions: config.Sessions, expectedOrigin: config.ExpectedOrigin}}
 	router.Method(http.MethodPost, "/api/v1/mdm/layer-assignments", agentOperation{authz.OperationsCreate, routes.create})
+	router.Method(http.MethodPost, "/api/v1/mdm/layer-assignments/group-preview", agentOperation{authz.OperationsCreate, routes.previewGroupProfile})
 	router.Method(http.MethodPost, "/api/v1/mdm/layer-assignments/mobile-preview", agentOperation{authz.OperationsCreate, routes.previewStandingMobile})
 	router.Method(http.MethodGet, "/api/v1/mdm/layer-assignments", agentOperation{authz.OperationsRead, routes.listGroupAssignments})
 	router.Method(http.MethodPost, "/api/v1/mdm/layer-assignments/{assignmentId}/revisions", agentOperation{authz.OperationsCreate, routes.revise})
@@ -86,6 +91,7 @@ type mdmLayerRoutes struct {
 }
 
 var layerSelectorSchema = strictObject{fields: map[string]strictRule{"kind": {kind: strictString}, "enrolmentId": {kind: strictString}, "groupId": {kind: strictString}, "platform": {kind: strictString}, "excludeGroupIds": {kind: strictStringArray}}, required: required("kind")}
+var layerGroupPreviewSchema = strictObject{fields: map[string]strictRule{"libraryProfileId": {kind: strictString}, "groupId": {kind: strictString}}, required: required("libraryProfileId", "groupId")}
 var layerMobilePreviewSchema = strictObject{fields: map[string]strictRule{"libraryProfileId": {kind: strictString}, "excludeGroupIds": {kind: strictStringArray}}, required: required("libraryProfileId")}
 var layerProfileSchema = strictObject{fields: map[string]strictRule{"rawBase64": {kind: strictString}, "pppcDocumentId": {kind: strictString}}}
 var layerClaimSchema = strictObject{fields: map[string]strictRule{"profile": {kind: strictObjectKind, object: layerProfileSchema}, "absentKeys": {kind: strictStringArray}}}
@@ -282,6 +288,34 @@ func (r mdmLayerRoutes) createStandingDeclaration(w http.ResponseWriter, request
 	}
 	writeNoStoreJSON(w, http.StatusCreated, map[string]any{"assignmentId": result.AssignmentID, "revision": result.Revision, "state": "evaluation_pending"})
 }
+
+func (r mdmLayerRoutes) previewGroupProfile(w http.ResponseWriter, request *http.Request) {
+	if _, ok := r.mutationRequest(request); !ok {
+		layerBadRequest(w)
+		return
+	}
+	session, ok := r.browser.authorizeRequest(w, request)
+	if !ok {
+		return
+	}
+	fields, ok := r.browser.strictBody(w, request, layerGroupPreviewSchema)
+	if !ok {
+		return
+	}
+	profile, validProfile := decodeLayerUUID(fields["libraryProfileId"])
+	group, validGroup := decodeLayerUUID(fields["groupId"])
+	if !validProfile || !validGroup {
+		layerBadRequest(w)
+		return
+	}
+	preview, err := r.config.Authoring.PreviewGroupProfile(request.Context(), session, profile, group)
+	if err != nil {
+		layerFailure(w, err)
+		return
+	}
+	writeNoStoreJSON(w, http.StatusOK, preview)
+}
+
 func (r mdmLayerRoutes) previewStandingMobile(w http.ResponseWriter, request *http.Request) {
 	if _, ok := r.mutationRequest(request); !ok {
 		layerBadRequest(w)

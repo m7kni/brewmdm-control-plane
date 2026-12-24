@@ -76,6 +76,10 @@ test(
     t.after(() => browser.close())
     const page = await browser.newPage({ serviceWorkers: 'block' })
     const origin = `http://127.0.0.1:${server.httpServer.address().port}`
+    const priorityWrites = []
+    let priority = null
+    let priorityRevision = 0
+    let priorityAllowed = true
     const asked = []
     const saved = []
     let answer = { json: removals }
@@ -85,6 +89,37 @@ test(
       const url = new URL(request.url())
       const path = url.pathname
       if (url.origin !== origin) return route.abort()
+      if (
+        path === `/api/v1/mdm/device-groups/${staticGroup.id}/layer-priority`
+      ) {
+        if (request.method() === 'PUT') {
+          priorityWrites.push(request.postDataJSON())
+          if (priorityWrites.length === 1) {
+            priority = 17
+            priorityRevision = 1
+            return route.fulfill({
+              status: 409,
+              json: {
+                error: 'invalid-state',
+                cause: 'stale-priority-revision',
+              },
+            })
+          }
+          priority = request.postDataJSON().priority
+          priorityRevision++
+          return route.fulfill({
+            json: { groupId: staticGroup.id, priority, priorityRevision },
+          })
+        }
+        return route.fulfill({
+          json: {
+            groupId: staticGroup.id,
+            priority,
+            priorityRevision,
+            setInGit: false,
+          },
+        })
+      }
       if (request.method() === 'POST') {
         const body = request.postDataJSON()
         if (path.endsWith('/app-removals')) {
@@ -116,6 +151,8 @@ test(
             ownerAuthority: false,
             capabilities: [
               'fleet.read',
+              'operations.read',
+              ...(priorityAllowed ? ['operations.create'] : []),
               'device-groups.read',
               'device-groups.manage',
             ],
@@ -201,6 +238,33 @@ test(
       await page.goto(`${origin}/devices/groups/${staticGroup.id}`)
       await page.getByRole('button', { name: 'Remove Loan phone 1' }).click()
     }
+
+    await t.test(
+      'a priority conflict reloads the revision before a deliberate retry',
+      async () => {
+        await page.goto(`${origin}/devices/groups/${staticGroup.id}`)
+        const input = page.getByLabel('Configuration priority', { exact: true })
+        const savePriority = page.getByRole('button', { name: 'Save priority' })
+        await expect(input).toBeVisible()
+        await input.fill('25')
+        await savePriority.click()
+        await expect(page.getByText(/priority changed/u)).toBeVisible()
+        await expect(input).toHaveValue('17')
+        await input.fill('30')
+        await savePriority.click()
+        await expect(page.getByText('Priority saved.')).toBeVisible()
+        assert.deepEqual(priorityWrites, [
+          { priority: 25, expectedPriorityRevision: 0 },
+          { priority: 30, expectedPriorityRevision: 1 },
+        ])
+        priorityAllowed = false
+        await page.reload()
+        await expect(
+          page.getByText('Configuration priority', { exact: true }),
+        ).toBeVisible()
+        await expect(savePriority).toHaveCount(0)
+      },
+    )
 
     await t.test('the group page asks, and cancel saves nothing', async () => {
       await removePhone()

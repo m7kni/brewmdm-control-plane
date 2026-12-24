@@ -38,7 +38,7 @@ const ownerCapabilities = [
 const approverCapabilities = ['fleet.read', 'device.approve']
 const client = {}
 
-function render(search, capabilities = ownerCapabilities) {
+function render(search, capabilities = ownerCapabilities, availability = {}) {
   return renderToStaticMarkup(
     createElement(
       MemoryRouter,
@@ -47,6 +47,7 @@ function render(search, capabilities = ownerCapabilities) {
         CapabilityProvider,
         {
           capabilities,
+          ...availability,
           role: 'member',
           ownerAuthority: false,
           sessionIdentity: {},
@@ -565,6 +566,19 @@ test('Linux always opens the agent and explains who can issue a token', () => {
   )
 })
 
+test('Linux explains missing configuration only to a session that can issue tokens', () => {
+  const availability = { linuxEnrolmentDisabled: true }
+  const owner = render('?platform=linux', ownerCapabilities, availability)
+  assert.match(owner, /Linux enrolment is not configured/)
+  assert.match(owner, /operator-guide\/#pre-authorised-enrolment-custody/)
+  assert.match(owner, /BREWMDM_PREAUTHORIZED_ENROLLMENT_LOOKUP_KEY_VERSION/)
+  assert.doesNotMatch(owner, /Issue Linux token/)
+
+  const operator = render('?platform=linux', ['fleet.read'], availability)
+  assert.match(operator, /permission to approve/)
+  assert.doesNotMatch(operator, /Linux enrolment is not configured|LOOKUP_KEY/)
+})
+
 test('Linux offers verified packages and follows only the selected one-use token', async (t) => {
   const vite = await createServer({
     server: { host: '127.0.0.1', port: 0, ws: false },
@@ -595,6 +609,9 @@ test('Linux offers verified packages and follows only the selected one-use token
     createdAt: new Date().toISOString(),
   }
   let state = 'active'
+  let configured = false
+  let mintMissing = false
+  let mintRequests = 0
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'clipboard', {
       value: {
@@ -623,6 +640,7 @@ test('Linux offers verified packages and follows only the selected one-use token
           role: 'owner',
           ownerAuthority: true,
           capabilities: [...ownerCapabilities, 'device-groups.read'],
+          ...(configured ? {} : { linuxEnrolmentDisabled: true }),
           scope: 'general',
           idleExpiresAt: end,
           absoluteExpiresAt: end,
@@ -651,6 +669,9 @@ test('Linux offers verified packages and follows only the selected one-use token
       })
     if (url.pathname === '/api/v1/device-enrollment/preauthorizations') {
       if (request.method() === 'POST') {
+        mintRequests += 1
+        if (mintMissing || !configured)
+          return route.fulfill({ status: 404, json: {} })
         writes.push(request.postDataJSON())
         return route.fulfill({
           status: 201,
@@ -696,6 +717,13 @@ test('Linux offers verified packages and follows only the selected one-use token
   await page.goto(origin + '/devices/enrolment')
   await page.getByRole('link', { name: 'Linux', exact: true }).click()
   const button = (name) => page.getByRole('button', { name, exact: true })
+  await expect(
+    page.getByText(/Linux enrolment is not configured/),
+  ).toBeVisible()
+  await expect(button('Issue Linux token')).toHaveCount(0)
+  assert.equal(mintRequests, 0)
+  configured = true
+  await page.reload()
   const address = page.getByLabel('Agent address', { exact: true })
   await address.fill("https://example.test/';echo unsafe")
   await expect(button('Copy commands')).toBeDisabled()
@@ -756,6 +784,13 @@ test('Linux offers verified packages and follows only the selected one-use token
     assert.match(script, /systemd-ask-password/)
   }
   await page.getByRole('checkbox', { name: 'Select Workshop' }).check()
+  mintMissing = true
+  await button('Issue Linux token').click()
+  await expect(page.getByText(/Could not confirm token creation/)).toBeVisible()
+  await expect(page.getByText(/Linux enrolment is not configured/)).toHaveCount(
+    0,
+  )
+  mintMissing = false
   const before = Date.now()
   await button('Issue Linux token').click()
   await expect(page.getByText(/Waiting for the machine/)).toBeVisible()

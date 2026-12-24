@@ -1,3 +1,4 @@
+import { useLivePage } from '../../lib/use-live-page'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createOwnerApiClient } from '../../admin-api'
 import { useCapabilities } from '../../auth/CapabilityContext'
@@ -26,6 +27,37 @@ import {
   selfServiceStateText,
 } from '../mdm-package-catalogue/self-service-presentation'
 
+type DecisionNotice = {
+  readonly decision?: SelfServiceRequest
+  readonly text: string
+  readonly failed: boolean
+}
+
+// Approval is a receipt. Only the delivery status changes as the Mac answers.
+function reconcileNotice(
+  notice: DecisionNotice | null,
+  page: SelfServiceRequestPage,
+) {
+  if (!notice?.decision) return notice
+  const decision = notice.decision
+  const row = page.items.find((item) => item.id === decision.id)
+  if (!row) return null
+  if (row.state === decision.state && row.reason === decision.reason)
+    return notice
+  if (decision.state !== 'queued' && decision.state !== 'awaiting-confirmation')
+    return null
+  if (row.state === 'confirmed' || row.state === 'awaiting-confirmation') {
+    return {
+      decision: row,
+      text: 'Approved. ' + selfServiceApproved(row),
+      failed: false,
+    }
+  }
+  if (row.state === 'queued' && decision.state === 'queued')
+    return { decision: row, text: selfServiceApproved(row), failed: false }
+  return null
+}
+
 // Requests Macs made for managed packages offered in self-service (issue 1573).
 export function ManagedAppRequests({
   api: given,
@@ -48,16 +80,31 @@ export function ManagedAppRequests({
   const [busy, setBusy] = useState(false)
   const [refreshFailed, setRefreshFailed] = useState(false)
   const [moreFailed, setMoreFailed] = useState(false)
-  const [message, setMessage] = useState<{
-    readonly text: string
-    readonly failed: boolean
-  } | null>(null)
+  const [message, setMessage] = useState<DecisionNotice | null>(null)
   const active = useRef(true)
   // Every page the reader has opened is read again, so a decision on a later page
   // leaves them where they were. A read begun before the latest one is dropped.
   const opened = useRef(1)
   const generation = useRef(0)
+  const {
+    status: liveStatus,
+    received,
+    invalidate,
+  } = useLivePage(
+    mayRead && !busy && typeof page !== 'string',
+    (options) => api.readRequests(undefined, undefined, options),
+    (value) => {
+      setPage(value)
+      setMessage((current) => reconcileNotice(current, value))
+      setRefreshFailed(false)
+    },
+    () => {
+      setMessage(null)
+      setPage('failed')
+    },
+  )
   const load = useCallback(async () => {
+    invalidate()
     const mine = ++generation.current
     const current = () => active.current && generation.current === mine
     try {
@@ -72,6 +119,8 @@ export function ManagedAppRequests({
           await api.readRequests(value.nextCursor),
         )
       if (!current()) return
+      received(opened.current > 1)
+      setMessage((current) => reconcileNotice(current, value))
       setPage(value)
       setRefreshFailed(false)
       setMoreFailed(false)
@@ -83,7 +132,7 @@ export function ManagedAppRequests({
       setRefreshFailed(true)
       setMoreFailed(false)
     }
-  }, [api])
+  }, [api, received, invalidate])
   const loadMore = async () => {
     if (
       busy ||
@@ -93,6 +142,7 @@ export function ManagedAppRequests({
     )
       return
     const mine = generation.current
+    invalidate()
     setBusy(true)
     setMoreFailed(false)
     try {
@@ -102,6 +152,7 @@ export function ManagedAppRequests({
       )
       if (!active.current || generation.current !== mine) return
       opened.current++
+      received(true)
       setPage(next)
     } catch {
       if (active.current && generation.current === mine) setMoreFailed(true)
@@ -113,15 +164,19 @@ export function ManagedAppRequests({
     active.current = true
     if (mayRead) void Promise.resolve().then(() => load())
     return () => {
+      invalidate()
       active.current = false
     }
-  }, [load, mayRead, refreshRevision])
+  }, [load, invalidate, mayRead, refreshRevision])
   if (!mayRead) return null
   const decide = async (
     work: () => Promise<SelfServiceRequest>,
     done: (decided: SelfServiceRequest) => string,
   ) => {
     if (busy || refreshFailed) return
+    setMessage(null)
+    generation.current++
+    invalidate()
     setBusy(true)
     try {
       const decided = await work()
@@ -140,7 +195,7 @@ export function ManagedAppRequests({
             },
       )
       setRejecting(null)
-      setMessage({ text: done(decided), failed: false })
+      setMessage({ text: done(decided), failed: false, decision: decided })
     } catch (error) {
       setMessage({
         text: selfServiceFailure(
@@ -162,6 +217,7 @@ export function ManagedAppRequests({
           <h2 className="ui-panel__title">Managed app requests</h2>
         </div>
       </header>
+      {liveStatus && <p>{liveStatus}</p>}
       <p>
         An offer makes software available to request. The Mac accepting the
         install is not confirmation. Only a later inventory report from that Mac
@@ -329,7 +385,16 @@ export function ManagedAppRequests({
         />
       )}
       {message === null || rejecting !== null ? null : (
-        <AccessMessage failed={message.failed}>{message.text}</AccessMessage>
+        <>
+          <AccessMessage failed={message.failed}>{message.text}</AccessMessage>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => setMessage(null)}
+          >
+            Dismiss notice
+          </Button>
+        </>
       )}
       {rejecting === null ? null : (
         <CreateDialog

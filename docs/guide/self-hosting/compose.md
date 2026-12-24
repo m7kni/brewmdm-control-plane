@@ -95,6 +95,29 @@ Keep this file private. Compose uses it to construct the server settings.
 Exported shell variables can override it. A plain `docker compose config`
 prints the resolved secrets, so use the quiet check below.
 
+### Enable Linux enrolment
+
+If you plan to enrol a Linux machine, add two lines to the private `.env`.
+Set `BREWMDM_PREAUTHORIZED_ENROLLMENT_LOOKUP_KEY` to a new
+[32-byte base64url value](credentials-and-tokens.md#generate-your-own-keys)
+and set `BREWMDM_PREAUTHORIZED_ENROLLMENT_LOOKUP_KEY_VERSION=1`.
+Keep both with the other keys for recovery. Reuse the existing pair if you
+already configured it.
+
+Also pass both settings to the server. Add this block under `control-plane:`
+in the override below, at the same level as its `volumes:` entry.
+
+```yaml
+    environment:
+      BREWMDM_PREAUTHORIZED_ENROLLMENT_LOOKUP_KEY:
+      BREWMDM_PREAUTHORIZED_ENROLLMENT_LOOKUP_KEY_VERSION:
+```
+
+Without these settings the console can accept sign-ins but the server cannot
+issue a Linux token. If the lab is running, repeat the
+[configuration check and start](#start-and-sign-in) to apply the change.
+Leave the first Owner setting out once you have signed in.
+
 ## Keep data between starts
 
 Save this as `compose.override.yaml` beside `compose.yaml`. Compose loads it
@@ -117,7 +140,7 @@ volumes:
 
 If your test issuer uses a private certificate authority, save its public
 CA certificate as `issuer-ca.crt` in the lab directory. Make it readable by
-the container user. Add this entry to the `volumes` list for `control-plane`
+the container user with `chmod 644 issuer-ca.crt`. Add this entry to the `volumes` list for `control-plane`
 alongside the two package volumes. Keep the CA private key off the server.
 
 ```yaml
@@ -154,7 +177,8 @@ Wait for HTTP 200 and `{"status":"ready"}`. For a persistent 502, check the prox
 The server sends diagnostics to an OpenTelemetry collector. Without one,
 `docker compose logs control-plane` can be empty even after a failed start.
 
-Open the HTTPS origin and follow [first Owner sign-in](../../runbooks/first-owner-bootstrap.md).
+Open the HTTPS origin and choose **Sign in with organisation account**.
+Use the [first Owner account](../../runbooks/first-owner-bootstrap.md) you set up above.
 Before enrolling anything, check **Settings > People and roles** for your Owner role,
 **Activity > Audit log** for **OIDC first owner granted** and **Devices > All devices**
 for an empty list. Sign out using the account menu. Remove `BREWMDM_OIDC_FIRST_OWNER_EMAIL` from

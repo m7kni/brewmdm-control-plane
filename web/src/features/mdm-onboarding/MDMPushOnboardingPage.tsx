@@ -330,7 +330,15 @@ export function MDMPushOnboardingPage() {
                 to={addDeviceHref({ platform: 'mac', method: 'profile' })}
               >
                 Enrol a Mac manually
+              </Link>{' '}
+              or{' '}
+              <Link
+                className="ui-inline-link"
+                to={addDeviceHref({ platform: 'ios', method: 'profile' })}
+              >
+                Enrol an iPhone or iPad manually
               </Link>
+              .
             </>
           ) : null}
         </p>

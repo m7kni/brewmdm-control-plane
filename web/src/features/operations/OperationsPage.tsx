@@ -1,3 +1,4 @@
+import { useConsolePoll } from '../../lib/use-console-poll'
 import {
   Button as PublishedButton,
   buttonVariants,
@@ -294,22 +295,10 @@ function OperationLists() {
     void load(filters, 'replace', queryKey)
   }, [filters, load, queryKey])
 
-  useEffect(() => {
-    const refreshWhenVisible = (options?: ConsoleReadOptions) => {
-      if (!document.hidden && !incrementalLoading)
-        void load(filtersRef.current, 'poll', undefined, options)
-    }
-    const refreshOnVisibility = () => refreshWhenVisible()
-    const timer = window.setInterval(
-      () => refreshWhenVisible({ background: true }),
-      30_000,
-    )
-    document.addEventListener('visibilitychange', refreshOnVisibility)
-    return () => {
-      window.clearInterval(timer)
-      document.removeEventListener('visibilitychange', refreshOnVisibility)
-    }
-  }, [load, incrementalLoading])
+  useConsolePoll(
+    (options) => load(filtersRef.current, 'poll', undefined, options),
+    !incrementalLoading,
+  )
 
   const reloadActiveOperations = useCallback(
     () => load(filtersRef.current),

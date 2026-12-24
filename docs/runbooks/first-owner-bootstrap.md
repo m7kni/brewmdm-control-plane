@@ -22,10 +22,13 @@ account or provider subject is needed for this setup.
 4. Open the console root and choose **Sign in with organisation account**.
    The named account gets an Owner session without an elevated window. Look for
    **OIDC first owner granted** in **Activity > Audit log** (event type
-   `oidc.first-owner.granted`). Sign out and check that returning to an
-   administrative page asks for sign-in again.
-5. Use **Settings > People and roles** to check provisioned access. Remove the
-   setup input when finished. Later sign-ins use the bound provider subject and
+   `oidc.first-owner.granted`). Check your Owner role in **Settings > People and roles**.
+5. Sign out from the account menu. Check that returning to an administrative
+   page asks for sign-in again. Remove `BREWMDM_OIDC_FIRST_OWNER_EMAIL` from
+   the server settings and restart with the updated configuration. For a
+   [Compose lab](../guide/self-hosting/compose.md#start-and-sign-in), follow the
+   commands there. Wait for readiness and sign in again with the same account.
+   Later sign-ins use the bound provider subject and
    the current console role, not the email. Changing the address after setup
    does not change anyone's role or restore their access.
 

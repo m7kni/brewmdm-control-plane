@@ -1,3 +1,7 @@
+import {
+  consolePollHeaders,
+  type ConsoleReadOptions,
+} from '../../lib/console-poll.ts'
 import adminLimits from '../../../../api/admin-api-limits.v1.json' with { type: 'json' }
 import { ConsoleAPIError } from '../../lib/console-api-error'
 import { parseOwnership, type CodeOwnership } from '../code-ownership/ownership'
@@ -1553,6 +1557,60 @@ export async function createGroupProfileAssignment(
   return receipt.assignmentId
 }
 
+export interface GroupProfilePreview {
+  readonly macos: number
+  readonly iphone: number
+  readonly ipad: number
+  readonly ineligible: number
+  readonly unlinked: number
+}
+export async function previewGroupProfile(
+  libraryProfileId: string,
+  groupId: string,
+): Promise<GroupProfilePreview> {
+  const response = await fetch('/api/v1/mdm/layer-assignments/group-preview', {
+    method: 'POST',
+    credentials: 'same-origin',
+    redirect: 'error',
+    headers: mutationHeaders(crypto.randomUUID()),
+    body: JSON.stringify({ libraryProfileId, groupId }),
+  })
+  if (!response.ok) throw await ConsoleAPIError.fromHTTPResponse(response)
+  if (response.status !== 200) throw ConsoleAPIError.invalidResponse()
+  const counts = object(await response.json().catch(() => null), [
+    'macos',
+    'iphone',
+    'ipad',
+    'ineligible',
+    'unlinked',
+  ])
+  const read = (value: unknown) => {
+    if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0)
+      throw ConsoleAPIError.invalidResponse()
+    return value
+  }
+  return {
+    macos: read(counts.macos),
+    iphone: read(counts.iphone),
+    ipad: read(counts.ipad),
+    ineligible: read(counts.ineligible),
+    unlinked: read(counts.unlinked),
+  }
+}
+export function assignStoredProfileToGroup(
+  libraryProfileId: string,
+  groupId: string,
+  displayName: string,
+  key: string,
+) {
+  return createProfileLayerAssignment(
+    { kind: 'group', groupId },
+    displayName,
+    { libraryProfileId },
+    key,
+  )
+}
+
 export type StandingProfilePlatform = 'macos' | 'ios'
 type StandingDeclarationPlatform =
   StandingProfilePlatform | 'tvos' | 'watchos' | 'visionos'
@@ -1759,11 +1817,12 @@ function deliveryIssuesPath(enrolmentId: string): string {
 
 export async function listProfileDeliveryIssues(
   enrolmentId: string,
+  options?: ConsoleReadOptions,
 ): Promise<readonly ProfileDeliveryIssue[]> {
   const response = await fetch(deliveryIssuesPath(enrolmentId), {
     credentials: 'same-origin',
     redirect: 'error',
-    headers: readHeaders(),
+    headers: { ...readHeaders(), ...consolePollHeaders(options?.background) },
   })
   if (!response.ok) throw await ConsoleAPIError.fromHTTPResponse(response)
   const value = object(await response.json().catch(() => null), ['issues'])
