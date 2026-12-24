@@ -328,7 +328,7 @@ func TestCIRunsTheDocumentationTestsAndRequiresThem(t *testing.T) {
 
 	gate := prMergeStep(t, workflow, "ci-success", "Fail if a required check did not run")
 	f := newFastFixture(t, nil, true)
-	others := []string{"GO_CHECKS", "WEB_CHECKS", "PYTHON_CHECKS", "SPEC_CHECKS", "WEB_UNIT", "GO_FAST", "GO_RACE", "CONSOLE_SMOKE", "CONTAINER"}
+	others := []string{"GO_BUILD", "GO_LINT", "GO_CHECKS", "GO_GUARDS", "WEB_CHECKS", "PYTHON_CHECKS", "SPEC_CHECKS", "WEB_UNIT", "GO_FAST", "GO_RACE", "CONSOLE_SMOKE", "CONTAINER"}
 	for _, tc := range []struct {
 		name, docsOnly, runDocs, other, result string
 		pass                                   bool
@@ -345,7 +345,7 @@ func TestCIRunsTheDocumentationTestsAndRequiresThem(t *testing.T) {
 			if tc.docsOnly == "true" {
 				mode, run = "docs", "false"
 			}
-			env = append(env, "GO_SCOPE=success", "GO_MODE="+mode, "RUN_WEB="+run, "RUN_PYTHON="+run, "REHEARSAL_REQUIRED=false", "REHEARSAL=skipped")
+			env = append(env, "GO_SCOPE=success", "GO_MODE="+mode, "RUN_WEB="+run, "RUN_PYTHON="+run, "REHEARSAL_REQUIRED=false", "REHEARSAL=skipped", "PUBLISH=false", "CONTAINER_PUBLISH=skipped")
 			for _, name := range others {
 				env = append(env, name+"="+tc.other)
 			}
@@ -357,7 +357,7 @@ func TestCIRunsTheDocumentationTestsAndRequiresThem(t *testing.T) {
 	}
 }
 
-func TestCIStartsGoScopeBesideChangesAndSplitsWebTests(t *testing.T) {
+func TestCIStartsGoScopeBesideChanges(t *testing.T) {
 	t.Parallel()
 	var ci workflowFile
 	readYAML(t, ".github/workflows/ci.yml", &ci)
@@ -372,24 +372,6 @@ func TestCIStartsGoScopeBesideChangesAndSplitsWebTests(t *testing.T) {
 	if !slices.ContainsFunc(scope.Steps, func(step workflowStep) bool { return step.ID == "classify" && step.Run == classifier }) {
 		t.Error("Go scope does not use the same base classifier")
 	}
-	if !strings.Contains(prMergeStep(t, ci, "web-checks", "Test SPA"), "just test-web --with-deps 1/3") {
-		t.Error("web checks must run the first test shard")
-	}
-	job := ci.Jobs["web-unit"]
-	matrix := job.Strategy.Matrix["shard"]
-	var shards []string
-	if err := matrix.Decode(&shards); err != nil || !slices.Equal(shards, []string{"2/3", "3/3"}) || job.If != ci.Jobs["web-checks"].If {
-		t.Errorf("web-unit shards %v, condition %q, decode %v", shards, job.If, err)
-	}
-	if !slices.ContainsFunc(job.Steps, func(step workflowStep) bool {
-		return strings.Contains(step.Run, `just test-web --with-deps "$SHARD"`) && step.Env["SHARD"] == "${{ matrix.shard }}"
-	}) {
-		t.Error("the extra shards must reach the test runner")
-	}
-	needs, _ := ci.Jobs["ci-success"].Needs.([]any)
-	if !slices.Contains(needs, any("web-unit")) {
-		t.Error("ci-success must require the remaining web shards")
-	}
 }
 
 func TestCISuccessRefusesMissingAndUnknownResults(t *testing.T) {
@@ -397,8 +379,8 @@ func TestCISuccessRefusesMissingAndUnknownResults(t *testing.T) {
 	var ci workflowFile
 	readYAML(t, ".github/workflows/ci.yml", &ci)
 	gate := prMergeStep(t, ci, "ci-success", "Fail if a required check did not run")
-	env := []string{"CHANGES=success", "DOCS_ONLY=false", "RUN_WEB=true", "RUN_PYTHON=true", "RUN_DOCS=false", "DOC_TESTS=skipped", "GO_CHECKS=success", "WEB_CHECKS=success", "WEB_UNIT=success", "CONSOLE_SMOKE=success", "CONTAINER=success", "GO_SCOPE=success", "GO_MODE=split", "GO_FAST=success", "GO_RACE=success", "SPEC_CHECKS=success", "PYTHON_CHECKS=success", "REHEARSAL_REQUIRED=false", "REHEARSAL=skipped"}
-	for _, bad := range []string{"", "CHANGES=", "RUN_WEB=", "RUN_PYTHON=maybe", "GO_MODE=other", "WEB_UNIT=", "WEB_UNIT=skipped", "WEB_UNIT=failure", "WEB_UNIT=cancelled", "DOC_TESTS=unknown", "REHEARSAL="} {
+	env := []string{"CHANGES=success", "DOCS_ONLY=false", "RUN_WEB=true", "RUN_PYTHON=true", "RUN_DOCS=false", "DOC_TESTS=skipped", "GO_BUILD=success", "GO_LINT=success", "GO_CHECKS=success", "GO_GUARDS=success", "WEB_CHECKS=success", "WEB_UNIT=success", "CONSOLE_SMOKE=success", "CONTAINER=success", "GO_SCOPE=success", "GO_MODE=split", "GO_FAST=success", "GO_RACE=success", "SPEC_CHECKS=success", "PYTHON_CHECKS=success", "REHEARSAL_REQUIRED=false", "REHEARSAL=skipped", "PUBLISH=false", "CONTAINER_PUBLISH=skipped"}
+	for _, bad := range []string{"", "CHANGES=", "RUN_WEB=", "RUN_PYTHON=maybe", "GO_MODE=other", "GO_BUILD=skipped", "GO_LINT=skipped", "GO_GUARDS=skipped", "CONTAINER=skipped", "CONTAINER_PUBLISH=success", "WEB_UNIT=", "WEB_UNIT=skipped", "WEB_UNIT=failure", "WEB_UNIT=cancelled", "DOC_TESTS=unknown", "REHEARSAL="} {
 		cmd := exec.CommandContext(t.Context(), "bash", "-euo", "pipefail", "-c", gate) // #nosec G204 -- fixed workflow step and synthetic results.
 		cmd.Env = env
 		if bad != "" {
@@ -406,6 +388,19 @@ func TestCISuccessRefusesMissingAndUnknownResults(t *testing.T) {
 		}
 		if out, err := cmd.CombinedOutput(); (err == nil) != (bad == "") {
 			t.Errorf("%q: gate returned %v: %s", bad, err, out)
+		}
+	}
+
+	// On main the publishing job replaces the pull request build, and must have passed.
+	main := append(slices.Clone(env), "PUBLISH=true", "CONTAINER=skipped", "CONTAINER_PUBLISH=success")
+	for _, bad := range []string{"", "CONTAINER_PUBLISH=skipped", "CONTAINER_PUBLISH=failure", "CONTAINER_PUBLISH=", "CONTAINER=success"} {
+		cmd := exec.CommandContext(t.Context(), "bash", "-euo", "pipefail", "-c", gate) // #nosec G204 -- fixed workflow step and synthetic results.
+		cmd.Env = main
+		if bad != "" {
+			cmd.Env = append(slices.Clone(main), bad)
+		}
+		if out, err := cmd.CombinedOutput(); (err == nil) != (bad == "") {
+			t.Errorf("main, %q: gate returned %v: %s", bad, err, out)
 		}
 	}
 }

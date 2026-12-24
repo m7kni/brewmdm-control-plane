@@ -32,7 +32,11 @@ echo "started ${0##*/} $*"
 		{"lint-go", []string{"Running go vet", "started go vet", "Running golangci-lint", "started golangci-lint run"}},
 	} {
 		t.Run(tc.recipe, func(t *testing.T) {
-			cmd := exec.CommandContext(t.Context(), "just", "--justfile", filepath.Join(repoRoot, "justfile"), "--working-directory", dir, "--no-deps", tc.recipe) // #nosec G204 -- fixed recipe names and isolated working directory.
+			args := []string{"--justfile", filepath.Join(repoRoot, "justfile"), "--working-directory", dir}
+			if tc.recipe == "setup" {
+				args = append(args, "--no-deps") // The dependency installers need the real repository.
+			}
+			cmd := exec.CommandContext(t.Context(), "just", append(args, tc.recipe)...) // #nosec G204 -- fixed recipe names and isolated working directory.
 			cmd.Env = append(recipeEnv("PATH=", "CI="), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 			out, err := cmd.CombinedOutput()
 			if err != nil {

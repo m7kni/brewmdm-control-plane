@@ -102,7 +102,7 @@ func TestGoCacheOnlyWarmsMain(t *testing.T) {
 	}
 	wantPush := map[string]any{
 		"branches": []any{"main"},
-		"paths":    []any{"go.mod", "go.sum", "justfile"},
+		"paths":    []any{"go.mod", "go.sum", "justfile", ".golangci.yml", ".github/actions/go-build-cache/action.yml", ".github/workflows/go-test-cache.yml"},
 	}
 	if !reflect.DeepEqual(wf.On["push"], wantPush) {
 		t.Errorf("cache writer must run on changes to the key's files on main, got push: %v", wf.On["push"])
@@ -144,8 +144,9 @@ func TestGoCacheSeparatesDependenciesAndBuildFlags(t *testing.T) {
 	if !strings.HasPrefix(restore.Uses, "actions/cache/restore@") || restore.With["key"] != "${{ steps.key.outputs.key }}" {
 		t.Errorf("compiler cache must use the restore-only action and the exact primary key, got %s %v", restore.Uses, restore.With)
 	}
-	if action.Inputs["restore-fallback"]["default"] != "true" ||
-		restore.With["restore-keys"] != "${{ inputs.restore-fallback == 'true' && steps.key.outputs.prefix || '' }}" {
+	wantRestoreKeys := "${{ inputs.restore-fallback == 'true' && steps.key.outputs.prefix || '' }}\n" +
+		"${{ inputs.restore-fallback == 'true' && steps.key.outputs.legacy-prefix || '' }}\n"
+	if action.Inputs["restore-fallback"]["default"] != "true" || restore.With["restore-keys"] != wantRestoreKeys {
 		t.Errorf("compiler readers must restore by mode and Go version on an exact miss, got restore-keys: %v", restore.With["restore-keys"])
 	}
 	if action.Outputs["cache-hit"]["value"] != "${{ steps.restore.outputs.cache-hit }}" {
@@ -172,14 +173,19 @@ func TestGoCacheSeparatesDependenciesAndBuildFlags(t *testing.T) {
 	dir := t.TempDir()
 	key := func(mode, version, sum, flags string) string {
 		t.Helper()
-		for file, contents := range map[string]string{"go.mod": "module example.org/test\n", "go.sum": sum, "justfile": "build:\n    go build ./...\n"} {
+		for file, contents := range map[string]string{"go.mod": "module example.org/test\n", "go.sum": sum, ".golangci.yml": "version: \"2\"\n", "justfile": "build:\n    go build ./...\n"} {
 			if err := os.WriteFile(filepath.Join(dir, file), []byte(contents), 0600); err != nil {
 				t.Fatal(err)
 			}
 		}
 		out := filepath.Join(t.TempDir(), "key")
 		cmd := exec.CommandContext(t.Context(), "bash", "-eo", "pipefail", "-c", `go() {
-  if [[ "$*" == 'env GOVERSION' ]]; then printf '%s\n' "$TEST_GO_VERSION"; else command go "$@"; fi
+  case "$*" in
+    'env GOVERSION') printf '%s\n' "$TEST_GO_VERSION" ;;
+    'env GOOS') echo linux ;;
+    'env GOARCH') echo amd64 ;;
+    *) command go "$@" ;;
+  esac
 }
 `+keyStep) // #nosec G204 -- the checked-in key calculation.
 		cmd.Dir = dir
@@ -188,11 +194,14 @@ func TestGoCacheSeparatesDependenciesAndBuildFlags(t *testing.T) {
 			t.Fatalf("cache key: %v: %s", err, b)
 		}
 		b, err := os.ReadFile(out) // #nosec G304 -- this test's output.
-		if err != nil || !strings.HasPrefix(string(b), "key=go-compile-") {
+		if err != nil {
 			t.Fatalf("missing key %q: %v", b, err)
 		}
-		keyLine, rest, _ := strings.Cut(string(b), "\n")
-		wantPrefix := "go-compile-v1-" + mode + "-" + version + "-"
+		keyLine, rest, _ := strings.Cut(strings.TrimPrefix(string(b), "legacy-prefix=go-compile-v1-plain-"+version+"-\n"), "\n")
+		wantPrefix := "go-compile-v1-race-" + version + "-"
+		if mode == "plain" {
+			wantPrefix = "go-compile-v2-plain-linux-amd64-" + version + "-"
+		}
 		if strings.TrimSpace(rest) != "prefix="+wantPrefix || !strings.HasPrefix(keyLine, "key="+wantPrefix) {
 			t.Errorf("fallback must share the exact key's mode and Go version, want prefix %q, got %q", wantPrefix, b)
 		}
@@ -224,9 +233,12 @@ func TestGoCacheBudgetReservesSpaceForRaceAndOtherJobs(t *testing.T) {
 		save        bool
 	}{
 		{"plain", "", true},
-		{"plain", "4000000000\n3000000000", false},
-		{"race", "4000000000\n3000000000", true},
-		{"race", "4000000000\n4000000000", false},
+		{"plain", "true\t4000000000\ntrue\t3000000000", false},
+		{"plain", "true\t2800000000\nfalse\t4600000000", true},
+		{"plain", "false\t8800000000", false},
+		{"race", "true\t4000000000\nfalse\t3000000000", true},
+		{"race", "false\t9000000000", false},
+		{"race", "true\t4000000000\ntrue\t4000000000", false},
 	} {
 		dir := t.TempDir()
 		cache := filepath.Join(dir, "go-compile")
