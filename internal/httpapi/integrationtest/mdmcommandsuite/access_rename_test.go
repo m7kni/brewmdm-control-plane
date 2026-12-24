@@ -2,11 +2,13 @@ package mdmcommandsuite
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/m7kni/brewmdm-control-plane/internal/access"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auditexport"
@@ -21,17 +23,9 @@ import (
 	"github.com/micromdm/plist"
 )
 
-func TestAccessGroupRenameBeforeRulePoll(t *testing.T) {
-	for _, change := range []string{"rule", "Git rule", "template", "Git template", "scope"} {
-		t.Run(change, func(t *testing.T) { checkRenamePoll(t, change) })
-	}
-}
-
-func checkRenamePoll(t *testing.T, change string) {
-	_, _, _, h := settingsCommandsRouter(t)
+func renameOperator(t *testing.T, h *testdb.Harness) auth.Session {
+	t.Helper()
 	ctx := t.Context()
-	s, owner, _ := settingsNamedService(ctx, t, h)
-	settingsExec(t, h, `UPDATE mdm_enrolments SET supervised=true; UPDATE mdm_devices SET model_family='iPad'`)
 	actor := auth.Session{UserID: uuid.NewString(), ID: uuid.NewString(), Scope: auth.GeneralSession}
 	pool := h.ApplicationPool()
 	token, csrf := profileRemovalHTTPDigest("brewmdm.session-token/v1", []byte(actor.ID)), profileRemovalHTTPDigest("brewmdm.session-csrf/v1", []byte(actor.ID))
@@ -42,18 +36,46 @@ func checkRenamePoll(t *testing.T, change string) {
 		t.Fatal(err)
 	}
 	testdb.SignIn(ctx, t, pool, actor.ID)
+	return actor
+}
+
+func TestAccessGroupRenameBeforeRulePoll(t *testing.T) {
+	for _, change := range []string{"rule", "Git rule", "template", "Git template", "scope", "second scope", "narrow scope", "changed role"} {
+		t.Run(change, func(t *testing.T) { checkRenamePoll(t, change) })
+	}
+}
+
+func checkRenamePoll(t *testing.T, change string) {
+	_, _, _, h := settingsCommandsRouter(t)
+	ctx := t.Context()
+	s, owner, _ := settingsNamedService(ctx, t, h)
+	settingsExec(t, h, `UPDATE mdm_enrolments SET supervised=true; UPDATE mdm_devices SET model_family='iPad'`)
+	actor := renameOperator(t, h)
+	pool := h.ApplicationPool()
 	root := testdb.EnrolmentAccessGroup(t, h, owner.UserID, actor.UserID, settingsTestEnrolment)
 	scope := access.NewService(pool, audit.NewPostgresAppender())
 	switch change {
-	case "scope":
+	case "scope", "second scope", "changed role":
 		// The requester has fleet-wide access at enqueue, then becomes scoped.
 		if err := scope.SetDeviceGroupScope(ctx, owner, actor.UserID, nil); err != nil {
 			t.Fatal(err)
 		}
-		testdb.SetAccessRule(t, h, owner.UserID, root, `{"predicate":{"fact":"device_name","op":"equals","value":"Office"}}`)
+		if change == "scope" {
+			testdb.SetAccessRule(t, h, owner.UserID, root, `{"predicate":{"fact":"device_name","op":"equals","value":"Office"}}`)
+		}
+		if change == "second scope" {
+			// A different access group already reads names before this person is limited.
+			other := renameOperator(t, h)
+			theirs := testdb.EnrolmentAccessGroup(t, h, owner.UserID, other.UserID, settingsTestEnrolment)
+			testdb.SetAccessRule(t, h, owner.UserID, theirs, `{"predicate":{"fact":"device_name","op":"equals","value":"Office"}}`)
+		}
+	case "narrow scope":
+		// The new scope excludes the enrolment without referencing any name.
+		other := renameOperator(t, h)
+		root = testdb.DeviceAccessGroup(t, h, owner.UserID, other.UserID, "")
 	case "Git rule", "template", "Git template":
 		// This iPad command sets only DeviceName. A hostname rule leaves it
-		// available until the change activates another naming dependency.
+		// available before the device name rule is saved.
 		testdb.SetAccessRule(t, h, owner.UserID, root, `{"predicate":{"fact":"hostname","op":"equals","value":"Office"}}`)
 	}
 	id := uuid.MustParse(settingsTestEnrolment)
@@ -87,36 +109,25 @@ func checkRenamePoll(t *testing.T, change string) {
 	if err := q.Enqueue(ctx, command.QueueCommand{EnrolmentID: id, UUID: auto, RequestType: devicename.Command, Raw: raw, ExpiresAt: time.Now().Add(command.DefaultCommandTTL)}); err != nil {
 		t.Fatal(err)
 	}
-	gs := groups.NewService(pool, groups.Limits{PageItems: 2, CursorUTF8Bytes: 1024, ResponseBytes: 4096, NameUTF8Bytes: 128, DescriptionUTF8Bytes: 512, MaximumTargets: 8})
-	rule := groups.Rule{Predicate: &groups.Predicate{Fact: "device_name", Op: "equals", Value: "Office"}}
-	key := runtimesettings.ADEDeviceNameTemplate.Key()
-	template := json.RawMessage(`"Lab-{{ASSET_TAG}}"`)
 	cause, subject, wantReason := "device-group.rule.changed", root, `"Cancelled by a device group rule change"`
 	if change == "template" || change == "Git template" {
+		// Start a template save with a pending manual request and a
+		// protected device name, independently of the rule writer.
+		testdb.SetAccessRule(t, h, owner.UserID, root, `{"predicate":{"fact":"device_name","op":"equals","value":"Office"}}`)
 		cause, subject, wantReason = "settings.runtime.changed", "", `"Cancelled by a device name template change"`
 	}
-	switch change {
-	case "rule":
-		err = gs.SetRule(ctx, groups.SetRuleInput{UserID: owner.UserID, SessionID: owner.ID, GroupID: root, Rule: rule})
-	case "scope":
-		cause, subject, wantReason = "access.user.device-scope.changed", actor.UserID, `"Cancelled by a device access change"`
-		err = scope.SetDeviceGroupScope(ctx, owner, actor.UserID, []string{root})
-	case "template":
-		_, err = runtimesettings.NewStore(pool, runtimesettings.Shipped).Update(ctx, owner, key, template, 0)
-	case "Git rule", "Git template":
-		err = pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{IsoLevel: pgx.Serializable}, func(tx pgx.Tx) error {
-			if err := secrettarget.LockGroupWriter(ctx, tx); err != nil {
-				return err
-			}
-			by := runtimesettings.GitActor{User: uuid.MustParse(owner.UserID), Session: uuid.MustParse(owner.ID)}
-			if change == "Git rule" {
-				return gs.SetRuleTx(ctx, tx, uuid.MustParse(root), by.User, rule)
-			}
-			return runtimesettings.ApplyGit(ctx, tx, by, key, template)
-		})
+	if change == "changed role" {
+		if _, err := pool.Exec(ctx, `UPDATE users SET role='auditor' WHERE id=$1`, actor.UserID); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err != nil {
-		t.Fatal(err)
+	switch change {
+	case "scope", "second scope", "narrow scope", "changed role":
+		cause, subject, wantReason = "access.user.device-scope.changed", actor.UserID, `"Cancelled by a device access change"`
+	}
+	publishRenameChange(t, h, owner, actor, change, root, "device_name")
+	if _, err := s.Enqueue(ctx, actor, id, renameRequest(), uuid.NewString()); !errors.Is(err, settings.ErrForbidden) {
+		t.Errorf("fresh request after %s: %v", change, err)
 	}
 	for key, want := range map[string]string{sent: "in_flight", other.CommandUUID.String(): "queued", auto: "queued"} {
 		var got string
@@ -153,5 +164,186 @@ func checkRenamePoll(t *testing.T, change string) {
 	page, err := timeline.Timeline(ctx, auditexport.TimelineQuery{EventNames: []string{"mdm.command.cancelled"}})
 	if err != nil || len(page.Items) != 1 || page.Items[0].Changes == nil || string(page.Items[0].Changes.After) != wantReason {
 		t.Errorf("cancellation must name the activating change in the audit timeline: %d events, %v", len(page.Items), err)
+	}
+}
+
+func renameRequest() settings.Request {
+	return settings.Request{Command: settings.CommandSettings, Item: settings.ItemDeviceName, DeviceName: "Office"}
+}
+
+// Only Macs receive the derived host name. A protected host name therefore
+// leaves an in-scope iPad rename available to the original requester.
+func TestAccessGroupAllowedIPadRename(t *testing.T) {
+	for _, change := range []string{"rule", "Git rule", "template", "Git template", "another scope", "own scope"} {
+		t.Run(change, func(t *testing.T) {
+			_, _, _, h := settingsCommandsRouter(t)
+			ctx, pool := t.Context(), h.ApplicationPool()
+			s, owner, _ := settingsNamedService(ctx, t, h)
+			settingsExec(t, h, `UPDATE mdm_enrolments SET supervised=true; UPDATE mdm_devices SET model_family='iPad'`)
+			actor, other := renameOperator(t, h), renameOperator(t, h)
+			id := uuid.MustParse(settingsTestEnrolment)
+			testdb.EnrolmentAccessGroup(t, h, owner.UserID, actor.UserID, settingsTestEnrolment)
+			theirs := testdb.EnrolmentAccessGroup(t, h, owner.UserID, other.UserID, settingsTestEnrolment)
+			scope := access.NewService(pool, audit.NewPostgresAppender())
+			const hostname = `{"predicate":{"fact":"hostname","op":"equals","value":"Office"}}`
+			switch change {
+			case "template", "Git template":
+				testdb.SetAccessRule(t, h, owner.UserID, theirs, hostname)
+			case "Git rule":
+				testdb.SetAccessRule(t, h, owner.UserID, theirs, `{"predicate":{"fact":"asset_tag","op":"equals","value":"Lab"}}`)
+			case "another scope", "own scope":
+				if err := scope.SetDeviceGroupScope(ctx, owner, other.UserID, nil); err != nil {
+					t.Fatal(err)
+				}
+				testdb.SetAccessRule(t, h, owner.UserID, theirs, hostname)
+			}
+			queued, err := s.Enqueue(ctx, actor, id, renameRequest(), uuid.NewString())
+			if err != nil {
+				t.Fatal(err)
+			}
+			subject := actor
+			if change == "another scope" {
+				subject = other
+			}
+			publishRenameChange(t, h, owner, subject, change, theirs, "hostname")
+			if _, err := s.Enqueue(ctx, actor, id, renameRequest(), uuid.NewString()); err != nil {
+				t.Fatalf("fresh iPad rename: %v", err)
+			}
+			reply, err := command.NewPostgresQueue(pool).ReportAndNext(ctx, id, command.Result{Status: "Idle"})
+			if err != nil || reply.Command == nil || reply.Command.UUID != queued.CommandUUID.String() {
+				t.Errorf("allowed queued iPad rename must arrive first: %v", err)
+			}
+		})
+	}
+}
+
+func publishRenameChange(t *testing.T, h *testdb.Harness, owner, subject auth.Session, change, group, fact string) {
+	t.Helper()
+	ctx, pool := t.Context(), h.ApplicationPool()
+	rule := groups.Rule{Predicate: &groups.Predicate{Fact: fact, Op: "equals", Value: "Office"}}
+	value := json.RawMessage(`"Lab-{{ASSET_TAG}}"`)
+	key := runtimesettings.ADEDeviceNameTemplate.Key()
+	var err error
+	switch change {
+	case "rule":
+		err = renameGroups(h).SetRule(ctx, groups.SetRuleInput{UserID: owner.UserID, SessionID: owner.ID, GroupID: group, Rule: rule})
+	case "template":
+		_, err = runtimesettings.NewStore(pool, runtimesettings.Shipped).Update(ctx, owner, key, value, 0)
+	case "scope", "second scope", "narrow scope", "changed role", "another scope", "own scope":
+		err = access.NewService(pool, audit.NewPostgresAppender()).SetDeviceGroupScope(ctx, owner, subject.UserID, []string{group})
+	case "Git rule", "Git template":
+		err = pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{IsoLevel: pgx.Serializable}, func(tx pgx.Tx) error {
+			if err := secrettarget.LockGroupWriter(ctx, tx); err != nil {
+				return err
+			}
+			by := runtimesettings.GitActor{User: uuid.MustParse(owner.UserID), Session: uuid.MustParse(owner.ID)}
+			if change == "Git rule" {
+				return renameGroups(h).SetRuleTx(ctx, tx, uuid.MustParse(group), by.User, rule)
+			}
+			return runtimesettings.ApplyGit(ctx, tx, by, key, value)
+		})
+	default:
+		t.Fatalf("unknown change %s", change)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAccessGroupApplySnapshotBeforeRename(t *testing.T) {
+	_, _, _, h := settingsCommandsRouter(t)
+	ctx, pool := t.Context(), h.ApplicationPool()
+	s, owner, _ := settingsNamedService(ctx, t, h)
+	settingsExec(t, h, `UPDATE mdm_enrolments SET supervised=true; UPDATE mdm_devices SET model_family='iPad'`)
+	actor := renameOperator(t, h)
+	group := testdb.EnrolmentAccessGroup(t, h, owner.UserID, actor.UserID, settingsTestEnrolment)
+	testdb.SetAccessRule(t, h, owner.UserID, group, `{"predicate":{"fact":"asset_tag","op":"equals","value":"Lab"}}`)
+	tx, err := pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT pg_current_snapshot()`); err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := s.Enqueue(ctx, actor, uuid.MustParse(settingsTestEnrolment), renameRequest(), uuid.NewString())
+	if err != nil {
+		t.Fatal(err)
+	}
+	apply := func(tx pgx.Tx) error {
+		if err := secrettarget.LockGroupWriter(ctx, tx); err != nil {
+			return err
+		}
+		return renameGroups(h).SetRuleTx(ctx, tx, uuid.MustParse(group), uuid.MustParse(owner.UserID), groups.Rule{Predicate: &groups.Predicate{Fact: "device_name", Op: "equals", Value: "Office"}})
+	}
+	err = apply(tx)
+	if err == nil {
+		err = tx.Commit(ctx)
+	}
+	var pg *pgconn.PgError
+	if !errors.As(err, &pg) || pg.Code != "40001" {
+		t.Errorf("stale rule apply must retry after a rename: %v", err)
+	} else if err := pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{IsoLevel: pgx.Serializable}, apply); err != nil {
+		t.Fatal(err)
+	}
+	var state string
+	if err := pool.QueryRow(ctx, `SELECT q.state FROM mdm_enrolment_queue q JOIN mdm_commands c ON c.id=q.command_id WHERE c.command_uuid=$1`, receipt.CommandUUID.String()).Scan(&state); err != nil || state != "cancelled" {
+		t.Errorf("rename after Git rule publication: %s, %v", state, err)
+	}
+}
+
+func renameGroups(h *testdb.Harness) *groups.Service {
+	return groups.NewService(h.ApplicationPool(), groups.Limits{PageItems: 2, CursorUTF8Bytes: 1024, ResponseBytes: 4096, NameUTF8Bytes: 128, DescriptionUTF8Bytes: 512, MaximumTargets: 8})
+}
+
+// A Git apply takes its snapshot before the group lease. A template save
+// must make the apply retry before reading the setting and its protected inputs.
+func TestAccessGroupApplySnapshotBeforeTemplate(t *testing.T) {
+	for _, change := range []string{"template", "Git template"} {
+		t.Run(change, func(t *testing.T) {
+			_, _, _, h := settingsCommandsRouter(t)
+			ctx, pool := t.Context(), h.ApplicationPool()
+			_, owner, _ := settingsNamedService(ctx, t, h)
+			actor := renameOperator(t, h)
+			group := testdb.EnrolmentAccessGroup(t, h, owner.UserID, actor.UserID, settingsTestEnrolment)
+			testdb.SetAccessRule(t, h, owner.UserID, group, `{"predicate":{"fact":"device_name","op":"equals","value":"Office"}}`)
+			tx, err := pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback(ctx) }()
+			if _, err := tx.Exec(ctx, `SELECT pg_current_snapshot()`); err != nil {
+				t.Fatal(err)
+			}
+			publishRenameChange(t, h, owner, actor, change, group, "device_name")
+			check := func(tx pgx.Tx) error {
+				if err := secrettarget.LockGroupWriter(ctx, tx); err != nil {
+					return err
+				}
+				definition, reason := runtimesettings.GitDefinition(runtimesettings.ADEDeviceNameTemplate.Key())
+				if reason != "" {
+					t.Fatal(reason)
+				}
+				live, err := runtimesettings.ReadGit(ctx, tx, definition)
+				if err != nil {
+					return err
+				}
+				facts, err := secrettarget.AccessFacts(ctx, tx, actor.UserID)
+				if err != nil {
+					return err
+				}
+				if live.Revision != 1 || !facts["asset_tag"] {
+					t.Errorf("Git sees template revision %d and asset tag protection %t", live.Revision, facts["asset_tag"])
+				}
+				return nil
+			}
+			var pg *pgconn.PgError
+			if err := check(tx); !errors.As(err, &pg) || pg.Code != "40001" {
+				t.Fatalf("stale Git snapshot must retry: %v", err)
+			}
+			if err := pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{IsoLevel: pgx.Serializable}, check); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }
