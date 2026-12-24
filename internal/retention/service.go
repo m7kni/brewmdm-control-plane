@@ -450,7 +450,7 @@ func (service *Service) Run(ctx context.Context, input RunInput) (Result, error)
 			next = &transientBacklog{}
 			affectedCount, err = deleteTransientState(ctx, tx, queries, toPGTimestamp(cutoff), toPGTimestamp(now.Add(-deviceSessionReceiptRetentionWindow)), now, batchSize32, previous, next)
 		} else if !input.TransitionsOnly {
-			affectedCount, err = deleteClass(ctx, tx, queries, input.Class, cutoff, now, batchSize32)
+			affectedCount, err = deleteClass(ctx, tx, queries, input.Class, cutoff, batchSize32)
 		}
 		if err != nil {
 			return err
@@ -762,7 +762,7 @@ func implementedClass(class Class) bool {
 	}
 }
 
-func deleteClass(ctx context.Context, tx pgx.Tx, queries *retentiondb.Queries, class Class, cutoff, now time.Time, batchSize int32) (int64, error) {
+func deleteClass(ctx context.Context, tx pgx.Tx, queries *retentiondb.Queries, class Class, cutoff time.Time, batchSize int32) (int64, error) {
 	var affectedCount int64
 	cutoffAt := toPGTimestamp(cutoff)
 	switch class {
