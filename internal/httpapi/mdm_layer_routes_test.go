@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -17,6 +18,34 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/profiles"
 	"github.com/m7kni/brewmdm-protocol/go/browserauth"
 )
+
+func TestGroupLayerPriorityOpenAPI(t *testing.T) {
+	t.Parallel()
+	response := httptest.NewRecorder()
+	composeFullManifestRouter(t, oidcOnlyManifestConfig(t)).ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/openapi.json", nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("OpenAPI document: HTTP %d", response.Code)
+	}
+	var document struct {
+		Components struct {
+			Schemas map[string]struct {
+				Properties map[string]struct {
+					Minimum *float64
+					Maximum *float64
+				}
+			}
+		}
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &document); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"MDMLayerPriorityRequest", "MDMLayerPriorityRevision", "MDMLayerGroupPriority"} {
+		priority := document.Components.Schemas[name].Properties["priority"]
+		if priority.Minimum == nil || priority.Maximum == nil || *priority.Minimum != math.MinInt32 || *priority.Maximum != math.MaxInt32 {
+			t.Errorf("%s priority must advertise the signed 32-bit range", name)
+		}
+	}
+}
 
 func TestLayerCreateReturnsMissingPriorityCause(t *testing.T) {
 	t.Parallel()

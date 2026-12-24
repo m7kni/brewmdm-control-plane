@@ -1578,7 +1578,7 @@ test('group previews only suggest assignment to someone who can read groups', as
 })
 
 test(
-  'a new profile can preview a group and publish without a direct device assignment',
+  'a group-only profile can be revised, previewed and published without direct delivery',
   { timeout: 60000 },
   async () => {
     await withTargetBuilder('?group-only', async (page) => {
@@ -1607,6 +1607,33 @@ test(
       await expect(evidence).toHaveAttribute('data-profile-writes', '1')
       await expect(evidence).not.toHaveAttribute('data-direct-delivery', 'true')
       await expect(evidence).toHaveAttribute('data-publication-attempts', '0')
+      await page
+        .getByRole('button', { name: '‹ Configure', exact: true })
+        .click()
+      await page
+        .getByLabel('Name', { exact: true })
+        .fill('Revised sign-in options')
+      await page.getByRole('button', { name: 'Next: targets' }).click()
+      await page
+        .getByRole('button', {
+          name: /^(Save and preview group|Publish to 0 devices)$/u,
+        })
+        .click()
+      await expect(
+        page.getByRole('link', { name: 'Open saved profile' }),
+      ).toHaveAttribute(
+        'href',
+        '/library/configuration/profile/' + targetID(36),
+      )
+      await expect(
+        page.getByRole('table', { name: 'Preview targets' }),
+      ).toBeVisible()
+      await expect(evidence).toHaveAttribute(
+        'data-preview-source',
+        targetID(36),
+      )
+      await expect(evidence).toHaveAttribute('data-publication-attempts', '0')
+      await expect(evidence).not.toHaveAttribute('data-direct-delivery', 'true')
       await page
         .getByRole('button', { name: 'Publish to 1 device', exact: true })
         .click()

@@ -107,6 +107,9 @@ const assignments = [id(3), id(4)].map((enrolmentId) => ({
   ownership: 'direct',
 }))
 const source = id(5)
+const revisedGroupProfile = id(36)
+let groupProfileSource = source
+let importedGroupProfile = ''
 const revision = id(6)
 const newPath = '/library/configuration/new'
 const libraryPath = '/library?search=Fixture+profile'
@@ -452,7 +455,7 @@ window.fetch = async (input, init) => {
       const workload = workloads[0]
       if (
         workloads.length !== 1 ||
-        workload.sourceId !== source ||
+        workload.sourceId !== (groupOnly ? groupProfileSource : source) ||
         workload.kind !== (deadlineScenario ? 'update-policy' : 'profile')
       )
         break
@@ -509,6 +512,7 @@ window.fetch = async (input, init) => {
         if (previewAttempts === 1) return new Response(null, { status: 503 })
       }
       previewed = workloads
+      if (groupOnly) retryEvidence.previewSource = workload.sourceId
       return Response.json({
         id: id(14),
         asOf: date,
@@ -540,7 +544,7 @@ window.fetch = async (input, init) => {
           workloadId: (previewed[0] as { id: string }).id,
           kind: 'profile',
           previousRevision: '',
-          desiredRevision: source,
+          desiredRevision: groupOnly ? groupProfileSource : source,
           reasons: [],
           sources: [],
           observation: '',
@@ -584,6 +588,36 @@ window.fetch = async (input, init) => {
         reconciledAt: null,
         observationUnknown: 2,
       })
+    case `/api/v1/mdm/profiles/library/${source}/revisions`: {
+      if (!groupOnly || init?.method !== 'POST') break
+      const { profile, expectedRevision, reinstall } = JSON.parse(
+        String(init.body),
+      )
+      const contents = atob(profile)
+      if (
+        expectedRevision !== 1 ||
+        reinstall !== false ||
+        !contents.includes('<string>Revised sign-in options</string>') ||
+        !contents.includes('<string>example.test.targets</string>') ||
+        contents.match(/<key>PayloadUUID<\/key><string>[^<]+/u)?.[0] ===
+          importedGroupProfile.match(
+            /<key>PayloadUUID<\/key><string>[^<]+/u,
+          )?.[0]
+      )
+        break
+      groupProfileSource = revisedGroupProfile
+      return Response.json(
+        {
+          profileId: revisedGroupProfile,
+          revision: 2,
+          previousProfileId: source,
+          reinstall: false,
+          workloads: [],
+          standingAssignments: [],
+        },
+        { status: 201 },
+      )
+    }
     case '/api/v1/mdm/profiles':
       if (groupOnly && init?.method === 'POST') {
         const body = JSON.parse(String(init.body))
@@ -604,6 +638,7 @@ window.fetch = async (input, init) => {
         )
           break
         profilePublished = true
+        if (groupOnly) importedGroupProfile = atob(body.profile)
         return Response.json({ profileId: source }, { status: 201 })
       }
       if (init?.method !== 'POST') break
