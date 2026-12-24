@@ -1,9 +1,13 @@
 import { useEffect, useState } from 'react'
-import { Navigate, useParams } from 'react-router'
+import { Navigate, useLocation, useParams } from 'react-router'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import { useOwnHeading } from '../../components/page-header-slot'
 import { NotFoundPage } from '../../app/NotFoundPage'
 import { ownerApi } from '../fleet/device-detail-shared'
+import {
+  deviceRecordHref,
+  effectiveConfigurationAnchor,
+} from '../device-record/device-record-addressing'
 import { ProfileDeliveryIssueControl } from '../mdm-profiles/ProfileDeliveryIssueControl'
 import {
   Button,
@@ -23,6 +27,7 @@ import {
   type EffectiveRow,
   type OverlapRow,
 } from './effective-configuration'
+import { useOverlapPayloadTitles } from './use-overlap-payload-titles'
 
 // Effective configuration on a device (frozen frame EffectiveConfig). The read
 // is the value-free enrolment configuration read; no payload value reaches this
@@ -201,7 +206,14 @@ function EffectiveConfigurationBody({
   readonly state: EffectiveConfigurationState
   readonly mayRetry?: boolean
 }) {
-  const rows = state.kind === 'loaded' ? effectiveRows(state.configuration) : []
+  const configuration = state.kind === 'loaded' ? state.configuration : null
+  const titles = useOverlapPayloadTitles(
+    configuration !== null &&
+      (configuration.settingOverlaps.length > 0 ||
+        configuration.singleCopyClashes.length > 0),
+  )
+  const rows =
+    configuration === null ? [] : effectiveRows(configuration, titles)
   const summary = stateSummary(rows)
   return (
     <>
@@ -254,7 +266,10 @@ function EffectiveConfigurationBody({
             rowKey={(row) => row.id}
             empty="No configuration sources are recorded for this device."
           />
-          <SettingOverlaps configuration={state.configuration} />
+          <SettingOverlaps
+            configuration={state.configuration}
+            titles={titles}
+          />
         </>
       )}
     </>
@@ -293,10 +308,12 @@ function LayerConflicts({
 // rules for each setting decide the device's value and nothing was refused.
 function SettingOverlaps({
   configuration,
+  titles,
 }: {
   readonly configuration: MDMConfigurationData
+  readonly titles: ReadonlyMap<string, string> | undefined
 }) {
-  const rows = overlapRows(configuration)
+  const rows = overlapRows(configuration, titles)
   return (
     <section
       className="flex min-w-0 flex-col"
@@ -308,7 +325,7 @@ function SettingOverlaps({
       </h3>
       {configuration.singleCopyClashes.map((clash) => (
         <p className="m-0 px-6 pb-3 text-sm" key={clash.payloadType}>
-          <StatusWord status="warn" /> {clashText(clash)}
+          <StatusWord status="warn" /> {clashText(clash, titles)}
         </p>
       ))}
       {rows.length === 0 &&
@@ -348,37 +365,51 @@ export function EffectiveConfigurationPage() {
   return (
     <Navigate
       replace
-      to={`/devices/${encodeURIComponent(deviceId)}?tab=configuration#effective-configuration`}
+      to={`${deviceRecordHref('agent', deviceId, 'configuration')}#${effectiveConfigurationAnchor}`}
     />
   )
 }
 
-export function EffectiveConfigurationSection({
-  deviceId,
-}: {
-  readonly deviceId: string
-}) {
-  return <EffectiveConfigurationForDevice key={deviceId} deviceId={deviceId} />
+type EffectiveConfigurationTarget =
+  | { readonly deviceId: string; readonly enrolmentId?: never }
+  | { readonly enrolmentId: string; readonly deviceId?: never }
+
+export function EffectiveConfigurationSection(
+  target: EffectiveConfigurationTarget,
+) {
+  return (
+    <EffectiveConfigurationRead
+      key={target.enrolmentId ?? target.deviceId}
+      {...target}
+    />
+  )
 }
 
-function EffectiveConfigurationForDevice({
+function EffectiveConfigurationRead({
   deviceId,
-}: {
-  readonly deviceId: string
-}) {
+  enrolmentId,
+}: EffectiveConfigurationTarget) {
   const { hasCapability } = useCapabilities()
+  const { hash } = useLocation()
   const [attempt, setAttempt] = useState(0)
   const [state, setState] = useState<EffectiveConfigurationState>({
     kind: 'loading',
   })
   useEffect(() => {
+    if (hash === `#${effectiveConfigurationAnchor}`)
+      document.getElementById(effectiveConfigurationAnchor)?.scrollIntoView()
+  }, [hash])
+  useEffect(() => {
     let active = true
     void (async () => {
       try {
-        const enrolmentId = await loadDeviceMDMIdentity(ownerApi, deviceId)
+        const id =
+          deviceId === undefined
+            ? enrolmentId
+            : await loadDeviceMDMIdentity(ownerApi, deviceId)
         if (!active) return
-        if (enrolmentId === null) return setState({ kind: 'unavailable' })
-        const configuration = await ownerApi.getMDMConfiguration(enrolmentId)
+        if (id === null) return setState({ kind: 'unavailable' })
+        const configuration = await ownerApi.getMDMConfiguration(id)
         if (active) setState({ kind: 'loaded', configuration })
       } catch {
         if (active) setState({ kind: 'failed' })
@@ -387,9 +418,10 @@ function EffectiveConfigurationForDevice({
     return () => {
       active = false
     }
-  }, [deviceId, attempt])
+  }, [deviceId, enrolmentId, attempt])
   return (
     <section
+      id={effectiveConfigurationAnchor}
       className="flex min-w-0 flex-col"
       role="region"
       aria-labelledby="effective-configuration-heading"

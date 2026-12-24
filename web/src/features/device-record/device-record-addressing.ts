@@ -4,6 +4,7 @@ import {
 } from './device-record-tabs'
 
 export const declarativeManagementAnchor = 'declarative-management'
+export const effectiveConfigurationAnchor = 'effective-configuration'
 
 export type DeviceRecordSource = 'agent' | 'enrolment' | 'automated'
 

@@ -163,16 +163,16 @@ export function mdmEnrolmentName(
     readonly serialNumber?: string | null
     readonly modelFamily?: string | null
   },
+  fallback = 'Device',
 ): string {
+  const model = humanName(item.modelName) ?? humanName(item.modelFamily)
+  const serial = humanName(item.serialNumber)
   return (
     humanName(item.deviceName) ??
     humanName(item.logicalName) ??
-    [
-      humanName(item.modelName) ?? humanName(item.modelFamily) ?? 'Device',
-      humanName(item.serialNumber),
-    ]
-      .filter(Boolean)
-      .join(' · ')
+    (serial === undefined
+      ? (model ?? fallback)
+      : `${model ?? 'Device'} · ${serial}`)
   )
 }
 
