@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
@@ -92,6 +93,9 @@ func (a *Authoring) UpsertProfile(ctx context.Context, session auth.Session, enr
 		}
 		if err := requireUpload(tx); err != nil {
 			return profileAdapterError(err)
+		}
+		if err := profiles.RequireAssignmentScope(ctx, tx, session, enrolment); err != nil {
+			return err
 		}
 		var channel string
 		if err := tx.QueryRow(ctx, `SELECT device_channel_id FROM mdm_enrolments WHERE id=$1`, enrolment).Scan(&channel); err != nil {
@@ -324,6 +328,9 @@ WHERE r.assignment_id=$1 AND r.revision=$2 AND r.state='claim'`, id, current).Sc
 				return err
 			}
 		}
+		if err := auditAssignmentChange(ctx, tx, session, id, next, "claim", now); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `INSERT INTO mdm_layer_triggers(kind,enrolment_id,assignment_id) VALUES('assignment',$1,$2)`, enrolment, id); err != nil {
 			return err
 		}
@@ -461,6 +468,9 @@ func (a *Authoring) RetractProfile(ctx context.Context, session auth.Session, en
 		if err := requireProfileAuthor(ctx, tx, session, actor, sessionID, false); err != nil {
 			return profileAdapterError(err)
 		}
+		if err := profiles.RequireAssignmentScope(ctx, tx, session, enrolment); err != nil {
+			return err
+		}
 		var channel string
 		if err := tx.QueryRow(ctx, `SELECT device_channel_id FROM mdm_enrolments WHERE id=$1`, enrolment).Scan(&channel); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
@@ -589,6 +599,9 @@ func (a *Authoring) RetractProfile(ctx context.Context, session auth.Session, en
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE mdm_layer_assignments SET current_revision=$2 WHERE id=$1`, id, next); err != nil {
+			return err
+		}
+		if err := auditAssignmentChange(ctx, tx, session, id, next, "retracted", now); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO mdm_layer_triggers(kind,enrolment_id,assignment_id) VALUES('assignment',$1,$2)`, enrolment, id); err != nil {
@@ -731,6 +744,9 @@ func (a *Authoring) ExcludeFileVault(ctx context.Context, session auth.Session, 
 		if err := requireFileVaultEditorAuthor(ctx, tx, session, actor, sessionID); err != nil {
 			return err
 		}
+		if err := profiles.RequireAssignmentScope(ctx, tx, session, enrolment); err != nil {
+			return err
+		}
 		if err := lockAuthoringChannel(ctx, tx, enrolment); err != nil {
 			return err
 		}
@@ -809,6 +825,9 @@ func (a *Authoring) ExcludeFileVault(ctx context.Context, session auth.Session, 
 				return err
 			}
 		}
+		if err := auditAssignmentChange(ctx, tx, session, id, next, "claim", now); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `INSERT INTO mdm_layer_triggers(kind,enrolment_id,assignment_id) VALUES('assignment',$1,$2)`, enrolment, id); err != nil {
 			return err
 		}
@@ -871,4 +890,17 @@ func recordAgentProfileEffect(ctx context.Context, tx pgx.Tx, assignment uuid.UU
 	}
 	_, err := tx.Exec(ctx, `INSERT INTO api_agent_resource_effects(use_event_id,resource_id) VALUES ($1,$2) ON CONFLICT (use_event_id) DO NOTHING`, actor.AgentGrant.UseID, assignment)
 	return err
+}
+
+// Record the author's decision before composition chooses a delivery route.
+// Replays return the original revision without adding another event.
+func auditAssignmentChange(ctx context.Context, tx pgx.Tx, session auth.Session, assignment uuid.UUID, revision int64, state string, now time.Time) error {
+	entry, err := audit.NewMDMProfileAssignmentChanged(session.UserID, assignment, revision, state, now)
+	if err != nil {
+		return err
+	}
+	if session.AgentGrant != nil {
+		ctx = audit.WithAgentUse(ctx, session.AgentGrant.UseID)
+	}
+	return audit.NewPostgresAppender().Append(ctx, tx, entry)
 }

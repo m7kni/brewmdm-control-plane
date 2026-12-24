@@ -258,11 +258,7 @@ func (store *PostgresStore) withdrawDeclarationTx(ctx context.Context, tx pgx.Tx
 VALUES($1,$2,$3,'withdrawal_sync',$4,$5,$6,$7,$8,'pending')`, actionID, owned.assignmentID, owned.generation, owned.profileID, owned.declarationID, generation, token, digest[:]); err != nil {
 		return err
 	}
-	origin, err := profileActionOrigin(ctx, tx, actionID)
-	if err != nil {
-		return err
-	}
-	queueID, err := enqueueProfileCommand(ctx, store, tx, scope, origin, enrolmentID, owned.assignmentID, owned.generation, actionID, owned.profileID, owned.declarationID, commandUUID, "DeclarativeManagement", payload, nowUTC())
+	queueID, err := enqueueProfileCommand(ctx, store, tx, scope, commandorigin.Automatic("standing profile assignment"), enrolmentID, owned.assignmentID, owned.generation, actionID, owned.profileID, owned.declarationID, commandUUID, "DeclarativeManagement", payload, nowUTC())
 	if err != nil {
 		return err
 	}
@@ -399,11 +395,7 @@ WHERE withdrawn.presentation='interactive' AND head.status='rejected-compile-inv
 	if _, err := tx.Exec(ctx, `INSERT INTO mdm_profile_route_actions(id,assignment_id,generation,action,profile_id,state) VALUES($1,$2,$3,$5,$4,'pending')`, actionID, owned.assignmentID, owned.generation, desiredProfile, action); err != nil {
 		return err
 	}
-	origin, err := profileActionOrigin(ctx, tx, actionID)
-	if err != nil {
-		return err
-	}
-	if _, err := enqueueProfileCommand(ctx, store, tx, scope, origin, enrolmentID, owned.assignmentID, owned.generation, actionID, desiredProfile, uuid.Nil, commandUUID, requestType, payload, nowUTC()); err != nil {
+	if _, err := enqueueProfileCommand(ctx, store, tx, scope, commandorigin.Automatic("standing profile assignment"), enrolmentID, owned.assignmentID, owned.generation, actionID, desiredProfile, uuid.Nil, commandUUID, requestType, payload, nowUTC()); err != nil {
 		return err
 	}
 	if !desiredPresent {

@@ -466,7 +466,7 @@ func (store *PostgresStore) applyPresentLayerUnitTx(ctx context.Context, tx pgx.
 	if _, err := tx.Exec(ctx, insertProfileRouteAction, actionID, assignment, nextGeneration, action, actionProfileID, nullableUUID(declarationID)); err != nil {
 		return result, err
 	}
-	queue, err := enqueueProfileCommand(ctx, store, tx, scope, commandorigin.Automatic("profile assignment"), enrolment, assignment, nextGeneration, actionID, actionProfileID, declarationID, commandUUID, requestType, payload, now)
+	queue, err := enqueueProfileCommand(ctx, store, tx, scope, commandorigin.Automatic("standing profile assignment"), enrolment, assignment, nextGeneration, actionID, actionProfileID, declarationID, commandUUID, requestType, payload, now)
 	if err != nil {
 		return result, err
 	}

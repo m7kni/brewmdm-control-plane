@@ -53,11 +53,21 @@ ALTER TABLE public.tap_operations ADD COLUMN agent_use_id uuid REFERENCES public
 -- if the person's command closes before the device learns about it.
 ALTER TABLE public.mdm_automatic_declarative_sync_coverage ADD COLUMN first_enable boolean;
 
--- Delayed work retains its own requester. A manual retry can be requested
--- by someone other than the person who first uploaded the profile.
-ALTER TABLE public.mdm_profile_route_actions
-    ADD COLUMN retry_requested_by uuid REFERENCES public.users(id),
-    ADD COLUMN retry_agent_use_id uuid REFERENCES public.api_token_audit_events(id);
-GRANT UPDATE (retry_requested_by, retry_agent_use_id) ON public.mdm_profile_route_actions TO brewmdm_app;
+-- A delayed package request retains its requester across script steps.
 ALTER TABLE public.mdm_package_catalogue_mac_requests
     ADD COLUMN requested_by_user_id uuid REFERENCES public.users(id);
+
+-- A save or withdrawal is a decision about a revision. The server chooses
+-- the delivery route later, when it composes the device's assignments.
+INSERT INTO public.audit_event_types (event_type) VALUES ('mdm.profile.assignment-changed');
+ALTER TABLE public.audit_events ADD CONSTRAINT audit_events_profile_assignment_changed_check CHECK (
+    CASE WHEN event_type <> 'mdm.profile.assignment-changed' THEN true
+    ELSE (
+        actor_user_id IS NOT NULL AND actor_device_id IS NULL AND subject_id IS NOT NULL
+        AND data->'schemaVersion' = '1'::jsonb
+        AND data - ARRAY['schemaVersion','revision','state'] = '{}'::jsonb
+        AND jsonb_typeof(data->'revision') = 'number'
+        AND data->>'revision' ~ '^[1-9][0-9]*$'
+        AND data->>'state' IN ('claim','retracted')
+    ) IS TRUE END
+) NOT VALID;

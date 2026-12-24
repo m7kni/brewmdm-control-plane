@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/m7kni/brewmdm-control-plane/internal/authz"
-	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"time"
 
 	"github.com/google/uuid"
@@ -17,6 +15,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/declarative"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/userenrollment"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
@@ -190,11 +189,7 @@ ON CONFLICT (enrolment_id,profile_identifier) DO UPDATE SET presentation=EXCLUDE
 	if _, err := tx.Exec(ctx, insertProfileRouteAction, actionID, assignmentID, generation, action, actionProfileID, nullableUUID(declarationID)); err != nil {
 		return Delivery{}, fmt.Errorf("persist profile route action: %w", err)
 	}
-	right := authz.OperationsCreate
-	if source == "raw_upload" && (input.VisibleName != "" || !FromSettingsForm(profile.Raw)) {
-		right = authz.SoftwareManage
-	}
-	queueID, err := enqueueProfileCommand(ctx, store, tx, scope, commandorigin.Personal(actor, session.AgentUseID(), right), enrolment, assignmentID, generation, actionID, actionProfileID, declarationID, commandUUID, requestType, payload, now)
+	queueID, err := enqueueProfileCommand(ctx, store, tx, scope, commandorigin.Automatic("standing profile assignment"), enrolment, assignmentID, generation, actionID, actionProfileID, declarationID, commandUUID, requestType, payload, now)
 	if err != nil {
 		return Delivery{}, err
 	}
@@ -339,32 +334,3 @@ func profilesForDeclarationsTx(ctx context.Context, tx pgx.Tx, declarations []uu
 }
 
 var _ = storepkg.DatabaseNow
-
-// profileActionOrigin follows the action across reconciliation. A manual
-// retry has its own actor. Direct changes inherit the intent receipt and
-// layer changes are owned by the published assignment.
-func profileActionOrigin(ctx context.Context, tx pgx.Tx, action uuid.UUID) (commandorigin.Origin, error) {
-	var retry, retryUse, actor, use uuid.NullUUID
-	var assigned, present, visible bool
-	var source string
-	var raw []byte
-	err := tx.QueryRow(ctx, `SELECT a.retry_requested_by,a.retry_agent_use_id,p.owner IN ('layer','patcher'),r.actor_user_id,r.agent_use_id,
- p.desired_present,COALESCE(p.visible_name,'')<>'',f.source,f.raw_profile
- FROM mdm_profile_route_actions a JOIN mdm_profile_assignments p ON p.id=a.assignment_id AND p.generation=a.generation
- JOIN mdm_profile_intent_receipts r ON r.id=p.authority_receipt_id
- JOIN mdm_profiles f ON f.id=a.profile_id WHERE a.id=$1`, action).Scan(&retry, &retryUse, &assigned, &actor, &use, &present, &visible, &source, &raw)
-	if err != nil {
-		return commandorigin.Origin{}, err
-	}
-	if retry.Valid {
-		return commandorigin.Personal(retry.UUID, retryUse, authz.OperationsCreate), nil
-	}
-	if assigned {
-		return commandorigin.Automatic("profile assignment"), nil
-	}
-	right := authz.OperationsCreate
-	if present && source == "raw_upload" && (visible || !FromSettingsForm(raw)) {
-		right = authz.SoftwareManage
-	}
-	return commandorigin.Personal(actor.UUID, use, right), nil
-}

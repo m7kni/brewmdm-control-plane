@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/declarative"
 	"github.com/m7kni/brewmdm-control-plane/internal/obs"
 )
@@ -28,15 +29,16 @@ func (store *PostgresStore) retryObservationActionsTx(ctx context.Context, tx pg
 	var declaration *uuid.UUID
 	var present bool
 	// Authenticate clears the queue. A withdrawal that lost its command that way
-	// has no ownership row left and is sent again.
+	// has no ownership row left and is sent again. A requester closure
+	// stops only the old command. An explicit cancellation still stands.
 	err := tx.QueryRow(ctx, `SELECT action.id,action.generation,action.action,action.profile_id,action.declaration_id,assignment.desired_present
 FROM mdm_profile_route_actions action JOIN mdm_profile_assignments assignment ON assignment.id=action.assignment_id AND assignment.generation=action.generation
 LEFT JOIN LATERAL (
- SELECT queue.state,queue.queue_position FROM mdm_profile_command_ownership ownership
+ SELECT queue.state,queue.queue_position,queue.closed_reason FROM mdm_profile_command_ownership ownership
  JOIN mdm_enrolment_queue queue ON queue.id=ownership.queue_id WHERE ownership.action_id=action.id
  ORDER BY queue.queue_position DESC LIMIT 1
 ) latest ON true
-WHERE assignment.id=$1 AND (latest.state<>'cancelled' OR latest.queue_position=action.manual_retry_from_position
+WHERE assignment.id=$1 AND (latest.state<>'cancelled' OR latest.closed_reason='requester-ended' OR latest.queue_position=action.manual_retry_from_position
  OR (latest.state IS NULL AND action.action IN('withdrawal_observation','withdrawal_sync','withdrawal_probe')))
 AND (action.state IN('pending','refused') OR (latest.queue_position=action.manual_retry_from_position AND (action.state='parked' OR (action.state='acknowledged' AND action.action='declarative_apply'))))
 AND (action.retry_after IS NULL OR action.retry_after<=clock_timestamp())
@@ -116,11 +118,7 @@ WHERE ownership.action_id=$1 AND (queue.state='failed' OR (queue.state='acknowle
 	if err != nil {
 		return err
 	}
-	origin, err := profileActionOrigin(ctx, tx, owned.actionID)
-	if err != nil {
-		return err
-	}
-	queueID, err := enqueueProfileCommand(ctx, store, tx, scope, origin, enrolment, assignment, owned.generation, owned.actionID, owned.profileID, owned.declarationID, commandUUID, requestType, payload, nowUTC())
+	queueID, err := enqueueProfileCommand(ctx, store, tx, scope, commandorigin.Automatic("standing profile assignment"), enrolment, assignment, owned.generation, owned.actionID, owned.profileID, owned.declarationID, commandUUID, requestType, payload, nowUTC())
 	if err != nil {
 		return err
 	}

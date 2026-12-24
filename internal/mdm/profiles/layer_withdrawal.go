@@ -101,7 +101,7 @@ func (store *PostgresStore) withdrawLayerUnitTx(ctx context.Context, tx pgx.Tx, 
 	if _, err := tx.Exec(ctx, `INSERT INTO mdm_profile_route_actions(id,assignment_id,generation,action,profile_id,declaration_id,state) VALUES($1,$2,$3,$4,$5,$6,'pending')`, actionID, assignment, generation, action, profileID, nullableUUID(declarationID)); err != nil {
 		return result, err
 	}
-	queue, err := enqueueProfileCommand(ctx, store, tx, scope, commandorigin.Automatic("profile assignment"), enrolment, assignment, generation, actionID, profileID, declarationID, commandUUID, requestType, payload, now)
+	queue, err := enqueueProfileCommand(ctx, store, tx, scope, commandorigin.Automatic("standing profile assignment"), enrolment, assignment, generation, actionID, profileID, declarationID, commandUUID, requestType, payload, now)
 	if err != nil {
 		return result, err
 	}

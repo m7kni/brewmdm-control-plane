@@ -140,6 +140,9 @@ func (store *PostgresStore) RetryDelivery(ctx context.Context, session auth.Sess
 		if err := requireProfileRetryAuthority(ctx, tx, session); err != nil {
 			return err
 		}
+		if err := RequireAssignmentScope(ctx, tx, session, enrolment); err != nil {
+			return err
+		}
 		var assignment uuid.UUID
 		var route string
 		var generation int64
@@ -182,7 +185,7 @@ func armProfileRetryTx(ctx context.Context, tx pgx.Tx, appender audit.Appender, 
 	}
 	// Record which refusal has been consumed, not the process's clock. The
 	// worker still has to recheck the receipt, route, target and issued rights.
-	if _, err := tx.Exec(ctx, `UPDATE mdm_profile_route_actions SET retry_requested_by=$4,retry_agent_use_id=$5,manual_retry_from_position=$2,retry_count=0,retry_after=NULL,updated_at=$3 WHERE id=$1`, action, failedPosition, now, session.UserID, session.AgentUseID()); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE mdm_profile_route_actions SET manual_retry_from_position=$2,retry_count=0,retry_after=NULL,updated_at=$3 WHERE id=$1`, action, failedPosition, now); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE mdm_profile_assignments SET retry_after=NULL WHERE id=$1`, assignment); err != nil {

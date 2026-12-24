@@ -80,17 +80,18 @@ earlier devices.
 
 ## Who can send a device command
 
-Before each MDM send, including a repeat, BrewMDM checks that the requester still has an active
+Before sending a one-off MDM command, even on a repeat, BrewMDM checks that the requester still has an active
 account, the required permission and access to the device. If an agent credential made the request,
 it must still be active and have the required scopes. These checks follow the account if you link
 it to a different sign-in provider. An agent operation, read-only command or tap keeps its current
 lease and needs a fresh check for the next attempt.
 
-Commands queued before this upgrade have no recorded personal requester. BrewMDM still sends
-them. Where a request already records an agent credential, its access checks still apply.
+Upgrade every server node before relying on these checks. An older node can still queue or send
+commands without them. BrewMDM still sends commands queued before the upgrade without a recorded
+requester. Where a request already records an agent credential, its access checks still apply.
 
-These checks cover direct profile installs, retries and removals, certificate delivery and the
-scripts that run before or after a package install or on removal.
+One-off work includes removing an unassigned profile, sending a certificate directly and running
+scripts before or after a package install or on removal.
 
 When access ends, the server closes the request and records the reason in the audit log.
 Restoring access leaves it closed. This also applies to turning off Lost Mode, unlocking a user
@@ -107,8 +108,15 @@ answers or the command expires. Expiry leaves the outcome unconfirmed. BrewMDM s
 returned FileVault key for confirmation. A password reveal and its audit entry show when the
 password is uncertain.
 
-BrewMDM checks permission to publish an app or profile assignment when you publish it. The
-assignment continues to apply if you later lose access.
+A profile saved for one enrolment is standing configuration, just like a profile assigned to a group.
+This covers uploads and the privacy, FileVault and system extension editors. BrewMDM checks your
+permission and device scope when you save, withdraw or retry the profile. The audit log names the
+person who made the change. The server carries out the assignment or withdrawal even if that person
+later loses access. A retry leaves the assignment in charge of delivery. App assignments also continue
+after the publisher leaves.
+
+A source test checks which code can queue work on behalf of the server or an assignment.
+It runs during development. The server checks personal access at delivery.
 
 ## Managed scripts
 
