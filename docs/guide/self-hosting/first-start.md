@@ -29,7 +29,9 @@ For a disposable installation, follow the [Compose steps](compose.md).
 For a retained installation, work through the steps below.
 
 1. Meet the [requirements](requirements.md) and choose every origin.
-2. Generate the keys and store them, with the other [credentials](credentials-and-tokens.md).
+2. Generate the keys and store them with the other [credentials](credentials-and-tokens.md).
+   For Linux, include the [enrolment lookup key and version](../../operator-guide.md#pre-authorised-enrolment-custody)
+   even if agents use the console origin.
 3. Register the [identity provider](identity-provider.md) client, with the redirect for your origin.
 4. Provision PostgreSQL: the server identity CA, the logins and an empty `brewmdm` database.
 5. For [Apple MDM](apple.md), prepare the SCEP issuer, asset origin and signing
