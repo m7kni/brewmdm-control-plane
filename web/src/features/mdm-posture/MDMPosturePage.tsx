@@ -102,13 +102,40 @@ export function MDMPosturePage() {
   )
 }
 
+// A server page can hold more devices than a table page. Keep each
+// response together so a short page never skips part of the next one.
+function tablePages(fleet: api.Fleet) {
+  const pages: api.Fleet[] = []
+  for (
+    let start = 0;
+    start < fleet.devices.length;
+    start += api.posturePageSize
+  ) {
+    pages.push({
+      ...fleet,
+      devices: fleet.devices.slice(start, start + api.posturePageSize),
+    })
+  }
+  return pages.length ? pages : [fleet]
+}
+
 function MDMPostureSessionPage({ mayRead }: { readonly mayRead: boolean }) {
   const { hash } = useLocation()
   const { hasCapability } = useCapabilities()
   const mayReadFleetReport = mayRead && hasCapability('reports.read')
   const mayManage = hasCapability('identity.manage')
   const mayReadSettings = hasCapability('governance.read')
-  const [fleet, setFleet] = useState<api.Fleet | null>(null)
+  const view = usePostureListView()
+  const whole =
+    view.query.trim() !== '' || view.state !== '' || view.sort !== null
+  const [pages, setPages] = useState<api.Fleet[]>([])
+  const [nextCursor, setNextCursor] = useState<string | null>(null)
+  const [pageIndex, setPageIndex] = useState(0)
+  const generation = useRef(0)
+  const fleet =
+    whole && (nextCursor !== null || pages.length > 1)
+      ? null
+      : (pages[pageIndex] ?? null)
   const [loading, setLoading] = useState(true)
   const [failure, setFailure] = useState<'unavailable' | 'denied' | null>(null)
   const [busy, setBusy] = useState(false)
@@ -116,31 +143,45 @@ function MDMPostureSessionPage({ mayRead }: { readonly mayRead: boolean }) {
   const [listEpoch, setListEpoch] = useState(0)
   const active = useRef(false)
 
-  const load = useCallback(async () => {
-    if (!active.current) return
-    setLoading(true)
-    try {
-      const next = await api.loadFleet()
+  const load = useCallback(
+    async (previous?: { cursor: string; first: api.Fleet }) => {
       if (!active.current) return
-      setFleet(next)
-      setFailure(null)
-    } catch (error) {
-      if (!active.current) return
-      const classified = toConsoleAPIError(error)
-      if (classified !== null && consoleAPIErrorIsPermission(classified)) {
-        // A refusal retires the old read and everything that acts on it.
-        // A later failed retry cannot restore those rows or actions.
-        setFleet(null)
-        setNotice(null)
-        setListEpoch((epoch) => epoch + 1)
-        setFailure('denied')
-      } else {
-        setFailure('unavailable')
+      const attempt = ++generation.current
+      const current = () => active.current && generation.current === attempt
+      setLoading(true)
+      try {
+        const next = whole
+          ? { fleet: await api.loadFleet(), nextCursor: null }
+          : await api.loadPosturePage(previous)
+        if (!current()) return
+        const incoming = whole ? [next.fleet] : tablePages(next.fleet)
+        setPages((old) =>
+          previous === undefined ? incoming : [...old, ...incoming],
+        )
+        setPageIndex((index) => (previous === undefined ? 0 : index + 1))
+        setNextCursor(next.nextCursor)
+        setFailure(null)
+      } catch (error) {
+        if (!current()) return
+        const classified = toConsoleAPIError(error)
+        if (classified !== null && consoleAPIErrorIsPermission(classified)) {
+          // A refusal retires the old read and everything that acts on it.
+          // A later failed retry cannot restore those rows or actions.
+          setPages([])
+          setPageIndex(0)
+          setNextCursor(null)
+          setNotice(null)
+          setListEpoch((epoch) => epoch + 1)
+          setFailure('denied')
+        } else {
+          setFailure('unavailable')
+        }
+      } finally {
+        if (current()) setLoading(false)
       }
-    } finally {
-      if (active.current) setLoading(false)
-    }
-  }, [])
+    },
+    [whole],
+  )
   async function toggle(policy: api.Policy, rule: api.Rule) {
     const switchingOff = !rule.switchedOff
     setBusy(true)
@@ -237,6 +278,8 @@ function MDMPostureSessionPage({ mayRead }: { readonly mayRead: boolean }) {
 
   useEffect(() => {
     if (!mayRead) return
+    // Invalidate the previous view before the next animation frame can load.
+    generation.current++
     active.current = true
     const frame = window.requestAnimationFrame(() => void load())
     return () => {
@@ -256,7 +299,9 @@ function MDMPostureSessionPage({ mayRead }: { readonly mayRead: boolean }) {
       eyebrow="Compliance"
       title="Device posture"
       description={
-        fleet?.complete === false ? (
+        !whole && (nextCursor !== null || pages.length > 1) ? (
+          'Search, filter or sort to read the whole fleet.'
+        ) : fleet?.complete === false ? (
           <span role="status">
             This view shows part of the fleet. Search, filters and sort cover
             only the loaded devices.
@@ -363,6 +408,16 @@ function MDMPostureSessionPage({ mayRead }: { readonly mayRead: boolean }) {
         >
           <FleetView
             fleet={fleet}
+            onPrevious={
+              pageIndex > 0 ? () => setPageIndex(pageIndex - 1) : undefined
+            }
+            onNext={
+              pageIndex + 1 < pages.length
+                ? () => setPageIndex(pageIndex + 1)
+                : nextCursor !== null
+                  ? () => void load({ cursor: nextCursor, first: pages[0]! })
+                  : undefined
+            }
             mayManage={mayManage}
             busy={busy || loading}
             onToggle={(policy, rule) => void toggle(policy, rule)}
@@ -657,12 +712,16 @@ function findPostureDevices(
 
 export function FleetView({
   fleet,
+  onPrevious,
+  onNext,
   mayManage,
   busy,
   onToggle,
   onSaveDelay,
   onRevokeCohort,
 }: {
+  readonly onPrevious?: (() => void) | undefined
+  readonly onNext?: (() => void) | undefined
   readonly fleet: api.Fleet
   readonly mayManage: boolean
   readonly busy: boolean
@@ -840,6 +899,16 @@ export function FleetView({
           },
         ]}
       />
+      {onPrevious && (
+        <Button variant="secondary" disabled={busy} onClick={onPrevious}>
+          Previous page
+        </Button>
+      )}
+      {onNext && (
+        <Button variant="secondary" disabled={busy} onClick={onNext}>
+          Next page
+        </Button>
+      )}
       <Panel>
         <h2>Summary</h2>
         {!fleet.complete || filtered ? (
