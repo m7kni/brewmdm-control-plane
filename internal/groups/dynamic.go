@@ -896,6 +896,10 @@ func (service *Service) SetRule(ctx context.Context, input SetRuleInput) error {
 		}
 		var stored []byte
 		var replaced bool
+		prior, err := secrettarget.ReadNameProtection(ctx, tx)
+		if err != nil {
+			return ErrUnavailable
+		}
 		err = tx.QueryRow(ctx, `INSERT INTO device_group_rules (group_id,rule,created_by_user_id,created_at,updated_at) VALUES ($1,$2,$3,$4,$4)
 			ON CONFLICT (group_id) DO UPDATE SET rule=EXCLUDED.rule,updated_at=greatest(EXCLUDED.updated_at,device_group_rules.created_at)
 			WHERE device_group_rules.rule IS DISTINCT FROM EXCLUDED.rule RETURNING rule,updated_at,xmax<>0`, groupID, raw, userID, editedAt).Scan(&stored, &editedAt, &replaced)
@@ -905,6 +909,9 @@ func (service *Service) SetRule(ctx context.Context, input SetRuleInput) error {
 			err = recordRuleEdit(ctx, tx, groupID, userID, stored, editedAt)
 		}
 		if err == nil {
+			if err := prior.CloseNewlyProtectedRenames(ctx, tx, userID, editedAt); err != nil {
+				return ErrUnavailable
+			}
 			err = appendRuleChange(ctx, tx, groupID, userID, change, stored, editedAt)
 		}
 		// The rule row names who first saved a rule. Saving the rule the group

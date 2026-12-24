@@ -415,14 +415,14 @@ func (s *Service) Enqueue(ctx context.Context, session auth.Session, enrolment u
 	}
 	if rename {
 		if r.ExpectedDeviceID != "" {
-			held, err := secrettarget.TryGroupDelivery(ctx, tx)
+			held, err := secrettarget.TryGroupWriter(ctx, tx)
 			if err != nil {
 				return Receipt{}, err
 			}
 			if !held {
 				return Receipt{}, ErrConflict
 			}
-		} else if err := secrettarget.LockGroupDelivery(ctx, tx); err != nil {
+		} else if err := secrettarget.LockGroupWriter(ctx, tx); err != nil {
 			return Receipt{}, err
 		}
 	}
@@ -494,6 +494,13 @@ func (s *Service) Enqueue(ctx context.Context, session auth.Session, enrolment u
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return Receipt{}, err
+	}
+	// A serializable Git apply can take its snapshot before waiting on
+	// the lease. Make it retry if it cannot see this new manual receipt.
+	if rename {
+		if err := secrettarget.PublishAccessChange(ctx, tx); err != nil {
+			return Receipt{}, err
+		}
 	}
 	commandID, commandUUID := uuid.New(), uuid.New()
 	raw, err := plist.Marshal(map[string]any{"CommandUUID": commandUUID.String(), "Command": fields})

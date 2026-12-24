@@ -518,6 +518,11 @@ func (s *Store) write(ctx context.Context, session auth.Session, key string, val
 	}
 	var result SettingView
 	err = store.WithTx(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		if key == ADEDeviceNameTemplate.Key() {
+			if err := secrettarget.LockGroupWriter(ctx, tx); err != nil {
+				return ErrUnavailable
+			}
+		}
 		// Serialise writers of one key on its row, or on the advisory lock of
 		// a key that has no row yet, so the revision and the audit fact's
 		// "before" describe the value actually replaced. A setting in an
@@ -534,11 +539,6 @@ func (s *Store) write(ctx context.Context, session auth.Session, key string, val
 		for _, lock := range locks {
 			if err := lockSetting(ctx, tx, lock); err != nil {
 				return err
-			}
-		}
-		if key == ADEDeviceNameTemplate.Key() {
-			if err := secrettarget.LockGroupDelivery(ctx, tx); err != nil {
-				return ErrUnavailable
 			}
 		}
 		now, err := store.DatabaseNow(ctx, tx)
@@ -633,6 +633,13 @@ func (s *Store) write(ctx context.Context, session auth.Session, key string, val
 		if reset {
 			persisted = followsDefaultMarker
 		}
+		var prior secrettarget.NameProtection
+		if key == ADEDeviceNameTemplate.Key() {
+			prior, err = secrettarget.ReadNameProtection(ctx, tx)
+			if err != nil {
+				return err
+			}
+		}
 		if _, err := tx.Exec(ctx, `INSERT INTO runtime_settings(key, value, revision, updated_by_user_id, updated_by_session_id, updated_at, agent_use_id)
 VALUES ($1, $2, $3, $4, $5, $6, $7)
 ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, revision = EXCLUDED.revision,
@@ -645,6 +652,14 @@ ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, revision = EXCLUDED.revi
 		after := canonical
 		if reset {
 			after = followsDefaultMarker
+		}
+		if key == ADEDeviceNameTemplate.Key() {
+			if err := secrettarget.PublishAccessChange(ctx, tx); err != nil {
+				return err
+			}
+			if err := prior.CloseNewlyProtectedRenames(ctx, tx, userID, at); err != nil {
+				return err
+			}
 		}
 		fact := audit.RuntimeSettingChangeFact{Actor: userID, Session: sessionID, Key: key, Revision: next, At: at}
 		if err := recordSettingChange(ctx, tx, session, fact, before, after); err != nil {

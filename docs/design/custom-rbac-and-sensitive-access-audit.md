@@ -31,13 +31,20 @@ shown in the console. Browser writes here need fresh proof in the existing sessi
   empty remaining group set to fleet-wide. An explicit scope change revokes minted tokens and is
   audited. See `internal/access/device_scope.go` and `internal/devicescope`.
 - **Edit a fact used for device access.** Only people with fleet-wide access can change a group
-  that limits access, its rules and members, or the facts its rules read. This includes nested
-  groups and exclusions. It covers direct edits such as renaming a device, changing a tag or
-  a custom attribute, linking a person or device, and placing a device in a migration wave.
-  The same checks apply to credentials, imports and changes from Git. Other fields remain
-  editable. Someone with permission to redact notes can still redact one if every affected
-  access test keeps its result. Otherwise, someone with that permission and fleet-wide access
-  must redact it.
+  that limits access, its rules and members, or a fact that its rules read. This includes nested
+  groups, exclusions and inputs the server uses to derive a protected fact. For example, a rule
+  that reads a device name or hostname protects the naming template. If the template uses the
+  asset tag or assigned person, it also protects that field on the enrolment and the linked device.
+  The same checks apply to credentials, imports and changes from Git. Other fields remain editable.
+  Someone with permission to redact notes can still redact one if every affected access test keeps
+  its result. Otherwise, someone with that permission and fleet-wide access must redact it.
+- **Activate a rule or a naming dependency.** Protection starts when the rule, scope assignment
+  or template is saved. Existing values stay in place. The same transaction cancels unsent manual
+  renames requested by people who then lack fleet-wide access. The audit timeline names the change
+  that cancelled each request. Fleet-wide requests and automatic renames stay in the queue.
+  A template render needs no author check at delivery because its protected inputs either predate
+  protection or come from an authorised writer. A command already sent is outside the server's
+  control.
 - **Changes with indirect effects.** Installing an app, updating the operating system or assigning
   a policy still requires the usual permissions. These actions can affect a later report without
   choosing the reported value. Device reports, directory sync and scheduled work continue.

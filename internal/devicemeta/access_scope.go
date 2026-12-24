@@ -10,7 +10,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 )
 
-const fieldDirectory = "directory"
+const fieldDirectory = secrettarget.DirectoryLink
 
 // Return field names only. The console needs neither group IDs nor rule values.
 func readOnlyFields(ctx context.Context, tx pgx.Tx, actor string, visible ...string) ([]string, error) {
@@ -30,7 +30,7 @@ func readOnlyFields(ctx context.Context, tx pgx.Tx, actor string, visible ...str
 			fields = append(fields, pair.field)
 		}
 	}
-	if facts[secrettarget.AssignedDirectoryGroupFact] || facts[secrettarget.AssignedDirectoryDepartmentFact] || facts[secrettarget.AssignedDirectoryTitleFact] {
+	if facts[fieldDirectory] {
 		fields = append(fields, fieldDirectory)
 	}
 	if len(visible) > 0 {

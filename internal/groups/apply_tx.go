@@ -184,6 +184,10 @@ func (service *Service) SetRuleTx(ctx context.Context, tx pgx.Tx, groupID, actor
 	}
 	var stored []byte
 	var editedAt time.Time
+	prior, err := secrettarget.ReadNameProtection(ctx, tx)
+	if err != nil {
+		return ErrUnavailable
+	}
 	err = tx.QueryRow(ctx, `UPDATE device_group_rules SET rule=$2,updated_at=greatest($3,created_at) WHERE group_id=$1 RETURNING rule,updated_at`, groupID, raw, now).Scan(&stored, &editedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
@@ -193,6 +197,9 @@ func (service *Service) SetRuleTx(ctx context.Context, tx pgx.Tx, groupID, actor
 	}
 	if err := recordRuleEdit(ctx, tx, groupID, actor, stored, editedAt); err != nil {
 		return err
+	}
+	if err := prior.CloseNewlyProtectedRenames(ctx, tx, actor, editedAt); err != nil {
+		return ErrUnavailable
 	}
 	return appendRuleChange(ctx, tx, groupID, actor, audit.DeviceGroupRuleReplaced, stored, editedAt)
 }

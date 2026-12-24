@@ -47,8 +47,18 @@ func GroupEligible(ctx context.Context, tx pgx.Tx, groupID uuid.UUID) (bool, err
 // TryGroupDelivery is for a caller already holding a correlation endpoint.
 // A group writer can need that endpoint, so roll back rather than wait here.
 func TryGroupDelivery(ctx context.Context, tx pgx.Tx) (bool, error) {
+	return tryGroupLock(ctx, tx, `SELECT singleton FROM group_protected_target_lease WHERE singleton FOR SHARE NOWAIT`)
+}
+
+// TryGroupWriter is the nonblocking writer variant for a caller already
+// holding the correlation endpoint.
+func TryGroupWriter(ctx context.Context, tx pgx.Tx) (bool, error) {
+	return tryGroupLock(ctx, tx, `SELECT singleton FROM group_protected_target_lease WHERE singleton FOR UPDATE NOWAIT`)
+}
+
+func tryGroupLock(ctx context.Context, tx pgx.Tx, query string) (bool, error) {
 	var held bool
-	err := tx.QueryRow(ctx, `SELECT singleton FROM group_protected_target_lease WHERE singleton FOR SHARE NOWAIT`).Scan(&held)
+	err := tx.QueryRow(ctx, query).Scan(&held)
 	var pg *pgconn.PgError
 	if errors.As(err, &pg) && pg.Code == "55P03" {
 		return false, nil
