@@ -820,7 +820,11 @@ export function OperationCreatePanel({
           />
         </Field>
       </div>
-      <Field id="operation-target-mode" label="Target selection">
+      <Field
+        id="operation-target-mode"
+        label="Target selection"
+        hint="Choose Macs only. For Linux, open the device’s Software tab to change one formula."
+      >
         <NativeSelect
           value={targetMode}
           disabled={disabled}

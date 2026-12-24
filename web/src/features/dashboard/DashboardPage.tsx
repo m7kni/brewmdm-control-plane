@@ -280,6 +280,15 @@ export function DashboardContent({
 }) {
   // A failed fleet read does not replace or hide independently recorded health.
   const dashboard = fleet?.status === 'loaded' ? fleet.dashboard : {}
+  // Only a complete fleet read can distinguish a Linux-only tenant from
+  // an empty one or a Mac running the agent without Apple MDM.
+  const linuxOnly = access.fleet && dashboard.liveness?.linuxOnly === true
+  const steps = linuxOnly
+    ? setupRows.filter(
+        (row) =>
+          row.id !== 'push-certificate' || row.state !== 'not-configured',
+      )
+    : setupRows
   const lastUpdated = fleet?.status === 'loaded' ? fleet.receivedAt : null
   const now = lastUpdated ?? fallbackClock
   const push =
@@ -294,7 +303,7 @@ export function DashboardContent({
     maintenance.kind === 'ready' ? maintenance.value : undefined,
     healthReads,
     push,
-    setupRows,
+    steps,
   )
   const retainedSources = [
     ...(access.fleet && healthReads.alarms.retained === true
@@ -328,7 +337,7 @@ export function DashboardContent({
           )}
         </header>
 
-        <SetupCardBody rows={setupRows} />
+        <SetupCardBody rows={steps} />
         <AttentionPanel
           items={items}
           coverage={coverage}
@@ -382,10 +391,12 @@ export function DashboardContent({
                 <PolicyScorecard dashboard={dashboard} access={access} />
                 <OutdatedScorecard dashboard={dashboard} access={access} />
                 <OperationsScorecard dashboard={dashboard} access={access} />
-                <MDMPushExpiryScorecard
-                  expiry={access.fleet ? push : undefined}
-                  now={now}
-                />
+                {linuxOnly && push.evidence === undefined ? null : (
+                  <MDMPushExpiryScorecard
+                    expiry={access.fleet ? push : undefined}
+                    now={now}
+                  />
+                )}
               </div>
             </section>
 

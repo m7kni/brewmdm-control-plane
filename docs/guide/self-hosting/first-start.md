@@ -55,7 +55,8 @@ For a retained installation, work through the steps below.
 10. For Apple MDM, sign in as an Owner and upload the push certificate. For automated enrolment, use
     **Manage ADE token** to connect your service and run a sync. The Apple Business
     API connection is optional. See [Apple setup](apple.md).
-11. For an agent-only installation, [approve a Mac and check its inventory](../../local-control-plane.md#3-enrol-and-approve-a-device).
+11. For an agent-only installation, [enrol a Linux machine](../getting-started/index.md#enrol-a-linux-machine)
+    or [approve a Mac and check its inventory](../../local-control-plane.md#3-enrol-and-approve-a-device).
     For Apple MDM, enrol one test device and watch it check in. If employees will use the
     [Mac enrolment page](../apple-mdm-onboarding/index.md#let-people-enrol-their-own-mac), test that path
     with an eligible account before sharing the link. Only a real device proves the device origin, the
