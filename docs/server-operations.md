@@ -106,6 +106,16 @@ For `brewmdmd oidc-config apply`, look for `error.cause` and the guidance in
   Restore free space on the affected volume, then restart the same image.
   The server resumes from the last committed migration.
 
+### Migration 320: profile movement records
+
+Migration 320 locks the MDM device table and the tables used for commands,
+enrolment queues and profile routing while it changes how movement records are
+written. Device mutations and writes to those tables can wait until the enclosing
+migration transaction commits or rolls back. The locks permit ordinary reads.
+When upgrading several nodes, allow for requests to wait or fail during this
+period. If the migration cannot acquire a lock within its budget, check for a
+long transaction or another upgrade before retrying.
+
 ### Before crossing migrations 306 and 307
 
 Back up the database before the first start. Migration 306 retires local

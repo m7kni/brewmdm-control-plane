@@ -174,7 +174,8 @@ fail.
 What can fail during the window:
 
 - From the migration until the older nodes stop, a request that reaches an older node can fail if it uses a
-  table the release changed. Requests can also wait while the migration holds a lock.
+  table the release changed. Requests can also wait while the migration holds a lock. See
+  [migration 320](../../server-operations.md#migration-320-profile-movement-records) for its effect on MDM work.
 - A request still running when an older node stops can be cut off.
 - If the new node migrates the database and then does not serve, the older nodes keep answering requests but
   stop the scheduled work. Fix the new node or start another one on the new image. The older release cannot be
