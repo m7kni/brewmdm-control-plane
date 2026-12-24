@@ -1,6 +1,6 @@
 import { scheduleConsolePoll } from '../../lib/use-console-poll'
 import { NativeSelect } from '@m7kni/ui'
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Button, Field, Timestamp } from '../../components'
 import { createOwnerApiClient, OwnerApiError } from '../../admin-api'
 import { stepUpFailureText } from './audit-stream-step-up'
@@ -46,6 +46,7 @@ export function AuditStreamPanel({
     'loading',
   )
   const [error, setError] = useState<string | null>(null)
+  const change = useRef(0)
   const [busy, setBusy] = useState(false)
   const [kind, setKind] = useState<AuditStreamKind>('https')
   const [endpoint, setEndpoint] = useState('')
@@ -57,15 +58,16 @@ export function AuditStreamPanel({
     let reading = false
     const refresh = async (background: boolean) => {
       if (document.hidden || reading) return
+      const before = change.current
       reading = true
       try {
         const value = await api.read(signal, { background })
-        if (signal.aborted) return
+        if (signal.aborted || before !== change.current) return
         setLastRead(new Date())
         setStream(value)
         setError(null)
       } catch (cause) {
-        if (signal.aborted) return
+        if (signal.aborted || before !== change.current) return
         setError(failureText(cause, 'The log destination could not be read.'))
         setStream((current) => (current === 'loading' ? null : current))
       } finally {
@@ -90,6 +92,7 @@ export function AuditStreamPanel({
     } catch (cause) {
       setError(failureText(cause, 'The change was not saved.'))
     } finally {
+      change.current++
       setBusy(false)
     }
   }

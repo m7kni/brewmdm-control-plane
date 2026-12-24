@@ -99,6 +99,7 @@ export function ReleaseDetailPage({
     (value) => {
       displayedRelease.current = value
       setRelease(value)
+      setMessage('')
       setFailure(null)
     },
     (error) => {

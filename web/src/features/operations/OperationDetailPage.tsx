@@ -265,7 +265,8 @@ export function OperationDetailPage() {
     (options) => load(targetFilters, 'poll', options),
     !targetLoading &&
       operation?.state !== 'terminal' &&
-      operation?.state !== 'cancelled',
+      operation?.state !== 'cancelled' &&
+      !cancelling,
   )
 
   if (!mayRead) return <OperationsPermissionDenied title="Operation detail" />
@@ -364,6 +365,7 @@ export function OperationDetailPage() {
         )
       )
         return
+      requestGeneration.current++
       operationRef.current = cancelled
       setOperation(cancelled)
       setLastUpdated(new Date())

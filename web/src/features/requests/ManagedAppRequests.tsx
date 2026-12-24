@@ -50,6 +50,7 @@ export function ManagedAppRequests({
   const [refreshFailed, setRefreshFailed] = useState(false)
   const [moreFailed, setMoreFailed] = useState(false)
   const [message, setMessage] = useState<{
+    readonly decision?: SelfServiceRequest
     readonly text: string
     readonly failed: boolean
   } | null>(null)
@@ -67,6 +68,7 @@ export function ManagedAppRequests({
     (options) => api.readRequests(undefined, undefined, options),
     (value) => {
       setPage(value)
+      if (rejecting === null) setMessage(null)
       setRefreshFailed(false)
     },
     () => setPage('failed'),
@@ -88,6 +90,15 @@ export function ManagedAppRequests({
         )
       if (!current()) return
       received(opened.current > 1)
+      // The immediate read after approval may already show installation.
+      setMessage((current) => {
+        const decision = current?.decision
+        if (!decision) return current
+        const row = value.items.find((item) => item.id === decision.id)
+        return row?.state === decision.state && row.reason === decision.reason
+          ? current
+          : null
+      })
       setPage(value)
       setRefreshFailed(false)
       setMoreFailed(false)
@@ -141,6 +152,7 @@ export function ManagedAppRequests({
     done: (decided: SelfServiceRequest) => string,
   ) => {
     if (busy || refreshFailed) return
+    generation.current++
     invalidate()
     setBusy(true)
     try {
@@ -160,7 +172,7 @@ export function ManagedAppRequests({
             },
       )
       setRejecting(null)
-      setMessage({ text: done(decided), failed: false })
+      setMessage({ text: done(decided), failed: false, decision: decided })
     } catch (error) {
       setMessage({
         text: selfServiceFailure(
