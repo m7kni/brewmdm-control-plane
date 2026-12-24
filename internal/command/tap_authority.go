@@ -49,26 +49,14 @@ func RequireInstallAuthority(ctx context.Context, tx pgx.Tx, agent *auth.Session
 	return nil
 }
 
-// RequireTapAuthority reports whether the request approves a new fleet
-// address. An Admin can move the fleet back to an address that a policy
-// already provides. Using just that policy grants no right to move the fleet.
+// RequireTapAuthority reports whether the request needed software.manage.
+// The caller has already checked operations.create.
 func RequireTapAuthority(ctx context.Context, tx pgx.Tx, agent *auth.Session, owner, session uuid.UUID, now time.Time, name, remote string, endpoints []uuid.UUID) (bool, error) {
-	identity, ok := taptrust.CanonicalIdentity(name)
-	if !ok || len(endpoints) == 0 {
-		return true, requireSoftwareAuthority(ctx, tx, agent, owner, session, now)
-	}
-	setUp, err := fleetTap(ctx, tx, identity, remote, uuid.Nil)
+	setUp, err := TapSetUp(ctx, tx, name, remote, endpoints, uuid.Nil)
 	if err != nil || setUp {
 		return false, err
 	}
-	refused := requireSoftwareAuthority(ctx, tx, agent, owner, session, now)
-	if !errors.Is(refused, auth.ErrSessionUnavailable) {
-		return true, refused
-	}
-	if allowed, err := policyTrustsTap(ctx, tx, identity, endpoints, remote); err != nil || allowed {
-		return false, err
-	}
-	return true, refused
+	return true, requireSoftwareAuthority(ctx, tx, agent, owner, session, now)
 }
 
 // namesTap reports whether Homebrew would add a tap that the target names.
@@ -76,22 +64,19 @@ func namesTap(operation protocol.HomebrewPolicyOperationV1, target protocol.Home
 	return operation == protocol.HomebrewPolicyOperationV1Install && strings.Count(target.Identity, "/") == 2
 }
 
-// tapAddress returns the latest fleet approval. Older writers left the
-// decision null. A failed delivery leaves the approval in force, but a
-// request whose targets all closed establishes nothing. If there is only
-// policy reuse, the address can confirm a receipt on a Mac, never a fleet grant.
-func tapAddress(ctx context.Context, tx pgx.Tx, identity string, exclude uuid.UUID) (string, bool, error) {
+// The latest tap request sets the address, regardless of who could add
+// it or whether delivery succeeded. Only a request whose targets all
+// closed for requester access drops out. A legacy retry excludes itself.
+func tapAddress(ctx context.Context, tx pgx.Tx, identity string, exclude uuid.UUID) (string, error) {
 	var remote string
-	var approved bool
-	err := tx.QueryRow(ctx, `SELECT o.git_remote_url, o.requires_software_manage IS NOT FALSE AS approved
- FROM tap_operations o
+	err := tx.QueryRow(ctx, `SELECT o.git_remote_url FROM tap_operations o
  WHERE lower(o.tap_name)=ANY($1::text[]) AND o.id<>$2
  AND EXISTS (SELECT FROM tap_operation_targets t WHERE t.operation_id=o.id AND t.closed_reason IS NULL)
- ORDER BY approved DESC,o.created_at DESC,o.id DESC LIMIT 1`, tapNames(identity), exclude).Scan(&remote, &approved)
+ ORDER BY o.created_at DESC,o.id DESC LIMIT 1`, tapNames(identity), exclude).Scan(&remote)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", false, nil
+		return "", nil
 	}
-	return remote, approved, err
+	return remote, err
 }
 
 // InstallAddsTap checks what Homebrew would clone on a Mac without
@@ -108,13 +93,13 @@ func InstallAddsTap(ctx context.Context, tx pgx.Tx, operation protocol.HomebrewP
 	if identity == "homebrew/core" || identity == "homebrew/cask" {
 		return false, nil
 	}
-	configured, approved, err := tapAddress(ctx, tx, identity, uuid.Nil)
+	configured, err := tapAddress(ctx, tx, identity, uuid.Nil)
 	if err != nil {
 		return false, err
 	}
 	remote, known := taptrust.DefaultRemote(identity)
 	// GitHub serves one repository with and without the suffix.
-	if approved && known && (configured == remote || configured == remote+".git") {
+	if known && (configured == remote || configured == remote+".git") {
 		return false, nil
 	}
 	// A previous install or a successful add on this Mac establishes receipt.
@@ -143,25 +128,21 @@ AND NOT EXISTS (SELECT FROM tap_operation_targets t JOIN tap_operations o ON o.i
 	return true, nil
 }
 
-// TapSetUp reconstructs the earlier writer's decision. A pending approval
-// counts for the fleet, but this request cannot approve its own address.
+// TapSetUp checks a new request or reconstructs a previous writer's
+// decision at delivery. A pending request cannot approve its own address.
 func TapSetUp(ctx context.Context, tx pgx.Tx, name, remote string, endpoints []uuid.UUID, exclude uuid.UUID) (bool, error) {
 	identity, ok := taptrust.CanonicalIdentity(name)
 	if !ok || len(endpoints) == 0 {
 		return false, nil
 	}
-	if setUp, err := fleetTap(ctx, tx, identity, remote, exclude); err != nil || setUp {
-		return setUp, err
-	}
-	return policyTrustsTap(ctx, tx, identity, endpoints, remote)
-}
-
-func fleetTap(ctx context.Context, tx pgx.Tx, identity, remote string, exclude uuid.UUID) (bool, error) {
 	if official, ok := taptrust.DefaultRemote(identity); ok && remote == official && (identity == "homebrew/core" || identity == "homebrew/cask") {
 		return true, nil
 	}
-	configured, approved, err := tapAddress(ctx, tx, identity, exclude)
-	return approved && configured == remote, err
+	configured, err := tapAddress(ctx, tx, identity, exclude)
+	if err != nil || configured == remote {
+		return err == nil, err
+	}
+	return policyTrustsTap(ctx, tx, identity, endpoints, remote)
 }
 
 func policyTrustsTap(ctx context.Context, tx pgx.Tx, identity string, endpoints []uuid.UUID, remote string) (bool, error) {
