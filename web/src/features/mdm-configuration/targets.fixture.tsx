@@ -117,6 +117,20 @@ let groupProfileRevision = 1
 let competingRevision = false
 const failedDeliveryKeys = new Map<string, string>()
 const profileDeliveryAttempts: string[] = []
+let lostReplacement: {
+  readonly key: string
+  readonly path: string
+  readonly body: string
+  readonly receipt: {
+    readonly profileId: string
+    readonly revision: number
+    readonly previousProfileId: string
+    readonly reinstall: false
+    readonly workloads: readonly string[]
+    readonly standingAssignments: readonly string[]
+  }
+} | null = null
+let libraryReads = 0
 let currentGroupProfile = ''
 const revision = id(6)
 const newPath = '/library/configuration/new'
@@ -330,6 +344,7 @@ window.fetch = async (input, init) => {
       if (profileRevisions && url.searchParams.has('configurationId')) {
         retryEvidence.libraryRead =
           url.searchParams.get('configurationId') ?? ''
+        retryEvidence.libraryReads = String(++libraryReads)
         return Response.json({
           ...libraryResponse,
           items: [
@@ -629,9 +644,18 @@ window.fetch = async (input, init) => {
     case `/api/v1/mdm/profiles/library/${id(38)}/revisions`:
     case `/api/v1/mdm/profiles/library/${id(39)}/revisions`: {
       if (!groupOnly || init?.method !== 'POST') break
-      const { profile, expectedRevision, reinstall } = JSON.parse(
-        String(init.body),
-      )
+      const body = String(init.body)
+      const key = headers.get('Idempotency-Key')
+      if (lostReplacement !== null && lostReplacement.key === key) {
+        if (
+          lostReplacement.path !== url.pathname ||
+          lostReplacement.body !== body
+        )
+          return Response.json({ error: 'invalid-state' }, { status: 409 })
+        retryEvidence.retriedSameReplacement = 'true'
+        return Response.json(lostReplacement.receipt, { status: 201 })
+      }
+      const { profile, expectedRevision, reinstall } = JSON.parse(body)
       const contents = atob(profile)
       const uuids = profileUUIDs(contents)
       const priorUUIDs = profileUUIDs(atob(currentGroupProfile))
@@ -652,17 +676,19 @@ window.fetch = async (input, init) => {
       currentGroupProfile = profile
       groupProfileSource = profileRevisionIds[groupProfileRevision++]!
       retryEvidence.savedRevision = String(groupProfileRevision)
-      return Response.json(
-        {
-          profileId: groupProfileSource,
-          revision: groupProfileRevision,
-          previousProfileId,
-          reinstall: false,
-          workloads: [],
-          standingAssignments: [],
-        },
-        { status: 201 },
-      )
+      const receipt = {
+        profileId: groupProfileSource,
+        revision: groupProfileRevision,
+        previousProfileId,
+        reinstall: false as const,
+        workloads: [],
+        standingAssignments: [],
+      }
+      if (directProfileRetry && groupProfileRevision === 2 && key !== null) {
+        lostReplacement = { key, body, path: url.pathname, receipt }
+        return Response.json({ error: 'unavailable' }, { status: 503 })
+      }
+      return Response.json(receipt, { status: 201 })
     }
     case '/api/v1/mdm/profiles':
       if (groupOnly && init?.method === 'POST') {

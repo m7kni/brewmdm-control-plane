@@ -1450,6 +1450,9 @@ function BuilderWorkspace({
             })
             return null
           }
+          // Retain the precondition before the write. If its reply is lost,
+          // an exact retry can replay it even after the library head moved.
+          setSaved({ ...previous, libraryRevision: expected })
         }
         const replacement = await replaceLibraryProfile(
           previous.sourceId,

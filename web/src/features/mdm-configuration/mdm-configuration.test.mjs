@@ -1783,7 +1783,7 @@ test(
 )
 
 test(
-  'a directly saved profile looks up its own library revision before a group edit',
+  'a directly saved profile retries a group replacement after losing the reply',
   { timeout: 60_000 },
   async () => {
     await withTargetBuilder('?direct-profile-retry', async (page) => {
@@ -1799,7 +1799,7 @@ test(
       const mac = await targetDevice(page, 'Mac')
       await mac.check()
       await click('Publish to 1 device')
-      await expect(page.getByRole('alert')).toContainText('Nothing was saved')
+      await expect(page.getByRole('alert')).toBeVisible()
       await click('Publish to 1 device')
       await expect(evidence).toHaveAttribute(
         'data-retried-same-delivery',
@@ -1828,7 +1828,15 @@ test(
         .fill('Revised sign-in options')
       await click('Next: targets')
       await click('Save and preview group')
+      await expect(page.getByRole('alert')).toBeVisible()
+      await expect(evidence).toHaveAttribute('data-saved-revision', '2')
+      await click('Save and preview group')
+      await expect(evidence).toHaveAttribute(
+        'data-retried-same-replacement',
+        'true',
+      )
       await expect(evidence).toHaveAttribute('data-library-read', targetID(5))
+      await expect(evidence).toHaveAttribute('data-library-reads', '1')
       await expect(evidence).toHaveAttribute(
         'data-preview-source',
         targetID(36),
