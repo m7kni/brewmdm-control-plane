@@ -75,6 +75,9 @@ func RequestLoggingMiddleware(logger *slog.Logger) func(http.Handler) http.Handl
 				"http.server.request.duration_ms", time.Since(started).Milliseconds(),
 				"http.request.id", requestID,
 			}
+			if captured.status == clientClosedRequestStatus && request.Context().Err() != nil {
+				attributes = append(attributes, obs.FailureAttribute(request.Context().Err()))
+			}
 			if route := requestRoute(request.Context()); route != "" {
 				attributes = append(attributes, "http.route", route)
 			}

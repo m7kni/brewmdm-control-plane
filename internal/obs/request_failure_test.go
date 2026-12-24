@@ -83,10 +83,13 @@ func TestRecordUncausedRequestFailureWarnsWithClosedFieldsOnly(t *testing.T) {
 
 	buffer := &bytes.Buffer{}
 	ctx := obs.WithRequestID(obs.WithLogger(context.Background(), slog.New(slog.NewJSONHandler(buffer, nil))), "request-1")
-	if obs.RecordUncausedRequestFailure(ctx, "something else") {
+	if obs.RecordUncausedRequestFailure(ctx, "something else", obs.DependencyPolicy) {
 		t.Fatal("an open slot was admitted")
 	}
-	if !obs.RecordUncausedRequestFailure(ctx, obs.RequestFailureSlotUnknown) {
+	if obs.RecordUncausedRequestFailure(ctx, obs.RequestFailureSlotUnknown, "driver detail") {
+		t.Fatal("an open cause was admitted")
+	}
+	if !obs.RecordUncausedRequestFailure(ctx, obs.RequestFailureSlotUnknown, obs.DependencyUnclassified) {
 		t.Fatal("the unknown slot was refused")
 	}
 	var record map[string]any
@@ -96,6 +99,7 @@ func TestRecordUncausedRequestFailureWarnsWithClosedFieldsOnly(t *testing.T) {
 	want := map[string]any{
 		"level": "WARN", "msg": "brewmdm.http.failure.uncaused", "event.kind": "request.failure.uncaused",
 		"brewmdm.failure.class": "dependency", "brewmdm.failure.slot": "unknown", "http.request.id": "request-1",
+		"error.type": "unclassified", "code.function.name": "github.com/m7kni/brewmdm-control-plane/internal/obs_test.TestRecordUncausedRequestFailureWarnsWithClosedFieldsOnly",
 	}
 	for key, value := range want {
 		if record[key] != value {
@@ -105,7 +109,7 @@ func TestRecordUncausedRequestFailureWarnsWithClosedFieldsOnly(t *testing.T) {
 	if len(record) != len(want)+1 { // time
 		t.Errorf("record carries unexpected fields: %v", record)
 	}
-	if obs.RecordUncausedRequestFailure(context.Background(), obs.RequestFailureSlotDependency) {
+	if obs.RecordUncausedRequestFailure(context.Background(), obs.RequestFailureSlotDependency, obs.DependencyCommand) {
 		t.Fatal("a record was claimed without a logger")
 	}
 	for _, class := range []obs.RequestFailureClass{obs.RequestFailureSchema, obs.RequestFailureAuthentication, obs.RequestFailureAuthorization, obs.RequestFailureResource, obs.RequestFailureState, obs.RequestFailureBudget, obs.RequestFailureDependency} {
