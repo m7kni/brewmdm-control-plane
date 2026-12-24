@@ -11,12 +11,12 @@ import (
 )
 
 // configuredParent is a completed configured retention parent: its immutable
-// bound policy, and whether it was bound after the ADE refusal execution class
-// was installed. A parent bound earlier ran on a binary that could not select
-// that class, so its child receipt is validated when present but not required.
+// policy and the classes the claiming scheduler knew how to run. Validate
+// any additional receipt from a newer scheduler that resumed an older run.
 type configuredParent struct {
-	policy      retentionpolicy.Policy
-	requiresADE bool
+	policy            retentionpolicy.Policy
+	requiresADE       bool
+	requiresAnalytics bool
 }
 
 func configuredReceiptBacklog(ctx context.Context, queries *maintenancedb.Queries, row maintenancedb.MaintenanceHealthRowsRow, parentPolicy configuredParent) (bool, error) {
@@ -31,7 +31,14 @@ func configuredReceiptBacklog(ctx context.Context, queries *maintenancedb.Querie
 	expected := make(map[retention.Class]bool, len(classes))
 	for i, class := range classes {
 		ids[i] = pgUUID(uuid.NewSHA1(parent, []byte(class)))
-		expected[class] = class != retention.ADEMinimumRefusals || parentPolicy.requiresADE
+		switch class {
+		case retention.ADEMinimumRefusals:
+			expected[class] = parentPolicy.requiresADE
+		case retention.CommandAnalytics:
+			expected[class] = parentPolicy.requiresAnalytics
+		default:
+			expected[class] = true
+		}
 	}
 	receipts, err := queries.RetentionMaintenanceReceipts(ctx, ids)
 	if err != nil {

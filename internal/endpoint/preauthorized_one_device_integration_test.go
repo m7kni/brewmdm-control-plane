@@ -58,10 +58,7 @@ func TestOneDeviceEnrollmentTokenEnrolsOneMacWithoutAResponseSigner(t *testing.T
 	fixture := newPreauthorizedEnrollmentFixture(t)
 	ctx := context.Background()
 	pool := fixture.harness.ApplicationPool()
-	var signers int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM preauthorized_enrollment_response_signing_keys`).Scan(&signers); err != nil || signers != 0 {
-		t.Fatalf("fixture response signers = %d, %v; want none", signers, err)
-	}
+	requireNoSignedPrepareTables(t, fixture)
 	token := mintReusable(ctx, t, fixture, 1, 1, time.Hour)[0]
 	service := newReusablePrepareService(t, fixture)
 
@@ -89,22 +86,22 @@ func TestOneDeviceEnrollmentTokenEnrolsOneMacWithoutAResponseSigner(t *testing.T
 	}
 
 	var state string
-	var useCount, consumedUses, exhaustedUses, members, outcomes int
+	var useCount, consumedUses, exhaustedUses, members int
 	var reserved, consumed, bound bool
 	if err := pool.QueryRow(ctx, `SELECT a.state,a.use_count,a.reserved_at IS NOT NULL,a.consumed_at IS NOT NULL,a.bound_device_key_fingerprint IS NOT NULL,
 		(SELECT count(*) FROM preauthorized_enrollment_authorization_uses WHERE authorization_id=a.id AND state='consumed' AND endpoint_id IS NOT NULL),
 		(SELECT count(*) FROM preauthorized_enrollment_authorization_uses WHERE authorization_id=a.id AND state='exhausted'),
 		(SELECT count(*) FROM device_group_memberships AS m JOIN device_groups AS g ON g.id=m.group_id AND m.revision=g.current_revision
-		  WHERE g.id=a.target_group_id AND m.endpoint_id::text=$2),
-		(SELECT count(*) FROM preauthorized_enrollment_prepare_outcomes WHERE authorization_id=a.id)
+		  WHERE g.id=a.target_group_id AND m.endpoint_id::text=$2)
 		FROM preauthorized_enrollment_authorizations AS a WHERE a.id=$1`, token.ID, deviceID).Scan(
-		&state, &useCount, &reserved, &consumed, &bound, &consumedUses, &exhaustedUses, &members, &outcomes); err != nil {
+		&state, &useCount, &reserved, &consumed, &bound, &consumedUses, &exhaustedUses, &members); err != nil {
 		t.Fatal(err)
 	}
-	if state != "consumed" || useCount != 1 || !reserved || !consumed || bound || consumedUses != 1 || exhaustedUses != 1 || members != 1 || outcomes != 0 {
-		t.Fatalf("spent one-device token: state=%s uses=%d reserved=%t consumed=%t bound=%t consumedUses=%d exhaustedUses=%d members=%d outcomes=%d",
-			state, useCount, reserved, consumed, bound, consumedUses, exhaustedUses, members, outcomes)
+	if state != "consumed" || useCount != 1 || !reserved || !consumed || bound || consumedUses != 1 || exhaustedUses != 1 || members != 1 {
+		t.Fatalf("spent one-device token: state=%s uses=%d reserved=%t consumed=%t bound=%t consumedUses=%d exhaustedUses=%d members=%d",
+			state, useCount, reserved, consumed, bound, consumedUses, exhaustedUses, members)
 	}
+	requireNoSignedPrepareTables(t, fixture)
 	if audits := reusableRefusalAudits(ctx, t, fixture, token.ID); audits["exhausted"] != 2 || len(audits) != 1 {
 		t.Fatalf("spent one-device token refusal audits = %v", audits)
 	}
@@ -219,9 +216,7 @@ func TestUserSignInTokenEnrolsOneMacOnTheClaimRoute(t *testing.T) {
 	if n := fixture.count(t, "SELECT count(*) FROM preauthorized_enrollment_authorizations WHERE id=$1 AND state='consumed' AND use_count=1 AND bound_device_key_fingerprint IS NULL", minted.ID); n != 1 {
 		t.Error("the sign-in token is not spent exactly once")
 	}
-	if n := fixture.count(t, "SELECT count(*) FROM preauthorized_enrollment_prepare_outcomes WHERE authorization_id=$1", minted.ID); n != 0 {
-		t.Errorf("signed prepare outcomes = %d, want none", n)
-	}
+	requireNoSignedPrepareTables(t, fixture.preauthorizedEnrollmentFixture)
 	if n := fixture.count(t, "SELECT count(*) FROM device_directory_assignments WHERE device_id=$1 AND source='enrolment' AND verified AND enrolment_id=$2 AND subject_id='person-subject' AND ended_at IS NULL", device, fixture.signIn); n != 1 {
 		t.Errorf("verified custodian assignments = %d, want 1", n)
 	}
