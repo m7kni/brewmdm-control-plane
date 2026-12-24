@@ -314,13 +314,7 @@ func TestReusableEnrollmentPlacementAndRevocationWithoutOneUseOutcomes(t *testin
 	coordinate := lifecycleCoordinate(t, authorizations[0])
 	oneUse := initiateLifecycleClaim(t, service, coordinate)
 	oneUseDigest := consumeLifecycleClaimProof(t, fixture, oneUse)
-	// The retired signed recovery store is unavailable in this isolated
-	// database. No enrolment token, one-use or reusable, needs it.
-	if _, err := fixture.harness.MigrationPool().Exec(ctx, `ALTER TABLE IF EXISTS preauthorized_enrollment_prepare_outcomes RENAME TO synthetic_unavailable_outcomes;
-		ALTER TABLE IF EXISTS preauthorized_enrollment_repair_links RENAME TO synthetic_unavailable_repairs;
-		ALTER TABLE IF EXISTS preauthorized_enrollment_response_signing_keys RENAME TO synthetic_unavailable_signers`); err != nil {
-		t.Fatal(err)
-	}
+	requireNoSignedPrepareTables(t, fixture)
 	policy := testEnrollmentPolicyRecorder()
 	challenges := endpoint.NewClaimConsumptionChallengeService(pool, policy, nil)
 	if _, err := challenges.Issue(ctx, endpoint.ClaimConsumptionChallengeRequest{

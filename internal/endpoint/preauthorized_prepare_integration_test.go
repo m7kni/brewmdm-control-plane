@@ -110,10 +110,23 @@ func lifecycleVersionPool(fixture *preauthorizedEnrollmentFixture, table string)
 	}
 }
 
+// An absent store rules out both a signed response and a new prepare outcome.
+func requireNoSignedPrepareTables(t *testing.T, fixture *preauthorizedEnrollmentFixture) {
+	t.Helper()
+	var absent bool
+	if err := fixture.harness.ApplicationPool().QueryRow(t.Context(), `SELECT
+		to_regclass('public.preauthorized_enrollment_prepare_outcomes') IS NULL AND
+		to_regclass('public.preauthorized_enrollment_response_signing_keys') IS NULL AND
+		to_regclass('public.preauthorized_enrollment_repair_links') IS NULL`).Scan(&absent); err != nil || !absent {
+		t.Fatalf("retired signed prepare tables must be absent: %v", err)
+	}
+}
+
 func lifecycleVersions(t *testing.T, fixture *preauthorizedEnrollmentFixture) map[string]lifecycleTableVersion {
 	t.Helper()
+	requireNoSignedPrepareTables(t, fixture)
 	result := make(map[string]lifecycleTableVersion)
-	for _, table := range []string{"preauthorized_enrollment_prepare_outcomes", "preauthorized_enrollment_authorizations", "preauthorized_enrollment_authorization_uses", "device_enrollment_claims", "device_authentication_challenges", "preauthorized_enrollment_prepare_audit_events"} {
+	for _, table := range []string{"preauthorized_enrollment_authorizations", "preauthorized_enrollment_authorization_uses", "device_enrollment_claims", "device_authentication_challenges", "preauthorized_enrollment_prepare_audit_events"} {
 		var version lifecycleTableVersion
 		query := `SELECT count(*),COALESCE(max(xmin::text::bigint),0) FROM ` + table // #nosec G202 -- table names are the fixed literals above.
 		if err := lifecycleVersionPool(fixture, table).QueryRow(context.Background(), query).Scan(&version.Count, &version.MaximumXmin); err != nil {
@@ -126,9 +139,10 @@ func lifecycleVersions(t *testing.T, fixture *preauthorizedEnrollmentFixture) ma
 
 func preauthorizedBoundaryVersions(t *testing.T, fixture *preauthorizedEnrollmentFixture) map[string]lifecycleTableVersion {
 	t.Helper()
+	requireNoSignedPrepareTables(t, fixture)
 	result := make(map[string]lifecycleTableVersion)
 	for _, table := range []string{
-		"preauthorized_enrollment_prepare_outcomes", "preauthorized_enrollment_authorizations",
+		"preauthorized_enrollment_authorizations",
 		"preauthorized_enrollment_authorization_uses", "preauthorized_enrollment_prepare_audit_events",
 		"device_enrollment_claims", "device_authentication_challenges", "device_authority_receipts",
 		"managed_endpoints", "device_keys", "device_sessions", "device_groups", "device_group_revisions",

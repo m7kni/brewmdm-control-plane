@@ -81,8 +81,16 @@ const schemaUpgradeInstruction = "back up the database, then use an intermediate
 
 // No error or arbitrary SQLSTATE reaches the CLI formatter. These fixed tokens
 // retain its existing budget-outcome proof without disclosing PostgreSQL detail.
-func schemaCLIOutcome(rule obs.Cause) string {
+func schemaCLIOutcome(rule obs.Cause, err error) string {
 	switch rule {
+	case obs.CauseSchemaApply:
+		var postgres *pgconn.PgError
+		if errors.As(err, &postgres) && postgres != nil && postgres.Code == "55000" && postgres.ConstraintName == "retired_signed_prepare_empty" {
+			return "Retired enrolment records prevent the upgrade. On every node, run a server version that has applied migration 316 and reads repair pins from successor authorisations. " +
+				"Check that the latest ID in public.brewmdm_schema_migrations is 316. " +
+				"Stay on that release, back up the database and review the retained records with your database administrator. Do not empty the tables to force an upgrade."
+		}
+		return ""
 	case obs.CauseSchemaAdvanced, obs.CauseSchemaIncompatible, obs.CauseSchemaDiskFull:
 		return obs.SchemaAction(rule)
 	case obs.CauseSchemaLockUnavailable:

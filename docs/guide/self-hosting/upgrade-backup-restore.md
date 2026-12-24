@@ -122,21 +122,35 @@ alone cannot undo those changes.
 
 ## Retired enrolment records
 
-If your installation used signed enrolment preparation or Owner repair, check for retained records
-before upgrading. On a database that still has these tables, run this read-only check.
+Two releases retire signed enrolment preparation, repair and response signing. Check these
+counts while the old tables still exist.
 
 ```sql
 SELECT
+  (SELECT count(*) FROM public.preauthorized_enrollment_repair_links
+   WHERE old_endpoint_id IS NOT NULL) AS live_repairs,
   (SELECT count(*) FROM public.preauthorized_enrollment_repair_links) AS repairs,
   (SELECT count(*) FROM public.preauthorized_enrollment_prepare_outcomes) AS outcomes,
   (SELECT count(*) FROM public.preauthorized_enrollment_response_signing_keys) AS signing_keys;
 ```
 
-If any count is positive, stay on the matching release, take a protected backup and arrange a
-review of the retained records with your database administrator. Old repair links can still
-prevent erasure. Do not clear the tables to force an upgrade. Keep sealed signing material
-inside the protected backup. The current claim route still supports one-device and reusable
-tokens. Their usage and audit records are separate.
+1. **Switch the readers.** Run a server version that has applied migration 316 and reads repair
+   pins from the successor authorisation. [Read the committed checkpoint](#read-the-committed-checkpoint)
+   and confirm the latest migration ID is `316`. Check that every node runs the same image
+   digest. Positive counts do not block this release. Only `live_repairs` affects erasure.
+   The database refuses to erase a device while a repair link still points to it. If that
+   count is positive, review those links with your database administrator before planning
+   any affected erasure.
+2. **Remove the empty tables.** Confirm every node has switched. An earlier node still queries
+   the tables while draining. Repeat the check and verify a protected backup. Migration 317
+   requires `repairs`, `outcomes` and `signing_keys` all to be zero. The repair total includes
+   historical links. If any total is positive, keep the older version running, export the rows
+   into the protected backup and ask your database administrator for help before retrying.
+   The migration refuses the upgrade without removing data. Keep sealed signing material
+   inside the protected backup. Do not clear the tables to force an upgrade.
+
+One-device and reusable tokens still work through the claim route. The server keeps their
+authorisations, usage and audit records.
 
 ## Upgrade several nodes
 
