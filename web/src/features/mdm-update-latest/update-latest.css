@@ -1,0 +1,25 @@
+.update-latest__link {
+  text-decoration: underline;
+  text-underline-offset: 0.12em;
+}
+
+.update-latest__catalogue {
+  margin: 0;
+  align-self: center;
+}
+
+/* Keep bootstrap counts and the review action in the desktop cohort table. */
+@media (min-width: 40rem) {
+  .update-latest__tables
+    > .ui-table-wrap:first-child
+    :is([data-slot='table-head'], [data-slot='table-cell']) {
+    padding-inline: var(--space-2);
+  }
+
+  .update-latest__tables
+    > .ui-table-wrap:first-child
+    :is([data-slot='table-head'], button) {
+    white-space: normal;
+    overflow-wrap: break-word;
+  }
+}

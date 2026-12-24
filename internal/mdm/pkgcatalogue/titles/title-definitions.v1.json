@@ -1,0 +1,300 @@
+{
+  "formatVersion": 1,
+  "titles": [
+    {
+      "id": "1password",
+      "displayName": "1Password",
+      "platform": "macOS",
+      "eligibilitySource": "verified-installer",
+      "installerIdentifier": "com.1password.1password",
+      "publisherTeamId": "2BUA8C4S2C",
+      "targetBundleIdentifier": "com.1password.1password",
+      "targetVersionField": "CFBundleShortVersionString",
+      "releaseSource": {
+        "discoveryUrl": "https://formulae.brew.sh/api/cask/1password.json",
+        "installerUrl": "https://downloads.1password.com/mac/1Password.pkg",
+        "token": "1password",
+        "channel": "stable",
+        "architectures": ["arm64", "x86_64"],
+        "updateOwner": "native"
+      }
+    },
+    {
+      "id": "amazon-workspaces",
+      "displayName": "Amazon WorkSpaces",
+      "platform": "macOS",
+      "eligibilitySource": "verified-installer",
+      "installerIdentifier": "com.amazon.workspaces",
+      "publisherTeamId": "94KV3E626L",
+      "targetBundleIdentifier": "com.amazon.workspaces.updater",
+      "targetVersionField": "CFBundleShortVersionString",
+      "archive": {
+        "format": "zip",
+        "member": "WorkSpaces.pkg",
+        "entitlement": "public",
+        "sourceUrl": "https://d2td7dqidlhjx7.cloudfront.net/prod/global/osx/WorkSpaces_AllProducts_6190.zip",
+        "architectures": ["arm64", "x86_64"]
+      },
+      "nonFeed": {
+        "intake": "public-archive",
+        "channel": "stable",
+        "architectures": ["arm64", "x86_64"],
+        "updateOwner": "vendor",
+        "updateBehaviour": "The universal client installs updates in the background in supported connection regions. In other regions the client prompts the user to install the update.",
+        "enterpriseAlternative": "For supported DCV desktops, an administrator can enable Web Access instead of deploying the Mac client."
+      }
+    },
+    {
+      "id": "arq",
+      "displayName": "Arq",
+      "platform": "macOS",
+      "eligibilitySource": "verified-installer",
+      "installerIdentifier": "com.haystacksoftware.Arq",
+      "publisherTeamId": "48ZCSDVL96",
+      "targetBundleIdentifier": "com.haystacksoftware.Arq",
+      "targetVersionField": "CFBundleShortVersionString",
+      "releaseSource": {
+        "discoveryUrl": "https://formulae.brew.sh/api/cask/arq.json",
+        "installerUrl": "https://www.arqbackup.com/download/arqbackup/Arq{version}.pkg",
+        "token": "arq",
+        "channel": "stable",
+        "architectures": ["arm64", "x86_64"],
+        "updateOwner": "vendor"
+      }
+    },
+    {
+      "id": "background-music",
+      "displayName": "Background Music",
+      "platform": "macOS",
+      "eligibilitySource": "verified-installer",
+      "installerIdentifier": "com.bearisdriving.BGM",
+      "publisherTeamId": "PR7PXC66S5",
+      "targetBundleIdentifier": "com.bearisdriving.BGM.App",
+      "targetVersionField": "CFBundleShortVersionString",
+      "releaseSource": {
+        "discoveryUrl": "https://formulae.brew.sh/api/cask/background-music.json",
+        "installerUrl": "https://github.com/kyleneideck/BackgroundMusic/releases/download/v{version}/BackgroundMusic-{version}.pkg",
+        "token": "background-music",
+        "channel": "stable",
+        "architectures": ["arm64", "x86_64"],
+        "updateOwner": "native"
+      }
+    },
+    {
+      "id": "blackhole-2ch",
+      "displayName": "BlackHole 2ch",
+      "platform": "macOS",
+      "eligibilitySource": "verified-installer",
+      "installerIdentifier": "audio.existential.BlackHole2ch",
+      "publisherTeamId": "Q5C99V536K",
+      "targetBundleIdentifier": "audio.existential.BlackHole2ch",
+      "targetVersionField": "CFBundleShortVersionString",
+      "releaseSource": {
+        "discoveryUrl": "https://formulae.brew.sh/api/cask/blackhole-2ch.json",
+        "installerUrl": "https://existential.audio/downloads/BlackHole2ch-{version}.pkg",
+        "token": "blackhole-2ch",
+        "channel": "stable",
+        "architectures": ["arm64", "x86_64"],
+        "updateOwner": "native"
+      }
+    },
+    {
+      "id": "google-chrome",
+      "displayName": "Google Chrome",
+      "platform": "macOS",
+      "eligibilitySource": "verified-installer",
+      "installerIdentifier": "com.google.Chrome",
+      "publisherTeamId": "EQHXZ8M8AV",
+      "targetBundleIdentifier": "com.google.Chrome",
+      "targetVersionField": "CFBundleShortVersionString",
+      "releaseSource": {
+        "discoveryUrl": "https://formulae.brew.sh/api/cask/google-chrome.json",
+        "installerUrl": "https://dl.google.com/chrome/mac/universal/stable/gcem/GoogleChrome.pkg",
+        "token": "google-chrome",
+        "channel": "stable",
+        "architectures": ["arm64", "x86_64"],
+        "updateOwner": "vendor"
+      }
+    },
+    {
+      "id": "intune-company-portal",
+      "displayName": "Intune Company Portal",
+      "platform": "macOS",
+      "eligibilitySource": "verified-installer",
+      "installerIdentifier": "com.microsoft.CompanyPortalMac",
+      "publisherTeamId": "UBF8T346G9",
+      "targetBundleIdentifier": "com.microsoft.CompanyPortalMac",
+      "targetVersionField": "CFBundleShortVersionString",
+      "releaseSource": {
+        "discoveryUrl": "https://formulae.brew.sh/api/cask/intune-company-portal.json",
+        "installerUrl": "https://res.public.onecdn.static.microsoft/mro1cdnstorage/C1297A47-86C4-4C1F-97FA-950631F94777/MacAutoupdate/CompanyPortal_{version}-Upgrade.pkg",
+        "token": "intune-company-portal",
+        "channel": "stable",
+        "architectures": ["arm64", "x86_64"],
+        "updateOwner": "vendor"
+      }
+    },
+    {
+      "id": "microsoft-edge",
+      "displayName": "Microsoft Edge",
+      "platform": "macOS",
+      "eligibilitySource": "verified-installer",
+      "installerIdentifier": "com.microsoft.edgemac",
+      "publisherTeamId": "UBF8T346G9",
+      "targetBundleIdentifier": "com.microsoft.edgemac",
+      "targetVersionField": "CFBundleShortVersionString",
+      "releaseSource": {
+        "discoveryUrl": "https://edgeupdates.microsoft.com/api/products",
+        "installerUrl": "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/{release}/MicrosoftEdge-{version}.pkg",
+        "token": "microsoft-edge",
+        "channel": "stable",
+        "architectures": ["arm64", "x86_64"],
+        "updateOwner": "vendor"
+      }
+    },
+    {
+      "id": "mozilla-firefox",
+      "displayName": "Mozilla Firefox",
+      "platform": "macOS",
+      "eligibilitySource": "verified-installer",
+      "installerIdentifier": "org.mozilla.firefox",
+      "publisherTeamId": "43AQ936H96",
+      "targetBundleIdentifier": "org.mozilla.firefox",
+      "targetVersionField": "CFBundleShortVersionString",
+      "releaseSource": {
+        "discoveryUrl": "https://product-details.mozilla.org/1.0/firefox_versions.json",
+        "installerUrl": "https://archive.mozilla.org/pub/firefox/releases/{version}/mac/en-US/Firefox%20{version}.pkg",
+        "token": "firefox",
+        "channel": "stable",
+        "architectures": ["arm64", "x86_64"],
+        "updateOwner": "vendor"
+      }
+    },
+    {
+      "id": "mullvad-vpn",
+      "displayName": "Mullvad VPN",
+      "platform": "macOS",
+      "eligibilitySource": "verified-installer",
+      "installerIdentifier": "net.mullvad.vpn",
+      "publisherTeamId": "CKG9MXH72F",
+      "targetBundleIdentifier": "net.mullvad.vpn",
+      "targetVersionField": "CFBundleShortVersionString",
+      "releaseSource": {
+        "discoveryUrl": "https://formulae.brew.sh/api/cask/mullvad-vpn.json",
+        "installerUrl": "https://cdn.mullvad.net/app/desktop/releases/{version}/MullvadVPN-{version}.pkg",
+        "token": "mullvad-vpn",
+        "channel": "stable",
+        "architectures": ["arm64", "x86_64"],
+        "updateOwner": "vendor"
+      }
+    },
+    {
+      "id": "nextcloud",
+      "displayName": "Nextcloud Desktop",
+      "platform": "macOS",
+      "eligibilitySource": "verified-installer",
+      "installerIdentifier": "com.nextcloud.desktopclient",
+      "publisherTeamId": "NKUJUXUJ3B",
+      "targetBundleIdentifier": "com.nextcloud.desktopclient",
+      "targetVersionField": "CFBundleShortVersionString",
+      "releaseSource": {
+        "discoveryUrl": "https://formulae.brew.sh/api/cask/nextcloud.json",
+        "installerUrl": "https://github.com/nextcloud-releases/desktop/releases/download/v{version}/Nextcloud-{version}.pkg",
+        "token": "nextcloud",
+        "channel": "stable",
+        "architectures": ["arm64", "x86_64"],
+        "updateOwner": "vendor"
+      }
+    },
+    {
+      "id": "sap-privileges",
+      "displayName": "Privileges",
+      "platform": "macOS",
+      "eligibilitySource": "verified-installer",
+      "installerIdentifier": "corp.sap.privileges.pkg",
+      "publisherTeamId": "7R5ZEU67FQ",
+      "targetBundleIdentifier": "corp.sap.privileges",
+      "targetVersionField": "CFBundleShortVersionString",
+      "releaseSource": {
+        "discoveryUrl": "https://formulae.brew.sh/api/cask/privileges.json",
+        "installerUrl": "https://github.com/SAP/macOS-enterprise-privileges/releases/download/{version}/SAPCorp_Privileges_{version}.pkg",
+        "token": "privileges",
+        "channel": "stable",
+        "architectures": ["arm64", "x86_64"],
+        "updateOwner": "native"
+      }
+    },
+    {
+      "id": "sfm",
+      "displayName": "SFM",
+      "platform": "macOS",
+      "eligibilitySource": "verified-installer",
+      "installerIdentifier": "io.nekohasekai.sfamt.standalone",
+      "publisherTeamId": "P8XK3KHB48",
+      "targetBundleIdentifier": "io.nekohasekai.sfamt.standalone",
+      "targetVersionField": "CFBundleShortVersionString",
+      "releaseSource": {
+        "discoveryUrl": "https://formulae.brew.sh/api/cask/sfm.json",
+        "installerUrl": "https://github.com/SagerNet/sing-box/releases/download/v{version}/SFM-{version}-Universal.pkg",
+        "token": "sfm",
+        "channel": "stable",
+        "architectures": ["arm64", "x86_64"],
+        "updateOwner": "native"
+      }
+    },
+    {
+      "id": "tailscale",
+      "displayName": "Tailscale",
+      "platform": "macOS",
+      "eligibilitySource": "verified-installer",
+      "installerIdentifier": "com.tailscale.ipn.macsys",
+      "publisherTeamId": "W5364U7YZB",
+      "targetBundleIdentifier": "io.tailscale.ipn.macsys",
+      "targetVersionField": "CFBundleShortVersionString",
+      "releaseSource": {
+        "discoveryUrl": "https://formulae.brew.sh/api/cask/tailscale-app.json",
+        "installerUrl": "https://pkgs.tailscale.com/stable/Tailscale-{version}-macos.pkg",
+        "token": "tailscale-app",
+        "channel": "stable",
+        "architectures": ["arm64", "x86_64"],
+        "updateOwner": "vendor"
+      }
+    },
+    {
+      "id": "xquartz",
+      "displayName": "XQuartz",
+      "platform": "macOS",
+      "eligibilitySource": "verified-installer",
+      "installerIdentifier": "org.xquartz.X11",
+      "publisherTeamId": "NA574AWV7E",
+      "targetBundleIdentifier": "org.xquartz.X11",
+      "targetVersionField": "CFBundleShortVersionString",
+      "releaseSource": {
+        "discoveryUrl": "https://formulae.brew.sh/api/cask/xquartz.json",
+        "installerUrl": "https://github.com/XQuartz/XQuartz/releases/download/XQuartz-{version}/XQuartz-{version}.pkg",
+        "token": "xquartz",
+        "channel": "stable",
+        "architectures": ["arm64", "x86_64"],
+        "updateOwner": "vendor"
+      }
+    },
+    {
+      "id": "zoom",
+      "displayName": "Zoom",
+      "platform": "macOS",
+      "eligibilitySource": "verified-installer",
+      "installerIdentifier": "us.zoom.pkg.videomeeting",
+      "publisherTeamId": "BJ4HAAB9B3",
+      "targetBundleIdentifier": "us.zoom.xos",
+      "targetVersionField": "CFBundleVersion",
+      "nonFeed": {
+        "intake": "customer-upload",
+        "channel": "stable",
+        "architectures": ["arm64", "x86_64"],
+        "updateOwner": "vendor",
+        "updateBehaviour": "The client can update itself, but automatic updates are off by default in the IT Admin PKG. The organisation can configure the vendor updater's release cadence and installation policy.",
+        "enterpriseAlternative": "Download the matching PKG from the public IT Admin Download Centre. For managed deployment, use the IT Admin installer with a configuration plist or enrol the app in the vendor's management service."
+      }
+    }
+  ]
+}

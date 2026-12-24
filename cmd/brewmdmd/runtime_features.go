@@ -1,0 +1,160 @@
+package main
+
+import (
+	"context"
+
+	"github.com/m7kni/brewmdm-control-plane/internal/config"
+	"github.com/m7kni/brewmdm-control-plane/internal/runtimesettings"
+)
+
+// The operator guide sections a missing prerequisite points at: the headings'
+// own anchors.
+const (
+	guideOIDCCustody   = "oidc-custody"
+	guideAppleMDM      = "apple-mdm"
+	guideAppleBusiness = "apple-business-connection"
+	guideADEToken      = "ade-host-token-custody" // #nosec G101 -- a heading's anchor.
+)
+
+// runtimeFeatureStatus reports, for Settings > Features, each capability this
+// process composed and what still needs setup. It reads the same process
+// configuration composition used, so it cannot claim a capability the process
+// does not run; switches read their runtime setting now, and a read that fails
+// is unknown, never off. A connector's own state is the console's to read:
+// the row only names it. adeTokenStored answers whether a token is stored.
+const (
+	ddmAutomaticFeature = "ddm-automatic-enablement"
+	ddmAutomaticName    = "Automatic declarative management enablement"
+)
+
+func runtimeFeatureStatus(process config.Config, settings runtimesettings.Source, adeTokenStored func(context.Context) (bool, error), appleBusiness *appleBusinessRuntime) func(context.Context) []runtimesettings.FeatureStatus {
+	on := func(id, name, detail string) runtimesettings.FeatureStatus {
+		return runtimesettings.FeatureStatus{ID: id, Name: name, State: runtimesettings.FeatureOn, Detail: detail}
+	}
+	setup := func(id, name, detail string, prerequisite *runtimesettings.FeaturePrerequisite) runtimesettings.FeatureStatus {
+		return runtimesettings.FeatureStatus{ID: id, Name: name, State: runtimesettings.FeatureNeedsSetup, Detail: detail, Prerequisite: prerequisite}
+	}
+	through := func(feature runtimesettings.FeatureStatus, connector runtimesettings.Connector) runtimesettings.FeatureStatus {
+		feature.Connector = &connector
+		return feature
+	}
+	return func(ctx context.Context) []runtimesettings.FeatureStatus {
+		features := []runtimesettings.FeatureStatus{
+			runtimesettings.SwitchedFeature(ctx, settings, "advisory-providers", "Vulnerability advisories", "Checks installed packages against public vulnerability services once a day.",
+				"The setting could not be read. Until it can be, the server contacts no public vulnerability service.", runtimesettings.AdvisoryProvidersEnabled),
+		}
+		if process.OIDCCustodyConfigured() {
+			features = append(features, through(on("single-sign-on", "Single sign-on", "People sign in through the identity provider set by the deployment. View the connection in Settings > Authentication."), runtimesettings.ConnectorIdentityProvider))
+		} else {
+			features = append(features, setup("single-sign-on", "Single sign-on", "Set the identity provider's client secret and the sign-in attempt key at start-up before connecting one.",
+				runtimesettings.StartUpPrerequisite(guideOIDCCustody, "BREWMDM_OIDC_CLIENT_SECRET_REFERENCE", "BREWMDM_OIDC_CLIENT_SECRET_VERSION_LOCATOR", "BREWMDM_OIDC_CLIENT_SECRET_MATERIAL", "BREWMDM_OIDC_ATTEMPT_KEY_REFERENCE", "BREWMDM_OIDC_ATTEMPT_KEY")))
+		}
+		features = append(features, through(on("notifications", "Notifications", "Events go to the destinations in Settings > Notifications."), runtimesettings.ConnectorNotificationSink))
+		features = append(features, on("email", "Email", "Configure the connection and see its delivery status under Outbound email on this page."))
+		mdm := []struct {
+			id, name, detail string
+			connector        runtimesettings.Connector
+		}{
+			{id: "ddm-status-subscriptions", name: "Declarative status subscriptions", detail: "Devices report declarative management status as it changes."},
+			{id: "ddm-custom-predicates", name: "Custom declarative predicates", detail: "Declarations can carry their own activation predicates."},
+			{id: "profile-declarative-route", name: "Declarative profile delivery", detail: "Configuration profiles go to devices that support declarative management as declarations, through the asset origin."},
+			{id: "profile-layering", name: "Profile layering", detail: "Layered profiles are authored, composed and delivered."},
+			{id: "apps-and-books", name: "Apps and Books", detail: "Register an Apps and Books location in Settings > Setup to buy and assign apps.", connector: runtimesettings.ConnectorAppsToken},
+			{id: "service-certificates", name: "Service certificates", detail: "Certificates for services such as Wi-Fi are issued to managed devices and renewed.", connector: runtimesettings.ConnectorServiceCertificates},
+			{id: "remote-operations", name: "Remote operations", detail: "Owners can run remote operations on Macs."},
+			{id: "settings-commands", name: "iPhone and iPad settings and commands", detail: "Device name, time zone, wallpaper, data roaming, personal hotspot and the other supported Settings items and commands."},
+			{id: "activation-lock-escrow", name: "Activation Lock bypass codes", detail: "Device-generated bypass codes are fetched and kept sealed."},
+			{id: adeSyncFeature, name: adeSyncName, detail: "Syncs devices from Apple every hour."},
+			{id: "signed-package-catalogue", name: "Signed package catalogue", detail: "Developer ID signed packages are verified against Apple's trust roots before they are stored; a revision imported from a versioned vendor URL is installed on assigned Macs from that URL."},
+		}
+		if process.MDM == nil {
+			features = append(features, through(setup("mdm", "Apple device management", "Open Settings > Setup to configure the push certificate and see missing host prerequisites.",
+				runtimesettings.StartUpPrerequisite(guideAppleMDM, "BREWMDM_MDM_SCEP_CA_SECRET_REFERENCE", "BREWMDM_MDM_SCEP_CA_SECRET_VERSION", "BREWMDM_MDM_ASSET_ORIGIN")), runtimesettings.ConnectorPushCertificate))
+			for _, feature := range mdm {
+				features = append(features, setup(feature.id, feature.name, "Needs Apple device management.", runtimesettings.NeedsFeature("mdm")))
+			}
+			features = append(features, setup(ddmAutomaticFeature, ddmAutomaticName, "Needs Apple device management.", runtimesettings.NeedsFeature("mdm")))
+			return append(features, appleBusinessFeatureStatus(ctx, process, settings, appleBusiness))
+		}
+		features = append(features, through(on("mdm", "Apple device management", "Check the push credential and device prerequisites in Settings > Setup."), runtimesettings.ConnectorPushCertificate))
+		for _, feature := range mdm {
+			row := on(feature.id, feature.name, feature.detail)
+			if feature.connector != "" {
+				row = through(row, feature.connector)
+			}
+			if feature.id == adeSyncFeature {
+				row = adeSyncStatus(ctx, row, adeTokenStored)
+			}
+			features = append(features, row)
+		}
+		features = append(features, runtimesettings.SwitchedFeature(ctx, settings, "ade-automatic-release", "Automatic Setup Assistant release", "Automated Device Enrolment Macs leave Setup Assistant once their profiles are in place.",
+			"The setting could not be read. Until it can be, each Mac waits at Setup Assistant.", runtimesettings.ADEAutomaticRelease))
+		features = append(features, runtimesettings.SwitchedFeature(ctx, settings, ddmAutomaticFeature, ddmAutomaticName,
+			"Eligible Apple enrolments start declarative management when the device contacts the server.",
+			"The setting could not be read. Until it can be, no new channels are enabled automatically.", runtimesettings.AutomaticDeclarativeEnablement))
+		if process.MDM.FileVaultEscrowEnabled {
+			features = append(features, on("filevault-escrow", "FileVault recovery key escrow", "Recovery keys are escrowed, sealed and can be revealed and rotated."))
+		}
+		features = append(features, on("hosted-package-delivery", "Hosted package delivery", "Assigned Macs on the private network can install the verified copy from Library > Signed packages."))
+		return append(features, appleBusinessFeatureStatus(ctx, process, settings, appleBusiness))
+	}
+}
+
+func appleBusinessFeatureStatus(ctx context.Context, process config.Config, settings runtimesettings.Source, active *appleBusinessRuntime) runtimesettings.FeatureStatus {
+	row := runtimesettings.FeatureStatus{ID: "apple-business", Name: "Apple Business", State: runtimesettings.FeatureNeedsSetup}
+	switch {
+	case process.MDM == nil:
+		row.Detail = "Set up Apple device management before connecting Apple Business."
+		row.Prerequisite = runtimesettings.NeedsFeature("mdm")
+		return row
+	case process.AppleBusinessCustodyDir == "":
+		row.Detail = "Mount the private Apple Business key directory before connecting."
+		row.Prerequisite = runtimesettings.StartUpPrerequisite(guideAppleBusiness, "BREWMDM_APPLE_BUSINESS_CUSTODY_DIR")
+		return row
+	}
+	saved, err := runtimesettings.AppleBusinessBinding.Get(ctx, settings)
+	current := ""
+	if active != nil {
+		current = active.binding
+	}
+	switch {
+	case err != nil:
+		row.State, row.Detail = runtimesettings.FeatureUnknown, "The saved Apple Business connection could not be read."
+	case saved != current:
+		row.State, row.Detail = runtimesettings.FeatureUnknown, "Restart the control plane to apply the saved Apple Business change."
+	case current == "":
+		row.State, row.Detail = runtimesettings.FeatureOff, "Disconnected. Set the service ID and key version in Settings > Setup."
+	default:
+		succeeded, known, err := active.lastOutcome(ctx)
+		switch {
+		case err != nil:
+			row.State, row.Detail = runtimesettings.FeatureUnknown, "The last Apple Business sync result could not be read."
+		case !known:
+			row.State, row.Detail = runtimesettings.FeatureUnknown, "Waiting for the first Apple Business sync."
+		case succeeded:
+			row.State, row.Detail = runtimesettings.FeatureOn, "Apple Business sync succeeded. The key expiry and organisation devices are checked every hour."
+		default:
+			row.State, row.Detail = runtimesettings.FeatureUnknown, "Apple Business sync did not complete. Check the private key file, its version and Apple Business access."
+		}
+	}
+	return row
+}
+
+const (
+	adeSyncFeature = "ade-sync"
+	adeSyncName    = "Automated Device Enrolment sync"
+)
+
+// adeSyncStatus is on only once a token is stored: the console has no token
+// upload, so the missing prerequisite is the import command on the host.
+func adeSyncStatus(ctx context.Context, row runtimesettings.FeatureStatus, adeTokenStored func(context.Context) (bool, error)) runtimesettings.FeatureStatus {
+	stored, err := adeTokenStored(ctx)
+	switch {
+	case err != nil:
+		row.State, row.Detail = runtimesettings.FeatureUnknown, "Whether an ADE server token is stored could not be read."
+	case !stored:
+		row.State, row.Detail = runtimesettings.FeatureNeedsSetup, "No ADE server token is stored. Import one on the host; the console has no upload for it yet."
+		row.Prerequisite = runtimesettings.HostPrerequisite(guideADEToken)
+	}
+	return row
+}

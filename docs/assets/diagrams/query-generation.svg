@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="404" viewBox="0 0 480 404" role="img" aria-labelledby="title description">
+<!-- Generated from source/ by brewmdm-docs scripts/render_diagram.py; do not edit.
+     Embedded font: subset of Space Grotesk, (c) 2020 The Space Grotesk Project
+     Authors, SIL Open Font License 1.1, https://openfontlicense.org -->
+<title id="title">Query generation</title>
+<desc id="description">sqlc reads the query SQL and the canonical schema and writes the typed store packages. The query registry generator then reads those packages, and the SQL literals in handwritten Go code, and writes the generated query registry.</desc>
+<style>@font-face{font-family:"Space Grotesk";font-weight:400 600;src:url(data:font/woff2;base64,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) format("woff2")}
+svg{--ground:#f2f7f7;--rule:#d0e2e2;--card:#fff;--ink:#102e2e;--soft:#405d5d;--line:#667f79;
+--main:#00645c;--teal:#003f40;--on:#fff;--onsoft:#d6efeb;--mint:#d3f3ec;--amber:#fff0d6;--amberline:#b4792b}
+@media (prefers-color-scheme:dark){svg{--ground:#07191c;--rule:#25484b;--card:#1b3439;--ink:#f6fcf3;
+--soft:#b4cdc8;--line:#7b9993;--main:#65e6cb;--teal:#8cebd2;--on:#003532;--onsoft:#003532;
+--mint:#143d3d;--amber:#462f16;--amberline:#ffbf47}}
+text{font-family:"Space Grotesk",system-ui,sans-serif;fill:var(--ink);text-anchor:middle}
+.t{font-size:15px;font-weight:600}.s{font-size:13px;font-weight:600}.d{font-size:13px;fill:var(--soft)}.l{font-size:13px}
+.f{font-size:13px;font-weight:600;text-anchor:start;fill:var(--soft)}
+.ground{fill:var(--ground);stroke:var(--rule)}
+.frame{fill:none;stroke:var(--line);stroke-width:1.5}
+.box{fill:var(--card);stroke:var(--line);stroke-width:1.25}
+.accent .box{fill:var(--mint);stroke:var(--main)}.core .box{fill:var(--teal);stroke:var(--teal)}
+.core .t,.core .s{fill:var(--on)}.core .d{fill:var(--onsoft)}
+.trust .box{fill:var(--amber);stroke:var(--amberline)}
+.store .box{stroke:var(--main);stroke-width:2.5}
+.start{fill:var(--ink)}.life{stroke:var(--line);stroke-dasharray:3 5}
+.e{fill:none;stroke:var(--line);stroke-width:1.75}.e.main{stroke:var(--main);stroke-width:2.5}
+.e.trust{stroke:var(--amberline)}.e.dashed{stroke-dasharray:6 5}
+.h{fill:none;stroke:var(--ground);stroke-width:7}
+.m{fill:var(--line)}.m.main{fill:var(--main)}.m.trust{fill:var(--amberline)}
+.mask{fill:var(--ground)}
+</style>
+<defs>
+<marker id="plain" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path class="m plain" d="M0 0 10 5 0 10z"/></marker>
+<marker id="main" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path class="m main" d="M0 0 10 5 0 10z"/></marker>
+<marker id="trust" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path class="m trust" d="M0 0 10 5 0 10z"/></marker>
+<marker id="dashed" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path class="m dashed" d="M0 0 10 5 0 10z"/></marker>
+</defs>
+<rect class="ground" x=".5" y=".5" width="479" height="403" rx="16"/>
+<path class="h" d="M125 76L125 90Q125 98 133 98L190 98Q198 98 198 106L198 120"/>
+<path class="e plain" d="M125 76L125 90Q125 98 133 98L190 98Q198 98 198 106L198 120" marker-end="url(#plain)"/>
+<path class="h" d="M355 76L355 90Q355 98 347 98L290 98Q282 98 282 106L282 120"/>
+<path class="e plain" d="M355 76L355 90Q355 98 347 98L290 98Q282 98 282 106L282 120" marker-end="url(#plain)"/>
+<path class="h" d="M198 164L198 180Q198 188 190 188L133 188Q125 188 125 196L125 212"/>
+<path class="e main" d="M198 164L198 180Q198 188 190 188L133 188Q125 188 125 196L125 212" marker-end="url(#main)"/>
+<path class="h" d="M125 268L125 289Q125 297 133 297L182 297Q190 297 190 305L190 326"/>
+<path class="e plain" d="M125 268L125 289Q125 297 133 297L182 297Q190 297 190 305L190 326" marker-end="url(#plain)"/>
+<path class="h" d="M355 268L355 289Q355 297 347 297L298 297Q290 297 290 305L290 326"/>
+<path class="e plain" d="M355 268L355 289Q355 297 347 297L298 297Q290 297 290 305L290 326" marker-end="url(#plain)"/>
+<g class="plain">
+<rect class="box" x="20" y="20" width="210" height="56" rx="12"/>
+<text class="t" x="125" y="45">Query SQL</text>
+<text class="d" x="125" y="61">db/queries</text>
+</g>
+<g class="plain">
+<rect class="box" x="250" y="20" width="210" height="56" rx="12"/>
+<text class="t" x="355" y="45">Canonical schema</text>
+<text class="d" x="355" y="61">db/schema</text>
+</g>
+<g class="core">
+<rect class="box" x="135" y="120" width="210" height="44" rx="12"/>
+<text class="t" x="240" y="147">sqlc</text>
+</g>
+<g class="store">
+<rect class="box" x="20" y="212" width="210" height="56" rx="12"/>
+<text class="t" x="125" y="237">Typed store packages</text>
+<text class="d" x="125" y="253">internal/store</text>
+</g>
+<g class="plain">
+<rect class="box" x="250" y="212" width="210" height="56" rx="12"/>
+<text class="t" x="355" y="237">SQL literals in</text>
+<text class="d" x="355" y="253">handwritten Go code</text>
+</g>
+<g class="accent">
+<rect class="box" x="115" y="326" width="250" height="58" rx="12"/>
+<text class="t" x="240" y="352">Generated query registry</text>
+<text class="d" x="240" y="368">internal/dbquery</text>
+</g>
+</svg>

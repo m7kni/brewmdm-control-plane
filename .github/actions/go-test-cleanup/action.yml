@@ -1,0 +1,37 @@
+name: Go test container cleanup
+description: Remove surviving Testcontainers containers from this Go test job only.
+
+inputs:
+  testcontainers-session-id:
+    description: Session ID issued by this job's Go test environment setup.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Remove this job's remaining test containers
+      shell: bash
+      env:
+        TESTCONTAINERS_SESSION_ID: ${{ inputs.testcontainers-session-id }}
+      run: |
+        if [[ ! $TESTCONTAINERS_SESSION_ID =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]]; then
+          echo '::error::Missing or invalid Go test session ID; refusing to sweep containers'
+          exit 1
+        fi
+        # The daemon is shared. List by exact session label, and remove only those full IDs.
+        list_session_containers() {
+          timeout --kill-after=5s 8s docker ps --all --quiet --no-trunc \
+            --filter "label=org.testcontainers.sessionId=$TESTCONTAINERS_SESSION_ID"
+        }
+        ids=$(list_session_containers)
+        if [[ -n $ids ]]; then
+          mapfile -t containers <<< "$ids"
+          # The job owns these containers and their anonymous volumes, not named volumes.
+          timeout --kill-after=5s 25s docker rm --force --volumes -- "${containers[@]}"
+          ids=$(list_session_containers)
+        fi
+        if [[ -n $ids ]]; then
+          echo '::error::Go test containers remain after the session sweep'
+          exit 1
+        fi
+        echo 'No Go test containers remain for this session'

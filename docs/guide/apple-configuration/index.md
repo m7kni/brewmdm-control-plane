@@ -1,0 +1,190 @@
+---
+kind: guide
+reader: operator
+---
+
+# Apple profiles, declarations and OS updates
+
+This guide describes the control-plane source, not a deployed service or a
+live-device qualification. Keep three questions separate: what did you
+configure, what can this enrolment receive, and what has the device reported?
+
+## Profiles: choose the configuration, not the delivery route
+
+Open **Library > Configuration** to build a profile or use **Import** for an
+unsigned `.mobileconfig`. See [raw profile upload](../../mdm-profile-upload.md)
+for the format and ownership rules, and
+[profile layering](../../mdm-profile-layering.md#selection-and-conflict-rule)
+for how overlapping assignments select a winning claim.
+
+A profile is still a profile when delivered through Declarative Device
+Management (DDM). The server chooses between the imperative command and a
+managed declaration pair from the target, DDM capability and profile host
+readiness. The generated pair belongs to the profile route, not to the
+operator's native declarations. If a target otherwise qualifies for DDM but
+the profile host is unavailable, BrewMDM refuses that route rather than
+silently sending the profile by command. For removal, use the
+[device observation rules](../../explainers/withdrawal-and-device-observation.md),
+not the receipt for the request.
+
+### Download a dispatched profile
+
+Open the device's **Configuration** tab and find **Profile delivery history**.
+Select **Download .mobileconfig** on the delivery row to get the exact file
+sent in that `InstallProfile` command. Admins and Owners can download these
+files when BrewMDM can verify the retained bytes. A dispatched file can contain
+credentials, and each download is audited.
+
+Download availability depends on the delivery record. Templates whose expanded
+bytes were never retained and declarative delivery references show
+**Download unavailable**. **Download saved .mobileconfig** in the library
+applies to eligible saved revisions under their own download rules.
+
+## Declarations: configured is not active
+
+Author native declarations in **Library > Configuration**. On the same page,
+select **Declaration diagnostics** to inspect configured intent. A device can advertise
+support for a declaration type without supporting every key in its payload.
+BrewMDM checks both the type advertisement and the pinned Apple support rules
+for the target and the keys used. Assignment alone does not put an unsupported
+revision in a device's manifest. Use the [DDM support matrix](../../mdm-declarative-support.md)
+for release and seed eligibility, key restrictions and the evidence behind them.
+
+Use the device's declaration view to distinguish current device reports from
+configured intent. For configurations governed by an activation, the device
+judges the activation and reports its status. Management declarations are the
+exception: see the [Apple MDM operator notes](../../operator-guide.md#apple-mdm)
+for why an inactive management declaration can still be valid.
+
+## Account updates and profile transitions
+
+Review the editor's account notes before you save a change to CalDAV, CardDAV,
+Exchange, Google, LDAP, Mail or Subscribed Calendar. Apple defines which
+properties can cause the device to recreate the account. These depend on the
+account type and can include server details, the account identity or values
+in referenced assets. Mail has different rules on macOS. Recreation discards
+local account data and reloads data from the server.
+
+When you move a profile-installed account to a declaration, the device must
+find exactly one MDM-installed profile account of that type with matching
+properties. With no match or multiple matches, the device does not transfer
+control of the existing account. A successful transfer leaves the data in
+place and lets the declaration control the account after you remove the
+profile. BrewMDM cannot compare the device's profile accounts or confirm a
+match before you save. Check the account on an eligible device before
+withdrawing the profile. For an example of Apple's matching rules, see the
+[Mail account schema](https://github.com/apple/device-management/blob/4247d8083a5d86f9e10df303ba5f60d7e5f48f3c/declarative/declarations/configurations/account.mail.yaml).
+
+## Template variables
+
+You can put template placeholders in string values across configuration
+profiles (including macOS custom preference payloads), native DDM declarations
+(configurations, assets, management and activations) and imperative managed app
+configurations (`Settings` `ApplicationConfiguration`, `InstallApplication` and
+`InstallEnterpriseApplication`).
+
+| Variable | Value on the assigned device |
+| --- | --- |
+| `{{serial_number}}`, `{{hardware_udid}}` | Serial number and hardware UDID from MDM enrolment. |
+| `{{device_name}}` | Device name from an acknowledged Device Information response. |
+| `{{user_name}}`, `{{user_email}}` | Linked directory user's display name (or directory account name) and verified contact email. |
+| `{{department}}`, `{{location}}`, `{{asset_tag}}` | Device details entered by an operator. |
+| `{{custom_attribute:definition-id}}` | Current value for that attribute definition (agent report, current script report or admin-set value). Replace `definition-id` with the attribute's UUID. |
+
+Directory users, device details and endpoint custom attributes require a
+verified link between the MDM device channel and the managed endpoint, not an
+inferred correlation. Admin-set custom attributes stored directly on an
+agentless enrolment resolve without an agent correlation. A typed custodian
+label or a directory username that looks like an email is not an email source.
+
+BrewMDM keeps the stored template unchanged and expands placeholders only when
+the target device fetches the item. Expanded values are escaped for the target
+format (XML in profiles and managed app configuration plists, JSON in
+declarations) and are not written to logs, audit rows, evidence or readbacks.
+Profiles that contain placeholders are routed through the imperative
+`InstallProfile` command even on DDM-capable targets, and the static profile
+host refuses any templated profile. Hosted `com.apple.asset.data` files that
+contain placeholders in text, JSON, XML or plist media types are refused at
+both declaration fetch and asset download rather than serving literal
+placeholders.
+
+If any placeholder cannot be resolved (a missing value, an unknown or unclosed
+variable, or a value that itself contains `{{`), delivery is refused for that
+target and literal placeholder text is never sent:
+
+- Declaration fetches refuse with `declaration-variable-unresolved`.
+- Queued profile commands park with `profile-variable-unresolved`.
+- Queued managed app configuration commands park with
+  `app-config-variable-unresolved`.
+
+[Service certificates](../../mdm-service-certificates.md#user-channel) use their
+own closed template set on the device and macOS user channels, where
+`{{user_email}}` resolves for both SCEP and ACME once a directory user is
+linked to the device. A variable value change alone does not prompt devices to
+re-fetch a declaration revision or profile they already hold.
+
+## OS updates: settings, deadlines and currency are separate
+
+- **Software update settings** govern behaviour such as deferrals and
+  notifications. An enrolment cannot receive two different settings
+  declarations, but settings can coexist with enforcement.
+- **Specific enforcement** names an OS version, optionally a build, and a
+  deadline in the device's local time. Two declarations cannot enforce the
+  same target on the same enrolment. A build change does not let a replacement
+  move a deadline later for the same OS version. A cohort change that needs an
+  extension must go through the explicit, audited acknowledgement for that
+  change.
+- **OS currency** assesses a reported version against a catalogue floor for
+  the device's hardware. It also covers iPhone and iPad, and can be unknown
+  when evidence is missing. It neither publishes a target nor installs one.
+
+**Compliance > OS updates** resolves each cohort's intent against ordinary
+releases in Apple's public or managed catalogue, using the members' hardware
+to determine what they can install. The delay sets the enforcement deadline,
+not when the update is offered. Missing catalogue or hardware evidence does
+not justify guessing a new target.
+
+Macs retain their laptop and server cohorts and the **Cohorts** publication
+step. For iPhone and iPad, review and publish the stored hardware group from
+**OS updates**. These devices need supervised device enrolment, iOS or iPadOS
+17 or later, and declarative management with reported support. User Enrolment
+and unsupervised devices are not eligible for this workflow.
+
+A saved resolution does not reach a device until publication. Neither
+publication nor a pending declaration proves installation. Use the device's
+reported OS and installation status to see what happened.
+
+## Beta programme scope
+
+A beta policy controls participation in AppleSeed for IT. Requiring a
+programme on an enrolled device leaves the choice of OS build separate.
+BrewMDM stores the programme token for you. Keep it out of ordinary declarations.
+See [Apple beta support](../../apple-beta-support.md) for the supported schemas.
+
+1. As an Owner, open **Devices > Enrolment > Automated** and choose
+   **Sync ADE devices**. After a successful sync BrewMDM checks which
+   programmes Apple offers your organisation. A failed lookup keeps the
+   last list. An empty list or disabled access retires the programmes.
+2. On an active organisation-owned enrolment, open **Configuration > Apple
+   beta policy**. Check **Programme status**. The device needs declarative
+   management and support for the selected setting.
+3. Choose a **Beta policy**. **Offer** lets the person decide. **Require**
+   enrols the device in the programme. **Disallow** turns off participation.
+   A Mac needs supervision. An unsupervised, device-enrolled iPhone or iPad
+   can receive an offer only.
+4. For **Offer** or **Require**, select the **Beta programme**. Choose
+   **Save choice**. To remove the policy, select **Withdraw**, then
+   **Withdraw choice**.
+
+Check `softwareupdate.beta-enrollment` for participation. Check the OS
+version and build separately to see what the device installed.
+
+### Require a build during Mac setup
+
+Before an assigned Mac enrols, open **Overview** on its automated enrolment
+record. Under **Apple beta policy**, select **Require**, choose the programme
+and enter both **Minimum macOS version** and **Minimum build**. Choose
+**Save choice**. Setup Assistant requests that build during enrolment.
+Save the choice again after enrolment to deliver the programme policy.
+
+Enforce-latest does not select a beta build from programme participation.

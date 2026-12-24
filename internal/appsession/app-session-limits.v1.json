@@ -1,0 +1,17 @@
+{
+  "formatVersion": 1,
+  "bootstrapMaxBytes": 512,
+  "sessionTokenMaxBytes": 512,
+  "requestMaxBytes": 4096,
+  "bootstrapLifetimeSeconds": 86400,
+  "sessionLifetimeSeconds": 2592000,
+  "unreceivedSessionSeconds": 900,
+  "deviceAttempts": 5,
+  "deviceWindowSeconds": 600,
+  "refusalAuditRows": 5,
+  "refusalAuditWindowSeconds": 600,
+  "trackedLimiterKeys": 10000,
+  "appVersionMaxBytes": 64,
+  "responseMaxBytes": 262144,
+  "noticesListed": 50
+}

@@ -1,0 +1,8 @@
+{{/* Subject: A new sign-in method was added */}}
+{{define "content"}}<p class="t-body" style="margin:0 0 20px;font-family:Geist, -apple-system, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:16px;line-height:26px;mso-line-height-rule:exactly;color:#343b45;">{{.Summary}}</p><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="width:100%;margin:0 0 20px;border-collapse:collapse;">{{range $i, $f := .Facts}}<tr>
+<td width="150" class="t-faint" style="width:150px;padding:9px 12px 9px 0;{{if $i}}border-top:1px solid #e0ded9;{{end}}font-family:Geist, -apple-system, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:13px;line-height:18px;mso-line-height-rule:exactly;color:#595e66;vertical-align:top;">{{$f.Label}}</td>
+<td class="t-ink" style="padding:9px 0;{{if $i}}border-top:1px solid #e0ded9;{{end}}font-family:'JetBrains Mono', 'SFMono-Regular', Consolas, 'Courier New', monospace;font-size:13px;line-height:18px;mso-line-height-rule:exactly;color:#11161f;vertical-align:top;">{{$f.Value}}</td>
+</tr>{{end}}</table><table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="width:100%;"><tr>
+<td class="rule" style="padding:4px 0 20px;border-top:1px solid #e0ded9;font-size:0;line-height:0;">&nbsp;</td></tr><tr>
+<td class="t-faint" style="font-family:Geist, -apple-system, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:13px;line-height:21px;mso-line-height-rule:exactly;color:#595e66;">{{.SafetyNote}}</td>
+</tr></table>{{end}}

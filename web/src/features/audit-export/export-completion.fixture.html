@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Audit export completion fixture</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module">
+      import { createElement, useState } from 'react'
+      import { flushSync } from 'react-dom'
+      import { createRoot } from 'react-dom/client'
+      import { MemoryRouter, useLocation, useNavigate } from 'react-router'
+      import { CapabilityProvider } from '../../auth/CapabilityContext'
+      import { AuditExportRoute } from './AuditExportPage'
+
+      const auditPath = '/activity/audit-export'
+      const apiPath = '/api/v1/audit-events'
+      const digest = 'b'.repeat(64)
+      const expiresAt = '2099-01-02T00:00:00Z'
+      const fixture = (window.auditFixture = {
+        requests: [],
+        downloads: [],
+        settled: 0,
+        reads: [],
+        settledReads: [],
+      })
+      const initialReads = Promise.withResolvers()
+      const initialTimeline = Promise.withResolvers()
+      const replacementReads = Promise.withResolvers()
+      const options = new URLSearchParams(location.search)
+      let activeSession = 'first'
+      fixture.releaseInitialReads = initialReads.resolve
+      fixture.releaseInitialTimeline = initialTimeline.resolve
+      fixture.releaseReplacementReads = replacementReads.resolve
+
+      async function auditRead(kind, url, signal, payload) {
+        const session = activeSession
+        const cursor = url.searchParams.get('cursor')
+        const record = { kind, session, cursor }
+        fixture.reads.push(record)
+        if (session === 'first' && options.has('holdInitialReads'))
+          await initialReads.promise
+        if (
+          session === 'first' &&
+          kind === 'timeline' &&
+          options.has('holdInitialTimeline')
+        )
+          await initialTimeline.promise
+        if (session === 'second' && options.has('holdReplacementReads'))
+          await replacementReads.promise
+        // Deliberately deliver an old answer even if its signal was aborted.
+        const response = Response.json(payload(session))
+        const readJSON = response.json.bind(response)
+        response.json = async () => {
+          const data = await readJSON()
+          setTimeout(() => {
+            fixture.settledReads.push({ ...record, aborted: !!signal?.aborted })
+          }, 0)
+          return data
+        }
+        return response
+      }
+      const release = Promise.withResolvers()
+      fixture.release = release.resolve
+      document.cookie = '__Host-brewmdm-csrf=fixture; Path=/; Secure'
+      const anchorClick = HTMLAnchorElement.prototype.click
+      HTMLAnchorElement.prototype.click = function () {
+        if (this.download) fixture.downloads.push(this.download)
+        else anchorClick.call(this)
+      }
+      window.fetch = async (path, init) => {
+        const url = new URL(path, location.origin)
+        if (url.pathname === `${apiPath}/timeline`) {
+          const actor = url.searchParams.get('actor')
+          const secondPage = url.searchParams.get('cursor') === 'fixture-next'
+          const hasMore = actor === null && !secondPage
+          return auditRead('timeline', url, init?.signal, (session) => ({
+            items:
+              session === 'second'
+                ? [
+                    {
+                      id: 'fixture-fresh',
+                      eventType: 'device.enrollment.approved',
+                      actorUserId: 'fixture-replacement-actor',
+                      actorUserName: 'Fixture replacement operator',
+                      actorDeviceId: null,
+                      subjectId: null,
+                      occurredAt: '2099-01-01T00:00:00Z',
+                    },
+                  ]
+                : actor === null
+                  ? [
+                      {
+                        id: secondPage ? 'fixture-second' : 'fixture-first',
+                        eventType: secondPage
+                          ? 'operation.created'
+                          : 'device.enrollment.approved',
+                        actorUserId: 'fixture-old-actor',
+                        actorUserName: 'Fixture prior operator',
+                        actorDeviceId: null,
+                        subjectId: null,
+                        occurredAt: '2099-01-01T00:00:00Z',
+                      },
+                    ]
+                  : [],
+            hasMore: session === 'first' && hasMore,
+            windowTruncated: false,
+            windowToken:
+              session === 'first'
+                ? `fixture-window-${actor ?? 'all'}`
+                : 'fixture-window-replacement',
+            nextCursor: session === 'first' && hasMore ? 'fixture-next' : '',
+          }))
+        }
+        if (url.pathname === `${apiPath}/people`)
+          return Response.json({
+            items: [
+              {
+                id: '11111111-1111-4111-8111-111111111111',
+                name: 'Fixture Auditor',
+              },
+            ],
+          })
+        if (url.pathname === `${apiPath}/export-event-types`)
+          return Response.json({ items: ['operation.created'] })
+        if (url.pathname === `${apiPath}/exports`)
+          return auditRead('history', url, init?.signal, (session) => ({
+            items: [
+              {
+                id: session === 'first' ? 'fixture-job' : 'fixture-fresh-job',
+                requestedByUserId:
+                  session === 'first'
+                    ? 'fixture-user'
+                    : 'fixture-replacement-user',
+                format: 'json',
+                scope: { eventTypes: [] },
+                rowCount: 0,
+                maximumRows: 10_000,
+                truncated: false,
+                state: 'available',
+                createdAt: '2099-01-01T00:00:00Z',
+                expiresAt,
+              },
+            ],
+          }))
+        const create =
+          url.pathname === `${apiPath}/export` && init?.method === 'POST'
+        if (create || url.pathname.startsWith(`${apiPath}/exports/`)) {
+          fixture.requests.push(
+            create
+              ? JSON.parse(init.body).scope
+              : url.pathname.split('/').at(-1),
+          )
+          await release.promise
+          if (options.has('failDownload'))
+            return new Response(null, { status: 503 })
+          const response = new Response('[]', {
+            status: create ? 201 : 200,
+            headers: {
+              'Content-Disposition':
+                'attachment; filename="fixture-audit.json"',
+              'X-BrewMDM-Audit-Evidence-Digest': digest,
+              'X-BrewMDM-Audit-Row-Count': '0',
+              'X-BrewMDM-Audit-Maximum-Rows': '10000',
+              'X-BrewMDM-Audit-Truncated': 'false',
+              'X-BrewMDM-Audit-Expires-At': expiresAt,
+            },
+          })
+          const readBlob = response.blob.bind(response)
+          response.blob = async () => {
+            const blob = await readBlob()
+            // The calling promise continuations run before this next task.
+            setTimeout(() => {
+              fixture.settled++
+            }, 0)
+            return blob
+          }
+          return response
+        }
+        return new Response(null, { status: 404 })
+      }
+
+      function Fixture() {
+        const [sessionIdentity, setSession] = useState({ label: 'first' })
+        const [allowed, setAllowed] = useState(true)
+        const location = useLocation()
+        const navigate = useNavigate()
+        fixture.replaceSession = () => {
+          activeSession = 'second'
+          flushSync(() => setSession({ label: 'second' }))
+        }
+        fixture.revokeExport = () => setAllowed(false)
+        fixture.leaveAudit = () => navigate('/fixture-away')
+        fixture.reopenAudit = () =>
+          navigate(`${location.pathname}${location.search}`)
+        return createElement(
+          CapabilityProvider,
+          {
+            role: 'auditor',
+            ownerAuthority: false,
+            sessionIdentity,
+            capabilities: allowed
+              ? ['audit.read', 'audit.export']
+              : ['audit.read'],
+          },
+          createElement(
+            'output',
+            { 'aria-label': 'Fixture session' },
+            sessionIdentity.label,
+          ),
+          createElement(
+            'output',
+            { 'aria-label': 'Fixture route' },
+            location.key,
+          ),
+          location.pathname === auditPath
+            ? createElement(AuditExportRoute)
+            : createElement('h1', null, 'Outside audit'),
+        )
+      }
+
+      createRoot(document.getElementById('root')).render(
+        createElement(
+          MemoryRouter,
+          { initialEntries: [auditPath] },
+          createElement(Fixture),
+        ),
+      )
+    </script>
+  </body>
+</html>

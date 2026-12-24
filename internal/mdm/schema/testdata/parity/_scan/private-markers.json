@@ -1,0 +1,75 @@
+{
+  "version": 2,
+  "note": "Placeholder-only denylist for the parity fixtures. Generic, case-insensitive patterns; no real tenant name. Real private literals are supplied at run time through BREWMDM_PARITY_PRIVATE_MARKERS (a path to a file kept outside the repository, one literal per line) and are never committed. An allow rule passes a token only if it matches and its unless pattern does not.",
+  "patterns": [
+    {
+      "name": "email address",
+      "regex": "[a-z0-9._%+-]+@[a-z0-9-]+(?:\\.[a-z0-9-]+)+",
+      "allow": [
+        {
+          "match": "@(?:[a-z0-9-]+\\.)*example\\.(?:com|org|net|test)$"
+        }
+      ]
+    },
+    {
+      "name": "uuid",
+      "regex": "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}",
+      "allow": []
+    },
+    {
+      "name": "reverse-DNS identifier",
+      "regex": "\\b[a-z]{2,63}\\.[a-z0-9][a-z0-9-]*(?:\\.[a-z0-9][a-z0-9-]*)*",
+      "allow": [
+        {
+          "match": "^com\\.apple\\.[a-z0-9._-]+$",
+          "unless": "\\.(?:com|net|org|io|co|edu|gov|me|us|uk|de|eu|ai|nl|fr|jp|au|ca|ch|se|no|fi|dk|es|it|pl|ru|cn|in|br|mx|info|biz|xyz|cloud|tech|online|site|app|dev|local|internal|corp|lan|intranet|home)$|\\.(?:com|net|org|io|co|edu|gov|ai)\\."
+        },
+        {
+          "match": "^com\\.example\\.[a-z0-9-]+(?:\\.[a-z0-9-]+)*$",
+          "unless": "\\.(?:com|net|org|io|co|edu|gov|me|us|uk|de|eu|ai|nl|fr|jp|au|ca|ch|se|no|fi|dk|es|it|pl|ru|cn|in|br|mx|info|biz|xyz|cloud|tech|online|site|app|dev|local|internal|corp|lan|intranet|home)$|\\.(?:com|net|org|io|co|edu|gov|ai)\\."
+        },
+        {
+          "match": "^(?:[a-z0-9-]+\\.)*example\\.(?:test|com|org|net)$"
+        },
+        {
+          "match": "^(?:settings\\.)?mdmoptions(?:\\.[a-z0-9]+)*$"
+        },
+        {
+          "match": "^extensiondata\\.[a-z0-9]+$"
+        }
+      ]
+    },
+    {
+      "name": "hostname",
+      "regex": "\\b(?:[a-z0-9-]+\\.)+(?:com|net|org|io|co|edu|gov|me|us|uk|de|eu|ai|nl|fr|jp|au|ca|ch|se|no|fi|dk|es|it|pl|ru|cn|in|br|mx|info|biz|xyz|cloud|tech|online|site|app|dev|local|internal|corp|lan|intranet|home)\\b(?:\\.[a-z0-9-]+)*",
+      "allow": [
+        {
+          "match": "^com\\.apple\\.[a-z0-9._-]+$",
+          "unless": "\\.(?:com|net|org|io|co|edu|gov|me|us|uk|de|eu|ai|nl|fr|jp|au|ca|ch|se|no|fi|dk|es|it|pl|ru|cn|in|br|mx|info|biz|xyz|cloud|tech|online|site|app|dev|local|internal|corp|lan|intranet|home)$|\\.(?:com|net|org|io|co|edu|gov|ai)\\."
+        },
+        {
+          "match": "^com\\.example\\.[a-z0-9-]+(?:\\.[a-z0-9-]+)*$",
+          "unless": "\\.(?:com|net|org|io|co|edu|gov|me|us|uk|de|eu|ai|nl|fr|jp|au|ca|ch|se|no|fi|dk|es|it|pl|ru|cn|in|br|mx|info|biz|xyz|cloud|tech|online|site|app|dev|local|internal|corp|lan|intranet|home)$|\\.(?:com|net|org|io|co|edu|gov|ai)\\."
+        },
+        {
+          "match": "^(?:[a-z0-9-]+\\.)*example\\.(?:test|com|org|net)$"
+        }
+      ]
+    },
+    {
+      "name": "IPv4 address",
+      "regex": "\\b(?:\\d{1,3}\\.){3}\\d{1,3}\\b",
+      "allow": [
+        {
+          "match": "^192\\.0\\.2\\."
+        },
+        {
+          "match": "^198\\.51\\.100\\."
+        },
+        {
+          "match": "^203\\.0\\.113\\."
+        }
+      ]
+    }
+  ]
+}

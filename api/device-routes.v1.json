@@ -1,0 +1,603 @@
+{
+  "about": [
+    "Every route that a device reaches on the server. Generated: run `just gen-device-routes`.",
+    "The environments repository checks its edge rules against the copy at the release it pins."
+  ],
+  "routes": [
+    {
+      "method": "GET",
+      "route": "/.well-known/com.apple.remotemanagement",
+      "path": "/.well-known/com.apple.remotemanagement"
+    },
+    {
+      "method": "GET",
+      "route": "/agent/v1/app-reporting/definition-files/scope",
+      "path": "/agent/v1/app-reporting/definition-files/scope"
+    },
+    {
+      "method": "GET",
+      "route": "/agent/v1/app-reporting/scope",
+      "path": "/agent/v1/app-reporting/scope"
+    },
+    {
+      "method": "GET",
+      "route": "/agent/v1/brew-configuration/effective",
+      "path": "/agent/v1/brew-configuration/effective"
+    },
+    {
+      "method": "GET",
+      "route": "/agent/v1/diagnostics/configuration",
+      "path": "/agent/v1/diagnostics/configuration"
+    },
+    {
+      "method": "GET",
+      "route": "/agent/v1/endpoint-log-stream/configuration",
+      "path": "/agent/v1/endpoint-log-stream/configuration"
+    },
+    {
+      "method": "GET",
+      "route": "/agent/v1/endpoint-update/packages/{manifestId}",
+      "path": "/agent/v1/endpoint-update/packages/3f2b9c1e-6a4d-4b8e-9c0f-1a2b3c4d5e6f"
+    },
+    {
+      "method": "GET",
+      "route": "/agent/v1/endpoint-update/resolve",
+      "path": "/agent/v1/endpoint-update/resolve"
+    },
+    {
+      "method": "GET",
+      "route": "/agent/v1/homebrew-mirror-assignment/effective",
+      "path": "/agent/v1/homebrew-mirror-assignment/effective"
+    },
+    {
+      "method": "GET",
+      "route": "/agent/v1/notices/pending-native-updates",
+      "path": "/agent/v1/notices/pending-native-updates"
+    },
+    {
+      "method": "GET",
+      "route": "/agent/v1/operations/stream",
+      "path": "/agent/v1/operations/stream"
+    },
+    {
+      "method": "GET",
+      "route": "/agent/v1/policy/effective",
+      "path": "/agent/v1/policy/effective"
+    },
+    {
+      "method": "GET",
+      "route": "/agent/v1/policy/root",
+      "path": "/agent/v1/policy/root"
+    },
+    {
+      "method": "GET",
+      "route": "/agent/v1/scripts/work",
+      "path": "/agent/v1/scripts/work"
+    },
+    {
+      "method": "GET",
+      "route": "/agent/v1/setup-progress",
+      "path": "/agent/v1/setup-progress"
+    },
+    {
+      "method": "GET",
+      "route": "/api/v1/agent/commands",
+      "path": "/api/v1/agent/commands"
+    },
+    {
+      "method": "GET",
+      "route": "/api/v1/agent/custom-attributes",
+      "path": "/api/v1/agent/custom-attributes"
+    },
+    {
+      "method": "GET",
+      "route": "/api/v1/agent/endpoint-secrets",
+      "path": "/api/v1/agent/endpoint-secrets"
+    },
+    {
+      "method": "GET",
+      "route": "/app/v1/device",
+      "path": "/app/v1/device"
+    },
+    {
+      "method": "GET",
+      "route": "/app/v1/notices",
+      "path": "/app/v1/notices"
+    },
+    {
+      "method": "GET",
+      "route": "/app/v1/organisation",
+      "path": "/app/v1/organisation"
+    },
+    {
+      "method": "GET",
+      "route": "/mdm/v1/account-driven/authenticate/{reference}",
+      "path": "/mdm/v1/account-driven/authenticate/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    },
+    {
+      "method": "GET",
+      "route": "/mdm/v1/account-driven/employee/callback",
+      "path": "/mdm/v1/account-driven/employee/callback"
+    },
+    {
+      "method": "GET",
+      "route": "/mdm/v1/acme/directory",
+      "path": "/mdm/v1/acme/directory"
+    },
+    {
+      "method": "GET",
+      "route": "/mdm/v1/acme/new-nonce",
+      "path": "/mdm/v1/acme/new-nonce"
+    },
+    {
+      "method": "GET",
+      "route": "/mdm/v1/ade/auth",
+      "path": "/mdm/v1/ade/auth"
+    },
+    {
+      "method": "GET",
+      "route": "/mdm/v1/ade/auth/callback",
+      "path": "/mdm/v1/ade/auth/callback"
+    },
+    {
+      "method": "GET",
+      "route": "/mdm/v1/ade/psso/authenticate/{reference}",
+      "path": "/mdm/v1/ade/psso/authenticate/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    },
+    {
+      "method": "GET",
+      "route": "/mdm/v1/ade/psso/callback",
+      "path": "/mdm/v1/ade/psso/callback"
+    },
+    {
+      "method": "GET",
+      "route": "/mdm/v1/applications/{manifestId}/manifest",
+      "path": "/mdm/v1/applications/0123456789abcdef0123456789abcdef/manifest"
+    },
+    {
+      "method": "GET",
+      "route": "/mdm/v1/package-catalogue/{deliveryId}/{expires}/{signature}/manifest.plist",
+      "path": "/mdm/v1/package-catalogue/3f2b9c1e-6a4d-4b8e-9c0f-1a2b3c4d5e6f/4102444800/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/manifest.plist"
+    },
+    {
+      "method": "GET",
+      "route": "/mdm/v1/package-catalogue/{deliveryId}/{expires}/{signature}/package.pkg",
+      "path": "/mdm/v1/package-catalogue/3f2b9c1e-6a4d-4b8e-9c0f-1a2b3c4d5e6f/4102444800/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA/package.pkg"
+    },
+    {
+      "method": "GET",
+      "route": "/mdm/v1/scep",
+      "path": "/mdm/v1/scep"
+    },
+    {
+      "method": "GET",
+      "route": "/mdm/v1/service-ca/acme/directory",
+      "path": "/mdm/v1/service-ca/acme/directory"
+    },
+    {
+      "method": "GET",
+      "route": "/mdm/v1/service-ca/acme/new-nonce",
+      "path": "/mdm/v1/service-ca/acme/new-nonce"
+    },
+    {
+      "method": "GET",
+      "route": "/mdm/v1/service-ca/issuers/{issuerId}/certificate",
+      "path": "/mdm/v1/service-ca/issuers/8a3c9d4e-1f2b-4c5d-9e6f-7a8b9c0d1e2f/certificate"
+    },
+    {
+      "method": "GET",
+      "route": "/mdm/v1/service-ca/issuers/{issuerId}/crl",
+      "path": "/mdm/v1/service-ca/issuers/8a3c9d4e-1f2b-4c5d-9e6f-7a8b9c0d1e2f/crl"
+    },
+    {
+      "method": "GET",
+      "route": "/mdm/v1/service-ca/scep",
+      "path": "/mdm/v1/service-ca/scep"
+    },
+    {
+      "method": "HEAD",
+      "route": "/mdm/v1/acme/new-nonce",
+      "path": "/mdm/v1/acme/new-nonce"
+    },
+    {
+      "method": "HEAD",
+      "route": "/mdm/v1/service-ca/acme/new-nonce",
+      "path": "/mdm/v1/service-ca/acme/new-nonce"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/app-reporting/definition-files",
+      "path": "/agent/v1/app-reporting/definition-files"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/app-reporting/patcher-progress",
+      "path": "/agent/v1/app-reporting/patcher-progress"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/app-reporting/pending-app",
+      "path": "/agent/v1/app-reporting/pending-app"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/authentication/challenges",
+      "path": "/agent/v1/authentication/challenges"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/authentication/session",
+      "path": "/agent/v1/authentication/session"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/brew-configuration/acknowledgements",
+      "path": "/agent/v1/brew-configuration/acknowledgements"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/brew-configuration/effective",
+      "path": "/agent/v1/brew-configuration/effective"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/catalogue/managed-items/query",
+      "path": "/agent/v1/catalogue/managed-items/query"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/catalogue/managed-items/requests",
+      "path": "/agent/v1/catalogue/managed-items/requests"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/catalogue/query",
+      "path": "/agent/v1/catalogue/query"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/catalogue/requests",
+      "path": "/agent/v1/catalogue/requests"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/catalogue/self-installs",
+      "path": "/agent/v1/catalogue/self-installs"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/command-analytics",
+      "path": "/agent/v1/command-analytics"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/command-analytics/user-origin",
+      "path": "/agent/v1/command-analytics/user-origin"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/device-facts",
+      "path": "/agent/v1/device-facts"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/device-key-rotation/challenges",
+      "path": "/agent/v1/device-key-rotation/challenges"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/device-key-rotation/complete",
+      "path": "/agent/v1/device-key-rotation/complete"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/endpoint-log-stream/batches",
+      "path": "/agent/v1/endpoint-log-stream/batches"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/endpoint-update/outcomes",
+      "path": "/agent/v1/endpoint-update/outcomes"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/endpoint-update/refusals",
+      "path": "/agent/v1/endpoint-update/refusals"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/endpoint-update/stages",
+      "path": "/agent/v1/endpoint-update/stages"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/enrollment/challenges",
+      "path": "/agent/v1/enrollment/challenges"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/enrollment/claims",
+      "path": "/agent/v1/enrollment/claims"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/enrollment/complete",
+      "path": "/agent/v1/enrollment/complete"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/homebrew-mirror-artefact-admission-grants",
+      "path": "/agent/v1/homebrew-mirror-artefact-admission-grants"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/homebrew-mirror-artefact-admissions",
+      "path": "/agent/v1/homebrew-mirror-artefact-admissions"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/homebrew-mirror-artefact-offers",
+      "path": "/agent/v1/homebrew-mirror-artefact-offers"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/homebrew-mirror-assignment/effective",
+      "path": "/agent/v1/homebrew-mirror-assignment/effective"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/homebrew-mirror-assignment/receipts",
+      "path": "/agent/v1/homebrew-mirror-assignment/receipts"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/inventory/homebrew/snapshots",
+      "path": "/agent/v1/inventory/homebrew/snapshots"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/notices/query",
+      "path": "/agent/v1/notices/query"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/notices/receipts",
+      "path": "/agent/v1/notices/receipts"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/operations/poll",
+      "path": "/agent/v1/operations/poll"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/operations/{operationId}/acknowledgements",
+      "path": "/agent/v1/operations/3f2b9c1e-6a4d-4b8e-9c0f-1a2b3c4d5e6f/acknowledgements"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/operations/{operationId}/failures",
+      "path": "/agent/v1/operations/3f2b9c1e-6a4d-4b8e-9c0f-1a2b3c4d5e6f/failures"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/operations/{operationId}/output-chunks",
+      "path": "/agent/v1/operations/3f2b9c1e-6a4d-4b8e-9c0f-1a2b3c4d5e6f/output-chunks"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/operations/{operationId}/results",
+      "path": "/agent/v1/operations/3f2b9c1e-6a4d-4b8e-9c0f-1a2b3c4d5e6f/results"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/operations/{operationId}/starts",
+      "path": "/agent/v1/operations/3f2b9c1e-6a4d-4b8e-9c0f-1a2b3c4d5e6f/starts"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/policy/application-acknowledgements",
+      "path": "/agent/v1/policy/application-acknowledgements"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/policy/homebrew/containment-reports",
+      "path": "/agent/v1/policy/homebrew/containment-reports"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/policy/trust-bootstrap",
+      "path": "/agent/v1/policy/trust-bootstrap"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/runtime-surface-status",
+      "path": "/agent/v1/runtime-surface-status"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/scripts/results",
+      "path": "/agent/v1/scripts/results"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/scripts/runs",
+      "path": "/agent/v1/scripts/runs"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/tap-trust-application-reports",
+      "path": "/agent/v1/tap-trust-application-reports"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/upgrade-safety/status",
+      "path": "/agent/v1/upgrade-safety/status"
+    },
+    {
+      "method": "POST",
+      "route": "/agent/v1/version-lock/application-receipts",
+      "path": "/agent/v1/version-lock/application-receipts"
+    },
+    {
+      "method": "POST",
+      "route": "/api/v1/agent/commands",
+      "path": "/api/v1/agent/commands"
+    },
+    {
+      "method": "POST",
+      "route": "/api/v1/agent/custom-attributes",
+      "path": "/api/v1/agent/custom-attributes"
+    },
+    {
+      "method": "POST",
+      "route": "/api/v1/agent/dependency-edges",
+      "path": "/api/v1/agent/dependency-edges"
+    },
+    {
+      "method": "POST",
+      "route": "/api/v1/agent/endpoint-secrets",
+      "path": "/api/v1/agent/endpoint-secrets"
+    },
+    {
+      "method": "POST",
+      "route": "/api/v1/agent/install-candidate-licence-evidence",
+      "path": "/api/v1/agent/install-candidate-licence-evidence"
+    },
+    {
+      "method": "POST",
+      "route": "/app/v1/notices/{id}/read",
+      "path": "/app/v1/notices/3f2b9c1e-6a4d-4b8e-9c0f-1a2b3c4d5e6f/read"
+    },
+    {
+      "method": "POST",
+      "route": "/app/v1/session",
+      "path": "/app/v1/session"
+    },
+    {
+      "method": "POST",
+      "route": "/mdm/v1/account-driven/enrol",
+      "path": "/mdm/v1/account-driven/enrol"
+    },
+    {
+      "method": "POST",
+      "route": "/mdm/v1/acme/account/{acmeId}",
+      "path": "/mdm/v1/acme/account/8a3c9d4e-1f2b-4c5d-9e6f-7a8b9c0d1e2f"
+    },
+    {
+      "method": "POST",
+      "route": "/mdm/v1/acme/authz/{acmeId}",
+      "path": "/mdm/v1/acme/authz/8a3c9d4e-1f2b-4c5d-9e6f-7a8b9c0d1e2f"
+    },
+    {
+      "method": "POST",
+      "route": "/mdm/v1/acme/cert/{acmeId}",
+      "path": "/mdm/v1/acme/cert/8a3c9d4e-1f2b-4c5d-9e6f-7a8b9c0d1e2f"
+    },
+    {
+      "method": "POST",
+      "route": "/mdm/v1/acme/chall/{acmeId}",
+      "path": "/mdm/v1/acme/chall/8a3c9d4e-1f2b-4c5d-9e6f-7a8b9c0d1e2f"
+    },
+    {
+      "method": "POST",
+      "route": "/mdm/v1/acme/new-account",
+      "path": "/mdm/v1/acme/new-account"
+    },
+    {
+      "method": "POST",
+      "route": "/mdm/v1/acme/new-order",
+      "path": "/mdm/v1/acme/new-order"
+    },
+    {
+      "method": "POST",
+      "route": "/mdm/v1/acme/order/{acmeId}",
+      "path": "/mdm/v1/acme/order/8a3c9d4e-1f2b-4c5d-9e6f-7a8b9c0d1e2f"
+    },
+    {
+      "method": "POST",
+      "route": "/mdm/v1/acme/order/{acmeId}/finalize",
+      "path": "/mdm/v1/acme/order/8a3c9d4e-1f2b-4c5d-9e6f-7a8b9c0d1e2f/finalize"
+    },
+    {
+      "method": "POST",
+      "route": "/mdm/v1/ade/enroll",
+      "path": "/mdm/v1/ade/enroll"
+    },
+    {
+      "method": "POST",
+      "route": "/mdm/v1/scep",
+      "path": "/mdm/v1/scep"
+    },
+    {
+      "method": "POST",
+      "route": "/mdm/v1/service-ca/acme/account/{acmeId}",
+      "path": "/mdm/v1/service-ca/acme/account/8a3c9d4e-1f2b-4c5d-9e6f-7a8b9c0d1e2f"
+    },
+    {
+      "method": "POST",
+      "route": "/mdm/v1/service-ca/acme/authz/{acmeId}",
+      "path": "/mdm/v1/service-ca/acme/authz/8a3c9d4e-1f2b-4c5d-9e6f-7a8b9c0d1e2f"
+    },
+    {
+      "method": "POST",
+      "route": "/mdm/v1/service-ca/acme/cert/{acmeId}",
+      "path": "/mdm/v1/service-ca/acme/cert/8a3c9d4e-1f2b-4c5d-9e6f-7a8b9c0d1e2f"
+    },
+    {
+      "method": "POST",
+      "route": "/mdm/v1/service-ca/acme/chall/{acmeId}",
+      "path": "/mdm/v1/service-ca/acme/chall/8a3c9d4e-1f2b-4c5d-9e6f-7a8b9c0d1e2f"
+    },
+    {
+      "method": "POST",
+      "route": "/mdm/v1/service-ca/acme/new-account",
+      "path": "/mdm/v1/service-ca/acme/new-account"
+    },
+    {
+      "method": "POST",
+      "route": "/mdm/v1/service-ca/acme/new-order",
+      "path": "/mdm/v1/service-ca/acme/new-order"
+    },
+    {
+      "method": "POST",
+      "route": "/mdm/v1/service-ca/acme/order/{acmeId}",
+      "path": "/mdm/v1/service-ca/acme/order/8a3c9d4e-1f2b-4c5d-9e6f-7a8b9c0d1e2f"
+    },
+    {
+      "method": "POST",
+      "route": "/mdm/v1/service-ca/acme/order/{acmeId}/finalize",
+      "path": "/mdm/v1/service-ca/acme/order/8a3c9d4e-1f2b-4c5d-9e6f-7a8b9c0d1e2f/finalize"
+    },
+    {
+      "method": "POST",
+      "route": "/mdm/v1/service-ca/scep",
+      "path": "/mdm/v1/service-ca/scep"
+    },
+    {
+      "method": "POST",
+      "route": "/mdm/v1/watch/enrol",
+      "path": "/mdm/v1/watch/enrol"
+    },
+    {
+      "method": "PUT",
+      "route": "/agent/v1/command-analytics/user-origin/status",
+      "path": "/agent/v1/command-analytics/user-origin/status"
+    },
+    {
+      "method": "PUT",
+      "route": "/agent/v1/scripts/status",
+      "path": "/agent/v1/scripts/status"
+    },
+    {
+      "method": "PUT",
+      "route": "/mdm/v1/checkin",
+      "path": "/mdm/v1/checkin"
+    },
+    {
+      "method": "PUT",
+      "route": "/mdm/v1/connect",
+      "path": "/mdm/v1/connect"
+    }
+  ]
+}

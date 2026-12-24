@@ -1,0 +1,49 @@
+{
+  "id": "sc-08-extensible-sso-macos",
+  "rows": [
+    "SC-08"
+  ],
+  "description": "Platform SSO profile payload; the free-form ExtensionData dictionary is present but empty (see the vendor-data refusal).",
+  "kind": "profile",
+  "target": {
+    "os": "macOS",
+    "osVersion": "26.4",
+    "channel": "device",
+    "enrollment": "supervised",
+    "scope": "system",
+    "platform": "macos",
+    "modelFamily": "Mac",
+    "supervisionKnown": true,
+    "supervised": true,
+    "ade": false
+  },
+  "payloads": [
+    {
+      "type": "com.apple.extensiblesso",
+      "content": {
+        "ExtensionData": {},
+        "ExtensionIdentifier": "example-extensionidentifier",
+        "PlatformSSO": {
+          "AuthenticationMethod": "Password",
+          "EnableAuthorization": false,
+          "EnableRegistrationDuringSetup": false,
+          "NewUserAuthorizationMode": "Standard",
+          "TokenToUserMapping": {
+            "AccountName": "example-accountname",
+            "FullName": "example-fullname"
+          },
+          "UseSharedDeviceKeys": false,
+          "UserAuthorizationMode": "Standard"
+        },
+        "RegistrationToken": "example-registrationtoken",
+        "ScreenLockedBehavior": "Cancel",
+        "TeamIdentifier": "EXAMPLETEAM",
+        "Type": "Credential",
+        "URLs": [
+          "https://parity.example.test/url"
+        ]
+      }
+    }
+  ],
+  "expect": "accept"
+}

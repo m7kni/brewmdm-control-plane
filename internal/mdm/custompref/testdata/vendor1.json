@@ -1,0 +1,10 @@
+{
+  "profileIdentifier": "com.example.fixture.vendor1",
+  "displayName": "Vendor 1 placeholder",
+  "domain": "com.example.vendor1",
+  "values": {
+    "boolKey1": true,
+    "stringKey1": "placeholder-token-0001",
+    "boolKey2": false
+  }
+}

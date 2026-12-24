@@ -1,0 +1,303 @@
+/* Device record, layout A: a flat identity row, one facts bar and the tabs sit
+   above every tab body. Every grid and flex child can shrink (min-width: 0)
+   and every long value wraps, so text never leaves its container from 1024 px up. */
+.device-record,
+.device-record__summary,
+.device-record__body {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.device-record__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  min-width: 0;
+  color: var(--color-fg-default);
+}
+
+.device-record__identity {
+  display: grid;
+  flex: 1 1 18rem;
+  justify-items: start;
+  gap: var(--space-1);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.device-record__title {
+  max-width: 100%;
+  margin: 0;
+  color: inherit;
+  font-size: var(--font-size-xl);
+  font-weight: var(--font-weight-bold);
+  letter-spacing: -0.02em;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.device-record__subtitle {
+  max-width: 100%;
+  margin: 0;
+  color: var(--color-fg-soft);
+  font-size: var(--font-size-sm);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.device-record__channels .ui-badge {
+  max-width: 100%;
+  color: var(--color-fg-default);
+  background: var(--color-bg-hover);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.device-record__summary > .device-record__facts {
+  padding: var(--space-2) 0;
+  border-block: var(--console-hairline) solid var(--color-border-default);
+}
+
+.device-record__facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+  gap: var(--space-2) var(--space-4);
+  min-width: 0;
+  margin: 0;
+}
+
+.device-record__fact {
+  display: grid;
+  gap: 0;
+  min-width: 0;
+}
+
+.device-record__fact dt {
+  color: var(--color-fg-soft);
+  font-size: var(--font-size-xs);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.device-record__fact dd {
+  min-width: 0;
+  margin: 0;
+  font-weight: var(--font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-fg-default);
+  overflow-wrap: anywhere;
+}
+
+.device-record__identifier {
+  margin-block: var(--space-2);
+  overflow-wrap: anywhere;
+}
+
+.device-record__channels,
+.device-record__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  min-width: 0;
+}
+
+.device-record__actions {
+  justify-content: flex-end;
+}
+
+/* The Actions disclosure is a compact menu, not a column of full-width buttons. */
+.device-record__action-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr));
+  gap: var(--space-2) var(--space-3);
+  padding: 0;
+  list-style: none;
+}
+
+.device-record__action-grid > li {
+  min-width: 0;
+}
+
+.device-record__action-grid p,
+.device-record__inventory-grid p {
+  margin-block: var(--space-1);
+  font-size: var(--font-size-xs);
+  overflow-wrap: anywhere;
+}
+
+.device-record__inventory-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+}
+
+.device-record__group-list {
+  padding: 0;
+  list-style: none;
+}
+
+.device-record__control-row,
+.device-record [data-enrolment-section='details'] > .ui-panel > form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.device-record
+  [data-enrolment-section='details']
+  > .ui-panel
+  > form
+  > .ui-field {
+  flex-basis: 100%;
+}
+
+.device-record [data-enrolment-section] > .ui-panel > [data-slot='button'] {
+  justify-self: start;
+}
+
+.device-record__group-list > li + li {
+  margin-block-start: var(--space-2);
+}
+
+/* A secondary tab names its groups of panels and links to each. */
+.device-record__jumps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  min-width: 0;
+}
+
+.device-record__group {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  scroll-margin-block-start: var(--space-3);
+}
+
+/* A group whose panels all have nothing to show keeps no lone title. */
+.device-record__group:not(
+  :has(> :not(.device-record__group-title):not(:empty))
+) {
+  display: none;
+}
+
+.device-record__group-title {
+  margin: 0;
+  color: var(--color-fg-soft);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+}
+
+/* The Overview: the record's own sections beside two short summaries. */
+.device-record__overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.device-record__overview-main,
+.device-record__overview-side {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.device-record__summary-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  min-width: 0;
+}
+
+.device-record__summary-heading h2 {
+  min-width: 0;
+  margin: 0;
+  font-size: var(--font-size-lg);
+  overflow-wrap: anywhere;
+}
+
+.device-record__summary-list {
+  display: grid;
+  gap: 0;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.device-record__summary-list > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-1) var(--space-3);
+  min-width: 0;
+  padding-block: var(--space-2);
+  border-block-end: var(--console-hairline) solid var(--color-border-default);
+}
+
+.device-record__summary-list > li:last-child {
+  border-block-end: 0;
+}
+
+.device-record__summary-list > li > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.device-record__summary-list .device-record__summary-label {
+  color: var(--color-fg-soft);
+  font-size: var(--font-size-sm);
+}
+
+/* Long identifiers, hostnames and labels wrap inside the record body. */
+.device-record__body :where(dd, dt, td, th, p, li, h2, h3, code, summary) {
+  overflow-wrap: anywhere;
+}
+
+.device-record__body :where(.ui-panel, section, form, details, fieldset) {
+  min-width: 0;
+}
+
+.device-record__body .ui-table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+@media (min-width: 44rem) {
+  .device-record__inventory-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 70rem) {
+  .device-record__inventory-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 80rem) {
+  .device-record__overview {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 24rem);
+  }
+}
+
+@media (max-width: 39.99rem) {
+  .device-record__identity,
+  .device-record__actions {
+    width: 100%;
+  }
+
+  .device-record__actions {
+    justify-content: flex-start;
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "format": "brewmdm.macos-baseline.diff.v1",
+  "from": {
+    "revision": "2026.10.2",
+    "digest": "sha256:4f50e697f4db69cebe4811b4319df4c6294b0c4be4cb3a0141c161b719750968"
+  },
+  "to": {
+    "revision": "2026.11.1",
+    "digest": "sha256:31195160057e8714f67fa34e0ccbf4e4ec5522d561c3be9d4e1786605b25dbeb"
+  },
+  "entries": [
+    {
+      "key": "laptop/content-caching",
+      "change": "added",
+      "to": "scoped-exception"
+    },
+    {
+      "key": "laptop/managed-preferences",
+      "change": "changed",
+      "fields": [
+        "unsupported"
+      ],
+      "from": "unsupported",
+      "to": "unsupported"
+    },
+    {
+      "key": "server/content-caching",
+      "change": "withdrawn",
+      "from": "scoped-exception"
+    },
+    {
+      "key": "server/firewall",
+      "change": "changed",
+      "fields": [
+        "disposition",
+        "route",
+        "payloadType",
+        "channel",
+        "scope",
+        "enrollment",
+        "osFloor",
+        "editor",
+        "evidence",
+        "keys",
+        "exception"
+      ],
+      "from": "supported",
+      "to": "scoped-exception"
+    },
+    {
+      "key": "server/screen-lock",
+      "change": "changed",
+      "fields": [
+        "keys"
+      ],
+      "from": "supported",
+      "to": "supported"
+    }
+  ]
+}

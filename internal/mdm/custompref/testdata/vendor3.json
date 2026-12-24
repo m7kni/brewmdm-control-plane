@@ -1,0 +1,33 @@
+{
+  "profileIdentifier": "com.example.fixture.vendor3",
+  "displayName": "Vendor 3 placeholder",
+  "domain": "com.example.vendor3",
+  "values": {
+    "nestedDict1": {
+      "nestedDict2": {
+        "intKey1": 1,
+        "realKey1": 0.25,
+        "boolKey1": false
+      },
+      "arrayKey1": [
+        {
+          "stringKey1": "app.one",
+          "boolKey2": true,
+          "stringKey2": "stable"
+        },
+        {
+          "stringKey1": "app.two",
+          "boolKey2": false,
+          "arrayKey2": [
+            "a",
+            "b",
+            [
+              1,
+              2.5
+            ]
+          ]
+        }
+      ]
+    }
+  }
+}

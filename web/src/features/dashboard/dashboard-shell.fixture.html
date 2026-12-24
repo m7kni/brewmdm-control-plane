@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <title>Mounted Dashboard and shell health fixture</title>
+  <div id="root"></div>
+  <script type="module">
+    import { createElement } from 'react'
+    import { createRoot } from 'react-dom/client'
+    import { Link, MemoryRouter, Route, Routes } from 'react-router'
+    import {
+      HealthBanner,
+      PlatformHealthProvider,
+      ShellHealthPill,
+    } from '../../app/HealthBanner.tsx'
+    import { ShellHealthReadsProvider } from '../../app/shell-health-reads.tsx'
+    import { CapabilityProvider } from '../../auth/CapabilityContext.tsx'
+    import { DashboardPage } from './DashboardPage.tsx'
+
+    const owner = new URLSearchParams(location.search).has('owner')
+    createRoot(document.getElementById('root')).render(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(
+          CapabilityProvider,
+          {
+            role: owner ? 'owner' : 'operator',
+            ownerAuthority: owner,
+            sessionIdentity: {},
+            capabilities: owner
+              ? ['fleet.read', 'device.approve', 'access.read', 'access.mutate']
+              : ['fleet.read'],
+          },
+          createElement(
+            ShellHealthReadsProvider,
+            null,
+            createElement(
+              PlatformHealthProvider,
+              null,
+              createElement(ShellHealthPill),
+              createElement(HealthBanner),
+              createElement(Link, { to: '/away' }, 'Leave Dashboard'),
+              createElement(
+                Routes,
+                null,
+                createElement(Route, {
+                  path: '/',
+                  element: createElement(DashboardPage),
+                }),
+                createElement(Route, {
+                  path: '/away',
+                  element: createElement('h1', null, 'Other console page'),
+                }),
+              ),
+            ),
+          ),
+        ),
+      ),
+    )
+  </script>
+</html>

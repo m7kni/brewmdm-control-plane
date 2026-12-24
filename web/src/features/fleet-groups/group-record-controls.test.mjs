@@ -1,0 +1,718 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { chromium, expect } from '@playwright/test'
+import { createServer } from 'vite'
+import { browserLaunchOptions } from '../../../e2e/fixtures/browser-network-isolation.ts'
+
+const groupId = '11111111-1111-4111-8111-111111111111'
+const actorId = '22222222-2222-4222-8222-222222222222'
+const zebraId = '33333333-3333-4333-8333-333333333333'
+const alpineId = '44444444-4444-4444-8444-444444444444'
+const unknownId = '55555555-5555-4555-8555-555555555555'
+const saved = '2026-12-01T10:00:00Z'
+const group = {
+  id: groupId,
+  name: 'Fixture roster',
+  description: null,
+  kind: 'static',
+  ownership: null,
+  currentRevision: 22,
+  memberCount: 3,
+  endpointCount: 3,
+  createdAt: saved,
+  updatedAt: saved,
+}
+const apiPath = `/api/v1/device-groups/${groupId}`
+const endpointMembers = [
+  {
+    endpointId: zebraId,
+    name: 'Zebra Mac',
+    platform: 'macos',
+    liveness: 'stale',
+  },
+  {
+    endpointId: alpineId,
+    name: 'Alpine Mac',
+    platform: 'macos',
+    liveness: 'current',
+  },
+]
+const assignments = [
+  { id: zebraId, kind: 'profile', name: 'Zebra toolkit', relation: 'included' },
+  { id: alpineId, kind: 'app', name: 'Alpine toolkit', relation: 'excluded' },
+]
+
+const settings = Array.from({ length: 40 }, (_, index) => ({
+  key: `fixture.interval${index}`,
+  label: `Fixture setting ${index}`,
+  scope: 'Whole fleet',
+  group: 'push-certificate',
+  groupLabel: 'Push certificate',
+  description: 'A synthetic runtime setting.',
+  effect: null,
+  kind: 'integer',
+  unit: 'seconds',
+  minimum: null,
+  maximum: null,
+  maxItems: null,
+  maxLength: null,
+  default: 60,
+  value: 60,
+  isDefault: true,
+  revision: 0,
+  updatedAt: null,
+  updatedBy: null,
+}))
+
+function revision(number) {
+  return {
+    groupId,
+    revision: number,
+    name: number === 2 ? 'Archived pilot' : group.name,
+    description: null,
+    membershipDigest: 'a'.repeat(43),
+    endpointIds: number === 1 ? [] : [zebraId, alpineId, unknownId],
+    mdmMembers: [],
+    createdByUserId: actorId,
+    createdAt: saved,
+  }
+}
+
+function firstColumn(table) {
+  return table.locator('tbody tr td:first-child')
+}
+
+async function sortBy(table, column, direction) {
+  const header = table.getByRole('columnheader', { name: column, exact: true })
+  await header.getByRole('button', { name: column, exact: true }).click()
+  await expect(header).toHaveAttribute('aria-sort', direction)
+}
+
+async function checkInitialDensity(t, label, table, controls) {
+  const page = table.page()
+  const rows = table.locator('tbody tr')
+  await page.evaluate(() => document.fonts.ready.then(() => undefined))
+  // IntersectionObserver includes clipping by the table and workspace scrollers.
+  const geometry = await rows.evaluateAll(
+    (rows) =>
+      new Promise((resolve) => {
+        const observer = new IntersectionObserver(
+          (entries) => {
+            observer.disconnect()
+            const { top, bottom } = rows[0].getBoundingClientRect()
+            resolve({
+              firstRowTop: top,
+              firstRowBottom: bottom,
+              wholeRows: entries.filter(
+                ({ intersectionRatio }) => intersectionRatio >= 0.999,
+              ).length,
+            })
+          },
+          { threshold: 0.999 },
+        )
+        rows.forEach((row) => observer.observe(row))
+      }),
+  )
+  const frame = await table.evaluate((element) => {
+    let unscrolled = scrollY === 0 && scrollX === 0
+    for (let node = element; node !== null; node = node.parentElement) {
+      unscrolled &&= node.scrollTop === 0 && node.scrollLeft === 0
+    }
+    return {
+      width: innerWidth,
+      height: innerHeight,
+      scale: devicePixelRatio,
+      unscrolled,
+    }
+  })
+  t.diagnostic(`${label} density ${JSON.stringify({ ...frame, ...geometry })}`)
+  assert.deepEqual(frame, {
+    width: 1440,
+    height: 900,
+    scale: 1,
+    unscrolled: true,
+  })
+  assert.ok(
+    geometry.wholeRows > 0,
+    `${label}: no complete data row in the initial viewport`,
+  )
+  await expect(rows.first()).toBeInViewport({ ratio: 0.999 })
+  for (const control of controls) {
+    await expect(control).toBeVisible()
+    await expect(control).toBeInViewport({ ratio: 0.999 })
+  }
+}
+
+test(
+  'group record controls sort loaded rows and keep search during reads',
+  { timeout: 90_000 },
+  async (t) => {
+    const server = await createServer({
+      server: { host: '127.0.0.1', port: 0, ws: false },
+    })
+    t.after(() => server.close())
+    await server.listen()
+    const browser = await chromium.launch({
+      headless: true,
+      ...browserLaunchOptions(),
+    })
+    t.after(() => browser.close())
+    const page = await browser.newPage({
+      serviceWorkers: 'block',
+      viewport: { width: 1440, height: 900 },
+      deviceScaleFactor: 1,
+    })
+    const origin = `http://127.0.0.1:${server.httpServer.address().port}`
+    const assignedGate = Promise.withResolvers()
+    const partialAssignedGate = Promise.withResolvers()
+    const historyGate = Promise.withResolvers()
+    const earlierGate = Promise.withResolvers()
+    const settingsGate = Promise.withResolvers()
+    t.after(() => {
+      assignedGate.resolve()
+      partialAssignedGate.resolve()
+      historyGate.resolve()
+      earlierGate.resolve()
+      settingsGate.resolve()
+    })
+    let assignedState = 'complete'
+    let currentRevision = group.currentRevision
+    let ownership = null
+    const historyReads = new Set()
+    await page.route('**/*', async (route) => {
+      const request = route.request()
+      const url = new URL(request.url())
+      const path = url.pathname
+      if (url.origin !== origin) return route.abort()
+      if (path === `${apiPath}/revisions` && request.method() === 'POST')
+        return route.fulfill({
+          status: 409,
+          json: { error: 'stale-group-revision' },
+        })
+      if (path === `${apiPath}/app-removals`)
+        return route.fulfill({ json: { apps: [], atLeast: false } })
+      if (request.method() !== 'GET') return route.abort()
+      if (!path.startsWith('/api/')) return route.continue()
+      if (path === '/api/v1/session')
+        return route.fulfill({
+          headers: {
+            'Set-Cookie':
+              '__Host-brewmdm-csrf=synthetic; Path=/; Secure; SameSite=Strict',
+          },
+          json: {
+            authenticated: true,
+            userId: actorId,
+            displayName: 'Fixture operator',
+            role: 'operator',
+            ownerAuthority: false,
+            capabilities: [
+              'fleet.read',
+              'operations.read',
+              'device-groups.read',
+              'device-groups.manage',
+              'governance.read',
+              'fleet-config:plan',
+            ],
+            scope: 'general',
+            idleExpiresAt: '2099-12-10T12:00:00Z',
+            absoluteExpiresAt: '2099-12-10T12:00:00Z',
+          },
+        })
+      if (path === '/api/v1/settings/runtime') {
+        await settingsGate.promise
+        return route.fulfill({
+          json: { settings, features: [], writeAvailable: false },
+        })
+      }
+      if (path === '/api/v1/device-groups')
+        return route.fulfill({ json: { items: [group], nextCursor: null } })
+      if (path === apiPath)
+        return route.fulfill({
+          headers: { 'BrewMDM-Endpoint-Members-Incomplete': 'true' },
+          json: {
+            result: {
+              group: { ...group, currentRevision, ownership },
+              revision: revision(currentRevision),
+              replayed: false,
+              endpointMembers,
+            },
+          },
+        })
+      if (path === `/api/v1/mdm/device-groups/${groupId}/layer-priority`)
+        return route.fulfill({
+          json: {
+            groupId,
+            priority: 20,
+            priorityRevision: 1,
+            setInGit: ownership !== null,
+          },
+        })
+      if (path === `${apiPath}/assigned-items`) {
+        await (assignedState === 'partial' ? partialAssignedGate : assignedGate)
+          .promise
+        if (assignedState === 'failed')
+          return route.fulfill({ status: 503, json: {} })
+        const partial = assignedState === 'partial'
+        return route.fulfill({
+          json: {
+            groupId,
+            restricted: partial,
+            truncated: partial,
+            items: assignedState === 'empty' ? [] : assignments,
+          },
+        })
+      }
+      if (path.startsWith(`${apiPath}/revisions/`)) {
+        const number = Number(path.split('/').at(-1))
+        historyReads.add(number)
+        // Revision 2 is already read as the baseline for the initial window.
+        await (number === 1 ? earlierGate : historyGate).promise
+        return route.fulfill({ json: { revision: revision(number) } })
+      }
+      return route.fulfill({ status: 404, json: { error: 'not-found' } })
+    })
+
+    await page.goto(`${origin}/devices/groups`)
+    const groupList = page.getByRole('table', { name: 'Saved device groups' })
+    await groupList.getByText('Show ID', { exact: true }).click()
+    await expect(
+      groupList.getByRole('button', { name: 'Copy group ID' }),
+    ).toBeVisible()
+    await groupList.getByRole('link', { name: group.name, exact: true }).click()
+    // Ownership reads beside the group name, without joining the heading.
+    await expect(
+      page.getByRole('heading', { level: 1, name: group.name, exact: true }),
+    ).toBeVisible()
+    await expect(page.locator('.console-page-header__title-row')).toContainText(
+      'Unmanaged',
+    )
+    const tabs = page.getByRole('navigation', { name: 'Group sections' })
+    await tabs.getByRole('link', { name: 'Assigned items' }).click()
+    const assignedSearch = page.getByRole('searchbox', {
+      name: 'Search assigned items',
+    })
+    const assignedTable = page.getByRole('table', {
+      name: 'Items assigned to this group',
+    })
+    const deleteGroup = page.getByRole('button', {
+      name: 'Delete group',
+      exact: true,
+    })
+    const restricted = page.getByText(
+      /some types of assignment cannot be shown/iu,
+    )
+    const truncated = page.getByText(/some visible assignments did not fit/iu)
+    const revise = page.getByRole('link', { name: 'Revise assignments' })
+    const assignment = assignedTable.getByRole('link', {
+      name: 'Zebra toolkit',
+    })
+    try {
+      await expect(page.getByText('Loading assigned items…')).toBeVisible()
+      await expect(assignedSearch).toBeVisible()
+      await expect(assignedTable).toHaveCount(0)
+      await expect(deleteGroup).toHaveCount(0)
+    } finally {
+      assignedGate.resolve()
+    }
+    await expect(firstColumn(assignedTable)).toHaveText([
+      'Zebra toolkit',
+      'Alpine toolkit',
+    ])
+    await t.test('Assigned items initial desktop density', async (t) => {
+      await expect(assignedSearch).toHaveValue('')
+      await expect(assignedTable.locator('tbody tr').first()).toContainText(
+        'Configuration profile',
+      )
+      await expect(assignedTable.locator('tbody tr').first()).toContainText(
+        'Included',
+      )
+      await expect(restricted).toHaveCount(0)
+      await expect(truncated).toHaveCount(0)
+      await checkInitialDensity(t, 'Assigned items', assignedTable, [
+        assignedSearch,
+        revise,
+        assignment,
+      ])
+    })
+
+    assignedState = 'partial'
+    try {
+      await page.reload()
+      await expect(page.getByText('Loading assigned items…')).toBeVisible()
+      await assignedSearch.fill('toolkit')
+      await expect(assignedTable).toHaveCount(0)
+      await expect(deleteGroup).toHaveCount(0)
+    } finally {
+      partialAssignedGate.resolve()
+    }
+    await expect(restricted).toBeVisible()
+    await expect(truncated).toBeVisible()
+    await t.test(
+      'Assigned items partial data notices are in frame',
+      async () => {
+        await expect(restricted).toBeInViewport({ ratio: 0.999 })
+        await expect(truncated).toBeInViewport({ ratio: 0.999 })
+      },
+    )
+    await expect(
+      page.getByText('Showing 2 of 2 loaded assignments.'),
+    ).toBeVisible()
+    await sortBy(assignedTable, 'Item', 'ascending')
+    await expect(firstColumn(assignedTable)).toHaveText([
+      'Alpine toolkit',
+      'Zebra toolkit',
+    ])
+    await sortBy(assignedTable, 'Item', 'descending')
+    await expect(firstColumn(assignedTable)).toHaveText([
+      'Zebra toolkit',
+      'Alpine toolkit',
+    ])
+    await expect(assignment).toHaveAttribute('href', '/library')
+
+    await tabs.getByRole('link', { name: 'History' }).click()
+    const historySearch = page.getByRole('searchbox', {
+      name: 'Search revisions',
+    })
+    const historyTable = page.getByRole('table', { name: 'Group revisions' })
+    const earlier = page.getByRole('button', { name: 'Show earlier revisions' })
+    try {
+      await expect(page.getByText('Loading revisions…')).toBeVisible()
+      await expect(historyTable).toHaveCount(0)
+    } finally {
+      historyGate.resolve()
+    }
+    const historyLimit = page.getByText(
+      /only loaded revisions are searched and sorted/iu,
+    )
+    await expect(historyLimit).toBeVisible()
+    await expect(firstColumn(historyTable).first()).toHaveText(
+      String(currentRevision),
+    )
+    await t.test('History initial desktop density', async (t) => {
+      await expect(historySearch).toHaveValue('')
+      await expect(historyTable.locator('tbody tr').first()).toContainText(
+        group.name,
+      )
+      await expect(historyTable.locator('tbody tr').first()).toContainText(
+        'No membership change',
+      )
+      await expect(earlier).toBeEnabled()
+      await checkInitialDensity(t, 'History', historyTable, [
+        historySearch,
+        historyLimit,
+      ])
+      await expect(
+        earlier,
+        'History: Show earlier revisions must be visible without scrolling',
+      ).toBeInViewport({ ratio: 0.999 })
+    })
+    const readsBeforeSort = new Set(historyReads)
+    await sortBy(historyTable, 'Revision', 'ascending')
+    assert.deepEqual(
+      historyReads,
+      readsBeforeSort,
+      'sorting must not fetch earlier pages',
+    )
+    try {
+      await earlier.click()
+      await expect(earlier).toBeDisabled()
+      await historySearch.fill('Archived pilot')
+      await expect(
+        historyTable.getByText('No loaded revisions match this search.'),
+      ).toBeVisible()
+    } finally {
+      earlierGate.resolve()
+    }
+    const archived = historyTable.getByRole('row', { name: /Archived pilot/u })
+    await expect(archived).toContainText('3 added, 0 removed')
+    await expect(archived).toContainText(actorId)
+    await page.getByRole('button', { name: 'Clear search' }).click()
+    await expect(firstColumn(historyTable).first()).toHaveText('1')
+    await expect(firstColumn(historyTable).last()).toHaveText('22')
+    await expect(earlier).toHaveCount(0)
+
+    await page.goBack()
+    await expect(assignedSearch).toHaveValue('toolkit')
+    await expect(firstColumn(assignedTable)).toHaveText([
+      'Zebra toolkit',
+      'Alpine toolkit',
+    ])
+    assignedState = 'empty'
+    await page.reload()
+    await expect(assignedSearch).toHaveValue('toolkit')
+    await expect(
+      assignedTable.getByText('Nothing is assigned to this group.'),
+    ).toBeVisible()
+    await expect(deleteGroup).toBeVisible()
+    assignedState = 'failed'
+    await page.reload()
+    await expect(assignedSearch).toHaveValue('toolkit')
+    await expect(
+      page
+        .getByRole('alert')
+        .filter({ hasText: 'Assigned items could not be loaded.' }),
+    ).toBeVisible()
+    await expect(assignedTable).toHaveCount(0)
+    await expect(deleteGroup).toHaveCount(0)
+    await expect(revise).toBeVisible()
+
+    await tabs.getByRole('link', { name: 'Members' }).click()
+    const members = page.getByRole('table', { name: 'Group members' })
+    const memberSearch = page.getByRole('searchbox', { name: 'Search members' })
+    await sortBy(members, 'Device', 'ascending')
+    await expect(firstColumn(members)).toHaveText([
+      'Alpine Mac',
+      'Unknown device',
+      'Zebra Mac',
+    ])
+    await expect(
+      page.getByText(/display details for some agent devices did not fit/iu),
+    ).toBeVisible()
+    await memberSearch.fill('mac')
+    await expect(firstColumn(members)).toHaveText(['Alpine Mac', 'Zebra Mac'])
+    await expect(
+      members.getByRole('link', { name: 'Alpine Mac' }),
+    ).toHaveAttribute('href', `/devices/${alpineId}`)
+    await expect(
+      page.getByRole('link', { name: /bulk action on all 3 devices/u }),
+    ).toHaveAttribute('href', `/devices?groupId=${groupId}`)
+    const remove = members.getByRole('button', { name: 'Remove Alpine Mac' })
+    await remove.click()
+    const reload = page.getByRole('button', { name: 'Reload membership' })
+    await expect(reload).toBeVisible()
+    await expect(remove).toBeDisabled()
+    currentRevision++
+    await reload.click()
+    await expect(remove).toBeEnabled()
+    await expect(memberSearch).toHaveValue('mac')
+    await expect(firstColumn(members)).toHaveText(['Alpine Mac', 'Zebra Mac'])
+
+    // While Git owns the group, its members are listed but cannot be changed,
+    // and the page says why.
+    ownership = {
+      state: 'code-owned',
+      resourceKey: 'fixture-roster',
+      sourceRevision: 'a'.repeat(40),
+      bundleDigest: 'b'.repeat(64),
+      receiptId: zebraId,
+      tokenId: alpineId,
+      lastApply: saved,
+      drift: 'in-sync',
+      version: 1,
+    }
+    await page.reload()
+    await expect(page.getByText(/Managed in code\./u)).toBeVisible()
+    await page.getByRole('button', { name: 'About this page' }).click()
+    await expect(
+      page.getByText('20 (read-only: set in Git)', { exact: true }),
+    ).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(members.locator('tbody tr').first()).toBeVisible()
+    await expect(members.getByRole('button', { name: /^Remove/u })).toHaveCount(
+      0,
+    )
+
+    // Its link to the Git plan arrives at that section of a long page, also
+    // once the settings listed above the section have been read. Safari before
+    // 27 does not hold the scroll position by itself when content is added.
+    await page.getByRole('link', { name: 'Plan changes from Git' }).click()
+    await expect(page).toHaveURL(`${origin}/settings/all#git-plan`)
+    const plan = page.getByRole('heading', { name: 'Plan changes from Git' })
+    await expect(plan).toBeInViewport()
+    await page.addStyleTag({ content: '* { overflow-anchor: none }' })
+    settingsGate.resolve()
+    await expect(
+      page.getByRole('link', { name: 'Fixture setting 39' }),
+    ).toBeAttached()
+    await expect(plan).toBeInViewport()
+  },
+)
+
+test(
+  'an Admin can propose a Git group change from the group list and retain a refused draft',
+  { timeout: 90_000 },
+  async (t) => {
+    const server = await createServer({
+      server: { host: '127.0.0.1', port: 0, ws: false },
+    })
+    t.after(() => server.close())
+    await server.listen()
+    const browser = await chromium.launch({
+      headless: true,
+      ...browserLaunchOptions(),
+    })
+    t.after(() => browser.close())
+    const page = await browser.newPage({ serviceWorkers: 'block' })
+    const origin = `http://127.0.0.1:${server.httpServer.address().port}`
+    const owned = {
+      ...group,
+      kind: 'dynamic',
+      ownership: {
+        state: 'code-owned',
+        resourceKey: 'fixture-group',
+        sourceRevision: 'a'.repeat(40),
+        bundleDigest: 'b'.repeat(64),
+        receiptId: zebraId,
+        tokenId: alpineId,
+        lastApply: saved,
+        drift: 'in-sync',
+        version: 1,
+      },
+    }
+    let enabled = false
+    let needsReplacement = false
+    const requests = []
+    const rule = {
+      predicate: { fact: 'architecture', op: 'equals', value: 'arm64' },
+    }
+    const draft = {
+      repository: 'example/config',
+      ref: 'main',
+      environment: 'prod',
+      shared: true,
+      commit: 'c'.repeat(40),
+      revision: 'f'.repeat(64),
+      spec: { name: 'Name from Git', rule },
+    }
+    const pull = 'https://github.com/example/config/pull/17'
+    await page.route('**/*', async (route) => {
+      const request = route.request()
+      const url = new URL(request.url())
+      const path = url.pathname
+      if (url.origin !== origin) return route.abort()
+      if (!path.startsWith('/api/')) return route.continue()
+      if (path === `/api/v1/fleet-config/git-groups/${groupId}/proposal`) {
+        if (request.method() === 'GET') return route.fulfill({ json: draft })
+        requests.push(request.postDataJSON())
+        if (requests.length === 1)
+          return route.fulfill({
+            status: 409,
+            json: { cause: 'The Git branch has changed.' },
+          })
+        if (requests.length === 2)
+          return route.fulfill({
+            status: 422,
+            json: { cause: 'GitHub refused this proposal.' },
+          })
+        return route.fulfill({ status: 201, json: { url: pull } })
+      }
+      if (request.method() !== 'GET') return route.abort()
+      if (path === '/api/v1/session')
+        return route.fulfill({
+          headers: {
+            'Set-Cookie':
+              '__Host-brewmdm-csrf=synthetic; Path=/; Secure; SameSite=Strict',
+          },
+          json: {
+            authenticated: true,
+            userId: actorId,
+            displayName: 'Example Editor',
+            role: 'admin',
+            ownerAuthority: false,
+            capabilities: [
+              'fleet.read',
+              'device-groups.read',
+              'device-groups.manage',
+              'governance.read',
+              'fleet-config:plan',
+              'fleet-config:apply',
+            ],
+            scope: 'general',
+            idleExpiresAt: '2099-12-10T12:00:00Z',
+            absoluteExpiresAt: '2099-12-10T12:00:00Z',
+          },
+        })
+      if (path === '/api/v1/device-groups')
+        return route.fulfill({ json: { items: [owned], nextCursor: null } })
+      if (path === apiPath)
+        return route.fulfill({
+          json: {
+            result: {
+              group: owned,
+              revision: revision(group.currentRevision),
+              replayed: false,
+              endpointMembers,
+            },
+          },
+        })
+      if (path === '/api/v1/settings/git-proposal-token')
+        return route.fulfill({
+          json: { saved: enabled, revision: 1, needsReplacement },
+        })
+      if (path === '/api/v1/device-groups/rule/options')
+        return route.fulfill({
+          json: {
+            options: [
+              {
+                fact: 'architecture',
+                operators: ['equals'],
+                label: 'Architecture',
+                category: 'Hardware',
+                valueKind: 'choice',
+                choices: [
+                  { value: 'arm64', label: 'Apple silicon' },
+                  { value: 'x86_64', label: 'Intel' },
+                ],
+                valuelessOperators: [],
+                parameter: null,
+                unit: '',
+                source: 'Agent',
+              },
+            ],
+          },
+        })
+      return route.fulfill({ status: 404, json: { error: 'not-found' } })
+    })
+    await page.goto(`${origin}/devices/groups`)
+    await page
+      .getByRole('table', { name: 'Saved device groups' })
+      .getByRole('link', { name: group.name, exact: true })
+      .click()
+    const start = page.getByRole('button', { name: 'Propose a change' })
+    await expect(
+      page.getByRole('link', { name: 'Save a proposal token' }),
+    ).toHaveAttribute('href', '/settings/features#git-proposal-token')
+    await expect(start).toHaveCount(0)
+    enabled = true
+    needsReplacement = true
+    await page.reload()
+    await expect(
+      page.getByRole('link', { name: 'Save a proposal token' }),
+    ).toBeVisible()
+    await expect(start).toHaveCount(0)
+    needsReplacement = false
+    await page.reload()
+    await start.click()
+    const name = page.getByLabel('Group name', { exact: true })
+    await expect(name).toHaveValue('Name from Git')
+    await name.fill('New group name')
+    const target = page.getByLabel('Where should this change apply?')
+    await expect(target).toHaveValue('prod')
+    await target.selectOption('base')
+    const submit = page.getByRole('button', { name: 'Open pull request' })
+    for (const reason of [
+      'The Git branch has changed.',
+      'GitHub refused this proposal.',
+    ]) {
+      await submit.click()
+      await expect(page.getByText(reason)).toBeVisible()
+      await expect(name).toHaveValue('New group name')
+      await expect(target).toHaveValue('base')
+    }
+    await submit.click()
+    await expect(
+      page.getByRole('link', { name: 'View pull request on GitHub' }),
+    ).toHaveAttribute('href', pull)
+    await expect(
+      page.getByRole('heading', { level: 1, name: group.name, exact: true }),
+    ).toBeVisible()
+    assert.deepEqual(
+      requests,
+      Array(3).fill({
+        target: 'base',
+        revision: draft.revision,
+        spec: { name: 'New group name', rule },
+      }),
+    )
+  },
+)

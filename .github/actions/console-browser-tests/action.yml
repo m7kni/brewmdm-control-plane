@@ -1,0 +1,90 @@
+name: Console browser smoke
+description: >-
+  Run the short functional console smoke (just test-console-smoke). The caller checks out the
+  source first, because this local action is read from that checkout.
+
+inputs:
+  proof-failure:
+    description: >-
+      'true' makes the run collect its evidence and then fail on purpose (the dispatch-only proof of
+      the failure path in ci.yml).
+    required: false
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    # The protocol pin sites in this file count with those in ci.yml (AGENTS.md, "Protocol pin").
+    - name: Check out protocol dependency
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        repository: m7kni/brewmdm-protocol
+        ref: 6db5c3cda055ebb513e7e8233df8672ff34fd1dc
+        path: .private-dependencies/protocol
+        persist-credentials: false
+    - name: Set up pnpm
+      uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      with:
+        package_json_file: web/package.json
+    - name: Set up Node
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 26.15.1
+        cache: pnpm
+        cache-dependency-path: web/pnpm-lock.yaml
+    # When the caller points GOCACHE at the host's shared pool cache, an Actions cache would tar that
+    # whole shared directory in its post step while other jobs write to it; that has run past the
+    # smoke job's 20-minute timeout. ci.yml's other Go jobs use the same rule.
+    - name: Detect the pool cache
+      id: pool-cache
+      if: ${{ runner.environment != 'github-hosted' }}
+      shell: bash
+      run: |
+        gocache="${GOCACHE:-$(go env GOCACHE 2>/dev/null || true)}"
+        case "$gocache" in
+          /opt/zoomies-cache/*) echo "used=true" >> "$GITHUB_OUTPUT" ;;
+        esac
+    - name: Set up Go
+      if: ${{ steps.pool-cache.outputs.used == 'true' }}
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: go.mod
+        cache: false
+    # Only the compiler on main saves this plain build cache.
+    - name: Set up Go with the shared build cache
+      if: ${{ steps.pool-cache.outputs.used != 'true' }}
+      uses: ./.github/actions/go-build-cache
+      with:
+        mode: plain
+    - name: Install just
+      if: ${{ runner.environment == 'github-hosted' }}
+      uses: rknightion/.github/.github/actions/setup-just@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0
+    - name: Verify just comes from the runner image
+      shell: bash
+      run: |
+        command -v just >/dev/null 2>&1 || { echo "::error::just missing from the runner image"; exit 1; }
+        just_path="$(command -v just)"
+        [ "$RUNNER_ENVIRONMENT" = github-hosted ] || [ "$just_path" = /usr/local/bin/just ] || { echo "::error::just on PATH is ${just_path}, not the runner image's /usr/local/bin/just"; exit 1; }
+        just --version
+    - name: Download Go modules
+      shell: bash
+      run: just _ci-go-deps </dev/null
+    - name: Run the console browser smoke
+      shell: bash
+      env:
+        BREWMDM_PLAYWRIGHT_PROOF_FAILURE: ${{ inputs.proof-failure }}
+      run: just test-console-smoke --with-deps </dev/null
+    - name: Deliberately fail after collecting console browser evidence
+      if: ${{ inputs.proof-failure == 'true' }}
+      shell: bash
+      run: exit 1
+    - name: Upload console browser evidence
+      if: ${{ failure() }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: console-e2e-evidence-light-wide-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+        path: |
+          web/test-results/
+          web/playwright-report/
+        if-no-files-found: warn
+        retention-days: 14

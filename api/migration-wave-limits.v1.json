@@ -1,0 +1,15 @@
+{
+  "formatVersion": 1,
+  "nameBytes": 120,
+  "noteBytes": 2000,
+  "deviceNoteBytes": 200,
+  "serialNumberBytes": 127,
+  "detailsStructureBytes": 1024,
+  "devicesPerWave": 1000,
+  "openWaves": 100,
+  "importBytes": 262144,
+  "pageItems": 200,
+  "scheduleMinimumLeadHours": 24,
+  "overdueGraceHours": 24,
+  "appleReadStaleHours": 24
+}

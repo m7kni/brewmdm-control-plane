@@ -1,0 +1,154 @@
+{
+  "enrolmentId": "00000000-0000-4000-8000-000000000001",
+  "status": "evaluated",
+  "acceptedGeneration": 7,
+  "pending": true,
+  "evaluation": {
+    "id": "evaluation-latest",
+    "status": "conflict",
+    "targeting": "carried-forward",
+    "evaluatedAt": "2026-10-13T12:00:00Z"
+  },
+  "entries": [
+    {
+      "sourceKind": "layer",
+      "key": "opaque/profile/example",
+      "name": "Login window",
+      "desired": "present",
+      "targeting": "carried-forward",
+      "source": {
+        "assignmentId": "historical-assignment",
+        "revision": 3,
+        "authoringKind": "raw",
+        "selectorKind": "group",
+        "selectorId": "historical-group",
+        "selectorRevision": 4,
+        "groupPriority": 20,
+        "groupPriorityRevision": 2
+      },
+      "suppressedSources": [
+        {
+          "assignmentId": "suppressed-assignment",
+          "revision": 1,
+          "authoringKind": "raw",
+          "selectorKind": "device",
+          "selectorId": "device-one",
+          "selectorRevision": null,
+          "groupPriority": null
+        }
+      ],
+      "delivery": {
+        "desiredRoute": "declarative",
+        "transitionState": "effective"
+      },
+      "observation": {
+        "status": "unavailable",
+        "reason": "authentication-bound-profile-evidence-unavailable"
+      }
+    }
+  ],
+  "intents": [
+    {
+      "kind": "profile",
+      "sourceKind": "direct",
+      "id": "00000000-0000-4000-8000-0000000000a1",
+      "identifier": "app.example.direct",
+      "name": "Direct login window",
+      "class": null,
+      "desired": "present",
+      "state": null,
+      "delivery": {
+        "desiredRoute": "declarative",
+        "transitionState": "effective"
+      },
+      "revisionId": "00000000-0000-4000-8000-0000000000b1",
+      "type": null,
+      "payloadTypes": ["com.apple.loginwindow"]
+    },
+    {
+      "kind": "declaration",
+      "sourceKind": "cohort",
+      "id": "00000000-0000-4000-8000-0000000000a2",
+      "identifier": "com.example.activation.cohort",
+      "name": null,
+      "class": "activation",
+      "desired": "present",
+      "state": "WARN",
+      "delivery": null,
+      "revisionId": "00000000-0000-4000-8000-0000000000b2",
+      "type": "com.apple.activation.simple",
+      "payloadTypes": []
+    },
+    {
+      "kind": "declaration",
+      "sourceKind": "direct",
+      "id": "00000000-0000-4000-8000-0000000000a3",
+      "identifier": "com.example.configuration.passcode",
+      "name": "Passcode baseline",
+      "class": "configuration",
+      "desired": "present",
+      "state": "OK",
+      "delivery": null,
+      "revisionId": "00000000-0000-4000-8000-0000000000b3",
+      "type": "com.apple.configuration.passcode.settings",
+      "payloadTypes": []
+    }
+  ],
+  "withheld": [
+    {
+      "key": "opaque/profile/example",
+      "kind": "change",
+      "acceptedSource": {
+        "assignmentId": "historical-assignment",
+        "revision": 3,
+        "authoringKind": "raw",
+        "selectorKind": "group",
+        "selectorId": "historical-group",
+        "selectorRevision": 4,
+        "groupPriority": 20
+      },
+      "withheldSince": "2026-10-13T12:00:00Z"
+    }
+  ],
+  "conflicts": [
+    {
+      "key": "opaque/profile/conflicted",
+      "claimants": [
+        {
+          "assignmentId": "conflicting-assignment",
+          "revision": 2,
+          "authoringKind": "raw",
+          "selectorKind": "device",
+          "selectorId": "device-one",
+          "selectorRevision": null,
+          "groupPriority": null
+        }
+      ]
+    }
+  ],
+  "settingOverlaps": [
+    {
+      "setting": "com.apple.configuration.passcode.settings/MinimumLength",
+      "sources": [
+        {
+          "kind": "declaration",
+          "id": "00000000-0000-4000-8000-0000000000a3",
+          "identifier": "com.example.configuration.passcode",
+          "name": "Passcode baseline",
+          "type": "com.apple.configuration.passcode.settings",
+          "key": "MinimumLength"
+        },
+        {
+          "kind": "profile",
+          "id": "00000000-0000-4000-8000-0000000000c1",
+          "identifier": "com.example.layer.passcode",
+          "name": null,
+          "type": "com.apple.mobiledevice.passwordpolicy",
+          "key": "minLength"
+        }
+      ]
+    }
+  ],
+  "settingOverlapsTruncated": false,
+  "singleCopyClashes": []
+}

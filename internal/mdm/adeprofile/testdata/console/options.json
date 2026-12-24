@@ -1,0 +1,17 @@
+{
+  "platform": "macos",
+  "osMajor": 26,
+  "osMinor": 1,
+  "setupItems": [
+    {
+      "key": "FileVault",
+      "label": "FileVault",
+      "description": "The offer to turn on FileVault disk encryption."
+    },
+    {
+      "key": "Siri",
+      "label": "Siri",
+      "description": "Setting up Siri."
+    }
+  ]
+}

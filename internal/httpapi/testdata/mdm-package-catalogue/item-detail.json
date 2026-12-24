@@ -1,0 +1,97 @@
+{
+  "item": {
+    "id": "22222222-2222-4222-8222-222222222222",
+    "displayName": "Example Tool",
+    "installerIdentifier": "com.example.tool.pkg",
+    "publisherTeamId": "EXAMPLE001",
+    "targetBundleIdentifier": "com.example.tool",
+    "targetVersionField": "CFBundleShortVersionString",
+    "activeRevision": {
+      "id": "44444444-4444-4444-8444-444444444441",
+      "number": 1,
+      "targetVersion": "1.2.3",
+      "minimumMacOS": null,
+      "minimumMacOSSource": null,
+      "packageSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "createdAt": "2026-11-27T09:59:00Z",
+    "retiredAt": null,
+    "deliveryRoute": "command",
+    "patcherLabel": null
+  },
+  "revisions": [
+    {
+      "id": "44444444-4444-4444-8444-444444444442",
+      "itemId": "22222222-2222-4222-8222-222222222222",
+      "number": 2,
+      "minimumMacOS": null,
+      "minimumMacOSSource": null,
+      "packageSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "packageSize": 4098,
+      "installerVersion": "1.2.3",
+      "targetVersion": "1.2.3",
+      "signer": {
+        "teamId": "EXAMPLE001",
+        "commonName": "Developer ID Installer: Example Test Publisher (EXAMPLE001)",
+        "leafSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "verification": {
+        "tocChecksum": "sha1",
+        "policyVersion": "synthetic-test-policy.v1",
+        "verifierVersion": "flatpkg.v1",
+        "verifiedAt": "2026-11-27T10:00:00Z",
+        "revocation": "not-checked",
+        "signingTime": "not-asserted"
+      },
+      "admittedAt": "2026-11-27T10:00:01Z",
+      "admittedByUserId": "33333333-3333-4333-8333-333333333333",
+      "approval": null,
+      "active": false,
+      "sourceUrl": null,
+      "retiredAt": null
+    },
+    {
+      "id": "44444444-4444-4444-8444-444444444441",
+      "itemId": "22222222-2222-4222-8222-222222222222",
+      "number": 1,
+      "minimumMacOS": null,
+      "minimumMacOSSource": null,
+      "packageSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "packageSize": 4097,
+      "installerVersion": "1.2.3",
+      "targetVersion": "1.2.3",
+      "signer": {
+        "teamId": "EXAMPLE001",
+        "commonName": "Developer ID Installer: Example Test Publisher (EXAMPLE001)",
+        "leafSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "verification": {
+        "tocChecksum": "sha1",
+        "policyVersion": "synthetic-test-policy.v1",
+        "verifierVersion": "flatpkg.v1",
+        "verifiedAt": "2026-11-27T10:00:00Z",
+        "revocation": "not-checked",
+        "signingTime": "not-asserted"
+      },
+      "admittedAt": "2026-11-27T10:00:01Z",
+      "admittedByUserId": "33333333-3333-4333-8333-333333333333",
+      "approval": {
+        "at": "2026-11-27T10:05:00Z",
+        "byUserId": "33333333-3333-4333-8333-333333333333"
+      },
+      "active": true,
+      "sourceUrl": null,
+      "retiredAt": null
+    }
+  ],
+  "nextRevisionsBefore": null,
+  "promotions": [
+    {
+      "revisionId": "44444444-4444-4444-8444-444444444441",
+      "previousRevisionId": null,
+      "promotedAt": "2026-11-27T10:06:00Z",
+      "promotedByUserId": "33333333-3333-4333-8333-333333333333"
+    }
+  ],
+  "promotionsTruncated": false
+}

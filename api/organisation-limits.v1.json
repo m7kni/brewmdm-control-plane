@@ -1,0 +1,10 @@
+{
+  "formatVersion": 1,
+  "displayNameMaximumCharacters": 120,
+  "helpDeskNameMaximumCharacters": 120,
+  "supportEmailMaximumCharacters": 250,
+  "supportPhoneMaximumCharacters": 50,
+  "supportLinkMaximumCharacters": 500,
+  "helpTextMaximumCharacters": 500,
+  "privacyPolicyLinkMaximumCharacters": 500
+}

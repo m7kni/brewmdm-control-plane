@@ -1,0 +1,216 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": [
+    "records",
+    "truncated"
+  ],
+  "properties": {
+    "records": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/EndpointLogStreamRecordV1"
+      }
+    },
+    "truncated": {
+      "type": "boolean"
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "EndpointLogStreamRecordV1": {
+      "type": "object",
+      "required": [
+        "deviceId",
+        "occurredAt",
+        "component",
+        "event"
+      ],
+      "properties": {
+        "deviceId": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "occurredAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "component": {
+          "type": "string",
+          "enum": [
+            "daemon",
+            "containment",
+            "root-helper"
+          ]
+        },
+        "event": {
+          "type": "string",
+          "enum": [
+            "enrollment-attempt",
+            "session-retry-scheduled",
+            "policy-reconciliation-attempt",
+            "catalogue-query-succeeded",
+            "root-helper-request-completed",
+            "daemon-started",
+            "enrollment-challenge-presented",
+            "session-established",
+            "policy-converged",
+            "inventory-collection-triggered",
+            "inventory-published",
+            "operation-offer-websocket-received",
+            "operation-offer-long-poll-received",
+            "operation-offer-long-poll-fallback",
+            "operation-started",
+            "operation-terminal",
+            "catalogue-request-succeeded",
+            "self-install-request-succeeded",
+            "containment-started",
+            "containment-terminal",
+            "root-helper-started",
+            "device-identity-key-recovered",
+            "endpoint-update-trust-lineage",
+            "compiled-protocol-revision",
+            "enrollment-identity-provider",
+            "policy-trust-roots",
+            "endpoint-update-assessor",
+            "endpoint-update-target",
+            "enrollment-refused",
+            "policy-reconciliation-refused",
+            "convergence-blocked",
+            "inventory-collection-failed",
+            "inventory-publication-failed",
+            "dependency-edges-publication-failed",
+            "custom-attribute-publication-failed",
+            "catalogue-query-failed",
+            "catalogue-request-failed",
+            "self-install-request-failed",
+            "root-helper-request-refused",
+            "endpoint-update-poll-failed"
+          ]
+        },
+        "stage": {
+          "type": "string",
+          "enum": [
+            "receipt-drain",
+            "terminal-reconcile",
+            "session",
+            "resolve",
+            "staging",
+            "staged-read",
+            "receipt-read",
+            "admission",
+            "download",
+            "assessment",
+            "stage-write",
+            "acknowledgement",
+            "rollback-authorization"
+          ]
+        },
+        "cause": {
+          "oneOf": [
+            {
+              "type": "string",
+              "enum": [
+                "concurrent-run",
+                "binding-conflict",
+                "key-unavailable",
+                "enrollment-failed",
+                "enrollment-invalid-input",
+                "enrollment-terminal",
+                "enrollment-retryable-preapproval",
+                "enrollment-retryable-completion",
+                "enrollment-preapproval-outcome-unknown",
+                "enrollment-concurrent-action",
+                "session-unavailable",
+                "session-transient",
+                "session-persistent",
+                "session-terminal",
+                "unavailable",
+                "cancelled",
+                "policy-trust-unavailable",
+                "policy-authority-changed",
+                "state-unavailable",
+                "response-rejected",
+                "invalid-report",
+                "request-too-large",
+                "terminal",
+                "invalid-catalogue-formula-identities",
+                "inventory-command-failed",
+                "formula-metadata-command-failed",
+                "outdated-command-failed",
+                "version-command-failed",
+                "invalid-inventory-source",
+                "invalid-version-output",
+                "invalid-snapshot",
+                "denied",
+                "conflict",
+                "rate-limited",
+                "transport-failure",
+                "invalid-response",
+                "invalid-request",
+                "invalid-origin",
+                "response-too-large",
+                "custody-unavailable",
+                "signing-failed",
+                "device-identity-acl-refused",
+                "persistence",
+                "manifest-rejected",
+                "manifest-expired",
+                "rollback-floor",
+                "package-rejected",
+                "assessment-rejected",
+                "staged-package-conflict",
+                "receipt-conflict",
+                "rollback-source-absent",
+                "invalid-manifest-identifier",
+                "manifest-undecodable",
+                "trust-root-unknown",
+                "signature-mismatch",
+                "package-identifier-mismatch",
+                "developer-team-mismatch",
+                "agent-version-out-of-range",
+                "macos-version-out-of-range",
+                "rollback-directive-mismatch",
+                "unclassified"
+              ]
+            },
+            {
+              "type": "string",
+              "pattern": "^http-[1-5][0-9]{2}$"
+            }
+          ]
+        },
+        "disposition": {
+          "type": "string",
+          "enum": [
+            "succeeded",
+            "failed",
+            "cancelled",
+            "expired",
+            "denied",
+            "completed",
+            "prelaunch-failed",
+            "post-start-failed",
+            "report-pending",
+            "result-pending",
+            "target-denied",
+            "predicted-member-denied",
+            "executed-contained",
+            "executed-with-admitted-divergence",
+            "policy-unavailable-or-corrupt",
+            "prediction-unavailable-or-ambiguous",
+            "pre-state-changed",
+            "execution-failed-contained",
+            "containment-breach",
+            "containment-unknown",
+            "available",
+            "state-unavailable",
+            "required-cask-install-unavailable",
+            "operation-failed-closed"
+          ]
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

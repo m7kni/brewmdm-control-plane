@@ -1,0 +1,31 @@
+{
+  "id": "p-06-screensaver-macos",
+  "rows": [
+    "P-06"
+  ],
+  "description": "Screen saver idle time and password requirement.",
+  "kind": "profile",
+  "target": {
+    "os": "macOS",
+    "osVersion": "26.4",
+    "channel": "device",
+    "enrollment": "supervised",
+    "scope": "system",
+    "platform": "macos",
+    "modelFamily": "Mac",
+    "supervisionKnown": true,
+    "supervised": true,
+    "ade": false
+  },
+  "payloads": [
+    {
+      "type": "com.apple.screensaver",
+      "content": {
+        "askForPassword": 1,
+        "askForPasswordDelay": 5,
+        "idleTime": 600
+      }
+    }
+  ],
+  "expect": "accept"
+}

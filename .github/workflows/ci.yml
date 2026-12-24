@@ -1,0 +1,1185 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - 'docs/**'
+  # No `edited`: the checks that read the live pull request run in pr-metadata.yml under their
+  # own required sentinel, so a title or body edit no longer restarts this workflow.
+  pull_request:
+    types: [opened, reopened, synchronize]
+  workflow_dispatch:
+    inputs:
+      force_playwright_failure:
+        description: Deliberately fail the console browser smoke after collecting evidence
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+# A newer revision of a pull request supersedes that pull request's older run. Pushes to main share
+# one group, so one main run goes at a time and the newest waiting commit runs next. GitHub
+# keeps one pending run per group, so a commit replaced while waiting gets no run of its own and the
+# next run covers it. A manual dispatch gets its own group and is never cancelled or replaced. Deployments use the immutable
+# `main-<sha7>` image tag, so deploy a commit whose run completed.
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.event_name == 'pull_request' && github.event.pull_request.number || (github.event_name == 'push' && github.ref == 'refs/heads/main') && 'main' || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# pnpm/action-setup bootstraps via npm. Bound both clients, including frozen installs.
+env:
+  npm_config_fetch_timeout: '60000'
+  npm_config_fetch_retries: '2'
+  pnpm_config_fetch_timeout: '60000'
+  pnpm_config_fetch_retries: '2'
+  PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT: '60000'
+
+jobs:
+  # Fast path classifier for pull requests. Fails closed (runs everything) on push,
+  # workflow_dispatch, checkout mismatch, or empty/failed diff.
+  changes:
+    name: Changes
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      docs_only: ${{ steps.classify.outputs.docs_only }}
+      run_web: ${{ steps.classify.outputs.run_web }}
+      run_python: ${{ steps.classify.outputs.run_python }}
+      run_docs: ${{ steps.classify.outputs.run_docs }}
+      run_custody: ${{ steps.classify.outputs.run_custody }}
+      image_rehearsal_required: >-
+        ${{ github.event_name == 'pull_request' && github.event.repository.private == true &&
+            github.event.pull_request.head.repo.full_name == github.repository && github.base_ref == 'main' &&
+            steps.classify.outputs.run_image_rehearsal != 'false' }}
+    steps:
+      - name: Check out source
+        timeout-minutes: 4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - &classify_paths
+        name: Classify changed paths
+        id: classify
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GIT_NO_REPLACE_OBJECTS: '1'
+        run: |
+          set -euo pipefail
+          run_custody=true
+          fail_open_all() {
+            {
+              echo "docs_only=false"
+              echo "run_web=true"
+              echo "run_python=true"
+              echo "run_docs=true"
+              echo "run_image_rehearsal=true"
+              echo "run_custody=$run_custody"
+              echo "known_paths=false"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+          if [[ "${EVENT:-}" != "pull_request" ]]; then
+            echo "::notice::Outside a PR: running all CI jobs"
+            fail_open_all
+          fi
+          if [[ "$GITHUB_REF" != "refs/pull/$PR_NUMBER/merge" ]] ||
+             ! checkout="$(git rev-parse --verify --quiet 'HEAD^{commit}')" ||
+             [[ "$checkout" != "$GITHUB_SHA" ]] ||
+             ! parents="$(git show -s --format=%P HEAD 2>/dev/null)" ||
+             ! base="$(git rev-parse --verify --quiet 'HEAD^1^{commit}')" ||
+             ! head="$(git rev-parse --verify --quiet 'HEAD^2^{commit}')" ||
+             [[ "$parents" != "$base $head" || "$head" != "$HEAD_SHA" || -z "$BASE_SHA" ]]; then
+            # In particular, do not label an unverified tree docs-only and skip custody.
+            echo '::warning::PR checkout identity could not be verified; running all CI jobs'
+            fail_open_all
+          fi
+          scratch="$(mktemp)"
+          trap 'rm -f "$scratch" "$scratch.policy" "$scratch.outputs"' EXIT
+          if ! git diff -z --name-only --no-renames --ignore-submodules=none --no-ext-diff --no-textconv "$base" HEAD -- > "$scratch"; then
+            echo "::warning::Failed to list changed paths; failing closed to run all CI jobs"
+            fail_open_all
+          fi
+          mapfile -d '' -t files < "$scratch"
+          if [[ "${#files[@]}" -eq 0 ]]; then
+            echo "::warning::No changed paths found in PR diff; failing closed to run all CI jobs"
+            fail_open_all
+          fi
+          # A stale event or a different target needs full validation. Only
+          # a schema change in the actual merge delta needs squash custody.
+          if [[ "$base" != "$BASE_SHA" || "${GITHUB_BASE_REF:-}" != main ]]; then
+            run_custody=false
+            for f in "${files[@]}"; do
+              case "$f" in db/migrations/*|db/schema/*) run_custody=true ;; esac
+            done
+            fail_open_all
+          fi
+          # Never execute a classifier from the PR checkout. The change that
+          # first adds the policy to main necessarily gets full validation.
+          if ! git show "$BASE_SHA:.github/ci-paths.sh" > "$scratch.policy"; then
+            fail_open_all
+          fi
+          # Publish only complete results. A failed policy may have written a prefix.
+          GITHUB_OUTPUT="$scratch.outputs" bash "$scratch.policy" < "$scratch" || fail_open_all
+          [[ -s "$scratch.outputs" ]] || fail_open_all
+          cat "$scratch.outputs" >> "$GITHUB_OUTPUT"
+
+  # The Go and web checks run side by side. Each leg is its own step,
+  # so one failed check does not hide later failures.
+  go-checks:
+    name: Go checks
+    needs: [changes]
+    if: ${{ needs.changes.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-24.04
+    # Lint's own limit (.golangci.yml, 15m) plus the slowest of every other step (about 12 minutes),
+    # so a slow lint reports its own timeout instead of the job being killed.
+    timeout-minutes: 30
+    steps:
+      - name: Check out source
+        timeout-minutes: 4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Check out protocol dependency
+        timeout-minutes: 4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: m7kni/brewmdm-protocol
+          ref: 6db5c3cda055ebb513e7e8233df8672ff34fd1dc
+          path: .private-dependencies/protocol
+          persist-credentials: false
+      # A self-hosted runner can keep a cache on its host at this path. golangci-lint keeps its own analysis cache beside the Go one.
+      - name: Use the pool cache for Go and golangci-lint
+        id: pool-cache
+        if: ${{ runner.environment != 'github-hosted' }}
+        run: |
+          d=/opt/zoomies-cache/go
+          if mkdir -p "$d/mod" "$d/build" "$d/golangci-lint" 2>/dev/null && [ -w "$d/mod" ] && [ -w "$d/build" ] && [ -w "$d/golangci-lint" ]; then
+            printf '%s\n' "GOMODCACHE=$d/mod" "GOCACHE=$d/build" "GOLANGCI_LINT_CACHE=$d/golangci-lint" >> "$GITHUB_ENV"
+            echo "used=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Set up Go
+        if: ${{ steps.pool-cache.outputs.used == 'true' }}
+        timeout-minutes: 4
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      # Only the compiler on main saves this plain build cache.
+      - name: Set up Go with the shared build cache
+        if: ${{ steps.pool-cache.outputs.used != 'true' }}
+        timeout-minutes: 8
+        uses: ./.github/actions/go-build-cache
+        with:
+          mode: plain
+      # The checks below run after an unrelated failure, but each only when the last setup step it
+      # needs succeeded.
+      - name: Install just
+        if: ${{ runner.environment == 'github-hosted' }}
+        uses: rknightion/.github/.github/actions/setup-just@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0
+      - name: Verify just comes from the runner image
+        id: verify-just
+        run: |
+          command -v just >/dev/null 2>&1 || { echo "::error::just missing from the runner image"; exit 1; }
+          just_path="$(command -v just)"
+          [ "$RUNNER_ENVIRONMENT" = github-hosted ] || [ "$just_path" = /usr/local/bin/just ] || { echo "::error::just on PATH is ${just_path}, not the runner image's /usr/local/bin/just"; exit 1; }
+          just --version
+      - name: Download Go modules
+        id: go-deps
+        timeout-minutes: 5
+        run: just _ci-go-deps </dev/null
+      # golangci-lint, sqlc and actionlint may be missing from a runner, so a missing tool is
+      # built at the justfile's version. Either way the version on PATH must be the justfile's.
+      - name: Ensure the pinned Go tools
+        id: go-tools
+        timeout-minutes: 16
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/pinned-tools"
+          ensure() { # name module version
+            if ! command -v "$1" >/dev/null 2>&1; then
+              d="$bin/$1-$3"
+              if [ ! -x "$d/$1" ]; then
+                GOBIN="$d" CGO_ENABLED=0 timeout -k 10 300 go install "$2@$3" ||
+                  GOBIN="$d" CGO_ENABLED=0 timeout -k 10 300 go install "$2@$3"
+              fi
+              echo "$d" >> "$GITHUB_PATH"
+              PATH="$d:$PATH"
+            fi
+          }
+          same() { # name have want
+            [ "${2#v}" = "${3#v}" ] || { echo "::error::$1 ${2} on PATH, the justfile pins ${3}"; exit 1; }
+            echo "$1 ${2}"
+          }
+          golangci="$(just --evaluate golangci_version)"; sqlc="$(just --evaluate sqlc_version)"; actionlint="$(just --evaluate actionlint_version)"
+          ensure golangci-lint github.com/golangci/golangci-lint/v2/cmd/golangci-lint "$golangci"
+          ensure sqlc github.com/sqlc-dev/sqlc/cmd/sqlc "$sqlc"
+          ensure actionlint github.com/rhysd/actionlint/cmd/actionlint "$actionlint"
+          same golangci-lint "$(golangci-lint --version | awk '{print $4}')" "$golangci"
+          same sqlc "$(sqlc version)" "$sqlc"
+          same actionlint "$(actionlint -version | head -1)" "$actionlint"
+          just _install-go-licenses </dev/null
+      # Use the Go checks job's existing pinned toolchain and dependency mirror. The normal PR
+      # merge checkout and gen-check stay in place; the squash view exists only in a temp worktree.
+      - name: Verify migration custody as a squash push
+        if: ${{ github.event_name == 'pull_request' && needs.changes.outputs.run_custody != 'false' }}
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GIT_NO_REPLACE_OBJECTS: '1'
+          GOTOOLCHAIN: local
+          GOWORK: 'off'
+        run: |
+          set -euo pipefail
+          refuse() { printf '::error::%s\n' "$1"; exit 1; }
+          if [[ "$GITHUB_REF" != "refs/pull/$PR_NUMBER/merge" ]]; then
+            refuse 'Migration custody: event is not for the expected PR merge ref.'
+          fi
+          if ! checkout="$(git rev-parse --verify --quiet 'HEAD^{commit}')" || [[ "$checkout" != "$GITHUB_SHA" ]]; then
+            refuse 'Migration custody: checkout SHA differs from the event merge SHA. Inspect the source checkout step.'
+          fi
+          if ! parents="$(git show -s --format=%P HEAD 2>/dev/null)" ||
+             ! base="$(git rev-parse --verify --quiet 'HEAD^1^{commit}')" ||
+             ! head="$(git rev-parse --verify --quiet 'HEAD^2^{commit}')" ||
+             [[ "$parents" != "$base $head" ]]; then
+            refuse 'Migration custody: checkout is not a verifiable two-parent merge. Inspect the source checkout and its history.'
+          fi
+          if [[ "$head" != "$HEAD_SHA" ]]; then
+            refuse 'Migration custody: merge second parent differs from the event PR head SHA. Check the PR head and parent order; require a fresh PR event.'
+          fi
+          if [[ "$base" != "$BASE_SHA" ]]; then
+            refuse 'Migration custody: merge first parent differs from the event base SHA. Sync the PR branch with the target branch for a fresh PR event; do not rerun this event.'
+          fi
+          tree=$(git rev-parse 'HEAD^{tree}')
+          squash=$(git -c user.name='Migration custody CI' -c user.email='migration-custody@brewmdm.invalid' \
+            commit-tree --no-gpg-sign "$tree" -p "$base" -m 'Check proposed squash transition')
+          scratch=$(mktemp -d "$RUNNER_TEMP/migration-custody.XXXXXX")
+          view="$scratch/checkout"
+          cleanup() {
+            if [[ -e "$view/.git" ]]; then
+              git worktree remove "$view"
+            fi
+            rmdir "$scratch"
+          }
+          trap cleanup EXIT
+          git -c core.hooksPath=/dev/null worktree add --detach "$view" "$squash"
+          status=$(git -C "$view" status --porcelain --untracked-files=all)
+          if [[ "$(git -C "$view" show -s --format='%H %T %P' HEAD)" != "$squash $tree $base" ||
+                "$(git -C "$view" write-tree)" != "$tree" || -n "$status" ]]; then
+            echo '::error::Squash custody checkout does not match the PR tree, index and sole target parent'
+            exit 1
+          fi
+          echo 'PR merge identity and squash view verified'
+          (
+            cd "$view"
+            go run -mod=readonly ./tools/migrationcheck </dev/null
+            echo 'Squash migration custody passed'
+            go test -mod=readonly -count=1 -v ./tools/migrationcheck -run \
+              '^(TestGateBatchStillRequiresMerge|TestGateAcceptsCleanHeadAgainstFirstParent)$' </dev/null
+          )
+      - name: Check Go and justfile formatting
+        if: ${{ !cancelled() && steps.verify-just.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          just --fmt --check </dev/null
+          unformatted="$(git ls-files -z --cached --others --exclude-standard -- '*.go' | while IFS= read -r -d '' f; do if [ -e "$f" ]; then printf '%s\0' "$f"; fi; done | xargs -0 -r gofmt -l -s --)"
+          test -z "$unformatted" || { printf '%s\n' "$unformatted"; exit 1; }
+      - name: Build
+        if: ${{ !cancelled() && steps.go-deps.outcome == 'success' }}
+        run: just build </dev/null
+      # Read-only diagnostics, separate from lint so its failure status is untouched.
+      - name: Read memory before Go lint
+        if: ${{ !cancelled() && steps.go-tools.outcome == 'success' }}
+        continue-on-error: true
+        env:
+          LINT_MEMORY_PHASE: before
+        run: &lint_memory_snapshot |
+          relative=$(awk -F: '$1 == "0" && $2 == "" { print $3; exit }' /proc/self/cgroup 2>/dev/null || :)
+          cgroup=/sys/fs/cgroup$relative
+          if [ ! -r "$cgroup/memory.events" ]; then cgroup=/sys/fs/cgroup; fi
+          printf '[go-lint-memory] %s\n' "$LINT_MEMORY_PHASE"
+          for metric in memory.max memory.current memory.peak; do
+            if [ -r "$cgroup/$metric" ] && read -r value < "$cgroup/$metric"; then
+              printf '%s %s\n' "$metric" "$value"
+            fi
+          done
+          for counters in memory.events memory.events.local; do
+            if [ -r "$cgroup/$counters" ]; then
+              awk -v label="$counters" '$1 == "max" || $1 == "oom" || $1 == "oom_kill" { print label, $0 }' "$cgroup/$counters"
+            else
+              printf '%s unavailable\n' "$counters"
+            fi
+          done
+          awk '$1 == "MemAvailable:" { print; exit }' /proc/meminfo
+      - name: Lint
+        id: go-lint
+        if: ${{ !cancelled() && steps.go-tools.outcome == 'success' }}
+        env:
+          # Limit Go build parallelism: the job cgroup killed two processes during lint.
+          GOFLAGS: -p=2
+        run: just lint-go </dev/null
+      - name: Read memory after Go lint
+        if: ${{ always() && steps.go-lint.outcome != 'skipped' }}
+        continue-on-error: true
+        env:
+          LINT_MEMORY_PHASE: after
+        run: *lint_memory_snapshot
+      - name: Verify generated artifacts
+        if: ${{ !cancelled() && steps.go-tools.outcome == 'success' }}
+        run: just gen-check </dev/null
+      - name: Check Go third-party notices
+        if: ${{ !cancelled() && steps.go-deps.outcome == 'success' }}
+        run: just notices-check-go </dev/null
+      - name: Check workflow policy
+        if: ${{ !cancelled() && steps.go-tools.outcome == 'success' }}
+        run: just lint-workflows </dev/null
+      - name: Provision checksum-locked validators
+        timeout-minutes: 20
+        if: ${{ !cancelled() && steps.go-deps.outcome == 'success' }}
+        env:
+          SBOM_ARCH: ${{ runner.arch == 'ARM64' && 'arm64' || 'amd64' }}
+        run: just sbom-contract "$RUNNER_TEMP/sbom-validators" "$SBOM_ARCH" </dev/null
+
+  web-checks:
+    name: Web checks
+    needs: [changes]
+    if: ${{ needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.run_web == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - &web_checkout
+        name: Check out source
+        timeout-minutes: 4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - &web_pnpm
+        name: Set up pnpm
+        timeout-minutes: 4
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+      - &web_node
+        name: Set up Node
+        timeout-minutes: 4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.15.1
+          cache: pnpm
+          cache-dependency-path: |
+            web/pnpm-lock.yaml
+            workers/email-inbound/pnpm-lock.yaml
+      - name: Set up Go
+        timeout-minutes: 4
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - &web_just
+        name: Install just
+        if: ${{ runner.environment == 'github-hosted' }}
+        uses: rknightion/.github/.github/actions/setup-just@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0
+      - &web_verify_just
+        name: Verify just comes from the runner image
+        id: verify-just
+        run: |
+          command -v just >/dev/null 2>&1 || { echo "::error::just missing from the runner image"; exit 1; }
+          just_path="$(command -v just)"
+          [ "$RUNNER_ENVIRONMENT" = github-hosted ] || [ "$just_path" = /usr/local/bin/just ] || { echo "::error::just on PATH is ${just_path}, not the runner image's /usr/local/bin/just"; exit 1; }
+          just --version
+      - name: Check formatting
+        timeout-minutes: 6
+        if: ${{ !cancelled() && steps.verify-just.outcome == 'success' }}
+        run: just fmt-check-web </dev/null
+      - name: Typecheck SPA and test projects
+        timeout-minutes: 10
+        if: ${{ !cancelled() && steps.verify-just.outcome == 'success' }}
+        run: just typecheck-web </dev/null
+      - name: Typecheck worker
+        timeout-minutes: 6
+        if: ${{ !cancelled() && steps.verify-just.outcome == 'success' }}
+        run: just typecheck-worker </dev/null
+      - name: Test worker
+        timeout-minutes: 6
+        if: ${{ !cancelled() && steps.verify-just.outcome == 'success' }}
+        run: just test-worker </dev/null
+      - name: Check console third-party notices
+        timeout-minutes: 6
+        if: ${{ !cancelled() && steps.verify-just.outcome == 'success' }}
+        run: just notices-check-npm </dev/null
+      - name: Lint SPA
+        timeout-minutes: 8
+        if: ${{ !cancelled() && steps.verify-just.outcome == 'success' }}
+        run: just lint-web </dev/null
+      - name: Check worker formatting and lint
+        timeout-minutes: 6
+        if: ${{ !cancelled() && steps.verify-just.outcome == 'success' }}
+        run: just lint-worker </dev/null
+      - name: Test SPA
+        timeout-minutes: 20
+        if: ${{ !cancelled() && steps.verify-just.outcome == 'success' }}
+        run: just test-web --with-deps 1/3 </dev/null
+      - name: Download console bundle test dependencies
+        id: console-bundle-go-deps
+        timeout-minutes: 5
+        if: ${{ !cancelled() && steps.verify-just.outcome == 'success' }}
+        run: just _ci-go-deps ./internal/webui console_bundle </dev/null
+      # Test SPA has just built the bundle; this proves the server embeds and serves it.
+      - name: Check console bundle
+        timeout-minutes: 16
+        if: ${{ !cancelled() && steps.console-bundle-go-deps.outcome == 'success' }}
+        run: just --no-deps bundle-check </dev/null
+
+  # The first shard shares the bundle build above. Each additional runner
+  # builds its own copy for tests that serve the compiled console.
+  web-unit:
+    name: Web unit tests (${{ matrix.shard }})
+    needs: [changes]
+    if: ${{ needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.run_web == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['2/3', '3/3']
+    steps:
+      - *web_checkout
+      - *web_pnpm
+      - *web_node
+      - *web_just
+      - *web_verify_just
+      - name: Test SPA
+        timeout-minutes: 20
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: just test-web --with-deps "$SHARD" </dev/null
+
+  python-checks:
+    name: Python checks
+    needs: [changes]
+    if: ${{ needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.run_python == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        timeout-minutes: 4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install just
+        if: ${{ runner.environment == 'github-hosted' }}
+        uses: rknightion/.github/.github/actions/setup-just@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0
+      - name: Verify just comes from the runner image
+        run: |
+          command -v just >/dev/null 2>&1 || { echo '::error::just missing from the runner image'; exit 1; }
+          just_path="$(command -v just)"
+          [ "$RUNNER_ENVIRONMENT" = github-hosted ] || [ "$just_path" = /usr/local/bin/just ] || { echo "::error::just on PATH is ${just_path}, not the runner image's /usr/local/bin/just"; exit 1; }
+      - name: Set up uv
+        timeout-minutes: 4
+        uses: rknightion/.github/.github/actions/setup-uv@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0
+      - name: Sync the locked Python tools
+        timeout-minutes: 4
+        env:
+          UV_HTTP_TIMEOUT: '45'
+          UV_HTTP_RETRIES: '2'
+        run: uv sync --locked --managed-python </dev/null
+      - name: Check Python format, lint, types and fixtures
+        run: just check-python </dev/null
+
+  spec-checks:
+    name: Formal specs
+    needs: [changes]
+    if: ${{ needs.changes.outputs.docs_only != 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out source
+        timeout-minutes: 4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up pnpm
+        timeout-minutes: 4
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: spec/package.json
+      - name: Set up Node
+        timeout-minutes: 4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.15.1
+          cache: pnpm
+          cache-dependency-path: spec/pnpm-lock.yaml
+      - name: Install just
+        if: ${{ runner.environment == 'github-hosted' }}
+        uses: rknightion/.github/.github/actions/setup-just@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0
+      - name: Verify just comes from the runner image
+        run: |
+          command -v just >/dev/null 2>&1 || { echo '::error::just missing from the runner image'; exit 1; }
+          just_path="$(command -v just)"
+          [ "$RUNNER_ENVIRONMENT" = github-hosted ] || [ "$just_path" = /usr/local/bin/just ] || { echo "::error::just on PATH is ${just_path}, not the runner image's /usr/local/bin/just"; exit 1; }
+      - name: Check Quint formal specifications
+        timeout-minutes: 4
+        run: just spec-check </dev/null
+
+  # The tests that read docs/ or AGENTS.md, for any change to them. The Go jobs skip a
+  # documentation-only pull request, so without this job nothing checks what it changed.
+  docs-tests:
+    name: Documentation tests
+    needs: [changes]
+    if: ${{ needs.changes.outputs.run_docs == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        timeout-minutes: 4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up the Go test environment
+        id: go-test-env
+        timeout-minutes: 8
+        uses: ./.github/actions/go-test-env
+      - name: Run the documentation tests
+        env:
+          TESTCONTAINERS_SESSION_ID: ${{ steps.go-test-env.outputs.testcontainers-session-id }}
+        run: just test-docs </dev/null
+      # Page kinds, links and headings in docs/, so a broken page fails before the hub builds it.
+      - name: Check the docs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 4
+        uses: rknightion/.github/.github/actions/docs-check@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0
+      - name: Clean up Go test containers
+        if: ${{ always() && steps.go-test-env.outputs.testcontainers-session-id != '' }}
+        timeout-minutes: 1
+        uses: ./.github/actions/go-test-cleanup
+        with:
+          testcontainers-session-id: ${{ steps.go-test-env.outputs.testcontainers-session-id }}
+
+  # Start scope discovery alongside Changes. Use the same base policy before
+  # setting up Go, so documentation-only changes still need no Go test setup.
+  #
+  # Modes: targeted runs the selection in go-test-fast; split (over go_fast_split_seconds, too long
+  # for one job) runs the guards in go-test-fast and the selection across the go-test-race shards;
+  # full (unknown change set, or go.work, sqlc.yaml or a go.mod directive other than require/replace)
+  # runs the whole suite in the shards. A db/schema or db/migrations change is not full: it adds the
+  # schema set (internal/gaterecipe/race-schema-set.txt) and leaves the whole suite to the nightly.
+  # On a main push, full and a split selection marked "main-push deferred" (over go_fast_wide_seconds)
+  # become deferred: the guards run in go-test-fast and the rest waits for the nightly.
+  go-test-scope:
+    name: Go test scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      mode: ${{ steps.classify.outputs.docs_only == 'true' && 'docs' || steps.scope.outputs.mode }}
+      base: ${{ steps.scope.outputs.base }}
+    steps:
+      - name: Check out source
+        timeout-minutes: 4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # A PR needs the merge and its parents. A push can span many commits.
+          fetch-depth: ${{ github.event_name == 'pull_request' && '2' || '0' }}
+      - *classify_paths
+      - name: Set up the Go test environment
+        if: steps.classify.outputs.docs_only != 'true'
+        id: go-test-env
+        timeout-minutes: 8
+        uses: ./.github/actions/go-test-env
+      - name: Decide the Go test scope
+        if: steps.classify.outputs.docs_only != 'true'
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          KNOWN_PATHS: ${{ steps.classify.outputs.known_paths }}
+        run: |
+          set -uo pipefail
+          # A pull request checks out its merge commit, whose first parent is the base. A base that
+          # is not a commit, or UNKNOWN, makes just test-go-scope say full.
+          base=UNKNOWN
+          if [ "$EVENT" = pull_request ]; then
+            base="$(git rev-parse HEAD^1)" || base=UNKNOWN
+          elif [ "$EVENT" = push ] && [ -n "$BEFORE" ] && [ -n "${BEFORE//0/}" ]; then
+            base="$BEFORE"
+          fi
+          echo "GO_FAST_BASE=$base" >> "$GITHUB_ENV"
+          plan="$(GO_FAST_BASE="$base" just test-go-scope </dev/null)" || plan="mode full"
+          printf '%s\n' "$plan"
+          mode="$(printf '%s\n' "$plan" | sed -n 's/^mode //p')"
+          [ "$mode" = targeted ] || [ "$mode" = split ] || mode=full
+          # For unknown paths keep every job, including the race matrix.
+          if [[ "$EVENT" = pull_request && "${KNOWN_PATHS:-}" != true && "$mode" = targeted ]]; then
+            mode="split"
+          fi
+          if [ "$EVENT" = push ] && [ "$mode" != targeted ]; then
+            if [ "$mode" != split ] || grep -qx 'main-push deferred' <<< "$plan"; then
+              mode=deferred
+            fi
+          fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          echo "::notice::Go test scope: $mode"
+
+  # The fast Go set, on every pull request and main push: runs in parallel with go-test-race once
+  # go-test-scope decides the mode.
+  go-test-fast:
+    name: Go fast tests
+    needs: [changes, go-test-scope]
+    if: ${{ !cancelled() && needs.changes.outputs.docs_only != 'true' && needs.go-test-scope.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      # Per-package go test timeout (justfile go_test_timeout), as go-test-race sets it.
+      GO_TEST_TIMEOUT: 30m
+      GO_FAST_BASE: ${{ needs.go-test-scope.outputs.base }}
+    steps:
+      - name: Check out source
+        timeout-minutes: 4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Full history: the change base must exist, and the published-revisions append-only test
+          # compares against main.
+          fetch-depth: 0
+      # A full-mode run leaves the tests to the race shards. Only the ADE fixtures can still run here,
+      # on a pull request that touches their paths. A diff that cannot be read sets up, so that the
+      # fixture step fails on it.
+      - name: Decide whether the fast tests have anything to run
+        id: fast-env
+        env:
+          EVENT: ${{ github.event_name }}
+          GO_MODE: ${{ needs.go-test-scope.outputs.mode }}
+        run: |
+          set -euo pipefail
+          needed=true
+          if [ "$GO_MODE" = full ]; then
+            if [ "$EVENT" != pull_request ]; then
+              needed=false
+            elif changed="$(git diff --name-only --no-renames "$GO_FAST_BASE" HEAD -- \
+              internal/mdm/enrol/ internal/mdm/machineinfo/ internal/mdm/adebridge/)" && [ -z "$changed" ]; then
+              needed=false
+            fi
+          fi
+          echo "needed=$needed" >> "$GITHUB_OUTPUT"
+      - name: Set up the Go test environment
+        id: go-test-env
+        if: steps.fast-env.outputs.needed != 'false'
+        timeout-minutes: 8
+        uses: ./.github/actions/go-test-env
+      - name: Run the fast Go tests
+        if: ${{ needs.go-test-scope.outputs.mode == 'targeted' }}
+        env:
+          # CI reports every failing package; only the gate stops at the first.
+          GATE_FAIL_FAST: "0"
+          BREWMDM_GO_QUARANTINE: "1"
+          TESTCONTAINERS_SESSION_ID: ${{ steps.go-test-env.outputs.testcontainers-session-id }}
+        run: just test-go-fast </dev/null
+      - name: Run the guard tests
+        if: ${{ needs.go-test-scope.outputs.mode == 'split' || needs.go-test-scope.outputs.mode == 'deferred' }}
+        env:
+          TESTCONTAINERS_SESSION_ID: ${{ steps.go-test-env.outputs.testcontainers-session-id }}
+        run: just test-go-guards </dev/null
+      - name: Run the ADE fixture suites
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.go-test-env.outcome == 'success' }}
+        env:
+          TESTCONTAINERS_SESSION_ID: ${{ steps.go-test-env.outputs.testcontainers-session-id }}
+        run: |
+          set -euo pipefail
+          # Compare the merge commit with its base, including deletions and both sides of renames.
+          changed="$(git diff --name-only --no-renames "$GO_FAST_BASE" HEAD -- \
+            internal/mdm/enrol/ internal/mdm/machineinfo/ internal/mdm/adebridge/)"
+          if [ -n "$changed" ]; then
+            just test-go-ade-fixtures </dev/null
+          fi
+      - name: Clean up Go test containers
+        if: ${{ always() && steps.go-test-env.outputs.testcontainers-session-id != '' }}
+        timeout-minutes: 1
+        uses: ./.github/actions/go-test-cleanup
+        with:
+          testcontainers-session-id: ${{ steps.go-test-env.outputs.testcontainers-session-id }}
+
+  # The selection, as twelve shards, when go-test-scope says split, and the whole race suite when it
+  # says full or could not say: just test-go-scope-shard recomputes the scope from the same base and
+  # falls back to the whole suite's shard. A failed scope therefore still runs every shard.
+  # The nightly runs the whole suite's shards (just test-go-shard).
+  go-test-race:
+    name: Go race tests (${{ matrix.shard }}/${{ strategy.job-total }})
+    needs: go-test-scope
+    if: ${{ !cancelled() && needs.go-test-scope.result != 'skipped' && needs.go-test-scope.outputs.mode != 'docs' && needs.go-test-scope.outputs.mode != 'targeted' && needs.go-test-scope.outputs.mode != 'deferred' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      # Per-package go test timeout (justfile go_test_timeout). On a small runner internal/schema
+      # alone can pass the 15 minute default under -race. It still catches a hung package.
+      GO_TEST_TIMEOUT: 30m
+    strategy:
+      fail-fast: false
+      matrix:
+        # Twelve shards map 1:1 onto the 12
+        # fingerprinttest shards and keep every full-suite shard balanced. The nightly runs the
+        # same shards (TestNightlyRunsTheFullSuites).
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    steps:
+      - name: Check out source
+        timeout-minutes: 4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Set up the Go test environment
+        id: go-test-env
+        timeout-minutes: 8
+        uses: ./.github/actions/go-test-env
+      - name: Test with race detector
+        # CI reports every failing package; only the gate stops at the first.
+        env:
+          GATE_FAIL_FAST: "0"
+          BREWMDM_GO_QUARANTINE: "1"
+          SHARD_INDEX: ${{ matrix.shard }}
+          SHARD_COUNT: ${{ strategy.job-total }}
+          # Empty when go-test-scope failed, which makes the scope full.
+          GO_FAST_BASE: ${{ needs.go-test-scope.outputs.base }}
+          TESTCONTAINERS_SESSION_ID: ${{ steps.go-test-env.outputs.testcontainers-session-id }}
+        run: just test-go-scope-shard "$SHARD_INDEX" "$SHARD_COUNT" </dev/null
+      - name: Clean up Go test containers
+        if: ${{ always() && steps.go-test-env.outputs.testcontainers-session-id != '' }}
+        timeout-minutes: 1
+        uses: ./.github/actions/go-test-cleanup
+        with:
+          testcontainers-session-id: ${{ steps.go-test-env.outputs.testcontainers-session-id }}
+
+  # There is deliberately no plain go test job. The race build is a strict superset of the
+  # assertions the plain build makes, and running the identical suite twice doubled the PostgreSQL
+  # container churn for no extra coverage.
+
+  # The short functional browser smoke on every pull request and main push: sign in, shell
+  # navigation, the device list and one device record.
+  console-smoke:
+    name: Console browser smoke
+    needs: [changes]
+    if: ${{ needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.run_web == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        timeout-minutes: 4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run the console browser smoke
+        timeout-minutes: 19
+        uses: ./.github/actions/console-browser-tests
+        with:
+          proof-failure: ${{ github.event_name == 'workflow_dispatch' && inputs.force_playwright_failure && github.run_attempt == 1 }}
+
+  container:
+    name: Non-root container
+    # Gated on the compile only. Fanning this out behind every other job made a
+    # ~2 minute image build wait for the slowest job in the run before it even
+    # started; the other jobs still fail the run on their own.
+    needs: [changes, go-checks]
+    if: ${{ needs.changes.outputs.docs_only != 'true' }}
+    # One Buildx builder per job. The Dockerfile uses $BUILDPLATFORM and GOARCH to
+    # cross-compile both main-push platforms without emulation or a merge job.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write # push to ghcr.io/m7kni/brewmdm-control-plane
+    env:
+      PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+      PROTOCOL_REF: &image_protocol_ref 6db5c3cda055ebb513e7e8233df8672ff34fd1dc
+      # Match the unpublished OCI rehearsal. Minimum provenance omits build argument values.
+      IMAGE_PROVENANCE: &image_provenance mode=min
+      IMAGE_SBOM: &image_sbom generator=docker.io/docker/buildkit-syft-scanner@sha256:a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430
+    steps:
+      - name: Check out source
+        timeout-minutes: 4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go for the availability list
+        if: ${{ env.PUBLISH == 'true' }}
+        timeout-minutes: 4
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Install just for the availability list
+        if: ${{ env.PUBLISH == 'true' && runner.environment == 'github-hosted' }}
+        uses: rknightion/.github/.github/actions/setup-just@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0
+      - name: Refresh availability for both platforms before publishing
+        if: ${{ env.PUBLISH == 'true' }}
+        timeout-minutes: 12
+        run: just availability-index-refresh release </dev/null
+
+      - &checkout_image_protocol
+        name: Check out the protocol dependency
+        timeout-minutes: 4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: m7kni/brewmdm-protocol
+          ref: ${{ env.PROTOCOL_REF }}
+          path: .private-dependencies/protocol
+          persist-credentials: false
+
+      - &assert_image_protocol
+        name: Assert the protocol dependency is at the pinned commit
+        env:
+          DEP_PATH: .private-dependencies/protocol
+          DEP_REF: ${{ env.PROTOCOL_REF }}
+        run: |
+          set -euo pipefail
+          # Check that the actual checkout matches the expected immutable commit.
+          actual=$(git -C "$GITHUB_WORKSPACE/$DEP_PATH" rev-parse HEAD)
+          if [ "$actual" != "$DEP_REF" ]; then
+            echo "::error::protocol dependency is at ${actual}, expected ${DEP_REF}"
+            exit 1
+          fi
+
+      - name: Compute image coordinates
+        id: coords
+        env:
+          REGISTRY: ghcr.io
+          REPOSITORY: ${{ github.repository }}
+          REF_NAME: ${{ github.ref_name }}
+          FULL_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+
+          # GHCR requires a lowercase image name; slashes in refs are not legal in tags.
+          name=$(printf '%s' "$REPOSITORY" | tr '[:upper:]' '[:lower:]')
+          image="${REGISTRY}/${name}"
+          slug=$(printf '%s' "$REF_NAME" | tr -c 'A-Za-z0-9._-' '-')
+          short=$(printf '%s' "$FULL_SHA" | cut -c1-7)
+          commit_tag="${slug}-${short}"
+
+          {
+            echo "image=${image}"
+            echo "commit_tag=${commit_tag}"
+            echo "short_sha=${short}"
+          } >> "$GITHUB_OUTPUT"
+
+          if [ "$PUBLISH" = "true" ]; then
+            {
+              echo 'tags<<__TAGS__'
+              echo "${image}:${commit_tag}"
+              echo "${image}:${slug}"
+              echo '__TAGS__'
+              echo "provenance=$IMAGE_PROVENANCE"
+              echo "sbom=$IMAGE_SBOM"
+            } >> "$GITHUB_OUTPUT"
+          else
+            {
+              echo 'tags='
+              echo 'provenance=false'
+              echo 'sbom=false'
+            } >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Compute OCI labels
+        id: labels
+        env:
+          REPOSITORY: ${{ github.repository }}
+          SERVER_URL: ${{ github.server_url }}
+          FULL_SHA: ${{ github.sha }}
+          REF_NAME: ${{ github.ref_name }}
+          RUN_ID: ${{ github.run_id }}
+          SHORT_SHA: ${{ steps.coords.outputs.short_sha }}
+        run: |
+          set -euo pipefail
+          # Deploy verifies the full 40-character SHA, not the shortened tag suffix.
+          {
+            echo 'labels<<__LABELS__'
+            echo "org.opencontainers.image.revision=${FULL_SHA}"
+            echo "org.opencontainers.image.source=${SERVER_URL}/${REPOSITORY}"
+            echo "org.opencontainers.image.url=${SERVER_URL}/${REPOSITORY}"
+            echo "org.opencontainers.image.version=${REF_NAME}-${SHORT_SHA}"
+            echo "org.opencontainers.image.created=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo "org.opencontainers.image.title=${REPOSITORY##*/}"
+            echo "org.opencontainers.image.vendor=brewmdm"
+            echo "com.github.actions.run-url=${SERVER_URL}/${REPOSITORY}/actions/runs/${RUN_ID}"
+            echo '__LABELS__'
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Set up Buildx
+        id: builder
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: &setup_buildx docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with: &oci_builder
+          version: v0.39.1
+          cache-binary: false
+
+      - name: Retry Buildx setup
+        if: ${{ steps.builder.outcome != 'success' }}
+        timeout-minutes: 4
+        uses: *setup_buildx
+        with: *oci_builder
+
+      - name: Log in to the registry
+        id: registry
+        continue-on-error: true
+        if: ${{ env.PUBLISH == 'true' }}
+        timeout-minutes: 4
+        uses: &login docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with: &registry
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Retry registry login
+        if: ${{ env.PUBLISH == 'true' && steps.registry.outcome != 'success' }}
+        timeout-minutes: 4
+        uses: *login
+        with: *registry
+
+      - name: Build${{ env.PUBLISH == 'true' && ' and push' || '' }}
+        id: build
+        continue-on-error: true
+        timeout-minutes: 18
+        uses: &build_image docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with: &image_inputs
+          context: .
+          file: ./Dockerfile
+          build-contexts: protocol=./.private-dependencies/protocol
+          platforms: ${{ env.PUBLISH == 'true' && 'linux/amd64,linux/arm64' || 'linux/amd64' }}
+          labels: ${{ steps.labels.outputs.labels }}
+          tags: ${{ steps.coords.outputs.tags }}
+          # PR and manual builds run the full native amd64 build but export no image.
+          outputs: ${{ env.PUBLISH == 'true' && 'type=image,push=true' || 'type=cacheonly' }}
+          provenance: ${{ steps.coords.outputs.provenance }}
+          sbom: ${{ steps.coords.outputs.sbom }}
+          # Keep the Dockerfile's revision label and the label override above in agreement.
+          build-args: BREWMDM_BUILD_COMMIT_SHA=${{ github.sha }}
+
+      - name: Retry the image build on the same builder and tags
+        id: rebuild
+        if: ${{ steps.build.outcome == 'failure' }}
+        timeout-minutes: 18
+        uses: *build_image
+        with: *image_inputs
+
+      - name: Summarise what was published
+        if: ${{ env.PUBLISH == 'true' }}
+        env:
+          IMAGE: ${{ steps.coords.outputs.image }}
+          COMMIT_TAG: ${{ steps.coords.outputs.commit_tag }}
+          DIGEST: ${{ steps.rebuild.outputs.digest || steps.build.outputs.digest }}
+          FULL_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          {
+            echo "### Published image"
+            echo
+            echo '| field | value |'
+            echo '| --- | --- |'
+            echo "| image | \`${IMAGE}\` |"
+            echo "| commit tag | \`${COMMIT_TAG}\` |"
+            echo "| digest | \`${DIGEST}\` |"
+            echo "| revision label | \`${FULL_SHA}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Check release metadata without a registry login, a package write token or a release tag.
+  # Keep this on internal PRs only. It neither replaces nor feeds the edge publisher above.
+  image-rehearsal:
+    name: Private OCI image rehearsal
+    needs: [changes]
+    if: ${{ needs.changes.outputs.image_rehearsal_required == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      PROTOCOL_REF: *image_protocol_ref
+      IMAGE_PROVENANCE: *image_provenance
+      IMAGE_SBOM: *image_sbom
+    steps:
+      - name: Check out source
+        timeout-minutes: 4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - *checkout_image_protocol
+      - *assert_image_protocol
+
+      - name: Set up Go for the image verifier
+        timeout-minutes: 4
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Set up Buildx with OCI layout inspection
+        id: builder
+        continue-on-error: true
+        timeout-minutes: 4
+        uses: *setup_buildx
+        with: *oci_builder
+      - name: Retry Buildx setup
+        if: ${{ steps.builder.outcome != 'success' }}
+        timeout-minutes: 4
+        uses: *setup_buildx
+        with: *oci_builder
+
+      - name: Install just
+        if: ${{ runner.environment == 'github-hosted' }}
+        uses: rknightion/.github/.github/actions/setup-just@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0
+      - name: Build and verify an unpublished OCI index
+        timeout-minutes: 38
+        run: |
+          set -euo pipefail
+          scratch=$(mktemp -d "$RUNNER_TEMP/image-rehearsal.XXXXXXXX")
+          parent="$scratch"
+          trap 'rm -rf -- "$parent"' EXIT
+          build() {
+            timeout -k 10 1080 docker buildx build --file Dockerfile --build-context protocol=./.private-dependencies/protocol \
+              --platform linux/amd64,linux/arm64 --build-arg "BREWMDM_BUILD_COMMIT_SHA=$GITHUB_SHA" \
+              --provenance="$IMAGE_PROVENANCE" --attest="type=sbom,$IMAGE_SBOM" \
+              --output "type=oci,tar=false,dest=$scratch/layout" --metadata-file "$scratch/build.json" .
+          }
+          if ! build; then
+            scratch="$scratch/retry"
+            mkdir "$scratch"
+            build
+          fi
+          digest=$(python3 -c 'import json, sys; print(json.load(sys.stdin)["containerimage.digest"])' < "$scratch/build.json")
+          just _ci-go-deps ./tools/imageverify </dev/null
+          evidence=$(go run -mod=readonly ./tools/imageverify -oci-layout "$scratch/layout" \
+            -digest "$digest" -revision "$GITHUB_SHA")
+          {
+            echo '### Private OCI rehearsal - no image published'
+            echo 'Both platform revisions and their build provenance and SPDX SBOMs were verified.'
+            echo
+            echo '```json'
+            printf '%s\n' "$evidence"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # One of the two required checks on `main`; the other is `pr-metadata-success` in pr-metadata.yml,
+  # which owns the acceptance evidence, backlog freeze and zizmor checks. This one aggregates every
+  # job in this file: the cheap checks (including Python), the fast Go set, the shards when scope
+  # said split or full, the browser smoke and the image. The full Go race suite runs nightly
+  # (nightly-full.yml), outside this aggregate. Axe never runs here.
+  ci-success:
+    name: ci-success
+    permissions:
+      issues: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    if: always()
+    needs:
+      - changes
+      - go-checks
+      - web-checks
+      - web-unit
+      - python-checks
+      - spec-checks
+      - go-test-scope
+      - go-test-fast
+      - go-test-race
+      - console-smoke
+      - container
+      - image-rehearsal
+      - docs-tests
+    steps:
+      - name: Fail if any required job did not pass
+        if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
+        env:
+          RESULTS: ${{ join(needs.*.result, ', ') }}
+        run: |
+          echo "A required job failed or was cancelled: ${RESULTS}"
+          exit 1
+      # A skipped job reports success, so every gate job must actually have passed unless the path
+      # classifier explicitly gated it off (or go-test-race was skipped because go-test-scope said
+      # targeted or deferred).
+      - name: Fail if a required check did not run
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+          RUN_WEB: ${{ needs.changes.outputs.run_web }}
+          RUN_PYTHON: ${{ needs.changes.outputs.run_python }}
+          GO_CHECKS: ${{ needs.go-checks.result }}
+          WEB_UNIT: ${{ needs.web-unit.result }}
+          WEB_CHECKS: ${{ needs.web-checks.result }}
+          PYTHON_CHECKS: ${{ needs.python-checks.result }}
+          SPEC_CHECKS: ${{ needs.spec-checks.result }}
+          GO_SCOPE: ${{ needs.go-test-scope.result }}
+          GO_FAST: ${{ needs.go-test-fast.result }}
+          GO_RACE: ${{ needs.go-test-race.result }}
+          GO_MODE: ${{ needs.go-test-scope.outputs.mode }}
+          CONSOLE_SMOKE: ${{ needs.console-smoke.result }}
+          CONTAINER: ${{ needs.container.result }}
+          REHEARSAL_REQUIRED: ${{ needs.changes.outputs.image_rehearsal_required }}
+          REHEARSAL: ${{ needs.image-rehearsal.result }}
+          RUN_DOCS: ${{ needs.changes.outputs.run_docs }}
+          DOC_TESTS: ${{ needs.docs-tests.result }}
+        run: |
+          set -euo pipefail
+          check() {
+            case "$2:$3" in
+              true:success|false:skipped) return ;;
+              *) echo "::error::required $1 reported '$3' (selected=$2)"; exit 1 ;;
+            esac
+          }
+          check changes true "$CHANGES"
+          check "Go scope" true "$GO_SCOPE"
+          check "private image rehearsal" "$REHEARSAL_REQUIRED" "$REHEARSAL"
+          check "documentation tests" "$RUN_DOCS" "$DOC_TESTS"
+          check "web checks" "$RUN_WEB" "$WEB_CHECKS"
+          check "web unit tests" "$RUN_WEB" "$WEB_UNIT"
+          check "console smoke" "$RUN_WEB" "$CONSOLE_SMOKE"
+          check "Python checks" "$RUN_PYTHON" "$PYTHON_CHECKS"
+          case "$DOCS_ONLY:$GO_MODE" in
+            true:docs)
+              [[ "$RUN_DOCS" = true && "$RUN_WEB" = false && "$RUN_PYTHON" = false ]]
+              code=false
+              race=false ;;
+            false:targeted) code=true; race=false ;;
+            false:deferred)
+              [[ "${GITHUB_EVENT_NAME:-}" = push ]]
+              code=true
+              race=false ;;
+            false:full|false:split) code=true; race=true ;;
+            *) echo "::error::Missing or inconsistent classification and Go scope"; exit 1 ;;
+          esac
+          check "Go checks" "$code" "$GO_CHECKS"
+          check "Go fast tests" "$code" "$GO_FAST"
+          check "Go race tests" "$race" "$GO_RACE"
+          check "formal specs" "$code" "$SPEC_CHECKS"
+          check container "$code" "$CONTAINER"
+      # Read at completion, including a rerun after release. Workflow variables would
+      # have captured the hold at dispatch. Never hold a maintainer's pull request.
+      - name: Check Renovate queue ownership
+        if: ${{ github.event.pull_request.user.login == 'rknightion-renovate[bot]' }}
+        timeout-minutes: 2
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          owner() {
+            timeout -k 5 40 gh api --paginate "repos/$GITHUB_REPOSITORY/labels?per_page=100" \
+              --jq '.[] | select(.name == "loop-renovate-hold") | .name'
+          }
+          flag=$(owner) || flag=$(owner)
+          if [ -n "$flag" ]; then
+            echo '::error::A loop holds Renovate. Release the hold and rerun this sentinel.'
+            exit 1
+          fi
+      - name: All required jobs passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ', ') }}
+        run: echo "All required jobs passed (${RESULTS})"

@@ -1,0 +1,241 @@
+import { test, expect } from './fixtures/console-test'
+import { consoleAnswer } from '../test/fixtures/console-walk-api.mjs'
+import roles from './fixtures/role-capabilities.json' with { type: 'json' }
+
+const at = '2026-10-18T07:14:00Z'
+
+test.beforeEach(async ({ page }) => {
+  await page.route('**/api/v1/**', async (route) => {
+    const url = new URL(route.request().url())
+    const path = url.pathname
+    if (path === '/api/v1/session')
+      return route.fulfill({
+        headers: {
+          'Set-Cookie':
+            '__Host-brewmdm-csrf=synthetic; Path=/; Secure; SameSite=Strict',
+        },
+        json: {
+          authenticated: true,
+          userId: '33333333-3333-4333-8333-333333333333',
+          displayName: 'Fixture admin',
+          role: 'owner',
+          ownerAuthority: true,
+          scope: 'general',
+          capabilities: roles.owner,
+          idleExpiresAt: '2099-12-10T12:00:00Z',
+          absoluteExpiresAt: '2099-12-10T12:00:00Z',
+        },
+      })
+    if (path === '/api/v1/fleet-config/git-refresh')
+      return route.fulfill({
+        json: {
+          connected: true,
+          refresh: {
+            repository: 'example/config',
+            ref: 'main',
+            environment: 'prod',
+            attemptedAt: at,
+            failingSince: at,
+            cause: 'access-refused',
+            observedAt: '2026-10-18T06:14:00Z',
+            commit: 'a'.repeat(40),
+            resources: [],
+          },
+        },
+      })
+    const json = structuredClone(consoleAnswer(path, url))
+    if (!json) return route.fulfill({ status: 503, json: {} })
+    switch (path) {
+      case '/api/v1/catalogue/availability/package':
+        Object.assign(json.items[0], {
+          status: 'bottle',
+          bottleTag: 'arm64_sonoma',
+          sourceAsOf: at,
+        })
+        Object.assign(json.items[1], { status: 'bottle', sourceAsOf: at })
+        Object.assign(json.items[2], { status: 'no-bottle', sourceAsOf: at })
+        break
+      case '/api/v1/mdm/self-service/requests':
+        Object.assign(json.items[0], {
+          state: 'failed',
+          reason: 'install-refused',
+        })
+        break
+      case '/api/v1/mdm/self-service/store-requests':
+        Object.assign(json.items[0], {
+          state: 'failed',
+          reason: 'licence-rejected',
+        })
+        break
+      case '/api/v1/scripts':
+        Object.assign(json.items[0], { runs: 2, failedRuns: 1 })
+        break
+      case '/api/v1/mdm/ade/minimum-os-refusals':
+        json.refusals = [
+          {
+            reason: 'no-eligible-release',
+            receivedAt: at,
+            minimumOS: '14.0',
+            observedOS: '13.0',
+            targetOS: null,
+          },
+        ]
+        break
+      case '/api/v1/policy-assignment-state':
+        for (const item of json.items)
+          item.state = 'policy-assigned-not-applied'
+        break
+      case '/api/v1/reports':
+        json.types = ['operation-outcomes']
+        break
+    }
+    return route.fulfill({ json })
+  })
+})
+
+test('a failed Git comparison cannot predict an empty plan', async ({
+  page,
+}) => {
+  await page.goto('/settings/all#git-plan')
+  const panel = page.locator('#git-plan')
+  await expect(panel).toContainText('GitHub refused access')
+  await expect(panel).toContainText('Last result')
+  await expect(panel).not.toContainText('A plan would change nothing')
+})
+
+test('package availability distinguishes a named release from an unversioned bottle', async ({
+  page,
+}) => {
+  await page.goto('/software/packages/formula~homebrew%2Fcore%2Fopenssl%403')
+  const list = page.getByLabel('Availability by platform')
+  await expect(list).toContainText('macOS Sonoma')
+  await expect(list).toContainText('macOS version not reported')
+  await expect(list).toContainText('Linux')
+  await expect(list).toContainText('No prebuilt binary')
+  await expect(page.getByText(/Homebrew list as of/u)).toBeVisible()
+})
+
+test('failed signed package and App Store requests retain both reasons', async ({
+  page,
+}) => {
+  await page.goto('/software/requests')
+  await expect(page.getByText(/The Mac refused the install/u)).toBeVisible()
+  await expect(page.getByText(/Apple refused the licence/u)).toBeVisible()
+})
+
+test('script list counts failed runs', async ({ page }) => {
+  await page.goto('/library/scripts')
+  await expect(page.getByText('1 failed', { exact: true })).toBeVisible()
+})
+
+test('configuration library keeps a single failed profile visible', async ({
+  page,
+}) => {
+  await page.goto('/library')
+  await expect(
+    page.getByRole('row').filter({ hasText: 'Screen capture' }),
+  ).toContainText(/fail/iu)
+})
+
+test('automated enrolment shows the refusal reason', async ({ page }) => {
+  await page.goto('/devices/enrolment/automated')
+  await expect(
+    page.getByText('No eligible macOS update', { exact: true }),
+  ).toBeVisible()
+})
+
+test('an unapplied policy is distinguished from an applied policy', async ({
+  page,
+}) => {
+  await page.goto('/devices/11111111-1111-4111-8111-111111111111')
+  await expect(
+    page.getByText('Policy assigned, not applied', { exact: true }),
+  ).toBeVisible()
+})
+
+test('failed report generation offers a retry instead of an empty report', async ({
+  page,
+}) => {
+  await page.goto('/activity/reports')
+  await page.getByRole('button', { name: 'View report', exact: true }).click()
+  await expect(
+    page.getByRole('button', { name: 'Try again' }).first(),
+  ).toBeVisible()
+  await expect(page.getByText(/No .*rows/u)).toHaveCount(0)
+})
+
+test('App Auto-Patch rollout names both refused steps and the Mac error', async ({
+  page,
+}) => {
+  await page.route(
+    '**/api/v1/settings/third-party-patcher/app-auto-patch/assignments',
+    (route) =>
+      route.fulfill({
+        json: {
+          optedIn: true,
+          truncated: false,
+          assignments: [],
+          macs: ['definitions', 'installer'].map((step, i) => ({
+            enrolmentId: `44444444-4444-4444-8444-44444444444${i}`,
+            state: 'assigned',
+            contentSha256: 'd'.repeat(64),
+            rolloutState: 'eligible',
+            rolloutReason: `${step}-install-failed`,
+            rolloutFailure: {
+              domain: 'NSOSStatusErrorDomain',
+              code: '-67050',
+              reason: '',
+              at,
+            },
+            observedInstallation: '',
+            installedBuild: '',
+            patcherLeftBehind: false,
+            definitionFiles: i ? 'installed' : 'incomplete',
+            definitionFilesObservedAt: at,
+            definitionFilesCurrent: Boolean(i),
+          })),
+        },
+      }),
+  )
+  await page.goto('/settings/third-party-patcher')
+  for (const step of ['the definition files', 'App Auto-Patch']) {
+    const row = page
+      .getByRole('row')
+      .filter({ hasText: `could not install ${step}` })
+    await expect(row).toContainText('Failed.')
+    await expect(row).toContainText('NSOSStatusErrorDomain -67050')
+    await expect(row).toContainText('/var/log/install.log')
+  }
+})
+
+test('a failed reload keeps the previous Git result without predicting a plan', async ({
+  page,
+}) => {
+  const endpoint = '**/api/v1/fleet-config/git-refresh'
+  await page.route(endpoint, (route) =>
+    route.fulfill({
+      json: {
+        connected: true,
+        refresh: {
+          repository: 'example/config',
+          ref: 'main',
+          environment: 'prod',
+          attemptedAt: at,
+          observedAt: at,
+          commit: 'a'.repeat(40),
+          resources: [],
+        },
+      },
+    }),
+  )
+  await page.goto('/settings/all#git-plan')
+  const panel = page.locator('#git-plan')
+  await expect(panel).toContainText('matched Git')
+  await page.route(endpoint, (route) =>
+    route.fulfill({ status: 503, json: {} }),
+  )
+  await panel.getByRole('button', { name: 'Reload this result' }).click()
+  await expect(panel.getByRole('button', { name: 'Try again' })).toBeVisible()
+  await expect(panel).toContainText('example/config')
+  await expect(panel).not.toContainText('A plan would change nothing')
+})

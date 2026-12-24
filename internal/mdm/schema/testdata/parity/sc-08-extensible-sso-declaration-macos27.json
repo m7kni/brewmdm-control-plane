@@ -1,0 +1,37 @@
+{
+  "id": "sc-08-extensible-sso-declaration-macos27",
+  "rows": [
+    "SC-08"
+  ],
+  "description": "Extensible SSO declaration through the real save validator, including vendor data in the free-form ExtensionData dictionary.",
+  "kind": "declaration",
+  "target": {
+    "os": "macOS",
+    "osVersion": "27.0",
+    "channel": "device",
+    "enrollment": "supervised",
+    "scope": "system",
+    "platform": "macos",
+    "modelFamily": "Mac",
+    "supervisionKnown": true,
+    "supervised": true,
+    "ade": false
+  },
+  "declaration": {
+    "class": "configuration",
+    "type": "com.apple.configuration.extensible-sso",
+    "payload": {
+      "ExtensionComposedIdentifier": "com.example.parity.sso",
+      "Type": "Credential",
+      "Hosts": [
+        "sso.example.test"
+      ],
+      "Realm": "PARITY.EXAMPLE.TEST",
+      "ScreenLockedBehavior": "Cancel",
+      "ExtensionData": {
+        "ExampleVendorKey": "example-value"
+      }
+    }
+  },
+  "expect": "accept"
+}

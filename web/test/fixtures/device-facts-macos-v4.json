@@ -1,0 +1,44 @@
+{
+  "hashRevision": "brewmdm.device-facts/v4",
+  "platform": "macos",
+  "collectedAt": "2030-01-02T12:00:00Z",
+  "operatingSystem": {
+    "name": "macOS",
+    "version": "27.0.0",
+    "build": "26A100"
+  },
+  "hardware": {
+    "modelIdentifier": "VirtualMac2,1",
+    "marketingName": null,
+    "architecture": "arm64",
+    "chip": null,
+    "physicalMemoryBytes": null,
+    "storageCapacityBytes": null,
+    "storageFreeBytes": null,
+    "serialNumber": null
+  },
+  "runtime": {
+    "uptimeSeconds": null,
+    "lastBootAt": null,
+    "locale": null,
+    "timeZone": null
+  },
+  "security": {
+    "systemIntegrityProtectionEnabled": true,
+    "fileVaultEnabled": null,
+    "gatekeeperEnabled": null,
+    "firewallEnabled": null,
+    "secureBoot": null,
+    "xprotectVersion": null
+  },
+  "configurationProfiles": [],
+  "homebrewPrefixObservations": {
+    "optHomebrew": "present",
+    "usrLocal": "present"
+  },
+  "commandLineTools": {
+    "state": "installed",
+    "version": "27.0.0.0.1.1000000000",
+    "path": "/Library/Developer/CommandLineTools"
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "sourceSha": "e480fffbecefb9267b27d0328e68fb4ae6515673",
+  "captureTime": "2026-11-02T11:21:35.672278238Z",
+  "acceptedAt": "2026-11-02T11:21:35.672278238Z",
+  "authenticateTime": "2026-11-02T11:19:35.612807163Z",
+  "armedUntil": "2026-11-02T11:48:29Z",
+  "mode": "existing-enrolment",
+  "files": {
+    "authenticate.plist": {
+      "sha256": "0b9bc453f8ed8f1274ee0b472e1989581a0f60d47080e02f06323dfe668b9af0",
+      "redactedKeys": [
+        "/IMEI",
+        "/MEID",
+        "/SerialNumber",
+        "/Topic",
+        "/UDID"
+      ]
+    },
+    "device-information.plist": {
+      "sha256": "2baeb1368bd605c98b15127cc5db6ddc0f588cfd7a05af4f133e54fd7c70d5d1",
+      "redactedKeys": [
+        "/CommandUUID",
+        "/QueryResponses/ModelName",
+        "/QueryResponses/ServiceSubscriptions/[]/CarrierSettingsVersion",
+        "/QueryResponses/ServiceSubscriptions/[]/CurrentCarrierNetwork",
+        "/QueryResponses/ServiceSubscriptions/[]/CurrentMCC",
+        "/QueryResponses/ServiceSubscriptions/[]/CurrentMNC",
+        "/QueryResponses/ServiceSubscriptions/[]/EID",
+        "/QueryResponses/ServiceSubscriptions/[]/ICCID",
+        "/QueryResponses/ServiceSubscriptions/[]/IMEI",
+        "/QueryResponses/ServiceSubscriptions/[]/Label",
+        "/QueryResponses/ServiceSubscriptions/[]/LabelID",
+        "/QueryResponses/ServiceSubscriptions/[]/MEID",
+        "/QueryResponses/ServiceSubscriptions/[]/PhoneNumber",
+        "/QueryResponses/ServiceSubscriptions/[]/Slot",
+        "/QueryResponses/ServiceSubscriptions/[]/SubscriberCarrierNetwork",
+        "/Status",
+        "/UDID"
+      ]
+    }
+  }
+}

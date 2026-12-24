@@ -1,0 +1,14 @@
+{
+  "workloads": [
+    {
+      "id": "00000000-0000-4000-8000-000000000036",
+      "sourceId": "00000000-0000-4000-8000-000000000005",
+      "kind": "profile",
+      "revision": "",
+      "roles": ["server"],
+      "includeGroups": [],
+      "excludeGroups": [],
+      "exceptions": {}
+    }
+  ]
+}

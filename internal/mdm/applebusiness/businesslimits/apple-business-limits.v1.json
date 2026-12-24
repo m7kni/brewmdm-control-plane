@@ -1,0 +1,19 @@
+{
+  "assertionLifetimeSeconds": 300,
+  "maxAccessTokenTTLSeconds": 3600,
+  "refreshBeforeSeconds": 30,
+  "requestTimeoutSeconds": 15,
+  "credentialPEMBytes": 16384,
+  "credentialFileBytes": 20480,
+  "resourceIDBytes": 256,
+  "cursorBytes": 4096,
+  "tokenResponseBytes": 16384,
+  "deviceResponseBytes": 1048576,
+  "activityResponseBytes": 16384,
+  "pageItems": 100,
+  "serverDevicePageItems": 1000,
+  "syncMaxPages": 200,
+  "detailReadsPerPass": 50,
+  "activityMaxDevices": 100,
+  "migrationDeadlineMaxDays": 90
+}

@@ -1,0 +1,322 @@
+package devicescope
+
+import (
+	"context"
+	"testing"
+
+	"github.com/google/uuid"
+)
+
+const (
+	device      = "6f9619ff-8b86-4d01-b42d-00c04fc964ff"
+	otherDevice = "11111111-2222-4333-8444-555555555555"
+	groupID     = "22222222-3333-4444-8555-666666666666"
+)
+
+func params(values map[string]string) func(string) string {
+	return func(name string) string { return values[name] }
+}
+
+// A scoped person reaches only device routes for devices in scope and the
+// two device lists; every other governed route is fleet-wide and refused.
+func TestScopedPersonReachesOnlyInScopeDevicesAndTheDeviceLists(t *testing.T) {
+	id := uuid.MustParse(device)
+	for _, test := range []struct {
+		name     string
+		route    Route
+		admitted bool
+		want     Outcome
+	}{
+		{"device read in scope", Route{"GET /api/v1/devices/{deviceId}", true, params(map[string]string{"deviceId": device})}, true, Pass},
+		{"device read out of scope is hidden", Route{"GET /api/v1/devices/{deviceId}", true, params(map[string]string{"deviceId": device})}, false, Hide},
+		{"device action out of scope is hidden", Route{"PUT /api/v1/devices/{deviceId}/update-ring", true, params(map[string]string{"deviceId": device})}, false, Hide},
+		{"enrolment action in scope", Route{"POST /api/v1/mdm/enrolments/{enrolmentId}/lost-mode", true, params(map[string]string{"enrolmentId": device})}, true, Pass},
+		{"enrolment action out of scope is hidden", Route{"POST /api/v1/mdm/enrolments/{enrolmentId}/destructive-commands", true, params(map[string]string{"enrolmentId": device})}, false, Hide},
+		{"posture read keyed by enrolment", Route{"GET /api/v1/posture/devices/{enrolmentId}", true, params(map[string]string{"enrolmentId": device})}, false, Hide},
+		{"malformed device id is hidden", Route{"GET /api/v1/devices/{deviceId}", true, params(map[string]string{"deviceId": "not-a-uuid"})}, true, Hide},
+		{"upper-case device id is hidden", Route{"GET /api/v1/devices/{deviceId}", true, params(map[string]string{"deviceId": "6F9619FF-8B86-4D01-B42D-00C04FC964FF"})}, true, Hide},
+		{"device list is narrowed", Route{"GET /api/v1/devices", true, nil}, false, Narrow},
+		{"enrolment list is narrowed", Route{"GET /api/v1/mdm/enrolments", true, nil}, false, Narrow},
+		{"fleet-wide read is refused", Route{"GET /api/v1/policy", true, nil}, true, Refuse},
+		{"fleet-wide group is refused", Route{"GET /api/v1/device-groups/{groupId}", true, params(map[string]string{"groupId": device})}, true, Refuse},
+		{"bulk retirement is refused", Route{"POST /api/v1/device-retirements", true, nil}, true, Refuse},
+		{"ungoverned session route passes", Route{"GET /api/v1/auth/session", false, nil}, false, Pass},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			plan := PlanRoute(test.route)
+			if got := Decide(plan, Verdict{Restricted: true, Admitted: test.admitted}); got != test.want {
+				t.Fatalf("scoped outcome = %d, want %d (plan %+v)", got, test.want, plan)
+			}
+			if plan.Outcome == Check && plan.Target.ID != id {
+				t.Fatalf("target = %v, want %v", plan.Target.ID, id)
+			}
+		})
+	}
+}
+
+// A scope only narrows: an unscoped person passes every route, whatever the
+// target lookup says.
+func TestUnscopedPersonIsNeverNarrowed(t *testing.T) {
+	for _, route := range []Route{
+		{"GET /api/v1/devices/{deviceId}", true, params(map[string]string{"deviceId": device})},
+		{"GET /api/v1/devices/{deviceId}", true, params(map[string]string{"deviceId": "bad"})},
+		{"GET /api/v1/policy", true, nil},
+		{"POST /api/v1/device-retirements", true, nil},
+		{"GET /api/v1/devices", true, nil},
+	} {
+		if got := Decide(PlanRoute(route), Verdict{}); got != Pass {
+			t.Errorf("%s: unscoped outcome = %d, want Pass", route.Key, got)
+		}
+	}
+}
+
+// Only routes a human role governs need a lookup, so the boundary costs
+// nothing for device and public routes.
+func TestOnlyGovernedRoutesNeedTheScope(t *testing.T) {
+	if plan := PlanRoute(Route{"POST /agent/v1/device-facts", false, nil}); plan.Outcome != Pass {
+		t.Errorf("device principal plan = %+v", plan)
+	}
+	plan := PlanRoute(Route{"GET /api/v1/mdm/enrolments/{enrolmentId}", true, params(map[string]string{"enrolmentId": device})})
+	if plan.Outcome != Check || plan.Target.Kind != TargetEnrolment {
+		t.Errorf("enrolment plan = %+v", plan)
+	}
+}
+
+// A list is narrowed only under a context the boundary marked.
+func TestNarrowedIsOnlyWhatTheBoundaryMarked(t *testing.T) {
+	if Narrowed(context.Background()) {
+		t.Fatal("an unmarked context is narrowed")
+	}
+	if !Narrowed(WithNarrowed(context.Background())) {
+		t.Fatal("a marked context is not narrowed")
+	}
+}
+
+// Group-scoped actions that do not alter membership or dynamic rules check
+// {groupId} against the caller's assigned device groups and refuse otherwise;
+// group reads and membership/rule mutations remain fleet-wide.
+func TestScopedGroupActionsCheckPathGroupAndKeepMembershipFleetWide(t *testing.T) {
+	id := uuid.MustParse(groupID)
+	for _, routeKey := range []string{
+		"GET /api/v1/device-groups/{groupId}/diagnostics-levels",
+		"PUT /api/v1/device-groups/{groupId}/diagnostics-levels",
+		"DELETE /api/v1/device-groups/{groupId}/diagnostics-levels",
+		"GET /api/v1/mdm/device-groups/{groupId}/layer-priority",
+		"PUT /api/v1/mdm/device-groups/{groupId}/layer-priority",
+		"POST /api/v1/mdm/device-groups/{groupId}/layer-priority/restore",
+		"PUT /api/v1/version-locks/group-locks/{groupId}",
+	} {
+		t.Run(routeKey, func(t *testing.T) {
+			plan := PlanRoute(Route{Key: routeKey, Governed: true, Param: params(map[string]string{"groupId": groupID})})
+			if plan.Outcome != CheckGroup || plan.Target != (Target{Kind: TargetGroup, ID: id}) {
+				t.Fatalf("plan = %+v, want CheckGroup(%s)", plan, id)
+			}
+			if got := Decide(plan, Verdict{Restricted: true, Admitted: true}); got != Pass {
+				t.Fatalf("in-scope outcome = %d, want Pass", got)
+			}
+			if got := Decide(plan, Verdict{Restricted: true, Admitted: false}); got != Refuse {
+				t.Fatalf("out-of-scope outcome = %d, want Refuse", got)
+			}
+			bad := PlanRoute(Route{Key: routeKey, Governed: true, Param: params(map[string]string{"groupId": "not-a-uuid"})})
+			if bad.Outcome != Refuse {
+				t.Fatalf("malformed group plan = %+v, want Refuse", bad)
+			}
+		})
+	}
+	for _, fleetWide := range []string{
+		"GET /api/v1/device-groups/{groupId}",
+		"PATCH /api/v1/device-groups/{groupId}",
+		"DELETE /api/v1/device-groups/{groupId}",
+		"PUT /api/v1/device-groups/{groupId}/members",
+		"PUT /api/v1/device-groups/{groupId}/rules",
+	} {
+		plan := PlanRoute(Route{Key: fleetWide, Governed: true, Param: params(map[string]string{"groupId": groupID})})
+		if plan.Outcome != Refuse {
+			t.Errorf("%s: plan = %+v, want Refuse", fleetWide, plan)
+		}
+	}
+}
+
+// Body-targeted bulk and group actions extract every target strictly and fail
+// closed on ambiguous, empty, malformed or duplicate-key payloads.
+func TestExtractBodyTargetsAndDecideTargets(t *testing.T) {
+	first := uuid.MustParse(device)
+	second := uuid.MustParse(otherDevice)
+	group := uuid.MustParse(groupID)
+
+	for _, test := range []struct {
+		name     string
+		routeKey string
+		body     string
+		want     []Target
+	}{
+		{
+			name:     "bulk retirements deduplicate repeated ids",
+			routeKey: "POST /api/v1/device-retirements",
+			body:     `{"deviceIds":["` + device + `","` + otherDevice + `","` + device + `"]}`,
+			want:     []Target{{Kind: TargetEndpoint, ID: first}, {Kind: TargetEndpoint, ID: second}},
+		},
+		{
+			name:     "device tags",
+			routeKey: "POST /api/v1/device-tags",
+			body:     `{"deviceIds":["` + device + `"],"add":["eng"],"remove":[]}`,
+			want:     []Target{{Kind: TargetEndpoint, ID: first}},
+		},
+		{
+			name:     "script run now",
+			routeKey: "POST /api/v1/scripts/{scriptId}/runs",
+			body:     `{"deviceIds":["` + device + `"]}`,
+			want:     []Target{{Kind: TargetEndpoint, ID: first}},
+		},
+		{
+			name:     "conformance remediate",
+			routeKey: "POST /api/v1/conformance/remediate",
+			body:     `{"kind":"formula","identity":"jq","endpointIds":["` + device + `","` + otherDevice + `"]}`,
+			want:     []Target{{Kind: TargetEndpoint, ID: first}, {Kind: TargetEndpoint, ID: second}},
+		},
+		{
+			name:     "operations endpoint list",
+			routeKey: "POST /api/v1/operations",
+			body:     `{"command":"brew_upgrade","targetEndpointIds":["` + device + `"]}`,
+			want:     []Target{{Kind: TargetEndpoint, ID: first}},
+		},
+		{
+			name:     "operations group revision",
+			routeKey: "POST /api/v1/operations",
+			body:     `{"command":"brew_upgrade","targetGroup":{"groupId":"` + groupID + `","revision":4}}`,
+			want:     []Target{{Kind: TargetGroupRevision, ID: group, Revision: 4}},
+		},
+		{
+			name:     "operation campaigns group revision",
+			routeKey: "POST /api/v1/operation-campaigns",
+			body:     `{"targetGroup":{"groupId":"` + groupID + `","revision":2}}`,
+			want:     []Target{{Kind: TargetGroupRevision, ID: group, Revision: 2}},
+		},
+		{
+			name:     "operation schedules endpoint list",
+			routeKey: "POST /api/v1/operation-schedules",
+			body:     `{"targetEndpointIds":["` + second.String() + `"]}`,
+			want:     []Target{{Kind: TargetEndpoint, ID: second}},
+		},
+		{
+			name:     "tap operations group revision",
+			routeKey: "POST /api/v1/tap-operations",
+			body:     `{"targetGroup":{"groupId":"` + groupID + `","revision":1}}`,
+			want:     []Target{{Kind: TargetGroupRevision, ID: group, Revision: 1}},
+		},
+		{
+			name:     "commands endpoint list",
+			routeKey: "POST /api/v1/commands",
+			body:     `{"subcommand":"list","targetEndpointIds":["` + device + `"]}`,
+			want:     []Target{{Kind: TargetEndpoint, ID: first}},
+		},
+		{
+			name:     "mdm application install",
+			routeKey: "POST /api/v1/mdm/applications",
+			body:     `{"enrolmentId":"` + device + `"}`,
+			want:     []Target{{Kind: TargetEnrolment, ID: first}},
+		},
+		{
+			name:     "mdm agent application install",
+			routeKey: "POST /api/v1/mdm/applications/agent",
+			body:     `{"enrolmentId":"` + device + `"}`,
+			want:     []Target{{Kind: TargetEnrolment, ID: first}},
+		},
+		{
+			name:     "mdm inventory query",
+			routeKey: "POST /api/v1/mdm/inventory-queries",
+			body:     `{"enrolmentId":"` + device + `","requestType":"DeviceInformation"}`,
+			want:     []Target{{Kind: TargetEnrolment, ID: first}},
+		},
+		{
+			name:     "package catalogue install",
+			routeKey: "POST /api/v1/mdm/package-catalogue/items/{itemId}/install",
+			body:     `{"enrolmentId":"` + device + `"}`,
+			want:     []Target{{Kind: TargetEnrolment, ID: first}},
+		},
+		{
+			name:     "managed app removal enrolment",
+			routeKey: "POST /api/v1/mdm/apps-catalogue/removals",
+			body:     `{"bundleIdentifier":"com.example.app","targetKind":"enrolment","targetId":"` + device + `"}`,
+			want:     []Target{{Kind: TargetEnrolment, ID: first}},
+		},
+		{
+			name:     "managed app removal group",
+			routeKey: "POST /api/v1/mdm/apps-catalogue/removals",
+			body:     `{"bundleIdentifier":"com.example.app","targetKind":"group","targetId":"` + groupID + `"}`,
+			want:     []Target{{Kind: TargetGroup, ID: group}},
+		},
+		{
+			name:     "custom attribute endpoint value",
+			routeKey: "PUT /api/v1/custom-attributes/values",
+			body:     `{"subjectKind":"endpoint","deviceId":"` + device + `","definitionId":"` + otherDevice + `","value":"a"}`,
+			want:     []Target{{Kind: TargetEndpoint, ID: first}},
+		},
+		{
+			name:     "custom attribute enrolment value",
+			routeKey: "PUT /api/v1/custom-attributes/values",
+			body:     `{"subjectKind":"enrolment","deviceId":"` + device + `","definitionId":"` + otherDevice + `","value":"a"}`,
+			want:     []Target{{Kind: TargetEnrolment, ID: first}},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if plan := PlanRoute(Route{Key: test.routeKey, Governed: true}); plan.Outcome != CheckBody {
+				t.Fatalf("plan = %+v, want CheckBody", plan)
+			}
+			got, ok := ExtractBodyTargets(test.routeKey, []byte(test.body))
+			if !ok {
+				t.Fatalf("ExtractBodyTargets(%s) rejected valid body", test.routeKey)
+			}
+			if len(got) != len(test.want) {
+				t.Fatalf("targets = %+v, want %+v", got, test.want)
+			}
+			for i := range got {
+				if got[i] != test.want[i] {
+					t.Fatalf("target[%d] = %+v, want %+v", i, got[i], test.want[i])
+				}
+			}
+		})
+	}
+
+	for _, bad := range []struct {
+		name     string
+		routeKey string
+		body     string
+	}{
+		{"unknown route", "POST /api/v1/policy", `{"deviceIds":["` + device + `"]}`},
+		{"empty body", "POST /api/v1/device-retirements", ``},
+		{"empty array", "POST /api/v1/device-retirements", `{"deviceIds":[]}`},
+		{"nil uuid", "POST /api/v1/device-retirements", `{"deviceIds":["00000000-0000-0000-0000-000000000000"]}`},
+		{"uppercase uuid", "POST /api/v1/device-retirements", `{"deviceIds":["6F9619FF-8B86-4D01-B42D-00C04FC964FF"]}`},
+		{"duplicate key", "POST /api/v1/device-retirements", `{"deviceIds":["` + device + `"],"deviceIds":["` + otherDevice + `"]}`},
+		{"case fold key collision", "POST /api/v1/device-retirements", `{"deviceIds":["` + device + `"],"DeviceIds":["` + otherDevice + `"]}`},
+		{"both endpoint and group selectors", "POST /api/v1/operations", `{"targetEndpointIds":["` + device + `"],"targetGroup":{"groupId":"` + groupID + `","revision":1}}`},
+		{"neither endpoint nor group selector", "POST /api/v1/operations", `{"command":"brew_upgrade"}`},
+		{"zero group revision", "POST /api/v1/operations", `{"targetGroup":{"groupId":"` + groupID + `","revision":0}}`},
+		{"float group revision", "POST /api/v1/operations", `{"targetGroup":{"groupId":"` + groupID + `","revision":1.0}}`},
+		{"overflow group revision", "POST /api/v1/operations", `{"targetGroup":{"groupId":"` + groupID + `","revision":9223372036854775808}}`},
+		{"extra field in group target", "POST /api/v1/operations", `{"targetGroup":{"groupId":"` + groupID + `","revision":1,"extra":true}}`},
+		{"unknown removal target kind", "POST /api/v1/mdm/apps-catalogue/removals", `{"targetKind":"fleet","targetId":"` + groupID + `"}`},
+		{"unknown custom attribute subject kind", "PUT /api/v1/custom-attributes/values", `{"subjectKind":"group","deviceId":"` + groupID + `"}`},
+	} {
+		t.Run("rejects "+bad.name, func(t *testing.T) {
+			if targets, ok := ExtractBodyTargets(bad.routeKey, []byte(bad.body)); ok || len(targets) != 0 {
+				t.Fatalf("ExtractBodyTargets(%s) = (%+v, %v), want rejection", bad.name, targets, ok)
+			}
+		})
+	}
+
+	one := []Target{{Kind: TargetEndpoint, ID: first}}
+	if got := DecideTargets(one, Verdict{Restricted: true, Admitted: true}); got != Pass {
+		t.Fatalf("DecideTargets admitted = %d, want Pass", got)
+	}
+	if got := DecideTargets(one, Verdict{Restricted: true, Admitted: false}); got != Refuse {
+		t.Fatalf("DecideTargets denied = %d, want Refuse", got)
+	}
+	if got := DecideTargets(nil, Verdict{Restricted: true, Admitted: true}); got != Refuse {
+		t.Fatalf("DecideTargets empty targets = %d, want Refuse", got)
+	}
+	if got := DecideTargets(nil, Verdict{Restricted: false, Admitted: false}); got != Pass {
+		t.Fatalf("DecideTargets unscoped = %d, want Pass", got)
+	}
+}

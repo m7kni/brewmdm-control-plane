@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+zero_sha='0000000000000000000000000000000000000000'
+# Git gives one line per pushed ref on stdin. `heads` collects what the push publishes, for the sweep.
+heads=''
+if [[ ! -t 0 ]]; then
+    saw_ref=0
+    all_delete=1
+    while IFS=' ' read -r local_ref local_sha remote_ref remote_sha extra || [[ -n "${local_ref:-}" ]]; do
+        if [[ -z "$local_ref" && -z "${local_sha:-}" && -z "${remote_ref:-}" && -z "${remote_sha:-}" && -z "${extra:-}" ]]; then
+            continue
+        fi
+        saw_ref=1
+        if [[ -n "${local_sha:-}" && "$local_sha" != "$zero_sha" ]]; then
+            heads+=" $local_sha"
+        fi
+        if [[ "$local_sha" != "$zero_sha" || -z "$remote_ref" || -z "$remote_sha" || -n "$extra" ]]; then
+            all_delete=0
+        fi
+    done
+    if ((saw_ref == 1 && all_delete == 1)); then
+        exit 0
+    fi
+fi
+
+cd "$(git rev-parse --show-toplevel)"
+# Git runs this while the connection to the remote is open, and a server drops an idle one. Keep it to
+# checks of the change that finish quickly. Tests, type checks and the full linters run in hosted CI.
+# Name the sweep's base here: left to itself it asks the GitHub API in a clone with only `origin`, and
+# refuses every push without a signed-in gh. A fork's `upstream` comes first, then the repository gh
+# recorded as the base, then the remote being pushed to ($1), then `origin`.
+resolved=$(git config --get-regexp '^remote\..*\.gh-resolved$' '^base$' | sed -n '1s/^remote\.\(.*\)\.gh-resolved .*/\1/p') || resolved=''
+base=''
+for remote in upstream "$resolved" "${1:-}" origin; do
+    for ref in "refs/remotes/$remote/HEAD" "refs/remotes/$remote/main"; do
+        if [[ -n "$remote" ]] && git rev-parse --verify --quiet "$ref^{commit}" >/dev/null; then
+            base=$ref
+            break 2
+        fi
+    done
+done
+# Sweep what is pushed, which need not be what is checked out. Run by hand, it sweeps HEAD.
+for head in ${heads:-HEAD}; do
+    just privacy "$base" "$head" </dev/null
+done
+exec just check-loop-push </dev/null

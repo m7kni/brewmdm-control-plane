@@ -1,0 +1,13 @@
+mdm-bootstrap-token-missing status
+
+mdm-bootstrap-token-missing summary
+
+Object: mdm-bootstrap-token-missing-object
+Occurred: 30 Aug 2026, 12:00 UTC
+
+Review mdm-bootstrap-token-missing: https://control.example.test/mdm-bootstrap-token-missing
+
+No state was changed by this notification.
+
+Sent by the BrewMDM control plane at https://control.example.test.
+

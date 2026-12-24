@@ -1,0 +1,17 @@
+{
+  "formatVersion": 1,
+  "requestBytes": 1048576,
+  "responseBytes": 8388608,
+  "pageItems": 200,
+  "cursorUtf8Bytes": 4096,
+  "workloads": 64,
+  "targets": 10000,
+  "rules": 256,
+  "exceptions": 1000,
+  "previewTtlSeconds": 900,
+  "factsMaxAgeSeconds": 604800,
+  "reasonUtf8Bytes": 4096,
+  "operationTimeoutSeconds": 30,
+  "lockTimeoutMilliseconds": 2000,
+  "cleanupItems": 1000
+}

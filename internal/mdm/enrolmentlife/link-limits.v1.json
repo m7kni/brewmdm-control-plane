@@ -1,0 +1,8 @@
+{
+  "maximumLifetimeSeconds": 2592000,
+  "maximumUses": 10000,
+  "pageItems": 50,
+  "requestBytes": 4096,
+  "idempotencyKeyMinimumBytes": 16,
+  "idempotencyKeyMaximumBytes": 128
+}

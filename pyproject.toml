@@ -1,0 +1,57 @@
+[project]
+name = "brewmdm-control-plane-tooling"
+version = "0.0.0"
+requires-python = ">=3.15"
+
+[dependency-groups]
+dev = ["ruff==0.17.8", "ty==1.5.0"]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+extend = ".github/python/ruff.toml"
+include = [
+    ".github/apple-schema-drift/test_watch.py",
+    ".github/apple-schema-drift/watch.py",
+    "internal/gaterecipe/**/*.py",
+    "docs/history/stop-postgres.py",
+    "docs/examples/**/*.py",
+    "tools/availabilityfeeds/*.py",
+    "tools/notices/*.py",
+    "tools/profilemanifests/*.py",
+]
+
+# Preserve formatting compatibility for the Linux PIDFD host path and its retained proof.
+[tool.ruff.per-file-target-version]
+"internal/gaterecipe/**/*.py" = "py39"
+"docs/history/stop-postgres.py" = "py39"
+# Operators run the example scripts with whatever Python 3 they have.
+"docs/examples/**/*.py" = "py39"
+# CI runs these with the runner's own python3.
+"tools/availabilityfeeds/*.py" = "py39"
+"tools/notices/*.py" = "py39"
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"os.kill".msg = "Signal an owned process through its verified pidfd using signal.pidfd_send_signal, not a numeric PID."
+"os.killpg".msg = "Signal each owned process through its verified pidfd using signal.pidfd_send_signal, not a process group."
+
+[tool.ty.environment]
+python-platform = "linux"
+# Match unittest discovery, which puts the fixture directory on sys.path.
+extra-paths = [".github/apple-schema-drift", "tools/profilemanifests"]
+
+[tool.ty.src]
+include = [
+    ".github/apple-schema-drift/test_watch.py",
+    ".github/apple-schema-drift/watch.py",
+    "internal/gaterecipe/**/*.py",
+    "docs/history/stop-postgres.py",
+    "docs/examples/**/*.py",
+    "tools/availabilityfeeds/*.py",
+    "tools/notices/*.py",
+    "tools/profilemanifests/*.py",
+]
+
+[tool.ty.analysis]
+respect-type-ignore-comments = false

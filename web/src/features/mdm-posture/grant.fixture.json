@@ -1,0 +1,14 @@
+{
+  "schemaVersion": 1,
+  "exception": {
+    "id": "88888888-8888-4888-8888-888888888882",
+    "policyId": "macos",
+    "ruleId": "storage-encryption",
+    "grantedBy": "77777777-7777-4777-8777-777777777777",
+    "grantedAt": "2026-10-30T11:59:00Z",
+    "expiresAt": "2026-12-01T23:59:59Z",
+    "revokedBy": null,
+    "revokedAt": null,
+    "state": "active"
+  }
+}

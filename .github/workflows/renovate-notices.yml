@@ -1,0 +1,129 @@
+name: Renovate notices
+
+# A dependency update can add a licence text or a module, which changes web/third-party/, and
+# Renovate cannot regenerate it. The first job runs the pull request's code with no write token and
+# hands over the two files; the second commits them without running any of that code. The commit
+# uses an App token, so CI runs again on the new head. renovate.json lists its author, so that
+# Renovate still treats the branch as its own.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - go.mod
+      - go.sum
+      - web/package.json
+      - web/pnpm-lock.yaml
+      - web/pnpm-workspace.yaml
+
+permissions: {}
+
+concurrency:
+  group: renovate-notices-${{ github.head_ref }}
+  cancel-in-progress: true
+
+env:
+  npm_config_fetch_timeout: '60000'
+  npm_config_fetch_retries: '2'
+  pnpm_config_fetch_timeout: '60000'
+  pnpm_config_fetch_retries: '2'
+
+jobs:
+  generate:
+    name: Generate notices
+    if: >-
+      startsWith(github.head_ref, 'renovate/') &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login == 'rknightion-renovate[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+    steps:
+      - name: Check out the branch
+        timeout-minutes: 4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Set up pnpm
+        timeout-minutes: 4
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+      - name: Set up Node
+        timeout-minutes: 4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.15.1
+          package-manager-cache: false
+      - name: Set up the Go environment
+        timeout-minutes: 8
+        uses: ./.github/actions/go-test-env
+        with:
+          cache-mode: plain
+      - name: Generate the notices
+        run: just gen-notices </dev/null
+      # A head that is already a notices commit is never committed to again, so output that did
+      # not settle could not loop.
+      - name: Compare with the committed notices
+        id: diff
+        run: |
+          set -euo pipefail
+          changed=false
+          if ! git diff --quiet -- web/third-party &&
+             [ "$(git log -1 --format=%s)" != 'chore(deps): regenerate third-party notices' ]; then
+            changed=true
+          fi
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+      - name: Hand over the notices
+        if: ${{ steps.diff.outputs.changed == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: third-party-notices
+          path: |
+            web/third-party/go-notices.txt
+            web/third-party/npm-notices.txt
+          if-no-files-found: error
+          retention-days: 1
+
+  commit:
+    name: Commit notices
+    needs: generate
+    if: ${{ needs.generate.outputs.changed == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write # exchanged for a short-lived token, which mints the push token
+    steps:
+      - name: Check out the publisher from the base branch
+        timeout-minutes: 4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          sparse-checkout: tools/notices
+          persist-credentials: false
+      - name: Download the notices
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: third-party-notices
+          path: ${{ runner.temp }}/notices
+      - name: Mint a scoped push token
+        id: token
+        uses: rknightion/.github/.github/actions/broker-token@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0
+        with:
+          permission-set: notices-brewmdm-control-plane
+          tailscale-client-id: ${{ secrets.TS_WIF_PR_CLIENT_ID }}
+          tailscale-audience: ${{ secrets.TS_WIF_PR_AUDIENCE }}
+          join-tailnet: "true"
+      - name: Commit the notices to the branch
+        env:
+          GITHUB_TOKEN: ${{ steps.token.outputs.token }}
+          BRANCH: ${{ github.head_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          python3 -B tools/notices/publish.py --repository "$GITHUB_REPOSITORY" \
+            --branch "$BRANCH" --head "$HEAD_SHA" --directory "$RUNNER_TEMP/notices"

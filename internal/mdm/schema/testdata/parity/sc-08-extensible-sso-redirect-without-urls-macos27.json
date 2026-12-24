@@ -1,0 +1,34 @@
+{
+  "id": "sc-08-extensible-sso-redirect-without-urls-macos27",
+  "rows": [
+    "SC-08"
+  ],
+  "description": "Negative control: a Redirect SSO declaration without URLs is refused by the extensible SSO validator.",
+  "kind": "declaration",
+  "target": {
+    "os": "macOS",
+    "osVersion": "27.0",
+    "channel": "device",
+    "enrollment": "supervised",
+    "scope": "system",
+    "platform": "macos",
+    "modelFamily": "Mac",
+    "supervisionKnown": true,
+    "supervised": true,
+    "ade": false
+  },
+  "declaration": {
+    "class": "configuration",
+    "type": "com.apple.configuration.extensible-sso",
+    "payload": {
+      "ExtensionComposedIdentifier": "com.example.parity.sso",
+      "Type": "Redirect",
+      "Hosts": [
+        "sso.example.test"
+      ]
+    }
+  },
+  "expect": "refuse",
+  "error": "declarative declaration validation failed: validate extensible SSO payload: URLs is required for this SSO type",
+  "control": true
+}

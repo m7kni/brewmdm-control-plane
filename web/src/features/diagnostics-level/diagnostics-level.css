@@ -1,0 +1,32 @@
+.diagnostics-level__link {
+  text-decoration: underline;
+  text-underline-offset: 0.12em;
+}
+
+.diagnostics-level__form {
+  display: grid;
+  gap: var(--space-3);
+  max-width: 40rem;
+}
+
+.diagnostics-level__radios {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.diagnostics-level__radios legend {
+  padding: 0;
+  margin-bottom: var(--space-1);
+  color: var(--color-fg-soft);
+  font-weight: var(--font-weight-semibold);
+}
+
+.diagnostics-level__radios label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}

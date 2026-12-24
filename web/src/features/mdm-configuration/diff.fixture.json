@@ -1,0 +1,33 @@
+{
+  "declaration": {
+    "id": "11111111-1111-4111-8111-111111111111",
+    "identifier": "com.example.screenshare.host",
+    "class": "configuration",
+    "type": "com.apple.configuration.screensharing.host.settings"
+  },
+  "from": {
+    "id": "9f03a6c2-0000-4000-8000-000000000002",
+    "createdAt": "2026-10-02T09:00:00Z"
+  },
+  "to": {
+    "id": "0b8e44d1-0000-4000-8000-000000000003",
+    "createdAt": "2026-10-12T09:00:00Z"
+  },
+  "changes": [
+    {
+      "path": "MaximumVirtualDisplays",
+      "keys": ["MaximumVirtualDisplays"],
+      "change": "added",
+      "fromKind": null,
+      "toKind": "number"
+    },
+    {
+      "path": "PortBase",
+      "keys": ["PortBase"],
+      "change": "changed",
+      "fromKind": "number",
+      "toKind": "number"
+    }
+  ],
+  "truncated": false
+}

@@ -1,0 +1,22 @@
+{
+  "profileIdentifier": "com.example.fixture.vendor2",
+  "displayName": "Vendor 2 placeholder",
+  "domain": "com.example.vendor2",
+  "values": {
+    "intKey1": 30,
+    "nestedDict1": {
+      "stringKey1": "managed",
+      "stringKey2": "3"
+    },
+    "nestedDict2": {
+      "arrayKey1": [
+        "read",
+        "list"
+      ],
+      "arrayKey2": [],
+      "arrayKey3": [
+        "write"
+      ]
+    }
+  }
+}

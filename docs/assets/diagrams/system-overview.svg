@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="500" height="556" viewBox="0 0 500 556" role="img" aria-labelledby="title description">
+<!-- Generated from source/ by brewmdm-docs scripts/render_diagram.py; do not edit.
+     Embedded font: subset of Space Grotesk, (c) 2020 The Space Grotesk Project
+     Authors, SIL Open Font License 1.1, https://openfontlicense.org -->
+<title id="title">BrewMDM control plane system overview</title>
+<desc id="description">Everything on the server runs in one Go process, brewmdmd. A browser calls the HTTP router on /api/v1, the macOS endpoint agent on /agent/v1 and Apple devices on /mdm/v1. The router serves the embedded console and calls the domain services, which store their data in PostgreSQL. Background workers also call the domain services, send notifications to recipients and ask the Apple push service to wake a device. The push only wakes the device; it carries no command. The process also exports OpenTelemetry data.</desc>
+<style>@font-face{font-family:"Space Grotesk";font-weight:400 600;src:url(data:font/woff2;base64,d09GMgABAAAAABSAABQAAAAALVwAABQSAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGoFlG5RwHIEIP0hWQVJ/BmA/U1RBVDwnGgCBHC80EQgKnDiWTzCXVgE2AiQDgUQLZAAEIAWERAcgDAcbtygF3Bi6YeMAYKNeBbL/Lwf0iFCdFG97gIwg3NptLINaxk7oXct8PsfZcyM8TOKqLdj8buNO6MaI1YgDQUhINpzeU6tlyImfy0wZXAJ1RwcQJv3zPEKSWf/pO+vPrapmOh1pkIwQLaDMgtbXE8Dz3x//W2ff1/cPVMJfyxoPpMdlzeUAmwwaT+QvevofADah/TvdzzJ3yasGY3Ao1TWNYmzbSsYUkkZIAPg/pNvjnyZEHA1eH8buIwevsi8dpvZ/8CeEF9O7DJwTlAZYPt3D3rSf2lJXFcO/m/baa7sNmjdx7Err1JEWC55gCUEStC5wOhGTyol+TcSqIT4DCQR/0vm63v0r2EUp7HaxU5JbHjbAkXjKspyeDJLO/sBnfQLJLugj2P4OsEuECgBPBcSxHTs3095t6xgQWU1SmHjPpeM9WYbTw834xKgYYylN06zLeS/2CwXhnIAUAADOYjSMjli5ES8fEpCOZMpCcuQihYowJaKYuDjGThZWpKqaGuuIyAoVKVEqKo4IvGaz35lbyQCalcTtyyl3pbXMwGtW6JK850iuEWEAxhJ7aeJGbQMupR//L0Xd9MM4zRQuJFnRDDcIoMuRxG4bptrCXPYaOxwmAcD/3xCAHvuNHg4VUh4C8zF6XV12dfUBAaOtttlpuzN8uO1lt73037n+yfILCGUyyUt1qSm1ppW1HQkgDCdR6SwMViYbByc3j3QZMoVFZMuRr0AJCeu8taw9u55mW81m67brWdBy+xHa6jsWJL+b5qZHW7U28HVdj3Zrm6hLgWkteTROa58S2ypuCDUT4Jgg+NvJjuDSinRc1Buan/yNqLz1aGmwDx5C4ZGC3LYEkIrCJSkiJaSURMHdsH2x3tHcB9Cxrj2FSV1fyd6ps5wdeQ2XJm7i5X7ObZZuE+EezMXOZQsX4wDAUbu0h6WCdyeqMthaHPVBuVdO83MBYIPAD5lDtOiCvrv0MpWmVD1bzfluVT51GMLyf+ca1PnZy3buNduFSdF6nM8BiF6cMXgBNdrbANwpxv9CQsnAdbJ6+aMaF3msUOWJlgAuMwyVvSAfc7aGerSFwfF/ybRCEhiohuPhwYZU/ulvJGOJfI8pqZEZNL2E6+iwjr6lP3qaJyrRUHmyzJDvMMzu4+zQ5NKWYIEps+rZDnGnaAM3SAaRqFzJJ3Zoa4lFHWm6pV49+ATDVgdlNhy/oEBOKWV3DZGxcrcUBsr3Wi7IQz7TUqLCMe6vYETTCVBKiaURTS2BM9YwkJXxOYxhRrhvtWgGpP/AQV4s3M2sI0zmMkk1LVQG1VypQDV5MM3iGJPwMZK5ZokcQlDpp47J8nEENJLGK3la9kcZRsJ4Ej4R7i8hOFMrGoglogMJU0qhfjY0JBb3SgP7KvNJ2AEAAWSAwDkRQQAAFzcPwMsHAAAH7gjrALSlkklZyDBJRbWvTAbHHsDN4kwcLBhbHteOKBycCRvACsig/AlgmwgnEhHESeyECCMyAVGIRlRiJToxiQUbmX/VvPBy0IBeWDCas7rsbmhlEoNbmiwFSnEeftG1L6gE0wqPol8RC/q3jmMiqFw5B3MkN6CpEX1y3s1/4M953SJ8HSVZM6ym3eEOhiMQEmeKRdd1rsmGoRtCc+kSk0iSdafbKemS5FBkixWWE7vXNDXVZnNqEGlPK0nAXtMRQDP9VOgBycqGPj0RGt5hdTeFTRpv/PcOiBfKqffQP7saDZ8wTC3ZcTcGSMOeBwwcSwAguHEAK0YrwT3gWz3ol1AmER9IMOrDig+GgQHG4OAdAH5vhYWADHacKaxETEIDjaW00lYHg4w0waQGdaSO2Fybib0MMfrfor8+/I//+lt/OuaoIw7ZaYfttkUMqEo79lOJqUTRSpgr7PpAKJBHI0iyFfXMxrDEOeq9SWgE4g2kTwAGwA6KMcKVDN1jNjW34SVAJjvMiF6i3C0iAJ3XRVDXw6ZuGLJhqqqfjm2poNrzLT4z2zGouDJMn1XkeZ3mYP62YpdXtWeowuUShmKuDc2QeO+HhV3KBqmPM3YJKjqoMLW3A7tT15LB+uungV1bGyvl1BmlLh0sqHs+jB2S38neGwPUXJuxDdi112mMCAHBRZJ3O7ogHnPazYM6GFoYrx2zObGhq25hwZX9mfcq3AZzGBVk1dDmesTuBjOe6BZnW2QP67AKVtvlREcBfmEivwWXgd6wM5e2ebxdhp0fQytApVskEGzZfDJl3rFGizqZsp/KQrvzhsHzroRgoB0dAevxOnapI/RoXgPzerl5ATksAIma35PtAdJUlwq+UHcMIb3iSimFDpcnMct6SdWx4zMLi7dY4Q9hAPq+0lxm0a22YJB39GEbKKrLyY4WABQlLHNdYDY7ivZ8jGWoMBFQ26D26TDHIakPldFNoXLVOmM/sFIkTEtDsWg3QzWfvdNRYWv4RnGY7o4DJeFPy1Mj4ygHhBpA+OATcz06uw20Xn+VTQmi9to2vdny0+039SbtruDLAx1nRNPAxGs6xsiUyc6Tt3G3IcoAMTITFs8YQ71KRQ2FXxu7ZMGK+VqxD0KJPOEu2QeYNa0OMe6mlR3XJkz5j4Gj8TSWHAfYscYGGCrVbT0NJ3nsUjjaLl32JMJJ+FmM2h4JGuh0OiZnwGzNrPN6Sydksl2iz4vts9UEsbBXpFbYS9GSTKlD1jW/RDwRznNT+SxFgbtEhG60rzRgqKybDEMNK4k16kZqMUuCq9E1IBUO11lTV009rcVwB2vYuMmDYj1dKboqEKhsqlhX4WhNeybVw4MMmg+CvyE9pyyYOnvMnAVTpgTtoZrayvrJjbXlNSHgPLaTCD3UEtqnZYSYdKGlkC5iCotCFYYr8ra1ryYgEz1l75cT4SRAIsPnhUTzckds8m2hq1C+obwkFFRyxE5FvLYiTxHQIVplsDIXPcSp2WkkDSgLJQymnQDfozH/pFxLc7i1Ap4BA3LErzJTk7uvp6+vmna6Gas8rRnjPVTfLM6W2lQqJdOQjZvDeboSi8gjkmy38fMwj1qegup5f6ivlWUpCI0GDYXF4HP4f6If8X8YLIwcpSvGw1HjF4wsqFfpvrBg1OTvy2Rw3yrxJOUa88W5Ok+CdH2y9KpapZeftPY/JDF409GS2jL/3wJethET/vR9bPway8cMI+5129lrci9lZDwBvRCCViRDF3mMSoAHDuEcia5OjYYdiEMTqVN5MKKkzNfNl8cIe5mmOAMJc1itizjYlC7MWprxComcCRPdjXZ9Ul4+kZnlUnRTQMnPt9ptE8keOxXMph0IaetV6M1EHGi4LvJvk+CcQwdgAnWMdEGpR1HQhilma9WYy+3xRP4lbtaYsXqlqtmWPDPaUeq3aI2K/saEpySd8SBH852RthuMjB3sXbcAWzA8/bpoqKlaIIgswZasA8qwDG2uV2lJt1ICXfZQ+nERgRcKBEfg/sMYR4rozW/5VEWUlNJdmZISwl5WwnSly0qB5xglhPMn6AaKC705Er8hnUq0WvQasz8UeluxnGXw30st8Em/j83322B7Tj3m1/oBicLfPykVeP4ryE35mnxrmsgmtVPtE02SFJgwQ+oFNPwzPPAlIbcXerMlAWhHKVsY1YRJhNBEat2WqIkQCDmhdLPijqIKuhudxxxk8YayvsB9cTfpgsm0gtDWqTWtFOJAI3WqAX7Kh/fDvlu+DSy0/EtQw5vFWUqLVqZTakSgv9AwT3zQ1mPkAV2/lMJPKak3rBPukcLfswzVVtpTY4NGa69xRpFYPC85qaxzgtwt6JZraSBBF9H1dMdcbO4OascqbJVBwG82AaSrzJ8tDurpuPEAo/rqQMrBzeP36TnbYarStRPYUH7f6dwLG/aORYWozn7NxMa9iCwHTL+ID+AL9sB5k/QDxEDHCOgzqCTLuoXSr2eCqAndJ773b8hZfAxcclaOozJHYBsm5icnJ0B+JVeeiM9n+MVeryjEQaaKf+Yr7NW6Vw+oB2mSgUION2EgtweX0/PU0V+NKP9ByjFcnJDD6SkMxYY2rBuEDcqW1PAlx97cK8G0Sh7mJfZy3WyvG0gfODuAwOyIOnTs5TGn0LKoB0M/ehQ2qvyU6O+x+AP2g7AaW40E8RLBLhD7CViteP3SjZrVF3L8R+XhgIkSxMnwU1MENDfGarudcs1z35eVqtBYmlnr6jn9qbNZczaercwd9gH7gv1tBE/w5nwc3zUujC8EiUwRFQ3EYDFRzFpsWdwS74ovJY9UJk2R5q0cvzSzoJIAM/1fCIcU5uyI3l63yi0cbuYfmAHM3qQwBI7z8XFAPS43Y33ftllMGijmSKpumrrmU9ckffhnZL2Gya1bCtcAsR0eHvt83tsg7IUwUd9DhBdC5m29rqyIENleVJbfxwASrK+N9G3NhLbHCnp4kt5YcqNPevLYEYNotoccH0aiFaELT94Yc3sjOIQWoTcQLIsE8HLNUMXP0NZ6d5+705G5uKjBTNnSPOrREwPqXq9IEKkaKSf+oS+td/joRltWh+A+Ml0Nzf2H9vB3cBiF4KocPF9aiL8Ht4fb7dsZHois8/z9Mwhs+5/FbAbord1icaDbDTFWxNKxoF4rsGyoR8bFh6fA9tKwAaU93zeIOTM2G6sjsW4gnbVBjSS9EMhzKg/kc0GivojS69IS5APEDh6vyyKPXuoCZjMqii/CiLrGKAhcLotE8DDLsjpxIg5dt4TMiCaRBBI3mxV5U+Sg2QSZp7f4x3dIec5WNBxgAjp7v0pOplJXoWFD5PlTCD5hY4wExuLoOrhSX6ZJ8ArTCEexR6IpmVuG95MsPKihohuea6qKjHmMswAQeHwWgL8FcvERHJUh4TbA8dWuJPX5i6yl419fqvwTcNhsuFyyrOFAz6c3qoujXF2VRmj4uyTj0mjWHNAJOPAS0hRR/jNac+Gi5h1pPo4aiGbMh5jQgaoCKQNJAXVVoiKBi+57Ry/aFiJgK5ezlMZWcvwow2T3PM2dL32/KLLWy8XY0mSqfdJARFdPLLTZ8jTwGUNlFB3mw6GjVjpLBPU9EKwMhKt3LqswMlbcY5uV03V1gb3uOt4TemvxLITk+qyXK4nkdqW456DE1n2PCO2oXZZQkwcPpGGHkTpeP6Gr4168PRlxVqhuWRzcT8fLhUlcLsfzU9cBc6SXrzrD4cERRaXCeH1WWZWqtmq40GPNfaVJbqd2Her5v/8GDZ2B3H4JMSZUpZB3RaGtHEZ6ByCI1+t3jdZcYpHNHQRCBEhKjpBp5XOe2cFnO/p8RlqvfC/fRaODIClczEoJ8SS4BFVSV5u7bhfb8fT4TrLFVL1LfGFgytc8jNGIUk/b+ys/MU1LgaSbjY1J+d5YEmzHKM5j/vG1z8e2ZhqaoPcJOZd8eHOzDVzXHFCk4MsSjz5LMooNd2k7Mxj0YPPSmM9MkI0Mp79Po6XvgyGbTTyPUsJglskYd9MlBzmGLMAukr+oxcy1VM00FYKisCYohKUomFBCxYehUp0j1zR1Td6laefWFHVManNUef0m740W8V2N71x02ymUep5OlPVa/SCsMGZFhGgKXI1wI+pDQoQXTyh0X9dPpr2WAsu6LHmPAOt1fv0QrWa3NaYiefzGXW0gUW2TNWu8WMJFfGWqSJ6tdwalo5EVRTn0ae/dLo/jR5wUsUO2mjmeN5z2CplIZ4M25L3RF+c44FjC67qZTi3M85tKspbAtnBqhcD0dk/FYKJxHdcdErID+Gr/SwHUkU9fmzZ5lmZ5VWxKep8FLCzvZctxHdtQKTji1Fh1EEUOguWO6KJ+vcTLFrZtUc4GmvekBX3O5wzOSGyDr8zyStB8gkm7z3xdzxwfnwnAzIJQUiiCMlouwoGUMpymDYwm3Hfe2nvmI/py10BiO1PlbEZxoJQNguNcTLv+OMzKf7n7b1vNQDrexdPpvIHB18sR68zMNH1+6V2/f35naLgO2yPbvZJACjpEtbuE3QpP+wNRTm8HCMWq+/rpJ+C7J8CXS1H8KfqjZNlkAgydxxZcxSGGCG4cdKy5tszl2Y8qsTc657Tv8rffVkMcAuCOsrhnCALcKB8ocqSOb4uHwcSi8qCGybxcGEPZlpUdfuJmBj0OoOBNnsdzGJRzdfBPSE8rDF0XKJNS1t/4MFOx9hU5HeJSGkkKSbMCU1xTI1uCp9gQQgK+cA1oAXVc4Pb4iMLAOaFBjMiUHdlApqUeoXAuNs1K3DAvLxmRjKieqodIzwkquIYhP9Q1Qj6Jq01G8ITk7SdMxiE6Fb4NKJuisvyTqJka2ujkFZTT/27YRVEfedDzXCWWyvba7uOED0AABr22D550UfVfcf4FALz9nvUGYOr5J/C/3GzOYwAyBgAI/qWghbyBXDeBmHVNjFboUgSwJwSyTiyzVc+GyiqHllmZ4Sy8Udu2FO2k17Uf4kkhNIYgN7WQzFxt0h7VHBXU0laXpWc2sqVtG7+Cmgkqoc3oCvmiDHbjbWpSZ9lQrp5a59cXZQkhPCKooJZbuzlrNIC/QdVskD63ASrmb4rHG0qB++tMpCNAQkWCHaMXSK/KYjGOFhqAu2APIXnuHsKYvjqEq+iPqUX9IZJgRQ+R5VTjg00Va+iRCDBq99QEh2hHjDqunhFGmmS0QQYYaKywpPich7Wd4H5aG2/00sf6NzLaCGP5GENgLdN4MOvjyesYV2kDvTb6aIQVANLEf6QxqooZAwzS1ji9RYWPMGyB9zf0ARh4L8MfrJcvhKCD6pgxwc9casDMFyLLS1GyWutnwJ0NBU0kRcVfrGoaalaEAVJdHb8UtwdE4iAjpgrrjD1Tc0Ar1ocqH2lsx6KQxlBRBrQBW0NbaCilg36hcZnW99hmnGE4M6n/l5XU+mL9D14sAwAAAA==) format("woff2")}
+svg{--ground:#f2f7f7;--rule:#d0e2e2;--card:#fff;--ink:#102e2e;--soft:#405d5d;--line:#667f79;
+--main:#00645c;--teal:#003f40;--on:#fff;--onsoft:#d6efeb;--mint:#d3f3ec;--amber:#fff0d6;--amberline:#b4792b}
+@media (prefers-color-scheme:dark){svg{--ground:#07191c;--rule:#25484b;--card:#1b3439;--ink:#f6fcf3;
+--soft:#b4cdc8;--line:#7b9993;--main:#65e6cb;--teal:#8cebd2;--on:#003532;--onsoft:#003532;
+--mint:#143d3d;--amber:#462f16;--amberline:#ffbf47}}
+text{font-family:"Space Grotesk",system-ui,sans-serif;fill:var(--ink);text-anchor:middle}
+.t{font-size:15px;font-weight:600}.s{font-size:13px;font-weight:600}.d{font-size:13px;fill:var(--soft)}.l{font-size:13px}
+.f{font-size:13px;font-weight:600;text-anchor:start;fill:var(--soft)}
+.ground{fill:var(--ground);stroke:var(--rule)}
+.frame{fill:none;stroke:var(--line);stroke-width:1.5}
+.box{fill:var(--card);stroke:var(--line);stroke-width:1.25}
+.accent .box{fill:var(--mint);stroke:var(--main)}.core .box{fill:var(--teal);stroke:var(--teal)}
+.core .t,.core .s{fill:var(--on)}.core .d{fill:var(--onsoft)}
+.trust .box{fill:var(--amber);stroke:var(--amberline)}
+.store .box{stroke:var(--main);stroke-width:2.5}
+.start{fill:var(--ink)}.life{stroke:var(--line);stroke-dasharray:3 5}
+.e{fill:none;stroke:var(--line);stroke-width:1.75}.e.main{stroke:var(--main);stroke-width:2.5}
+.e.trust{stroke:var(--amberline)}.e.dashed{stroke-dasharray:6 5}
+.h{fill:none;stroke:var(--ground);stroke-width:7}
+.m{fill:var(--line)}.m.main{fill:var(--main)}.m.trust{fill:var(--amberline)}
+.mask{fill:var(--ground)}
+</style>
+<defs>
+<marker id="plain" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path class="m plain" d="M0 0 10 5 0 10z"/></marker>
+<marker id="main" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path class="m main" d="M0 0 10 5 0 10z"/></marker>
+<marker id="trust" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path class="m trust" d="M0 0 10 5 0 10z"/></marker>
+<marker id="dashed" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path class="m dashed" d="M0 0 10 5 0 10z"/></marker>
+</defs>
+<rect class="ground" x=".5" y=".5" width="499" height="555" rx="16"/>
+<rect class="frame" x="170" y="150" width="316" height="296" rx="16"/>
+<text class="f" x="270" y="170">brewmdmd process</text>
+<path class="h" d="M119 86L119 201Q119 209 127 209L184 209"/>
+<path class="e plain" d="M119 86L119 201Q119 209 127 209L184 209" marker-end="url(#plain)"/>
+<path class="h" d="M254 86L254.013 186"/>
+<path class="e plain" d="M254 86L254.013 186" marker-end="url(#plain)"/>
+<path class="h" d="M416 86L416.013 186"/>
+<path class="e plain" d="M416 86L416.013 186" marker-end="url(#plain)"/>
+<path class="h" d="M249.002 232L249 276"/>
+<path class="e plain" d="M249.002 232L249 276" marker-end="url(#plain)"/>
+<path class="h" d="M406.998 232L407 276"/>
+<path class="e main" d="M406.998 232L407 276" marker-end="url(#main)"/>
+<path class="h" d="M314 403L373 403Q381 403 381 395L381 334"/>
+<path class="e plain" d="M314 403L373 403Q381 403 381 395L381 334" marker-end="url(#plain)"/>
+<path class="h" d="M433 334L433 482"/>
+<path class="e main" d="M433 334L433 482" marker-end="url(#main)"/>
+<path class="h" d="M184 403L144 403"/>
+<path class="e plain" d="M184 403L144 403" marker-end="url(#plain)"/>
+<path class="h" d="M53 374L53.004 86"/>
+<path class="e dashed" d="M53 374L53.004 86" marker-end="url(#dashed)"/>
+<path class="h" d="M249 432L249 482"/>
+<path class="e plain" d="M249 432L249 482" marker-end="url(#plain)"/>
+<g class="plain">
+<rect class="box" x="14" y="24" width="140" height="62" rx="12"/>
+<text class="t" x="84" y="52">Apple devices</text>
+<text class="d" x="84" y="68">macOS, iOS, iPadOS</text>
+</g>
+<g class="plain">
+<rect class="box" x="184" y="24" width="140" height="62" rx="12"/>
+<text class="t" x="254" y="51">Console in a</text>
+<text class="t" x="254" y="69">browser</text>
+</g>
+<g class="plain">
+<rect class="box" x="346" y="24" width="140" height="62" rx="12"/>
+<text class="t" x="416" y="51">macOS endpoint</text>
+<text class="t" x="416" y="69">agent</text>
+</g>
+<g class="core">
+<rect class="box" x="184" y="186" width="288" height="46" rx="12"/>
+<text class="t" x="328" y="214">HTTP router</text>
+</g>
+<g class="accent">
+<rect class="box" x="184" y="276" width="130" height="58" rx="12"/>
+<text class="t" x="249" y="301">Embedded</text>
+<text class="t" x="249" y="319">console</text>
+</g>
+<g class="core">
+<rect class="box" x="342" y="276" width="130" height="58" rx="12"/>
+<text class="t" x="407" y="301">Domain</text>
+<text class="t" x="407" y="319">services</text>
+</g>
+<g class="core">
+<rect class="box" x="184" y="374" width="130" height="58" rx="12"/>
+<text class="t" x="249" y="399">Background</text>
+<text class="t" x="249" y="417">workers</text>
+</g>
+<g class="plain">
+<rect class="box" x="14" y="374" width="130" height="58" rx="12"/>
+<text class="t" x="79" y="399">Apple push</text>
+<text class="t" x="79" y="417">service</text>
+</g>
+<g class="plain">
+<rect class="box" x="184" y="482" width="130" height="58" rx="12"/>
+<text class="t" x="249" y="507">Notification</text>
+<text class="t" x="249" y="525">recipients</text>
+</g>
+<g class="store">
+<rect class="box" x="342" y="482" width="130" height="58" rx="12"/>
+<text class="t" x="407" y="516">PostgreSQL</text>
+</g>
+<rect class="mask" x="88.3" y="108" width="61.4" height="20" rx="4"/>
+<text class="l" x="119" y="122">/mdm/v1</text>
+<rect class="mask" x="229.0" y="108" width="50.1" height="20" rx="4"/>
+<text class="l" x="254" y="122">/api/v1</text>
+<rect class="mask" x="381.9" y="108" width="68.2" height="20" rx="4"/>
+<text class="l" x="416" y="122">/agent/v1</text>
+<rect class="mask" x="16.7" y="240" width="72.6" height="20" rx="4"/>
+<text class="l" x="53" y="254">Wake only</text>
+</svg>

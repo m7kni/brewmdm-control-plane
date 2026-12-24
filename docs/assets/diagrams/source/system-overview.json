@@ -1,0 +1,128 @@
+{
+  "title": "BrewMDM control plane system overview",
+  "description": "Everything on the server runs in one Go process, brewmdmd. A browser calls the HTTP router on /api/v1, the macOS endpoint agent on /agent/v1 and Apple devices on /mdm/v1. The router serves the embedded console and calls the domain services, which store their data in PostgreSQL. Background workers also call the domain services, send notifications to recipients and ask the Apple push service to wake a device. The push only wakes the device; it carries no command. The process also exports OpenTelemetry data.",
+  "size": [500, 556],
+  "frames": [
+    {
+      "label": "brewmdmd process",
+      "box": [170, 150, 316, 296],
+      "at": [270, 170]
+    }
+  ],
+  "boxes": [
+    {
+      "id": "device",
+      "kind": "plain",
+      "label": "Apple devices",
+      "detail": "macOS, iOS, iPadOS",
+      "box": [14, 24, 140, 62]
+    },
+    {
+      "id": "browser",
+      "kind": "plain",
+      "label": "Console in a browser",
+      "box": [184, 24, 140, 62]
+    },
+    {
+      "id": "agent",
+      "kind": "plain",
+      "label": "macOS endpoint agent",
+      "box": [346, 24, 140, 62]
+    },
+    {
+      "id": "router",
+      "kind": "core",
+      "label": "HTTP router",
+      "box": [184, 186, 288, 46]
+    },
+    {
+      "id": "web",
+      "kind": "accent",
+      "label": "Embedded console",
+      "box": [184, 276, 130, 58]
+    },
+    {
+      "id": "domain",
+      "kind": "core",
+      "label": "Domain services",
+      "box": [342, 276, 130, 58]
+    },
+    {
+      "id": "workers",
+      "kind": "core",
+      "label": "Background workers",
+      "box": [184, 374, 130, 58]
+    },
+    {
+      "id": "apns",
+      "kind": "plain",
+      "label": "Apple push service",
+      "box": [14, 374, 130, 58]
+    },
+    {
+      "id": "receiver",
+      "kind": "plain",
+      "label": "Notification recipients",
+      "box": [184, 482, 130, 58]
+    },
+    {
+      "id": "db",
+      "kind": "store",
+      "label": "PostgreSQL",
+      "box": [342, 482, 130, 58]
+    }
+  ],
+  "arrows": [
+    {
+      "from": "device.bottom@0.75",
+      "to": "router.left",
+      "label": "/mdm/v1",
+      "at": [119, 118]
+    },
+    {
+      "from": "browser.bottom",
+      "to": "router.top@0.2431",
+      "label": "/api/v1",
+      "at": [254, 118]
+    },
+    {
+      "from": "agent.bottom",
+      "to": "router.top@0.8056",
+      "label": "/agent/v1",
+      "at": [416, 118]
+    },
+    {
+      "from": "router.bottom@0.2257",
+      "to": "web.top"
+    },
+    {
+      "from": "router.bottom@0.7743",
+      "to": "domain.top",
+      "kind": "main"
+    },
+    {
+      "from": "workers.right",
+      "to": "domain.bottom@0.3"
+    },
+    {
+      "from": "domain.bottom@0.7",
+      "to": "db.top@0.7",
+      "kind": "main"
+    },
+    {
+      "from": "workers.left",
+      "to": "apns.right"
+    },
+    {
+      "from": "apns.top@0.3",
+      "to": "device.bottom@0.2786",
+      "label": "Wake only",
+      "at": [53, 250],
+      "kind": "dashed"
+    },
+    {
+      "from": "workers.bottom",
+      "to": "receiver.top"
+    }
+  ]
+}

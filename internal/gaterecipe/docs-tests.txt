@@ -1,0 +1,17 @@
+# The tests outside internal/config that read docs/ or AGENTS.md: <package dir> <test name>.
+# just test-docs runs them, then all of internal/config, for any change to those paths.
+# A new test that reads them belongs here, or a documentation-only pull request never runs it.
+internal/obs TestMonitoringGuideNamesEveryInstrument
+internal/mdm/layering TestPublishedVectors
+internal/mdm/schema TestParityFixturesCoverEverySupportedMatrixRow
+internal/mdm/enrolissuer TestExternalCAProofScriptStopsOnAFailedRequest
+internal/mdm/enrolissuer TestExternalCAProofScriptRefusesADeviceThatCouldRenew
+internal/mdm/enrolissuer TestExternalCAProofScriptActivatesUntilAStatedTime
+internal/mdm/enrolissuer TestExternalCAProofScriptAllowsADeviceThatCannotRenew
+internal/mdm/enrolissuer TestExternalCAProofScriptReadsEveryEnrolment
+internal/httpapi TestAPIReferenceMatchesServedDocument
+internal/httpapi TestAgentCredentialRouteInventory
+internal/httpapi TestRouteAuthoritySeededFaultGate
+internal/httpapi TestRouteAuthorityOfflineServingCompositions
+cmd/brewmdmd TestFeaturePrerequisitesResolve
+internal/gaterecipe TestRetiredRemoteRunnerStaysRetired

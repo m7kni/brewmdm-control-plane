@@ -1,0 +1,54 @@
+name: release-please
+
+# Keeps one release pull request open from the Conventional Commits on main. It moves CHANGELOG.md
+# and the release-please manifest. Merging it tags the version and creates the GitHub release.
+# Nothing is built, signed or published here.
+
+on:
+  push:
+    branches: [main]
+    # A release commit always changes CHANGELOG.md, so a push that touches only CI or Renovate
+    # config cannot be one.
+    paths-ignore:
+      - ".github/**"
+      - "renovate.json"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One run at a time, and a running one is never cancelled: two runs would write the same release
+# branch, and a cancelled one could leave a merged release without its tag.
+concurrency:
+  group: release-please-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    if: github.repository == 'm7kni/brewmdm-control-plane' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write # exchanged for a short-lived token
+    steps:
+      # A short-lived GitHub App token for this repository alone, with write access to contents and
+      # pull requests. The workflow's own token would open a pull request whose checks never start.
+      # The role admits only this workflow file on main, so renaming the file or changing the
+      # runner type needs a role change. The two Tailscale values are identifiers, kept as secrets
+      # because the log of a public repository is public.
+      - name: Mint a release token for this repository
+        id: broker
+        uses: rknightion/.github/.github/actions/broker-token@282c2e532e9f25650b5e4e9d45ccd67b64c02fab # v1.64.2
+        with:
+          permission-set: release-please-brewmdm-control-plane
+          tailscale-client-id: ${{ secrets.TS_WIF_CLIENT_ID }}
+          tailscale-audience: ${{ secrets.TS_WIF_AUDIENCE }}
+          join-tailnet: "true"
+
+      - name: Open or update the release pull request
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
+        with:
+          token: ${{ steps.broker.outputs.token }}
+          config-file: .release-please-config.json
+          manifest-file: .release-please-manifest.json

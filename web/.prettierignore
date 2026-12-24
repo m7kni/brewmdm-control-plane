@@ -1,0 +1,5 @@
+# Frozen integration registries are owned by dedicated wiring passes.
+src/admin-api.ts
+src/app/Navigation.tsx
+src/app/route-manifest.ts
+src/app/router.tsx

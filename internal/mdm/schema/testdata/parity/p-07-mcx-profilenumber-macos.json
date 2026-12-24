@@ -1,0 +1,32 @@
+{
+  "id": "p-07-mcx-profilenumber-macos",
+  "rows": [
+    "P-07"
+  ],
+  "description": "An Energy Saver ProfileNumber key as the tenant carries it.",
+  "kind": "profile",
+  "target": {
+    "os": "macOS",
+    "osVersion": "26.4",
+    "channel": "device",
+    "enrollment": "supervised",
+    "scope": "system",
+    "platform": "macos",
+    "modelFamily": "Mac",
+    "supervisionKnown": true,
+    "supervised": true,
+    "ade": false
+  },
+  "payloads": [
+    {
+      "type": "com.apple.MCX",
+      "content": {
+        "com.apple.EnergySaver.desktop.ACPower-ProfileNumber": 1
+      }
+    }
+  ],
+  "expect": "refuse",
+  "error": "invalid unsigned configuration profile: key com.apple.EnergySaver.desktop.ACPower-ProfileNumber of com.apple.MCX is not in Apple's schema",
+  "schemaError": "raw profile key \"com.apple.EnergySaver.desktop.ACPower-ProfileNumber\" is unknown for com.apple.MCX",
+  "control": true
+}

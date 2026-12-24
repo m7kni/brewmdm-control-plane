@@ -1,0 +1,72 @@
+import type { ConsoleCapability } from '../auth-client'
+
+/** What each permission lets its holder do, completing "Required permission: …". */
+export const capabilityLabels: Readonly<Record<ConsoleCapability, string>> = {
+  'fleet.read': 'view devices and their configuration',
+  'vulnerabilities.read': 'view vulnerabilities',
+  'fleet.metadata.read': 'view device details',
+  'fleet.metadata.manage': 'edit device details',
+  'fleet.metadata.redact': 'redact device details',
+  'device-groups.read': 'view device groups',
+  'device-groups.manage': 'manage device groups',
+  'fleet.ring.read': 'view update rings',
+  'fleet.ring.manage': 'manage update rings',
+  'endpoint.update.read': 'view agent updates',
+  'endpoint.update.manage': 'manage agent updates',
+  'device.approve': 'approve devices',
+  'mdm.ade.manage': 'manage Automated Device Enrolment',
+  'mdm.lost-mode.manage': 'manage Lost Mode',
+  'mdm.location.read': 'view device location',
+  'mdm.remote-operations': 'run remote device actions',
+  'mdm.enrolment-links.manage': 'manage enrolment links',
+  'device.destructive': 'erase or lock devices',
+  'device.commands.cancel': 'cancel device commands',
+  'device-secrets.reveal': 'reveal device secrets',
+  'device.revoke': 'revoke devices',
+  'operations.read': 'view operations',
+  'operations.create': 'start operations',
+  'operations.cancel': 'cancel operations',
+  'software.manage':
+    'add software, taps and custom profiles, and approve and promote packages',
+  'policy.read': 'view policies',
+  'policy.activate': 'activate policies',
+  'access.read': 'view users and roles',
+  'access.mutate': 'manage users and roles',
+  'governance.read': 'view organisation settings',
+  'governance.mutate': 'change organisation settings',
+  'catalogue.requests.read': 'view software requests',
+  'catalogue.requests.manage': 'decide software requests',
+  'reports.read': 'view reports',
+  'reports.manage': 'manage reports',
+  'brew-configuration.read': 'view Homebrew configuration',
+  'brew-configuration.manage': 'manage Homebrew configuration',
+  'commands.read': 'view commands',
+  'commands.run': 'run commands',
+  'custom-attributes.read': 'view custom attributes',
+  'custom-attributes.manage': 'manage custom attributes',
+  'endpoint-secrets.manage': 'manage agent secrets',
+  'conformance.read': 'view conformance results',
+  'diagnostics.manage': 'manage diagnostics',
+  'vetted-commands.run': 'run approved commands',
+  'audit.read': 'view the audit log',
+  'vetted-commands.manage': 'manage approved commands',
+  'scripts.manage': 'write, approve and assign scripts',
+  'scripts.run': 'view scripts and run approved ones',
+  'notifications.manage': 'manage notifications',
+  'brewfiles.manage': 'manage Brewfiles',
+  'fleet-config:export': 'export the fleet configuration',
+  'fleet-config:plan': 'plan fleet configuration changes',
+  'fleet-config:apply': 'apply fleet configuration changes',
+  'audit.export': 'export the audit log',
+  'sbom.export': 'export software bills of materials',
+  'sbom.verifier-metadata.export':
+    'export software bill of materials verification data',
+  'identity.manage': 'manage sign-in and identity',
+  'remediation.manage': 'manage remediation',
+}
+
+export function capabilityLabel(capability: string): string | null {
+  return Object.hasOwn(capabilityLabels, capability)
+    ? capabilityLabels[capability as ConsoleCapability]
+    : null
+}

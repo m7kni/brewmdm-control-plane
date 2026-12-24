@@ -1,0 +1,19 @@
+{
+  "data": {
+    "type": "orgDeviceActivities",
+    "attributes": {
+      "activityType": "ASSIGN_DEVICES"
+    },
+    "relationships": {
+      "mdmServer": {
+        "data": { "type": "mdmServers", "id": "fixture-mdm" }
+      },
+      "devices": {
+        "data": [
+          { "type": "orgDevices", "id": "fixture-device-a" },
+          { "type": "orgDevices", "id": "fixture-device-b" }
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,1636 @@
+{
+  "ownerDevice": {
+    "id": "11111111-1111-4111-8111-111111111111",
+    "name": "Lab Mac",
+    "placement": null,
+    "platform": "macos",
+    "authorityStatus": "active",
+    "liveness": "current",
+    "lastSeenAt": "2026-09-07T17:15:52.372072Z",
+    "createdAt": "2026-09-07T11:20:11.597455Z",
+    "revokedAt": null,
+    "retiredAt": null,
+    "retiredByOwnerUserId": null,
+    "enrollmentApprovalSource": "interactive",
+    "approvingOwnerUserId": "33333333-3333-4333-8333-333333333333",
+    "endpointUpdateVariant": "test",
+    "sourceVersions": null,
+    "updateRing": "broad",
+    "facts": {
+      "observationId": "ff85649c-b384-4ac7-80ef-2c695c50157d",
+      "collectedAt": "2026-09-07T11:41:46Z",
+      "acceptedAt": "2026-09-07T11:41:48.926455Z",
+      "status": "current",
+      "osVersion": "26.6.2",
+      "osBuild": "25G83",
+      "modelIdentifier": "VirtualMac2,1",
+      "marketingName": "Apple Virtual Machine 1",
+      "architecture": "arm64",
+      "serialNumber": "LAB-SERIAL"
+    },
+    "ddmFacts": null,
+    "mdmEnrolment": null,
+    "runtimeSurfaceStatus": null
+  },
+  "ownerResponses": {
+    "createCommand": {
+      "id": "66666666-6666-4666-8666-666666666666",
+      "subcommand": "info",
+      "targetEndpointIds": [
+        "11111111-1111-4111-8111-111111111111"
+      ],
+      "target": {
+        "kind": "formula",
+        "identity": "homebrew/core/tree"
+      },
+      "results": [
+        {
+          "endpointId": "11111111-1111-4111-8111-111111111111",
+          "exitStatus": 0,
+          "targetState": "succeeded",
+          "outputManifestDigest": "sha256:fixture",
+          "truncated": false,
+          "completedAt": "2026-08-08T10:00:00Z",
+          "outputSummary": {
+            "schemaId": "urn:brewmdm:protocol:operation-output-summary:v1",
+            "protocolVersion": 1,
+            "stdoutCategories": [
+              "text"
+            ],
+            "stderrCategories": [
+              "none"
+            ],
+            "termination": "succeeded"
+          },
+          "output": "{}"
+        }
+      ]
+    },
+    "getAdmissionQuota": {
+      "items": [
+        {
+          "surface": "oidc-authorization",
+          "state": "limited",
+          "retryAt": "2026-08-08T10:00:00Z"
+        }
+      ],
+      "usage": [
+        {
+          "scope": "account-email-sends",
+          "consumption": 1,
+          "ceiling": 2,
+          "windowEndsAt": "2026-08-08T10:00:00Z"
+        }
+      ]
+    },
+    "getDevice": {
+      "id": "11111111-1111-4111-8111-111111111111",
+      "name": "Lab Mac",
+      "placement": null,
+      "platform": "macos",
+      "authorityStatus": "active",
+      "liveness": "current",
+      "lastSeenAt": "2026-09-07T17:15:52.372072Z",
+      "createdAt": "2026-09-07T11:20:11.597455Z",
+      "revokedAt": null,
+      "retiredAt": null,
+      "retiredByOwnerUserId": null,
+      "enrollmentApprovalSource": "interactive",
+      "approvingOwnerUserId": "33333333-3333-4333-8333-333333333333",
+      "endpointUpdateVariant": "test",
+      "sourceVersions": null,
+      "updateRing": "broad",
+      "livenessEvaluation": {
+        "policyRevision": 1,
+        "evaluatedAt": "2026-08-08T10:00:00Z",
+        "staleCutoff": "2026-08-07T10:00:00Z"
+      },
+      "facts": {
+        "observationId": "ff85649c-b384-4ac7-80ef-2c695c50157d",
+        "collectedAt": "2026-09-07T11:41:46Z",
+        "acceptedAt": "2026-09-07T11:41:48.926455Z",
+        "status": "current",
+        "osVersion": "26.6.2",
+        "osBuild": "25G83",
+        "modelIdentifier": "VirtualMac2,1",
+        "marketingName": "Apple Virtual Machine 1",
+        "architecture": "arm64",
+        "serialNumber": "LAB-SERIAL"
+      },
+      "ddmFacts": {
+        "enrolmentId": "88888888-8888-4888-8888-888888888888",
+        "deviceFacts": {
+          "schemaVersion": 6,
+          "items": [
+            {
+              "statusItem": "device.operating-system.version",
+              "kind": "string",
+              "state": "unreported",
+              "observedAt": null,
+              "reportId": null,
+              "value": null
+            },
+            {
+              "statusItem": "device.operating-system.build-version",
+              "kind": "string",
+              "state": "unreported",
+              "observedAt": null,
+              "reportId": null,
+              "value": null
+            },
+            {
+              "statusItem": "device.operating-system.supplemental.build-version",
+              "kind": "string",
+              "state": "unreported",
+              "observedAt": null,
+              "reportId": null,
+              "value": null
+            },
+            {
+              "statusItem": "device.operating-system.supplemental.extra-version",
+              "kind": "string",
+              "state": "unreported",
+              "observedAt": null,
+              "reportId": null,
+              "value": null
+            },
+            {
+              "statusItem": "device.power.battery-health",
+              "kind": "string",
+              "state": "unreported",
+              "observedAt": null,
+              "reportId": null,
+              "value": null
+            },
+            {
+              "statusItem": "account.list.caldav",
+              "kind": "accounts",
+              "state": "unreported",
+              "observedAt": null,
+              "reportId": null,
+              "value": null
+            },
+            {
+              "statusItem": "account.list.carddav",
+              "kind": "accounts",
+              "state": "unreported",
+              "observedAt": null,
+              "reportId": null,
+              "value": null
+            },
+            {
+              "statusItem": "account.list.exchange",
+              "kind": "accounts",
+              "state": "unreported",
+              "observedAt": null,
+              "reportId": null,
+              "value": null
+            },
+            {
+              "statusItem": "account.list.google",
+              "kind": "accounts",
+              "state": "unreported",
+              "observedAt": null,
+              "reportId": null,
+              "value": null
+            },
+            {
+              "statusItem": "account.list.ldap",
+              "kind": "accounts",
+              "state": "unreported",
+              "observedAt": null,
+              "reportId": null,
+              "value": null
+            },
+            {
+              "statusItem": "account.list.mail.incoming",
+              "kind": "accounts",
+              "state": "unreported",
+              "observedAt": null,
+              "reportId": null,
+              "value": null
+            },
+            {
+              "statusItem": "account.list.mail.outgoing",
+              "kind": "accounts",
+              "state": "unreported",
+              "observedAt": null,
+              "reportId": null,
+              "value": null
+            },
+            {
+              "statusItem": "account.list.subscribed-calendar",
+              "kind": "accounts",
+              "state": "unreported",
+              "observedAt": null,
+              "reportId": null,
+              "value": null
+            },
+            {
+              "statusItem": "security.certificate.list",
+              "kind": "certificates",
+              "state": "unreported",
+              "observedAt": null,
+              "reportId": null,
+              "value": null
+            },
+            {
+              "statusItem": "app.managed.list",
+              "kind": "apps",
+              "state": "unreported",
+              "observedAt": null,
+              "reportId": null,
+              "value": null
+            },
+            {
+              "statusItem": "package.list",
+              "kind": "packages",
+              "state": "unreported",
+              "observedAt": null,
+              "reportId": null,
+              "value": null
+            },
+            {
+              "statusItem": "security.lockdown-mode",
+              "kind": "boolean",
+              "state": "unreported",
+              "observedAt": null,
+              "reportId": null,
+              "value": null
+            },
+            {
+              "statusItem": "diskmanagement.filevault.enabled",
+              "kind": "boolean",
+              "state": "unreported",
+              "observedAt": null,
+              "reportId": null,
+              "value": null
+            },
+            {
+              "statusItem": "mdm.enrollment-type",
+              "kind": "string",
+              "state": "unreported",
+              "observedAt": null,
+              "reportId": null,
+              "value": null
+            },
+            {
+              "statusItem": "mdm.is-awaiting-configuration",
+              "kind": "boolean",
+              "state": "unreported",
+              "observedAt": null,
+              "reportId": null,
+              "value": null
+            },
+            {
+              "statusItem": "softwareupdate.device-id",
+              "kind": "string",
+              "state": "reported",
+              "observedAt": "2026-08-08T10:00:00Z",
+              "reportId": "77777777-7777-4777-8777-777777777777",
+              "value": "ConstructedModel"
+            },
+            {
+              "statusItem": "softwareupdate.install-state",
+              "kind": "string",
+              "state": "reported",
+              "observedAt": "2026-08-08T10:00:00Z",
+              "reportId": "77777777-7777-4777-8777-777777777777",
+              "value": "prepared"
+            },
+            {
+              "statusItem": "softwareupdate.install-reason",
+              "kind": "software-update-install-reason",
+              "state": "reported",
+              "observedAt": "2026-08-08T10:00:00Z",
+              "reportId": "77777777-7777-4777-8777-777777777777",
+              "value": {
+                "declaration-id": "constructed-update",
+                "reason": [
+                  "declaration"
+                ]
+              }
+            },
+            {
+              "statusItem": "softwareupdate.pending-version",
+              "kind": "software-update-pending-version",
+              "state": "reported",
+              "observedAt": "2026-08-08T10:00:00Z",
+              "reportId": "77777777-7777-4777-8777-777777777777",
+              "value": {
+                "build-version": "25B",
+                "os-version": "26.1",
+                "target-local-date-time": "2026-11-01T18:30:00"
+              }
+            },
+            {
+              "statusItem": "softwareupdate.failure-reason",
+              "kind": "software-update-failure-reason",
+              "state": "reported",
+              "observedAt": "2026-08-08T10:00:00Z",
+              "reportId": "77777777-7777-4777-8777-777777777777",
+              "value": {
+                "count": 1,
+                "reason": "Constructed failure",
+                "timestamp": "2026-08-08T09:30:00+01:00"
+              }
+            },
+            {
+              "statusItem": "services.background-task",
+              "kind": "background-tasks",
+              "state": "unreported",
+              "observedAt": null,
+              "reportId": null,
+              "value": null
+            },
+            {
+              "statusItem": "device.identifier.serial-number",
+              "kind": "string",
+              "state": "unreported",
+              "observedAt": null,
+              "reportId": null,
+              "value": null
+            },
+            {
+              "statusItem": "device.identifier.udid",
+              "kind": "string",
+              "state": "unreported",
+              "observedAt": null,
+              "reportId": null,
+              "value": null
+            },
+            {
+              "statusItem": "device.model.family",
+              "kind": "string",
+              "state": "unreported",
+              "observedAt": null,
+              "reportId": null,
+              "value": null
+            },
+            {
+              "statusItem": "device.model.identifier",
+              "kind": "string",
+              "state": "unreported",
+              "observedAt": null,
+              "reportId": null,
+              "value": null
+            },
+            {
+              "statusItem": "device.model.marketing-name",
+              "kind": "string",
+              "state": "unreported",
+              "observedAt": null,
+              "reportId": null,
+              "value": null
+            },
+            {
+              "statusItem": "device.model.number",
+              "kind": "string",
+              "state": "unreported",
+              "observedAt": null,
+              "reportId": null,
+              "value": null
+            },
+            {
+              "statusItem": "device.operating-system.family",
+              "kind": "string",
+              "state": "unreported",
+              "observedAt": null,
+              "reportId": null,
+              "value": null
+            },
+            {
+              "statusItem": "device.operating-system.marketing-name",
+              "kind": "string",
+              "state": "unreported",
+              "observedAt": null,
+              "reportId": null,
+              "value": null
+            },
+            {
+              "statusItem": "enhanced-logging.status",
+              "kind": "string",
+              "state": "unreported",
+              "observedAt": null,
+              "reportId": null,
+              "value": null
+            },
+            {
+              "statusItem": "enhanced-logging.timestamp",
+              "kind": "string",
+              "state": "unreported",
+              "observedAt": null,
+              "reportId": null,
+              "value": null
+            }
+          ]
+        }
+      },
+      "mdmEnrolment": null,
+      "runtimeSurfaceStatus": null
+    },
+    "getDeviceDiagnosticsLevels": {
+      "expiresAt": 1786186800,
+      "issuedAt": 1786183200,
+      "levels": {
+        "containment": "debug",
+        "daemon": "info",
+        "rootHelper": "error"
+      },
+      "source": "device"
+    },
+    "getDeviceFacts": {
+      "deviceId": "11111111-1111-4111-8111-111111111111",
+      "observationId": "22222222-2222-4222-8222-222222222222",
+      "collectedAt": "2026-08-08T10:00:00Z",
+      "acceptedAt": "2026-08-08T10:00:00Z",
+      "facts": {
+        "hashRevision": "brewmdm.device-facts/v1",
+        "collectedAt": "2026-08-08T10:00:00Z",
+        "operatingSystem": {
+          "name": "macOS",
+          "version": "26.0",
+          "build": "25A100"
+        },
+        "hardware": {
+          "modelIdentifier": "Mac15,6",
+          "marketingName": "Lab Mac",
+          "architecture": "arm64",
+          "chip": "Apple M3 Pro",
+          "physicalMemoryBytes": 18000000000,
+          "storageCapacityBytes": 1000000000000,
+          "storageFreeBytes": 500000000000,
+          "serialNumber": "SERIAL"
+        },
+        "runtime": {
+          "uptimeSeconds": 3600,
+          "lastBootAt": "2026-08-08T10:00:00Z",
+          "locale": "en_GB",
+          "timeZone": "Europe/London"
+        },
+        "security": {
+          "systemIntegrityProtectionEnabled": true,
+          "fileVaultEnabled": true,
+          "gatekeeperEnabled": true,
+          "firewallEnabled": true,
+          "secureBoot": "full",
+          "xprotectVersion": "5294"
+        }
+      }
+    },
+    "getDeviceMDM": {
+      "deviceId": "11111111-1111-4111-8111-111111111111",
+      "agent": null,
+      "mdm": {
+        "status": "unavailable",
+        "modelIdentifier": null,
+        "operatingSystem": null,
+        "osVersion": null,
+        "supportFlags": [],
+        "correlation": null,
+        "profiles": {
+          "status": "unavailable",
+          "items": []
+        },
+        "declarative": {
+          "status": "unavailable",
+          "channels": []
+        },
+        "fileVault": null
+      }
+    },
+    "getDeviceSecurityBaseline": {
+      "deviceId": "11111111-1111-4111-8111-111111111111",
+      "status": "observed",
+      "channels": [
+        {
+          "enrolmentId": "88888888-8888-4888-8888-888888888888",
+          "channel": "device",
+          "baseline": {
+            "schemaVersion": 1,
+            "controls": [
+              {
+                "control": "passcode",
+                "source": "none",
+                "availability": "unavailable",
+                "reason": "unsupported-apple-resulting-state",
+                "provenance": null,
+                "value": null
+              },
+              {
+                "control": "disk-management",
+                "source": "none",
+                "availability": "unavailable",
+                "reason": "unsupported-apple-resulting-state",
+                "provenance": null,
+                "value": null
+              },
+              {
+                "control": "background-tasks",
+                "source": "ddm",
+                "availability": "unreported",
+                "reason": "no-resulting-observation",
+                "provenance": null,
+                "value": null
+              },
+              {
+                "control": "firewall",
+                "source": "inventory",
+                "availability": "unreported",
+                "reason": "no-resulting-observation",
+                "provenance": null,
+                "value": null
+              },
+              {
+                "control": "gatekeeper",
+                "source": "none",
+                "availability": "unavailable",
+                "reason": "unsupported-apple-resulting-state",
+                "provenance": null,
+                "value": null
+              },
+              {
+                "control": "system-extension",
+                "source": "none",
+                "availability": "unavailable",
+                "reason": "unsupported-apple-resulting-state",
+                "provenance": null,
+                "value": null
+              },
+              {
+                "control": "managed-login-item",
+                "source": "ddm",
+                "availability": "unreported",
+                "reason": "no-resulting-observation",
+                "provenance": null,
+                "value": null
+              },
+              {
+                "control": "notifications",
+                "source": "none",
+                "availability": "unavailable",
+                "reason": "unsupported-apple-resulting-state",
+                "provenance": null,
+                "value": null
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "getDeviceTimeline": {
+      "deviceId": "11111111-1111-4111-8111-111111111111",
+      "items": [
+        {
+          "kind": "enrollment",
+          "occurredAt": "2026-08-08T10:00:00Z"
+        }
+      ],
+      "nextCursor": null
+    },
+    "getFleetDashboard": {
+      "outdatedPackages": {
+        "count": 1,
+        "observedAt": "2026-08-08T10:00:00Z",
+        "packages": [
+          {
+            "kind": "formula",
+            "identity": "homebrew/core/tree",
+            "deviceCount": 1
+          }
+        ]
+      },
+      "agentReleaseMismatch": {
+        "count": 1,
+        "observedAt": "2026-08-08T10:00:00Z"
+      },
+      "liveness": {
+        "current": 1,
+        "stale": 0,
+        "neverSeen": 0,
+        "retired": 0,
+        "observedAt": "2026-08-08T10:00:00Z",
+        "currentByManagement": {
+          "agentOnly": 1,
+          "mdmOnly": 0,
+          "dualChannel": 0
+        },
+        "staleByManagement": {
+          "agentOnly": 0,
+          "mdmOnly": 0,
+          "dualChannel": 0
+        }
+      },
+      "policyDeviation": {
+        "count": 1,
+        "observedAt": "2026-08-08T10:00:00Z",
+        "byManagement": {
+          "agentOnly": 1,
+          "mdmOnly": 0,
+          "dualChannel": 0
+        },
+        "stalePosture": 0,
+        "unknownPosture": 0
+      },
+      "operations": {
+        "running": 1,
+        "queued": 1,
+        "recentlyFailed": 1,
+        "observedAt": "2026-08-08T10:00:00Z"
+      }
+    },
+    "getFleetDiagnosticsLevels": {
+      "expiresAt": 1786186800,
+      "issuedAt": 1786183200,
+      "levels": {
+        "containment": "debug",
+        "daemon": "info",
+        "rootHelper": "error"
+      },
+      "source": "fleet"
+    },
+    "getFleetPackage": {
+      "kind": "formula",
+      "identity": "homebrew/core/tree",
+      "devices": [
+        {
+          "deviceId": "11111111-1111-4111-8111-111111111111",
+          "deviceName": "Lab Mac",
+          "installedVersions": [
+            "2.0.0"
+          ],
+          "installation": "explicit",
+          "outdated": false,
+          "currentVersion": "2.0.0",
+          "asOf": "2026-08-08T10:00:00Z"
+        }
+      ],
+      "truncated": false
+    },
+    "getFleetPackages": {
+      "items": [
+        {
+          "kind": "formula",
+          "identity": "homebrew/core/tree",
+          "devicesInstalled": 1,
+          "outdatedDevices": 0,
+          "installation": "explicit",
+          "asOf": "2026-08-08T10:00:00Z",
+          "dependencyCount": 1,
+          "dependentCount": 1
+        }
+      ],
+      "truncated": false
+    },
+    "getHomebrewCompliance": {
+      "deviceId": "11111111-1111-4111-8111-111111111111",
+      "status": "compliant",
+      "firstViolationAt": null,
+      "lastViolationAt": null,
+      "latestExecutionId": "33333333-3333-4333-8333-333333333333",
+      "latestOutcome": "executed-contained"
+    },
+    "getHomebrewComplianceHistory": {
+      "deviceId": "11111111-1111-4111-8111-111111111111",
+      "items": [
+        {
+          "executionId": "33333333-3333-4333-8333-333333333333",
+          "operation": "install",
+          "targetKind": "formula",
+          "targetIdentity": "homebrew/core/tree",
+          "effectiveRevision": 1,
+          "outcome": "executed-contained",
+          "status": "compliant",
+          "acceptedAt": "2026-08-08T10:00:00Z"
+        }
+      ],
+      "nextCursor": null
+    },
+    "getHomebrewInventory": {
+      "deviceId": "11111111-1111-4111-8111-111111111111",
+      "collectedAt": "2026-08-08T10:00:00Z",
+      "acceptedAt": "2026-08-08T10:00:00Z",
+      "catalogueMetadata": [
+        {
+          "kind": "formula",
+          "identity": "homebrew/core/tree",
+          "displayName": "tree",
+          "description": null,
+          "homepage": null,
+          "availableVersion": null,
+          "availability": {
+            "platform": "macos",
+            "architecture": "arm64",
+            "status": "no-bottle",
+            "bottleTag": null
+          }
+        }
+      ],
+      "catalogueMetadataComplete": true,
+      "items": [
+        {
+          "kind": "formula",
+          "tap": "homebrew/core",
+          "token": "tree",
+          "installedVersions": [
+            "2.0.0"
+          ],
+          "currentVersion": "2.0.0",
+          "outdated": false
+        }
+      ],
+      "itemsComplete": true,
+      "nextCursor": null
+    },
+    "getHomebrewInventoryHistory": {
+      "deviceId": "11111111-1111-4111-8111-111111111111",
+      "items": [
+        {
+          "observationId": "22222222-2222-4222-8222-222222222222",
+          "collectedAt": "2026-08-08T10:00:00Z",
+          "acceptedAt": "2026-08-08T10:00:00Z",
+          "lastSeenCollectedAt": "2026-08-08T10:00:00Z",
+          "lastSeenAcceptedAt": "2026-08-08T10:00:00Z",
+          "agentVersion": "0.3.47",
+          "homebrewVersion": "4.6.0",
+          "workbrewVersion": "5.0.0",
+          "projectionOutcome": "advanced-changed",
+          "changesComplete": true
+        }
+      ],
+      "nextCursor": null
+    },
+    "getHomebrewInventoryHistoryDiff": {
+      "deviceId": "11111111-1111-4111-8111-111111111111",
+      "fromObservationId": "22222222-2222-4222-8222-222222222222",
+      "toObservationId": "33333333-3333-4333-8333-333333333333",
+      "changesComplete": true,
+      "changes": [
+        {
+          "kind": "formula",
+          "identity": "homebrew/core/tree",
+          "changeKind": "added",
+          "beforeInstalledVersions": [],
+          "afterInstalledVersions": [
+            "2.0.0"
+          ],
+          "beforeInstalledVersionCount": 0,
+          "afterInstalledVersionCount": 1,
+          "versionsComplete": true
+        }
+      ],
+      "nextCursor": null
+    },
+    "getLicenseRollups": {
+      "items": [
+        {
+          "license": "MIT",
+          "devices": 1,
+          "formulae": 1
+        }
+      ]
+    },
+    "getMDMConfiguration": {
+      "enrolmentId": "88888888-8888-4888-8888-888888888888",
+      "status": "unavailable",
+      "acceptedGeneration": 0,
+      "pending": false,
+      "evaluation": null,
+      "entries": [],
+      "intents": [],
+      "withheld": [],
+      "conflicts": [],
+      "settingOverlaps": [],
+      "settingOverlapsTruncated": false,
+      "singleCopyClashes": []
+    },
+    "getMDMLinkSuggestions": {
+      "items": [
+        {
+          "enrolmentId": "88888888-8888-4888-8888-888888888888",
+          "deviceChannelId": "review-mac",
+          "status": "high",
+          "enrolment": {
+            "serialNumber": "SYNTHETIC",
+            "modelIdentifier": "Mac1,1",
+            "osVersion": "27.0",
+            "lastContactAt": "2026-08-08T10:00:00Z",
+            "enrolledAt": "2026-08-08T10:00:00Z"
+          },
+          "agents": [
+            {
+              "deviceId": "11111111-1111-4111-8111-111111111111",
+              "name": "Lab Mac",
+              "lastReportAt": "2026-08-08T10:00:00Z",
+              "serialNumber": "SYNTHETIC",
+              "modelIdentifier": "Mac1,1",
+              "osVersion": "27.0",
+              "lastContactAt": "2026-08-08T10:00:00Z",
+              "enrolledAt": "2026-08-08T10:00:00Z"
+            }
+          ]
+        }
+      ]
+    },
+    "getMaintenanceHealth": {
+      "domains": [
+        {
+          "domain": "external_device_metadata",
+          "receiptState": "recorded",
+          "lastCompletedAt": "2026-08-08T10:00:00Z",
+          "cursorState": "scheduled",
+          "leaseState": "none",
+          "dueState": "scheduled",
+          "lastErrorClass": "none",
+          "lastErrorAt": null,
+          "backlogState": "not-indicated"
+        },
+        {
+          "domain": "invitation",
+          "receiptState": "recorded",
+          "lastCompletedAt": "2026-08-08T10:00:00Z",
+          "cursorState": "scheduled",
+          "leaseState": "none",
+          "dueState": "scheduled",
+          "lastErrorClass": "none",
+          "lastErrorAt": null,
+          "backlogState": "not-indicated"
+        },
+        {
+          "domain": "quota",
+          "receiptState": "recorded",
+          "lastCompletedAt": "2026-08-08T10:00:00Z",
+          "cursorState": "scheduled",
+          "leaseState": "none",
+          "dueState": "scheduled",
+          "lastErrorClass": "none",
+          "lastErrorAt": null,
+          "backlogState": "not-indicated"
+        },
+        {
+          "domain": "retention",
+          "receiptState": "recorded",
+          "lastCompletedAt": "2026-08-08T10:00:00Z",
+          "cursorState": "scheduled",
+          "leaseState": "none",
+          "dueState": "scheduled",
+          "lastErrorClass": "none",
+          "lastErrorAt": null,
+          "backlogState": "not-indicated"
+        },
+        {
+          "domain": "transient",
+          "receiptState": "recorded",
+          "lastCompletedAt": "2026-08-08T10:00:00Z",
+          "cursorState": "scheduled",
+          "leaseState": "none",
+          "dueState": "scheduled",
+          "lastErrorClass": "none",
+          "lastErrorAt": null,
+          "backlogState": "not-indicated"
+        }
+      ]
+    },
+    "getOIDCConnection": {
+      "connection": {
+        "clientId": "fixture-client",
+        "issuer": "https://issuer.example.test",
+        "jitEnabled": true,
+        "redirectUri": "https://console.example.test/api/v1/auth/oidc/callback",
+        "revision": 1,
+        "secretReferenceConfigured": true
+      }
+    },
+    "getPackageAdoption": {
+      "deviceId": "11111111-1111-4111-8111-111111111111",
+      "items": [
+        {
+          "kind": "formula",
+          "identity": "homebrew/core/tree",
+          "state": "adopted",
+          "conflict": null,
+          "minimumVersion": null,
+          "observedVersions": [
+            "1.0.0"
+          ],
+          "observedTaps": [
+            "homebrew/core"
+          ],
+          "installExecutionId": null,
+          "effectiveRevision": 1,
+          "decidedAt": "2026-08-08T10:00:00Z",
+          "confirmedAt": "2026-08-08T10:00:00Z",
+          "stale": false
+        }
+      ]
+    },
+    "getPackageCurrentDevices": {
+      "kind": "formula",
+      "identity": "homebrew/core/tree",
+      "items": [
+        {
+          "deviceId": "11111111-1111-4111-8111-111111111111",
+          "deviceName": "Lab Mac",
+          "firstObservedAt": "2026-08-08T10:00:00Z"
+        }
+      ],
+      "nextCursor": null
+    },
+    "getPackageHistory": {
+      "kind": "formula",
+      "identity": "homebrew/core/tree",
+      "items": [
+        {
+          "deviceId": "11111111-1111-4111-8111-111111111111",
+          "deviceName": "Lab Mac",
+          "observationId": "22222222-2222-4222-8222-222222222222",
+          "changeKind": "added",
+          "occurredAt": "2026-08-08T10:00:00Z",
+          "beforeInstalledVersions": [],
+          "afterInstalledVersions": [
+            "2.0.0"
+          ],
+          "beforeInstalledVersionCount": 0,
+          "afterInstalledVersionCount": 1,
+          "versionsComplete": true
+        }
+      ],
+      "nextCursor": null
+    },
+    "getPolicy": {
+      "policy": {
+        "id": "44444444-4444-4444-8444-444444444444",
+        "revision": 1,
+        "activatedAt": "2026-08-08T10:00:00Z",
+        "activatedByOwnerUserId": "33333333-3333-4333-8333-333333333333",
+        "formulae": {
+          "admission": "allowlist",
+          "allowed": [
+            "homebrew/core/tree"
+          ],
+          "required": [
+            "homebrew/core/bash"
+          ],
+          "prohibited": [
+            "homebrew/core/wget"
+          ]
+        },
+        "casks": {
+          "admission": "open",
+          "allowed": [
+            "homebrew/cask/firefox"
+          ],
+          "required": [
+            "homebrew/cask/iterm2"
+          ],
+          "prohibited": [
+            "homebrew/cask/flash"
+          ]
+        },
+        "administratorContact": {
+          "email": "owner@example.test"
+        },
+        "forbiddenLicences": [
+          "GPL-3.0"
+        ],
+        "forbiddenPackages": [
+          {
+            "kind": "formula",
+            "identity": "homebrew/core/wget"
+          }
+        ],
+        "allowedTaps": [
+          "homebrew/core"
+        ],
+        "tapTrustTerms": []
+      }
+    },
+    "getRetentionPolicy": {
+      "policy": {
+        "rawEvidenceRetentionDays": 30,
+        "historyRetentionDays": 90,
+        "maintenanceCadenceSeconds": 3600,
+        "maintenanceBatchSize": 10,
+        "revision": 1
+      }
+    },
+    "getRetentionPreview": {
+      "policy": {
+        "rawEvidenceRetentionDays": 30,
+        "historyRetentionDays": 90,
+        "maintenanceCadenceSeconds": 3600,
+        "maintenanceBatchSize": 10,
+        "revision": 1
+      },
+      "items": [
+        {
+          "retentionClass": "raw-inventory-evidence",
+          "cutoffAt": "2026-08-08T10:00:00Z",
+          "affectedCount": 1
+        },
+        {
+          "retentionClass": "normalized-inventory-history",
+          "cutoffAt": "2026-08-08T10:00:00Z",
+          "affectedCount": 1
+        }
+      ]
+    },
+    "getUncorrelatedMDMEnrolments": {
+      "enrolments": [
+        {
+          "modelIdentifier": null,
+          "operatingSystem": null,
+          "osVersion": null,
+          "supportFlags": [],
+          "correlation": {
+            "status": "uncorrelated",
+            "confidence": "none",
+            "evidence": {
+              "basis": "current-correlation-evaluation",
+              "tuple": "unavailable"
+            },
+            "evaluatedAt": "2026-08-08T10:00:00Z"
+          }
+        }
+      ]
+    },
+    "listCommands": {
+      "items": [
+        {
+          "id": "66666666-6666-4666-8666-666666666666",
+          "subcommand": "info",
+          "targetEndpointIds": [
+            "11111111-1111-4111-8111-111111111111"
+          ],
+          "target": {
+            "kind": "formula",
+            "identity": "homebrew/core/tree"
+          },
+          "results": [
+            {
+              "endpointId": "11111111-1111-4111-8111-111111111111",
+              "exitStatus": 0,
+              "targetState": "succeeded",
+              "outputManifestDigest": "sha256:fixture",
+              "truncated": false,
+              "completedAt": "2026-08-08T10:00:00Z",
+              "outputSummary": {
+                "schemaId": "urn:brewmdm:protocol:operation-output-summary:v1",
+                "protocolVersion": 1,
+                "stdoutCategories": [
+                  "text"
+                ],
+                "stderrCategories": [
+                  "none"
+                ],
+                "termination": "succeeded"
+              },
+              "output": "{}"
+            }
+          ]
+        }
+      ]
+    },
+    "listDevices": {
+      "items": [
+        {
+          "id": "11111111-1111-4111-8111-111111111111",
+          "name": "Lab Mac",
+          "placement": null,
+          "platform": "macos",
+          "authorityStatus": "active",
+          "liveness": "current",
+          "lastSeenAt": "2026-09-07T17:15:52.372072Z",
+          "createdAt": "2026-09-07T11:20:11.597455Z",
+          "revokedAt": null,
+          "retiredAt": null,
+          "retiredByOwnerUserId": null,
+          "enrollmentApprovalSource": "interactive",
+          "approvingOwnerUserId": "33333333-3333-4333-8333-333333333333",
+          "endpointUpdateVariant": "test",
+          "sourceVersions": null,
+          "updateRing": "broad",
+          "facts": {
+            "observationId": "ff85649c-b384-4ac7-80ef-2c695c50157d",
+            "collectedAt": "2026-09-07T11:41:46Z",
+            "acceptedAt": "2026-09-07T11:41:48.926455Z",
+            "status": "current",
+            "osVersion": "26.6.2",
+            "osBuild": "25G83",
+            "modelIdentifier": "VirtualMac2,1",
+            "marketingName": "Apple Virtual Machine 1",
+            "architecture": "arm64",
+            "serialNumber": "LAB-SERIAL"
+          },
+          "ddmFacts": {
+            "enrolmentId": "88888888-8888-4888-8888-888888888888",
+            "deviceFacts": {
+              "schemaVersion": 6,
+              "items": [
+                {
+                  "statusItem": "device.operating-system.version",
+                  "kind": "string",
+                  "state": "unreported",
+                  "observedAt": null,
+                  "reportId": null,
+                  "value": null
+                },
+                {
+                  "statusItem": "device.operating-system.build-version",
+                  "kind": "string",
+                  "state": "unreported",
+                  "observedAt": null,
+                  "reportId": null,
+                  "value": null
+                },
+                {
+                  "statusItem": "device.operating-system.supplemental.build-version",
+                  "kind": "string",
+                  "state": "unreported",
+                  "observedAt": null,
+                  "reportId": null,
+                  "value": null
+                },
+                {
+                  "statusItem": "device.operating-system.supplemental.extra-version",
+                  "kind": "string",
+                  "state": "unreported",
+                  "observedAt": null,
+                  "reportId": null,
+                  "value": null
+                },
+                {
+                  "statusItem": "device.power.battery-health",
+                  "kind": "string",
+                  "state": "unreported",
+                  "observedAt": null,
+                  "reportId": null,
+                  "value": null
+                },
+                {
+                  "statusItem": "account.list.caldav",
+                  "kind": "accounts",
+                  "state": "unreported",
+                  "observedAt": null,
+                  "reportId": null,
+                  "value": null
+                },
+                {
+                  "statusItem": "account.list.carddav",
+                  "kind": "accounts",
+                  "state": "unreported",
+                  "observedAt": null,
+                  "reportId": null,
+                  "value": null
+                },
+                {
+                  "statusItem": "account.list.exchange",
+                  "kind": "accounts",
+                  "state": "unreported",
+                  "observedAt": null,
+                  "reportId": null,
+                  "value": null
+                },
+                {
+                  "statusItem": "account.list.google",
+                  "kind": "accounts",
+                  "state": "unreported",
+                  "observedAt": null,
+                  "reportId": null,
+                  "value": null
+                },
+                {
+                  "statusItem": "account.list.ldap",
+                  "kind": "accounts",
+                  "state": "unreported",
+                  "observedAt": null,
+                  "reportId": null,
+                  "value": null
+                },
+                {
+                  "statusItem": "account.list.mail.incoming",
+                  "kind": "accounts",
+                  "state": "unreported",
+                  "observedAt": null,
+                  "reportId": null,
+                  "value": null
+                },
+                {
+                  "statusItem": "account.list.mail.outgoing",
+                  "kind": "accounts",
+                  "state": "unreported",
+                  "observedAt": null,
+                  "reportId": null,
+                  "value": null
+                },
+                {
+                  "statusItem": "account.list.subscribed-calendar",
+                  "kind": "accounts",
+                  "state": "unreported",
+                  "observedAt": null,
+                  "reportId": null,
+                  "value": null
+                },
+                {
+                  "statusItem": "security.certificate.list",
+                  "kind": "certificates",
+                  "state": "unreported",
+                  "observedAt": null,
+                  "reportId": null,
+                  "value": null
+                },
+                {
+                  "statusItem": "app.managed.list",
+                  "kind": "apps",
+                  "state": "unreported",
+                  "observedAt": null,
+                  "reportId": null,
+                  "value": null
+                },
+                {
+                  "statusItem": "package.list",
+                  "kind": "packages",
+                  "state": "unreported",
+                  "observedAt": null,
+                  "reportId": null,
+                  "value": null
+                },
+                {
+                  "statusItem": "security.lockdown-mode",
+                  "kind": "boolean",
+                  "state": "unreported",
+                  "observedAt": null,
+                  "reportId": null,
+                  "value": null
+                },
+                {
+                  "statusItem": "diskmanagement.filevault.enabled",
+                  "kind": "boolean",
+                  "state": "unreported",
+                  "observedAt": null,
+                  "reportId": null,
+                  "value": null
+                },
+                {
+                  "statusItem": "mdm.enrollment-type",
+                  "kind": "string",
+                  "state": "unreported",
+                  "observedAt": null,
+                  "reportId": null,
+                  "value": null
+                },
+                {
+                  "statusItem": "mdm.is-awaiting-configuration",
+                  "kind": "boolean",
+                  "state": "unreported",
+                  "observedAt": null,
+                  "reportId": null,
+                  "value": null
+                },
+                {
+                  "statusItem": "softwareupdate.device-id",
+                  "kind": "string",
+                  "state": "reported",
+                  "observedAt": "2026-08-08T10:00:00Z",
+                  "reportId": "77777777-7777-4777-8777-777777777777",
+                  "value": "ConstructedModel"
+                },
+                {
+                  "statusItem": "softwareupdate.install-state",
+                  "kind": "string",
+                  "state": "reported",
+                  "observedAt": "2026-08-08T10:00:00Z",
+                  "reportId": "77777777-7777-4777-8777-777777777777",
+                  "value": "prepared"
+                },
+                {
+                  "statusItem": "softwareupdate.install-reason",
+                  "kind": "software-update-install-reason",
+                  "state": "reported",
+                  "observedAt": "2026-08-08T10:00:00Z",
+                  "reportId": "77777777-7777-4777-8777-777777777777",
+                  "value": {
+                    "declaration-id": "constructed-update",
+                    "reason": [
+                      "declaration"
+                    ]
+                  }
+                },
+                {
+                  "statusItem": "softwareupdate.pending-version",
+                  "kind": "software-update-pending-version",
+                  "state": "reported",
+                  "observedAt": "2026-08-08T10:00:00Z",
+                  "reportId": "77777777-7777-4777-8777-777777777777",
+                  "value": {
+                    "build-version": "25B",
+                    "os-version": "26.1",
+                    "target-local-date-time": "2026-11-01T18:30:00"
+                  }
+                },
+                {
+                  "statusItem": "softwareupdate.failure-reason",
+                  "kind": "software-update-failure-reason",
+                  "state": "reported",
+                  "observedAt": "2026-08-08T10:00:00Z",
+                  "reportId": "77777777-7777-4777-8777-777777777777",
+                  "value": {
+                    "count": 1,
+                    "reason": "Constructed failure",
+                    "timestamp": "2026-08-08T09:30:00+01:00"
+                  }
+                },
+                {
+                  "statusItem": "services.background-task",
+                  "kind": "background-tasks",
+                  "state": "unreported",
+                  "observedAt": null,
+                  "reportId": null,
+                  "value": null
+                },
+                {
+                  "statusItem": "device.identifier.serial-number",
+                  "kind": "string",
+                  "state": "unreported",
+                  "observedAt": null,
+                  "reportId": null,
+                  "value": null
+                },
+                {
+                  "statusItem": "device.identifier.udid",
+                  "kind": "string",
+                  "state": "unreported",
+                  "observedAt": null,
+                  "reportId": null,
+                  "value": null
+                },
+                {
+                  "statusItem": "device.model.family",
+                  "kind": "string",
+                  "state": "unreported",
+                  "observedAt": null,
+                  "reportId": null,
+                  "value": null
+                },
+                {
+                  "statusItem": "device.model.identifier",
+                  "kind": "string",
+                  "state": "unreported",
+                  "observedAt": null,
+                  "reportId": null,
+                  "value": null
+                },
+                {
+                  "statusItem": "device.model.marketing-name",
+                  "kind": "string",
+                  "state": "unreported",
+                  "observedAt": null,
+                  "reportId": null,
+                  "value": null
+                },
+                {
+                  "statusItem": "device.model.number",
+                  "kind": "string",
+                  "state": "unreported",
+                  "observedAt": null,
+                  "reportId": null,
+                  "value": null
+                },
+                {
+                  "statusItem": "device.operating-system.family",
+                  "kind": "string",
+                  "state": "unreported",
+                  "observedAt": null,
+                  "reportId": null,
+                  "value": null
+                },
+                {
+                  "statusItem": "device.operating-system.marketing-name",
+                  "kind": "string",
+                  "state": "unreported",
+                  "observedAt": null,
+                  "reportId": null,
+                  "value": null
+                },
+                {
+                  "statusItem": "enhanced-logging.status",
+                  "kind": "string",
+                  "state": "unreported",
+                  "observedAt": null,
+                  "reportId": null,
+                  "value": null
+                },
+                {
+                  "statusItem": "enhanced-logging.timestamp",
+                  "kind": "string",
+                  "state": "unreported",
+                  "observedAt": null,
+                  "reportId": null,
+                  "value": null
+                }
+              ]
+            }
+          },
+          "mdmEnrolment": null,
+          "runtimeSurfaceStatus": null
+        }
+      ],
+      "nextCursor": null,
+      "livenessEvaluation": {
+        "policyRevision": 1,
+        "evaluatedAt": "2026-08-08T10:00:00Z",
+        "staleCutoff": "2026-08-07T10:00:00Z"
+      }
+    },
+    "listDiagnosticsOverrides": {
+      "devices": [
+        {
+          "expiresAt": 1786186800,
+          "id": "11111111-1111-4111-8111-111111111111",
+          "issuedAt": 1786183200,
+          "levels": {
+            "containment": "info",
+            "daemon": "debug",
+            "rootHelper": "error"
+          },
+          "name": "Lab Mac"
+        }
+      ],
+      "groups": [
+        {
+          "expiresAt": 1786186800,
+          "id": "11111111-1111-4111-8111-111111111111",
+          "issuedAt": 1786183200,
+          "levels": {
+            "containment": "error",
+            "daemon": "info",
+            "rootHelper": "error"
+          },
+          "name": "Lab group"
+        }
+      ],
+      "nextDeviceCursor": null,
+      "nextGroupCursor": null
+    },
+    "listObservedTaps": {
+      "items": [
+        {
+          "name": "homebrew/core",
+          "devices": 1,
+          "packages": 1
+        }
+      ],
+      "truncated": false
+    },
+    "retireDevices": {
+      "messageType": "device-retirement-result",
+      "protocolVersion": 1,
+      "receipt": {
+        "schemaVersion": 1,
+        "retirementId": "55555555-5555-4555-8555-555555555555",
+        "retiredByOwnerUserId": "33333333-3333-4333-8333-333333333333",
+        "committedAt": 1786183200,
+        "publicState": "retired",
+        "members": [
+          {
+            "deviceId": "11111111-1111-4111-8111-111111111111",
+            "authorityVersion": 1
+          }
+        ]
+      }
+    },
+    "reviewMDMLink": {
+      "status": "verified",
+      "confidence": "verified",
+      "evidence": {
+        "basis": "complete-current-tuple",
+        "tuple": "complete"
+      },
+      "evaluatedAt": "2026-08-08T10:00:00Z"
+    },
+    "updateRetentionPolicy": {
+      "status": "updated",
+      "policy": {
+        "rawEvidenceRetentionDays": 30,
+        "historyRetentionDays": 90,
+        "maintenanceCadenceSeconds": 3600,
+        "maintenanceBatchSize": 10,
+        "revision": 1
+      }
+    }
+  },
+  "authResponses": {
+    "getSession": {
+      "absoluteExpiresAt": "2026-08-08T12:00:00Z",
+      "authenticated": true,
+      "capabilities": [
+        "fleet-config:export",
+        "fleet-config:plan",
+        "fleet-config:apply",
+        "fleet.read",
+        "vulnerabilities.read",
+        "fleet.metadata.read",
+        "fleet.metadata.manage",
+        "fleet.metadata.redact",
+        "device-groups.read",
+        "device-groups.manage",
+        "fleet.ring.read",
+        "fleet.ring.manage",
+        "endpoint.update.read",
+        "endpoint.update.manage",
+        "device.approve",
+        "device.revoke",
+        "operations.read",
+        "operations.create",
+        "operations.cancel",
+        "software.manage",
+        "policy.read",
+        "policy.activate",
+        "access.read",
+        "access.mutate",
+        "governance.read",
+        "governance.mutate",
+        "catalogue.requests.read",
+        "catalogue.requests.manage",
+        "reports.read",
+        "reports.manage",
+        "brew-configuration.read",
+        "brew-configuration.manage",
+        "commands.read",
+        "commands.run",
+        "custom-attributes.read",
+        "custom-attributes.manage",
+        "endpoint-secrets.manage",
+        "conformance.read",
+        "diagnostics.manage",
+        "vetted-commands.manage",
+        "notifications.manage",
+        "brewfiles.manage",
+        "audit.export",
+        "sbom.export",
+        "sbom.verifier-metadata.export",
+        "identity.manage",
+        "remediation.manage",
+        "mdm.ade.manage",
+        "mdm.lost-mode.manage",
+        "mdm.location.read",
+        "mdm.remote-operations",
+        "mdm.enrolment-links.manage",
+        "device.destructive",
+        "device-secrets.reveal",
+        "audit.read",
+        "vetted-commands.run",
+        "device.commands.cancel",
+        "scripts.manage",
+        "scripts.run"
+      ],
+      "displayName": null,
+      "idleExpiresAt": "2026-08-08T11:00:00Z",
+      "ownerAuthority": true,
+      "role": "owner",
+      "scope": "general",
+      "userId": "33333333-3333-4333-8333-333333333333"
+    }
+  },
+  "wireShape": {
+    "optional": [
+      "approvingOwnerDisplayName",
+      "assetTag",
+      "assignedUser",
+      "checkInHours",
+      "department",
+      "deviceName",
+      "disk",
+      "linuxFormulaExecutor",
+      "livenessEvaluation",
+      "location",
+      "logicalName",
+      "modelName",
+      "postureChanges",
+      "scopedPolicyPublications",
+      "scriptReadiness",
+      "updateRing"
+    ],
+    "required": [
+      "approvingOwnerUserId",
+      "authorityStatus",
+      "createdAt",
+      "ddmFacts",
+      "endpointUpdateVariant",
+      "enrollmentApprovalSource",
+      "facts",
+      "id",
+      "lastSeenAt",
+      "liveness",
+      "mdmEnrolment",
+      "name",
+      "placement",
+      "platform",
+      "retiredAt",
+      "retiredByOwnerUserId",
+      "revokedAt",
+      "runtimeSurfaceStatus",
+      "sourceVersions"
+    ]
+  }
+}

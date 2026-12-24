@@ -1,0 +1,35 @@
+{
+  "schemaId": "urn:brewmdm:version-lock-manifest:v1",
+  "schemaVersion": 1,
+  "manifestId": "123e4567-e89b-42d3-a456-426614174000",
+  "createdAt": "2026-08-28T00:00:00Z",
+  "generatorVersion": "control-plane/visibility-v1",
+  "brewfileSourceDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "snapshot": { "id": "snapshot-2026-08-28", "tapCommit": "abcdef1234567890" },
+  "platforms": [
+    { "os": "macos", "architecture": "x86_64" },
+    { "os": "macos", "architecture": "arm64" }
+  ],
+  "formulae": [
+    {
+      "identity": "homebrew/core/sqlite",
+      "version": "3.46.0",
+      "revision": 1,
+      "dependencies": ["homebrew/core/curl"],
+      "bottles": [
+        { "os": "macos", "architecture": "x86_64", "tag": "sonoma", "upstreamSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" },
+        { "os": "macos", "architecture": "arm64", "tag": "sonoma", "upstreamSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc" }
+      ]
+    },
+    {
+      "identity": "homebrew/core/curl",
+      "version": "8.8.0",
+      "revision": 1,
+      "dependencies": [],
+      "bottles": [
+        { "os": "macos", "architecture": "x86_64", "tag": "sonoma", "upstreamSha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd" },
+        { "os": "macos", "architecture": "arm64", "tag": "sonoma", "upstreamSha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee" }
+      ]
+    }
+  ]
+}

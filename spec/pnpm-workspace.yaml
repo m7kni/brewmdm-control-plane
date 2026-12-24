@@ -1,0 +1,17 @@
+minimumReleaseAge: 0
+
+# Quint 0.35.0, the latest release, asks for tar 7, which has open advisories
+# that only tar 8 fixes. tar 8 also dropped Node streams, so the patch moves
+# Quint's archive extraction to the promise API (upstream fix:
+# https://github.com/quint-co/quint/pull/2118). Both entries are keyed to 0.35.0;
+# remove them when a Quint release depends on tar 8.
+overrides:
+  '@informalsystems/quint@0.35.0>tar': 8.1.12
+
+# protobufjs ships an optional postinstall script that Quint does not need.
+# Denying it explicitly keeps pnpm install --frozen-lockfile hermetic and exit 0.
+allowBuilds:
+  protobufjs: false
+
+patchedDependencies:
+  '@informalsystems/quint@0.35.0': patches/quint-tar8.patch

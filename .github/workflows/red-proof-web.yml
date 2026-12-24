@@ -1,0 +1,282 @@
+name: Focused Web red-proof
+
+# Lightweight workflow_dispatch runner for hosted Web and worker red proofs or targeted test runs
+# against a specific ref without triggering the full CI matrix, Go tests, or container build.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Git branch, tag, or commit SHA to check out and test
+        required: true
+        type: string
+      target:
+        description: Relative test file path (web/**/*.test.{mjs,ts}, web/e2e/**/*.spec.ts, or workers/email-inbound/**/*.test.ts)
+        required: true
+        type: string
+      run_pattern:
+        description: Optional test name regex passed to the selected runner
+        required: false
+        default: ''
+        type: string
+      runner:
+        description: Test runner to invoke for the target file
+        required: false
+        default: node
+        type: choice
+        options:
+          - node
+          - vitest
+          - playwright
+
+permissions: {}
+
+concurrency:
+  group: red-proof-web-${{ github.run_id }}
+  cancel-in-progress: false
+
+# pnpm/action-setup bootstraps via npm. Bound both clients, including frozen installs.
+env:
+  npm_config_fetch_timeout: '60000'
+  npm_config_fetch_retries: '2'
+  pnpm_config_fetch_timeout: '60000'
+  pnpm_config_fetch_retries: '2'
+  PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT: '60000'
+
+jobs:
+  red-proof-web:
+    name: Focused Web test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - name: Validate inputs
+        env:
+          INPUT_REF: ${{ inputs.ref }}
+          INPUT_TARGET: ${{ inputs.target }}
+          INPUT_RUN_PATTERN: ${{ inputs.run_pattern }}
+          INPUT_RUNNER: ${{ inputs.runner }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$INPUT_REF" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] || [[ "$INPUT_REF" == *..* ]] || [[ "$INPUT_REF" == */ ]]; then
+            echo "::error::Invalid ref: must be a safe branch, tag, or commit SHA"
+            exit 1
+          fi
+          case "$INPUT_RUNNER" in
+            node|vitest|playwright) ;;
+            *)
+              echo "::error::Invalid runner: must be node, vitest, or playwright"
+              exit 1
+              ;;
+          esac
+          if [[ ! "$INPUT_TARGET" =~ ^[A-Za-z0-9._/-]+$ ]] || [[ "$INPUT_TARGET" == /* ]] || [[ "$INPUT_TARGET" == ./* ]] || [[ "$INPUT_TARGET" == *..* ]] || [[ "$INPUT_TARGET" == *//* ]] || [[ "$INPUT_TARGET" == */./* ]] || [[ "$INPUT_TARGET" == */ ]]; then
+            echo "::error::Invalid target: must be a safe repository-relative file path with no .."
+            exit 1
+          fi
+          case "$INPUT_RUNNER" in
+            node)
+              if [[ ! "$INPUT_TARGET" =~ ^web/[A-Za-z0-9._/-]+\.test\.(mjs|ts)$ ]]; then
+                echo "::error::Invalid target for node runner: must be a web/**/*.test.mjs or web/**/*.test.ts file"
+                exit 1
+              fi
+              ;;
+            playwright)
+              if [[ ! "$INPUT_TARGET" =~ ^web/e2e/[A-Za-z0-9._/-]+\.spec\.ts$ ]]; then
+                echo "::error::Invalid target for playwright runner: must be a web/e2e/**/*.spec.ts file"
+                exit 1
+              fi
+              ;;
+            vitest)
+              if [[ ! "$INPUT_TARGET" =~ ^workers/email-inbound/[A-Za-z0-9._/-]+\.test\.(ts|mts|js|mjs)$ ]]; then
+                echo "::error::Invalid target for vitest runner: must be a workers/email-inbound/**/*.test.{ts,mts,js,mjs} file"
+                exit 1
+              fi
+              ;;
+          esac
+          if [[ -n "$INPUT_RUN_PATTERN" ]] && [[ "$INPUT_RUN_PATTERN" == *$'\n'* || "$INPUT_RUN_PATTERN" == *$'\r'* ]]; then
+            echo "::error::Invalid run_pattern: newlines are not allowed"
+            exit 1
+          fi
+      - name: Check out target ref
+        timeout-minutes: 4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Set up pnpm
+        timeout-minutes: 4
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+      - name: Set up Node
+        timeout-minutes: 4
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.15.1
+          # Never write Actions cache from an arbitrary workflow_dispatch ref into main's scope.
+          package-manager-cache: false
+      - name: Install just
+        if: ${{ runner.environment == 'github-hosted' }}
+        uses: rknightion/.github/.github/actions/setup-just@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0
+      - name: Verify just comes from the runner image
+        run: |
+          command -v just >/dev/null 2>&1 || { echo "::error::just missing from the runner image"; exit 1; }
+          just_path="$(command -v just)"
+          [ "$RUNNER_ENVIRONMENT" = github-hosted ] || [ "$just_path" = /usr/local/bin/just ] || { echo "::error::just on PATH is ${just_path}, not the runner image's /usr/local/bin/just"; exit 1; }
+          just --version
+      - name: Run focused Web test
+        timeout-minutes: 20
+        env:
+          TARGET: ${{ inputs.target }}
+          RUN_PATTERN: ${{ inputs.run_pattern }}
+          RUNNER: ${{ inputs.runner }}
+        run: |
+          set -euo pipefail
+          if [[ ! -f "$TARGET" || -L "$TARGET" ]]; then
+            echo "::error::Target test file does not exist on checked-out ref: $TARGET"
+            exit 1
+          fi
+          scratch="$(mktemp -d)"
+          trap 'rm -rf "$scratch"' EXIT
+          case "$RUNNER" in
+            node)
+              just _web-deps </dev/null
+              flags="$(node --input-type=module -e '
+                import { readFileSync } from "node:fs";
+                const src = readFileSync(process.argv[1], "utf8");
+                const browser = /\bchromium\b|@playwright\/test|browser-network-isolation/.test(src);
+                const build = /import\s*\{[^}]*\bpreview\b[^}]*\}\s*from\s*["\x27]vite["\x27]|webui\/dist/.test(src);
+                console.log((browser ? "1" : "0") + " " + (build ? "1" : "0"));
+              ' "$TARGET")"
+              read -r needs_browser needs_build <<< "$flags"
+              if [[ "$needs_browser" == "1" ]]; then
+                just _browser-install --with-deps </dev/null
+              fi
+              if [[ "$needs_build" == "1" ]]; then
+                (cd web && pnpm run build </dev/null)
+              fi
+              rel="${TARGET#web/}"
+              args=(--test)
+              if [[ "$rel" == "test/p1-wire-server.test.mjs" ]]; then
+                args=(--experimental-vm-modules --test)
+              else
+                args+=(--experimental-strip-types)
+              fi
+              if [[ -n "$RUN_PATTERN" ]]; then
+                args+=("--test-name-pattern=$RUN_PATTERN")
+              fi
+              cat > "$scratch/count-reporter.mjs" <<'EOF'
+          export default async function* reporter(source) {
+            let total = 0
+            let executed = 0
+            let skipped = 0
+            for await (const event of source) {
+              if (event.type === 'test:summary' && event.data?.file) {
+                const c = event.data.counts ?? {}
+                total += c.tests ?? 0
+                executed += (c.passed ?? 0) + (c.failed ?? 0)
+                skipped += (c.skipped ?? 0) + (c.todo ?? 0)
+              }
+            }
+            yield JSON.stringify({ total, executed, skipped }) + '\n'
+          }
+          EOF
+              export BREWMDM_VITE_TEST_CACHE_ROOT="$scratch/vite-cache"
+              mkdir -p "$BREWMDM_VITE_TEST_CACHE_ROOT"
+              set +e
+              (
+                cd web
+                node "${args[@]}" \
+                  --test-reporter=spec --test-reporter-destination=stdout \
+                  --test-reporter="$scratch/count-reporter.mjs" --test-reporter-destination="$scratch/summary.json" \
+                  "$rel" </dev/null
+              )
+              status=$?
+              set -e
+              if [[ "$status" -ne 0 ]]; then
+                exit "$status"
+              fi
+              node --input-type=module -e '
+                import { readFileSync } from "node:fs";
+                const summary = JSON.parse(readFileSync(process.argv[1], "utf8"));
+                if (!Number.isFinite(summary.executed) || summary.executed <= 0) {
+                  console.error("::error::node --test matched no runnable tests for " + process.argv[2] + " (" + (process.argv[3] || "<all>") + ") - summary: " + JSON.stringify(summary));
+                  process.exit(1);
+                }
+              ' "$scratch/summary.json" "$TARGET" "$RUN_PATTERN"
+              ;;
+            playwright)
+              just _web-deps </dev/null
+              just _browser-install --with-deps </dev/null
+              (cd web && pnpm run build </dev/null)
+              if [[ "${RUNNER_NAME:-}" =~ ^brewmdm-ci-[0-9]+-[1-9]-[0-9]+$ ]]; then
+                e2e_port="$(just _ci-e2e-port </dev/null)"
+              else
+                e2e_port="$(node --input-type=module -e '
+                  import { createServer } from "node:net";
+                  const srv = createServer();
+                  srv.listen(0, "127.0.0.1", () => {
+                    const addr = srv.address();
+                    if (!addr || typeof addr === "string" || addr.port < 1000 || addr.port > 65535) process.exit(1);
+                    console.log(addr.port);
+                    srv.close();
+                  });
+                ')"
+              fi
+              rel="${TARGET#web/}"
+              args=(exec playwright test "$rel" --project=light-wide "--reporter=list,json")
+              if [[ -n "$RUN_PATTERN" ]]; then
+                args+=("--grep=$RUN_PATTERN")
+              fi
+              set +e
+              (
+                cd web
+                BREWMDM_E2E_PORT="$e2e_port" BREWMDM_E2E_PREBUILT=1 PLAYWRIGHT_JSON_OUTPUT_NAME="$scratch/playwright.json" \
+                  pnpm "${args[@]}" </dev/null
+              )
+              status=$?
+              set -e
+              if [[ "$status" -ne 0 ]]; then
+                exit "$status"
+              fi
+              node --input-type=module -e '
+                import { readFileSync } from "node:fs";
+                const report = JSON.parse(readFileSync(process.argv[1], "utf8"));
+                const stats = report?.stats ?? {};
+                const executed = (stats.expected ?? 0) + (stats.unexpected ?? 0) + (stats.flaky ?? 0);
+                if (!Number.isFinite(executed) || executed <= 0) {
+                  console.error("::error::playwright test matched no runnable tests for " + process.argv[2] + " (" + (process.argv[3] || "<all>") + ") - stats: " + JSON.stringify(stats));
+                  process.exit(1);
+                }
+              ' "$scratch/playwright.json" "$TARGET" "$RUN_PATTERN"
+              ;;
+            vitest)
+              just _worker-deps </dev/null
+              rel="${TARGET#workers/email-inbound/}"
+              args=(exec vitest run "$rel" --reporter=default --reporter=json "--outputFile=$scratch/vitest.json")
+              if [[ -n "$RUN_PATTERN" ]]; then
+                args+=("--testNamePattern=$RUN_PATTERN")
+              fi
+              set +e
+              (
+                cd workers/email-inbound
+                pnpm "${args[@]}" </dev/null
+              )
+              status=$?
+              set -e
+              if [[ "$status" -ne 0 ]]; then
+                exit "$status"
+              fi
+              node --input-type=module -e '
+                import { readFileSync } from "node:fs";
+                const report = JSON.parse(readFileSync(process.argv[1], "utf8"));
+                const executed = (report?.numPassedTests ?? 0) + (report?.numFailedTests ?? 0);
+                if (!Number.isFinite(executed) || executed <= 0) {
+                  console.error("::error::vitest matched no runnable tests for " + process.argv[2] + " (" + (process.argv[3] || "<all>") + ") - passed=" + (report?.numPassedTests ?? 0) + " failed=" + (report?.numFailedTests ?? 0) + " pending=" + (report?.numPendingTests ?? 0));
+                  process.exit(1);
+                }
+              ' "$scratch/vitest.json" "$TARGET" "$RUN_PATTERN"
+              ;;
+          esac

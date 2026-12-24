@@ -1,0 +1,281 @@
+package vettedcommand
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/command"
+	appschema "github.com/m7kni/brewmdm-control-plane/internal/schema"
+	"github.com/m7kni/brewmdm-control-plane/internal/store"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
+	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
+)
+
+// TestSavedChecksPersistRunnerReceiptsAndRetainIndependently is intentionally
+// database-backed: it proves the schema trigger rather than a hand-built view.
+func TestSavedChecksPersistRunnerReceiptsAndRetainIndependently(t *testing.T) {
+	ctx := context.Background()
+	h := startVettedSchema(t)
+	owner, reader, endpointOne, endpointTwo := seedVettedAuthority(ctx, t, h)
+	runner := &vettedRunner{pool: h, actor: owner.UserID}
+	service := NewService(h.ApplicationPool(), runner)
+	input := SaveInput{Name: "doctor check", Description: "saved", Subcommand: command.CommandDoctor, TargetEndpointIDs: []string{endpointOne, endpointTwo}}
+	check, err := service.Save(ctx, owner, input)
+	if err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	if _, err := service.Save(ctx, reader, input); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("Save reader = %v, want forbidden", err)
+	}
+	if checks, err := service.List(ctx, reader); err != nil || len(checks) != 1 {
+		t.Fatalf("List reader = %#v, %v", checks, err)
+	}
+	if _, err := service.Start(ctx, reader, check.ID); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("Start reader = %v, want forbidden", err)
+	}
+	if _, err := h.ApplicationPool().Exec(ctx, `UPDATE sessions SET fresh_at=clock_timestamp()-interval '1 day', idle_expires_at=clock_timestamp()-interval '1 second' WHERE id=$1`, owner.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Start(ctx, owner, check.ID); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("Start stale session = %v, want forbidden", err)
+	}
+	if _, err := h.ApplicationPool().Exec(ctx, `UPDATE sessions SET fresh_at=clock_timestamp(), idle_expires_at=LEAST(absolute_expires_at, clock_timestamp()+interval '1 hour') WHERE id=$1`, owner.ID); err != nil {
+		t.Fatal(err)
+	}
+	scheduleID := uuid.NewString()
+	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO operation_schedules(id,creator_user_id,command_kind,package_kind,package_identity,not_before,not_after,state,created_at) VALUES($1,$2,'homebrew-upgrade','formula','curl',clock_timestamp(),clock_timestamp()+interval '1 hour','pending',clock_timestamp())`, scheduleID, owner.UserID); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.AssociateSchedule(ctx, owner, check.ID, scheduleID); err != nil {
+		t.Fatalf("AssociateSchedule: %v", err)
+	}
+	first, err := service.Start(ctx, owner, check.ID)
+	if err != nil {
+		t.Fatalf("Start first: %v", err)
+	}
+	second, err := service.Start(ctx, owner, check.ID)
+	if err != nil {
+		t.Fatalf("Start second: %v", err)
+	}
+	if runner.calls != 2 {
+		t.Fatalf("runner calls=%d, want 2", runner.calls)
+	}
+	if first.CheckID != check.ID || first.ActorUserID != owner.UserID || first.Trigger != OnDemand || first.ScheduleID != nil {
+		t.Fatalf("on-demand receipt = %#v", first)
+	}
+	seedVettedResult(ctx, t, h, first.CommandInvocationID, endpointOne, 1)
+	seedVettedFailure(ctx, t, h, first.CommandInvocationID, endpointTwo)
+	seedVettedResult(ctx, t, h, second.CommandInvocationID, endpointOne, 0)
+	seedVettedFailure(ctx, t, h, second.CommandInvocationID, endpointTwo)
+	checks, err := service.List(ctx, owner)
+	if err != nil || len(checks) != 1 || len(checks[0].Runs) != 2 || len(checks[0].ScheduleIDs) != 1 || checks[0].ScheduleIDs[0] != scheduleID {
+		t.Fatalf("List owner = %#v, %v", checks, err)
+	}
+	latest := checks[0].Runs[0].Results
+	byEndpoint := map[string]Result{}
+	for _, result := range latest {
+		byEndpoint[result.EndpointID] = result
+	}
+	if len(latest) != 2 || byEndpoint[endpointOne].Outcome != Passed || byEndpoint[endpointOne].Change != Improved || byEndpoint[endpointTwo].Outcome != Unreachable || byEndpoint[endpointTwo].Change != Unchanged {
+		t.Fatalf("latest results = %#v", latest)
+	}
+	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO vetted_command_result_retention(id,retention_days,updated_at) VALUES(true,0,clock_timestamp())`); err != nil {
+		t.Fatalf("seed independent retention: %v", err)
+	}
+	if _, err := h.MigrationPool().Exec(ctx, `UPDATE vetted_command_runs SET created_at=clock_timestamp()-interval '1 day' WHERE id=$1`, first.ID); err != nil {
+		t.Fatalf("age first run: %v", err)
+	}
+	if affected, err := service.SweepResults(ctx, 1); err != nil || affected != 1 {
+		t.Fatalf("SweepResults=%d,%v", affected, err)
+	}
+	var retained int
+	if err := h.ApplicationPool().QueryRow(ctx, `SELECT count(*) FROM command_invocations WHERE id=$1`, first.CommandInvocationID).Scan(&retained); err != nil || retained != 1 {
+		t.Fatalf("runner invocation retained=%d,%v", retained, err)
+	}
+}
+
+func TestScheduledReceiptUsesScheduleCreatorAndDoesNotDuplicateOnRetry(t *testing.T) {
+	ctx := context.Background()
+	h := startVettedSchema(t)
+	owner, _, endpointOne, endpointTwo := seedVettedAuthority(ctx, t, h)
+	runner := &vettedRunner{pool: h, actor: owner.UserID}
+	service := NewService(h.ApplicationPool(), runner)
+	check, err := service.Save(ctx, owner, SaveInput{Name: "scheduled doctor", Description: "saved", Subcommand: command.CommandDoctor, TargetEndpointIDs: []string{endpointOne, endpointTwo}})
+	if err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	scheduleID := uuid.NewString()
+	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO operation_schedules(id,creator_user_id,command_kind,package_kind,package_identity,not_before,not_after,state,created_at) VALUES($1,$2,'homebrew-upgrade','formula','curl',clock_timestamp(),clock_timestamp()+interval '1 hour','pending',clock_timestamp())`, scheduleID, owner.UserID); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("lookup timeout keeps a schedule retryable", func(t *testing.T) {
+		cfg := h.ApplicationPool().Config()
+		cfg.ConnConfig.RuntimeParams["lock_timeout"] = "100ms"
+		pool, err := pgxpool.NewWithConfig(ctx, cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer pool.Close()
+		blocker, err := h.MigrationPool().Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = blocker.Rollback(ctx) }()
+		if _, err := blocker.Exec(ctx, "LOCK TABLE operation_schedules IN ACCESS EXCLUSIVE MODE"); err != nil {
+			t.Fatal(err)
+		}
+		if err := NewService(pool, runner).AssociateSchedule(ctx, owner, check.ID, scheduleID); !errors.Is(err, ErrUnavailable) {
+			t.Errorf("locked schedule returned %v, want ErrUnavailable", err)
+		}
+	})
+	if err := service.AssociateSchedule(ctx, owner, check.ID, uuid.NewString()); !errors.Is(err, ErrNotFound) {
+		t.Errorf("missing schedule returned %v, want ErrNotFound", err)
+	}
+	if err := service.AssociateSchedule(ctx, owner, check.ID, scheduleID); err != nil {
+		t.Fatalf("AssociateSchedule: %v", err)
+	}
+	var scheduled Run
+	if err := store.WithTx(ctx, h.ApplicationPool(), pgx.TxOptions{}, func(tx pgx.Tx) error {
+		now, err := store.DatabaseNow(ctx, tx)
+		if err != nil {
+			return err
+		}
+		runs, err := service.MaterializeScheduleInTx(ctx, tx, now, scheduleID, owner.UserID)
+		if err != nil {
+			return err
+		}
+		if len(runs) != 1 {
+			t.Fatalf("scheduled runs=%#v", runs)
+		}
+		scheduled = runs[0]
+		return nil
+	}); err != nil {
+		t.Fatalf("MaterializeScheduleInTx: %v", err)
+	}
+	if scheduled.CheckID != check.ID || scheduled.ActorUserID != owner.UserID || scheduled.Trigger != Scheduled || scheduled.ScheduleID == nil || *scheduled.ScheduleID != scheduleID {
+		t.Fatalf("scheduled receipt = %#v", scheduled)
+	}
+	seedVettedResult(ctx, t, h, scheduled.CommandInvocationID, endpointOne, 0)
+	seedVettedFailure(ctx, t, h, scheduled.CommandInvocationID, endpointTwo)
+	if err := store.WithTx(ctx, h.ApplicationPool(), pgx.TxOptions{}, func(tx pgx.Tx) error {
+		now, err := store.DatabaseNow(ctx, tx)
+		if err != nil {
+			return err
+		}
+		_, err = service.MaterializeScheduleInTx(ctx, tx, now, scheduleID, owner.UserID)
+		return err
+	}); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("duplicate scheduled materialization = %v, want unavailable", err)
+	}
+	checks, err := service.List(ctx, owner)
+	if err != nil || len(checks) != 1 || len(checks[0].Runs) != 1 {
+		t.Fatalf("List=%#v,%v", checks, err)
+	}
+	results := checks[0].Runs[0].Results
+	byEndpoint := map[string]Result{}
+	for _, result := range results {
+		byEndpoint[result.EndpointID] = result
+	}
+	if len(results) != 2 || byEndpoint[endpointOne].Outcome != Passed || byEndpoint[endpointTwo].Outcome != Unreachable {
+		t.Fatalf("scheduled outcomes=%#v", results)
+	}
+}
+
+type vettedRunner struct {
+	pool  *testdb.Harness
+	actor string
+	calls int
+	// endpoints records the targets of every run, in call order.
+	endpoints [][]string
+}
+
+func (r *vettedRunner) CreateCommand(ctx context.Context, _ auth.Session, sub command.ReadOnlySubcommand, _ *protocol.HomebrewPackageReferenceV1, endpoints []string) (command.CommandInvocation, error) {
+	r.calls++
+	r.endpoints = append(r.endpoints, append([]string(nil), endpoints...))
+	id := uuid.NewString()
+	if _, err := r.pool.ApplicationPool().Exec(ctx, `INSERT INTO command_invocations(id,actor_user_id,subcommand,target_snapshot_json,request_digest,request_json,created_at) VALUES($1,$2,$3,'{}',decode(repeat('00',32),'hex'),'{}',clock_timestamp())`, id, r.actor, sub); err != nil {
+		return command.CommandInvocation{}, err
+	}
+	return command.CommandInvocation{ID: id, Subcommand: sub}, nil
+}
+
+func (r *vettedRunner) PrepareScheduledReadOnlyCommandInTx(ctx context.Context, tx pgx.Tx, now time.Time, actor string, sub command.ReadOnlySubcommand, _ *protocol.HomebrewPackageReferenceV1, endpoints []string) (func() (command.CommandInvocation, error), error) {
+	if len(endpoints) == 0 {
+		return nil, errors.New("scheduled command has no targets")
+	}
+	return func() (command.CommandInvocation, error) {
+		r.calls++
+		r.endpoints = append(r.endpoints, append([]string(nil), endpoints...))
+		id := uuid.NewString()
+		if _, err := tx.Exec(ctx, `INSERT INTO command_invocations(id,actor_user_id,subcommand,target_snapshot_json,request_digest,request_json,created_at) VALUES($1,$2,$3,'{}',decode(repeat('00',32),'hex'),'{}',$4)`, id, actor, sub, now); err != nil {
+			return command.CommandInvocation{}, err
+		}
+		return command.CommandInvocation{ID: id, Subcommand: sub}, nil
+	}, nil
+}
+
+func startVettedSchema(t *testing.T) *testdb.Harness {
+	t.Helper()
+	entries, err := os.ReadDir("../../db/schema")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := fstest.MapFS{}
+	for _, entry := range entries {
+		if entry.IsDir() || filepath.Ext(entry.Name()) != ".sql" {
+			continue
+		}
+		data, err := fs.ReadFile(os.DirFS("../../db/schema"), entry.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[entry.Name()] = &fstest.MapFile{Data: data}
+	}
+	source, err := appschema.Build(files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return testdb.StartWithSchema(t, source)
+}
+func seedVettedAuthority(ctx context.Context, t *testing.T, h *testdb.Harness) (auth.Session, auth.Session, string, string) {
+	t.Helper()
+	owner, user := uuid.NewString(), uuid.NewString()
+	reader, readerUser := uuid.NewString(), uuid.NewString()
+	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state,created_at) VALUES($1,'owner','active',clock_timestamp()),($2,'auditor','active',clock_timestamp())`, user, readerUser); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($2,$1,'general',decode(repeat('01',32),'hex'),decode(repeat('02',32),'hex'),clock_timestamp(),clock_timestamp(),'infinity','infinity'),($4,$3,'general',decode(repeat('03',32),'hex'),decode(repeat('04',32),'hex'),clock_timestamp(),clock_timestamp(),'infinity','infinity')`, user, owner, readerUser, reader); err != nil {
+		t.Fatal(err)
+	}
+	testdb.SignIn(ctx, t, h.ApplicationPool(), owner)
+	testdb.SignIn(ctx, t, h.ApplicationPool(), reader)
+	one, two := uuid.NewString(), uuid.NewString()
+	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO managed_endpoints(id,name,endpoint_update_variant,status,enrollment_approving_owner_user_id,created_at,platform,homebrew_prefix) VALUES($1,'one','test','active',$3,clock_timestamp(),'macos','/opt/homebrew'),($2,'two','test','active',$3,clock_timestamp(),'macos','/opt/homebrew')`, one, two, user); err != nil {
+		t.Fatal(err)
+	}
+	return auth.Session{ID: owner, UserID: user, Scope: auth.GeneralSession}, auth.Session{ID: reader, UserID: readerUser, Scope: auth.GeneralSession}, one, two
+}
+func seedVettedResult(ctx context.Context, t *testing.T, h *testdb.Harness, invocation, endpoint string, status int) {
+	t.Helper()
+	attempt := uuid.NewString()
+	if _, err := h.ApplicationPool().Exec(ctx, `WITH target AS (INSERT INTO command_targets(invocation_id,endpoint_id,state,current_delivery_attempt_id) VALUES($1,$2,'succeeded',$3)), attempt AS (INSERT INTO command_delivery_attempts(id,invocation_id,endpoint_id,offer_digest,offer_json,state,lease_expires_at,offered_at) VALUES($3,$1,$2,decode(repeat('00',32),'hex'),'{}','completed',clock_timestamp(),clock_timestamp())) INSERT INTO command_results(invocation_id,endpoint_id,delivery_attempt_id,offer_digest,journal_digest,exit_status,target_state,output_manifest_json,output_manifest_digest,output_truncated,result_digest,result_json,receipt_json,completed_at) VALUES($1,$2,$3,decode(repeat('00',32),'hex'),decode(repeat('00',32),'hex'),$4,'succeeded','{}','digest',false,decode(repeat('00',32),'hex'),'{}','{}',clock_timestamp())`, invocation, endpoint, attempt, status); err != nil {
+		t.Fatal(err)
+	}
+}
+func seedVettedFailure(ctx context.Context, t *testing.T, h *testdb.Harness, invocation, endpoint string) {
+	t.Helper()
+	attempt := uuid.NewString()
+	if _, err := h.ApplicationPool().Exec(ctx, `WITH target AS (INSERT INTO command_targets(invocation_id,endpoint_id,state,current_delivery_attempt_id) VALUES($1,$2,'failed',$3)), attempt AS (INSERT INTO command_delivery_attempts(id,invocation_id,endpoint_id,offer_digest,offer_json,state,lease_expires_at,offered_at) VALUES($3,$1,$2,decode(repeat('00',32),'hex'),'{}','completed',clock_timestamp(),clock_timestamp())) INSERT INTO command_failure_receipts(invocation_id,endpoint_id,delivery_attempt_id,offer_digest,journal_digest,failure_digest,failure_json,receipt_json,accepted_at) VALUES($1,$2,$3,decode(repeat('00',32),'hex'),decode(repeat('00',32),'hex'),decode(repeat('00',32),'hex'),'{}','{}',clock_timestamp())`, invocation, endpoint, attempt); err != nil {
+		t.Fatal(err)
+	}
+}

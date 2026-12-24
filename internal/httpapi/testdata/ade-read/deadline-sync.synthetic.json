@@ -1,0 +1,1 @@
+{"devices":[{"serial_number":"DEADLINE","op_type":"modified","op_date":"FIXTURE_TIME","mdm_migration_deadline":"2027-01-02T03:04:05Z"},{"serial_number":"ABSENT","op_type":"modified","op_date":"FIXTURE_TIME"}],"fetched_until":"FIXTURE_TIME","more_to_follow":false,"cursor":"SYNTHETIC_CURSOR"}

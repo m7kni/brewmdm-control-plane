@@ -1,0 +1,20 @@
+{
+  "items": [
+    {
+      "id": "10000000-0000-4000-8000-000000000011",
+      "source": "licensed-store",
+      "itemId": "10000000-0000-4000-8000-000000000012",
+      "itemDisplayName": "Example Store App",
+      "appStoreId": "1234567890",
+      "offerId": "10000000-0000-4000-8000-000000000013",
+      "deviceId": "10000000-0000-4000-8000-000000000005",
+      "enrolmentId": "10000000-0000-4000-8000-000000000006",
+      "localUid": 501,
+      "requestedAt": "2026-12-23T10:00:00Z",
+      "state": "queued",
+      "stateAt": "2026-12-23T10:05:00Z",
+      "reason": null
+    }
+  ],
+  "nextCursor": null
+}

@@ -1,0 +1,104 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="500" height="612" viewBox="0 0 500 612" role="img" aria-labelledby="title description">
+<!-- Generated from source/ by brewmdm-docs scripts/render_diagram.py; do not edit.
+     Embedded font: subset of Space Grotesk, (c) 2020 The Space Grotesk Project
+     Authors, SIL Open Font License 1.1, https://openfontlicense.org -->
+<title id="title">Owner action to audit record</title>
+<desc id="description">The console sends the activation to the policy HTTP handler, which checks the browser session and CSRF token and passes a validated request to the policy service. The policy service writes the activation in a transaction and asks the audit appender to use the same transaction. The appender writes the audit record and the outbox intent to PostgreSQL. The policy service then commits and returns an activation receipt to the handler, which responds to the console.</desc>
+<style>@font-face{font-family:"Space Grotesk";font-weight:400 600;src:url(data:font/woff2;base64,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) format("woff2")}
+svg{--ground:#f2f7f7;--rule:#d0e2e2;--card:#fff;--ink:#102e2e;--soft:#405d5d;--line:#667f79;
+--main:#00645c;--teal:#003f40;--on:#fff;--onsoft:#d6efeb;--mint:#d3f3ec;--amber:#fff0d6;--amberline:#b4792b}
+@media (prefers-color-scheme:dark){svg{--ground:#07191c;--rule:#25484b;--card:#1b3439;--ink:#f6fcf3;
+--soft:#b4cdc8;--line:#7b9993;--main:#65e6cb;--teal:#8cebd2;--on:#003532;--onsoft:#003532;
+--mint:#143d3d;--amber:#462f16;--amberline:#ffbf47}}
+text{font-family:"Space Grotesk",system-ui,sans-serif;fill:var(--ink);text-anchor:middle}
+.t{font-size:15px;font-weight:600}.s{font-size:13px;font-weight:600}.d{font-size:13px;fill:var(--soft)}.l{font-size:13px}
+.f{font-size:13px;font-weight:600;text-anchor:start;fill:var(--soft)}
+.ground{fill:var(--ground);stroke:var(--rule)}
+.frame{fill:none;stroke:var(--line);stroke-width:1.5}
+.box{fill:var(--card);stroke:var(--line);stroke-width:1.25}
+.accent .box{fill:var(--mint);stroke:var(--main)}.core .box{fill:var(--teal);stroke:var(--teal)}
+.core .t,.core .s{fill:var(--on)}.core .d{fill:var(--onsoft)}
+.trust .box{fill:var(--amber);stroke:var(--amberline)}
+.store .box{stroke:var(--main);stroke-width:2.5}
+.start{fill:var(--ink)}.life{stroke:var(--line);stroke-dasharray:3 5}
+.e{fill:none;stroke:var(--line);stroke-width:1.75}.e.main{stroke:var(--main);stroke-width:2.5}
+.e.trust{stroke:var(--amberline)}.e.dashed{stroke-dasharray:6 5}
+.h{fill:none;stroke:var(--ground);stroke-width:7}
+.m{fill:var(--line)}.m.main{fill:var(--main)}.m.trust{fill:var(--amberline)}
+.mask{fill:var(--ground)}
+</style>
+<defs>
+<marker id="plain" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path class="m plain" d="M0 0 10 5 0 10z"/></marker>
+<marker id="main" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path class="m main" d="M0 0 10 5 0 10z"/></marker>
+<marker id="trust" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path class="m trust" d="M0 0 10 5 0 10z"/></marker>
+<marker id="dashed" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path class="m dashed" d="M0 0 10 5 0 10z"/></marker>
+</defs>
+<rect class="ground" x=".5" y=".5" width="499" height="611" rx="16"/>
+<path class="life" d="M58 64V600"/>
+<path class="life" d="M154 64V600"/>
+<path class="life" d="M250 64V600"/>
+<path class="life" d="M346 64V600"/>
+<path class="life" d="M442 64V600"/>
+<rect class="mask" x="75.3" y="76" width="61.3" height="36" rx="4"/>
+<text class="l" x="106" y="90">Activate</text>
+<text class="l" x="106" y="106">baseline</text>
+<path class="e plain" d="M58 116L154 116" marker-end="url(#plain)"/>
+<path class="h" d="M154 142L172 142Q180 142 180 150L180 158Q180 166 172 166L154 166"/>
+<path class="e plain" d="M154 142L172 142Q180 142 180 150L180 158Q180 166 172 166L154 166" marker-end="url(#plain)"/>
+<rect class="mask" x="186.0" y="136" width="151.9" height="36" rx="4"/>
+<text class="l" x="261.948" y="150">Check browser session</text>
+<text class="l" x="261.948" y="166">and CSRF</text>
+<rect class="mask" x="165.8" y="186" width="72.4" height="52" rx="4"/>
+<text class="l" x="202" y="200">Validated</text>
+<text class="l" x="202" y="216">activation</text>
+<text class="l" x="202" y="232">request</text>
+<path class="e plain" d="M154 242L250 242" marker-end="url(#plain)"/>
+<rect class="mask" x="284.0" y="256" width="124.0" height="36" rx="4"/>
+<text class="l" x="346" y="270">Write activation in</text>
+<text class="l" x="346" y="286">transaction</text>
+<path class="e plain" d="M250 296L442 296" marker-end="url(#plain)"/>
+<rect class="mask" x="257.1" y="310" width="81.8" height="52" rx="4"/>
+<text class="l" x="298" y="324">Append in</text>
+<text class="l" x="298" y="340">the same</text>
+<text class="l" x="298" y="356">transaction</text>
+<path class="e plain" d="M250 366L346 366" marker-end="url(#plain)"/>
+<rect class="mask" x="355.0" y="380" width="78.0" height="68" rx="4"/>
+<text class="l" x="394" y="394">Write audit</text>
+<text class="l" x="394" y="410">record and</text>
+<text class="l" x="394" y="426">outbox</text>
+<text class="l" x="394" y="442">intent</text>
+<path class="e plain" d="M346 452L442 452" marker-end="url(#plain)"/>
+<rect class="mask" x="318.1" y="466" width="55.9" height="20" rx="4"/>
+<text class="l" x="346" y="480">Commit</text>
+<path class="e plain" d="M250 490L442 490" marker-end="url(#plain)"/>
+<rect class="mask" x="165.4" y="504" width="73.1" height="36" rx="4"/>
+<text class="l" x="202" y="518">Activation</text>
+<text class="l" x="202" y="534">receipt</text>
+<path class="e dashed" d="M250 544L154 544" marker-end="url(#dashed)"/>
+<rect class="mask" x="71.4" y="558" width="69.2" height="20" rx="4"/>
+<text class="l" x="106" y="572">Response</text>
+<path class="e dashed" d="M154 582L58 582" marker-end="url(#dashed)"/>
+<g class="accent">
+<rect class="box" x="14" y="12" width="88" height="52" rx="12"/>
+<text class="s" x="58" y="42">Console</text>
+</g>
+<g class="core">
+<rect class="box" x="110" y="12" width="88" height="52" rx="12"/>
+<text class="s" x="154" y="34">Policy HTTP</text>
+<text class="s" x="154" y="50">handler</text>
+</g>
+<g class="core">
+<rect class="box" x="206" y="12" width="88" height="52" rx="12"/>
+<text class="s" x="250" y="34">Policy</text>
+<text class="s" x="250" y="50">service</text>
+</g>
+<g class="trust">
+<rect class="box" x="302" y="12" width="88" height="52" rx="12"/>
+<text class="s" x="346" y="34">Audit</text>
+<text class="s" x="346" y="50">appender</text>
+</g>
+<g class="store">
+<rect class="box" x="398" y="12" width="88" height="52" rx="12"/>
+<text class="s" x="442" y="42">PostgreSQL</text>
+</g>
+</svg>

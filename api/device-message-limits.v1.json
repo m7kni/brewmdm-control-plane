@@ -1,0 +1,10 @@
+{
+  "formatVersion": 1,
+  "titleMaximumCharacters": 80,
+  "bodyMaximumCharacters": 500,
+  "deadlineTextMaximumCharacters": 80,
+  "maximumRecipients": 5000,
+  "deviceMessages": 20,
+  "deviceChanges": 50,
+  "localUsersPerDevice": 32
+}

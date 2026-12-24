@@ -1,0 +1,866 @@
+import { createRoot } from 'react-dom/client'
+import { createMemoryRouter, RouterProvider } from 'react-router'
+import { InstalledApplications } from '../mdm-enrolments/installed-applications'
+import { CapabilityProvider } from '../../auth/CapabilityContext'
+import { createAuthClient } from '../../auth-client'
+import type { MDMFleetEnrolment } from '../../admin-api'
+import withdrawalPreviewRequest from './withdrawal-preview-request.fixture.json' with { type: 'json' }
+import declarationResponse from '../mdm-declarations/server-response.fixture.json'
+import libraryResponse from './library.fixture.json'
+
+const id = (n: number) =>
+  `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const date = '2026-01-01T00:00:00Z'
+const identifier = 'example.test.targets'
+const profile = {
+  family: 'profile',
+  class: 'profile',
+  schema: 'loginwindow',
+  payloadType: 'com.apple.loginwindow',
+  title: 'Login Window',
+  help: '',
+  support: [{ OS: 'macOS', Introduced: '10.7', DeviceChannel: true }],
+  fieldCount: 0,
+}
+const declaration = {
+  ...profile,
+  family: 'declaration',
+  class: 'configuration',
+  schema: 'safari.settings',
+  payloadType: 'com.apple.configuration.safari.settings',
+  title: 'Safari settings',
+  support: [],
+}
+const envelope = { format: 'brewmdm.mdm-builder/v1', appleRevision: 'fixture' }
+const appSettings = {
+  ...declaration,
+  schema: 'app.settings',
+  payloadType: 'com.apple.configuration.app.settings',
+  support: [
+    {
+      OS: 'iOS',
+      Introduced: '27.0',
+      AllowedEnrollments: ['supervised'],
+      AllowedScopes: ['system'],
+    },
+  ],
+}
+const blockGroup = {
+  id: id(7),
+  name: 'Fixture group',
+  kind: 'static',
+  currentRevision: 1,
+  ownership: null,
+  description: null,
+  memberCount: 5,
+  endpointCount: 0,
+  createdAt: date,
+  updatedAt: date,
+}
+const blockRequirements = appSettings.support
+const blockDevice = { enrolmentId: id(2) }
+const fixtureMode = location.search.slice(1)
+const walk = fixtureMode === 'walk'
+const deferBlockSave =
+  fixtureMode === 'block-session-replaced' ||
+  fixtureMode === 'block-cookie-replaced'
+const blockMode =
+  fixtureMode === 'block-app' ||
+  fixtureMode === 'block-app-fleet' ||
+  fixtureMode === 'block-viewer' ||
+  deferBlockSave
+let blockUserId = id(50)
+const blockCapabilities = [
+  'fleet.read',
+  'operations.read',
+  'operations.create',
+  'device-groups.read',
+] as const
+let blockIdentifier: string | undefined
+let activationAttempted = false
+const enrolments = (
+  [
+    { enrolmentId: id(1), platform: 'macos', modelFamily: 'Mac' },
+    { enrolmentId: id(2), platform: 'ios', modelFamily: 'iPad' },
+  ] as const
+).map((enrolment): MDMFleetEnrolment => ({
+  ...enrolment,
+  osVersion: null,
+  state: 'active',
+  correlation: 'uncorrelated',
+  lastSeenAt: date,
+  createdAt: date,
+  apns: {
+    lastOutcome: null,
+    lastOutcomeAt: null,
+    contactAfterAcceptance: null,
+  },
+  enrolmentType: 'device',
+  supervised: true,
+  ade: false,
+  bootstrapEscrow: 'absent',
+  serialNumber: null,
+}))
+const assignments = [id(3), id(4)].map((enrolmentId) => ({
+  enrolmentId,
+  assignedAt: date,
+  ownership: 'direct',
+}))
+const source = id(5)
+const revision = id(6)
+const newPath = '/library/configuration/new'
+const libraryPath = '/library?search=Fixture+profile'
+const editPath = `/library/configuration/declaration/${source}/edit`
+const sessionIdentity = {}
+const allDevicesScenario = fixtureMode === 'all-devices'
+const previewRetry = fixtureMode === 'preview-retry'
+let previewAttempts = 0
+let publicationAttempts = 0
+const directTargets: unknown[] = []
+const retryEvidence = document.documentElement.dataset
+if (previewRetry) retryEvidence.publicationAttempts = '0'
+const withdrawalFixture = fixtureMode.startsWith('withdraw')
+const deadlineScenario = fixtureMode === 'withdraw-deadline'
+const withdrawalKind = deadlineScenario ? 'declaration' : 'profile'
+const withdrawalReference = deadlineScenario ? source : identifier
+const withdrawalKey = deadlineScenario ? 'declarationId' : 'payloadIdentifier'
+const deadlineExtensions = [1, 2].map((device) => ({
+  enrolmentId: id(device),
+  version: '27.1',
+  beforeDeadline: '2026-12-01T18:00:00',
+  afterDeadline: '2026-12-20T18:00:00',
+}))
+const group = { id: id(13), name: 'Pilot ring', memberCount: 1 }
+const builtIn = {
+  id: 'all-macos-devices',
+  name: 'All devices (macOS)',
+  memberCount: null,
+}
+let previewed: unknown[] = []
+let assigned: unknown[] = allDevicesScenario
+  ? [
+      {
+        id: id(14),
+        kind: 'profile',
+        sourceId: source,
+        revision: '',
+        roles: [],
+        includeGroups: [builtIn.id],
+        excludeGroups: [],
+        exceptions: {},
+      },
+    ]
+  : []
+// A new profile must not claim an identifier the library already lists.
+let profilePublished =
+  fixtureMode === 'profile' || allDevicesScenario || withdrawalFixture
+let withdrawn = false
+let archived = false
+let withdrawalPosts = 0
+let archiveDeletes = 0
+let exactPreviews = 0
+let cohortPreviews = 0
+const setToken = () => exactPreviews.toString(16).padStart(64, '0')
+const cohortPreviewId = () => id(40 + cohortPreviews)
+const manyDevices = fixtureMode === 'withdraw-many'
+const withdrawalDevices = manyDevices ? 5000 : 2
+const counts =
+  deadlineScenario || manyDevices
+    ? { direct: withdrawalDevices, layer: 0, cohort: 0 }
+    : { direct: 1, layer: 1, cohort: 1 }
+
+document.cookie = '__Host-brewmdm-csrf=fixture-csrf; Path=/; Secure'
+// Only synthetic responses. Never fall through to network fetch.
+window.fetch = async (input, init) => {
+  const url = new URL(String(input), window.location.href)
+  const headers = new Headers(init?.headers)
+  switch (url.pathname) {
+    case '/api/v1/session':
+      if (!blockMode) break
+      return Response.json({
+        authenticated: true,
+        userId: blockUserId,
+        displayName: null,
+        role: 'custom',
+        ownerAuthority: false,
+        scope: 'general',
+        capabilities: blockCapabilities,
+        idleExpiresAt: date,
+        absoluteExpiresAt: date,
+      })
+    case '/api/v1/mdm/configuration-withdrawals/preview': {
+      if (
+        !withdrawalFixture ||
+        init?.method !== 'GET' ||
+        headers.get('X-CSRF-Token') !== 'fixture-csrf' ||
+        headers.has('Content-Type') ||
+        headers.has('Idempotency-Key') ||
+        url.searchParams.size !== 1 ||
+        url.searchParams.get(withdrawalKey) !== withdrawalReference
+      )
+        break
+      exactPreviews += 1
+      if (fixtureMode === 'withdraw-failed')
+        return new Response(null, { status: 503 })
+      const empty = withdrawn || fixtureMode === 'withdraw-empty'
+      return Response.json({
+        configurationKind: withdrawalKind,
+        configuration: withdrawalReference,
+        devices: empty ? 0 : withdrawalDevices,
+        targets: empty ? { direct: 0, layer: 0, cohort: 0 } : counts,
+        setToken: setToken(),
+        updateDeadlines: !empty && deadlineScenario ? deadlineExtensions : [],
+      })
+    }
+    case '/api/v1/mdm/configuration-withdrawals': {
+      if (!withdrawalFixture || typeof init?.body !== 'string') break
+      withdrawalPosts += 1
+      document.documentElement.dataset.withdrawalPosts = String(withdrawalPosts)
+      const body = JSON.parse(init.body)
+      if (
+        exactPreviews !== withdrawalPosts + 1 ||
+        cohortPreviews === 0 ||
+        init.method !== 'POST' ||
+        headers.get('X-CSRF-Token') !== 'fixture-csrf' ||
+        headers.get('Content-Type') !== 'application/json' ||
+        (headers.get('Idempotency-Key')?.length ?? 0) < 16 ||
+        Object.keys(body).length !== (deadlineScenario ? 4 : 3) ||
+        body[withdrawalKey] !== withdrawalReference ||
+        body.previewId !== cohortPreviewId() ||
+        body.setToken !== setToken()
+      )
+        break
+      if (deadlineScenario) {
+        // Go's WithdrawalDeadlineFingerprint for declaration 5, preview 42,
+        // and the second exact target read. The first preview was cancelled.
+        const mutationFingerprint =
+          '910b190040bb0e32ae144508dc116a5c728e05767be75916e2d2d4e7a6cefee6'
+        const acks = body.deadlineAcknowledgements
+        if (!Array.isArray(acks) || acks.length !== deadlineExtensions.length)
+          break
+        if (
+          !deadlineExtensions.every((extension, index) => {
+            const ack = acks[index]
+            return (
+              ack !== null &&
+              typeof ack === 'object' &&
+              Object.keys(ack).length === 6 &&
+              ack.enrolmentId === extension.enrolmentId &&
+              ack.version === extension.version &&
+              ack.beforeDeadline === extension.beforeDeadline &&
+              ack.afterDeadline === extension.afterDeadline &&
+              ack.reason ===
+                ['Pilot maintenance', 'Second maintenance'][index] &&
+              ack.mutationFingerprint === mutationFingerprint
+            )
+          })
+        )
+          break
+      }
+      if (fixtureMode === 'withdraw-stale' && withdrawalPosts === 1)
+        return Response.json(
+          { error: 'withdrawal-preview-stale' },
+          { status: 409 },
+        )
+      withdrawn = true
+      return Response.json({
+        receiptId: id(32),
+        configurationKind: withdrawalKind,
+        configuration: withdrawalReference,
+        previewId: cohortPreviewId(),
+        publicationId: id(33),
+        previewedDevices: withdrawalDevices,
+        withdrawn: counts,
+        withdrawnAt: date,
+        targetOutcomes:
+          deadlineScenario || manyDevices
+            ? Array.from({ length: withdrawalDevices }, (_, index) => ({
+                kind: 'direct',
+                targetId: id(index + 1),
+              }))
+            : [
+                { kind: 'direct', targetId: id(1) },
+                { kind: 'layer', targetId: id(34) },
+                { kind: 'cohort', targetId: id(2), workloadId: id(35) },
+              ],
+      })
+    }
+    case `/api/v1/mdm/builder/library/profile/${source}`:
+      if (fixtureMode !== 'withdraw-archive') break
+      archiveDeletes += 1
+      document.documentElement.dataset.archiveDeletes = String(archiveDeletes)
+      if (
+        !withdrawn ||
+        init?.method !== 'DELETE' ||
+        init.body !== undefined ||
+        headers.get('X-CSRF-Token') !== 'fixture-csrf' ||
+        headers.has('Content-Type')
+      )
+        break
+      archived = true
+      return new Response(null, { status: 204 })
+    case `/api/v1/mdm/builder/profile-drafts/${source}`:
+      if (fixtureMode !== 'withdraw-copy' || init?.method !== 'GET') break
+      return Response.json({
+        kind: 'sysext',
+        name: 'Fixture profile',
+        payload: {
+          AllowedSystemExtensions: { TEAMFIXTURE: ['app.example.extension'] },
+        },
+      })
+    case '/api/v1/mdm/builder/library':
+      if (walk && !profilePublished) return Response.json(libraryResponse)
+      if (!profilePublished || archived)
+        return Response.json({ status: 'empty', readAt: date, items: [] })
+      return Response.json({
+        status: 'complete',
+        readAt: date,
+        items: [
+          {
+            ...libraryResponse.items[0],
+            id: source,
+            revisionId: source,
+            name: deadlineScenario
+              ? 'Fixture update policy'
+              : 'Fixture profile',
+            ...(deadlineScenario
+              ? {
+                  kind: 'declaration',
+                  class: 'configuration',
+                  type: 'com.apple.configuration.softwareupdate.enforcement.specific',
+                  payloadTypes: [],
+                }
+              : {}),
+            ...(fixtureMode === 'withdraw-copy'
+              ? { editorKind: 'sysext' }
+              : {}),
+            identifier,
+            targets: {
+              total: withdrawn ? 0 : deadlineScenario ? 2 : 1,
+              ok: 0,
+              warn: withdrawn ? 0 : deadlineScenario ? 2 : 1,
+              fail: 0,
+              withdrawing: 0,
+              unactivated: 0,
+            },
+            layerAssignments: deadlineScenario
+              ? null
+              : { groups: 0, devices: 0, groupNames: [] },
+          },
+        ],
+      })
+    case '/api/v1/mdm/builder/types':
+      return Response.json({ ...envelope, types: [profile, declaration] })
+    case '/api/v1/mdm/builder/types/profile/loginwindow':
+      return Response.json({ ...envelope, type: { ...profile, fields: [] } })
+    case '/api/v1/mdm/builder/types/declaration/safari.settings':
+      return Response.json({
+        ...envelope,
+        type: { ...declaration, fields: [] },
+      })
+    case '/api/v1/mdm/builder/types/declaration/app.settings':
+      return Response.json({
+        ...envelope,
+        type: {
+          ...appSettings,
+          fields: [
+            { path: 'Allowed', wireKey: 'Allowed', valueType: 'dictionary' },
+            {
+              path: 'Allowed.DeniedApps',
+              wireKey: 'DeniedApps',
+              valueType: 'array',
+            },
+            {
+              path: 'Allowed.DeniedApps.AppIdentifier',
+              wireKey: 'AppIdentifier',
+              valueType: 'string',
+              arrayItem: true,
+            },
+          ].map((field) => ({
+            ...field,
+            support: blockRequirements,
+            title: field.wireKey,
+            help: '',
+            required: field.arrayItem === true,
+          })),
+        },
+      })
+    case '/api/v1/device-groups':
+      return Response.json({ items: [blockGroup], nextCursor: null })
+    case `/api/v1/device-groups/${id(7)}`:
+      return Response.json({
+        result: {
+          group: blockGroup,
+          replayed: false,
+          revision: {
+            groupId: id(7),
+            revision: 1,
+            name: blockGroup.name,
+            description: null,
+            endpointIds: [],
+            mdmMembers: [1, 2, 3, 4, 9].map((n) => ({
+              enrolmentId: id(n),
+              source: 'mdm',
+            })),
+            createdByUserId: id(8),
+            createdAt: date,
+            membershipDigest: 'A'.repeat(43),
+          },
+        },
+      })
+    case '/api/v1/mdm/enrolments': {
+      const mobile = { ...enrolments[1]!, osVersion: '27.1' }
+      return Response.json({
+        enrolments: blockMode
+          ? [
+              enrolments[0],
+              mobile,
+              { ...mobile, enrolmentId: id(3), supervised: null },
+              { ...mobile, enrolmentId: id(4), osVersion: '26.8' },
+            ]
+          : previewRetry
+            ? [...enrolments, { ...enrolments[0]!, enrolmentId: id(20) }]
+            : enrolments,
+        nextCursor: null,
+      })
+    }
+    case '/api/v1/mdm/cohorts/sources':
+      return Response.json({
+        asOf: date,
+        complete: true,
+        sources: [],
+        devices: [],
+        groups:
+          walk || allDevicesScenario || previewRetry ? [builtIn, group] : [],
+        workloads: assigned,
+      })
+    case '/api/v1/mdm/cohorts/previews': {
+      if (
+        (!allDevicesScenario && !previewRetry && !withdrawalFixture) ||
+        init?.method !== 'POST' ||
+        typeof init.body !== 'string'
+      )
+        break
+      const { workloads } = JSON.parse(init.body)
+      const workload = workloads[0]
+      if (
+        workloads.length !== 1 ||
+        workload.sourceId !== source ||
+        workload.kind !== (deadlineScenario ? 'update-policy' : 'profile')
+      )
+        break
+      if (withdrawalFixture) {
+        // The Go withdrawal proof submits this request shape to Service.Preview.
+        const expected = withdrawalPreviewRequest.workloads[0]!
+        if (
+          typeof workload.id !== 'string' ||
+          !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/u.test(workload.id) ||
+          Object.keys(workload).length !== Object.keys(expected).length ||
+          workload.sourceId !== expected.sourceId ||
+          workload.revision !== expected.revision ||
+          JSON.stringify(workload.roles) !== JSON.stringify(expected.roles) ||
+          JSON.stringify(workload.includeGroups) !==
+            JSON.stringify(expected.includeGroups) ||
+          JSON.stringify(workload.excludeGroups) !==
+            JSON.stringify(expected.excludeGroups) ||
+          JSON.stringify(workload.exceptions) !==
+            JSON.stringify(expected.exceptions)
+        ) {
+          return Response.json(
+            { error: 'invalid-cohort-request' },
+            { status: 400 },
+          )
+        }
+        cohortPreviews += 1
+        return Response.json({
+          id: cohortPreviewId(),
+          asOf: date,
+          expiresAt: '2099-01-01T00:00:00Z',
+          total: 0,
+          publishable: true,
+          counts: {
+            included: 0,
+            excluded: 0,
+            unknown: 0,
+            conflicting: 0,
+            add: 0,
+            change: 0,
+            withdraw: 0,
+            unchanged: 0,
+          },
+        })
+      }
+      if (
+        JSON.stringify(workload.includeGroups) !==
+          JSON.stringify([builtIn.id]) ||
+        JSON.stringify(workload.excludeGroups) !== JSON.stringify([group.id])
+      )
+        break
+      if (previewRetry) {
+        retryEvidence.previewAttempts = String(++previewAttempts)
+        if (previewAttempts === 1) return new Response(null, { status: 503 })
+      }
+      previewed = workloads
+      return Response.json({
+        id: id(14),
+        asOf: date,
+        expiresAt: '2026-01-01T00:01:00Z',
+        total: 2,
+        publishable: true,
+        counts: {
+          included: 1,
+          excluded: 1,
+          unknown: 0,
+          conflicting: 0,
+          add: 1,
+          change: 0,
+          withdraw: 0,
+          unchanged: 1,
+        },
+      })
+    }
+    case `/api/v1/mdm/cohorts/previews/${id(14)}`:
+      if (!previewRetry || previewed.length !== 1) break
+      return Response.json({
+        items: [
+          { enrolmentId: id(20), class: 'included', delta: 'add' },
+          { enrolmentId: id(1), class: 'excluded', delta: 'unchanged' },
+        ].map((row) => ({
+          ...row,
+          deviceId: row.enrolmentId,
+          authenticationGeneration: id(30),
+          workloadId: (previewed[0] as { id: string }).id,
+          kind: 'profile',
+          previousRevision: '',
+          desiredRevision: source,
+          reasons: [],
+          sources: [],
+          observation: '',
+          withdrawalMeaning: '',
+          authorityCurrent: false,
+        })),
+        nextCursor: '',
+        total: 2,
+        asOf: date,
+        complete: true,
+      })
+    case `/api/v1/mdm/cohorts/previews/${id(14)}/publish`:
+      if (previewRetry && init?.method === 'POST')
+        retryEvidence.publicationAttempts = String(++publicationAttempts)
+      if (
+        !allDevicesScenario ||
+        init?.method !== 'POST' ||
+        previewed.length !== 1
+      )
+        break
+      assigned = previewed
+      return Response.json({
+        id: id(15),
+        previewId: id(14),
+        acceptedAt: date,
+        status: 'accepted',
+        asOf: date,
+        complete: true,
+        total: 2,
+        materialised: 0,
+        blocked: 0,
+        superseded: 0,
+        pending: 1,
+        unchanged: 1,
+        observed: 0,
+        converged: 0,
+        queued: 0,
+        delivered: 0,
+        deliveryUnknown: 0,
+        deliveryFailed: 0,
+        reconciledAt: null,
+        observationUnknown: 2,
+      })
+    case '/api/v1/mdm/profiles':
+      if (
+        walk &&
+        init?.method === 'POST' &&
+        !JSON.parse(String(init.body)).enrolmentId
+      ) {
+        const body = JSON.parse(String(init.body))
+        if (
+          Object.keys(body).length !== 1 ||
+          !atob(body.profile).includes('com.apple.loginwindow')
+        )
+          break
+        profilePublished = true
+        return Response.json({ profileId: source }, { status: 201 })
+      }
+      if (init?.method !== 'POST') break
+      if (previewRetry) {
+        directTargets.push(JSON.parse(String(init.body)).enrolmentId)
+        retryEvidence.directTargets = JSON.stringify(directTargets)
+      }
+      profilePublished = true
+      return Response.json(
+        {
+          id: id(8),
+          profileId: source,
+          profileIdentifier: identifier,
+          profileUuid: revision,
+          displayName: 'Fixture profile',
+          commandUuid: null,
+          source: 'raw_upload',
+          requestedAt: date,
+          payloadTypes: [profile.payloadType],
+        },
+        { status: 202 },
+      )
+    case `/api/v1/mdm/profiles/enrolments/${id(1)}`: {
+      const receipt = {
+        id: id(8),
+        profileId: source,
+        profileIdentifier: identifier,
+        profileUuid: revision,
+        displayName: 'Fixture profile',
+        commandUuid: id(9),
+        source: 'raw_upload',
+        requestedAt: date,
+        payloadTypes: [profile.payloadType],
+        state: 'queued',
+      }
+      return Response.json({
+        deliveries: [
+          receipt,
+          {
+            ...receipt,
+            id: id(10),
+            profileId: id(11),
+            state: 'acknowledged',
+            status: 'Acknowledged',
+          },
+          { ...receipt, id: id(12), profileIdentifier: 'example.test.other' },
+        ],
+      })
+    }
+    case `/api/v1/mdm/profiles/enrolments/${id(2)}`:
+      return Response.json({ deliveries: [] })
+    case `/api/v1/mdm/profiles/enrolments/${id(3)}`:
+      return new Response(null, { status: 503 })
+    case `/api/v1/mdm/profile-targets/${source}`:
+      return Response.json({
+        profileId: source,
+        profileIdentifier: identifier,
+        readAt: date,
+        items: [],
+        nextCursor: null,
+      })
+    case `/api/v1/mdm/declarations/${source}/document`:
+      return Response.json({
+        declarationId: source,
+        revisionId: revision,
+        identifier,
+        type: declaration.payloadType,
+        payload: {},
+      })
+    case `/api/v1/mdm/declarations/${source}/assignments`:
+      return Response.json({
+        declarationId: source,
+        readAt: date,
+        items: assignments,
+        nextCursor: null,
+      })
+    case '/api/v1/mdm/declarations':
+      if (init?.method === 'POST' && blockMode) {
+        const body = JSON.parse(String(init.body))
+        const evidence = document.documentElement.dataset
+        if (body.class === 'activation') evidence.blockActivation = 'sent'
+        const payload = JSON.parse(atob(body.payload))
+        const exactTargets =
+          JSON.stringify(body.enrolmentIds) === JSON.stringify([id(2)])
+        if (!exactTargets) return new Response(null, { status: 400 })
+        if (
+          body.class === 'configuration' &&
+          body.type === appSettings.payloadType &&
+          JSON.stringify(payload) ===
+            JSON.stringify({
+              Allowed: { DeniedApps: ['com.example.synthetic'] },
+            })
+        ) {
+          if (blockIdentifier !== undefined)
+            return new Response(null, { status: 409 })
+          blockIdentifier = body.identifier
+          const receipt = { declarationId: source, state: 'saved' }
+          if (!deferBlockSave) return Response.json(receipt, { status: 201 })
+          return new Promise<Response>((resolve) => {
+            window.addEventListener(
+              'fixture-release-block-save',
+              () => {
+                const response = Response.json(receipt, { status: 201 })
+                response.json = async () => {
+                  // The timer runs after the receipt's promise continuations.
+                  setTimeout(() => {
+                    evidence.blockReceipt = 'consumed'
+                  }, 0)
+                  return receipt
+                }
+                resolve(response)
+              },
+              { once: true },
+            )
+            evidence.blockReceipt = 'pending'
+          })
+        }
+        if (
+          body.class === 'activation' &&
+          body.type === 'com.apple.activation.simple' &&
+          blockIdentifier !== undefined &&
+          JSON.stringify(payload) ===
+            JSON.stringify({ StandardConfigurations: [blockIdentifier] })
+        ) {
+          if (!activationAttempted) {
+            activationAttempted = true
+            return new Response(null, { status: 503 })
+          }
+          return Response.json(
+            { declarationId: revision, state: 'saved' },
+            { status: 201 },
+          )
+        }
+        return new Response(null, { status: 400 })
+      }
+      return Response.json({
+        status: 'partial',
+        readAt: date,
+        items: [
+          {
+            id: source,
+            identifier,
+            class: 'configuration',
+            type: declaration.payloadType,
+            origin: declarationResponse.items[0]!.origin,
+            revisionId: revision,
+            configuredAt: date,
+            assignmentsStatus: 'partial',
+            assignments: [
+              {
+                ...assignments[0],
+                channel: 'user',
+                observationStatus: 'unavailable',
+                lastReportAt: null,
+                lastFullReportAt: null,
+                manifestRecomputeFailedAt: null,
+                evidenceDeviceId: null,
+                deviceName: null,
+                sentAt: null,
+                sentRevisionId: null,
+                reported: null,
+              },
+            ],
+          },
+        ],
+      })
+  }
+  return new Response(null, { status: 404 })
+}
+
+// The builder's enrolment client captures fetch when the module loads.
+const { ConfigurationBuilderPage, ConfigurationEditPage } =
+  await import('./ConfigurationBuilderPage')
+const { ConfigurationDetailPage } = await import('./ConfigurationDetailPage')
+const { ConfigurationLibraryPage } = await import('./ConfigurationLibraryPage')
+const router = createMemoryRouter(
+  [
+    { path: '/library', Component: ConfigurationLibraryPage },
+    {
+      path: '/devices/enrolments/:enrolmentId',
+      Component: () => (
+        <InstalledApplications
+          {...blockDevice}
+          personallyOwned={false}
+          applications={{
+            status: 'observed',
+            observedAt: date,
+            observedCount: 1,
+            items: [
+              { Identifier: 'com.example.synthetic', Name: 'Synthetic app' },
+            ],
+          }}
+        />
+      ),
+    },
+    { path: newPath, Component: ConfigurationBuilderPage },
+    {
+      path: '/library/configuration/import',
+      lazy: async () => ({
+        Component: (await import('../mdm-profiles/MDMProfilesPage'))
+          .MDMProfilesPage,
+      }),
+    },
+    {
+      path: '/library/configuration/:family/:configurationId',
+      Component: ConfigurationDetailPage,
+    },
+    {
+      path: '/library/configuration/:family/:configurationId/edit',
+      Component: ConfigurationEditPage,
+    },
+  ],
+  {
+    initialEntries: [
+      fixtureMode === 'block-app-fleet'
+        ? '/library/configuration/new?blockApp=com.example.synthetic'
+        : blockMode
+          ? `/devices/enrolments/${id(2)}?tab=software`
+          : fixtureMode === 'edit'
+            ? editPath
+            : deadlineScenario || walk
+              ? '/library'
+              : profilePublished
+                ? libraryPath
+                : newPath,
+    ],
+  },
+)
+
+// The memory router changes routes without changing the fixture document URL.
+router.subscribe(({ location: { pathname, search, hash } }) => {
+  document.documentElement.dataset.routerUrl = pathname + search + hash
+})
+
+const root = createRoot(document.getElementById('root')!)
+function render(identity: object) {
+  root.render(
+    <CapabilityProvider
+      role="custom"
+      ownerAuthority={false}
+      capabilities={
+        fixtureMode === 'block-app' ||
+        fixtureMode === 'block-app-fleet' ||
+        deferBlockSave
+          ? blockCapabilities
+          : walk
+            ? [
+                'fleet.read',
+                'operations.read',
+                'operations.create',
+                'software.manage',
+              ]
+            : allDevicesScenario ||
+                (withdrawalFixture && fixtureMode !== 'withdraw-reader')
+              ? ['fleet.read', 'operations.read', 'operations.create']
+              : ['fleet.read', 'operations.read']
+      }
+      sessionIdentity={identity}
+    >
+      <RouterProvider router={router} />
+    </CapabilityProvider>,
+  )
+}
+const sessionClient = createAuthClient({ bindSearchReads: true })
+render(blockMode ? await sessionClient.getSession() : sessionIdentity)
+if (fixtureMode === 'block-session-replaced') {
+  window.addEventListener(
+    'fixture-replace-block-session',
+    () => {
+      blockUserId = id(51)
+      void sessionClient.getSession().then(render)
+    },
+    { once: true },
+  )
+}

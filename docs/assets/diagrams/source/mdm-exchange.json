@@ -1,0 +1,62 @@
+{
+  "title": "Apple MDM exchange",
+  "description": "After a command is queued and a wake is requested, the push dispatcher asks the Apple push service to wake the device, and the push reaches the device. Then, while the device exchanges commands, it sends a signed idle status or command result to the MDM connect handler. The handler asks the MDM queue to verify the enrolment, record the result and select the next command. The queue returns the next command or no work, and the handler answers the device with the command or an empty response.",
+  "actors": {
+    "q": "MDM queue",
+    "p": "Push dispatcher",
+    "a": "Apple push service",
+    "d": "Device",
+    "h": "MDM connect handler"
+  },
+  "kinds": {
+    "q": "store",
+    "p": "core",
+    "a": "plain",
+    "d": "accent",
+    "h": "core"
+  },
+  "steps": [
+    {
+      "note": "Command queued and wake requested",
+      "over": ["q", "p"]
+    },
+    {
+      "from": "p",
+      "to": "a",
+      "text": "Request device wake"
+    },
+    {
+      "from": "a",
+      "to": "d",
+      "text": "Push",
+      "reply": true
+    },
+    {
+      "loop": "While the device exchanges commands",
+      "steps": [
+        {
+          "from": "d",
+          "to": "h",
+          "text": "Signed idle status or command result"
+        },
+        {
+          "from": "h",
+          "to": "q",
+          "text": "Verify enrolment, record result and select next"
+        },
+        {
+          "from": "q",
+          "to": "h",
+          "text": "Next command or no work",
+          "reply": true
+        },
+        {
+          "from": "h",
+          "to": "d",
+          "text": "Command or empty response",
+          "reply": true
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+.brew-configuration__target {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.brew-configuration__settings {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.brew-configuration__settings label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}

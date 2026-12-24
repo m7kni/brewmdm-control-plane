@@ -1,0 +1,13 @@
+operation-completed status
+
+operation-completed summary
+
+Object: operation-completed-object
+Occurred: 30 Aug 2026, 12:00 UTC
+
+Review operation-completed: https://control.example.test/operation-completed
+
+No state was changed by this notification.
+
+Sent by the BrewMDM control plane at https://control.example.test.
+

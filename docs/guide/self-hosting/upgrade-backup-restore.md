@@ -1,0 +1,249 @@
+---
+kind: guide
+reader: operator
+---
+
+# Upgrade, back up and restore
+
+Before changing the server image, make sure you can restore the previous installation.
+The safest way to estimate downtime is to time the whole procedure on an isolated copy.
+
+For a disposable Compose installation, use the [backup, restore and upgrade commands](compose-recovery.md).
+
+## Run a retained installation
+
+Use an image with the embedded console and pin it by digest. See [release images](../../release-images.md)
+for verification and registry retention. Keep the image used for recovery available independently of a
+moving tag or registry cleanup. The [disposable local stack](../../local-control-plane.md#1-start-a-disposable-local-control-plane)
+is a development reference, not a deployment template.
+
+A single node is the default. To run several nodes on one database, set them up as in
+[run more than one node](high-availability.md). Never point a separate copy of the server, such as a
+rehearsal or an old host, at the live database.
+
+## Upgrade by moving forward
+
+For one server, plan downtime from stopping writers until the checks in step 4 pass.
+If several nodes share the database, stop them all for a coherent backup.
+
+1. **Rehearse on a separate restore.** Record both image digests and source revisions.
+   Compare the releases' configuration, the [PostgreSQL prerequisites](requirements.md#postgresql)
+   and the numbered SQL files in `db/migrations` between those revisions. Check for
+   [steps that require preparation](../../server-operations.md#before-crossing-migrations-306-and-307).
+   Start the isolated copy with the **old** image and verify it first. Keep real devices
+   and outbound delivery away from the copy. Time the backup, upgrade, checks and restore
+   separately. Allow time for a restore in the maintenance window.
+2. **Stop and back up.** Record a few device names, inventory counts and package versions
+   to compare afterwards. Stop the server, other writers and automatic restarts. Leave
+   PostgreSQL running for a logical dump. Record the [checkpoint](#read-the-committed-checkpoint).
+   Keep the database, package files, matching image, configuration and escrowed keys together
+   as [one recovery point](#back-up-the-whole-recovery-point). Keep the original intact.
+3. **Start one copy of the target image.** With its intended environment, run
+   `brewmdmd recovery-check --config-only` first. Expect `database not checked`.
+   Stop on a refusal. Start normally with the same origins, database and stored keys.
+   Startup applies the embedded migrations from the recognised checkpoint before serving.
+   A full `recovery-check` with the target image can reject the old checkpoint until this finishes.
+4. **Verify before reopening.** Confirm the running image digest. Request `GET /readyz`
+   through the public HTTPS origin and wait for HTTP 200 and `{"status":"ready"}`.
+   Check the committed digest again and run `brewmdmd recovery-check` with the target image.
+   Expect verification of the schema marker, public origin and recorded keys. Sign in as
+   the same Owner. Compare **Devices > All devices** and representative inventory, open a
+   retained package and check recent activity. Resume traffic and confirm a fresh check-in.
+   Keep the backup until you have verified the new installation.
+
+### Read the committed checkpoint
+
+Run these read-only queries in the application database with the migration login. Record the
+output before and after the upgrade and after any interruption. For Compose, open the SQL
+prompt with `docker compose exec postgres psql -X -U brewmdm_migration -d brewmdm`.
+
+```sql
+SELECT digest, applied_at
+FROM public.brewmdm_schema_state WHERE singleton;
+
+SELECT id, to_digest
+FROM public.brewmdm_schema_migrations ORDER BY id DESC LIMIT 1;
+```
+
+Compare the first digest with `db/schema/schema.sha256` at the target image's source revision.
+The second query shows the last recorded migration and its destination. A new image can
+use exactly the same schema. In that case the digest and last migration stay unchanged.
+If the marker is absent or the history looks inconsistent, check that you connected to
+the intended database and selected the right image. Keep the stored history intact.
+
+### How long to allow
+
+Use your rehearsal on comparable storage and data. Device count alone cannot predict the
+time to rewrite a table, acquire a lock or restore a dump. In the
+[exported logs](../../monitoring.md#refused-configuration-and-startup-observations), find
+`brewmdmd schema application`. Compare `schema.before`, `schema.after` and `schema.steps`.
+The server measures the migration in `schema.duration_seconds`. Time the start through
+HTTPS readiness separately, including the rest of startup. A running container can still
+return a proxy error while you wait.
+
+For example, migration 315 lets the server recognise the Linux formula reader and
+records why a software operation is waiting. In one isolated rehearsal on PostgreSQL 19
+with 1,000 synthetic device records and empty package stores, that step took 58 ms.
+Starting the replacement container through the first successful readiness probe took
+4 seconds. Restoring the database and package directories took 8 seconds on an already
+running database server. These measurements describe that rehearsal only.
+
+The default limits are 5 seconds per lock wait, 60 seconds per statement and 120 seconds
+for the whole migration attempt. They bound different work. Do not add them together or
+use them as a downtime estimate. Review the
+[migration interruption budgets](../../server-operations.md#migration-interruption-budgets)
+if the rehearsal reaches a limit.
+
+### If startup stops
+
+Keep traffic off and pause automatic restarts. Check the exit status and the exported
+`brewmdm.refusal` log for `brewmdm.step=schema`, `error.type` and `error.action`.
+Container logs can be empty. A killed process may have sent no final event. Wait for
+the previous database transaction to finish and read the checkpoint again.
+
+| What you see | What to do |
+| --- | --- |
+| The original digest | The interrupted transaction left no committed change. Check for a competing upgrade or long transaction, resolve the refusal and restart the same target image. |
+| An intermediate digest | Some migrations commit separately. Any unfinished transaction rolled back with its ledger entries. Correct the cause and restart the same target image to continue from the committed step. |
+| The target digest, but no readiness | The database is already at the target. Check the [other startup dependencies](first-start.md#when-it-does-not-start) and the matching configuration. |
+| `schema.incompatible` or an unknown digest | Stop. Identify the image that last wrote the database and check its migration history. Use a compatible image or restore the matching backup. |
+
+Never edit a digest, run migration SQL by hand or reset a retained database.
+
+### Go back to the previous image
+
+Stop the new server and keep its database and files isolated. An older image will refuse a
+schema beyond its migration chain. To return to the pre-upgrade state,
+[restore the whole recovery point](#restore-before-reconnecting-the-fleet) into a separate
+empty database and file store. Use the old image and matching configuration for both
+recovery checks. Verify readiness, Owner sign-in and the saved records before redirecting
+traffic. Account for writes and device actions since the backup first. Replacing the image
+alone cannot undo those changes.
+
+## Retired enrolment records
+
+If your installation used signed enrolment preparation or Owner repair, check for retained records
+before upgrading. On a database that still has these tables, run this read-only check.
+
+```sql
+SELECT
+  (SELECT count(*) FROM public.preauthorized_enrollment_repair_links) AS repairs,
+  (SELECT count(*) FROM public.preauthorized_enrollment_prepare_outcomes) AS outcomes,
+  (SELECT count(*) FROM public.preauthorized_enrollment_response_signing_keys) AS signing_keys;
+```
+
+If any count is positive, stay on the matching release, take a protected backup and arrange a
+review of the retained records with your database administrator. Old repair links can still
+prevent erasure. Do not clear the tables to force an upgrade. Keep sealed signing material
+inside the protected backup. The current claim route still supports one-device and reusable
+tokens. Their usage and audit records are separate.
+
+## Upgrade several nodes
+
+You can replace [several nodes](high-availability.md) without stopping the service. A newer node takes over
+from the older ones, and the older ones stop themselves. There is a short window in which some requests can
+fail.
+
+1. Do step 1 above. If you need a backup that is coherent with the stored files, stop every node to take
+   it: a backup taken while nodes run is not one.
+2. Pin the new image by digest, and use that same digest for every node. Check the
+   [connection budget](high-availability.md#connection-budget) for old and new nodes running together.
+3. Set your supervisor to start the new digest the next time each node starts. An older node that leaves
+   exits with status 1, and the old image does not start again on the migrated database.
+4. Start one node on the new image. It migrates the database before it serves.
+5. If the release changed the database, every older node notices within about 10 seconds that the new node
+   is serving. It fails its readiness check, keeps answering for the drain time and stops. The older nodes do
+   this at about the same time, so the new node must be able to carry the whole fleet.
+6. If the release did not change the database, the older nodes keep running. Replace them one at a time.
+7. Check that **Settings > System** shows every node on the new release, then do step 4 above.
+
+What can fail during the window:
+
+- From the migration until the older nodes stop, a request that reaches an older node can fail if it uses a
+  table the release changed. Requests can also wait while the migration holds a lock.
+- A request still running when an older node stops can be cut off.
+- If the new node migrates the database and then does not serve, the older nodes keep answering requests but
+  stop the scheduled work. Fix the new node or start another one on the new image. The older release cannot be
+  started again on that database.
+
+Going back needs the backup, as it does for a single node.
+
+## Back up the whole recovery point
+
+A PostgreSQL backup is necessary, but it cannot recover an instance on its own. Take a coherent
+set rather than independently taking the newest copy of each part. When taking a pre-upgrade
+backup, keep writers stopped while collecting the database and stored files. With several nodes, that means
+every node.
+
+- **Database state:** Preserve application data, the schema digest and the migration ledger.
+  Record how to restore the database logins, ownership and grants as well; a database-only
+  logical backup does not carry cluster logins. Keep the backup encrypted and access-controlled.
+- **Files:** Keep any locally stored endpoint update packages and signed package catalogue bytes
+  on durable storage. Back them up with the database, which keeps the records that refer to
+  them but not the package bytes. A replacement container does not carry over files from the
+  old container's writable layer. If the packages are in a bucket, back up the bucket instead. A
+  restored database still names that bucket, so a rehearsal reads from it and can add packages to it.
+- **Custody:** Independently escrow versioned key material and other secrets needed to open or
+  operate this instance. Keep the exact versions referenced by retained backups, not just the
+  currently active keys. If MDM is configured, see [push custody](../../mdm-push-custody.md#backup-and-recovery-contract)
+  and [SCEP bootstrap](../../mdm-scep-bootstrap.md) for which identities must survive and why the
+  SCEP root stays offline. An [external enrolment CA](external-enrolment-ca.md) is backed up at that CA.
+  The database holds only the connection to it, sealed under the data-encryption key.
+  Take a new backup after you change the [policy signing key](../../backup-and-restore.md#policy-signing-key).
+  An older backup does not hold the new key, so Macs that enrolled under it would get no policy after a restore.
+- **Runtime context:** Record the image digest, configuration, origins and secret references that
+  go with the backup. Keep that record free of secret values. Store protected copies away from
+  the application host so the same loss cannot remove both the instance and its recovery set.
+
+## Restore before reconnecting the fleet
+
+Restore to a separate database and file store first. Provision the database logins before
+restoring ownership and grants. Restore file permissions and reconnect the matching custody
+before starting the matching image. Run [the offline checks](../../backup-and-restore.md)
+with the image that wrote the backup. Use `recovery-check --config-only` before the
+database is available and `recovery-check` after restoring it. A newer image may expect
+a different schema. Keep fleet traffic and outbound delivery isolated while
+checking the copy. Do not point the copy at the live database or let a rehearsal send work
+to the real fleet. A restored copy also holds the connection to any
+[external enrolment CA](external-enrolment-ca.md): block the copy from reaching it, so that a rehearsal
+cannot request real certificates.
+
+An archive listing or checksum verifies part of the backup, not recoverability. In a rehearsal,
+check readiness and the schema checkpoint, read representative records, and verify that the
+package bytes and protected records can be opened. For MDM, verify that the restored push identity
+can be loaded with the same topic and that the issuing identity still chains to the expected SCEP
+root. Loading those identities is not proof of Apple push or device check-in.
+
+Before making a restored instance authoritative, account for what happened after the backup.
+A restore does not undo work already done on devices, and it can lose records of later approvals,
+revocations or queued work. It also loses the record of certificates that an external enrolment CA issued
+since, so [compare that CA's list](external-enrolment-ca.md#revoke-and-reconcile) with your enrolments.
+Reconcile those changes before resuming delivery. Keep the failed
+instance isolated and retain its data for comparison. Resume traffic on the original origins
+only when the restored instance is the sole authority, then check fresh device observations
+rather than relying on reports restored from the backup.
+
+## What is lost if a secret is lost or regenerated
+
+Regenerating a key against a database that already holds data sealed under the old key makes that data
+permanently unreadable. Generate each key once, at install, and escrow it before first use. Never
+"fix" a startup refusal about a key by generating a new one.
+
+| Item | Where it matters | If it is lost or regenerated |
+| --- | --- | --- |
+| Data-encryption wrapping key (and previous version while rotating) | Seals the data-encryption keys that protect stored credentials, including the push key | Everything sealed under it is unrecoverable. The server refuses to start on a mismatch. |
+| Policy wrapping key | Seals the key that signs every Mac's policy | Macs get no new policy. The server starts and logs the setting, and `recovery-check` fails. Restore the right value: that repairs every Mac. See [the policy signing key](../../backup-and-restore.md#policy-signing-key). |
+| SBOM attestation wrapping key, source ID and reference | Signed SBOM export | Earlier attestations cannot be opened or verified. |
+| Mail quota key | Per-recipient send quota | Every recipient's quota starts again. This is the least harmful loss. |
+| Sign-in attempt key | In-flight sign-in and step-up attempts, and the stored sign-in trust binding | Sign-in stops until you run the [binding change procedure](../../operator-guide.md#oidc-startup-binding). |
+| Pre-authorised enrolment keys | Blind enrolment lookups and wrapped responses | Pending pre-authorisations stop resolving. |
+| Asset keyring | Credential assets served to devices | Stored credential assets cannot be opened. Keep the previous key until every envelope is rewrapped. |
+| Push private key and certificate (sealed in the database) | Waking enrolled devices | A replacement certificate can have a different topic, which orphans every enrolled device. See [push custody](../../mdm-push-custody.md#backup-and-recovery-contract). |
+| SCEP issuing key | Issuing and renewing device identities | No further issuance. Escrow a recovery copy. |
+| External enrolment CA challenge (sealed in the database) | Requests to your own CA | BrewMDM cannot show it. Set a new one at the CA and enter it in the console. Installed identities keep working. |
+| SCEP offline root key | Issuing the next intermediate | A trusted successor cannot be issued, and every device must re-enrol. Keep it offline, never on the server. |
+| Apple Business API key file | Organisation device reads | Apple shows the key once. Revoke the API account's key and create a new one, then stage a new version. |
+| ADE token decryption private key | Opening each yearly token download | Console setup seals this key in the database. Restore the database and its wrapping keys together. If you decrypt tokens outside BrewMDM, restore that private key from its separate backup. |
+| ADE server token | ADE sync | Restore the sealed token with the database. Check the service and expiry under **Manage ADE token** before downloading a replacement. A download can invalidate the current token. |
+| Identity provider client secret | Sign-in | Create a new secret at the provider and rotate custody with the binding change procedure. |
+| TLS certificates and keys | Browser and device connections | Reissue. Nothing sealed depends on them. |

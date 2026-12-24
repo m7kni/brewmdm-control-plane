@@ -1,0 +1,56 @@
+name: Restore Go compiler output
+description: Set up Go on hosted runners and restore only the requested compiler mode.
+inputs:
+  mode:
+    description: race for tests, plain for builds, or none for other compiler settings.
+    required: true
+outputs:
+  cache-key:
+    description: Exact compiler key for the dedicated main writer.
+    value: ${{ steps.key.outputs.key }}
+  cache-hit:
+    description: Whether an exact compiler archive was restored.
+    value: ${{ steps.restore.outputs.cache-hit }}
+runs:
+  using: composite
+  steps:
+    # The shared setup installs the pinned toolchain and appends -count=1.
+    # Its save option would also publish downloaded modules and every tool
+    # compiled later in the job. Only the dedicated compiler may save.
+    - name: Set up Go without saving the job's caches
+      uses: rknightion/.github/.github/actions/setup-go@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0
+      with:
+        scope: modules-only
+    - name: Identify the compiler inputs
+      id: key
+      if: ${{ inputs.mode != 'none' }}
+      shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+      run: |
+        set -euo pipefail
+        case "$MODE" in race|plain) ;; *) exit 1 ;; esac
+        # justfile supplies the build tags and the per-recipe flags.
+        digest=$({
+          go env GOOS GOARCH GOAMD64 GOARM64 GOEXPERIMENT GOFLAGS CGO_ENABLED
+          shasum -a 256 go.mod go.sum justfile
+        } | shasum -a 256 | cut -d' ' -f1)
+        echo "key=go-compile-v1-$MODE-$(go env GOVERSION)-$digest" >> "$GITHUB_OUTPUT"
+    - name: Use a fresh build directory on the hosted runner
+      if: ${{ inputs.mode != 'none' && runner.environment == 'github-hosted' }}
+      shell: bash
+      run: echo 'GOCACHE=${{ runner.temp }}/go-compile' >> "$GITHUB_ENV"
+    - name: Restore compiled packages
+      id: restore
+      if: ${{ inputs.mode != 'none' }}
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        key: ${{ steps.key.outputs.key }}
+        path: ${{ runner.temp }}/go-compile
+    - name: Record compiler cache hit
+      if: ${{ inputs.mode != 'none' }}
+      shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+        HIT: ${{ steps.restore.outputs.cache-hit == 'true' }}
+      run: echo "Go compiler cache ($MODE) restored = $HIT" >> "$GITHUB_STEP_SUMMARY"

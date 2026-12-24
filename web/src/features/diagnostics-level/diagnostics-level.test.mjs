@@ -1,0 +1,177 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { createElement } from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { MemoryRouter } from 'react-router'
+import { readFile } from 'node:fs/promises'
+import { createServer } from 'vite'
+
+const server = await createServer({
+  appType: 'custom',
+  server: { middlewareMode: true },
+})
+test.after(async () => server.close())
+
+test('diagnostics page exposes fleet, group and device override controls', async () => {
+  const { DiagnosticsLevelPage } = await server.ssrLoadModule(
+    '/src/features/diagnostics-level/DiagnosticsLevelPage.tsx',
+  )
+  const { CapabilityProvider } = await server.ssrLoadModule(
+    '/src/auth/CapabilityContext.tsx',
+  )
+  const markup = renderToStaticMarkup(
+    createElement(
+      CapabilityProvider,
+      {
+        role: 'owner',
+        ownerAuthority: true,
+        sessionIdentity: {},
+        capabilities: ['endpoint.update.read', 'diagnostics.manage'],
+      },
+      createElement(MemoryRouter, null, createElement(DiagnosticsLevelPage)),
+    ),
+  )
+  assert.match(markup, /Fleet default/)
+  assert.match(markup, /Group overrides/)
+  assert.match(markup, /Device overrides/)
+  assert.match(markup, /Set diagnostics levels/)
+  assert.match(markup, /type="search"/)
+  const loading = markup.indexOf('Loading diagnostics overrides')
+  assert.ok(loading >= 0)
+  assert.ok(
+    loading < markup.indexOf('<h2>Fleet default</h2>') &&
+      loading < markup.indexOf('<h2>Check group or device diagnostics</h2>'),
+    'the override collection precedes the default and the exact lookup',
+  )
+  // The only form rendered initially is the existing scoped lookup. The
+  // toolbar action opens the set-levels form in a dialog.
+  assert.doesNotMatch(markup, /<legend>Expiry<\/legend>/)
+  assert.equal((markup.match(/<form/g) ?? []).length, 1)
+  assert.match(markup, /Check group or device diagnostics/)
+  assert.doesNotMatch(markup, /id="diagnostics-page-expiry"/)
+  assert.doesNotMatch(markup, /type="radio"/)
+})
+
+// #359 AC3: the edit is offered exactly to the presets that hold
+// diagnostics.manage on the server (the fixture is pinned to authz by
+// TestConsoleRoleCapabilityFixtureMatchesSessionProjection): Admin edits,
+// Auditor reads the same page without an edit control.
+test('diagnostics page offers the edit to Admin and only the read to Auditor', async () => {
+  const presets = JSON.parse(
+    await readFile(
+      new URL('../../../e2e/fixtures/role-capabilities.json', import.meta.url),
+      'utf8',
+    ),
+  )
+  const { DiagnosticsLevelPage } = await server.ssrLoadModule(
+    '/src/features/diagnostics-level/DiagnosticsLevelPage.tsx',
+  )
+  const { CapabilityProvider } = await server.ssrLoadModule(
+    '/src/auth/CapabilityContext.tsx',
+  )
+  const render = (role, ownerAuthority = false) =>
+    renderToStaticMarkup(
+      createElement(
+        CapabilityProvider,
+        {
+          role,
+          ownerAuthority,
+          sessionIdentity: {},
+          capabilities: presets[role],
+        },
+        createElement(MemoryRouter, null, createElement(DiagnosticsLevelPage)),
+      ),
+    )
+  const admin = render('admin', false)
+  assert.match(admin, /Fleet default/)
+  assert.match(admin, /Set diagnostics levels/)
+  const auditor = render('auditor', false)
+  assert.match(auditor, /Fleet default/)
+  assert.match(auditor, /Group overrides/)
+  assert.match(auditor, /Device overrides/)
+  assert.doesNotMatch(auditor, /Set diagnostics levels/)
+})
+
+test('the active diagnostics table searches and sorts loaded overrides across scopes', async () => {
+  const { DiagnosticsOverridesTable } = await server.ssrLoadModule(
+    '/src/features/diagnostics-level/DiagnosticsLevelPage.tsx',
+  )
+  const levels = { daemon: 'debug', containment: 'info', rootHelper: 'error' }
+  const group = {
+    name: 'Workshop group',
+    id: '11111111-1111-4111-8111-111111111111',
+    levels,
+    issuedAt: 1_800_000_000,
+    expiresAt: 1_800_000_200,
+  }
+  const device = {
+    ...group,
+    name: 'Workshop laptop',
+    id: '22222222-2222-4222-8222-222222222222',
+    expiresAt: 1_800_000_100,
+  }
+  const overrides = {
+    groups: [group],
+    devices: [device],
+    nextGroupCursor: null,
+    nextDeviceCursor: null,
+  }
+  const render = (props = {}) =>
+    renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(DiagnosticsOverridesTable, {
+          overrides,
+          ready: true,
+          loading: false,
+          editable: true,
+          search: '',
+          scopeFilter: '',
+          sort: { key: 'expiresAt', direction: 'ascending' },
+          onSortChange: () => {},
+          onEdit: () => {},
+          ...props,
+        }),
+      ),
+    )
+  const all = render()
+  assert.match(all, /<table/)
+  assert.ok(all.includes(device.name))
+  assert.ok(all.indexOf(device.name) < all.indexOf(group.name))
+  assert.ok(all.includes(`href="/devices/${device.id}"`))
+  assert.match(all, /Daemon debug, containment info, root helper error/)
+  assert.match(all, /Copy group ID/)
+  assert.match(all, /Copy device ID/)
+
+  const scoped = render({ search: ' WORKSHOP ', scopeFilter: 'group' })
+  assert.ok(scoped.includes(group.name))
+  assert.ok(!scoped.includes(device.name))
+  const byID = render({ search: device.id, editable: false })
+  assert.ok(byID.includes(device.name))
+  assert.ok(!byID.includes(group.name))
+  assert.doesNotMatch(byID, />Edit<\/button>/)
+  assert.match(
+    render({ search: 'no such target' }),
+    /No loaded diagnostics overrides match/,
+  )
+  assert.match(
+    render({ overrides: { ...overrides, groups: [], devices: [] } }),
+    /No active diagnostics overrides/,
+  )
+})
+
+test('every diagnostics save is a fleet-change confirmation naming its scope', async () => {
+  const { diagnosticsSaveBlastRadius } = await server.ssrLoadModule(
+    '/src/features/diagnostics-level/DiagnosticsLevelPage.tsx',
+  )
+  const fleet = diagnosticsSaveBlastRadius('fleet', '')
+  assert.deepEqual(fleet.object, { kind: 'Scope', name: 'Fleet default' })
+  assert.match(fleet.blastRadius, /Every device/)
+  const group = diagnosticsSaveBlastRadius('group', 'g-1')
+  assert.deepEqual(group.object, { kind: 'Group', name: 'g-1' })
+  assert.match(group.blastRadius, /in this group/)
+  const device = diagnosticsSaveBlastRadius('device', 'd-1')
+  assert.deepEqual(device.object, { kind: 'Device', name: 'd-1' })
+  assert.match(device.blastRadius, /one device/)
+})

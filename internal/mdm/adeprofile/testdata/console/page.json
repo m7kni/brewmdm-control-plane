@@ -1,0 +1,68 @@
+{
+  "status": "observed",
+  "asOf": "2026-11-30T12:00:00Z",
+  "devicesPerAssignment": 1000,
+  "profiles": [
+    {
+      "id": "UFJPRklMRS1PTkU",
+      "profileUuid": "PROFILE-ONE",
+      "platform": "macos",
+      "osMajor": 26,
+      "osMinor": 1,
+      "definedHere": true,
+      "profileName": "Office Macs",
+      "isSupervised": true,
+      "isMandatory": true,
+      "isMdmRemovable": false,
+      "awaitDeviceConfigured": true,
+      "skipSetupItems": [
+        "Siri",
+        "FileVault"
+      ],
+      "department": "Example IT",
+      "supportEmailAddress": "help@example.test",
+      "supportPhoneNumber": null,
+      "observedDevices": 1
+    }
+  ],
+  "nextCursor": null,
+  "unmatched": [
+    {
+      "profileUuid": "FOREIGN-PROFILE",
+      "observedDevices": 2
+    }
+  ],
+  "changes": [
+    {
+      "id": "22222222-2222-4222-8222-222222222222",
+      "kind": "assign",
+      "profileUuid": "PROFILE-ONE",
+      "profileName": "Office Macs",
+      "outcome": "partial",
+      "started": true,
+      "cause": null,
+      "deviceCount": 2,
+      "assignedCount": 1,
+      "readback": {
+        "current": 1,
+        "notCurrent": 0
+      },
+      "requestedAt": "2026-11-30T11:00:00Z",
+      "resolvedAt": "2026-11-30T11:00:05Z"
+    },
+    {
+      "id": "33333333-3333-4333-8333-333333333333",
+      "kind": "define",
+      "profileUuid": "PROFILE-ONE",
+      "profileName": "Office Macs",
+      "outcome": "completed",
+      "started": true,
+      "cause": null,
+      "deviceCount": 0,
+      "assignedCount": 0,
+      "readback": null,
+      "requestedAt": "2026-11-30T10:00:00Z",
+      "resolvedAt": "2026-11-30T10:00:02Z"
+    }
+  ]
+}

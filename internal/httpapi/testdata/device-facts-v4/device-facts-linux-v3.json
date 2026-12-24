@@ -1,0 +1,34 @@
+{
+  "hashRevision": "brewmdm.device-facts/v3",
+  "platform": "linux",
+  "collectedAt": "2026-11-30T12:00:00Z",
+  "operatingSystem": {
+    "name": "Linux",
+    "distributionId": "debian",
+    "version": "13",
+    "kernelRelease": "6.12.57+deb13-arm64"
+  },
+  "hardware": {
+    "modelIdentifier": "Example Virtual Machine",
+    "marketingName": null,
+    "architecture": "arm64",
+    "chip": "Example CPU",
+    "physicalMemoryBytes": 8589934592,
+    "storageCapacityBytes": 107374182400,
+    "storageFreeBytes": 60000000000,
+    "serialNumber": null
+  },
+  "runtime": {
+    "uptimeSeconds": 3600,
+    "lastBootAt": "2026-11-30T11:00:00Z",
+    "locale": "en_GB",
+    "timeZone": "Europe/London"
+  },
+  "security": {
+    "uefiSecureBoot": "enabled",
+    "kernelLockdown": "integrity",
+    "selinux": "not-active",
+    "appArmor": "enabled",
+    "rootVolumeEncryption": "dm-crypt"
+  }
+}

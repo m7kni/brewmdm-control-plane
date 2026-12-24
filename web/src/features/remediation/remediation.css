@@ -1,0 +1,12 @@
+.remediation-list {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.remediation-list > h2 {
+  margin: 0;
+}
+
+.remediation-list summary {
+  cursor: pointer;
+}

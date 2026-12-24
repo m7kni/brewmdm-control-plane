@@ -1,0 +1,91 @@
+{
+  "title": "Policy to endpoint",
+  "description": "An accepted policy baseline becomes a device-bound policy, which the endpoint fetches after authenticating. The endpoint then sends a containment report and an inventory snapshot separately. The report gives a containment verdict and the snapshot gives an inventory read-back. The console shows both.",
+  "size": [480, 470],
+  "boxes": [
+    {
+      "id": "base",
+      "kind": "trust",
+      "label": "Accepted policy baseline",
+      "box": [115, 20, 250, 46]
+    },
+    {
+      "id": "policy",
+      "kind": "trust",
+      "label": "Device-bound policy",
+      "box": [115, 102, 250, 46]
+    },
+    {
+      "id": "agent",
+      "kind": "accent",
+      "label": "Authenticated endpoint fetch",
+      "box": [115, 184, 250, 46]
+    },
+    {
+      "id": "report",
+      "kind": "plain",
+      "label": "Containment report",
+      "box": [20, 276, 205, 46]
+    },
+    {
+      "id": "snap",
+      "kind": "plain",
+      "label": "Inventory snapshot",
+      "box": [255, 276, 205, 46]
+    },
+    {
+      "id": "verdict",
+      "kind": "core",
+      "label": "Containment verdict",
+      "box": [20, 350, 205, 46]
+    },
+    {
+      "id": "inv",
+      "kind": "core",
+      "label": "Inventory read-back",
+      "box": [255, 350, 205, 46]
+    },
+    {
+      "id": "console",
+      "kind": "accent",
+      "label": "Console",
+      "box": [20, 424, 440, 34]
+    }
+  ],
+  "arrows": [
+    {
+      "from": "base.bottom",
+      "to": "policy.top",
+      "kind": "main"
+    },
+    {
+      "from": "policy.bottom",
+      "to": "agent.top",
+      "kind": "main"
+    },
+    {
+      "from": "agent.bottom@0.4",
+      "to": "report.top"
+    },
+    {
+      "from": "agent.bottom@0.6",
+      "to": "snap.top"
+    },
+    {
+      "from": "report.bottom",
+      "to": "verdict.top"
+    },
+    {
+      "from": "snap.bottom",
+      "to": "inv.top"
+    },
+    {
+      "from": "verdict.bottom",
+      "to": "console.top@0.233"
+    },
+    {
+      "from": "inv.bottom",
+      "to": "console.top@0.767"
+    }
+  ]
+}

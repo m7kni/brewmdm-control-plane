@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <title>Console polling fixture</title>
+  <div id="root"></div>
+  <script type="module">
+    import { createElement, useEffect, useState } from 'react'
+    import { createRoot } from 'react-dom/client'
+    import { MemoryRouter } from 'react-router'
+    import {
+      HealthBanner,
+      PlatformHealthProvider,
+      ShellHealthPill,
+    } from '../../src/app/HealthBanner.tsx'
+    import { ShellHealthReadsProvider } from '../../src/app/shell-health-reads.tsx'
+    import { CapabilityProvider } from '../../src/auth/CapabilityContext.tsx'
+    import { DashboardPage } from '../../src/features/dashboard/DashboardPage.tsx'
+
+    function Fixture() {
+      const [sessionIdentity, setSessionIdentity] = useState({})
+      useEffect(() => {
+        const replaceSession = () => setSessionIdentity({})
+        window.addEventListener('fixture-replace-session', replaceSession)
+        return () =>
+          window.removeEventListener('fixture-replace-session', replaceSession)
+      }, [])
+      return createElement(
+        MemoryRouter,
+        null,
+        createElement(
+          CapabilityProvider,
+          {
+            role: 'owner',
+            ownerAuthority: true,
+            sessionIdentity,
+            capabilities: [
+              'governance.read',
+              'notifications.manage',
+              'fleet.read',
+              ...(new URLSearchParams(location.search).has('vulnerabilities')
+                ? ['vulnerabilities.read']
+                : []),
+            ],
+          },
+          createElement(
+            ShellHealthReadsProvider,
+            null,
+            createElement(
+              PlatformHealthProvider,
+              null,
+              createElement(ShellHealthPill),
+              createElement(HealthBanner),
+              createElement(DashboardPage),
+            ),
+          ),
+        ),
+      )
+    }
+
+    createRoot(document.getElementById('root')).render(createElement(Fixture))
+  </script>
+</html>

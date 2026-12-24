@@ -1,0 +1,189 @@
+package gaterecipe
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"gopkg.in/yaml.v3"
+)
+
+// The repository has 10 GB of Actions cache. On a GitHub-hosted runner each Go build cache is several
+// gigabytes, so a second writer, or a setup-go that saves its own unscoped copy for every go.mod,
+// evicts the one the race tests need. Nothing then fails: the shards only get slow.
+func TestEachGoBuildCacheHasOneWriter(t *testing.T) {
+	t.Parallel()
+	type file struct {
+		Jobs map[string]workflowJob
+		Runs struct{ Steps []workflowStep }
+	}
+	var paths []string
+	for _, pattern := range []string{".github/workflows/*.yml", ".github/actions/*/action.yml"} {
+		found, err := filepath.Glob(filepath.Join(repoRoot, pattern))
+		if err != nil || len(found) == 0 {
+			t.Fatalf("%s: no files found: %v", pattern, err)
+		}
+		paths = append(paths, found...)
+	}
+	const cacheEnv = "./.github/actions/go-build-cache"
+	writers := map[string][]string{}
+	check := func(where string, step workflowStep) {
+		switch {
+		case strings.HasPrefix(step.Uses, "actions/setup-go@"):
+			if step.With["cache"] != false {
+				t.Errorf("%s: actions/setup-go must set cache: false, or it saves an unscoped cache of its own", where)
+			}
+		case step.Uses == cacheEnv:
+			if step.If != "${{ steps.pool-cache.outputs.used != 'true' }}" {
+				t.Errorf("%s: a job on the pool cache must not also use the Actions cache", where)
+			}
+		case strings.HasPrefix(step.Uses, "rknightion/.github/.github/actions/setup-go@"):
+			if where != "actions/go-build-cache/action.yml" || step.With["save"] != nil {
+				t.Errorf("%s: use the shared Go setup read-only inside the build cache action", where)
+			}
+		case strings.HasPrefix(step.Uses, "actions/cache@"):
+			t.Errorf("%s: implicit post-job saves can include test results", where)
+		case strings.HasPrefix(step.Uses, "actions/cache/save@"):
+			if step.If != "${{ steps.budget.outputs.save == 'true' }}" || step.With["path"] != "${{ runner.temp }}/go-compile" || step.With["key"] != "${{ steps.setup.outputs.cache-key }}" {
+				t.Errorf("%s: save only the compiler directory under the restored key", where)
+			}
+			writers["compiler"] = append(writers["compiler"], where)
+
+		}
+	}
+	for _, path := range paths {
+		data, err := os.ReadFile(path) // #nosec G304 -- a workflow or action found by Glob in this repository.
+		if err != nil {
+			t.Fatal(err)
+		}
+		var parsed file
+		if err := yaml.Unmarshal(data, &parsed); err != nil {
+			t.Fatalf("parse %s: %v", path, err)
+		}
+		rel, err := filepath.Rel(filepath.Join(repoRoot, ".github"), path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for id, job := range parsed.Jobs {
+			for _, step := range job.Steps {
+				check(rel+" "+id, step)
+			}
+		}
+		for _, step := range parsed.Runs.Steps {
+			check(rel, step)
+		}
+	}
+	want := map[string][]string{
+		"compiler": {"workflows/go-test-cache.yml compile"},
+	}
+	if !reflect.DeepEqual(writers, want) {
+		t.Errorf("Go build cache writers = %v, want %v", writers, want)
+	}
+}
+
+func TestGoCacheOnlyWarmsMain(t *testing.T) {
+	t.Parallel()
+	var wf workflowFile
+	readYAML(t, ".github/workflows/go-test-cache.yml", &wf)
+	job := wf.Jobs["compile"]
+	if job.If != "${{ github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && !github.event.repository.private)) }}" {
+		t.Errorf("cache writer must allow only main on manual or public scheduled runs, got %s", job.If)
+	}
+	var modes []string
+	matrix := job.Strategy.Matrix["mode"]
+	if err := matrix.Decode(&modes); err != nil || !reflect.DeepEqual(modes, []string{"race", "plain"}) {
+		t.Fatalf("want one writer per compiler mode, race first, got %v: %v", modes, err)
+	}
+}
+
+func TestGoCacheSeparatesDependenciesAndBuildFlags(t *testing.T) {
+	t.Parallel()
+	var action struct {
+		Runs struct{ Steps []workflowStep }
+	}
+	readYAML(t, ".github/actions/go-build-cache/action.yml", &action)
+	var keyStep string
+	for _, step := range action.Runs.Steps {
+		if step.ID == "key" {
+			keyStep = step.Run
+		}
+	}
+	dir := t.TempDir()
+	key := func(mode, sum, flags string) string {
+		t.Helper()
+		for file, contents := range map[string]string{"go.mod": "module example.org/test\n", "go.sum": sum, "justfile": "build:\n    go build ./...\n"} {
+			if err := os.WriteFile(filepath.Join(dir, file), []byte(contents), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		out := filepath.Join(t.TempDir(), "key")
+		cmd := exec.CommandContext(t.Context(), "bash", "-eo", "pipefail", "-c", keyStep) // #nosec G204 -- the checked-in key calculation.
+		cmd.Dir = dir
+		cmd.Env = append(recipeEnv("GITHUB_OUTPUT=", "MODE="), "GITHUB_OUTPUT="+out, "MODE="+mode, "GOFLAGS="+flags)
+		if b, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("cache key: %v: %s", err, b)
+		}
+		b, err := os.ReadFile(out) // #nosec G304 -- this test's output.
+		if err != nil || !strings.HasPrefix(string(b), "key=go-compile-") {
+			t.Fatalf("missing key %q: %v", b, err)
+		}
+		return string(b)
+	}
+	base := key("race", "a", "-count=1")
+	if base != key("race", "a", "-count=1") || base == key("plain", "a", "-count=1") ||
+		base == key("race", "b", "-count=1") || base == key("race", "a", "-count=1 -trimpath") {
+		t.Error("the key must be stable and separate race, go.sum and compiler flags")
+	}
+}
+
+func TestGoCacheBudgetReservesSpaceForRaceAndOtherJobs(t *testing.T) {
+	t.Parallel()
+	var wf workflowFile
+	readYAML(t, ".github/workflows/go-test-cache.yml", &wf)
+	var script string
+	for _, step := range wf.Jobs["compile"].Steps {
+		if step.ID == "budget" {
+			script = step.Run
+		}
+	}
+	if script == "" {
+		t.Fatal("missing compiler cache budget")
+	}
+	for _, tc := range []struct {
+		mode, pages string
+		save        bool
+	}{
+		{"plain", "", true},
+		{"plain", "4000000000\n3000000000", false},
+		{"race", "4000000000\n3000000000", true},
+		{"race", "4000000000\n4000000000", false},
+	} {
+		dir := t.TempDir()
+		cache := filepath.Join(dir, "go-compile")
+		if err := os.Mkdir(cache, 0700); err != nil {
+			t.Fatal(err)
+		}
+		out := filepath.Join(dir, "output")
+		if err := os.WriteFile(out, nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		// Feed the workflow two pages of sizes without network access. The
+		// uncompressed tar stream stands in for a small non-empty archive.
+		cmd := exec.CommandContext(t.Context(), "bash", "-c", `gh() { printf '%s\n' "$PAGES"; }
+zstd() { cat; }
+`+script) // #nosec G204 -- the checked-in budget calculation.
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "PAGES=" + tc.pages, "MODE=" + tc.mode,
+			"GITHUB_OUTPUT=" + out, "GITHUB_STEP_SUMMARY=" + out + ".summary", "GITHUB_REPOSITORY=example/test",
+			"GOCACHE=" + cache, "RUNNER_TEMP=" + dir}
+		if b, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("cache budget: %v: %s", err, b)
+		}
+		b, err := os.ReadFile(out) // #nosec G304 -- this test's output.
+		if err != nil || (strings.TrimSpace(string(b)) == "save=true") != tc.save {
+			t.Errorf("%s with %q: got %q, %v, want save=%v", tc.mode, tc.pages, b, err, tc.save)
+		}
+	}
+}

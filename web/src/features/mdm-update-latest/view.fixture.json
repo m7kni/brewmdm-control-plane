@@ -1,0 +1,135 @@
+{
+  "schemaVersion": 1,
+  "asOf": "2026-10-30T09:00:00Z",
+  "catalogue": {
+    "state": "current",
+    "fetchedAt": "2026-10-30T06:00:00Z",
+    "lastErrorCode": null
+  },
+  "complete": true,
+  "roles": [
+    {
+      "role": "laptop",
+      "intent": {
+        "delayDays": 5,
+        "deadlineTime": "17:00:00",
+        "majorUpgrades": "include"
+      },
+      "intentRevision": 2,
+      "intentSetAt": "2026-10-29T10:00:00Z",
+      "resolutionRevision": 1,
+      "accepted": {
+        "productVersion": "27.0.1",
+        "builds": ["26A434"],
+        "targetBuildVersion": "26A434",
+        "postingDate": "2026-09-28",
+        "anchorDate": "2026-10-01",
+        "delayDays": 1,
+        "releaseAgeDays": 31,
+        "deadline": "2026-10-02T17:00:00"
+      },
+      "preview": {
+        "state": "held",
+        "reason": "the target would extend an existing deadline; acknowledge it exactly or keep the prior",
+        "effective": {
+          "productVersion": "27.0.1",
+          "builds": ["26A434"],
+          "targetBuildVersion": "26A434",
+          "postingDate": "2026-09-28",
+          "anchorDate": "2026-10-01",
+          "delayDays": 1,
+          "releaseAgeDays": 31,
+          "deadline": "2026-10-02T17:00:00"
+        },
+        "candidate": {
+          "productVersion": "27.0.1",
+          "builds": ["26A434"],
+          "targetBuildVersion": "26A434",
+          "postingDate": "2026-09-28",
+          "anchorDate": "2026-10-29",
+          "delayDays": 5,
+          "releaseAgeDays": 32,
+          "deadline": "2026-11-03T17:00:00"
+        },
+        "hold": {
+          "version": "27.0.1",
+          "beforeDeadline": "2026-10-02T17:00:00",
+          "afterDeadline": "2026-11-03T17:00:00"
+        },
+        "acknowledged": null
+      },
+      "error": "",
+      "groups": [
+        {
+          "key": "27.0.1",
+          "hardware": ["J700AP"],
+          "deviceIds": ["44444444-4444-4444-8444-444444444444"],
+          "aheadDeviceIds": [],
+          "holdReason": "",
+          "provisional": false,
+          "resolution": {
+            "state": "held",
+            "reason": "the target would extend an existing deadline; acknowledge it exactly or keep the prior",
+            "effective": {
+              "productVersion": "27.0.1",
+              "builds": ["26A434"],
+              "targetBuildVersion": "26A434",
+              "postingDate": "2026-09-28",
+              "anchorDate": "2026-10-01",
+              "delayDays": 1,
+              "releaseAgeDays": 31,
+              "deadline": "2026-10-02T17:00:00"
+            },
+            "candidate": {
+              "productVersion": "27.0.1",
+              "builds": ["26A434"],
+              "targetBuildVersion": "26A434",
+              "postingDate": "2026-09-28",
+              "anchorDate": "2026-10-29",
+              "delayDays": 5,
+              "releaseAgeDays": 32,
+              "deadline": "2026-11-03T17:00:00"
+            },
+            "hold": {
+              "version": "27.0.1",
+              "beforeDeadline": "2026-10-02T17:00:00",
+              "afterDeadline": "2026-11-03T17:00:00"
+            },
+            "acknowledged": null
+          }
+        }
+      ],
+      "heldDevices": [],
+      "storedGroups": []
+    },
+    {
+      "role": "server",
+      "intent": null,
+      "intentRevision": 0,
+      "intentSetAt": null,
+      "resolutionRevision": 0,
+      "accepted": null,
+      "preview": null,
+      "error": "",
+      "groups": [],
+      "heldDevices": [],
+      "storedGroups": []
+    },
+    {
+      "role": "ios",
+      "intent": null,
+      "intentRevision": 0,
+      "intentSetAt": null,
+      "resolutionRevision": 0,
+      "accepted": null,
+      "preview": null,
+      "error": "",
+      "groups": [],
+      "heldDevices": [],
+      "storedGroups": []
+    }
+  ],
+  "maximumDelayDays": 90,
+  "reasonUtf8Bytes": 4096,
+  "majorUpgrades": ["exclude", "include"]
+}

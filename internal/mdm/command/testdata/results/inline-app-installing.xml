@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>InstalledApplicationList</key>
+	<array>
+		<dict>
+			<key>Identifier</key>
+			<string>app.brewmdm.daemon</string>
+			<key>Installing</key>
+			<true/>
+			<key>ShortVersion</key>
+			<string>1.2.3</string>
+		</dict>
+	</array>
+</dict>
+</plist>

@@ -1,0 +1,76 @@
+package customrole
+
+import (
+	"context"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/store"
+	"github.com/m7kni/brewmdm-protocol/go/accesscontrol"
+)
+
+// DefinitionView identifies a live definition that can be selected for assignment.
+type DefinitionView struct {
+	Version
+	Name         string             `json:"name"`
+	Capabilities []authz.Capability `json:"capabilities"`
+}
+
+// Catalogue contains assignable definitions and the closed editor vocabulary.
+type Catalogue struct {
+	Items     []DefinitionView   `json:"items"`
+	Grantable []authz.Capability `json:"grantable"`
+}
+
+// List returns live definitions on the current OIDC Owner's routine session
+// or an Owner-issued full-access agent credential.
+func (s *Service) List(ctx context.Context, session auth.Session) (Catalogue, error) {
+	if s == nil || s.pool == nil || ctx == nil {
+		return Catalogue{}, ErrUnavailable
+	}
+	actor, sessionID, agent, ok := actorIDs(ctx, session)
+	if !ok {
+		return Catalogue{}, ErrForbidden
+	}
+	result := Catalogue{Items: []DefinitionView{}, Grantable: authz.Grantable().Values()}
+	err := store.WithTx(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		if agent {
+			if err := auth.RequireAgentGrant(ctx, tx, session, "", false); err != nil {
+				return ErrForbidden
+			}
+		} else {
+			now, err := store.DatabaseNow(ctx, tx)
+			if err != nil {
+				return err
+			}
+			if err := auth.RequireOIDCOwnerSessionRead(ctx, tx, actor, sessionID, now); err != nil {
+				return ErrForbidden
+			}
+		}
+		rows, err := tx.Query(ctx, `SELECT def.id, def.revision, def.name,
+  ARRAY(SELECT capability FROM custom_role_capabilities WHERE role_id=def.id)
+FROM custom_roles AS def WHERE def.retired_at IS NULL ORDER BY def.name, def.id LIMIT $1`, int64(accesscontrol.AccessControlV1LiveCustomRolesMaximum)+1)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var definition DefinitionView
+			var stored []string
+			if err := rows.Scan(&definition.ID, &definition.Revision, &definition.Name, &stored); err != nil {
+				return err
+			}
+			definition.Capabilities = authz.CustomRoleSet(stored).Values()
+			result.Items = append(result.Items, definition)
+		}
+		if uint64(len(result.Items)) > accesscontrol.AccessControlV1LiveCustomRolesMaximum {
+			return ErrUnavailable
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return Catalogue{}, closed(err)
+	}
+	return result, nil
+}

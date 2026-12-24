@@ -1,0 +1,13 @@
+advisory-provider-failed status
+
+advisory-provider-failed summary
+
+Object: advisory-provider-failed-object
+Occurred: 30 Aug 2026, 12:00 UTC
+
+Review advisory-provider-failed: https://control.example.test/advisory-provider-failed
+
+No state was changed by this notification.
+
+Sent by the BrewMDM control plane at https://control.example.test.
+

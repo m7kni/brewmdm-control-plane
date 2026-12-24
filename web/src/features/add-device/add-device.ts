@@ -1,0 +1,126 @@
+import type { MDMEnrolmentProfilePlatform } from '../../admin-api'
+import { consoleHref } from '../../lib/console-links'
+
+/** What kind of device is being added. */
+export type ApplePlatform = 'mac' | 'ios' | 'tv' | 'vision'
+export type AddDevicePlatform = ApplePlatform | 'linux'
+
+/** How it gets enrolled. The sign-in page is for Macs only. */
+export type AddDeviceMethod = 'agent' | 'profile' | 'portal' | 'automated'
+
+export interface AddDeviceSelection {
+  readonly platform?: AddDevicePlatform
+  readonly method?: AddDeviceMethod
+}
+
+export const addDevicePlatforms: readonly {
+  readonly id: AddDevicePlatform
+  readonly label: string
+  readonly summary: string
+}[] = [
+  { id: 'mac', label: 'Mac', summary: 'macOS computers.' },
+  {
+    id: 'ios',
+    label: 'iPhone or iPad',
+    summary: 'iOS and iPadOS devices.',
+  },
+  { id: 'tv', label: 'Apple TV', summary: 'tvOS devices.' },
+  { id: 'vision', label: 'Apple Vision', summary: 'visionOS devices.' },
+  { id: 'linux', label: 'Linux', summary: 'Ubuntu and Fedora machines.' },
+]
+
+// The order is the order the methods are offered in.
+export const addDeviceMethods: Readonly<
+  Record<AddDeviceMethod, { readonly label: string; readonly summary: string }>
+> = {
+  agent: {
+    label: 'Agent',
+    summary: 'Enrol a Mac using the BrewMDM agent.',
+  },
+  profile: {
+    label: 'Manual MDM profile',
+    summary: 'Download an enrolment profile and install it on the device.',
+  },
+  portal: {
+    label: 'Sign-in page',
+    summary: 'Eligible people sign in with their work account to enrol a Mac.',
+  },
+  automated: {
+    label: 'Automated',
+    summary:
+      'Apple assigns the device to this server and it enrols during setup.',
+  },
+}
+
+const methodsByPlatform: Readonly<
+  Record<AddDevicePlatform, readonly AddDeviceMethod[]>
+> = {
+  mac: ['agent', 'profile', 'portal', 'automated'],
+  ios: ['profile', 'automated'],
+  // Automated enrolment of these is not offered by the server yet.
+  tv: ['profile'],
+  vision: ['profile'],
+  linux: ['agent'],
+}
+
+/** Preferred method on platforms that support manual enrolment. */
+export const defaultAddDeviceMethod: AddDeviceMethod = 'profile'
+
+export function methodsForPlatform(
+  platform: AddDevicePlatform,
+): readonly AddDeviceMethod[] {
+  return methodsByPlatform[platform]
+}
+
+const profilePlatforms: Readonly<
+  Record<ApplePlatform, MDMEnrolmentProfilePlatform>
+> = {
+  mac: 'macOS',
+  ios: 'iOS',
+  tv: 'tvOS',
+  vision: 'visionOS',
+}
+
+/** The platform name the enrolment profile route takes. */
+export function profilePlatformFor(
+  platform: ApplePlatform,
+): MDMEnrolmentProfilePlatform {
+  return profilePlatforms[platform]
+}
+
+/**
+ * The selection an address names. An unknown platform selects nothing; a
+ * missing or unusable method falls back to the platform default. Parameters
+ * that belong to a method's own list (such as the claim filters) are ignored.
+ */
+export function parseAddDeviceSelection(
+  parameters: URLSearchParams,
+): AddDeviceSelection {
+  const platform = addDevicePlatforms.find(
+    (candidate) => candidate.id === parameters.get('platform'),
+  )?.id
+  if (platform === undefined) return {}
+  return selectionForPlatform(platform, parameters.get('method') ?? undefined)
+}
+
+/**
+ * The selection after choosing a platform: the method in hand when the new
+ * platform has it, otherwise its default.
+ */
+export function selectionForPlatform(
+  platform: AddDevicePlatform,
+  current: string | undefined,
+): AddDeviceSelection {
+  const method =
+    methodsForPlatform(platform).find((candidate) => candidate === current) ??
+    (platform === 'linux' ? 'agent' : defaultAddDeviceMethod)
+  return { platform, method }
+}
+
+/** Where a selection lives. Nothing selected is the first screen. */
+export function addDeviceHref(selection: AddDeviceSelection): string {
+  return consoleHref('fleet-enrollment', undefined, {
+    platform: selection.platform,
+    method: selection.platform === undefined ? undefined : selection.method,
+  })
+}

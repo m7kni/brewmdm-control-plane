@@ -1,0 +1,13 @@
+posture-device-non-compliant status
+
+posture-device-non-compliant summary
+
+Object: posture-device-non-compliant-object
+Occurred: 30 Aug 2026, 12:00 UTC
+
+Review posture-device-non-compliant: https://control.example.test/posture-device-non-compliant
+
+No state was changed by this notification.
+
+Sent by the BrewMDM control plane at https://control.example.test.
+

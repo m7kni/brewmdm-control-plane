@@ -1,0 +1,294 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { chromium, expect } from '@playwright/test'
+import { createServer } from 'vite'
+import { browserLaunchOptions } from '../../e2e/fixtures/browser-network-isolation.ts'
+import { consoleAnswer } from '../../test/fixtures/console-walk-api.mjs'
+
+// Walks the console from the home page by clicking links only, so a route that
+// no link reaches fails here by name.
+test(
+  'every console route is reached by links, with one title and no error, in both themes',
+  { timeout: 420_000 },
+  async (t) => {
+    const server = await createServer({
+      server: { host: '127.0.0.1', port: 0, ws: false },
+    })
+    t.after(() => server.close())
+    await server.listen()
+    const { consoleRoutes, consoleRouteForPath } = await server.ssrLoadModule(
+      '/src/app/route-manifest.ts',
+    )
+    const browser = await chromium.launch(browserLaunchOptions())
+    t.after(() => browser.close())
+    const origin = `http://127.0.0.1:${server.httpServer.address().port}`
+    const page = await browser.newPage({
+      serviceWorkers: 'block',
+      viewport: { width: 1440, height: 900 },
+      colorScheme: 'light',
+      reducedMotion: 'reduce',
+    })
+    const session = {
+      authenticated: true,
+      userId: '33333333-3333-4333-8333-333333333333',
+      displayName: 'Fixture operator',
+      role: 'owner',
+      ownerAuthority: true,
+      scope: 'general',
+      capabilities: [
+        ...new Set(consoleRoutes.flatMap((route) => route.capability ?? [])),
+      ],
+      idleExpiresAt: '2099-12-10T12:00:00Z',
+      absoluteExpiresAt: '2099-12-10T12:00:00Z',
+    }
+    const open = new Set()
+    page.on('request', (request) => open.add(request))
+    page.on('requestfinished', (request) => open.delete(request))
+    page.on('requestfailed', (request) => open.delete(request))
+    await page.route('**/*', (route) => {
+      const url = new URL(route.request().url())
+      if (url.origin !== origin) return route.abort()
+      if (url.pathname === '/healthz')
+        return route.fulfill({ json: { status: 'ok' } })
+      if (url.pathname === '/readyz')
+        return route.fulfill({ json: { status: 'ready' } })
+      if (!url.pathname.startsWith('/api/')) return route.continue()
+      if (url.pathname === '/api/v1/session')
+        return route.fulfill({
+          headers: {
+            'Set-Cookie':
+              '__Host-brewmdm-csrf=synthetic; Path=/; Secure; SameSite=Strict',
+          },
+          json: session,
+        })
+      const answer = consoleAnswer(url.pathname, url)
+      // An unanswered read shows on the page as the error state this test refuses.
+      return answer === undefined
+        ? route.fulfill({ status: 503, json: {} })
+        : route.fulfill({ json: answer })
+    })
+    const settle = async () => {
+      for (let quiet = 0, i = 0; quiet < 3 && i < 200; i++) {
+        await page.waitForTimeout(40)
+        quiet =
+          open.size === 0 &&
+          (await page.locator('.ui-data-loading').count()) === 0
+            ? quiet + 1
+            : 0
+      }
+    }
+
+    const visibleLinks = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll('a[href]')]
+          .filter((a) => a.getClientRects().length)
+          .map((a) => ({
+            href: a.getAttribute('href'),
+            text: a.textContent.trim().replace(/\s+/g, ' ').slice(0, 60),
+            // The rail's plain anchors load the whole app again.
+            reloads: a.closest('[aria-label="Sections"]') !== null,
+          })),
+      )
+    // Menus whose links are on the page only while they are open.
+    const menus = {
+      More: {
+        button: () =>
+          page
+            .locator('.console-navigation__tabs')
+            .getByRole('button', { name: 'More' }),
+        content: () => page.getByRole('menu'),
+        link: (href) => page.locator(`[role=menuitem][href="${href}"]`),
+      },
+      Actions: {
+        button: () =>
+          page.locator('#console-content button[aria-haspopup="dialog"]', {
+            hasText: /^Actions$/,
+          }),
+        content: () => page.locator('[role=dialog], [role=menu]'),
+        link: (href) =>
+          page
+            .locator('[role=dialog], [role=menu]')
+            .locator(`a[href="${href}"]`),
+      },
+    }
+    const openMenu = async (name) => {
+      await menus[name].button().click()
+      await expect(menus[name].content()).toBeVisible()
+      await settle()
+    }
+    const closeMenu = async (name) => {
+      await page.keyboard.press('Escape')
+      await expect(menus[name].content()).toHaveCount(0)
+      await expect(page.locator('[data-base-ui-inert]')).toHaveCount(0)
+    }
+
+    const faults = []
+    const reached = new Map()
+    const checkedRoutes = new Set()
+    const opened = new Set()
+    const visited = new Set()
+    const queue = []
+    // A tab of a record is not a route of its own. It is opened only to look for
+    // links, when a route is still unreached.
+    const tabs = []
+    // One checked visit for each route, and for each family of library record.
+    const visitKey = (route, url) =>
+      [
+        route.id,
+        route.path.includes(':family') ? url.pathname.split('/')[3] : '',
+      ].join(' ')
+
+    const check = async (name) => {
+      for (const theme of ['dark', 'light']) {
+        await page.emulateMedia({ colorScheme: theme })
+        await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
+        const { titles, errors } = await page.evaluate(() => {
+          const shown = (selector) =>
+            [...document.querySelectorAll(selector)]
+              .filter((n) => n.getClientRects().length)
+              .map((n) => n.textContent.slice(0, 200))
+          return { titles: shown('h1'), errors: shown('[role=alert]') }
+        })
+        if (titles.length !== 1 || errors.length)
+          faults.push(
+            `${name} (${theme}): titles ${JSON.stringify(titles)}, errors ${JSON.stringify(errors)}`,
+          )
+      }
+    }
+
+    const collect = async (path, checked) => {
+      await settle()
+      const url = new URL(page.url())
+      const route = consoleRouteForPath(url.pathname)
+      if (checked) checkedRoutes.add(route.id)
+      if (checked) await check(`${route?.id} ${url.pathname}${url.search}`)
+      const links = await visibleLinks()
+      for (const [menu, { button, content }] of Object.entries(menus)) {
+        // A section's overflow menu holds the same links on each of its pages.
+        const scope = `${menu} ${menu === 'More' ? route?.section : route?.id}`
+        if (opened.has(scope) || (await button().count()) === 0) continue
+        opened.add(scope)
+        await openMenu(menu)
+        const items = await content()
+          .locator('a[href]')
+          .evaluateAll((nodes) =>
+            nodes.map((a) => ({
+              href: a.getAttribute('href'),
+              text: a.textContent.trim(),
+            })),
+          )
+        links.push(...items.map((item) => ({ ...item, menu })))
+        await closeMenu(menu)
+      }
+      // A plain destination link is preferred over a filtered one.
+      const filtered = (link) => Number(/[?#]/.test(link.href))
+      for (const link of links.sort((a, b) => filtered(a) - filtered(b))) {
+        if (!link.href.startsWith('/')) continue
+        const target = new URL(link.href, origin)
+        const next = consoleRouteForPath(target.pathname)
+        if (!next) continue
+        const tab = target.searchParams.get('tab')
+        const isTab =
+          tab !== null && !next.navigation && next.path.includes(':')
+        const key = isTab ? `${next.id} ${tab}` : visitKey(next, target)
+        if (visited.has(key)) continue
+        visited.add(key)
+        const entry = { route: next, path: [...path, link], checked: !isTab }
+        if (isTab) tabs.push(entry)
+        else queue.push(entry)
+      }
+    }
+
+    const follow = async ({ href, menu }) => {
+      if (menu) {
+        await openMenu(menu)
+        await menus[menu].link(href).click({ timeout: 5000 })
+      } else
+        await page
+          .locator(`a[href="${href}"]`)
+          .filter({ visible: true })
+          .first()
+          .click({ timeout: 5000 })
+      await settle()
+    }
+
+    // The one URL this test loads.
+    await page.goto(origin + '/')
+    reached.set('dashboard', 'the home page')
+    visited.add('dashboard ')
+    await collect([], true)
+    while (
+      queue.length ||
+      (tabs.length && consoleRoutes.some((route) => !reached.has(route.id)))
+    ) {
+      const next = queue.length ? queue : tabs
+      // Take the cheapest next visit: as few clicks, and reloads, as possible.
+      const offered = new Set((await visibleLinks()).map((link) => link.href))
+      const plans = next.map((entry) => {
+        let start = entry.path.length - 1
+        while (
+          start > 0 &&
+          (entry.path[start].menu || !offered.has(entry.path[start].href))
+        )
+          start--
+        const steps = entry.path.slice(start)
+        return {
+          entry,
+          steps,
+          cost:
+            steps.length + steps.filter((step) => step.reloads).length * 100,
+        }
+      })
+      const { entry, steps } = plans.reduce((best, plan) =>
+        plan.cost < best.cost ? plan : best,
+      )
+      next.splice(next.indexOf(entry), 1)
+      try {
+        // Every section is one click from any page, so a path can start again.
+        if (!steps[0].menu && !offered.has(steps[0].href))
+          await follow({ href: '/' })
+        for (const step of steps) await follow(step)
+        if (!reached.has(entry.route.id))
+          reached.set(
+            entry.route.id,
+            entry.path
+              .map(
+                (step) =>
+                  `${step.menu ? step.menu + ' > ' : ''}${step.text} (${step.href})`,
+              )
+              .join(', '),
+          )
+        await collect(
+          entry.path,
+          entry.checked || !checkedRoutes.has(entry.route.id),
+        )
+      } catch (error) {
+        faults.push(
+          `${entry.route.id}: could not follow ${entry.path.map((step) => step.href).join(' > ')}: ${error.message.slice(0, 1500)}`,
+        )
+        await page.keyboard.press('Escape')
+      }
+    }
+    for (const [id, how] of reached) t.diagnostic(`${id}: ${how}`)
+    const unreached = consoleRoutes
+      .filter((route) => !reached.has(route.id))
+      .map((route) => route.id)
+    // One assertion, so a link that cannot be followed is reported beside the route it hides.
+    assert.deepEqual({ unreached, faults }, { unreached: [], faults: [] })
+
+    await t.test(
+      'the sparkline legend follows the last-seen column',
+      async () => {
+        await follow({ href: '/devices' })
+        const legend = page.getByText('Tall ticks show observed agent activity')
+        const columns = page.locator('.fleet-column-picker')
+        await columns.locator('summary').click()
+        const lastSeen = columns.getByRole('checkbox', { name: 'Last seen' })
+        await lastSeen.check()
+        await expect(legend).toBeVisible()
+        await lastSeen.uncheck()
+        await expect(legend).toHaveCount(0)
+      },
+    )
+  },
+)

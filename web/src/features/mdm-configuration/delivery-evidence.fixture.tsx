@@ -1,0 +1,639 @@
+import { createRoot } from 'react-dom/client'
+import { createMemoryRouter, RouterProvider } from 'react-router'
+import { CapabilityProvider } from '../../auth/CapabilityContext'
+import { DeviceRecordFrame } from '../device-record/DeviceRecordFrame'
+import { createDeviceRecordModel } from '../device-record/device-record-model'
+import type {
+  MDMDeclarationAssignment,
+  MDMDeclarations,
+} from '../mdm-declarations/mdm-declarations-api'
+import dependenciesResponse from './dependencies.fixture.json'
+import libraryResponse from './library.fixture.json'
+
+const mode = new URLSearchParams(location.search).get('state')
+const mobile = mode === 'profile-mobile-assign'
+let cohortRead =
+  mode === 'declaration-tv-cohort-delayed'
+    ? 'delayed'
+    : mode === 'declaration-tv-cohort-failed'
+      ? 'failed'
+      : mode === 'declaration-tv-cohort-partial'
+        ? 'partial'
+        : 'ready'
+const recordedAppleTV = cohortRead !== 'ready'
+const declarationMacCohort =
+  mode === 'declaration-tv-cohort' ||
+  mode === 'declaration-tv-cohort-refused' ||
+  recordedAppleTV
+const withheldProfile = mode === 'profile-cohort-withheld'
+const macCohort = declarationMacCohort || withheldProfile
+const television = mode === 'declaration-tv-assign' || declarationMacCohort
+const declarationAssign = mode === 'declaration-assign' || television
+const standing = mode === 'profile-assign' || mobile || declarationAssign
+const declarationPlatform = television ? 'tvos' : undefined
+const profilePlatform = mobile ? 'ios' : 'macos'
+const item = libraryResponse.items[television ? 2 : 1]!
+const download = mode === 'profile-download'
+const sweep = mode === 'profile-sweep'
+const targetRetry = mode === 'profile-target-retry'
+const profile = withheldProfile
+  ? {
+      ...libraryResponse.items[4]!,
+      layerAssignments: { groups: 1, devices: 0, groupNames: null },
+      worst: 'INFO',
+    }
+  : libraryResponse.items[download ? 0 : 4]!
+const cohortSource = withheldProfile ? profile : item
+const id = (n: number) =>
+  `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
+const assignedAt = '2026-10-13T07:00:00Z'
+const observedAt = '2026-10-14T07:00:00Z'
+const lastReportAt = '2026-10-15T07:00:00Z'
+const lastFullReportAt = '2026-10-14T06:00:00Z'
+const readAt = '2026-10-18T07:20:00Z'
+const base: MDMDeclarationAssignment = {
+  enrolmentId: id(1),
+  ownership: 'direct',
+  channel: 'device',
+  assignedAt,
+  observationStatus: 'reported',
+  lastReportAt,
+  lastFullReportAt,
+  manifestRecomputeFailedAt: null,
+  evidenceDeviceId: null,
+  deviceName: null,
+  sentAt: null,
+  sentRevisionId: null,
+  reported: null,
+}
+const rows: readonly MDMDeclarationAssignment[] = [
+  {
+    ...base,
+    deviceName: 'Fixture test device',
+    sentAt: '2026-10-13T09:00:00Z',
+    sentRevisionId: item.revisionId,
+    reported: {
+      state: 'invalid',
+      revisionId: item.revisionId,
+      active: false,
+      valid: 'invalid',
+      observedAt,
+      reasons: [
+        {
+          code: 'fixture-refusal',
+          description: 'Setting refused',
+          details: { key: 'Setting' },
+        },
+      ],
+    },
+  },
+  {
+    ...base,
+    enrolmentId: id(2),
+    channel: 'user',
+    reported: {
+      state: 'stale-token',
+      revisionId: id(9),
+      active: true,
+      valid: 'valid',
+      observedAt,
+      reasons: [],
+    },
+  },
+  {
+    ...base,
+    enrolmentId: id(3),
+    sentAt: '2026-10-13T08:00:00Z',
+    sentRevisionId: id(9),
+  },
+]
+const result: MDMDeclarations = {
+  status: mode === 'partial' ? 'partial' : 'complete',
+  readAt,
+  items: [
+    {
+      id: item.id,
+      identifier: item.identifier,
+      class: television ? 'activation' : 'configuration',
+      type: item.type!,
+      origin: dependenciesResponse.activatedBy[0]!.origin,
+      revisionId: mode === 'different-revision' ? id(9) : item.revisionId,
+      configuredAt: item.updatedAt,
+      assignmentsStatus:
+        mode === 'empty' || television
+          ? 'empty'
+          : mode === 'partial'
+            ? 'partial'
+            : 'complete',
+      assignments:
+        mode === 'empty' || television
+          ? []
+          : mode === 'partial'
+            ? [rows[1]!]
+            : mode === 'different-revision'
+              ? [
+                  {
+                    ...base,
+                    reported: {
+                      state: 'matched',
+                      revisionId: id(9),
+                      active: true,
+                      valid: 'valid',
+                      observedAt,
+                      reasons: [],
+                    },
+                  },
+                ]
+              : rows,
+    },
+  ],
+}
+
+document.cookie = '__Host-brewmdm-csrf=fixture-csrf; Path=/; Secure'
+let evidenceReads = 0
+let standingOverlapReads = 0
+let tvAssignmentSaved = false
+let targetReads = 0
+let previousRevisionReads = 0
+let downloadRequests = 0
+let savedDownloadRequests = 0
+const previousProfile = {
+  id: id(10),
+  createdAt: '2026-10-01T06:00:00Z',
+  author: null,
+  reinstall: null,
+}
+const listedProfile = {
+  id: profile.revisionId,
+  createdAt: profile.updatedAt,
+  author: 'Fixture profile author',
+  reinstall: true,
+}
+const cohortReadReleased = new Promise<void>((resolve) => {
+  if (cohortRead === 'ready') {
+    resolve()
+    return
+  }
+  document.addEventListener(
+    'fixture:cohort-read-ready',
+    () => {
+      cohortRead = 'ready'
+      resolve()
+    },
+    { once: true },
+  )
+})
+// No real receiver; every request gets a synthetic response or a refusal.
+window.fetch = async (input, init) => {
+  const url = new URL(String(input), location.href)
+  if (
+    macCohort &&
+    url.pathname.startsWith('/api/v1/mdm/cohorts/') &&
+    init?.method !== undefined &&
+    init.method !== 'GET'
+  ) {
+    document.documentElement.dataset.cohortWrite = init.method
+    return new Response(null, { status: 400 })
+  }
+  switch (url.pathname) {
+    case '/api/v1/mdm/builder/library':
+      return Response.json({
+        ...libraryResponse,
+        items: [
+          mode === 'profile' ||
+          (standing && !declarationAssign) ||
+          withheldProfile ||
+          download ||
+          sweep ||
+          targetRetry
+            ? profile
+            : television
+              ? {
+                  ...item,
+                  targets: { ...item.targets, total: 0, ok: 0 },
+                  worst: 'INFO',
+                  ...(tvAssignmentSaved || recordedAppleTV
+                    ? { standingPlatforms: ['tvos'] }
+                    : {}),
+                }
+              : item,
+        ],
+      })
+    case `/api/v1/mdm/builder/profiles/${profile.revisionId}/revisions`:
+      return Response.json({
+        status: 'partial',
+        identifier: profile.identifier,
+        profile: listedProfile,
+        revisions: [listedProfile, previousProfile],
+      })
+    case `/api/v1/mdm/builder/profiles/${previousProfile.id}/revisions`:
+      if (previousRevisionReads++ === 0)
+        return new Response(null, { status: 503 })
+      return Response.json({
+        status: 'partial',
+        identifier: profile.identifier,
+        profile: previousProfile,
+        revisions: [listedProfile, previousProfile],
+      })
+    case '/api/v1/device-groups':
+      return Response.json({
+        items:
+          mobile || declarationAssign
+            ? [
+                {
+                  id: id(30),
+                  name: 'Fixture exceptions',
+                  description: null,
+                  kind: 'static',
+                  currentRevision: 1,
+                  memberCount: 1,
+                  endpointCount: 0,
+                  createdAt: assignedAt,
+                  updatedAt: assignedAt,
+                  ownership: null,
+                },
+              ]
+            : [],
+        nextCursor: null,
+      })
+    case '/api/v1/mdm/layer-assignments/mobile-preview': {
+      if (!mobile || init?.method !== 'POST' || typeof init.body !== 'string')
+        return new Response(null, { status: 400 })
+      const request = JSON.parse(init.body)
+      if (
+        request.libraryProfileId !== profile.revisionId ||
+        !Array.isArray(request.excludeGroupIds)
+      )
+        return new Response(null, { status: 400 })
+      if (request.excludeGroupIds.length === 0)
+        return Response.json({ eligible: 3, excluded: 0 })
+      if (
+        request.excludeGroupIds.length === 1 &&
+        request.excludeGroupIds[0] === id(30)
+      )
+        return Response.json({ eligible: 2, excluded: 1 })
+      return new Response(null, { status: 400 })
+    }
+    case '/api/v1/mdm/layer-assignments': {
+      if (!standing || init?.method !== 'POST' || typeof init.body !== 'string')
+        return new Response(null, { status: 400 })
+      const body = JSON.parse(init.body)
+      if (
+        body.authoringKind !==
+          (declarationAssign ? 'native-declaration' : 'profile') ||
+        body.selector?.kind !== 'all-devices' ||
+        body.selector?.platform !==
+          (declarationAssign ? declarationPlatform : profilePlatform) ||
+        (mobile || declarationAssign
+          ? body.selector.excludeGroupIds?.length !== 1 ||
+            body.selector.excludeGroupIds[0] !== id(30)
+          : body.selector.excludeGroupIds !== undefined) ||
+        (declarationAssign
+          ? Object.keys(body.claim ?? {}).join() !== 'declarationId' ||
+            body.claim.declarationId !== item.id
+          : body.claim?.libraryProfileId !== profile.revisionId) ||
+        !new Headers(init.headers).has('Idempotency-Key')
+      )
+        return new Response(null, { status: 400 })
+      if (mode === 'declaration-tv-cohort-refused')
+        return Response.json(
+          { error: 'invalid-layer-request', cause: 'standing-profile-route' },
+          { status: 422 },
+        )
+      if (television) tvAssignmentSaved = true
+      return Response.json(
+        { assignmentId: id(21), revision: 1, state: 'evaluation_pending' },
+        { status: 201 },
+      )
+    }
+    case '/api/v1/mdm/group-setting-overlaps': {
+      if (!standing || url.searchParams.get('layerAssignmentId') !== id(21))
+        return new Response(null, { status: 404 })
+      const evaluated =
+        !declarationAssign || (!television && standingOverlapReads++ > 0)
+      const declarationSource = {
+        kind: 'declaration',
+        id: item.id,
+        identifier: item.identifier,
+        name: item.name,
+        type: item.type,
+        key: 'MaximumVirtualDisplays',
+      }
+      return Response.json({
+        payload: declarationAssign
+          ? {
+              kind: 'declaration',
+              id: item.id,
+              identifier: item.identifier,
+              name: item.name,
+            }
+          : {
+              kind: 'profile',
+              id: profile.revisionId,
+              identifier: profile.identifier,
+              name: profile.name,
+            },
+        comparison: 'partial',
+        members: evaluated ? 1 : 0,
+        checked: evaluated ? 1 : 0,
+        unmatched: 0,
+        agentless: 0,
+        held: 0,
+        uncomparable: 0,
+        pending: false,
+        truncated: false,
+        affected:
+          declarationAssign && evaluated
+            ? [
+                {
+                  enrolmentId: id(1),
+                  singleCopyClashes: [],
+                  overlaps: [
+                    {
+                      setting: `${item.type}/MaximumVirtualDisplays`,
+                      sources: [
+                        declarationSource,
+                        {
+                          ...declarationSource,
+                          id: id(22),
+                          identifier: 'com.example.screenshare.group',
+                          name: 'Group screen sharing',
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ]
+            : [],
+        ...(declarationAssign
+          ? {}
+          : {
+              layerIdentityOverlaps: [
+                {
+                  enrolmentId: id(1),
+                  key: `opaque/profile/${profile.identifier}`,
+                  assignmentId: id(21),
+                  assignmentRevision: 1,
+                  otherAssignmentId: id(22),
+                  otherRevision: 2,
+                  otherSelector: 'group',
+                  outcome: 'suppressed',
+                },
+              ],
+            }),
+      })
+    }
+    case '/api/v1/mdm/enrolments': {
+      // The suggestions read every state; without a search they have a next page.
+      const search = url.searchParams.get('search') ?? ''
+      return Response.json({
+        enrolments: sweep
+          ? [id(1), id(2)]
+              .filter((value) => value.includes(search))
+              .map((enrolmentId) => ({
+                enrolmentId,
+                platform: 'macos',
+                modelFamily: 'Mac',
+                osVersion: null,
+                state: 'active',
+                correlation: 'uncorrelated',
+                lastSeenAt: observedAt,
+                createdAt: observedAt,
+                apns: {
+                  lastOutcome: null,
+                  lastOutcomeAt: null,
+                  contactAfterAcceptance: null,
+                },
+                enrolmentType: 'device',
+                supervised: true,
+                ade: false,
+                bootstrapEscrow: 'absent',
+                serialNumber: null,
+              }))
+          : [],
+        nextCursor:
+          sweep && url.searchParams.get('state') === 'all' && search === ''
+            ? id(2)
+            : null,
+      })
+    }
+    case `/api/v1/mdm/profiles/enrolments/${id(1)}`:
+      return Response.json({
+        deliveries: [
+          {
+            id: id(8),
+            profileId: profile.revisionId,
+            profileIdentifier: profile.identifier,
+            profileUuid: id(7),
+            displayName: profile.name,
+            commandUuid: id(11),
+            source: 'raw_upload',
+            requestedAt: assignedAt,
+            payloadTypes: profile.payloadTypes,
+            state: 'queued',
+          },
+          {
+            id: id(12),
+            profileId: id(10),
+            profileIdentifier: profile.identifier,
+            profileUuid: id(13),
+            displayName: profile.name,
+            commandUuid: id(14),
+            source: download ? 'editor_pppc' : 'raw_upload',
+            ...(download ? { downloadAvailable: true } : {}),
+            requestedAt: '2026-10-12T06:00:00Z',
+            payloadTypes: profile.payloadTypes,
+            state: 'failed',
+            status: 'Error',
+            sentAt: '2026-10-12T07:00:00Z',
+            resultReceivedAt: '2026-10-12T08:00:00Z',
+          },
+          {
+            id: id(15),
+            profileId: id(16),
+            profileIdentifier: profile.identifier,
+            profileUuid: id(17),
+            displayName: profile.name,
+            commandUuid: null,
+            source: 'raw_upload',
+            requestedAt: '2026-10-11T07:00:00Z',
+            payloadTypes: profile.payloadTypes,
+            selectedRoute: 'declarative',
+          },
+        ],
+      })
+    case `/api/v1/mdm/profiles/enrolments/${id(1)}/deliveries/${id(12)}/mobileconfig`:
+      if (
+        !download ||
+        new Headers(init?.headers).get('X-CSRF-Token') !== 'fixture-csrf'
+      )
+        return new Response(null, { status: 403 })
+      if (++downloadRequests === 2) {
+        document.documentElement.dataset.profileDownload = 'pending'
+        return new Promise<Response>((_, reject) => {
+          init?.signal?.addEventListener(
+            'abort',
+            () => {
+              document.documentElement.dataset.profileDownload = 'aborted'
+              reject(new DOMException('Request cancelled', 'AbortError'))
+            },
+            { once: true },
+          )
+        })
+      }
+      return new Response('<plist><dict/></plist>\n\n', {
+        headers: {
+          'Content-Type': 'application/x-apple-aspen-config',
+          'Content-Disposition':
+            'attachment; filename="profile-Screen-capture.mobileconfig"',
+        },
+      })
+    case `/api/v1/mdm/profiles/enrolments/${id(2)}`:
+      return download
+        ? Response.json({ deliveries: [] })
+        : new Response(null, { status: 404 })
+    case `/api/v1/mdm/profiles/revisions/${profile.revisionId}/mobileconfig`:
+      if (
+        !download ||
+        url.search !== '' ||
+        init?.credentials !== 'same-origin' ||
+        new Headers(init.headers).get('X-CSRF-Token') !== 'fixture-csrf'
+      )
+        return new Response(null, { status: 403 })
+      if (++savedDownloadRequests > 1)
+        return Response.json({ error: 'not-found' }, { status: 404 })
+      return new Response('<plist><dict>\n</dict></plist>\n', {
+        headers: {
+          'Content-Type': 'application/x-apple-aspen-config',
+          'Content-Disposition':
+            'attachment; filename="profile-Saved-Screen-capture.mobileconfig"',
+        },
+      })
+    case `/api/v1/mdm/profile-targets/${profile.revisionId}`: {
+      if (targetRetry && ++targetReads === 1)
+        return new Response(null, { status: 503 })
+      const second = url.searchParams.get('cursor') === id(1)
+      const target = (enrolment: number, sent: boolean) => ({
+        enrolmentId: id(enrolment),
+        platform: 'macOS',
+        modelFamily: `Fixture Mac ${enrolment}`,
+        deviceName: sent ? 'Fixture named Mac' : null,
+        deliveryId: id(30 + enrolment),
+        revisionId: profile.revisionId,
+        requestedAt: '2026-10-12T06:00:00.000Z',
+        queueState: sent ? 'acknowledged' : 'queued',
+        sentAt: sent ? '2026-10-12T07:00:00.000Z' : null,
+        resultStatus: sent ? 'Acknowledged' : null,
+        resultReceivedAt: sent ? '2026-10-12T08:00:00.000Z' : null,
+        transitionState: null,
+      })
+      return Response.json({
+        profileId: profile.revisionId,
+        profileIdentifier: profile.identifier,
+        readAt,
+        items: targetRetry ? [] : [second ? target(2, false) : target(1, true)],
+        nextCursor: second || targetRetry ? null : id(1),
+      })
+    }
+    case '/api/v1/mdm/declarations':
+      evidenceReads++
+      return mode === 'refused' && evidenceReads === 2
+        ? new Response(null, { status: 403 })
+        : Response.json(result)
+    case '/api/v1/mdm/cohorts/sources':
+      if (cohortRead === 'failed') return new Response(null, { status: 503 })
+      if (cohortRead === 'delayed') await cohortReadReleased
+      return Response.json({
+        asOf: readAt,
+        complete: cohortRead !== 'partial',
+        sources: macCohort
+          ? [
+              {
+                id: cohortSource.id,
+                kind: cohortSource.kind,
+                name: cohortSource.identifier,
+              },
+            ]
+          : [],
+        devices: [],
+        groups: macCohort
+          ? [
+              {
+                id: 'all-macos-devices',
+                name: 'All devices (macOS)',
+                memberCount: null,
+              },
+            ]
+          : [],
+        workloads:
+          macCohort && cohortRead !== 'partial'
+            ? [
+                {
+                  id: id(40),
+                  kind: cohortSource.kind,
+                  revision: '',
+                  sourceId: cohortSource.id,
+                  roles: [],
+                  includeGroups: ['all-macos-devices'],
+                  excludeGroups: [],
+                  exceptions: {},
+                },
+              ]
+            : [],
+      })
+    default:
+      return new Response(null, { status: 404 })
+  }
+}
+
+// The overlap client captures fetch when the page module loads.
+const { ConfigurationDetailPage } = await import('./ConfigurationDetailPage')
+const { ConfigurationLibraryPage } = await import('./ConfigurationLibraryPage')
+const router = createMemoryRouter(
+  [
+    { path: '/library', Component: ConfigurationLibraryPage },
+    {
+      path: '/library/configuration/:family/:configurationId',
+      Component: ConfigurationDetailPage,
+    },
+    {
+      path: `/devices/enrolments/${id(1)}`,
+      element: (
+        <DeviceRecordFrame
+          model={createDeviceRecordModel({
+            source: 'enrolment',
+            id: id(1),
+            title: 'Fixture test device',
+            subtitle: null,
+            platform: 'ipados',
+            facts: [],
+          })}
+          renderTab={(tab) => <p>Fixture device tab: {tab}</p>}
+        />
+      ),
+    },
+  ],
+  { initialEntries: ['/library'] },
+)
+
+createRoot(document.getElementById('root')!).render(
+  <CapabilityProvider
+    role="custom"
+    ownerAuthority={false}
+    capabilities={
+      standing
+        ? [
+            'fleet.read',
+            'operations.read',
+            'operations.create',
+            'device-groups.read',
+          ]
+        : withheldProfile
+          ? ['fleet.read', 'operations.read', 'operations.create']
+          : ['fleet.read', 'operations.read']
+    }
+    sessionIdentity={{}}
+  >
+    <RouterProvider router={router} />
+  </CapabilityProvider>,
+)

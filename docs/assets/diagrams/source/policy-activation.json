@@ -1,0 +1,67 @@
+{
+  "title": "Owner action to audit record",
+  "description": "The console sends the activation to the policy HTTP handler, which checks the browser session and CSRF token and passes a validated request to the policy service. The policy service writes the activation in a transaction and asks the audit appender to use the same transaction. The appender writes the audit record and the outbox intent to PostgreSQL. The policy service then commits and returns an activation receipt to the handler, which responds to the console.",
+  "actors": {
+    "c": "Console",
+    "h": "Policy HTTP handler",
+    "p": "Policy service",
+    "a": "Audit appender",
+    "d": "PostgreSQL"
+  },
+  "kinds": {
+    "c": "accent",
+    "h": "core",
+    "p": "core",
+    "a": "trust",
+    "d": "store"
+  },
+  "steps": [
+    {
+      "from": "c",
+      "to": "h",
+      "text": "Activate baseline"
+    },
+    {
+      "from": "h",
+      "to": "h",
+      "text": "Check browser session and CSRF"
+    },
+    {
+      "from": "h",
+      "to": "p",
+      "text": "Validated activation request"
+    },
+    {
+      "from": "p",
+      "to": "d",
+      "text": "Write activation in transaction"
+    },
+    {
+      "from": "p",
+      "to": "a",
+      "text": "Append in the same transaction"
+    },
+    {
+      "from": "a",
+      "to": "d",
+      "text": "Write audit record and outbox intent"
+    },
+    {
+      "from": "p",
+      "to": "d",
+      "text": "Commit"
+    },
+    {
+      "from": "p",
+      "to": "h",
+      "text": "Activation receipt",
+      "reply": true
+    },
+    {
+      "from": "h",
+      "to": "c",
+      "text": "Response",
+      "reply": true
+    }
+  ]
+}

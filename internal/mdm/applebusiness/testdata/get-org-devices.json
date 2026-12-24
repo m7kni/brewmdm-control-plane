@@ -1,0 +1,22 @@
+{
+  "data": [
+    {
+      "type": "orgDevices",
+      "id": "org-device-1",
+      "attributes": {
+        "serialNumber": "different-serial",
+        "productFamily": "Mac"
+      }
+    }
+  ],
+  "links": {
+    "self": "https://api-business.apple.com/v1/orgDevices",
+    "next": "https://unexpected.invalid/v1/orgDevices?filter[serialNumber]=not-admitted"
+  },
+  "meta": {
+    "paging": {
+      "nextCursor": "fixture+cursor/=",
+      "limit": 100
+    }
+  }
+}

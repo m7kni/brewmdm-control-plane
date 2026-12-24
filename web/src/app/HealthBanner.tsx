@@ -1,0 +1,970 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
+import { StatusWord } from '@m7kni/ui'
+import { Link, useLocation } from 'react-router'
+import {
+  createOwnerApiClient,
+  OwnerApiError,
+  type MaintenanceHealthDomain,
+} from '../admin-api'
+import { useCapabilities } from '../auth/CapabilityContext'
+import { Icon, Timestamp } from '../components'
+import {
+  listNotificationSinks,
+  notificationSinkFailing,
+  type NotificationSink,
+} from '../features/notifications/notifications-api'
+import { appleBusinessSetupHref } from '../features/settings-directory/settings-directory'
+import { ConsoleAPIError } from '../lib/console-api-error'
+import { consoleHref } from '../lib/console-links'
+import type { ConsoleReadOptions } from '../lib/console-poll'
+import { hasCurrentMaintenanceFailure } from '../lib/maintenance-health'
+import { adeTokenRenewalRunbookHref, isRunbookHref } from '../lib/runbook-links'
+import {
+  readFailureCause,
+  type ConnectorRead,
+} from '../features/settings-setup/connector-status'
+import type { ControlPlaneNodes } from '../features/system/nodes-api'
+import {
+  getAdvisoryProviderHealth,
+  getControlPlaneNodes,
+  getCredentialAlarms,
+  getEmergencyAccessEvents,
+  type AdvisoryProviderHealth,
+  type CredentialAlarm,
+  type CredentialAlarmRead,
+  type EmergencyAccessRead,
+} from './platform-health-api'
+import {
+  useShellHealthSource,
+  type RefreshSharedReads,
+} from './shell-health-reads'
+
+export interface PlatformHealthCondition {
+  readonly id: string
+  readonly message: string
+  readonly href: string
+  /** Names the link when "Review" would not say where it leads. */
+  readonly linkLabel?: string
+  /** Present only for an emergency-use event. */
+  readonly occurredAt?: string
+  /** The Audit page containing this emergency event has more results. */
+  readonly moreEmergencyEvents?: boolean
+}
+
+type HealthSource =
+  | 'maintenance'
+  | 'advisory'
+  | 'notification'
+  | 'credential'
+  | 'emergency'
+  | 'nodes'
+
+export function replaceHealthSource(
+  current: readonly PlatformHealthCondition[],
+  source: HealthSource,
+  next: readonly PlatformHealthCondition[],
+  requestId?: number,
+  latestRequestId?: number,
+): readonly PlatformHealthCondition[] {
+  if (requestId !== undefined && requestId !== latestRequestId) return current
+  const prefix = `${source}:`
+  return [...current.filter(({ id }) => !id.startsWith(prefix)), ...next]
+}
+
+export function maintenanceHealthConditions(
+  domains: readonly MaintenanceHealthDomain[],
+): readonly PlatformHealthCondition[] {
+  return domains
+    .filter(
+      (domain) =>
+        domain.dueState === 'overdue' ||
+        domain.leaseState === 'expired' ||
+        hasCurrentMaintenanceFailure(domain) ||
+        domain.backlogState === 'possible',
+    )
+    .map((domain) => ({
+      id: `maintenance:${domain.domain}`,
+      message: `${maintenanceDomainLabel(domain.domain)} maintenance needs attention.`,
+      href: '/settings/system',
+    }))
+}
+
+// Of the registry's warnings, these two mean work is not being done. The
+// others describe an upgrade or a setting and stay on the System page.
+const nodeConditionMessages = {
+  'no-lease-holder': 'No control plane node is running scheduled work.',
+  'superseded-waiting':
+    'A control plane node on an older release is still serving.',
+} as const
+
+/** The reads that must settle and succeed before the strip can say all is well.
+ * The node registry needs the same grant as maintenance health. */
+export function eligibleHealthSources(access: {
+  readonly canReadMaintenance: boolean
+  readonly canReadNotifications: boolean
+  readonly canReadCredentials: boolean
+}): readonly HealthSource[] {
+  return [
+    'advisory',
+    ...(access.canReadMaintenance ? (['maintenance', 'nodes'] as const) : []),
+    ...(access.canReadNotifications ? (['notification'] as const) : []),
+    ...(access.canReadCredentials ? (['credential'] as const) : []),
+  ]
+}
+
+export function nodeHealthConditions(
+  view: Pick<ControlPlaneNodes, 'warnings'>,
+): readonly PlatformHealthCondition[] {
+  return (['no-lease-holder', 'superseded-waiting'] as const)
+    .filter((warning) => view.warnings.includes(warning))
+    .map((warning) => ({
+      id: `nodes:${warning}`,
+      message: nodeConditionMessages[warning],
+      href: '/settings/system',
+    }))
+}
+
+export function advisoryHealthConditions(
+  items: readonly AdvisoryProviderHealth[],
+): readonly PlatformHealthCondition[] {
+  return items
+    .filter(({ status }) => status !== 'healthy')
+    .map((item) => ({
+      id: `advisory:${item.provider}`,
+      message: `${item.provider.toUpperCase()} advisory provider is ${item.status}.`,
+      href: item.remedyPath,
+    }))
+}
+
+export function notificationHealthConditions(
+  items: readonly NotificationSink[],
+): readonly PlatformHealthCondition[] {
+  return items
+    .filter((item) => item.pausedAt !== null || notificationSinkFailing(item))
+    .map((item) => ({
+      id: `notification:${item.id}`,
+      message:
+        item.pausedAt !== null
+          ? `${item.kind} notification destination is paused.`
+          : `${item.kind} notification destination has a delivery failure after its last success.`,
+      href: '/settings/notifications',
+    }))
+}
+
+const credentialAlarmLabels: Record<
+  CredentialAlarm['kind'],
+  {
+    readonly name: string
+    readonly href: string
+    readonly linkLabel?: string
+  }
+> = {
+  // The push certificate row in Settings > Setup carries its one action.
+  'push-certificate': {
+    name: 'MDM push certificate',
+    href: '/settings',
+  },
+  // The console mounts no ADE renewal action: the token is renewed on the
+  // host by path, and the runbook walks through it.
+  'ade-token': {
+    name: 'ADE server token',
+    href: adeTokenRenewalRunbookHref,
+    linkLabel: 'Renewal runbook',
+  },
+  // The chain is renewed wherever the public origins terminate TLS, outside
+  // the console; the System page is the instance's own status surface.
+  'tls-chain': { name: 'TLS certificate chain', href: '/settings/system' },
+  // The replacement key stays in host custody; Setup selects its version.
+  'apple-business-api': {
+    name: 'Apple Business API key',
+    href: appleBusinessSetupHref,
+  },
+  'apps-and-books-token': {
+    name: 'Apps and Books token',
+    href: consoleHref('apps-books-setup'),
+    linkLabel: 'Manage location tokens',
+  },
+}
+const credentialAlarmWindowDays: Record<
+  Exclude<CredentialAlarm['window'], 'expired'>,
+  number
+> = { '60d': 60, '30d': 30, '14d': 14, '7d': 7 }
+
+function credentialExpiryCondition(
+  kind: CredentialAlarm['kind'],
+  window: CredentialAlarm['window'],
+): PlatformHealthCondition {
+  const { name, href, linkLabel } = credentialAlarmLabels[kind]
+  return {
+    id: `credential:${kind}`,
+    message:
+      window === 'expired'
+        ? `${name} has expired.`
+        : `${name} expires within ${credentialAlarmWindowDays[window]} days.`,
+    href,
+    ...(linkLabel === undefined ? {} : { linkLabel }),
+  }
+}
+
+// Use the recorded alarm windows. The mounted Dashboard and strip resolve the
+// push certificate separately because they also have its expiry record.
+export function credentialAlarmHealthConditions(
+  read: CredentialAlarmRead,
+): readonly PlatformHealthCondition[] {
+  return read.alarms.map(({ kind, window }) =>
+    credentialExpiryCondition(kind, window),
+  )
+}
+
+function emergencyHealthConditions({
+  events,
+  hasMore,
+}: EmergencyAccessRead): readonly PlatformHealthCondition[] {
+  return events.map(({ dismissalKey, eventId, occurredAt }) => ({
+    id: `emergency:${dismissalKey}`,
+    message: 'Emergency access used.',
+    href: consoleHref('audit-export', undefined, { eventId }),
+    occurredAt,
+    moreEmergencyEvents: hasMore,
+  }))
+}
+
+type HealthReadState = 'pending' | 'ok' | 'failed' | 'denied'
+
+const pendingHealthReads: Readonly<Record<HealthSource, HealthReadState>> = {
+  maintenance: 'pending',
+  advisory: 'pending',
+  notification: 'pending',
+  credential: 'pending',
+  emergency: 'pending',
+  nodes: 'pending',
+}
+
+/**
+ * The conditions the shell polls for, read once and shared by the top-bar pill
+ * and the strip, so the two can never disagree about what is failing.
+ * `settled` and `unavailable` describe platform checks, not the Audit feed.
+ * Audit availability must not change how connector failures are dismissed.
+ */
+interface PlatformHealthValue {
+  readonly conditions: readonly PlatformHealthCondition[]
+  readonly canReviewPush: boolean
+  readonly settled: boolean
+  readonly unavailable: boolean
+}
+
+const PlatformHealthContext = createContext<
+  | (PlatformHealthValue & { dismissEvents: (ids: readonly string[]) => void })
+  | null
+>(null)
+
+/** Polls the platform health sources and shares the conditions with the shell. */
+export function PlatformHealthProvider({
+  children,
+}: {
+  readonly children: ReactNode
+}) {
+  const { conditions, canReviewPush, settled, unavailable } =
+    usePlatformHealthConditions()
+  const [dismissedEvents, setDismissedEvents] = useState(
+    readDismissedEmergencyEvents,
+  )
+  const dismissEvents = useCallback(
+    (ids: readonly string[]) => {
+      const next = new Set([...dismissedEvents, ...ids])
+      try {
+        sessionDismissalStorage()?.setItem(
+          emergencyDismissalStorageKey,
+          JSON.stringify([...next]),
+        )
+      } catch {
+        // Still dismiss for this page view if session storage is unavailable.
+      }
+      setDismissedEvents(next)
+    },
+    [dismissedEvents],
+  )
+  const value = useMemo(
+    () => ({
+      conditions: conditions.filter(({ id }) => !dismissedEvents.has(id)),
+      canReviewPush,
+      settled,
+      unavailable,
+      dismissEvents,
+    }),
+    [
+      conditions,
+      dismissedEvents,
+      canReviewPush,
+      settled,
+      unavailable,
+      dismissEvents,
+    ],
+  )
+  return <PlatformHealthContext value={value}>{children}</PlatformHealthContext>
+}
+
+/** The session-dismissible strip for the conditions the shell shares. */
+export function HealthBanner() {
+  const health = useContext(PlatformHealthContext)
+  if (health === null) return null
+  return (
+    <DismissibleHealthStrip
+      conditions={health.conditions}
+      canReviewPush={health.canReviewPush}
+      settled={health.settled && !health.unavailable}
+      onDismissEvents={health.dismissEvents}
+    />
+  )
+}
+
+/** The top-bar pill for the conditions the shell shares. */
+export function ShellHealthPill() {
+  const health = useContext(PlatformHealthContext)
+  if (health === null) return null
+  return (
+    <HealthPill
+      conditions={health.conditions}
+      readState={
+        health.unavailable
+          ? 'unavailable'
+          : health.settled
+            ? 'checked'
+            : 'checking'
+      }
+    />
+  )
+}
+
+function usePlatformHealthConditions(): PlatformHealthValue {
+  const { hasCapability, sessionIdentity, deviceGroupScoped } =
+    useCapabilities()
+  const { generation, publish, onRefreshRequest, pushExpiry } =
+    useShellHealthSource()
+  // The location each shared read is issued under: a page that mounts where a
+  // read was already issued needs no second one. The router replaces the
+  // location object on every navigation, so its identity marks one visit.
+  const currentLocation = useLocation()
+  const location = useRef<object>(currentLocation)
+  useLayoutEffect(() => {
+    location.current = currentLocation
+  }, [currentLocation])
+  const canReadMaintenance =
+    !deviceGroupScoped && hasCapability('governance.read')
+  const canReadNotifications =
+    !deviceGroupScoped && hasCapability('notifications.manage')
+  const canReadCredentials = !deviceGroupScoped && hasCapability('fleet.read')
+  const canReadEmergency = !deviceGroupScoped && hasCapability('audit.read')
+  const scope = {
+    sessionIdentity,
+    generation,
+    canReadMaintenance,
+    canReadNotifications,
+    canReadCredentials,
+    canReadEmergency,
+  }
+  const initialHealth = () => ({
+    ...scope,
+    conditions: [] as readonly PlatformHealthCondition[],
+    reads: pendingHealthReads,
+  })
+  const [health, setHealth] = useState(initialHealth)
+  // Reset during render so neither the strip nor the shared reads can display
+  // facts from the previous session or shared-read generation.
+  if (
+    health.generation !== generation ||
+    health.sessionIdentity !== sessionIdentity
+  ) {
+    setHealth(initialHealth())
+  } else if (
+    health.canReadMaintenance !== canReadMaintenance ||
+    health.canReadNotifications !== canReadNotifications ||
+    health.canReadCredentials !== canReadCredentials ||
+    health.canReadEmergency !== canReadEmergency
+  ) {
+    setHealth({
+      conditions: health.conditions.filter(
+        ({ id }) =>
+          (canReadMaintenance ||
+            !(id.startsWith('maintenance:') || id.startsWith('nodes:'))) &&
+          (canReadNotifications || !id.startsWith('notification:')) &&
+          (canReadCredentials || !id.startsWith('credential:')) &&
+          (canReadEmergency || !id.startsWith('emergency:')),
+      ),
+      // A source whose grant changed is read afresh, never carried over.
+      reads: {
+        ...health.reads,
+        ...(health.canReadMaintenance !== canReadMaintenance
+          ? { maintenance: 'pending' as const, nodes: 'pending' as const }
+          : {}),
+        ...(health.canReadNotifications !== canReadNotifications
+          ? { notification: 'pending' as const }
+          : {}),
+        ...(health.canReadCredentials !== canReadCredentials
+          ? { credential: 'pending' as const }
+          : {}),
+        ...(health.canReadEmergency !== canReadEmergency
+          ? { emergency: 'pending' as const }
+          : {}),
+      },
+      ...scope,
+    })
+  }
+
+  // Invalidate queued network callbacks at the commit of an authority change,
+  // rather than waiting for passive effect cleanup.
+  useLayoutEffect(() => {
+    if (deviceGroupScoped) return
+    let active = true
+    const latest: Record<HealthSource, number> = {
+      maintenance: 0,
+      advisory: 0,
+      notification: 0,
+      credential: 0,
+      emergency: 0,
+      nodes: 0,
+    }
+    const pending: Record<HealthSource, boolean> = {
+      maintenance: false,
+      advisory: false,
+      notification: false,
+      credential: false,
+      emergency: false,
+      nodes: false,
+    }
+    const issuedAt: Partial<Record<HealthSource, object>> = {}
+    const refusedThrough: Partial<Record<HealthSource, number>> = {}
+    function updateHealth(update: (current: typeof health) => typeof health) {
+      setHealth((current) =>
+        current.generation === generation &&
+        current.sessionIdentity === sessionIdentity
+          ? update(current)
+          : current,
+      )
+    }
+    // The alarm and sink reads are shared with the connector status pages, so
+    // they never repeat them; each is tagged with the generation (session and
+    // grants) it was issued under.
+    function read<T>(
+      source: HealthSource,
+      promise: Promise<T>,
+      conditionsFor: (value: T) => readonly PlatformHealthCondition[],
+      share?: (read: ConnectorRead<T>) => void,
+    ) {
+      const requestId = ++latest[source]
+      pending[source] = true
+      issuedAt[source] = location.current
+      void promise.then(
+        (value) => {
+          if (requestId === latest[source]) pending[source] = false
+          if (
+            !active ||
+            requestId !== latest[source] ||
+            requestId <= (refusedThrough[source] ?? 0)
+          )
+            return
+          share?.({ kind: 'ready', value })
+          updateHealth((current) => ({
+            ...current,
+            reads: { ...current.reads, [source]: 'ok' },
+            conditions: replaceHealthSource(
+              current.conditions,
+              source,
+              conditionsFor(value),
+              requestId,
+              latest[source],
+            ),
+          }))
+        },
+        (error: unknown) => {
+          if (requestId === latest[source]) pending[source] = false
+          if (!active) return
+          const failure = sharedHealthFailure(error)
+          const denied = failure.kind === 'denied'
+          if (share !== undefined && denied) {
+            // A refusal is authority evidence, not a transient result to be
+            // reordered by the poll counter. Only a fresh read may restore facts.
+            refusedThrough[source] = latest[source]
+          } else if (
+            requestId !== latest[source] ||
+            requestId <= (refusedThrough[source] ?? 0)
+          ) {
+            return
+          }
+          share?.(failure)
+          updateHealth((current) => ({
+            ...current,
+            reads: {
+              ...current.reads,
+              [source]: denied ? 'denied' : 'failed',
+            },
+            conditions: denied
+              ? replaceHealthSource(current.conditions, source, [])
+              : current.conditions,
+          }))
+        },
+      )
+    }
+    const readMaintenance = (options?: ConsoleReadOptions) =>
+      read(
+        'maintenance',
+        createOwnerApiClient()
+          .getMaintenanceHealth(options)
+          .then(({ domains }) => domains),
+        maintenanceHealthConditions,
+        (shared) => publish(generation, 'maintenanceHealth', shared),
+      )
+    const readNotifications = (options?: ConsoleReadOptions) =>
+      read(
+        'notification',
+        listNotificationSinks(options),
+        notificationHealthConditions,
+        (shared) => publish(generation, 'notificationSinks', shared),
+      )
+    const readCredentials = (options?: ConsoleReadOptions) =>
+      read(
+        'credential',
+        getCredentialAlarms(options),
+        credentialAlarmHealthConditions,
+        (shared) => publish(generation, 'alarms', shared),
+      )
+    const refresh = (options?: ConsoleReadOptions) => {
+      if (document.hidden) return
+      // A slow source must neither queue another timer read nor stall the
+      // other sources. A foreground refresh still rechecks authority.
+      const due = (source: HealthSource) =>
+        !options?.background || !pending[source]
+      if (canReadMaintenance && due('maintenance')) readMaintenance(options)
+      if (due('advisory'))
+        read(
+          'advisory',
+          getAdvisoryProviderHealth(options),
+          advisoryHealthConditions,
+        )
+      if (canReadNotifications && due('notification'))
+        readNotifications(options)
+      if (canReadCredentials && due('credential')) readCredentials(options)
+      if (canReadEmergency && due('emergency'))
+        read(
+          'emergency',
+          getEmergencyAccessEvents(options),
+          emergencyHealthConditions,
+        )
+      // The registry needs the same grant as maintenance health.
+      if (canReadMaintenance && due('nodes'))
+        read('nodes', getControlPlaneNodes(options), nodeHealthConditions)
+    }
+    // A page that shows the shared reads asks for them when it mounts. A
+    // read in flight, or one already issued since the last navigation,
+    // answers it: a first load reads once, an in-document visit once more.
+    const stale = (source: HealthSource) =>
+      !pending[source] && issuedAt[source] !== location.current
+    const refreshShared: RefreshSharedReads = (only) => {
+      if (document.hidden) return
+      if (only === 'maintenanceHealth') {
+        if (canReadMaintenance && stale('maintenance')) readMaintenance()
+        return
+      }
+      if (canReadNotifications && stale('notification')) readNotifications()
+      if (canReadCredentials && stale('credential')) readCredentials()
+    }
+    refresh()
+    const removeRefresh = onRefreshRequest(refreshShared)
+    const refreshOnVisibility = () => refresh()
+    const timer = window.setInterval(
+      () => refresh({ background: true }),
+      30_000,
+    )
+    document.addEventListener('visibilitychange', refreshOnVisibility)
+    return () => {
+      active = false
+      removeRefresh()
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', refreshOnVisibility)
+    }
+  }, [
+    canReadMaintenance,
+    canReadNotifications,
+    canReadCredentials,
+    canReadEmergency,
+    deviceGroupScoped,
+    sessionIdentity,
+    generation,
+    publish,
+    onRefreshRequest,
+  ])
+
+  if (deviceGroupScoped) {
+    return {
+      conditions: [],
+      settled: true,
+      unavailable: false,
+      canReviewPush: false,
+    }
+  }
+
+  const visibleConditions = health.conditions.filter(
+    ({ id }) =>
+      (canReadMaintenance ||
+        !(id.startsWith('maintenance:') || id.startsWith('nodes:'))) &&
+      (canReadNotifications || !id.startsWith('notification:')) &&
+      (canReadCredentials || !id.startsWith('credential:')) &&
+      (pushExpiry === null || id !== 'credential:push-certificate') &&
+      (canReadEmergency || !id.startsWith('emergency:')),
+  )
+  const pushWindow = pushExpiry?.window
+  if (canReadCredentials && pushWindow !== undefined)
+    visibleConditions.push(
+      credentialExpiryCondition('push-certificate', pushWindow),
+    )
+  const eligible = eligibleHealthSources({
+    canReadMaintenance,
+    canReadNotifications,
+    canReadCredentials,
+  })
+  return {
+    conditions: visibleConditions,
+    settled: eligible.every((source) => health.reads[source] !== 'pending'),
+    unavailable:
+      (canReadCredentials && typeof pushExpiry?.evidence === 'string') ||
+      eligible.some(
+        (source) =>
+          health.reads[source] === 'failed' ||
+          health.reads[source] === 'denied',
+      ),
+    // device.approve is reserved to the immutable Owner preset, which is the
+    // authority the server's push custody routes require.
+    canReviewPush: hasCapability('device.approve'),
+  }
+}
+
+const healthDismissalStorageKey = 'brewmdm.platform-health.dismissed'
+const emergencyDismissalStorageKey =
+  'brewmdm.platform-health.dismissed-emergency'
+
+function readDismissedEmergencyEvents(): ReadonlySet<string> {
+  try {
+    const stored = sessionDismissalStorage()?.getItem(
+      emergencyDismissalStorageKey,
+    )
+    const keys: unknown = JSON.parse(stored ?? '[]')
+    if (Array.isArray(keys)) {
+      return new Set(
+        keys.filter(
+          (value): value is string =>
+            typeof value === 'string' &&
+            /^emergency:[0-9a-f]{64}$/u.test(value),
+        ),
+      )
+    }
+  } catch {
+    // An unavailable or invalid store has no dismissals.
+  }
+  return new Set()
+}
+
+type HealthDismissalStorage = Pick<
+  Storage,
+  'getItem' | 'setItem' | 'removeItem'
+>
+
+/** One identity for a set of failing conditions: their ids, sorted and joined. */
+export function healthStripKey(
+  conditions: readonly PlatformHealthCondition[],
+): string {
+  return conditions
+    .map(({ id }) => id)
+    .sort()
+    .join('\n')
+}
+
+function sessionDismissalStorage(): HealthDismissalStorage | null {
+  try {
+    return typeof window === 'undefined' ? null : window.sessionStorage
+  } catch {
+    // Storage may be unavailable in a privacy-restricted browser context.
+    return null
+  }
+}
+
+/**
+ * Whether the conditions showing end an earlier dismissal. Once every source
+ * has answered, any different set does. Before that the set is only partly
+ * known, so a subset of what was dismissed proves nothing (each source
+ * publishes on its own): only a condition the dismissal never covered ends it.
+ */
+export function dismissalEnds(
+  dismissedKey: string,
+  key: string,
+  complete: boolean,
+): boolean {
+  if (key === dismissedKey) return false
+  // No conditions is a healthy platform only once every source has answered;
+  // before that it is just the state before the first read.
+  if (key === '') return complete
+  if (complete) return true
+  const dismissed = new Set(dismissedKey.split('\n'))
+  return key.split('\n').some((id) => !dismissed.has(id))
+}
+
+/** The dismissal to hold after the conditions showing are `key`. */
+export function nextDismissedKey(
+  dismissedKey: string | null,
+  key: string,
+  complete: boolean,
+): string | null {
+  return dismissedKey !== null && dismissalEnds(dismissedKey, key, complete)
+    ? null
+    : dismissedKey
+}
+
+export function readDismissedHealthStrip(
+  storage: HealthDismissalStorage | null,
+): string | null {
+  try {
+    return storage?.getItem(healthDismissalStorageKey) ?? null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The strip with a dismiss control. Dismissing hides it for the browser
+ * session, for exactly the set of conditions that was showing: a different
+ * failing set shows it again.
+ */
+export function DismissibleHealthStrip({
+  conditions,
+  canReviewPush = false,
+  settled = true,
+  storage = sessionDismissalStorage(),
+  onDismissEvents,
+}: {
+  readonly conditions: readonly PlatformHealthCondition[]
+  readonly canReviewPush?: boolean
+  /** Every source has answered, so the conditions are the whole set. */
+  readonly settled?: boolean
+  readonly storage?: HealthDismissalStorage | null
+  readonly onDismissEvents?: (ids: readonly string[]) => void
+}) {
+  // An emergency event never ends or shares the general health dismissal.
+  const healthConditions = conditions.filter(
+    ({ occurredAt }) => occurredAt === undefined,
+  )
+  const key = healthStripKey(healthConditions)
+  const [dismissedKey, setDismissedKey] = useState(() =>
+    readDismissedHealthStrip(storage),
+  )
+  const [seenKey, setSeenKey] = useState('')
+  // No conditions is the state before the first read as well as a healthy
+  // one: it ends an earlier dismissal only once every source has settled, so a
+  // failure that recurs after a confirmed healthy interval shows again. Until
+  // then the set may be incomplete (dismissalEnds).
+  const seen = `${settled}|${key}`
+  if (seen !== seenKey) {
+    setSeenKey(seen)
+    const next = nextDismissedKey(dismissedKey, key, settled)
+    if (next !== dismissedKey) setDismissedKey(next)
+  }
+  useEffect(() => {
+    if (dismissedKey !== null) return
+    try {
+      storage?.removeItem(healthDismissalStorageKey)
+    } catch {
+      // Nothing to clear when storage is unavailable.
+    }
+  }, [dismissedKey, storage])
+  // An incomplete subset of what was dismissed stays hidden with it.
+  const hideHealth =
+    key !== '' &&
+    dismissedKey !== null &&
+    !dismissalEnds(dismissedKey, key, settled)
+  const dismissHealth = () => {
+    try {
+      storage?.setItem(healthDismissalStorageKey, key)
+    } catch {
+      // The strip still hides for this page view.
+    }
+    setDismissedKey(key)
+  }
+  return (
+    <HealthStrip
+      conditions={
+        hideHealth
+          ? conditions.filter(({ occurredAt }) => occurredAt !== undefined)
+          : conditions
+      }
+      canReviewPush={canReviewPush}
+      onDismiss={hideHealth || key === '' ? undefined : dismissHealth}
+      onDismissEvents={onDismissEvents}
+    />
+  )
+}
+
+/**
+ * The top-bar platform health pill: one status word, with the count when
+ * something needs attention, always linking to the System settings page.
+ */
+export function HealthPill({
+  conditions,
+  readState = 'checked',
+}: {
+  readonly conditions: readonly PlatformHealthCondition[]
+  /**
+   * Whether the health reads have answered: OK is reserved for a platform
+   * every source confirmed, never for one still being read or unreachable.
+   */
+  readonly readState?: 'checked' | 'checking' | 'unavailable'
+}) {
+  const count = conditions.length
+  const state =
+    count > 0
+      ? ({ status: 'warn', label: 'WARN' } as const)
+      : readState === 'unavailable'
+        ? ({ status: 'info', label: 'Unavailable' } as const)
+        : readState === 'checking'
+          ? ({ status: 'queued', label: 'Checking' } as const)
+          : ({ status: 'ok', label: 'OK' } as const)
+  const note =
+    count > 0 ? `${count} ${count === 1 ? 'needs' : 'need'} attention` : ''
+  return (
+    <Link
+      className="platform-health-pill"
+      to="/settings/system"
+      aria-label={`Platform health ${count || readState === 'checked' ? state.label : state.label.toLowerCase()}${note ? ' ' + note : ''}, open System settings`}
+    >
+      <StatusWord {...state} />
+      {note ? <span className="platform-health-pill__note">{note}</span> : null}
+    </Link>
+  )
+}
+
+/**
+ * The platform health strip: present only while a connector or health check
+ * is failing, and always offering the System settings page that explains it.
+ * It carries a dismiss control when the caller handles dismissal.
+ */
+export function HealthStrip({
+  conditions,
+  canReviewPush = false,
+  onDismiss,
+  onDismissEvents,
+}: {
+  readonly conditions: readonly PlatformHealthCondition[]
+  readonly canReviewPush?: boolean
+  readonly onDismiss?: () => void
+  readonly onDismissEvents?: (ids: readonly string[]) => void
+}) {
+  if (conditions.length === 0) return null
+  const health = conditions.filter(({ occurredAt }) => occurredAt === undefined)
+  const emergency = conditions.filter(
+    ({ occurredAt }) => occurredAt !== undefined,
+  )
+  // Audit returns newest first. Filtering preserves its timestamp and ID order,
+  // including when two event times differ by less than a millisecond.
+  const latest = emergency[0]
+  const count = emergency.length
+  return (
+    <section
+      className="platform-health-banner"
+      aria-labelledby="platform-health-title"
+    >
+      <Icon name="triangle-alert" size={18} />
+      <div>
+        <h2 id="platform-health-title">Platform health needs attention</h2>
+        <ul>
+          {health.map((condition) => (
+            <li key={condition.id}>
+              {condition.message}{' '}
+              {condition.id !== 'credential:push-certificate' ||
+              canReviewPush ? (
+                isRunbookHref(condition.href) ? (
+                  <a
+                    href={condition.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {condition.linkLabel ?? 'Review'}
+                  </a>
+                ) : (
+                  <Link to={condition.href}>
+                    {condition.linkLabel ?? 'Review'}
+                  </Link>
+                )
+              ) : null}
+            </li>
+          ))}
+          {latest?.occurredAt === undefined ? null : (
+            <li>
+              {`${count} emergency access ${count === 1 ? 'event' : 'events'}${latest.moreEmergencyEvents ? ' shown' : ''}. Latest: `}
+              <Timestamp
+                value={{ kind: 'rfc3339', value: latest.occurredAt }}
+              />{' '}
+              <Link to={latest.href}>Open Audit log</Link>
+              {onDismissEvents === undefined ? null : (
+                <>
+                  {' '}
+                  <button
+                    className="platform-health-banner__dismiss"
+                    type="button"
+                    onClick={() =>
+                      onDismissEvents(emergency.map(({ id }) => id))
+                    }
+                  >
+                    {count === 1 ? 'Dismiss alert' : 'Dismiss alerts'}
+                  </button>
+                </>
+              )}
+            </li>
+          )}
+        </ul>
+        <Link to="/settings/system">Open System settings</Link>
+      </div>
+      {onDismiss === undefined ? null : (
+        <button
+          className="platform-health-banner__dismiss"
+          type="button"
+          onClick={onDismiss}
+        >
+          Dismiss
+        </button>
+      )}
+    </section>
+  )
+}
+
+/**
+ * What a failed alarm or sink read shares: a refusal clears the shared value,
+ * as it clears the strip's conditions; any other failure carries its cause.
+ */
+export function sharedHealthFailure(error: unknown): ConnectorRead<never> {
+  return isDeniedHealthRead(error)
+    ? { kind: 'denied' }
+    : { kind: 'failed', cause: readFailureCause(error) }
+}
+
+function isDeniedHealthRead(error: unknown): boolean {
+  const status =
+    error instanceof OwnerApiError
+      ? error.status
+      : error instanceof ConsoleAPIError && error.cause.kind === 'http-status'
+        ? error.cause.status
+        : null
+  return status === 401 || status === 403
+}
+
+function maintenanceDomainLabel(
+  domain: MaintenanceHealthDomain['domain'],
+): string {
+  return domain.replaceAll('_', ' ')
+}

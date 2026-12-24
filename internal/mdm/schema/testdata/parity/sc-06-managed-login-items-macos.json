@@ -1,0 +1,37 @@
+{
+  "id": "sc-06-managed-login-items-macos",
+  "rows": [
+    "SC-06",
+    "P-02"
+  ],
+  "description": "Managed login item rules.",
+  "kind": "profile",
+  "target": {
+    "os": "macOS",
+    "osVersion": "26.4",
+    "channel": "device",
+    "enrollment": "supervised",
+    "scope": "system",
+    "platform": "macos",
+    "modelFamily": "Mac",
+    "supervisionKnown": true,
+    "supervised": true,
+    "ade": false
+  },
+  "payloads": [
+    {
+      "type": "com.apple.servicemanagement",
+      "content": {
+        "Rules": [
+          {
+            "Comment": "example-comment",
+            "RuleType": "BundleIdentifier",
+            "RuleValue": "example-rulevalue",
+            "TeamIdentifier": "EXAMPLETEAM"
+          }
+        ]
+      }
+    }
+  ],
+  "expect": "accept"
+}

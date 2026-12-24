@@ -1,0 +1,32 @@
+{
+  "id": "sc-03-filevault2-ade-macos",
+  "rows": [
+    "SC-03"
+  ],
+  "description": "The full tenant FileVault 2 option set on an ADE Mac, including ForceEnableInSetupAssistant.",
+  "kind": "profile",
+  "target": {
+    "os": "macOS",
+    "osVersion": "26.4",
+    "channel": "device",
+    "enrollment": "supervised",
+    "scope": "system",
+    "platform": "macos",
+    "modelFamily": "Mac",
+    "supervisionKnown": true,
+    "supervised": true,
+    "ade": true
+  },
+  "payloads": [
+    {
+      "type": "com.apple.MCX.FileVault2",
+      "content": {
+        "Defer": false,
+        "Enable": "On",
+        "ForceEnableInSetupAssistant": false,
+        "UseRecoveryKey": true
+      }
+    }
+  ],
+  "expect": "accept"
+}

@@ -1,0 +1,38 @@
+{
+  "id": "p-08-vpn-macos",
+  "rows": [
+    "P-08"
+  ],
+  "description": "Managed VPN with a third-party provider.",
+  "kind": "profile",
+  "target": {
+    "os": "macOS",
+    "osVersion": "26.4",
+    "channel": "device",
+    "enrollment": "supervised",
+    "scope": "system",
+    "platform": "macos",
+    "modelFamily": "Mac",
+    "supervisionKnown": true,
+    "supervised": true,
+    "ade": false
+  },
+  "payloads": [
+    {
+      "type": "com.apple.vpn.managed",
+      "content": {
+        "UserDefinedName": "Parity VPN",
+        "VPNType": "VPN",
+        "VPNSubType": "com.example.parity.vpn",
+        "VPN": {
+          "RemoteAddress": "vpn.example.test",
+          "AuthenticationMethod": "Password",
+          "ProviderBundleIdentifier": "com.example.parity.vpn.provider",
+          "ProviderType": "packet-tunnel",
+          "AuthName": "example-user"
+        }
+      }
+    }
+  ],
+  "expect": "accept"
+}

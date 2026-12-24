@@ -1,0 +1,129 @@
+package thirdpartypatcher
+
+import (
+	"reflect"
+	"slices"
+	"testing"
+
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/thirdpartypatcher/aaprelease"
+)
+
+func TestDefinitionCompatibilityAndReadback(t *testing.T) {
+	pin := aaprelease.Pinned()
+	title := AppAutoPatchTitle{PatcherLabel: "audacity3", TargetBundleIdentifier: "org.audacityteam.audacity", PublisherTeamID: "6ZE93BN9HZ", Install: InstallUpdate}
+	manifest, ok := ReviewedDefinitions(pin, title)
+	if !ok || manifest.CanonicalLabel != "audacity3" || manifest.Source != "https://raw.githubusercontent.com/Installomator/Installomator/429b09884af16d8e26dba14c5573051c2b004df8/" || manifest.Root != "/Library/Application Support/AppAutoPatch/Installomator/" {
+		t.Fatal("missing pinned source")
+	}
+	title.PatcherLabel = "audacity"
+	if alias, ok := ReviewedDefinitions(pin, title); !ok || alias != manifest {
+		t.Fatal("alias did not select the same source")
+	}
+	for _, change := range []func(*AppAutoPatchTitle){
+		func(v *AppAutoPatchTitle) { v.Install = InstallRequire },
+		func(v *AppAutoPatchTitle) { v.TargetBundleIdentifier = "com.example.other" },
+		func(v *AppAutoPatchTitle) { v.PublisherTeamID = "ABCDEFGHIJ" },
+		func(v *AppAutoPatchTitle) { v.PatcherLabel = "audacity4" },
+	} {
+		next := title
+		change(&next)
+		if _, ok := ReviewedDefinitions(pin, next); ok {
+			t.Errorf("accepted mismatched title: %+v", next)
+		}
+	}
+	observed := []DefinitionFile{
+		{"LabelVersionHelper.zsh", 11179, "a9fcbb608f4ce28d8dc7c20b4662728f6dfcde35cc2a3906fbf587c197228aa8"},
+		{"fragments/labels/audacity3.sh", 503, "4d4c30a0ab7dac9ef24df70499c4b3866e799fd1ee402a344d16f6d57e49a8ce"},
+		{"Installomator.sh", 677099, "3ed5d385cd8d4a0d8f61c58ee11d89322f0298ed4700863a62cb13857ff175db"},
+		{"fragments/functions.sh", 43023, "85f8a4cde460a18bef503977563101e73739dc7a238295f828126039cd1ae29b"},
+	}
+	if !MatchesDefinitionReadback(pin, title, observed) {
+		t.Fatal("refused matching unordered inventory")
+	}
+	for i := range observed {
+		bad := slices.Clone(observed)
+		bad[i].SHA256 = "changed"
+		if MatchesDefinitionReadback(pin, title, bad) || MatchesDefinitionReadback(pin, title, slices.Delete(bad, i, i+1)) {
+			t.Fatalf("accepted replacement or missing %s", observed[i].Path)
+		}
+	}
+	stale := append(slices.Clone(observed), DefinitionFile{Path: "fragments/labels/audacity.sh"})
+	if MatchesDefinitionReadback(pin, title, stale) {
+		t.Fatal("accepted overlay with stale label")
+	}
+	other := pin
+	other.Build = "161"
+	if MatchesDefinitionReadback(other, title, observed) {
+		t.Fatal("accepted unreviewed build")
+	}
+	other = pin
+	other.SHA256 = observed[0].SHA256
+	if MatchesDefinitionReadback(other, title, observed) {
+		t.Fatal("accepted installer substitution under same build")
+	}
+	files := map[string][]byte{}
+	for _, f := range observed[1:] {
+		files[f.Path] = make([]byte, f.Size)
+	}
+	if VerifyDefinitionSource(pin, title, files) {
+		t.Fatal("accepted same-sized substitutes")
+	}
+}
+
+// The catalogue takes a package only from its item's publisher, the team that
+// signed the installer. For audacity-macOS-3.7.9-universal.pkg (SHA-256
+// ea15b556a08b8af51344fe872aa2c396aa6f6491e447b4c8f7edc12d7b986cfd) that is
+// 6ZE93BN9HZ. The app in it is signed by 6EPAF2X3PR, which signs no installer,
+// so an item with that publisher could never hold a version to start from.
+func TestReviewedTitleTakesTheTeamThatSignsItsInstaller(t *testing.T) {
+	title := AppAutoPatchTitle{PatcherLabel: "audacity3", TargetBundleIdentifier: "org.audacityteam.audacity", Install: InstallUpdate}
+	for team, want := range map[string]bool{"6ZE93BN9HZ": true, "6EPAF2X3PR": false} {
+		title.PublisherTeamID = team
+		if _, ok := ReviewedDefinitions(aaprelease.Pinned(), title); ok != want {
+			t.Errorf("title published by %s: reviewed = %v, want %v", team, ok, want)
+		}
+	}
+}
+
+func TestDefinitionReviewLocksSourceWithoutActivation(t *testing.T) {
+	limits, err := LoadLimits()
+	if err != nil {
+		t.Fatal(err)
+	}
+	profile, err := renderAppAutoPatchProfile(true, AppAutoPatchSettings{}, true, limits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	values, _ := appAutoPatchPayloads(t, profile, nil)
+	if values["InstallomatorUpdateDisable"] != true || values["SelfUpdateMethod"] != "Disabled" || !reflect.DeepEqual(values["IgnoredLabels"], []any{"*"}) || values["RequiredLabels"] != nil || values["OptionalLabels"] != nil {
+		t.Fatalf("unexpected managed preferences: %+v", values)
+	}
+	manifest := audioDefinitions()
+	p := AppAutoPatchPreview{Release: "4.1.0-160", InstallerSHA256: aaprelease.Pinned().SHA256,
+		Preferences: AppAutoPatchProfileDigest{SHA256: profile.SHA256},
+		Titles:      []AppAutoPatchTitle{{PatcherLabel: "audacity", TargetBundleIdentifier: "org.audacityteam.audacity", PublisherTeamID: "6ZE93BN9HZ", Install: InstallUpdate}},
+	}
+	// Hold the profile and title fixed to isolate the old digest's missing
+	// definition binding. No publication policy may follow a source change.
+	before := p.contentDigest()
+	p.definitions = &manifest
+	p.ContentSHA256 = p.contentDigest()
+	for _, policy := range []string{"fixed", "follow-published"} {
+		a := storedAssignment{AssignmentSummary: AssignmentSummary{ContentSHA256: before, PublicationPolicy: policy}, release: p.Release, installer: p.InstallerSHA256, preferences: profile.SHA256, titles: reviewBindings(p.Titles)}
+		if a.accepts(p) {
+			t.Fatalf("%s promoted planning consent", policy)
+		}
+		a.ContentSHA256 = p.ContentSHA256
+		if !a.accepts(p) {
+			t.Fatalf("%s refused matching manifest", policy)
+		}
+		changed := manifest
+		changed.Files[1].SHA256 = "changed"
+		next := p
+		next.definitions = &changed
+		next.ContentSHA256 = next.contentDigest()
+		if a.accepts(next) {
+			t.Fatalf("%s accepted changed companion bytes", policy)
+		}
+	}
+}

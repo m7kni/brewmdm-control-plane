@@ -1,0 +1,23 @@
+{
+  "format": "brewmdm.macos-security-benchmark.source.v1",
+  "source": {
+    "project": "macOS Security Compliance Project",
+    "repository": "https://github.com/usnistgov/macos_security",
+    "release": "release_27.1",
+    "commit": "ed2c210123db4fa9a195c0e4b065c7832051d328",
+    "baseline": {"path": "src/mscp/data/baselines/macos/800-53r5_moderate_macos_27.0.yaml", "blob": "f2cced65b14f103ed7aedc775e10b15a00e89a96"},
+    "licence": {"id": "CC-BY-4.0", "url": "https://creativecommons.org/licenses/by/4.0/", "file": {"path": "LICENSE.md", "blob": "5170c64674bb1e143138e99b8f9af2c97ebb7526"}},
+    "credits": {"path": "README.md", "blob": "a2c98f5dba041194804304a530442501ed9edc0b"}
+  },
+  "baseline": {
+    "id": "800-53r5_moderate_macos_27.0",
+    "os": "macOS",
+    "version": "27.0",
+    "rules": ["system_settings_firewall_enable", "os_sip_enable", "system_settings_gatekeeper_identified_developers_allowed"]
+  },
+  "rules": [
+    {"id": "system_settings_firewall_enable", "path": "src/mscp/data/rules/system_settings/system_settings_firewall_enable.yaml", "blob": "91f166240f38239759f941c25871a38d97d42e0e", "checkId": "system_settings_firewall_enable"},
+    {"id": "os_sip_enable", "path": "src/mscp/data/rules/os/os_sip_enable.yaml", "blob": "a784b7403ef1b57c8e5020553a06025c5c900576", "checkId": "os_sip_enable"},
+    {"id": "system_settings_gatekeeper_identified_developers_allowed", "path": "src/mscp/data/rules/system_settings/system_settings_gatekeeper_identified_developers_allowed.yaml", "blob": "964092044f3ca5d2c851d9052c60958cd7b79c76", "checkId": "system_settings_gatekeeper_identified_developers_allowed"}
+  ]
+}

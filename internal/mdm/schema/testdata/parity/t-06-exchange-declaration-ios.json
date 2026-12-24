@@ -1,0 +1,32 @@
+{
+  "id": "t-06-exchange-declaration-ios",
+  "rows": [
+    "T-06"
+  ],
+  "description": "Exchange account declaration.",
+  "kind": "declaration",
+  "target": {
+    "os": "iOS",
+    "osVersion": "26.4",
+    "channel": "device",
+    "enrollment": "supervised",
+    "scope": "system",
+    "platform": "ios",
+    "modelFamily": "iPhone",
+    "supervisionKnown": true,
+    "supervised": true,
+    "ade": false
+  },
+  "declaration": {
+    "class": "configuration",
+    "type": "com.apple.configuration.account.exchange",
+    "payload": {
+      "HostName": "mail.example.test",
+      "EnabledProtocolTypes": [
+        "EAS"
+      ],
+      "VisibleName": "Parity mail"
+    }
+  },
+  "expect": "accept"
+}

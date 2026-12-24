@@ -1,0 +1,9 @@
+{
+  "source": "approved Apple lab response (sync readback)",
+  "provenance": "The structure of an Apple lab response, with device identifiers, the assigning account and the profile UUID replaced by synthetic values. No receipt wrappers, headers, binaries, logs or credentials included.",
+  "sha256": {
+    "response.json": "859b84b7520136bfe16f5fd228aa740809564dddd18f4fb33921173013a1e014",
+    "redaction.json": "937870d3ae9f4c658a41a30249a9dadd688032f3e5abd33184bdb01dd6ccfdb1"
+  },
+  "sensitive_fields": "The captured body cursor is replaced with PLACEHOLDER_CURSOR; all request and response headers omitted as declared in redaction.json. Credential and session fields are absent. This is a bounded field check, not an arbitrary-secret absence claim."
+}

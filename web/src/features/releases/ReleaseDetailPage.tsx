@@ -1,0 +1,391 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link, useParams } from 'react-router'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@m7kni/ui'
+import { useCapabilities } from '../../auth/CapabilityContext'
+import {
+  Badge,
+  Button,
+  ConfirmWithBlastRadius,
+  DataErrorState,
+  DataLoadingState,
+  DetailPage,
+  FactList,
+  PageHeader,
+  PermissionState,
+  Timestamp,
+} from '../../components'
+import {
+  ConsoleAPIError,
+  consoleAPIErrorMessage,
+} from '../../lib/console-api-error'
+import { performReleaseTransition } from './release-page-state'
+import { releaseRollup } from './release-presentation'
+import { listFailure } from '../operations/list-query-state'
+import {
+  ReleaseActions,
+  ReleaseRingBreakdown,
+  ReleaseTransitionHistory,
+} from './release-view'
+import {
+  createReleasesApiClient,
+  type ReleaseDetailV1,
+  type ReleasesApiClient,
+} from './releases-api'
+import {
+  CopyIdentifier,
+  downloadVisibleCSV,
+} from '../operations/operations-surface-utils'
+import { EndpointUpdateVariantBadge } from '../endpoint-update-variant'
+import './releases.css'
+
+const defaultReleasesApi = createReleasesApiClient()
+
+export function createReleaseDetailRequestCoordinator() {
+  let release = 0
+  let load = 0
+  let transition = 0
+  return {
+    beginLoad: () => ({ release: ++release, control: ++load }),
+    beginTransition: () => ({ release: ++release, control: ++transition }),
+    isCurrentRelease: (request: number) => request === release,
+    isCurrentLoad: (request: number) => request === load,
+    isCurrentTransition: (request: number) => request === transition,
+    invalidate: () => {
+      release++
+      load++
+      transition++
+    },
+  }
+}
+
+export function releaseRefreshFailureMessage(
+  hasDisplayedRelease: boolean,
+  cause: string,
+): string {
+  if (hasDisplayedRelease)
+    return `Release refresh could not be completed. ${cause} The release already shown remains available; retry when ready.`
+  return `Release could not be loaded. ${cause} Check the shared URL or try again.`
+}
+
+export function ReleaseDetailPage({
+  api = defaultReleasesApi,
+}: {
+  readonly api?: ReleasesApiClient
+}) {
+  const { releaseId } = useParams()
+  const { hasCapability } = useCapabilities()
+  const mayRead = hasCapability('endpoint.update.read')
+  const mayManage = hasCapability('endpoint.update.manage')
+  const [release, setRelease] = useState<ReleaseDetailV1 | null>(null)
+  const [loading, setLoading] = useState(mayRead)
+  const [transitioning, setTransitioning] = useState(false)
+  const [message, setMessage] = useState('')
+  const [failure, setFailure] = useState<ConsoleAPIError | null>(null)
+  const [pendingTransition, setPendingTransition] = useState<
+    'promote' | 'halt' | null
+  >(null)
+  const displayedRelease = useRef<ReleaseDetailV1 | null>(null)
+  const requests = useRef(createReleaseDetailRequestCoordinator())
+
+  const load = useCallback(async () => {
+    if (!mayRead || releaseId === undefined) return
+    const request = requests.current.beginLoad()
+    setRelease((current) => {
+      const retained = retainReleaseForRoute(current, releaseId)
+      displayedRelease.current = retained
+      return retained
+    })
+    setLoading(true)
+    setMessage('')
+    try {
+      const loaded = await api.getRelease(releaseId)
+      if (!requests.current.isCurrentRelease(request.release)) return
+      displayedRelease.current = loaded
+      setRelease(loaded)
+      setFailure(null)
+    } catch (error) {
+      if (!requests.current.isCurrentRelease(request.release)) return
+      const cause =
+        error instanceof ConsoleAPIError
+          ? consoleAPIErrorMessage(error, 'read')
+          : 'Unexpected client failure.'
+      setFailure(listFailure(error))
+      if (displayedRelease.current === null) setRelease(null)
+      setMessage(
+        releaseRefreshFailureMessage(displayedRelease.current !== null, cause),
+      )
+    } finally {
+      if (requests.current.isCurrentLoad(request.control)) setLoading(false)
+    }
+  }, [api, mayRead, releaseId])
+
+  useEffect(() => {
+    void load()
+    return () => {
+      requests.current.invalidate()
+      setLoading(false)
+      setTransitioning(false)
+    }
+  }, [load])
+
+  async function transition(action: 'promote' | 'halt') {
+    if (release === null || !mayManage) return
+    const request = requests.current.beginTransition()
+    setTransitioning(true)
+    setMessage('')
+    try {
+      const result = await performReleaseTransition(api, release, action)
+      if (!requests.current.isCurrentRelease(request.release)) return
+      displayedRelease.current = result.release
+      setRelease(result.release)
+      if (result.desiredStateConfirmed) {
+        setMessage(
+          action === 'promote'
+            ? 'Release state now matches the requested promotion.'
+            : 'Release is now halted.',
+        )
+      } else {
+        const cause =
+          result.cause instanceof ConsoleAPIError
+            ? ` ${consoleAPIErrorMessage(result.cause)}`
+            : ''
+        setMessage(
+          `Release transition could not be confirmed.${cause} The current release state was reloaded; refresh before deciding whether to retry.`,
+        )
+      }
+    } catch (error) {
+      if (!requests.current.isCurrentRelease(request.release)) return
+      const cause =
+        error instanceof ConsoleAPIError
+          ? consoleAPIErrorMessage(error)
+          : 'Unexpected client failure.'
+      setMessage(
+        `Release transition could not be confirmed. ${cause} Refresh the release before deciding whether to retry.`,
+      )
+    } finally {
+      if (requests.current.isCurrentTransition(request.control))
+        setTransitioning(false)
+    }
+  }
+
+  if (!mayRead)
+    return (
+      <div className="console-page">
+        <PageHeader eyebrow="Activity" title="Release detail" />
+        <PermissionState capability="endpoint.update.read" />
+      </div>
+    )
+  const backToReleases = (
+    <Link className="releases-page__back" to="/activity/releases">
+      Back to Agent releases
+    </Link>
+  )
+  if (releaseId === undefined)
+    return (
+      <DetailPage
+        eyebrow="Activity"
+        title="Release detail"
+        actions={backToReleases}
+      >
+        <DataErrorState
+          subject="release"
+          unchanged="The release URL does not contain a release identifier. Return to Agent releases and choose one."
+        />
+      </DetailPage>
+    )
+  if (loading && release === null)
+    return (
+      <DetailPage eyebrow="Activity" title="Release detail">
+        <DataLoadingState label="Loading release" />
+      </DetailPage>
+    )
+  if (release === null)
+    return (
+      <DetailPage
+        eyebrow="Activity"
+        title="Release detail"
+        actions={backToReleases}
+      >
+        <DataErrorState
+          subject="release"
+          failure={failure ?? undefined}
+          capability="endpoint.update.read"
+          unchanged="Check the shared URL or try again."
+          action={
+            <Button variant="outline" size="sm" onClick={() => void load()}>
+              Try again
+            </Button>
+          }
+        />
+      </DetailPage>
+    )
+
+  const rollup = releaseRollup(release)
+  return (
+    <Tabs defaultValue="rings">
+      <DetailPage
+        eyebrow="Agent release"
+        title={release.version}
+        actions={
+          <>
+            {backToReleases}
+            <Button
+              variant="secondary"
+              onClick={() => void load()}
+              disabled={loading}
+            >
+              Refresh
+            </Button>
+            <ReleaseActions
+              release={release}
+              mayManage={mayManage}
+              busy={transitioning}
+              onPromote={() => setPendingTransition('promote')}
+              onHalt={() => setPendingTransition('halt')}
+            />
+            <Button
+              variant="secondary"
+              disabled={release.transitionHistory.length === 0}
+              onClick={() =>
+                downloadVisibleCSV(
+                  `release-${release.id}-transitions.csv`,
+                  ['Ring', 'From state', 'To state', 'Reason', 'Occurred at'],
+                  release.transitionHistory.map((entry) => [
+                    entry.ring,
+                    entry.fromState,
+                    entry.toState,
+                    entry.reason,
+                    entry.occurredAt,
+                  ]),
+                )
+              }
+            >
+              Download visible CSV
+            </Button>
+          </>
+        }
+        facts={
+          <FactList
+            label="Release facts"
+            items={[
+              {
+                key: 'status',
+                label: 'Status',
+                value: (
+                  <Badge
+                    dot
+                    tone={
+                      rollup.state === 'complete'
+                        ? 'success'
+                        : rollup.state === 'halted'
+                          ? 'danger'
+                          : rollup.state === 'active'
+                            ? 'info'
+                            : 'neutral'
+                    }
+                  >
+                    Release: {rollup.label}
+                  </Badge>
+                ),
+              },
+              {
+                key: 'variant',
+                label: 'Agent update variant',
+                value: (
+                  <EndpointUpdateVariantBadge
+                    variant={release.endpointUpdateVariant}
+                  />
+                ),
+              },
+              {
+                key: 'created',
+                label: 'Created',
+                value: (
+                  <Timestamp
+                    value={{ kind: 'rfc3339', value: release.createdAt }}
+                  />
+                ),
+              },
+              {
+                key: 'id',
+                label: 'Release ID',
+                value: <CopyIdentifier label="release ID" value={release.id} />,
+              },
+            ]}
+          />
+        }
+        tabs={
+          <TabsList variant="line" aria-label="Release detail">
+            <TabsTrigger value="rings">Rollout rings</TabsTrigger>
+            <TabsTrigger value="history">
+              Transition history {release.transitionHistory.length}
+            </TabsTrigger>
+          </TabsList>
+        }
+      >
+        {message ? (
+          <p
+            className="releases-page__partial"
+            role={message.includes('was recorded') ? 'status' : 'alert'}
+          >
+            {message}
+          </p>
+        ) : null}
+        <TabsContent value="rings" className="pt-3">
+          <ReleaseRingBreakdown release={release} />
+        </TabsContent>
+        <TabsContent value="history" className="pt-3">
+          <ReleaseTransitionHistory release={release} />
+        </TabsContent>
+      </DetailPage>
+      <ConfirmWithBlastRadius
+        open={pendingTransition !== null}
+        {...releaseTransitionConfirmation(
+          pendingTransition ?? 'promote',
+          release,
+        )}
+        busy={transitioning}
+        onCancel={() => setPendingTransition(null)}
+        onConfirm={() => {
+          const action = pendingTransition
+          if (action === null) return
+          setPendingTransition(null)
+          void transition(action)
+        }}
+      />
+    </Tabs>
+  )
+}
+
+/**
+ * What the transition dialogs say. Both are reversible rollout controls: a halt
+ * is lifted by promoting again, so neither asks for a typed confirmation, which
+ * is kept for actions that destroy data.
+ */
+export function releaseTransitionConfirmation(
+  action: 'promote' | 'halt',
+  release: { readonly id: string; readonly version: string },
+) {
+  const halt = action === 'halt'
+  return {
+    title: halt ? 'Halt release' : 'Promote release',
+    actionLabel: halt ? 'Halt release' : 'Promote release',
+    object: { kind: 'Release', name: `${release.version} (${release.id})` },
+    blastRadius: halt
+      ? 'Every device not yet updated by this release.'
+      : 'Every device assigned to the next rollout ring.',
+    impact: {
+      kind: 'fleet-change' as const,
+      description: halt
+        ? 'No new agent update assignments will be admitted until rollout state changes again.'
+        : 'The next ring becomes eligible for agent update assignment.',
+    },
+  }
+}
+
+export function retainReleaseForRoute(
+  release: ReleaseDetailV1 | null,
+  releaseId: string,
+): ReleaseDetailV1 | null {
+  return release?.id === releaseId ? release : null
+}

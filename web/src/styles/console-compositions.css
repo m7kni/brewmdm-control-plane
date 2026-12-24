@@ -1,0 +1,443 @@
+.console-severity {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--severity-tone);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+.console-severity__ladder {
+  display: flex;
+  gap: calc(var(--space-1) / 2);
+}
+
+.console-severity__ladder > span {
+  width: calc(var(--space-1) * 1.25);
+  height: calc(var(--space-1) * 2.75);
+  background: color-mix(
+    in oklab,
+    var(--color-fg-default) 14%,
+    var(--meter-background)
+  );
+}
+
+.console-severity__ladder > [data-filled='true'] {
+  background: var(--severity-tone);
+}
+
+.console-meter {
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--color-fg-default);
+}
+
+.console-meter p {
+  margin: var(--space-2) 0;
+}
+.console-meter__track {
+  display: flex;
+  height: var(--space-2);
+  overflow: hidden;
+  border-radius: var(--radius-full);
+  background: color-mix(
+    in oklab,
+    var(--color-fg-default) 14%,
+    var(--meter-background)
+  );
+}
+.console-meter__track > span {
+  height: 100%;
+}
+.console-meter ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  list-style: none;
+  padding: 0;
+}
+
+.console-empty,
+.console-permission {
+  padding: var(--space-12) var(--space-4);
+  color: var(--color-fg-muted);
+  font-size: var(--font-size-sm);
+}
+.console-permission {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+.console-freshness,
+.ui-confirm__escape {
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-xs);
+  color: var(--color-fg-muted);
+}
+.ui-confirm__escape {
+  margin-right: auto;
+}
+.ui-confirm__blast-radius {
+  padding: var(--space-4);
+  background: var(--color-bg-surface);
+  color: var(--color-fg-default);
+}
+.ui-confirm__typed {
+  display: grid;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+}
+
+/* Console confirmation composition, not an override of a published primitive. */
+@media (max-width: 56.25rem) {
+  .ui-confirm {
+    align-items: end;
+    padding: 0;
+  }
+  .ui-confirm .ui-dialog {
+    width: 100%;
+    max-height: 95dvh;
+    border-radius: var(--radius-overlay) var(--radius-overlay) 0 0;
+  }
+  .ui-confirm .ui-dialog__actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .ui-confirm .ui-dialog__actions [data-slot='button'] {
+    width: 100%;
+    min-height: var(--space-12);
+  }
+}
+
+/* Page archetypes: PageHeader, ListPage, DetailPage, FactList, CreateDialog. */
+.console-page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+.console-page-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+.console-page-header__text {
+  flex: 1 1 calc(var(--space-16) * 5);
+  min-width: 0;
+}
+.console-page-header__eyebrow {
+  margin: 0;
+  color: var(--color-bg-accent);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+}
+.console-page-header__title-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-1);
+}
+.console-page-header__title {
+  min-width: 0;
+  margin: 0;
+  color: var(--color-fg-default);
+  font-family: var(--font-family-sans);
+  font-size: clamp(var(--font-size-2xl), 3vw, calc(2 * var(--font-size-xl)));
+  font-weight: var(--font-weight-bold);
+  letter-spacing: -0.035em;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+.console-page-header__description {
+  max-width: 52rem;
+  margin: var(--space-1) 0 0;
+  color: var(--color-fg-soft);
+  line-height: 1.5;
+}
+.console-page-header__actions,
+.console-list-page__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.console-list-page__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+.console-list-page__filters {
+  flex: 1 1 calc(var(--space-16) * 4);
+  min-width: 0;
+}
+.console-list-page__filters input,
+.console-list-page__filters select {
+  max-width: 100%;
+}
+.console-list-page__collection,
+.console-detail-page__body,
+.console-detail-page__tabs {
+  min-width: 0;
+}
+/* Panels, tables and notes that follow one another need space between them. A
+   page's own margins still win. */
+:where(.console-list-page__collection, .console-detail-page__body) > * + * {
+  margin-block-start: var(--space-4);
+}
+
+.console-fact-list {
+  display: grid;
+  grid-template-columns:
+    minmax(auto, calc(var(--space-16) * 3))
+    minmax(0, 1fr);
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+}
+.console-fact-list__row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+}
+.console-fact-list dt {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--color-fg-soft);
+  font-size: var(--font-size-sm);
+}
+.console-fact-list dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.console-create-dialog__form {
+  display: grid;
+  gap: var(--space-4);
+}
+.console-create-dialog__error {
+  margin: 0;
+  color: var(--color-status-fail);
+}
+
+/* Keep the editable column at the form measure while showing its live preview. */
+.console-v2-shell__content[data-workspace='form']:has(.organisation-page) {
+  max-width: var(--console-content-max);
+  container-type: inline-size;
+}
+
+.organisation-page__editor {
+  display: grid;
+  grid-template-columns: minmax(0, var(--console-form-measure));
+  align-items: start;
+  gap: var(--space-4);
+}
+
+.organisation-page__editor > .ui-panel {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.organisation-page__editor h2 {
+  font-size: var(--font-size-xl);
+}
+
+.organisation-page__editor > .ui-panel + .ui-panel {
+  background: var(--color-bg-hover);
+}
+
+@container (min-width: 56rem) {
+  .organisation-page__editor {
+    grid-template-columns: minmax(0, var(--console-form-measure)) minmax(
+        23rem,
+        2fr
+      );
+    gap: var(--space-6);
+  }
+}
+
+/* Table options. Each applies only when its prop is set. */
+.console-table--sticky [data-slot='table-container'] {
+  max-height: var(
+    --console-table-max-height,
+    calc(100dvh - var(--space-16) * 4)
+  );
+  overflow: auto;
+}
+.console-table--sticky [data-slot='table-head'] {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--color-bg-surface);
+  box-shadow: inset 0 calc(var(--console-hairline) * -1) 0
+    var(--color-border-default);
+}
+.console-table--dense [data-slot='table-head'],
+.console-table--dense [data-slot='table-cell'] {
+  padding-block: var(--space-1);
+}
+.console-table--row-link [data-slot='table-body'] [data-slot='table-row'] {
+  position: relative;
+}
+.console-table--row-link [data-slot='table-row']:hover {
+  cursor: pointer;
+}
+.console-table__row-link::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+}
+.console-table--row-link
+  [data-slot='table-cell']
+  :is(a, button, input, select, textarea, label, summary, [tabindex]):not(
+    .console-table__row-link
+  ) {
+  position: relative;
+  z-index: 1;
+}
+
+@media (max-width: 63.99rem) {
+  .console-table__col--from-desktop {
+    display: none;
+  }
+}
+
+@media (max-width: 39.99rem) {
+  .console-table__col--from-tablet {
+    display: none;
+  }
+  .console-table--cards [data-slot='table-container'] {
+    max-height: none;
+    overflow: visible;
+  }
+  /* The table is a block in card mode. A table-caption box would form an
+     anonymous table and wrap its text at the caption's minimum width. */
+  .console-table--cards [data-slot='table-caption'] {
+    display: block;
+    padding-inline: var(--space-3);
+  }
+  .console-table--cards [data-slot='table'],
+  .console-table--cards [data-slot='table-body'],
+  .console-table--cards [data-slot='table-body'] [data-slot='table-row'],
+  .console-table--cards [data-slot='table-cell'] {
+    display: block;
+    width: 100%;
+  }
+  .console-table--cards [data-slot='table-body'] [data-slot='table-row'] {
+    /* The published row height is a fixed height once the row is a block. */
+    height: auto;
+    min-height: var(--row-narrow);
+    padding: var(--space-3);
+  }
+  .console-table--cards [data-slot='table-cell'] {
+    padding: var(--space-1) 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .console-table--cards [data-slot='table-cell'][data-label] {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap: var(--space-2);
+  }
+  .console-table--cards [data-slot='table-cell'][data-label]::before {
+    color: var(--color-fg-soft);
+    content: attr(data-label);
+  }
+  .console-table--cards [data-slot='table-cell'].console-table__primary {
+    display: block;
+    font-weight: var(--font-weight-semibold);
+  }
+  .console-table--cards
+    [data-slot='table-cell'].console-table__primary::before {
+    content: none;
+  }
+  /* Card rows keep every fact, whatever the column's table breakpoint. */
+  .console-table--cards
+    [data-slot='table-cell'].console-table__col--from-tablet,
+  .console-table--cards
+    [data-slot='table-cell'].console-table__col--from-desktop {
+    display: grid;
+  }
+  /* The header row becomes a strip of the sort controls. */
+  .console-table--cards [data-slot='table-header'] {
+    display: block;
+  }
+  .console-table--cards [data-slot='table-header']:not(:has([data-sortable])) {
+    display: none;
+  }
+  .console-table--cards [data-slot='table-header'] [data-slot='table-row'] {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    height: auto;
+    padding: var(--space-2) var(--space-3);
+  }
+  .console-table--cards [data-slot='table-head'] {
+    display: none;
+    position: static;
+    height: auto;
+    padding: 0;
+    box-shadow: none;
+  }
+  .console-table--cards [data-slot='table-head'][data-sortable] {
+    display: block;
+  }
+  .console-create-dialog {
+    align-items: end;
+    padding: 0;
+  }
+  .console-create-dialog .ui-dialog {
+    width: 100%;
+    max-height: 95dvh;
+    border-radius: var(--radius-overlay) var(--radius-overlay) 0 0;
+  }
+}
+
+/* Compact and tablet: toolbars wrap, tab strips scroll, filters take a row. */
+.console-detail-page__tabs [role='tablist'] {
+  max-width: 100%;
+  overflow-x: auto;
+  flex-wrap: nowrap;
+  justify-content: flex-start;
+}
+.console-detail-page__tabs [role='tab'] {
+  flex: none;
+}
+
+@media (max-width: 56.1875rem) {
+  .console-page-header__actions,
+  .console-list-page__actions {
+    max-width: 100%;
+  }
+  .console-list-page__filters {
+    flex-basis: 100%;
+  }
+}
+
+@media (max-width: 39.99rem) {
+  .console-page-header__text {
+    flex-basis: 100%;
+  }
+  .console-page-header__actions,
+  .console-list-page__actions {
+    width: 100%;
+  }
+  .console-list-page__toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .console-list-page__filters {
+    flex: none;
+    width: 100%;
+  }
+  .console-list-page__filters input:not([type='checkbox'], [type='radio']),
+  .console-list-page__filters select {
+    width: 100%;
+  }
+}

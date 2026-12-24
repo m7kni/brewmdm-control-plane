@@ -1,0 +1,73 @@
+{
+  "formatVersion": 1,
+  "cases": [
+    {
+      "name": "unset",
+      "contact": {
+        "organisationName": "",
+        "helpDeskName": "",
+        "supportEmail": "",
+        "supportPhone": "",
+        "supportLink": ""
+      },
+      "lines": []
+    },
+    {
+      "name": "complete",
+      "contact": {
+        "organisationName": "Example Ltd",
+        "helpDeskName": "Example IT",
+        "supportEmail": "help@example.test",
+        "supportPhone": "+44 20 7946 0000",
+        "supportLink": "https://help.example.test/mac"
+      },
+      "lines": [
+        "Example Ltd uses BrewMDM to manage its devices.",
+        "Need help? Contact Example IT.",
+        "Email: help@example.test",
+        "Phone: +44 20 7946 0000",
+        "Help: https://help.example.test/mac"
+      ]
+    },
+    {
+      "name": "organisation only",
+      "contact": {
+        "organisationName": "Example Ltd",
+        "helpDeskName": "",
+        "supportEmail": "",
+        "supportPhone": "",
+        "supportLink": ""
+      },
+      "lines": [
+        "Example Ltd uses BrewMDM to manage its devices."
+      ]
+    },
+    {
+      "name": "phone only",
+      "contact": {
+        "organisationName": "",
+        "helpDeskName": "",
+        "supportEmail": "",
+        "supportPhone": "0800 00 1066",
+        "supportLink": ""
+      },
+      "lines": [
+        "Need help? Contact your help desk.",
+        "Phone: 0800 00 1066"
+      ]
+    },
+    {
+      "name": "help desk only",
+      "contact": {
+        "organisationName": "",
+        "helpDeskName": "Example IT",
+        "supportEmail": "",
+        "supportPhone": "",
+        "supportLink": ""
+      },
+      "lines": [
+        "Need help? Contact Example IT."
+      ]
+    }
+  ]
+}

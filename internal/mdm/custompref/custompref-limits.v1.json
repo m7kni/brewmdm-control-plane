@@ -1,0 +1,15 @@
+{
+  "formatVersion": 1,
+  "domainBytes": 253,
+  "domainLabelBytes": 63,
+  "domainLabelsMinimum": 2,
+  "displayNameBytes": 1024,
+  "profileIdentifierBytes": 1024,
+  "nestingDepth": 16,
+  "dictionaryKeys": 256,
+  "arrayItems": 1024,
+  "totalValues": 4096,
+  "keyBytes": 256,
+  "stringBytes": 16384,
+  "payloadBytes": 262144
+}

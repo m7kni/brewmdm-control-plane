@@ -1,0 +1,116 @@
+name: Go test environment
+description: >-
+  The single definition of what a Go race test job needs: the protocol checkout, a Go build
+  cache, Docker reached the way the tests expect, Go and just. It runs on a self-hosted runner, which
+  can keep a cache on its host, and on a GitHub-hosted runner, which restores the cache go-test-cache.yml
+  saved. Used by go-test-fast and go-test-race in ci.yml and by the race and repository-reader jobs in
+  nightly-full.yml. The caller checks out the source first, because this local action is read from
+  that checkout.
+
+inputs:
+  cache-mode:
+    description: Use race for Go tests, plain for builds, or none for different compiler settings.
+    required: false
+    default: race
+
+outputs:
+  cache-key:
+    description: Exact Go compiler key.
+    value: ${{ steps.compiler.outputs.cache-key }}
+  cache-hit:
+    description: Whether this compiler archive was restored.
+    value: ${{ steps.compiler.outputs.cache-hit }}
+  testcontainers-session-id:
+    description: Unique Testcontainers session for the caller's final container sweep.
+    value: ${{ steps.testcontainers.outputs.session-id }}
+
+runs:
+  using: composite
+  steps:
+    # The protocol pin sites in this file count with those in ci.yml (AGENTS.md, "Protocol pin").
+    - name: Check out protocol dependency
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        repository: m7kni/brewmdm-protocol
+        ref: 6db5c3cda055ebb513e7e8233df8672ff34fd1dc
+        path: .private-dependencies/protocol
+        persist-credentials: false
+    - name: Use the pool cache for Go
+      id: pool-cache
+      if: ${{ runner.environment != 'github-hosted' }}
+      shell: bash
+      run: |
+        d=/opt/zoomies-cache/go
+        if mkdir -p "$d/mod" "$d/build" 2>/dev/null && [ -w "$d/mod" ] && [ -w "$d/build" ]; then
+          printf '%s\n' 'GOMODCACHE=/opt/zoomies-cache/go/mod' 'GOCACHE=/opt/zoomies-cache/go/build' >> "$GITHUB_ENV"
+          echo "used=true" >> "$GITHUB_OUTPUT"
+        fi
+    # A self-hosted runner can share its host's Docker daemon, so
+    # testcontainers publishes PostgreSQL on the Docker bridge gateway, not on localhost. Tests that
+    # start brewmdmd hand it that URL, and brewmdmd accepts a plaintext database only on localhost,
+    # 127.0.0.1 or postgres. Naming the gateway postgres keeps that rule intact.
+    # A GitHub-hosted runner has its own daemon and reaches PostgreSQL on localhost.
+    - name: Reach the host's Docker daemon as postgres
+      if: ${{ runner.environment != 'github-hosted' }}
+      shell: bash
+      run: |
+        gw=$(awk '$2 == "00000000" { print $3; exit }' /proc/net/route)
+        gw=$(printf '%d.%d.%d.%d' "0x${gw:6:2}" "0x${gw:4:2}" "0x${gw:2:2}" "0x${gw:0:2}")
+        echo "$gw postgres" | sudo tee -a /etc/hosts >/dev/null
+        echo "TESTCONTAINERS_HOST_OVERRIDE=postgres" >> "$GITHUB_ENV"
+        echo "postgres is $gw"
+    # Script parameter tests run the shells a Mac runs (#2938), and the runner image has no zsh.
+    - name: Install zsh
+      shell: bash
+      run: command -v zsh >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends zsh; }
+    # The pool cache already holds the module and build caches; saving them to the Actions cache as
+    # well would only upload them again.
+    - name: Set up Go
+      if: ${{ steps.pool-cache.outputs.used == 'true' }}
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+      with:
+        go-version-file: go.mod
+        cache: false
+    # Discovery lists packages without downloading the test archive.
+    - name: Set up Go with the shared build cache
+      id: compiler
+      if: ${{ steps.pool-cache.outputs.used != 'true' }}
+      uses: ./.github/actions/go-build-cache
+      with:
+        mode: ${{ github.job == 'go-test-scope' && 'none' || inputs.cache-mode }}
+    - name: Install just
+      if: ${{ runner.environment == 'github-hosted' }}
+      uses: rknightion/.github/.github/actions/setup-just@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0
+    - name: Verify just comes from the runner image
+      if: ${{ runner.environment != 'github-hosted' }}
+      shell: bash
+      run: |
+        command -v just >/dev/null 2>&1 || { echo "::error::just missing from the runner image"; exit 1; }
+        just_path="$(command -v just)"
+        [ "$just_path" = /usr/local/bin/just ] || { echo "::error::just on PATH is ${just_path}, not the runner image's /usr/local/bin/just"; exit 1; }
+        echo "$(just --version) (from the runner image)"
+    - name: Download Go modules
+      shell: bash
+      run: just _ci-go-deps </dev/null
+    - name: Cache the test database image
+      if: ${{ github.job != 'go-test-scope' && github.job != 'compile' }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        image=$(sed -n 's/^const PostgresImage = "\([^"]*\)"$/\1/p' internal/testdb/harness.go)
+        [[ "$image" == docker.io/library/postgres:* ]]
+        timeout -k 5 15 docker image inspect "$image" >/dev/null 2>&1 ||
+          timeout -k 5 60 docker pull "$image" || timeout -k 5 60 docker pull "$image"
+    # The gate shutdown helper and its Linux fixtures deliberately use the runner's Python.
+    - name: Record the Linux gate shutdown interpreter
+      shell: bash
+      run: python3 --version
+    # TestMain still stops its own containers. With Ryuk off, the caller's final step removes any
+    # survivors. Testcontainers Go labels containers with this session ID even with Ryuk disabled.
+    - name: Register this job's Testcontainers session
+      id: testcontainers
+      shell: bash
+      run: |
+        read -r session_id < /proc/sys/kernel/random/uuid
+        echo 'TESTCONTAINERS_RYUK_DISABLED=true' >> "$GITHUB_ENV"
+        printf 'session-id=%s\n' "$session_id" >> "$GITHUB_OUTPUT"

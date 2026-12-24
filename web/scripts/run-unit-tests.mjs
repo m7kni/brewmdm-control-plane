@@ -1,0 +1,198 @@
+import {
+  existsSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from 'node:fs'
+import { availableParallelism, tmpdir } from 'node:os'
+import { dirname, join, relative, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { spawnSync } from 'node:child_process'
+
+const exclusions = {}
+const serverTest = 'test/p1-wire-server.test.mjs'
+const serialPattern =
+  /\bchromium\b|@playwright\/test|\.listen\(|import\s*\{[^}]*\bpreview\b[^}]*\}\s*from\s*['"]vite['"]/
+const skippedDirectories = new Set([
+  'node_modules',
+  'e2e',
+  'test-results',
+  'playwright-report',
+])
+
+export function isSerialTestSource(source) {
+  return serialPattern.test(source)
+}
+
+export function partitionTests(root, files) {
+  const parallel = []
+  const serial = []
+  for (const file of files) {
+    if (file === serverTest) continue
+    const source = readFileSync(join(root, file), 'utf8')
+    if (isSerialTestSource(source)) serial.push(file)
+    else parallel.push(file)
+  }
+  return { parallel, serial }
+}
+
+export function unitTestConcurrency(cpus = availableParallelism()) {
+  return Math.min(Math.max(cpus, 2), 8)
+}
+
+export function browserTestConcurrency(cpus = availableParallelism()) {
+  return Math.min(Math.max(Math.floor(cpus / 2), 2), 4)
+}
+
+export async function warmViteDepsCache(root, viteCacheRoot) {
+  if (
+    !existsSync(join(root, 'vite.config.ts')) ||
+    !existsSync(join(root, 'src', 'main.tsx')) ||
+    !existsSync(join(root, 'node_modules', 'vite'))
+  ) {
+    return undefined
+  }
+  const seedDir = join(viteCacheRoot, 'seed')
+  const depsDir = join(seedDir, 'deps')
+  const metadataPath = join(depsDir, '_metadata.json')
+  const { createServer } = await import('vite')
+  const server = await createServer({
+    root,
+    cacheDir: seedDir,
+    logLevel: 'silent',
+    server: { host: '127.0.0.1', port: 0, ws: false, hmr: false },
+  })
+  try {
+    await server.listen()
+    const address = server.httpServer?.address()
+    if (!address || typeof address === 'string') return undefined
+    await fetch(`http://127.0.0.1:${address.port}/src/main.tsx`)
+    await server.waitForRequestsIdle()
+    for (let i = 0; i < 50 && !existsSync(metadataPath); i++) {
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, 100))
+    }
+  } finally {
+    await server.close()
+  }
+  return existsSync(metadataPath) ? depsDir : undefined
+}
+
+export function discoverTests(root, excluded = exclusions) {
+  const files = []
+  const foundExclusions = new Set()
+  function walk(dir) {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name)
+      if (entry.isDirectory()) {
+        if (
+          !skippedDirectories.has(entry.name) &&
+          !entry.name.startsWith('.tmp-adherence-')
+        )
+          walk(path)
+      } else if (entry.isFile() && /\.test\.[^.]+$/.test(entry.name)) {
+        const name = relative(root, path).split('\\').join('/')
+        if (!/\.test\.(mjs|ts)$/.test(name))
+          throw new Error(`Unsupported test file: ${name}`)
+        if (Object.hasOwn(excluded, name)) foundExclusions.add(name)
+        else files.push(name)
+      }
+    }
+  }
+  walk(root)
+  for (const name of Object.keys(excluded)) {
+    if (!foundExclusions.has(name))
+      throw new Error(`Missing excluded test file: ${name}`)
+  }
+  return files.sort()
+}
+
+async function main() {
+  const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+  const files = discoverTests(root)
+  if (!files.includes(serverTest))
+    throw new Error(`Missing required test file: ${serverTest}`)
+  let { parallel, serial } = partitionTests(root, files)
+  if (parallel.length === 0 && serial.length === 0)
+    throw new Error('No unit tests found')
+  if (process.argv.slice(2).length === 1 && process.argv[2] === '--list') {
+    console.log(files.join('\n'))
+    return
+  }
+  let runServer = true
+  if (process.argv.length !== 2) {
+    const shard = /^--shard=([1-9]\d*)\/([1-9]\d*)$/.exec(process.argv[2])
+    if (!shard || process.argv.length !== 3)
+      throw new Error(
+        'Usage: run-unit-tests.mjs [--list | --shard=INDEX/COUNT]',
+      )
+    const index = Number(shard[1])
+    const count = Number(shard[2])
+    if (index > count || count > files.length)
+      throw new Error('Invalid test shard')
+    // Discovery sorts the paths. Deal browser and ordinary files separately
+    // so each runner gets a share of both, regardless of filesystem order.
+    const selected = (_, i) => i % count === index - 1
+    parallel = parallel.filter(selected)
+    serial = serial.filter(selected)
+    runServer = index === 1
+    if (!runServer && !parallel.length && !serial.length)
+      throw new Error('Empty test shard')
+  }
+  const runs = runServer
+    ? [['--experimental-vm-modules', '--test', serverTest]]
+    : []
+  if (parallel.length > 0) {
+    runs.push([
+      '--test',
+      `--test-concurrency=${unitTestConcurrency()}`,
+      '--experimental-strip-types',
+      ...parallel,
+    ])
+  }
+  if (serial.length > 0) {
+    runs.push([
+      '--test',
+      `--test-concurrency=${browserTestConcurrency()}`,
+      '--experimental-strip-types',
+      ...serial,
+    ])
+  }
+  const viteCacheRoot = mkdtempSync(join(tmpdir(), 'brewmdm-vite-test-'))
+  try {
+    const viteCacheSeed =
+      serial.length > 0
+        ? await warmViteDepsCache(root, viteCacheRoot)
+        : undefined
+    const childEnv = {
+      ...process.env,
+      BREWMDM_VITE_TEST_CACHE_ROOT: viteCacheRoot,
+      ...(viteCacheSeed ? { BREWMDM_VITE_TEST_CACHE_SEED: viteCacheSeed } : {}),
+    }
+    for (const args of runs) {
+      const result = spawnSync(process.execPath, args, {
+        cwd: root,
+        env: childEnv,
+        stdio: 'inherit',
+      })
+      if (result.error) throw result.error
+      // Run every pass so a parallel failure cannot hide the browser/listening tests.
+      if (result.status !== 0 && !process.exitCode)
+        process.exitCode = result.status ?? 1
+    }
+  } finally {
+    rmSync(viteCacheRoot, { recursive: true, force: true })
+  }
+}
+
+if (
+  process.argv[1] &&
+  resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+) {
+  try {
+    await main()
+  } catch (error) {
+    console.error(error.message)
+    process.exitCode = 1
+  }
+}

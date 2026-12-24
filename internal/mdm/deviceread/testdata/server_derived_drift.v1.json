@@ -1,0 +1,768 @@
+{
+  "cases": [
+    {
+      "name": "agreeing report, before the deploy",
+      "manifest": {
+        "Declarations": {
+          "Activations": [],
+          "Configurations": [
+            {
+              "Identifier": "com.example.sent",
+              "ServerToken": "one"
+            }
+          ],
+          "Assets": [],
+          "Management": []
+        },
+        "DeclarationsToken": "manifest"
+      },
+      "reported": {
+        "activations": [],
+        "configurations": [
+          {
+            "identifier": "com.example.sent",
+            "server-token": "one",
+            "active": true,
+            "valid": "valid"
+          }
+        ],
+        "assets": [],
+        "management": []
+      },
+      "channel": {
+        "assignedCount": 1,
+        "drift": "converged",
+        "declarations": [
+          {
+            "identifier": "com.example.sent",
+            "class": "configuration",
+            "state": "matched",
+            "active": true,
+            "valid": "valid",
+            "reasonCodes": []
+          }
+        ]
+      },
+      "verdict": "in-sync",
+      "compliance": "passing"
+    },
+    {
+      "name": "the deploy adds the server's declaration, not fetched yet",
+      "manifest": {
+        "Declarations": {
+          "Activations": [],
+          "Configurations": [
+            {
+              "Identifier": "com.example.sent",
+              "ServerToken": "one"
+            }
+          ],
+          "Assets": [],
+          "Management": [
+            {
+              "Identifier": "com.brewmdm.server-capabilities",
+              "ServerToken": "current"
+            }
+          ]
+        },
+        "DeclarationsToken": "manifest"
+      },
+      "reported": {
+        "activations": [],
+        "configurations": [
+          {
+            "identifier": "com.example.sent",
+            "server-token": "one",
+            "active": true,
+            "valid": "valid"
+          }
+        ],
+        "assets": [],
+        "management": []
+      },
+      "channel": {
+        "assignedCount": 1,
+        "drift": "converged",
+        "declarations": [
+          {
+            "identifier": "com.example.sent",
+            "class": "configuration",
+            "state": "matched",
+            "active": true,
+            "valid": "valid",
+            "reasonCodes": []
+          },
+          {
+            "identifier": "com.brewmdm.server-capabilities",
+            "class": "management",
+            "state": "pending",
+            "active": null,
+            "valid": null,
+            "reasonCodes": []
+          }
+        ]
+      },
+      "verdict": "in-sync",
+      "compliance": "passing"
+    },
+    {
+      "name": "fetched and valid",
+      "manifest": {
+        "Declarations": {
+          "Activations": [],
+          "Configurations": [
+            {
+              "Identifier": "com.example.sent",
+              "ServerToken": "one"
+            }
+          ],
+          "Assets": [],
+          "Management": [
+            {
+              "Identifier": "com.brewmdm.server-capabilities",
+              "ServerToken": "current"
+            }
+          ]
+        },
+        "DeclarationsToken": "manifest"
+      },
+      "reported": {
+        "activations": [],
+        "configurations": [
+          {
+            "identifier": "com.example.sent",
+            "server-token": "one",
+            "active": true,
+            "valid": "valid"
+          }
+        ],
+        "assets": [],
+        "management": [
+          {
+            "identifier": "com.brewmdm.server-capabilities",
+            "server-token": "current",
+            "active": false,
+            "valid": "valid"
+          }
+        ]
+      },
+      "channel": {
+        "assignedCount": 1,
+        "drift": "converged",
+        "declarations": [
+          {
+            "identifier": "com.example.sent",
+            "class": "configuration",
+            "state": "matched",
+            "active": true,
+            "valid": "valid",
+            "reasonCodes": []
+          },
+          {
+            "identifier": "com.brewmdm.server-capabilities",
+            "class": "management",
+            "state": "matched",
+            "active": false,
+            "valid": "valid",
+            "reasonCodes": []
+          }
+        ]
+      },
+      "verdict": "in-sync",
+      "compliance": "passing"
+    },
+    {
+      "name": "fetched and reported invalid",
+      "manifest": {
+        "Declarations": {
+          "Activations": [],
+          "Configurations": [
+            {
+              "Identifier": "com.example.sent",
+              "ServerToken": "one"
+            }
+          ],
+          "Assets": [],
+          "Management": [
+            {
+              "Identifier": "com.brewmdm.server-capabilities",
+              "ServerToken": "current"
+            }
+          ]
+        },
+        "DeclarationsToken": "manifest"
+      },
+      "reported": {
+        "activations": [],
+        "configurations": [
+          {
+            "identifier": "com.example.sent",
+            "server-token": "one",
+            "active": true,
+            "valid": "valid"
+          }
+        ],
+        "assets": [],
+        "management": [
+          {
+            "identifier": "com.brewmdm.server-capabilities",
+            "server-token": "current",
+            "active": false,
+            "valid": "invalid"
+          }
+        ]
+      },
+      "channel": {
+        "assignedCount": 1,
+        "drift": "drifting",
+        "declarations": [
+          {
+            "identifier": "com.example.sent",
+            "class": "configuration",
+            "state": "matched",
+            "active": true,
+            "valid": "valid",
+            "reasonCodes": []
+          },
+          {
+            "identifier": "com.brewmdm.server-capabilities",
+            "class": "management",
+            "state": "invalid",
+            "active": false,
+            "valid": "invalid",
+            "reasonCodes": []
+          }
+        ]
+      },
+      "verdict": "drifting",
+      "compliance": "failing"
+    },
+    {
+      "name": "a later deploy revises it, the new revision not fetched yet",
+      "manifest": {
+        "Declarations": {
+          "Activations": [],
+          "Configurations": [
+            {
+              "Identifier": "com.example.sent",
+              "ServerToken": "one"
+            }
+          ],
+          "Assets": [],
+          "Management": [
+            {
+              "Identifier": "com.brewmdm.server-capabilities",
+              "ServerToken": "current"
+            }
+          ]
+        },
+        "DeclarationsToken": "manifest"
+      },
+      "reported": {
+        "activations": [],
+        "configurations": [
+          {
+            "identifier": "com.example.sent",
+            "server-token": "one",
+            "active": true,
+            "valid": "valid"
+          }
+        ],
+        "assets": [],
+        "management": [
+          {
+            "identifier": "com.brewmdm.server-capabilities",
+            "server-token": "earlier",
+            "active": false,
+            "valid": "valid"
+          }
+        ]
+      },
+      "channel": {
+        "assignedCount": 1,
+        "drift": "converged",
+        "declarations": [
+          {
+            "identifier": "com.example.sent",
+            "class": "configuration",
+            "state": "matched",
+            "active": true,
+            "valid": "valid",
+            "reasonCodes": []
+          },
+          {
+            "identifier": "com.brewmdm.server-capabilities",
+            "class": "management",
+            "state": "stale-token",
+            "active": false,
+            "valid": "valid",
+            "reasonCodes": []
+          }
+        ]
+      },
+      "verdict": "in-sync",
+      "compliance": "passing"
+    },
+    {
+      "name": "the earlier revision was reported invalid",
+      "manifest": {
+        "Declarations": {
+          "Activations": [],
+          "Configurations": [
+            {
+              "Identifier": "com.example.sent",
+              "ServerToken": "one"
+            }
+          ],
+          "Assets": [],
+          "Management": [
+            {
+              "Identifier": "com.brewmdm.server-capabilities",
+              "ServerToken": "current"
+            }
+          ]
+        },
+        "DeclarationsToken": "manifest"
+      },
+      "reported": {
+        "activations": [],
+        "configurations": [
+          {
+            "identifier": "com.example.sent",
+            "server-token": "one",
+            "active": true,
+            "valid": "valid"
+          }
+        ],
+        "assets": [],
+        "management": [
+          {
+            "identifier": "com.brewmdm.server-capabilities",
+            "server-token": "earlier",
+            "active": false,
+            "valid": "invalid"
+          }
+        ]
+      },
+      "channel": {
+        "assignedCount": 1,
+        "drift": "drifting",
+        "declarations": [
+          {
+            "identifier": "com.example.sent",
+            "class": "configuration",
+            "state": "matched",
+            "active": true,
+            "valid": "valid",
+            "reasonCodes": []
+          },
+          {
+            "identifier": "com.brewmdm.server-capabilities",
+            "class": "management",
+            "state": "stale-token",
+            "active": false,
+            "valid": "invalid",
+            "reasonCodes": []
+          }
+        ]
+      },
+      "verdict": "drifting",
+      "compliance": "failing"
+    },
+    {
+      "name": "an assigned declaration drifts beside it",
+      "manifest": {
+        "Declarations": {
+          "Activations": [],
+          "Configurations": [
+            {
+              "Identifier": "com.example.sent",
+              "ServerToken": "one"
+            }
+          ],
+          "Assets": [],
+          "Management": [
+            {
+              "Identifier": "com.brewmdm.server-capabilities",
+              "ServerToken": "current"
+            }
+          ]
+        },
+        "DeclarationsToken": "manifest"
+      },
+      "reported": {
+        "activations": [],
+        "configurations": [
+          {
+            "identifier": "com.example.sent",
+            "server-token": "one",
+            "active": false,
+            "valid": "valid"
+          }
+        ],
+        "assets": [],
+        "management": []
+      },
+      "channel": {
+        "assignedCount": 1,
+        "drift": "drifting",
+        "declarations": [
+          {
+            "identifier": "com.example.sent",
+            "class": "configuration",
+            "state": "inactive",
+            "active": false,
+            "valid": "valid",
+            "reasonCodes": []
+          },
+          {
+            "identifier": "com.brewmdm.server-capabilities",
+            "class": "management",
+            "state": "pending",
+            "active": null,
+            "valid": null,
+            "reasonCodes": []
+          }
+        ]
+      },
+      "verdict": "drifting",
+      "compliance": "failing"
+    },
+    {
+      "name": "an assigned management declaration not fetched yet",
+      "manifest": {
+        "Declarations": {
+          "Activations": [],
+          "Configurations": [],
+          "Assets": [],
+          "Management": [
+            {
+              "Identifier": "com.example.properties",
+              "ServerToken": "one"
+            }
+          ]
+        },
+        "DeclarationsToken": "manifest"
+      },
+      "reported": {
+        "activations": [],
+        "configurations": [],
+        "assets": [],
+        "management": []
+      },
+      "channel": {
+        "assignedCount": 1,
+        "drift": "drifting",
+        "declarations": [
+          {
+            "identifier": "com.example.properties",
+            "class": "management",
+            "state": "pending",
+            "active": null,
+            "valid": null,
+            "reasonCodes": []
+          }
+        ]
+      },
+      "verdict": "drifting",
+      "compliance": "failing"
+    },
+    {
+      "name": "another class under the same identifier",
+      "manifest": {
+        "Declarations": {
+          "Activations": [],
+          "Configurations": [
+            {
+              "Identifier": "com.brewmdm.server-capabilities",
+              "ServerToken": "one"
+            }
+          ],
+          "Assets": [],
+          "Management": []
+        },
+        "DeclarationsToken": "manifest"
+      },
+      "reported": {
+        "activations": [],
+        "configurations": [],
+        "assets": [],
+        "management": []
+      },
+      "channel": {
+        "assignedCount": 1,
+        "drift": "drifting",
+        "declarations": [
+          {
+            "identifier": "com.brewmdm.server-capabilities",
+            "class": "configuration",
+            "state": "pending",
+            "active": null,
+            "valid": null,
+            "reasonCodes": []
+          }
+        ]
+      },
+      "verdict": "drifting",
+      "compliance": "failing"
+    },
+    {
+      "name": "nothing assigned, not fetched yet",
+      "manifest": {
+        "Declarations": {
+          "Activations": [],
+          "Configurations": [],
+          "Assets": [],
+          "Management": [
+            {
+              "Identifier": "com.brewmdm.server-capabilities",
+              "ServerToken": "current"
+            }
+          ]
+        },
+        "DeclarationsToken": "manifest"
+      },
+      "reported": {
+        "activations": [],
+        "configurations": [],
+        "assets": [],
+        "management": []
+      },
+      "channel": {
+        "assignedCount": 0,
+        "drift": "converged",
+        "declarations": [
+          {
+            "identifier": "com.brewmdm.server-capabilities",
+            "class": "management",
+            "state": "pending",
+            "active": null,
+            "valid": null,
+            "reasonCodes": []
+          }
+        ]
+      },
+      "verdict": "not-targeted",
+      "compliance": null
+    },
+    {
+      "name": "nothing assigned, fetched and valid",
+      "manifest": {
+        "Declarations": {
+          "Activations": [],
+          "Configurations": [],
+          "Assets": [],
+          "Management": [
+            {
+              "Identifier": "com.brewmdm.server-capabilities",
+              "ServerToken": "current"
+            }
+          ]
+        },
+        "DeclarationsToken": "manifest"
+      },
+      "reported": {
+        "activations": [],
+        "configurations": [],
+        "assets": [],
+        "management": [
+          {
+            "identifier": "com.brewmdm.server-capabilities",
+            "server-token": "current",
+            "active": false,
+            "valid": "valid"
+          }
+        ]
+      },
+      "channel": {
+        "assignedCount": 0,
+        "drift": "converged",
+        "declarations": [
+          {
+            "identifier": "com.brewmdm.server-capabilities",
+            "class": "management",
+            "state": "matched",
+            "active": false,
+            "valid": "valid",
+            "reasonCodes": []
+          }
+        ]
+      },
+      "verdict": "not-targeted",
+      "compliance": null
+    },
+    {
+      "name": "nothing assigned, revised since it was fetched",
+      "manifest": {
+        "Declarations": {
+          "Activations": [],
+          "Configurations": [],
+          "Assets": [],
+          "Management": [
+            {
+              "Identifier": "com.brewmdm.server-capabilities",
+              "ServerToken": "current"
+            }
+          ]
+        },
+        "DeclarationsToken": "manifest"
+      },
+      "reported": {
+        "activations": [],
+        "configurations": [],
+        "assets": [],
+        "management": [
+          {
+            "identifier": "com.brewmdm.server-capabilities",
+            "server-token": "earlier",
+            "active": false,
+            "valid": "valid"
+          }
+        ]
+      },
+      "channel": {
+        "assignedCount": 0,
+        "drift": "converged",
+        "declarations": [
+          {
+            "identifier": "com.brewmdm.server-capabilities",
+            "class": "management",
+            "state": "stale-token",
+            "active": false,
+            "valid": "valid",
+            "reasonCodes": []
+          }
+        ]
+      },
+      "verdict": "not-targeted",
+      "compliance": null
+    },
+    {
+      "name": "nothing assigned, reported invalid",
+      "manifest": {
+        "Declarations": {
+          "Activations": [],
+          "Configurations": [],
+          "Assets": [],
+          "Management": [
+            {
+              "Identifier": "com.brewmdm.server-capabilities",
+              "ServerToken": "current"
+            }
+          ]
+        },
+        "DeclarationsToken": "manifest"
+      },
+      "reported": {
+        "activations": [],
+        "configurations": [],
+        "assets": [],
+        "management": [
+          {
+            "identifier": "com.brewmdm.server-capabilities",
+            "server-token": "current",
+            "active": false,
+            "valid": "invalid"
+          }
+        ]
+      },
+      "channel": {
+        "assignedCount": 0,
+        "drift": "drifting",
+        "declarations": [
+          {
+            "identifier": "com.brewmdm.server-capabilities",
+            "class": "management",
+            "state": "invalid",
+            "active": false,
+            "valid": "invalid",
+            "reasonCodes": []
+          }
+        ]
+      },
+      "verdict": "drifting",
+      "compliance": "failing"
+    },
+    {
+      "name": "nothing assigned, never reported",
+      "manifest": {
+        "Declarations": {
+          "Activations": [],
+          "Configurations": [],
+          "Assets": [],
+          "Management": [
+            {
+              "Identifier": "com.brewmdm.server-capabilities",
+              "ServerToken": "current"
+            }
+          ]
+        },
+        "DeclarationsToken": "manifest"
+      },
+      "reported": null,
+      "channel": {
+        "assignedCount": 0,
+        "drift": "unreported",
+        "declarations": [
+          {
+            "identifier": "com.brewmdm.server-capabilities",
+            "class": "management",
+            "state": "pending",
+            "active": null,
+            "valid": null,
+            "reasonCodes": []
+          }
+        ]
+      },
+      "verdict": "not-targeted",
+      "compliance": null
+    },
+    {
+      "name": "assigned, never reported",
+      "manifest": {
+        "Declarations": {
+          "Activations": [],
+          "Configurations": [
+            {
+              "Identifier": "com.example.sent",
+              "ServerToken": "one"
+            }
+          ],
+          "Assets": [],
+          "Management": [
+            {
+              "Identifier": "com.brewmdm.server-capabilities",
+              "ServerToken": "current"
+            }
+          ]
+        },
+        "DeclarationsToken": "manifest"
+      },
+      "reported": null,
+      "channel": {
+        "assignedCount": 1,
+        "drift": "unreported",
+        "declarations": [
+          {
+            "identifier": "com.example.sent",
+            "class": "configuration",
+            "state": "pending",
+            "active": null,
+            "valid": null,
+            "reasonCodes": []
+          },
+          {
+            "identifier": "com.brewmdm.server-capabilities",
+            "class": "management",
+            "state": "pending",
+            "active": null,
+            "valid": null,
+            "reasonCodes": []
+          }
+        ]
+      },
+      "verdict": "unreported",
+      "compliance": "unknown"
+    }
+  ]
+}

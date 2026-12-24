@@ -1,0 +1,27 @@
+# Go test packages whose tests read repository files that are not Go sources of the module and
+# not under db/: documentation, console sources, workflows, the justfile, root files.
+#
+# `just test-go-scope` adds these packages when a change touches a path outside the Go tree: such a
+# path cannot change the result of any test outside this list. The nightly runs them all
+# (`just test-go-repo-readers`).
+#
+# How the list was made (20 November 2026): every test binary of the module was built and run with
+# Go's own test input log (-test.testlogfile), which records each file and directory a test opens
+# or stats. A package is listed when its log names a path inside the repository, outside its own
+# directory, that is not under internal/, cmd/, tools/, api/ or db/ and is not go.mod, go.sum or
+# sqlc.yaml. A new test that reads such a path belongs here; until it is added, a change to that
+# path alone would not run it in CI.
+github.com/m7kni/brewmdm-control-plane/internal/authz
+github.com/m7kni/brewmdm-control-plane/internal/config
+github.com/m7kni/brewmdm-control-plane/internal/dependencyedge
+github.com/m7kni/brewmdm-control-plane/internal/gaterecipe
+github.com/m7kni/brewmdm-control-plane/internal/httpapi
+github.com/m7kni/brewmdm-control-plane/internal/mdm
+github.com/m7kni/brewmdm-control-plane/internal/mdm/baseline
+github.com/m7kni/brewmdm-control-plane/internal/mdm/declarative/withdrawcallers
+github.com/m7kni/brewmdm-control-plane/internal/mdm/deviceread
+github.com/m7kni/brewmdm-control-plane/internal/mdm/layering
+github.com/m7kni/brewmdm-control-plane/internal/mdm/profiles
+github.com/m7kni/brewmdm-control-plane/internal/mdm/schema
+github.com/m7kni/brewmdm-control-plane/internal/policy
+github.com/m7kni/brewmdm-control-plane/internal/schema

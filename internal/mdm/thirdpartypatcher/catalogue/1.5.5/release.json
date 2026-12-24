@@ -1,0 +1,1620 @@
+{
+  "formatVersion": 1,
+  "tag": "1.5.5",
+  "revision": "b3c6af2aeb9cd1c574e8a0b90568843fff0bd674",
+  "released": true,
+  "package": {
+    "name": "Third_Party_Patcher-1.5.5.pkg",
+    "bytes": 25378032,
+    "sha256": "7649357aad84cd5f227b9ddf18ae64e8bddb7ef19d2d12a56f09e5d9ae090721",
+    "identifier": "com.gilburns.patcher",
+    "version": "1.5.5"
+  },
+  "files": [
+    {
+      "path": "LICENSE",
+      "bytes": 1066,
+      "sha256": "5236faccd0917365c2becee86e00ca9cb225e5797669ef7307aaea11cc952c85"
+    },
+    {
+      "path": "ProfileManifest/com.gilburns.patcher.plist",
+      "bytes": 83721,
+      "sha256": "16d8fca7a534b40355e8ac33b8c887a0f3014d3b6112e5f2f4d9e63a93f68ca0"
+    },
+    {
+      "path": "MDM Examples/com.gilburns.patcher.plist",
+      "bytes": 2377,
+      "sha256": "d21ca35486c2645581a0603b523d7721bc806ed59f2654c2e5be37cf7fd853c0"
+    },
+    {
+      "path": "MDM Examples/com.gilburns.patcher.xml",
+      "bytes": 1965,
+      "sha256": "47c901d8f36312cbb3210f823c06fcd4ceef0164f632d1dc288294a042359576"
+    },
+    {
+      "path": "MDM Examples/PatcherNotifier Notifications.mobileconfig",
+      "bytes": 2153,
+      "sha256": "96a98c775b72e0984906ec9afc57d8ba060486e6f49f31e55e6415ec8cc509e8"
+    },
+    {
+      "path": "PPPC/Available Software_PPPC.mobileconfig",
+      "bytes": 1738,
+      "sha256": "ee2d3483d769198f5e8ba8b568bf254b3a95ede3fd4b5dcb7ac5f9f025e55853"
+    },
+    {
+      "path": "Shared/Preferences.swift",
+      "bytes": 35282,
+      "sha256": "890bd23a2bb48c81aac9ec3514030af77f1855036454d59de6586489c2c29f0d"
+    }
+  ],
+  "binaries": [
+    {
+      "path": "Applications/Available Software.app/Contents/MacOS/Available Software",
+      "bytes": 5179904,
+      "sha256": "83a3f703cb5547ad022cc4d0210fcdb8de0cf3c77e2b034a457de3e8f1118cd9",
+      "identifier": "com.gilburns.AvailableSoftware",
+      "team": "G4MQ57TVLE"
+    },
+    {
+      "path": "usr/local/bin/tpp/PatcherMenu.app/Contents/MacOS/PatcherMenu",
+      "bytes": 1757056,
+      "sha256": "a825a8872a5262edbd783ae722814d0d5af4f37b8f26509e07f6a798480c01fa",
+      "identifier": "com.gilburns.PatcherMenu",
+      "team": "G4MQ57TVLE"
+    },
+    {
+      "path": "usr/local/bin/tpp/PatcherNotifier.app/Contents/MacOS/PatcherNotifier",
+      "bytes": 620944,
+      "sha256": "8c1f1fe5106832351d99174b40dc2241c934fb4e855778424c5bdf0d722c85ab",
+      "identifier": "com.gilburns.PatcherNotifier",
+      "team": "G4MQ57TVLE"
+    },
+    {
+      "path": "usr/local/bin/tpp/patcher",
+      "bytes": 5596112,
+      "sha256": "cac6d5b4e01d00bb81f238487c2942a917d4858af0bad48c4275a78568183bf5",
+      "identifier": "patcher",
+      "team": "G4MQ57TVLE"
+    },
+    {
+      "path": "usr/local/bin/tpp/patcherreport",
+      "bytes": 1035280,
+      "sha256": "6dcd54a5aa9267c989acc79767d9ca317cabda4cb9034c4648db33dd55bf1e87",
+      "identifier": "patcherreport",
+      "team": "G4MQ57TVLE"
+    },
+    {
+      "path": "usr/local/bin/tpp/patcherscheduler",
+      "bytes": 1482240,
+      "sha256": "ed835047c9e9171fc68de5cdfc9035e35151d0f8dfbd3e95b9d58cb2cbd357ea",
+      "identifier": "patcherscheduler",
+      "team": "G4MQ57TVLE"
+    }
+  ],
+  "keys": [
+    {
+      "name": "AddToDockOnSelfServiceInstall",
+      "type": "boolean",
+      "manifestType": "boolean",
+      "manifestDefault": true,
+      "sourceDefault": "true",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "Available Software"
+      ]
+    },
+    {
+      "name": "AggressivePatchDayDeferral",
+      "type": "boolean",
+      "manifestType": "boolean",
+      "manifestDefault": true,
+      "sourceDefault": "true",
+      "appMinimum": "1.1.0",
+      "layout": true,
+      "readBy": [
+        "patcher"
+      ]
+    },
+    {
+      "name": "AppTitle",
+      "type": "string",
+      "manifestType": "string",
+      "manifestDefault": "Third Party Patcher",
+      "sourceDefault": "Self.defaultAppTitle",
+      "appMinimum": "1.0.0",
+      "exampleType": "string",
+      "layout": true,
+      "readBy": [
+        "Available Software",
+        "PatcherMenu",
+        "patcher"
+      ]
+    },
+    {
+      "name": "ApplyDialogSize",
+      "type": "string",
+      "manifestType": "string",
+      "manifestDefault": "large",
+      "sourceDefault": "\"large\"",
+      "choices": [
+        "large",
+        "compact",
+        "notifications"
+      ],
+      "appMinimum": "1.3.0",
+      "layout": true,
+      "readBy": [
+        "patcher",
+        "patcherscheduler"
+      ]
+    },
+    {
+      "name": "ApplyFailThreshold",
+      "type": "integer",
+      "manifestType": "integer",
+      "manifestDefault": 3,
+      "sourceDefault": "3",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "patcher"
+      ]
+    },
+    {
+      "name": "ApplyIntervalHours",
+      "type": "integer",
+      "manifestType": "integer",
+      "manifestDefault": 4,
+      "sourceDefault": "4",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "patcherscheduler"
+      ]
+    },
+    {
+      "name": "BannerHeight",
+      "type": "undefined",
+      "layout": true
+    },
+    {
+      "name": "BannerImage",
+      "type": "undefined",
+      "layout": true
+    },
+    {
+      "name": "BannerTitle",
+      "type": "undefined",
+      "layout": true
+    },
+    {
+      "name": "BlockingProcessAction",
+      "type": "string",
+      "manifestType": "string",
+      "manifestDefault": "prompt",
+      "sourceDefault": "\"prompt\"",
+      "choices": [
+        "ignore",
+        "kill",
+        "notify",
+        "prompt",
+        "defer"
+      ],
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "patcher"
+      ]
+    },
+    {
+      "name": "BlockingProcessCountdownSeconds",
+      "type": "integer",
+      "manifestType": "integer",
+      "manifestDefault": 120,
+      "sourceDefault": "120",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "patcher"
+      ]
+    },
+    {
+      "name": "BrandColorBackground",
+      "type": "string",
+      "manifestType": "string",
+      "manifestDefault": "blue",
+      "sourceDefault": "\"blue\"",
+      "appMinimum": "1.1.0",
+      "layout": true,
+      "readBy": [
+        "Available Software",
+        "PatcherMenu",
+        "patcher"
+      ]
+    },
+    {
+      "name": "BrandColorFont",
+      "type": "string",
+      "manifestType": "string",
+      "manifestDefault": "white",
+      "sourceDefault": "\"white\"",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "Available Software",
+        "PatcherMenu",
+        "patcher"
+      ]
+    },
+    {
+      "name": "CheckIntervalHours",
+      "type": "integer",
+      "manifestType": "integer",
+      "manifestDefault": 12,
+      "sourceDefault": "12",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "patcherscheduler"
+      ]
+    },
+    {
+      "name": "CompanyName",
+      "type": "string",
+      "manifestType": "string",
+      "manifestDefault": "Patcher Corp.",
+      "sourceDefault": "\"Patcher Corp.\"",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "Available Software"
+      ]
+    },
+    {
+      "name": "ConvertAppsInHomeFolder",
+      "type": "boolean",
+      "manifestType": "boolean",
+      "manifestDefault": false,
+      "sourceDefault": "false",
+      "appMinimum": "1.0.0",
+      "exampleType": "boolean",
+      "layout": true,
+      "readBy": [
+        "patcher"
+      ]
+    },
+    {
+      "name": "CustomAppIconPath",
+      "type": "string",
+      "manifestType": "string",
+      "manifestDefault": "",
+      "sourceDefault": "none",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "Available Software"
+      ]
+    },
+    {
+      "name": "DaysUntilReset",
+      "type": "integer",
+      "exampleType": "integer"
+    },
+    {
+      "name": "DeadlineCountFocus",
+      "type": "integer",
+      "exampleType": "integer"
+    },
+    {
+      "name": "DeadlineDaysFocus",
+      "type": "integer",
+      "manifestType": "integer",
+      "manifestDefault": 4,
+      "sourceDefault": "4",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "PatcherMenu",
+        "patcherreport",
+        "patcherscheduler"
+      ]
+    },
+    {
+      "name": "DeadlineDaysHard",
+      "type": "integer",
+      "manifestType": "integer",
+      "manifestDefault": 10,
+      "sourceDefault": "10",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "PatcherMenu",
+        "patcher",
+        "patcherreport",
+        "patcherscheduler"
+      ]
+    },
+    {
+      "name": "DeadlineHardCount",
+      "type": "integer",
+      "exampleType": "integer"
+    },
+    {
+      "name": "DeferralAutomaticAction",
+      "type": "string",
+      "manifestType": "string",
+      "manifestDefault": "defer",
+      "sourceDefault": "\"defer\"",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "patcher"
+      ]
+    },
+    {
+      "name": "DeferralCountdownSeconds",
+      "type": "integer",
+      "manifestType": "integer",
+      "manifestDefault": 300,
+      "sourceDefault": "300",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "patcher"
+      ]
+    },
+    {
+      "name": "DeferralNextLaunchMinutes",
+      "type": "integer",
+      "exampleType": "integer"
+    },
+    {
+      "name": "DeferralTimerDefault",
+      "type": "integer",
+      "manifestType": "integer",
+      "manifestDefault": 240,
+      "sourceDefault": "120",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "patcher"
+      ]
+    },
+    {
+      "name": "DeferralTimerError",
+      "type": "integer",
+      "exampleType": "integer"
+    },
+    {
+      "name": "DeferralTimerFocus",
+      "type": "integer",
+      "manifestType": "string",
+      "sourceDefault": "60",
+      "appMinimum": "1.0.0",
+      "exampleType": "integer",
+      "layout": true,
+      "readBy": [
+        "patcherscheduler"
+      ]
+    },
+    {
+      "name": "DeferralTimerMenu",
+      "type": "string",
+      "manifestType": "string",
+      "manifestDefault": "5,30,60,120,240,480,1440",
+      "sourceDefault": "\"5,30,60,120,240,480,1440\"",
+      "appMinimum": "1.0.0",
+      "exampleType": "string",
+      "layout": true,
+      "readBy": [
+        "patcher"
+      ]
+    },
+    {
+      "name": "DialogBlurscreen",
+      "type": "boolean",
+      "manifestType": "boolean",
+      "manifestDefault": false,
+      "sourceDefault": "false",
+      "appMinimum": "1.3.0",
+      "layout": true,
+      "readBy": [
+        "patcher"
+      ]
+    },
+    {
+      "name": "DialogHideotherapps",
+      "type": "boolean",
+      "manifestType": "boolean",
+      "manifestDefault": false,
+      "sourceDefault": "false",
+      "appMinimum": "1.3.0",
+      "layout": true,
+      "readBy": [
+        "patcher"
+      ]
+    },
+    {
+      "name": "DialogIcon",
+      "type": "string",
+      "manifestType": "string",
+      "sourceDefault": "\"\"",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "Available Software",
+        "PatcherMenu",
+        "patcher"
+      ]
+    },
+    {
+      "name": "DialogMoveable",
+      "type": "boolean",
+      "manifestType": "boolean",
+      "manifestDefault": true,
+      "sourceDefault": "true",
+      "appMinimum": "1.3.0",
+      "layout": true,
+      "readBy": [
+        "patcher"
+      ]
+    },
+    {
+      "name": "DialogOnTop",
+      "type": "boolean",
+      "manifestType": "boolean",
+      "manifestDefault": true,
+      "sourceDefault": "true",
+      "appMinimum": "1.0.0",
+      "exampleType": "boolean",
+      "layout": true,
+      "readBy": [
+        "patcher"
+      ]
+    },
+    {
+      "name": "DialogQuitHandlingDiscoveryStaging",
+      "type": "undefined",
+      "layout": true
+    },
+    {
+      "name": "DialogScreenPosition",
+      "type": "string",
+      "manifestType": "string",
+      "manifestDefault": "center",
+      "sourceDefault": "\"center\"",
+      "choices": [
+        "topleft",
+        "left",
+        "bottomleft",
+        "top",
+        "center",
+        "bottom",
+        "topright",
+        "right",
+        "bottomright"
+      ],
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "patcher"
+      ]
+    },
+    {
+      "name": "DialogScreenProgressPosition",
+      "type": "string",
+      "manifestType": "string",
+      "manifestDefault": "bottomright",
+      "sourceDefault": "\"bottomright\"",
+      "choices": [
+        "topleft",
+        "left",
+        "bottomleft",
+        "top",
+        "center",
+        "bottom",
+        "topright",
+        "right",
+        "bottomright"
+      ],
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "patcher"
+      ]
+    },
+    {
+      "name": "DialogShowWindowButtons",
+      "type": "string",
+      "manifestType": "string",
+      "manifestDefault": "",
+      "sourceDefault": "\"\"",
+      "appMinimum": "1.3.1",
+      "layout": true,
+      "readBy": [
+        "patcher"
+      ]
+    },
+    {
+      "name": "DialogTimeoutConfirmInstall",
+      "type": "undefined",
+      "layout": true
+    },
+    {
+      "name": "DialogTimeoutDeferral",
+      "type": "integer",
+      "exampleType": "integer",
+      "layout": true
+    },
+    {
+      "name": "DialogTimeoutDeferralAction",
+      "type": "string",
+      "exampleType": "string",
+      "layout": true
+    },
+    {
+      "name": "DownloadBandwidthLimit",
+      "type": "string",
+      "manifestType": "string",
+      "manifestDefault": "",
+      "sourceDefault": "none",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "patcher"
+      ]
+    },
+    {
+      "name": "FocusCheckEnabled",
+      "type": "boolean",
+      "manifestType": "boolean",
+      "manifestDefault": true,
+      "sourceDefault": "true",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "patcherscheduler"
+      ]
+    },
+    {
+      "name": "FocusIgnoredProcesses",
+      "type": "string",
+      "manifestType": "string",
+      "sourceDefault": "none",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "patcherscheduler"
+      ]
+    },
+    {
+      "name": "IgnoreAppsInHomeFolder",
+      "type": "boolean",
+      "manifestType": "boolean",
+      "manifestDefault": true,
+      "sourceDefault": "false",
+      "appMinimum": "1.0.0",
+      "exampleType": "boolean",
+      "layout": true,
+      "readBy": [
+        "Available Software",
+        "PatcherMenu",
+        "patcher"
+      ]
+    },
+    {
+      "name": "IgnoreAppsOnExternalVolumes",
+      "type": "boolean",
+      "manifestType": "boolean",
+      "manifestDefault": false,
+      "sourceDefault": "false",
+      "appMinimum": "1.0.0",
+      "exampleType": "boolean",
+      "layout": true,
+      "readBy": [
+        "patcher"
+      ]
+    },
+    {
+      "name": "IgnoreManagedApps",
+      "type": "boolean",
+      "manifestType": "boolean",
+      "manifestDefault": true,
+      "sourceDefault": "true",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "patcher"
+      ]
+    },
+    {
+      "name": "IgnoreNonProductionLabels",
+      "type": "boolean",
+      "manifestType": "boolean",
+      "manifestDefault": true,
+      "sourceDefault": "true",
+      "appMinimum": "1.1.0",
+      "exampleType": "boolean",
+      "layout": true,
+      "readBy": [
+        "patcher"
+      ]
+    },
+    {
+      "name": "IgnoreUnknownVersionLabels",
+      "type": "boolean",
+      "manifestType": "boolean",
+      "manifestDefault": false,
+      "sourceDefault": "false",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "patcher"
+      ]
+    },
+    {
+      "name": "IgnoredLabels",
+      "type": "string",
+      "manifestType": "string",
+      "sourceDefault": "none",
+      "appMinimum": "1.0.0",
+      "exampleType": "string",
+      "layout": true,
+      "readBy": [
+        "patcher"
+      ]
+    },
+    {
+      "name": "InitialScanDelayEnabled",
+      "type": "boolean",
+      "manifestType": "boolean",
+      "manifestDefault": false,
+      "sourceDefault": "false",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "PatcherMenu",
+        "patcherscheduler"
+      ]
+    },
+    {
+      "name": "InitialScanDelayMaxSeconds",
+      "type": "integer",
+      "manifestType": "integer",
+      "manifestDefault": 86400,
+      "sourceDefault": "86400",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "patcherscheduler"
+      ]
+    },
+    {
+      "name": "InstallomatorGitHubAccount",
+      "type": "string",
+      "manifestType": "string",
+      "manifestDefault": "Installomator",
+      "sourceDefault": "\"Installomator\"",
+      "appMinimum": "1.0.0",
+      "exampleType": "string",
+      "layout": true,
+      "readBy": [
+        "patcher"
+      ]
+    },
+    {
+      "name": "InstallomatorGitHubBranch",
+      "type": "string",
+      "manifestType": "string",
+      "manifestDefault": "main",
+      "sourceDefault": "\"main\"",
+      "appMinimum": "1.0.0",
+      "exampleType": "string",
+      "layout": true,
+      "readBy": [
+        "patcher"
+      ]
+    },
+    {
+      "name": "InstallomatorGitHubMetadataAccount",
+      "type": "string",
+      "manifestType": "string",
+      "manifestDefault": "gilburns",
+      "sourceDefault": "\"gilburns\"",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "Available Software",
+        "patcher",
+        "patcherscheduler"
+      ]
+    },
+    {
+      "name": "InstallomatorGitHubMetadataBranch",
+      "type": "string",
+      "manifestType": "string",
+      "manifestDefault": "main",
+      "sourceDefault": "\"main\"",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "Available Software",
+        "patcher",
+        "patcherscheduler"
+      ]
+    },
+    {
+      "name": "InstallomatorGitHubMetadataRepo",
+      "type": "string",
+      "manifestType": "string",
+      "manifestDefault": "Installomator-Metadata",
+      "sourceDefault": "\"Installomator-Metadata\"",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "Available Software",
+        "patcher",
+        "patcherscheduler"
+      ]
+    },
+    {
+      "name": "InstallomatorGitHubRepo",
+      "type": "string",
+      "manifestType": "string",
+      "manifestDefault": "Installomator",
+      "sourceDefault": "\"Installomator\"",
+      "appMinimum": "1.0.0",
+      "exampleType": "string",
+      "layout": true,
+      "readBy": [
+        "patcher"
+      ]
+    },
+    {
+      "name": "InstallomatorLabelsDisable",
+      "type": "boolean",
+      "manifestType": "boolean",
+      "manifestDefault": false,
+      "sourceDefault": "false",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "patcher",
+        "patcherscheduler"
+      ]
+    },
+    {
+      "name": "InstallomatorUpdateDisable",
+      "type": "boolean",
+      "manifestType": "boolean",
+      "manifestDefault": false,
+      "sourceDefault": "false",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "patcher"
+      ]
+    },
+    {
+      "name": "InteractiveMode",
+      "type": "string",
+      "exampleType": "string",
+      "layout": true
+    },
+    {
+      "name": "LightScanIntervalHours",
+      "type": "integer",
+      "manifestType": "integer",
+      "manifestDefault": 24,
+      "sourceDefault": "24",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "patcherscheduler"
+      ]
+    },
+    {
+      "name": "LogRetentionDays",
+      "type": "integer",
+      "manifestType": "integer",
+      "manifestDefault": 90,
+      "sourceDefault": "90",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "patcher",
+        "patcherscheduler"
+      ]
+    },
+    {
+      "name": "LogVerbose",
+      "type": "boolean",
+      "manifestType": "boolean",
+      "manifestDefault": false,
+      "sourceDefault": "false",
+      "appMinimum": "1.1.0",
+      "layout": true,
+      "readBy": [
+        "patcher"
+      ]
+    },
+    {
+      "name": "MenuBarIcon",
+      "type": "string",
+      "manifestType": "string",
+      "manifestDefault": "",
+      "sourceDefault": "\"\"",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "PatcherMenu"
+      ]
+    },
+    {
+      "name": "MenuDeferralCountDisplay",
+      "type": "string",
+      "manifestType": "string",
+      "manifestDefault": "combined",
+      "sourceDefault": "\"combined\"",
+      "choices": [
+        "combined",
+        "split",
+        "userOnly"
+      ],
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "PatcherMenu"
+      ]
+    },
+    {
+      "name": "MetadataSyncEnabled",
+      "type": "boolean",
+      "manifestType": "boolean",
+      "manifestDefault": true,
+      "sourceDefault": "true",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "patcherscheduler"
+      ]
+    },
+    {
+      "name": "MetadataSyncIntervalDays",
+      "type": "integer",
+      "manifestType": "integer",
+      "manifestDefault": 10,
+      "sourceDefault": "10",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "patcherscheduler"
+      ]
+    },
+    {
+      "name": "MonthlyPatchingCadenceEnabled",
+      "type": "boolean",
+      "manifestType": "boolean",
+      "sourceDefault": "false",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "PatcherMenu",
+        "patcher",
+        "patcherreport",
+        "patcherscheduler"
+      ]
+    },
+    {
+      "name": "NonProductionLabelSuffixes",
+      "type": "string",
+      "manifestType": "string",
+      "manifestDefault": "beta canary dev",
+      "sourceDefault": "\"beta canary dev\"",
+      "appMinimum": "1.1.0",
+      "exampleType": "string",
+      "layout": true,
+      "readBy": [
+        "patcher"
+      ]
+    },
+    {
+      "name": "OptionalLabels",
+      "type": "string",
+      "manifestType": "string",
+      "sourceDefault": "none",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "Available Software",
+        "PatcherMenu",
+        "patcher"
+      ]
+    },
+    {
+      "name": "OverlayIcon",
+      "type": "string",
+      "manifestType": "string",
+      "sourceDefault": "\"\"",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "Available Software",
+        "PatcherMenu",
+        "patcher"
+      ]
+    },
+    {
+      "name": "PFC_SegmentedControl_0",
+      "type": "string",
+      "manifestType": "string"
+    },
+    {
+      "name": "PatchWeekStartDay",
+      "type": "integer",
+      "exampleType": "integer"
+    },
+    {
+      "name": "PatchingEndTime",
+      "type": "string",
+      "manifestType": "string",
+      "sourceDefault": "\"17:00\"",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "patcher",
+        "patcherscheduler"
+      ]
+    },
+    {
+      "name": "PatchingStartTime",
+      "type": "string",
+      "manifestType": "string",
+      "sourceDefault": "\"\"",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "patcherscheduler"
+      ]
+    },
+    {
+      "name": "PatchingWeekOfMonth",
+      "type": "integer",
+      "manifestType": "integer",
+      "manifestDefault": 2,
+      "sourceDefault": "2",
+      "choices": [
+        "1",
+        "2",
+        "3",
+        "4"
+      ],
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "PatcherMenu",
+        "patcher",
+        "patcherreport",
+        "patcherscheduler"
+      ]
+    },
+    {
+      "name": "PatchingWeekday",
+      "type": "integer",
+      "manifestType": "integer",
+      "manifestDefault": 3,
+      "sourceDefault": "3",
+      "choices": [
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6",
+        "7"
+      ],
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "PatcherMenu",
+        "patcher",
+        "patcherreport",
+        "patcherscheduler"
+      ]
+    },
+    {
+      "name": "PayloadDescription",
+      "type": "string",
+      "manifestType": "string",
+      "manifestDefault": "Configures Third Party Patcher configuration preferences"
+    },
+    {
+      "name": "PayloadDisplayName",
+      "type": "string",
+      "manifestType": "string",
+      "manifestDefault": "Third Party Patcher"
+    },
+    {
+      "name": "PayloadIdentifier",
+      "type": "string",
+      "manifestType": "string",
+      "manifestDefault": "com.gilburns.patcher"
+    },
+    {
+      "name": "PayloadOrganization",
+      "type": "string",
+      "manifestType": "string"
+    },
+    {
+      "name": "PayloadType",
+      "type": "string",
+      "manifestType": "string",
+      "manifestDefault": "com.gilburns.patcher"
+    },
+    {
+      "name": "PayloadUUID",
+      "type": "string",
+      "manifestType": "string"
+    },
+    {
+      "name": "PayloadVersion",
+      "type": "integer",
+      "manifestType": "integer",
+      "manifestDefault": 1,
+      "choices": [
+        "1"
+      ]
+    },
+    {
+      "name": "PreferPkgLabels",
+      "type": "boolean",
+      "manifestType": "boolean",
+      "manifestDefault": true,
+      "sourceDefault": "true",
+      "appMinimum": "1.0.0",
+      "exampleType": "boolean",
+      "layout": true,
+      "readBy": [
+        "patcher"
+      ]
+    },
+    {
+      "name": "QuietApplyEnabled",
+      "type": "boolean",
+      "manifestType": "boolean",
+      "manifestDefault": false,
+      "sourceDefault": "false",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "patcherscheduler"
+      ]
+    },
+    {
+      "name": "QuietApplyNotifications",
+      "type": "boolean",
+      "manifestType": "boolean",
+      "manifestDefault": false,
+      "sourceDefault": "false",
+      "appMinimum": "1.4.0",
+      "layout": true,
+      "readBy": [
+        "patcher",
+        "patcherscheduler"
+      ]
+    },
+    {
+      "name": "RemoveInstallomatorPath",
+      "type": "boolean",
+      "exampleType": "boolean"
+    },
+    {
+      "name": "RequiredLabels",
+      "type": "string",
+      "manifestType": "string",
+      "sourceDefault": "none",
+      "appMinimum": "1.1.0",
+      "exampleType": "string",
+      "layout": true,
+      "readBy": [
+        "patcher"
+      ]
+    },
+    {
+      "name": "ScanIntervalDays",
+      "type": "integer",
+      "manifestType": "integer",
+      "manifestDefault": 30,
+      "sourceDefault": "30",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "patcherscheduler"
+      ]
+    },
+    {
+      "name": "ScanOnLabelUpdate",
+      "type": "boolean",
+      "manifestType": "boolean",
+      "manifestDefault": true,
+      "sourceDefault": "true",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "patcherscheduler"
+      ]
+    },
+    {
+      "name": "ShowActivitySection",
+      "type": "boolean",
+      "manifestType": "boolean",
+      "manifestDefault": true,
+      "sourceDefault": "true",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "PatcherMenu"
+      ]
+    },
+    {
+      "name": "ShowHelpButton",
+      "type": "boolean",
+      "manifestType": "boolean",
+      "manifestDefault": true,
+      "sourceDefault": "true",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "Available Software",
+        "PatcherMenu"
+      ]
+    },
+    {
+      "name": "ShowMenuBarApp",
+      "type": "boolean",
+      "manifestType": "boolean",
+      "manifestDefault": true,
+      "sourceDefault": "true",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "patcherscheduler"
+      ]
+    },
+    {
+      "name": "ShowMenuCheckAction",
+      "type": "boolean",
+      "manifestType": "boolean",
+      "manifestDefault": true,
+      "sourceDefault": "true",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "Available Software",
+        "PatcherMenu"
+      ]
+    },
+    {
+      "name": "ShowMenuDownloadAction",
+      "type": "boolean",
+      "manifestType": "boolean",
+      "manifestDefault": true,
+      "sourceDefault": "true",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "Available Software",
+        "PatcherMenu"
+      ]
+    },
+    {
+      "name": "ShowMenuScanAction",
+      "type": "boolean",
+      "manifestType": "boolean",
+      "manifestDefault": true,
+      "sourceDefault": "true",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "Available Software",
+        "PatcherMenu"
+      ]
+    },
+    {
+      "name": "ShowNotificationsAll",
+      "type": "undefined",
+      "layout": true
+    },
+    {
+      "name": "ShowNotificationsAppsQueued",
+      "type": "undefined",
+      "layout": true
+    },
+    {
+      "name": "ShowNotificationsSilentAndQueued",
+      "type": "undefined",
+      "layout": true
+    },
+    {
+      "name": "ShowNotificationsSilentUpdated",
+      "type": "undefined",
+      "layout": true
+    },
+    {
+      "name": "ShowScanCheckProgressDialog",
+      "type": "boolean",
+      "manifestType": "boolean",
+      "manifestDefault": true,
+      "sourceDefault": "true",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "patcherscheduler"
+      ]
+    },
+    {
+      "name": "StageDownloadFailThreshold",
+      "type": "integer",
+      "manifestType": "integer",
+      "manifestDefault": 3,
+      "sourceDefault": "3",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "patcher"
+      ]
+    },
+    {
+      "name": "StageIntervalHours",
+      "type": "integer",
+      "manifestType": "integer",
+      "manifestDefault": 12,
+      "sourceDefault": "12",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "patcherscheduler"
+      ]
+    },
+    {
+      "name": "StaleProcessTimeoutSeconds",
+      "type": "undefined",
+      "layout": true
+    },
+    {
+      "name": "SupportTeamEmail",
+      "type": "string",
+      "manifestType": "string",
+      "manifestDefault": "sample sha256:273e735330397733ae6914b1035e7ff122631f70325f8d79c116d45ce775b01b",
+      "sourceDefault": "sample sha256:273e735330397733ae6914b1035e7ff122631f70325f8d79c116d45ce775b01b",
+      "appMinimum": "1.0.0",
+      "exampleType": "string",
+      "layout": true,
+      "readBy": [
+        "Available Software",
+        "PatcherMenu",
+        "patcher"
+      ]
+    },
+    {
+      "name": "SupportTeamName",
+      "type": "string",
+      "manifestType": "string",
+      "manifestDefault": "IT Support Team",
+      "sourceDefault": "\"IT Support Team\"",
+      "appMinimum": "1.0.0",
+      "exampleType": "string",
+      "layout": true,
+      "readBy": [
+        "Available Software",
+        "PatcherMenu",
+        "patcher"
+      ]
+    },
+    {
+      "name": "SupportTeamPhone",
+      "type": "string",
+      "manifestType": "string",
+      "manifestDefault": "None",
+      "sourceDefault": "\"None\"",
+      "appMinimum": "1.0.0",
+      "exampleType": "string",
+      "layout": true,
+      "readBy": [
+        "Available Software",
+        "PatcherMenu",
+        "patcher"
+      ]
+    },
+    {
+      "name": "SupportTeamWebsite",
+      "type": "string",
+      "manifestType": "string",
+      "manifestDefault": "None",
+      "sourceDefault": "\"None\"",
+      "appMinimum": "1.0.0",
+      "exampleType": "string",
+      "layout": true,
+      "readBy": [
+        "Available Software",
+        "PatcherMenu",
+        "patcher"
+      ]
+    },
+    {
+      "name": "SwiftDialogEnabled",
+      "type": "boolean",
+      "manifestType": "boolean",
+      "manifestDefault": true,
+      "sourceDefault": "true",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "patcher",
+        "patcherscheduler"
+      ]
+    },
+    {
+      "name": "UnattendedExit",
+      "type": "boolean",
+      "manifestType": "boolean",
+      "manifestDefault": true,
+      "sourceDefault": "true",
+      "appMinimum": "1.0.0",
+      "exampleType": "boolean",
+      "layout": true,
+      "readBy": [
+        "patcher"
+      ]
+    },
+    {
+      "name": "UnattendedExitSeconds",
+      "type": "integer",
+      "manifestType": "integer",
+      "sourceDefault": "60",
+      "appMinimum": "1.0.0",
+      "exampleType": "integer",
+      "layout": true,
+      "readBy": [
+        "patcher"
+      ]
+    },
+    {
+      "name": "UnknownVersionCheckIntervalDays",
+      "type": "integer",
+      "manifestType": "integer",
+      "manifestDefault": 7,
+      "sourceDefault": "7",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "patcher"
+      ]
+    },
+    {
+      "name": "UpdateDelayDays",
+      "type": "integer",
+      "manifestType": "integer",
+      "manifestDefault": 0,
+      "sourceDefault": "0",
+      "appMinimum": "1.5.0",
+      "layout": true,
+      "readBy": [
+        "patcher"
+      ]
+    },
+    {
+      "name": "UpdateDelayMaxDays",
+      "type": "integer",
+      "manifestType": "integer",
+      "manifestDefault": 0,
+      "sourceDefault": "0",
+      "appMinimum": "1.5.0",
+      "layout": true,
+      "readBy": [
+        "patcher"
+      ]
+    },
+    {
+      "name": "UpdateDelayOverrides",
+      "type": "string",
+      "manifestType": "string",
+      "sourceDefault": "none",
+      "appMinimum": "1.5.0",
+      "layout": true,
+      "readBy": [
+        "patcher"
+      ]
+    },
+    {
+      "name": "UseOverlayIcon",
+      "type": "boolean",
+      "manifestType": "boolean",
+      "manifestDefault": true,
+      "sourceDefault": "true",
+      "appMinimum": "1.0.0",
+      "exampleType": "boolean",
+      "layout": true,
+      "readBy": [
+        "Available Software",
+        "PatcherMenu",
+        "patcher"
+      ]
+    },
+    {
+      "name": "VerboseMode",
+      "type": "boolean",
+      "exampleType": "boolean"
+    },
+    {
+      "name": "VersionMismatchThrottleDays",
+      "type": "integer",
+      "manifestType": "integer",
+      "manifestDefault": 7,
+      "sourceDefault": "7",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "Available Software",
+        "PatcherMenu",
+        "patcher"
+      ]
+    },
+    {
+      "name": "WebhookAttributes",
+      "type": "string",
+      "manifestType": "string",
+      "manifestDefault": "deviceName,serial,osVersion,user",
+      "sourceDefault": "\"deviceName,serial,osVersion,user\"",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "patcher",
+        "patcherscheduler"
+      ]
+    },
+    {
+      "name": "WebhookFeature",
+      "type": "string",
+      "manifestType": "string",
+      "manifestDefault": "FAILURES",
+      "sourceDefault": "\"FALSE\"",
+      "choices": [
+        "FALSE",
+        "FAILURES",
+        "ALL"
+      ],
+      "appMinimum": "1.0.0",
+      "exampleType": "boolean",
+      "layout": true,
+      "readBy": [
+        "patcher"
+      ]
+    },
+    {
+      "name": "WebhookSchedule",
+      "type": "string",
+      "manifestType": "string",
+      "manifestDefault": "immediate",
+      "sourceDefault": "\"immediate\"",
+      "choices": [
+        "immediate",
+        "daily",
+        "weekly",
+        "monthly",
+        "patchDay"
+      ],
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "patcherscheduler"
+      ]
+    },
+    {
+      "name": "WebhookScheduleHour",
+      "type": "integer",
+      "manifestType": "integer",
+      "manifestDefault": 8,
+      "sourceDefault": "8",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "patcherscheduler"
+      ]
+    },
+    {
+      "name": "WebhookScheduleMonthDay",
+      "type": "integer",
+      "manifestType": "integer",
+      "manifestDefault": 1,
+      "sourceDefault": "1",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "patcherscheduler"
+      ]
+    },
+    {
+      "name": "WebhookScheduleWeekday",
+      "type": "integer",
+      "manifestType": "integer",
+      "manifestDefault": 1,
+      "sourceDefault": "1",
+      "choices": [
+        "0",
+        "1",
+        "2",
+        "3",
+        "4",
+        "5",
+        "6"
+      ],
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "patcherscheduler"
+      ]
+    },
+    {
+      "name": "WebhookSelfServiceFeature",
+      "type": "string",
+      "manifestType": "string",
+      "manifestDefault": "FALSE",
+      "sourceDefault": "\"FALSE\"",
+      "choices": [
+        "FALSE",
+        "FAILURES",
+        "ALL"
+      ],
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "patcherscheduler"
+      ]
+    },
+    {
+      "name": "WebhookStageFailureThreshold",
+      "type": "integer",
+      "manifestType": "integer",
+      "manifestDefault": 2,
+      "sourceDefault": "2",
+      "appMinimum": "1.0.0",
+      "layout": true,
+      "readBy": [
+        "patcher"
+      ]
+    },
+    {
+      "name": "WebhookURLSlack",
+      "type": "string",
+      "manifestType": "string",
+      "sourceDefault": "\"\"",
+      "appMinimum": "1.0.0",
+      "exampleType": "string",
+      "layout": true,
+      "readBy": [
+        "patcher",
+        "patcherscheduler"
+      ]
+    },
+    {
+      "name": "WebhookURLTeams",
+      "type": "string",
+      "manifestType": "string",
+      "sourceDefault": "\"\"",
+      "appMinimum": "1.0.0",
+      "exampleType": "string",
+      "layout": true,
+      "readBy": [
+        "patcher",
+        "patcherscheduler"
+      ]
+    },
+    {
+      "name": "WorkflowDisableAppDiscovery",
+      "type": "boolean",
+      "exampleType": "boolean"
+    }
+  ]
+}

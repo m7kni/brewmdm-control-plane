@@ -1,0 +1,4 @@
+{
+  "sessionLifetimeSeconds": 1800,
+  "agentAuthorisationLifetimeSeconds": 3600
+}

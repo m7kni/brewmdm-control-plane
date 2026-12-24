@@ -1,0 +1,71 @@
+{
+  "itemId": "06d7483b-15ca-4007-8425-d5fb6b1881dd",
+  "delivery": "available",
+  "targets": [
+    {
+      "enrolmentId": "fe955d74-3912-4495-b496-bd6331b75fd9",
+      "assignmentIds": [
+        "f4c18a06-6af2-4de4-b91e-c5f26bc7b33d"
+      ],
+      "desired": {
+        "revisionId": "3ae23c68-02dd-4419-ad53-033ca30ea730",
+        "revisionNumber": 1,
+        "targetVersion": "1.2.3"
+      },
+      "state": "acknowledged",
+      "verifiedBy": null,
+      "ineligibleReason": null,
+      "observation": {
+        "state": "absent",
+        "version": null,
+        "observedAt": "2026-11-28T12:16:52.609744Z"
+      },
+      "latestAttempt": {
+        "number": 1,
+        "reason": "install",
+        "revisionId": "3ae23c68-02dd-4419-ad53-033ca30ea730",
+        "queuedAt": "2026-11-28T12:16:52.636656Z",
+        "dispatchedAt": "2026-11-28T12:16:52.800000Z",
+        "outcome": "in-progress",
+        "failureReason": null,
+        "delivery": {
+          "id": "eae64c80-376c-4a06-b503-f1e21f70bb63",
+          "purpose": "application",
+          "bundleIdentifier": "com.example.tool",
+          "expectedVersion": "1.2.3",
+          "packageSha256": "22268edd72da9453abd666ea1fc0b7af2a1b2a6856124802242586792c393aef",
+          "packageSize": 3564,
+          "requestedByUserId": "89aaf564-f81a-4ce1-a464-1d0f829d7e26",
+          "queued": {
+            "at": "2026-11-28T12:16:52.71674Z",
+            "command": "answered"
+          },
+          "acknowledgement": {
+            "state": "acknowledged",
+            "at": "2026-11-28T12:16:52.882267Z",
+            "deviceStatus": "Acknowledged"
+          },
+          "verification": {
+            "state": "checking",
+            "at": null,
+            "deadline": "2026-11-28T14:16:52.882267Z",
+            "attempts": 1,
+            "observedVersion": null,
+            "observedAt": null
+          }
+        }
+      },
+      "desiredAttempts": 1,
+      "retryable": false,
+      "appReporting": {
+        "result": "unknown",
+        "installedInventory": {
+          "state": "unknown",
+          "version": null,
+          "observedAt": null
+        }
+      }
+    }
+  ],
+  "nextAfter": null
+}

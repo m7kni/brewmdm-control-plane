@@ -1,0 +1,35 @@
+{
+  "status": "complete",
+  "declaration": {
+    "id": "11111111-1111-4111-8111-111111111111",
+    "identifier": "com.example.screenshare.host",
+    "class": "configuration",
+    "type": "com.apple.configuration.screensharing.host.settings"
+  },
+  "revisions": [
+    {
+      "ordinal": 3,
+      "id": "0b8e44d1-0000-4000-8000-000000000003",
+      "createdAt": "2026-10-12T09:00:00Z",
+      "current": true,
+      "reportedTargets": 2,
+      "author": "Alex Example"
+    },
+    {
+      "ordinal": 2,
+      "id": "9f03a6c2-0000-4000-8000-000000000002",
+      "createdAt": "2026-10-02T09:00:00Z",
+      "current": false,
+      "reportedTargets": 0,
+      "author": null
+    },
+    {
+      "ordinal": 1,
+      "id": "44e7b1d0-0000-4000-8000-000000000001",
+      "createdAt": "2026-09-28T09:00:00Z",
+      "current": false,
+      "reportedTargets": 0,
+      "author": null
+    }
+  ]
+}

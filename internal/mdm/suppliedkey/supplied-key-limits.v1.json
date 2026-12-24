@@ -1,0 +1,9 @@
+{
+  "formatVersion": 1,
+  "rsaMinBits": 2048,
+  "rsaMaxBits": 4096,
+  "rsaMinExponent": 3,
+  "rsaMaxExponent": 65537,
+  "messageElements": 2048,
+  "messageDepth": 32
+}

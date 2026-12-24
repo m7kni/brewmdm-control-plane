@@ -1,0 +1,139 @@
+import { humanRoles } from '../../auth-client'
+import { ConsoleAPIError } from '../../lib/console-api-error'
+import { readCSRFCookie } from '../../lib/session-elevation'
+
+// Keep this wire subset explicit; the session vocabulary also includes Owner.
+export const scimRoles = [
+  humanRoles.Auditor,
+  humanRoles.Operator,
+  humanRoles.Admin,
+] as const
+export const defaultSCIMRole = humanRoles.Auditor
+export type SCIMRole = (typeof scimRoles)[number]
+
+export type SCIMGroup = {
+  readonly externalGroupId: string
+  readonly displayName: string | null
+  readonly memberCount: number
+  readonly role: SCIMRole
+  readonly lastPushedAt: string | null
+}
+
+type SCIMRequest = {
+  readonly at: string
+  readonly method: string
+  readonly resource: string
+  readonly status: number
+}
+
+export type SCIMStatus = {
+  readonly baseUrl: string
+  readonly connectionConfigured: boolean
+  readonly bearerCreatedAt: string | null
+  readonly lastRequestAt: string | null
+  readonly lastUnverifiedAt: string | null
+  readonly observedAt: string
+  readonly groups: readonly SCIMGroup[]
+  readonly requests: readonly SCIMRequest[]
+}
+
+export type SCIMMapping = {
+  readonly externalGroupId: string
+  readonly role: SCIMRole
+}
+
+export type SCIMPreview = {
+  readonly observedAt: string
+  readonly changes: readonly {
+    readonly userId: string
+    readonly userName: string
+    readonly displayName: string | null
+    readonly currentRole: string | null
+    readonly nextRole: SCIMRole
+  }[]
+}
+
+export function validSCIMGroupId(value: string): boolean {
+  // A browser normalises these path segments before the request reaches SCIM.
+  return value.trim() !== '' && value !== '.' && value !== '..'
+}
+
+export function isSCIMRole(value: unknown): value is SCIMRole {
+  return scimRoles.some((role) => role === value)
+}
+
+export function createSCIMClient(
+  fetcher: typeof fetch = (input, init) => window.fetch(input, init),
+  cookies = () => document.cookie,
+) {
+  const call = async (suffix: string, init?: RequestInit) => {
+    const csrf = readCSRFCookie(cookies())
+    if (csrf === null) throw ConsoleAPIError.fromHTTPStatus(401)
+    let response: Response
+    try {
+      response = await fetcher(`/api/v1/scim/${suffix}`, {
+        ...init,
+        credentials: 'same-origin',
+        redirect: 'error',
+        cache: 'no-store',
+        headers: { 'X-CSRF-Token': csrf, ...init?.headers },
+      })
+    } catch (error) {
+      throw ConsoleAPIError.fromTransportFailure(error) ?? error
+    }
+    if (!response.ok) throw await ConsoleAPIError.fromHTTPResponse(response)
+    return response
+  }
+  const mappingOptions = (
+    method: 'POST' | 'PUT',
+    body: SCIMMapping | { role: SCIMRole },
+  ) => ({
+    method,
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  return {
+    async status(signal?: AbortSignal): Promise<SCIMStatus> {
+      const body = (await (
+        await call('status', { signal })
+      ).json()) as SCIMStatus
+      if (
+        !body ||
+        typeof body.baseUrl !== 'string' ||
+        typeof body.connectionConfigured !== 'boolean' ||
+        !Array.isArray(body.groups) ||
+        !Array.isArray(body.requests)
+      )
+        throw ConsoleAPIError.invalidResponse()
+      return body
+    },
+    async rotate(): Promise<string> {
+      const body = (await (
+        await call('credentials/rotate', { method: 'POST' })
+      ).json()) as { token?: unknown } | null
+      if (typeof body?.token !== 'string' || body.token === '')
+        throw ConsoleAPIError.invalidResponse()
+      return body.token
+    },
+    async preview(mapping: SCIMMapping): Promise<SCIMPreview> {
+      const body = (await (
+        await call('group-mappings/preview', mappingOptions('POST', mapping))
+      ).json()) as SCIMPreview
+      if (
+        !body ||
+        !Array.isArray(body.changes) ||
+        typeof body.observedAt !== 'string'
+      )
+        throw ConsoleAPIError.invalidResponse()
+      return body
+    },
+    async save(mapping: SCIMMapping) {
+      if (!validSCIMGroupId(mapping.externalGroupId))
+        throw ConsoleAPIError.fromHTTPStatus(400)
+      await call(
+        `group-mappings/${encodeURIComponent(mapping.externalGroupId)}`,
+        mappingOptions('PUT', { role: mapping.role }),
+      )
+    },
+  }
+}

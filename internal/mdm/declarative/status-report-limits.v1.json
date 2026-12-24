@@ -1,0 +1,8 @@
+{
+  "maximum_report_bytes": 1048576,
+  "maximum_status_items": 256,
+  "maximum_status_facts": 4096,
+  "maximum_declaration_bytes": 262144,
+  "maximum_fact_value_bytes": 524288,
+  "maximum_list_entries": 4096
+}

@@ -1,0 +1,220 @@
+{
+  "id": "sc-01-tcc-macos27-deprecated",
+  "rows": [
+    "SC-01"
+  ],
+  "description": "Same shape on macOS 27.0: the deprecated services are still accepted (deprecation does not refuse).",
+  "kind": "profile",
+  "target": {
+    "os": "macOS",
+    "osVersion": "27.0",
+    "channel": "device",
+    "enrollment": "supervised",
+    "scope": "system",
+    "platform": "macos",
+    "modelFamily": "Mac",
+    "supervisionKnown": true,
+    "supervised": true,
+    "ade": false
+  },
+  "payloads": [
+    {
+      "type": "com.apple.TCC.configuration-profile-policy",
+      "content": {
+        "Services": {
+          "Accessibility": [
+            {
+              "Authorization": "Allow",
+              "CodeRequirement": "identifier \"com.example.parity.application\" and anchor apple generic",
+              "Identifier": "com.example.parity.application",
+              "IdentifierType": "bundleID",
+              "StaticCode": false
+            }
+          ],
+          "AddressBook": [
+            {
+              "Authorization": "Allow",
+              "CodeRequirement": "identifier \"com.example.parity.application\" and anchor apple generic",
+              "Identifier": "com.example.parity.application",
+              "IdentifierType": "bundleID",
+              "StaticCode": false
+            }
+          ],
+          "AppleEvents": [
+            {
+              "AEReceiverCodeRequirement": "identifier \"com.example.parity.receiver\" and anchor apple generic",
+              "AEReceiverIdentifier": "com.example.parity.receiver",
+              "AEReceiverIdentifierType": "bundleID",
+              "CodeRequirement": "identifier \"com.example.parity.application\" and anchor apple generic",
+              "Identifier": "com.example.parity.application",
+              "IdentifierType": "bundleID",
+              "Authorization": "Allow"
+            }
+          ],
+          "BluetoothAlways": [
+            {
+              "Authorization": "Allow",
+              "CodeRequirement": "identifier \"com.example.parity.application\" and anchor apple generic",
+              "Identifier": "com.example.parity.application",
+              "IdentifierType": "bundleID",
+              "StaticCode": false
+            }
+          ],
+          "Calendar": [
+            {
+              "Authorization": "Allow",
+              "CodeRequirement": "identifier \"com.example.parity.application\" and anchor apple generic",
+              "Identifier": "com.example.parity.application",
+              "IdentifierType": "bundleID",
+              "StaticCode": false
+            }
+          ],
+          "FileProviderPresence": [
+            {
+              "Authorization": "Allow",
+              "CodeRequirement": "identifier \"com.example.parity.application\" and anchor apple generic",
+              "Identifier": "com.example.parity.application",
+              "IdentifierType": "bundleID",
+              "StaticCode": false
+            }
+          ],
+          "ListenEvent": [
+            {
+              "Authorization": "Deny",
+              "CodeRequirement": "identifier \"com.example.parity.application\" and anchor apple generic",
+              "Identifier": "com.example.parity.application",
+              "IdentifierType": "bundleID",
+              "StaticCode": false
+            }
+          ],
+          "MediaLibrary": [
+            {
+              "Authorization": "Allow",
+              "CodeRequirement": "identifier \"com.example.parity.application\" and anchor apple generic",
+              "Identifier": "com.example.parity.application",
+              "IdentifierType": "bundleID",
+              "StaticCode": false
+            }
+          ],
+          "Photos": [
+            {
+              "Authorization": "Allow",
+              "CodeRequirement": "identifier \"com.example.parity.application\" and anchor apple generic",
+              "Identifier": "com.example.parity.application",
+              "IdentifierType": "bundleID",
+              "StaticCode": false
+            }
+          ],
+          "Reminders": [
+            {
+              "Authorization": "Allow",
+              "CodeRequirement": "identifier \"com.example.parity.application\" and anchor apple generic",
+              "Identifier": "com.example.parity.application",
+              "IdentifierType": "bundleID",
+              "StaticCode": false
+            }
+          ],
+          "ScreenCapture": [
+            {
+              "Authorization": "Deny",
+              "CodeRequirement": "identifier \"com.example.parity.application\" and anchor apple generic",
+              "Identifier": "com.example.parity.application",
+              "IdentifierType": "bundleID",
+              "StaticCode": false
+            }
+          ],
+          "SpeechRecognition": [
+            {
+              "Authorization": "Allow",
+              "CodeRequirement": "identifier \"com.example.parity.application\" and anchor apple generic",
+              "Identifier": "com.example.parity.application",
+              "IdentifierType": "bundleID",
+              "StaticCode": false
+            }
+          ],
+          "SystemPolicyAllFiles": [
+            {
+              "Authorization": "Allow",
+              "CodeRequirement": "identifier \"com.example.parity.application\" and anchor apple generic",
+              "Identifier": "com.example.parity.application",
+              "IdentifierType": "bundleID",
+              "StaticCode": false
+            }
+          ],
+          "SystemPolicyAppBundles": [
+            {
+              "Authorization": "Allow",
+              "CodeRequirement": "identifier \"com.example.parity.application\" and anchor apple generic",
+              "Identifier": "com.example.parity.application",
+              "IdentifierType": "bundleID"
+            }
+          ],
+          "SystemPolicyAppData": [
+            {
+              "Authorization": "Allow",
+              "CodeRequirement": "identifier \"com.example.parity.application\" and anchor apple generic",
+              "Identifier": "com.example.parity.application",
+              "IdentifierType": "bundleID",
+              "StaticCode": false
+            }
+          ],
+          "SystemPolicyDesktopFolder": [
+            {
+              "Authorization": "Allow",
+              "CodeRequirement": "identifier \"com.example.parity.application\" and anchor apple generic",
+              "Identifier": "com.example.parity.application",
+              "IdentifierType": "bundleID",
+              "StaticCode": false
+            }
+          ],
+          "SystemPolicyDocumentsFolder": [
+            {
+              "Authorization": "Allow",
+              "CodeRequirement": "identifier \"com.example.parity.application\" and anchor apple generic",
+              "Identifier": "com.example.parity.application",
+              "IdentifierType": "bundleID",
+              "StaticCode": false
+            }
+          ],
+          "SystemPolicyDownloadsFolder": [
+            {
+              "Authorization": "Allow",
+              "CodeRequirement": "identifier \"com.example.parity.application\" and anchor apple generic",
+              "Identifier": "com.example.parity.application",
+              "IdentifierType": "bundleID",
+              "StaticCode": false
+            }
+          ],
+          "SystemPolicyNetworkVolumes": [
+            {
+              "Authorization": "Allow",
+              "CodeRequirement": "identifier \"com.example.parity.application\" and anchor apple generic",
+              "Identifier": "com.example.parity.application",
+              "IdentifierType": "bundleID",
+              "StaticCode": false
+            }
+          ],
+          "SystemPolicyRemovableVolumes": [
+            {
+              "Authorization": "Allow",
+              "CodeRequirement": "identifier \"com.example.parity.application\" and anchor apple generic",
+              "Identifier": "com.example.parity.application",
+              "IdentifierType": "bundleID",
+              "StaticCode": false
+            }
+          ],
+          "SystemPolicySysAdminFiles": [
+            {
+              "Authorization": "Allow",
+              "CodeRequirement": "identifier \"com.example.parity.application\" and anchor apple generic",
+              "Identifier": "com.example.parity.application",
+              "IdentifierType": "bundleID",
+              "StaticCode": false
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "expect": "accept"
+}

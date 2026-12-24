@@ -1,0 +1,837 @@
+{
+  "version": 1,
+  "diagnostics": [
+    {
+      "file": "src/features/operations/operation-schedules-panel.tsx",
+      "line": 85,
+      "column": 13,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "00c35f06981d7b3c7087c9cf877830ffdc8e5ae995295e978d569208fc559eb8"
+    },
+    {
+      "file": "src/features/operations/operation-schedules-panel.tsx",
+      "line": 86,
+      "column": 14,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "00c35f06981d7b3c7087c9cf877830ffdc8e5ae995295e978d569208fc559eb8"
+    },
+    {
+      "file": "src/features/operations/operation-schedules-panel.tsx",
+      "line": 224,
+      "column": 21,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "00c35f06981d7b3c7087c9cf877830ffdc8e5ae995295e978d569208fc559eb8"
+    },
+    {
+      "file": "src/features/operations/operation-schedules-panel.tsx",
+      "line": 366,
+      "column": 33,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "00c35f06981d7b3c7087c9cf877830ffdc8e5ae995295e978d569208fc559eb8"
+    },
+    {
+      "file": "src/features/releases/ReleasesPage.tsx",
+      "line": 63,
+      "column": 7,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "095f35a1e4bf94803dbb26fa57f85b0337ba95c4395c17fd4fdfed2b8c6122b4"
+    },
+    {
+      "file": "src/features/releases/ReleasesPage.tsx",
+      "line": 64,
+      "column": 20,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "095f35a1e4bf94803dbb26fa57f85b0337ba95c4395c17fd4fdfed2b8c6122b4"
+    },
+    {
+      "file": "src/features/releases/ReleasesPage.tsx",
+      "line": 65,
+      "column": 5,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "095f35a1e4bf94803dbb26fa57f85b0337ba95c4395c17fd4fdfed2b8c6122b4"
+    },
+    {
+      "file": "src/features/releases/ReleasesPage.tsx",
+      "line": 65,
+      "column": 5,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "095f35a1e4bf94803dbb26fa57f85b0337ba95c4395c17fd4fdfed2b8c6122b4"
+    },
+    {
+      "file": "src/features/releases/ReleasesPage.tsx",
+      "line": 143,
+      "column": 5,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "095f35a1e4bf94803dbb26fa57f85b0337ba95c4395c17fd4fdfed2b8c6122b4"
+    },
+    {
+      "file": "src/features/fleet/device-detail-compliance-panel.tsx",
+      "line": 126,
+      "column": 10,
+      "rule": "react(set-state-in-effect)",
+      "message": "Calling setState synchronously within an effect can trigger cascading renders",
+      "fingerprint": "0ac7c2c52450c137aad0190daa585a7d82bcd50cef7bb6c0d5bf3eaff2263811"
+    },
+    {
+      "file": "src/features/policy/PolicyPage.tsx",
+      "line": 170,
+      "column": 7,
+      "rule": "react-hooks(exhaustive-deps)",
+      "message": "The ref's value `.current` is accessed directly in the effect cleanup function.",
+      "fingerprint": "0f918b6b3fb83d0fd514c80fc9763e722dd31daa93ff7a6d817c8f0cae83c6a3"
+    },
+    {
+      "file": "src/features/policy/PolicyPage.tsx",
+      "line": 171,
+      "column": 7,
+      "rule": "react-hooks(exhaustive-deps)",
+      "message": "The ref's value `.current` is accessed directly in the effect cleanup function.",
+      "fingerprint": "0f918b6b3fb83d0fd514c80fc9763e722dd31daa93ff7a6d817c8f0cae83c6a3"
+    },
+    {
+      "file": "src/features/operations/operation-view.tsx",
+      "line": 265,
+      "column": 5,
+      "rule": "react(set-state-in-effect)",
+      "message": "Calling setState synchronously within an effect can trigger cascading renders",
+      "fingerprint": "11d44c898ddb18e30c593c3c97f6cd68fcb5f0e3ef615a8dd97fa6eb6fe246df"
+    },
+    {
+      "file": "src/features/operations/operation-view.tsx",
+      "line": 494,
+      "column": 5,
+      "rule": "react(set-state-in-effect)",
+      "message": "Calling setState synchronously within an effect can trigger cascading renders",
+      "fingerprint": "11d44c898ddb18e30c593c3c97f6cd68fcb5f0e3ef615a8dd97fa6eb6fe246df"
+    },
+    {
+      "file": "src/features/fleet/EnrollmentClaimQueue.tsx",
+      "line": 88,
+      "column": 26,
+      "rule": "react-hooks(exhaustive-deps)",
+      "message": "React Hook useCallback has a missing dependency: 'queryKey'",
+      "fingerprint": "1f73bcbb7079056f5b94ac81753db3ce165fb8516f12904656bd2c0a88ba9f53"
+    },
+    {
+      "file": "src/features/packages/PackagesPage.tsx",
+      "line": 124,
+      "column": 5,
+      "rule": "react(set-state-in-effect)",
+      "message": "Calling setState synchronously within an effect can trigger cascading renders",
+      "fingerprint": "24c9575fb2886699bb35cd7822016c41bd001b68cef2dc56c3cee7c464ccaf30"
+    },
+    {
+      "file": "src/features/fleet/device-detail-activity-panels.tsx",
+      "line": 121,
+      "column": 10,
+      "rule": "react(set-state-in-effect)",
+      "message": "Calling setState synchronously within an effect can trigger cascading renders",
+      "fingerprint": "2686baa4917ffde4d2a960334871f12329b3a1d2385316c06e192f7668907493"
+    },
+    {
+      "file": "src/features/fleet/device-detail-activity-panels.tsx",
+      "line": 356,
+      "column": 10,
+      "rule": "react(set-state-in-effect)",
+      "message": "Calling setState synchronously within an effect can trigger cascading renders",
+      "fingerprint": "2686baa4917ffde4d2a960334871f12329b3a1d2385316c06e192f7668907493"
+    },
+    {
+      "file": "src/features/releases/ReleasesPage.tsx",
+      "line": 126,
+      "column": 10,
+      "rule": "react(set-state-in-effect)",
+      "message": "Calling setState synchronously within an effect can trigger cascading renders",
+      "fingerprint": "2cc8d9a59f63be10468bf2c617c7a42310962a4859045a830a44752dbacd6b28"
+    },
+    {
+      "file": "src/features/releases/ReleasesPage.tsx",
+      "line": 294,
+      "column": 5,
+      "rule": "react(set-state-in-effect)",
+      "message": "Calling setState synchronously within an effect can trigger cascading renders",
+      "fingerprint": "2cc8d9a59f63be10468bf2c617c7a42310962a4859045a830a44752dbacd6b28"
+    },
+    {
+      "file": "src/admin-api-command-analytics.ts",
+      "line": 143,
+      "column": 16,
+      "rule": "eslint(no-unused-vars)",
+      "message": "Catch parameter 'error' is caught but never used.",
+      "fingerprint": "328e6a7e14c078d863537b7e5660c98e858e3133bcf2aee6a23c1dfaff6aad39"
+    },
+    {
+      "file": "src/admin-api-command-analytics.ts",
+      "line": 180,
+      "column": 12,
+      "rule": "eslint(no-unused-vars)",
+      "message": "Catch parameter 'error' is caught but never used.",
+      "fingerprint": "328e6a7e14c078d863537b7e5660c98e858e3133bcf2aee6a23c1dfaff6aad39"
+    },
+    {
+      "file": "src/features/fleet/device-metadata-panel.tsx",
+      "line": 56,
+      "column": 12,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "34b924b25a31fe6f7a89cde57022b45b2b995a3f0a9ad0286a6d486f17b53ddf"
+    },
+    {
+      "file": "src/features/policy/PolicyPage.tsx",
+      "line": 76,
+      "column": 5,
+      "rule": "react(set-state-in-effect)",
+      "message": "Calling setState synchronously within an effect can trigger cascading renders",
+      "fingerprint": "3824a7d207ba87576d7ce11391762e891a88007261ffffaefba64a6a998379d0"
+    },
+    {
+      "file": "src/features/policy/PolicyPage.tsx",
+      "line": 168,
+      "column": 10,
+      "rule": "react(set-state-in-effect)",
+      "message": "Calling setState synchronously within an effect can trigger cascading renders",
+      "fingerprint": "3824a7d207ba87576d7ce11391762e891a88007261ffffaefba64a6a998379d0"
+    },
+    {
+      "file": "src/features/policy/PolicyPage.tsx",
+      "line": 165,
+      "column": 10,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "3857eb71fd98401dc1357bb3e5f2aa2dce740ae622f57ec58296ddf00e07ac06"
+    },
+    {
+      "file": "src/components/toast.tsx",
+      "line": 41,
+      "column": 5,
+      "rule": "react(set-state-in-effect)",
+      "message": "Calling setState synchronously within an effect can trigger cascading renders",
+      "fingerprint": "39f599b757e8e1a15f5e24c3b2886ac82857ed5933fbe872a1997f61b6f68740"
+    },
+    {
+      "file": "src/features/policy/PolicyPage.tsx",
+      "line": 168,
+      "column": 10,
+      "rule": "react-hooks(exhaustive-deps)",
+      "message": "React Hook useEffect has a missing dependency: 'load'",
+      "fingerprint": "3ad5777129b72501aa15273b2b1d990afe74aca84363a91f1fb249b3af34631e"
+    },
+    {
+      "file": "src/features/fleet/device-groups-panel.tsx",
+      "line": 103,
+      "column": 10,
+      "rule": "react(set-state-in-effect)",
+      "message": "Calling setState synchronously within an effect can trigger cascading renders",
+      "fingerprint": "3c5b8eab927c316e56a5c5cd845763986b1f88305432216ab2fe2340e0a52efc"
+    },
+    {
+      "file": "src/features/fleet/device-retirement-control.tsx",
+      "line": 84,
+      "column": 7,
+      "rule": "react-hooks(exhaustive-deps)",
+      "message": "The ref's value `.current` is accessed directly in the effect cleanup function.",
+      "fingerprint": "3efd8c0110bcbc4155ebd5f543666420534499eb39759fb70595005b1caec1da"
+    },
+    {
+      "file": "src/features/custom-attributes/CustomAttributesPage.tsx",
+      "line": 36,
+      "column": 10,
+      "rule": "react(set-state-in-effect)",
+      "message": "Calling setState synchronously within an effect can trigger cascading renders",
+      "fingerprint": "4807cca337994be00d5ed317f40fb1ade93b7dd060e51550d81f2c8dfb1cc2af"
+    },
+    {
+      "file": "src/features/governance/GovernancePage.tsx",
+      "line": 342,
+      "column": 10,
+      "rule": "react(set-state-in-effect)",
+      "message": "Calling setState synchronously within an effect can trigger cascading renders",
+      "fingerprint": "4cb50c0d6d9f630dac92c9571e9a96e777bcb0dddccce5e55b2f5e17f41e9b20"
+    },
+    {
+      "file": "src/features/requests/RequestsPage.tsx",
+      "line": 189,
+      "column": 10,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "4dff9303476cd4a3c637bd4d00181ed510c1088a18fcfb01d83d0a3fa7c90bb1"
+    },
+    {
+      "file": "src/features/fleet/EnrollmentClaimQueue.tsx",
+      "line": 127,
+      "column": 26,
+      "rule": "react(set-state-in-effect)",
+      "message": "Calling setState synchronously within an effect can trigger cascading renders",
+      "fingerprint": "516de78a41ccf7907bc514f9025d0a47093f71044e77248bd88ee04d4d64ccd8"
+    },
+    {
+      "file": "src/features/reports/ReportsPage.tsx",
+      "line": 247,
+      "column": 10,
+      "rule": "react(set-state-in-effect)",
+      "message": "Calling setState synchronously within an effect can trigger cascading renders",
+      "fingerprint": "51774482180f097c51445fae3e0a705485a37983279c4530b17e49b422ee95a6"
+    },
+    {
+      "file": "src/features/reports/ReportsPage.tsx",
+      "line": 261,
+      "column": 33,
+      "rule": "react(set-state-in-effect)",
+      "message": "Calling setState synchronously within an effect can trigger cascading renders",
+      "fingerprint": "51774482180f097c51445fae3e0a705485a37983279c4530b17e49b422ee95a6"
+    },
+    {
+      "file": "src/features/fleet/EnrollmentClaimQueue.tsx",
+      "line": 65,
+      "column": 11,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "55abfaaadbc4049665ab53bd458fd1a331b1d5a35d104d6b914b59180fcb4026"
+    },
+    {
+      "file": "src/features/fleet/EnrollmentClaimQueue.tsx",
+      "line": 66,
+      "column": 19,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "55abfaaadbc4049665ab53bd458fd1a331b1d5a35d104d6b914b59180fcb4026"
+    },
+    {
+      "file": "src/features/fleet/EnrollmentClaimQueue.tsx",
+      "line": 68,
+      "column": 7,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "55abfaaadbc4049665ab53bd458fd1a331b1d5a35d104d6b914b59180fcb4026"
+    },
+    {
+      "file": "src/features/fleet/EnrollmentClaimQueue.tsx",
+      "line": 69,
+      "column": 37,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "55abfaaadbc4049665ab53bd458fd1a331b1d5a35d104d6b914b59180fcb4026"
+    },
+    {
+      "file": "src/features/fleet/EnrollmentClaimQueue.tsx",
+      "line": 69,
+      "column": 12,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "55abfaaadbc4049665ab53bd458fd1a331b1d5a35d104d6b914b59180fcb4026"
+    },
+    {
+      "file": "src/features/releases/ReleaseDetailPage.tsx",
+      "line": 107,
+      "column": 7,
+      "rule": "react-hooks(exhaustive-deps)",
+      "message": "The ref's value `.current` is accessed directly in the effect cleanup function.",
+      "fingerprint": "62360a06712465fe843622e1c06e3d6fdfcc6c06a760c8bac8a7349624a7a216"
+    },
+    {
+      "file": "src/features/reports/reports.test.mjs",
+      "line": 284,
+      "column": 22,
+      "rule": "eslint(no-unused-vars)",
+      "message": "Parameter '_' is declared but never used.",
+      "fingerprint": "64439479a69721d11f7536b9a44af4b227fe073a56606abe4ae4cab069b39d5a"
+    },
+    {
+      "file": "src/features/brewfiles/BrewfilesPage.tsx",
+      "line": 59,
+      "column": 25,
+      "rule": "react(set-state-in-effect)",
+      "message": "Calling setState synchronously within an effect can trigger cascading renders",
+      "fingerprint": "64a5780ae212ff510792ad7668727f0f122eca13cc500171b288d7b68bb83c8a"
+    },
+    {
+      "file": "src/primary-auth-flows.tsx",
+      "line": 53,
+      "column": 7,
+      "rule": "react(set-state-in-effect)",
+      "message": "Calling setState synchronously within an effect can trigger cascading renders",
+      "fingerprint": "64fe4989a4761f0e8712bcb2b906565ade9cafc84ce0931790fed43fc5ba0d1c"
+    },
+    {
+      "file": "src/features/requests/RequestsPage.tsx",
+      "line": 77,
+      "column": 5,
+      "rule": "react(set-state-in-effect)",
+      "message": "Calling setState synchronously within an effect can trigger cascading renders",
+      "fingerprint": "6742ee7517fd199957f9dd553f2894f5a70ceba4e11c26efe0d81d2138858d7f"
+    },
+    {
+      "file": "src/features/fleet/FleetPage.tsx",
+      "line": 386,
+      "column": 10,
+      "rule": "react(set-state-in-effect)",
+      "message": "Calling setState synchronously within an effect can trigger cascading renders",
+      "fingerprint": "6ddbda78171cd5bc494e189d88a8b46cd7dffeca30223bd3858ad96b3e0c57b3"
+    },
+    {
+      "file": "src/features/operations/OperationsPage.tsx",
+      "line": 174,
+      "column": 10,
+      "rule": "react(set-state-in-effect)",
+      "message": "Calling setState synchronously within an effect can trigger cascading renders",
+      "fingerprint": "76a680040e8e6d47ef14b5e8303dc6990b668b68eafccd5de72a538cc7149a32"
+    },
+    {
+      "file": "src/features/operations/OperationsPage.tsx",
+      "line": 228,
+      "column": 7,
+      "rule": "react(set-state-in-effect)",
+      "message": "Calling setState synchronously within an effect can trigger cascading renders",
+      "fingerprint": "76a680040e8e6d47ef14b5e8303dc6990b668b68eafccd5de72a538cc7149a32"
+    },
+    {
+      "file": "src/features/fleet/device-detail-activity-panels.tsx",
+      "line": 66,
+      "column": 11,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "7d9c4a6bf47ef5753010fa821dcc5b2968cf21741294f361d2fd0402d20181af"
+    },
+    {
+      "file": "src/features/fleet/device-detail-activity-panels.tsx",
+      "line": 132,
+      "column": 5,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "7d9c4a6bf47ef5753010fa821dcc5b2968cf21741294f361d2fd0402d20181af"
+    },
+    {
+      "file": "src/features/fleet/device-detail-activity-panels.tsx",
+      "line": 280,
+      "column": 16,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "7d9c4a6bf47ef5753010fa821dcc5b2968cf21741294f361d2fd0402d20181af"
+    },
+    {
+      "file": "src/features/fleet/device-detail-activity-panels.tsx",
+      "line": 367,
+      "column": 5,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "7d9c4a6bf47ef5753010fa821dcc5b2968cf21741294f361d2fd0402d20181af"
+    },
+    {
+      "file": "src/features/reports/ReportsPage.tsx",
+      "line": 252,
+      "column": 9,
+      "rule": "react-hooks(exhaustive-deps)",
+      "message": "React Hook useEffect has a missing dependency: 'reportQueryGeneration'",
+      "fingerprint": "7e5d2914f986a4021591b17b77df93a4434de68a976a53a623bf66818dcf6310"
+    },
+    {
+      "file": "src/features/fleet/device-groups-panel.tsx",
+      "line": 41,
+      "column": 12,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "8d2a40f154622f7080394bbc7fded030c9035677d796ca77cb37af5e9541db52"
+    },
+    {
+      "file": "src/features/brew-configuration/BrewConfigurationPage.tsx",
+      "line": 62,
+      "column": 10,
+      "rule": "react(set-state-in-effect)",
+      "message": "Calling setState synchronously within an effect can trigger cascading renders",
+      "fingerprint": "9488b1e7a71a5f320d1a2bc5063ff15be4b134382311b314c515bdb31cbda32c"
+    },
+    {
+      "file": "src/features/requests/RequestsPage.tsx",
+      "line": 194,
+      "column": 7,
+      "rule": "react-hooks(exhaustive-deps)",
+      "message": "The ref's value `.current` is accessed directly in the effect cleanup function.",
+      "fingerprint": "a1ca452614a26ecc6781b177b27c8def485f4cc8bdec35f3f7df6b4443a7b3be"
+    },
+    {
+      "file": "src/features/requests/RequestsPage.tsx",
+      "line": 195,
+      "column": 7,
+      "rule": "react-hooks(exhaustive-deps)",
+      "message": "The ref's value `.current` is accessed directly in the effect cleanup function.",
+      "fingerprint": "a1ca452614a26ecc6781b177b27c8def485f4cc8bdec35f3f7df6b4443a7b3be"
+    },
+    {
+      "file": "src/features/requests/RequestsPage.tsx",
+      "line": 196,
+      "column": 7,
+      "rule": "react-hooks(exhaustive-deps)",
+      "message": "The ref's value `.current` is accessed directly in the effect cleanup function.",
+      "fingerprint": "a1ca452614a26ecc6781b177b27c8def485f4cc8bdec35f3f7df6b4443a7b3be"
+    },
+    {
+      "file": "src/features/fleet/DeviceDetailPage.tsx",
+      "line": 161,
+      "column": 7,
+      "rule": "react-hooks(exhaustive-deps)",
+      "message": "The ref's value `.current` is accessed directly in the effect cleanup function.",
+      "fingerprint": "a1fc850150474cf6025a12845fe6b53a2ca84cdcbebcd06f0c066e1c908ca3e6"
+    },
+    {
+      "file": "src/features/fleet/diagnostics-levels-panel.tsx",
+      "line": 92,
+      "column": 10,
+      "rule": "react(set-state-in-effect)",
+      "message": "Calling setState synchronously within an effect can trigger cascading renders",
+      "fingerprint": "a57b2c4e488317c9b25179efbcadb37d698662fb56a8e64df1bf4f31c1826977"
+    },
+    {
+      "file": "src/features/reports/ReportsPage.tsx",
+      "line": 74,
+      "column": 7,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "ae72b3e38e0736fac6f1885002592f43a515cc1ab7c1eb39ecf0c274309514ca"
+    },
+    {
+      "file": "src/features/reports/ReportsPage.tsx",
+      "line": 76,
+      "column": 19,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "ae72b3e38e0736fac6f1885002592f43a515cc1ab7c1eb39ecf0c274309514ca"
+    },
+    {
+      "file": "src/features/reports/ReportsPage.tsx",
+      "line": 75,
+      "column": 18,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "ae72b3e38e0736fac6f1885002592f43a515cc1ab7c1eb39ecf0c274309514ca"
+    },
+    {
+      "file": "src/features/reports/ReportsPage.tsx",
+      "line": 108,
+      "column": 7,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "ae72b3e38e0736fac6f1885002592f43a515cc1ab7c1eb39ecf0c274309514ca"
+    },
+    {
+      "file": "src/features/reports/ReportsPage.tsx",
+      "line": 110,
+      "column": 19,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "ae72b3e38e0736fac6f1885002592f43a515cc1ab7c1eb39ecf0c274309514ca"
+    },
+    {
+      "file": "src/features/reports/ReportsPage.tsx",
+      "line": 109,
+      "column": 20,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "ae72b3e38e0736fac6f1885002592f43a515cc1ab7c1eb39ecf0c274309514ca"
+    },
+    {
+      "file": "src/features/reports/ReportsPage.tsx",
+      "line": 115,
+      "column": 21,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "ae72b3e38e0736fac6f1885002592f43a515cc1ab7c1eb39ecf0c274309514ca"
+    },
+    {
+      "file": "src/features/reports/ReportsPage.tsx",
+      "line": 117,
+      "column": 22,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "ae72b3e38e0736fac6f1885002592f43a515cc1ab7c1eb39ecf0c274309514ca"
+    },
+    {
+      "file": "src/features/reports/ReportsPage.tsx",
+      "line": 119,
+      "column": 15,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "ae72b3e38e0736fac6f1885002592f43a515cc1ab7c1eb39ecf0c274309514ca"
+    },
+    {
+      "file": "src/features/reports/ReportsPage.tsx",
+      "line": 310,
+      "column": 5,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "ae72b3e38e0736fac6f1885002592f43a515cc1ab7c1eb39ecf0c274309514ca"
+    },
+    {
+      "file": "src/features/operations/OperationDetailPage.tsx",
+      "line": 149,
+      "column": 7,
+      "rule": "react-hooks(exhaustive-deps)",
+      "message": "The ref's value `.current` is accessed directly in the effect cleanup function.",
+      "fingerprint": "ae90c30382c1654606d12dcb886cfe52c02c8be5543f7bba57e3c99cf54e9e12"
+    },
+    {
+      "file": "src/features/operations/OperationDetailPage.tsx",
+      "line": 150,
+      "column": 7,
+      "rule": "react-hooks(exhaustive-deps)",
+      "message": "The ref's value `.current` is accessed directly in the effect cleanup function.",
+      "fingerprint": "ae90c30382c1654606d12dcb886cfe52c02c8be5543f7bba57e3c99cf54e9e12"
+    },
+    {
+      "file": "src/features/fleet/device-metadata-panel.tsx",
+      "line": 140,
+      "column": 10,
+      "rule": "react(set-state-in-effect)",
+      "message": "Calling setState synchronously within an effect can trigger cascading renders",
+      "fingerprint": "b06c161bc97c39e0296d036142f846a428547f2e5a60ea11a447ddebf0679b04"
+    },
+    {
+      "file": "src/features/fleet/device-metadata-panel.tsx",
+      "line": 143,
+      "column": 10,
+      "rule": "react(set-state-in-effect)",
+      "message": "Calling setState synchronously within an effect can trigger cascading renders",
+      "fingerprint": "b06c161bc97c39e0296d036142f846a428547f2e5a60ea11a447ddebf0679b04"
+    },
+    {
+      "file": "src/features/operations/OperationsPage.tsx",
+      "line": 59,
+      "column": 7,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "c15bea188909968df757362f4e7db8e836bb3eda2b95c650e5954bf0d5f4c3c8"
+    },
+    {
+      "file": "src/features/operations/OperationsPage.tsx",
+      "line": 61,
+      "column": 19,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "c15bea188909968df757362f4e7db8e836bb3eda2b95c650e5954bf0d5f4c3c8"
+    },
+    {
+      "file": "src/features/operations/OperationsPage.tsx",
+      "line": 60,
+      "column": 21,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "c15bea188909968df757362f4e7db8e836bb3eda2b95c650e5954bf0d5f4c3c8"
+    },
+    {
+      "file": "src/features/operations/OperationsPage.tsx",
+      "line": 70,
+      "column": 13,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "c15bea188909968df757362f4e7db8e836bb3eda2b95c650e5954bf0d5f4c3c8"
+    },
+    {
+      "file": "src/features/operations/OperationsPage.tsx",
+      "line": 237,
+      "column": 5,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "c15bea188909968df757362f4e7db8e836bb3eda2b95c650e5954bf0d5f4c3c8"
+    },
+    {
+      "file": "src/features/fleet/device-detail-inventory-panels.tsx",
+      "line": 91,
+      "column": 7,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "d1c8e272899b901987e1c3ba3d52085fcf00a5fab7a1275fce2e17b2919ed65e"
+    },
+    {
+      "file": "src/features/fleet/device-detail-inventory-panels.tsx",
+      "line": 92,
+      "column": 37,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "d1c8e272899b901987e1c3ba3d52085fcf00a5fab7a1275fce2e17b2919ed65e"
+    },
+    {
+      "file": "src/features/fleet/device-detail-inventory-panels.tsx",
+      "line": 92,
+      "column": 12,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "d1c8e272899b901987e1c3ba3d52085fcf00a5fab7a1275fce2e17b2919ed65e"
+    },
+    {
+      "file": "src/features/fleet/device-detail-inventory-panels.tsx",
+      "line": 97,
+      "column": 15,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "d1c8e272899b901987e1c3ba3d52085fcf00a5fab7a1275fce2e17b2919ed65e"
+    },
+    {
+      "file": "src/features/fleet/device-detail-inventory-panels.tsx",
+      "line": 98,
+      "column": 23,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "d1c8e272899b901987e1c3ba3d52085fcf00a5fab7a1275fce2e17b2919ed65e"
+    },
+    {
+      "file": "src/features/fleet/device-detail-inventory-panels.tsx",
+      "line": 631,
+      "column": 18,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "d1c8e272899b901987e1c3ba3d52085fcf00a5fab7a1275fce2e17b2919ed65e"
+    },
+    {
+      "file": "src/features/fleet/device-detail-inventory-panels.tsx",
+      "line": 639,
+      "column": 10,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "d1c8e272899b901987e1c3ba3d52085fcf00a5fab7a1275fce2e17b2919ed65e"
+    },
+    {
+      "file": "src/features/fleet/device-detail-inventory-panels.tsx",
+      "line": 798,
+      "column": 5,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "d1c8e272899b901987e1c3ba3d52085fcf00a5fab7a1275fce2e17b2919ed65e"
+    },
+    {
+      "file": "src/features/fleet/device-detail-inventory-panels.tsx",
+      "line": 804,
+      "column": 5,
+      "rule": "react(refs)",
+      "message": "Cannot access refs during render",
+      "fingerprint": "d1c8e272899b901987e1c3ba3d52085fcf00a5fab7a1275fce2e17b2919ed65e"
+    },
+    {
+      "file": "src/features/brewfiles/BrewfilesPage.tsx",
+      "line": 59,
+      "column": 25,
+      "rule": "react-hooks(exhaustive-deps)",
+      "message": "React Hook useEffect has a missing dependency: 'load'",
+      "fingerprint": "d1f0151f1f97eaa2392ab46554a6c1d1002c29af71c0dcc186865b5d08e6b9fd"
+    },
+    {
+      "file": "src/features/fleet/device-retirement-control.tsx",
+      "line": 79,
+      "column": 6,
+      "rule": "react-hooks(exhaustive-deps)",
+      "message": "React Hook useCallback has unnecessary dependency: exactSignature",
+      "fingerprint": "d562070f0d62f4e0c583fbff5700294001513f6f6e4d925196f498ec58a4314c"
+    },
+    {
+      "file": "src/features/commands/CommandsPage.tsx",
+      "line": 72,
+      "column": 10,
+      "rule": "react-hooks(exhaustive-deps)",
+      "message": "React Hook useEffect has a missing dependency: 'load'",
+      "fingerprint": "db0726fc87c3fe0eb34a9bd56ac7d3eea73994d1aacf4e96612411d9c1441eff"
+    },
+    {
+      "file": "src/features/policy/PolicyRevisionDetailPage.tsx",
+      "line": 100,
+      "column": 7,
+      "rule": "react-hooks(exhaustive-deps)",
+      "message": "The ref's value `.current` is accessed directly in the effect cleanup function.",
+      "fingerprint": "de022dff3f6b73ca5f8cd65ecb2cca3a78981e9135d86ea3ca3c90303f951070"
+    },
+    {
+      "file": "src/features/access/AccessPage.tsx",
+      "line": 439,
+      "column": 5,
+      "rule": "react(set-state-in-effect)",
+      "message": "Calling setState synchronously within an effect can trigger cascading renders",
+      "fingerprint": "e0080e77573c845ae28ffd63b5292f2b4e81b6ed5d63f6d0b3f270e1cbe591b9"
+    },
+    {
+      "file": "src/features/commands/CommandsPage.tsx",
+      "line": 72,
+      "column": 10,
+      "rule": "react(set-state-in-effect)",
+      "message": "Calling setState synchronously within an effect can trigger cascading renders",
+      "fingerprint": "e1bc1a12a7ce2f4703835ef8cfe02e34f2cc05ef1af7879a7199b7843cdce95e"
+    },
+    {
+      "file": "src/features/fleet/device-detail-inventory-panels.tsx",
+      "line": 165,
+      "column": 5,
+      "rule": "react(set-state-in-effect)",
+      "message": "Calling setState synchronously within an effect can trigger cascading renders",
+      "fingerprint": "e29898118f2f0aa401b60c22d0b21e9d999122e19a1e5fab23742dce94097bf5"
+    },
+    {
+      "file": "src/features/fleet/device-detail-inventory-panels.tsx",
+      "line": 706,
+      "column": 10,
+      "rule": "react(set-state-in-effect)",
+      "message": "Calling setState synchronously within an effect can trigger cascading renders",
+      "fingerprint": "e29898118f2f0aa401b60c22d0b21e9d999122e19a1e5fab23742dce94097bf5"
+    },
+    {
+      "file": "src/features/fleet/device-detail-inventory-panels.tsx",
+      "line": 710,
+      "column": 5,
+      "rule": "react(set-state-in-effect)",
+      "message": "Calling setState synchronously within an effect can trigger cascading renders",
+      "fingerprint": "e29898118f2f0aa401b60c22d0b21e9d999122e19a1e5fab23742dce94097bf5"
+    },
+    {
+      "file": "src/features/endpoint-secrets/EndpointSecretsPage.tsx",
+      "line": 41,
+      "column": 10,
+      "rule": "react(set-state-in-effect)",
+      "message": "Calling setState synchronously within an effect can trigger cascading renders",
+      "fingerprint": "e815f02aff984cd455b95555f7ac94c599c2af10ce75543a296f69460750402d"
+    },
+    {
+      "file": "src/features/fleet/device-detail-facts-panels.tsx",
+      "line": 55,
+      "column": 10,
+      "rule": "react(set-state-in-effect)",
+      "message": "Calling setState synchronously within an effect can trigger cascading renders",
+      "fingerprint": "e89f2e2e9da38953e921199f3d4ec66f8d0e9cc5f704d9785cdc8e94dcdc231d"
+    },
+    {
+      "file": "src/features/releases/ReleasesPage.tsx",
+      "line": 128,
+      "column": 7,
+      "rule": "react-hooks(exhaustive-deps)",
+      "message": "The ref's value `.current` is accessed directly in the effect cleanup function.",
+      "fingerprint": "eede2d12b88002062b3a36cca8649666986ccd923a60353f5f4e2218bf7137d0"
+    },
+    {
+      "file": "src/features/operations/operation-schedules-panel.tsx",
+      "line": 152,
+      "column": 10,
+      "rule": "react(set-state-in-effect)",
+      "message": "Calling setState synchronously within an effect can trigger cascading renders",
+      "fingerprint": "ef2d3424fd8f02fca397f561fb4c4464d54e74067ac3d0ab0f902d2792ef04c6"
+    },
+    {
+      "file": "src/features/operations/operation-schedules-panel.tsx",
+      "line": 521,
+      "column": 5,
+      "rule": "react(set-state-in-effect)",
+      "message": "Calling setState synchronously within an effect can trigger cascading renders",
+      "fingerprint": "ef2d3424fd8f02fca397f561fb4c4464d54e74067ac3d0ab0f902d2792ef04c6"
+    },
+    {
+      "file": "src/features/operations/operation-schedules-panel.tsx",
+      "line": 565,
+      "column": 10,
+      "rule": "react(set-state-in-effect)",
+      "message": "Calling setState synchronously within an effect can trigger cascading renders",
+      "fingerprint": "ef2d3424fd8f02fca397f561fb4c4464d54e74067ac3d0ab0f902d2792ef04c6"
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "formatVersion": 1,
+  "requestBytes": 65536,
+  "displayNameCharacters": 120,
+  "urlBytes": 2048,
+  "caIdentifierBytes": 255,
+  "challengeBytes": 1024,
+  "chainCertificates": 4,
+  "certificateBytes": 8192,
+  "upstreamTimeoutSeconds": 20,
+  "upstreamResponseBytes": 65536,
+  "upstreamConcurrentRequests": 16,
+  "tokenAttemptIntervalSeconds": 60,
+  "caCertificateCacheSeconds": 300,
+  "leafLifetimeDaysMinimum": 30,
+  "leafClockSkewSeconds": 300,
+  "revocationsPage": 200,
+  "failuresBeforeUnavailable": 3
+}

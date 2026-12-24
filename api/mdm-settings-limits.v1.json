@@ -1,0 +1,21 @@
+{
+  "formatVersion": 1,
+  "idempotencyKeyMinimumAsciiBytes": 16,
+  "idempotencyKeyMaximumAsciiBytes": 256,
+  "receiptBytes": 4096,
+  "profileUploadBytes": 1048576,
+  "deviceNameUtf8Bytes": 255,
+  "hostNameLabelAsciiBytes": 63,
+  "timeZoneAsciiBytes": 64,
+  "wallpaperImageBytes": 2097152,
+  "wallpaperImageDimensionPixels": 4096,
+  "esimServerUrlAsciiBytes": 2048,
+  "confirmationAsciiBytes": 64,
+  "userNameUtf8Bytes": 255,
+  "sharedDeviceIntegerMaximum": 2147483647,
+  "sharedDeviceSessionTimeoutMinimumSeconds": 30,
+  "sharedDeviceAutoLockMinimumSeconds": 120,
+  "sharedDevicePasscodeGracePeriodMaximumSeconds": 14400,
+  "managedAppleAccountDomainCount": 32,
+  "managedAppleAccountDomainAsciiBytes": 253
+}

@@ -1,0 +1,7 @@
+{{.StatusLabel}}: {{.Summary}}
+
+{{range .Facts}}{{.Label}}: {{.Value}}
+{{end}}
+{{.SafetyNote}}
+
+Sent by the BrewMDM control plane at {{.PublicOrigin}}.

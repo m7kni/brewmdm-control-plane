@@ -1,0 +1,119 @@
+name: Focused Go red-proof
+
+# Lightweight workflow_dispatch runner for non-test-only hosted red proofs and targeted Go package
+# checks against a specific ref without triggering the full CI matrix, web checks, browser smoke,
+# or container build.
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Git branch, tag, or commit SHA to check out and test
+        required: true
+        type: string
+      package:
+        description: Go package path under the module (e.g. ./internal/export)
+        required: true
+        type: string
+      run_pattern:
+        description: Optional -run regex passed to go test
+        required: false
+        default: ''
+        type: string
+      count:
+        description: Times to run the tests, each in a fresh process (1 to 20)
+        required: false
+        default: '1'
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: red-proof-${{ github.run_id }}
+  cancel-in-progress: false
+
+jobs:
+  red-proof:
+    name: Focused Go race test
+    runs-on: ubuntu-24.04
+    # Room for 20 repeats at their 15 minute limit. The test step's own limit keeps
+    # a single run short.
+    timeout-minutes: 345
+    permissions:
+      contents: read
+    steps:
+      - name: Validate inputs
+        env:
+          INPUT_REF: ${{ inputs.ref }}
+          INPUT_PACKAGE: ${{ inputs.package }}
+          INPUT_RUN_PATTERN: ${{ inputs.run_pattern }}
+          INPUT_COUNT: ${{ inputs.count }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$INPUT_REF" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] || [[ "$INPUT_REF" == *..* ]] || [[ "$INPUT_REF" == */ ]]; then
+            echo "::error::Invalid ref: must be a safe branch, tag, or commit SHA"
+            exit 1
+          fi
+          if [[ ! "$INPUT_PACKAGE" =~ ^\./[A-Za-z0-9._/-]+$ ]] || [[ "$INPUT_PACKAGE" == *..* ]] || [[ "$INPUT_PACKAGE" == */ ]]; then
+            echo "::error::Invalid package: must start with ./ and name a single package path (e.g. ./internal/export)"
+            exit 1
+          fi
+          if [[ -n "$INPUT_RUN_PATTERN" ]] && [[ "$INPUT_RUN_PATTERN" == *$'\n'* || "$INPUT_RUN_PATTERN" == *$'\r'* ]]; then
+            echo "::error::Invalid run_pattern: newlines are not allowed"
+            exit 1
+          fi
+          if [[ ! "$INPUT_COUNT" =~ ^([1-9]|1[0-9]|20)$ ]]; then
+            echo "::error::Invalid count: must be a whole number from 1 to 20"
+            exit 1
+          fi
+      - name: Check out target ref
+        timeout-minutes: 4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Set up the Go test environment
+        id: go-test-env
+        timeout-minutes: 8
+        uses: ./.github/actions/go-test-env
+      - name: Run focused Go race test
+        timeout-minutes: ${{ inputs.count == '1' && 20 || 330 }}
+        env:
+          CGO_ENABLED: '1'
+          PKG: ${{ inputs.package }}
+          RUN_PATTERN: ${{ inputs.run_pattern }}
+          COUNT: ${{ inputs.count }}
+          TESTCONTAINERS_SESSION_ID: ${{ steps.go-test-env.outputs.testcontainers-session-id }}
+        run: |
+          set -euo pipefail
+          args=(-tags=http2legacy -race -count=1 -v -timeout=15m)
+          if [[ -n "$RUN_PATTERN" ]]; then
+            args+=(-run "$RUN_PATTERN")
+          fi
+          log="$(mktemp)"
+          trap 'rm -f "$log"' EXIT
+          passed=0
+          for ((repeat = 1; repeat <= COUNT; repeat++)); do
+            if go test "${args[@]}" "$PKG" </dev/null 2>&1 | tee "$log"; then
+              if grep -Fq '[no tests to run]' "$log"; then
+                echo "::error::go test matched no tests for $PKG (${RUN_PATTERN:-<all>})"
+                exit 1
+              fi
+              passed=$((passed + 1))
+            fi
+            if ((COUNT > 1)); then
+              # Printed after each repeat, so a run that hits its time limit still shows the tally.
+              echo "repeat $repeat of $COUNT done: $passed passed, $((repeat - passed)) failed"
+            fi
+          done
+          if ((COUNT > 1)); then
+            echo "$passed of $COUNT repeats passed for $PKG" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          ((passed == COUNT))
+      - name: Clean up Go test containers
+        if: ${{ always() && steps.go-test-env.outputs.testcontainers-session-id != '' }}
+        timeout-minutes: 1
+        uses: ./.github/actions/go-test-cleanup
+        with:
+          testcontainers-session-id: ${{ steps.go-test-env.outputs.testcontainers-session-id }}

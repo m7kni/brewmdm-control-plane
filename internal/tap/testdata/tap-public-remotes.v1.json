@@ -1,0 +1,12 @@
+[
+  {"remote":"https://example.com/acme/homebrew-tools","expected":"accept"},
+  {"remote":"https://git.example.com/acme/homebrew-tools.git","expected":"accept"},
+  {"remote":"https://xn--bcher-kva.example/acme/homebrew-tools.git","expected":"accept"},
+  {"remote":"https://intranet/acme/homebrew-tools","expected":"reject"},
+  {"remote":"https://host.local/acme/homebrew-tools","expected":"reject"},
+  {"remote":"https://service.example.local/acme/homebrew-tools","expected":"reject"},
+  {"remote":"https://localhost/acme/homebrew-tools","expected":"reject"},
+  {"remote":"https://127.0.0.1/acme/homebrew-tools","expected":"reject"},
+  {"remote":"https://Git.example.com/acme/homebrew-tools","expected":"reject"},
+  {"remote":"https://git.example.com./acme/homebrew-tools","expected":"reject"}
+]

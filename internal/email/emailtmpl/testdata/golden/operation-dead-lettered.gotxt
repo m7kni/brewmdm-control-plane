@@ -1,0 +1,13 @@
+operation-dead-lettered status
+
+operation-dead-lettered summary
+
+Object: operation-dead-lettered-object
+Occurred: 30 Aug 2026, 12:00 UTC
+
+Review operation-dead-lettered: https://control.example.test/operation-dead-lettered
+
+No state was changed by this notification.
+
+Sent by the BrewMDM control plane at https://control.example.test.
+

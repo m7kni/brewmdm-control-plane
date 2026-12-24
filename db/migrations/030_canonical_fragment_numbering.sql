@@ -1,0 +1,4 @@
+-- brewmdm-migration: 030
+-- from-digest: b644773c65576be75ba19ba1efc3d29cc7776cc77ec025c7ec7f4482142d9954
+-- to-digest: 71bcb026c413ff47b51f827b3a477518a5d9835e7512155e91c655a799569561
+SELECT 1;

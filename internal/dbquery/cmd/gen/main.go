@@ -1,0 +1,468 @@
+// Command gen derives attribution from executable string constants in sqlc's Go
+// output and from constant SQL literals passed to Query, QueryRow, Queue and Exec
+// in handwritten Go source. A handwritten statement is registered by a SHA-256
+// digest of its exact text, never by the text itself, so the generated file holds
+// no copy of handwritten SQL. It never reads runtime SQL or changes generated
+// store packages or call sites.
+package main
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/binary"
+	"errors"
+	"flag"
+	"fmt"
+	"go/ast"
+	"go/constant"
+	"go/format"
+	"go/parser"
+	"go/token"
+	"go/types"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"unicode"
+)
+
+var declaration = regexp.MustCompile(`^-- name: ([A-Za-z][A-Za-z0-9_]*) :(one|many|exec|execrows|execresult|execlastid)\n`)
+
+type entry struct{ sql, name, operation string }
+
+// digest is the first 128 bits of the SHA-256 of an exact SQL string. The
+// registry's statementDigest (internal/dbquery/registry.go) must stay identical;
+// both packages' tests pin the same vector.
+type digest struct{ hi, lo uint64 }
+
+type keyed struct {
+	key digest
+	e   entry
+}
+
+func statementDigest(sql string) digest {
+	sum := sha256.Sum256([]byte(sql))
+	return digest{binary.BigEndian.Uint64(sum[0:8]), binary.BigEndian.Uint64(sum[8:16])}
+}
+
+func main() {
+	root := flag.String("root", ".", "repository root")
+	out := flag.String("out", "internal/dbquery/queries_generated.go", "output path")
+	flag.Parse()
+	if err := generate(*root, *out); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
+
+func generate(root, out string) error {
+	entries := map[string]entry{}
+	err := filepath.WalkDir(filepath.Join(root, "internal/store"), func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() || !strings.HasSuffix(path, ".sql.go") {
+			return nil
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.ParseComments)
+		if err != nil {
+			return err
+		}
+		if !ast.IsGenerated(file) {
+			return fmt.Errorf("%s is not generated", path)
+		}
+		constants := map[string]string{}
+		for _, decl := range file.Decls {
+			gen, ok := decl.(*ast.GenDecl)
+			if !ok || gen.Tok != token.CONST {
+				continue
+			}
+			for _, spec := range gen.Specs {
+				value, ok := spec.(*ast.ValueSpec)
+				if !ok || len(value.Names) != 1 || len(value.Values) != 1 {
+					continue
+				}
+				literal, ok := value.Values[0].(*ast.BasicLit)
+				if !ok || literal.Kind != token.STRING {
+					continue
+				}
+				sql, err := strconv.Unquote(literal.Value)
+				if err != nil {
+					return err
+				}
+				constants[value.Names[0].Name] = sql
+			}
+		}
+		var extractionErr error
+		ast.Inspect(file, func(node ast.Node) bool {
+			if extractionErr != nil {
+				return false
+			}
+			call, ok := node.(*ast.CallExpr)
+			if !ok || len(call.Args) < 2 {
+				return true
+			}
+			method, ok := call.Fun.(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			switch method.Sel.Name {
+			case "Exec", "Query", "QueryRow":
+			default:
+				return true
+			}
+			// sqlc's executable query must be a Go constant, not its documentation.
+			name, ok := call.Args[1].(*ast.Ident)
+			if !ok {
+				extractionErr = fmt.Errorf("%s: executable SQL is not a constant", path)
+				return false
+			}
+			sql, ok := constants[name.Name]
+			if !ok {
+				extractionErr = fmt.Errorf("%s: query constant not found", path)
+				return false
+			}
+			match := declaration.FindStringSubmatch(sql)
+			if match == nil {
+				extractionErr = fmt.Errorf("%s: missing static sqlc declaration", path)
+				return false
+			}
+			operation, err := sqlOperation(sql[len(match[0]):])
+			if err != nil {
+				extractionErr = fmt.Errorf("%s: %w", path, err)
+				return false
+			}
+			e := entry{sql: sql, name: match[1], operation: operation}
+			if prior, ok := entries[sql]; ok && prior != e {
+				extractionErr = errors.New("conflicting SQL metadata")
+				return false
+			}
+			entries[sql] = e
+			return true
+		})
+		return extractionErr
+	})
+	if err != nil {
+		return err
+	}
+	if len(entries) == 0 {
+		return errors.New("no executable sqlc queries found")
+	}
+	handwritten, err := addHandwritten(root, entries)
+	if err != nil {
+		return err
+	}
+	handwrittenList := make([]keyed, 0, len(handwritten))
+	seen := map[digest]string{}
+	for sql, e := range handwritten {
+		key := statementDigest(sql)
+		if prior, ok := seen[key]; ok && prior != sql {
+			return errors.New("handwritten SQL digest collision")
+		}
+		seen[key] = sql
+		handwrittenList = append(handwrittenList, keyed{key: key, e: e})
+	}
+	sort.Slice(handwrittenList, func(i, j int) bool {
+		a, b := handwrittenList[i].key, handwrittenList[j].key
+		return a.hi < b.hi || (a.hi == b.hi && a.lo < b.lo)
+	})
+	list := make([]entry, 0, len(entries))
+	for _, e := range entries {
+		list = append(list, e)
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].sql < list[j].sql })
+	var source bytes.Buffer
+	source.WriteString("// Code generated by internal/dbquery/cmd/gen from executable sqlc Go constants and digests of constant handwritten SQL literals. DO NOT EDIT.\n\npackage dbquery\n\nvar queries = map[string]Metadata{\n")
+	for _, e := range list {
+		fmt.Fprintf(&source, "%q: {Name: %q, Operation: %q},\n", e.sql, e.name, e.operation)
+	}
+	source.WriteString("}\n\n// handwritten is keyed by statementDigest of the exact SQL; the SQL text is not stored.\nvar handwritten = map[digest]Metadata{\n")
+	for _, h := range handwrittenList {
+		fmt.Fprintf(&source, "{%#016x, %#016x}: {Name: %q, Operation: %q},\n", h.key.hi, h.key.lo, h.e.name, h.e.operation)
+	}
+	source.WriteString("}\n")
+	formatted, err := format.Source(source.Bytes())
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(out, formatted, 0o600)
+}
+
+// handwrittenRoots are the source trees searched for handwritten SQL literals.
+var handwrittenRoots = []string{"internal", "cmd"}
+
+// addHandwritten registers a constant SQL literal passed straight to a Query,
+// QueryRow, Queue or Exec call in non-test, non-generated Go source. The span name is
+// <package>.<enclosing function>, or <package>.<receiver type>.<method> for a
+// method, with #2, #3 appended for further distinct statements in the same
+// function, in source order. A statement already registered from sqlc output, or
+// from an earlier literal, keeps its entry. A shared CTE constant in the same file
+// may prefix a literal. Dynamic statements stay unregistered, as does a
+// literal whose outer operation sqlOperation cannot name: those keep the
+// "unknown" label at run time. Call sites are never changed.
+func addHandwritten(root string, entries map[string]entry) (map[string]entry, error) {
+	handwritten := map[string]entry{}
+	fset := token.NewFileSet()
+	// Registered statements per directory and function name, so two init
+	// functions of one package continue each other's count and same-named
+	// functions of unrelated packages never share one.
+	counters := map[string]int{}
+	for _, tree := range handwrittenRoots {
+		if _, err := os.Stat(filepath.Join(root, tree)); errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		err := filepath.WalkDir(filepath.Join(root, tree), func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			if d.IsDir() {
+				if d.Name() == "testdata" {
+					return filepath.SkipDir
+				}
+				return nil
+			}
+			if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return nil
+			}
+			file, err := parser.ParseFile(fset, path, nil, parser.ParseComments|parser.SkipObjectResolution)
+			if err != nil {
+				return err
+			}
+			if ast.IsGenerated(file) {
+				return nil
+			}
+			var info types.Info
+			cte := func(expr *ast.BinaryExpr) string {
+				if _, ok := expr.X.(*ast.Ident); !ok {
+					return ""
+				}
+				if _, ok := expr.Y.(*ast.BasicLit); !ok {
+					return ""
+				}
+				if info.Types == nil {
+					// Only same-file constant expressions matter. Imports and names
+					// from other files are intentionally unresolved.
+					info.Types = make(map[ast.Expr]types.TypeAndValue)
+					config := types.Config{Error: func(error) {}}
+					_, _ = config.Check(file.Name.Name, fset, []*ast.File{file}, &info)
+				}
+				value := info.Types[expr].Value
+				if value != nil && value.Kind() == constant.String {
+					sql := constant.StringVal(value)
+					if strings.HasPrefix(sql, "WITH ") {
+						return sql
+					}
+				}
+				return ""
+			}
+			for _, decl := range file.Decls {
+				name := file.Name.Name + ".init"
+				if fn, ok := decl.(*ast.FuncDecl); ok {
+					if fn.Body == nil {
+						continue
+					}
+					name = file.Name.Name + "." + functionName(fn)
+				}
+				counter := filepath.Dir(path) + "\x00" + name
+				ast.Inspect(decl, func(node ast.Node) bool {
+					sql, suffix := constantStatement(node, cte)
+					if sql == "" {
+						return true
+					}
+					if _, registered := entries[sql]; registered {
+						return true
+					}
+					if _, registered := handwritten[sql]; registered {
+						return true
+					}
+					operation, err := sqlOperation(sql)
+					if err != nil {
+						return true
+					}
+					// Keep the existing literal statement numbers stable.
+					label, key := name+suffix, counter+suffix
+					counters[key]++
+					if n := counters[key]; n > 1 {
+						label += "#" + strconv.Itoa(n)
+					}
+					handwritten[sql] = entry{sql: sql, name: label, operation: operation}
+					return true
+				})
+			}
+			return nil
+		})
+		if err != nil {
+			return nil, err
+		}
+	}
+	return handwritten, nil
+}
+
+// functionName is the declared name, prefixed by the receiver's type for a method.
+func functionName(fn *ast.FuncDecl) string {
+	if fn.Recv == nil || len(fn.Recv.List) != 1 {
+		return fn.Name.Name
+	}
+	expr := fn.Recv.List[0].Type
+	for {
+		switch typed := expr.(type) {
+		case *ast.StarExpr:
+			expr = typed.X
+		case *ast.ParenExpr:
+			expr = typed.X
+		case *ast.IndexExpr:
+			expr = typed.X
+		case *ast.IndexListExpr:
+			expr = typed.X
+		case *ast.Ident:
+			return typed.Name + "." + fn.Name.Name
+		default:
+			return fn.Name.Name
+		}
+	}
+}
+
+// constantStatement returns the SQL of a Query, QueryRow, Queue or Exec call whose SQL
+// argument (the first or second one: pgx takes a context first) is one string
+// literal, optionally preceded by a constant string prefix.
+func constantStatement(node ast.Node, cte func(*ast.BinaryExpr) string) (string, string) {
+	call, ok := node.(*ast.CallExpr)
+	if !ok {
+		return "", ""
+	}
+	method, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return "", ""
+	}
+	args := call.Args
+	switch method.Sel.Name {
+	case "Queue":
+		// pgx.Batch.Queue takes SQL first, followed only by parameter values.
+		args = args[:min(1, len(args))]
+	case "Exec", "Query", "QueryRow":
+	default:
+		return "", ""
+	}
+	for i := 0; i < len(args) && i < 2; i++ {
+		switch arg := args[i].(type) {
+		case *ast.BasicLit:
+			if arg.Kind == token.STRING {
+				sql, err := strconv.Unquote(arg.Value)
+				if err == nil {
+					return sql, ""
+				}
+			}
+		case *ast.BinaryExpr:
+			if arg.Op == token.ADD {
+				if sql := cte(arg); sql != "" {
+					return sql, ".CTE"
+				}
+			}
+		}
+	}
+	return "", ""
+}
+
+// sqlOperation selects the outer statement, not a CTE's nested statement or a
+// keyword hidden in a comment/literal. Unsupported syntax fails generation,
+// rather than silently producing an invented operation. This is build-only.
+func sqlOperation(sql string) (string, error) {
+	depth := 0
+	for i := 0; i < len(sql); {
+		switch {
+		case strings.HasPrefix(sql[i:], "--"):
+			end := strings.IndexByte(sql[i:], '\n')
+			if end < 0 {
+				i = len(sql)
+			} else {
+				i += end + 1
+			}
+		case strings.HasPrefix(sql[i:], "/*"):
+			comments := 1
+			i += 2
+			for i < len(sql) && comments > 0 {
+				if strings.HasPrefix(sql[i:], "/*") {
+					comments++
+					i += 2
+				} else if strings.HasPrefix(sql[i:], "*/") {
+					comments--
+					i += 2
+				} else {
+					i++
+				}
+			}
+			if comments != 0 {
+				return "", errors.New("unterminated SQL comment")
+			}
+		case sql[i] == '\'' || sql[i] == '"':
+			quote := sql[i]
+			escaped := quote == '\'' && i > 0 && (sql[i-1] == 'E' || sql[i-1] == 'e')
+			i++
+			closed := false
+			for i < len(sql) {
+				if sql[i] == quote {
+					i++
+					if i < len(sql) && sql[i] == quote {
+						i++
+						continue
+					}
+					closed = true
+					break
+				}
+				if sql[i] == '\\' && escaped {
+					i++
+					if i >= len(sql) {
+						break
+					}
+				}
+				i++
+			}
+			if !closed {
+				return "", errors.New("unterminated SQL literal")
+			}
+		case sql[i] == '$':
+			end := i + 1
+			for end < len(sql) && (sql[end] == '_' || unicode.IsLetter(rune(sql[end])) || unicode.IsDigit(rune(sql[end]))) {
+				end++
+			}
+			if end < len(sql) && sql[end] == '$' {
+				delimiter := sql[i : end+1]
+				offset := strings.Index(sql[end+1:], delimiter)
+				if offset < 0 {
+					return "", errors.New("unterminated dollar literal")
+				}
+				i = end + 1 + offset + len(delimiter)
+			} else {
+				i = end
+			}
+		case sql[i] == '(':
+			depth++
+			i++
+		case sql[i] == ')':
+			depth--
+			if depth < 0 {
+				return "", errors.New("unbalanced SQL parentheses")
+			}
+			i++
+		case unicode.IsLetter(rune(sql[i])) || sql[i] == '_':
+			end := i + 1
+			for end < len(sql) && (unicode.IsLetter(rune(sql[end])) || unicode.IsDigit(rune(sql[end])) || sql[end] == '_') {
+				end++
+			}
+			word := strings.ToUpper(sql[i:end])
+			i = end
+			if depth == 0 {
+				switch word {
+				case "SELECT", "INSERT", "UPDATE", "DELETE", "MERGE":
+					return word, nil
+				}
+			}
+		default:
+			i++
+		}
+	}
+	return "", errors.New("unsupported outer SQL operation")
+}

@@ -1,0 +1,38 @@
+{
+  "id": "sc-04-firewall-macos",
+  "rows": [
+    "SC-04"
+  ],
+  "description": "Application firewall.",
+  "kind": "profile",
+  "target": {
+    "os": "macOS",
+    "osVersion": "26.4",
+    "channel": "device",
+    "enrollment": "supervised",
+    "scope": "system",
+    "platform": "macos",
+    "modelFamily": "Mac",
+    "supervisionKnown": true,
+    "supervised": true,
+    "ade": false
+  },
+  "payloads": [
+    {
+      "type": "com.apple.security.firewall",
+      "content": {
+        "AllowSigned": true,
+        "AllowSignedApp": true,
+        "Applications": [
+          {
+            "Allowed": true,
+            "BundleID": "com.example.parity.application"
+          }
+        ],
+        "EnableFirewall": true,
+        "EnableStealthMode": true
+      }
+    }
+  ],
+  "expect": "accept"
+}

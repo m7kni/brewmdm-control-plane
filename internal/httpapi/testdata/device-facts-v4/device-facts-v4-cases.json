@@ -1,0 +1,439 @@
+{
+  "canonicalSha256": "f0886864a4764423a83faa5d9414f127be97057a291a921d67344dfa9f76bb5c",
+  "canonicalLfSha256": "8fb34b4e35da708e2e935d10ffea430ef7054a954c3e4ff8dc2eb2e636701578",
+  "cases": [
+    {
+      "id": "full",
+      "accept": true,
+      "changes": []
+    },
+    {
+      "id": "inherited Mac observations are retained",
+      "accept": true,
+      "changes": [
+        {
+          "path": ["security", "daemonPrivacyGrants"],
+          "value": { "fullDiskAccess": "denied", "appManagement": "undetermined" }
+        },
+        {
+          "path": ["configurationProfiles"],
+          "value": [
+            {
+              "identifier": "com.example.profile",
+              "uuid": "profile-example",
+              "displayName": null,
+              "organization": null,
+              "installedAt": null,
+              "scope": "device"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "inherited optional containers may be omitted",
+      "accept": true,
+      "changes": [
+        { "path": ["configurationProfiles"], "remove": true },
+        { "path": ["homebrewPrefixObservations"], "remove": true }
+      ]
+    },
+    {
+      "id": "nil version encoded explicitly",
+      "accept": true,
+      "changes": [
+        {
+          "path": ["commandLineTools", "version"],
+          "value": null
+        }
+      ]
+    },
+    {
+      "id": "missing",
+      "accept": true,
+      "changes": [
+        {
+          "path": ["commandLineTools"],
+          "value": {
+            "state": "not-installed",
+            "version": null,
+            "path": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "partial",
+      "accept": true,
+      "changes": [
+        {
+          "path": ["commandLineTools"],
+          "value": {
+            "state": "incomplete",
+            "version": null,
+            "path": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "inspection undetermined",
+      "accept": true,
+      "changes": [
+        {
+          "path": ["commandLineTools"],
+          "value": {
+            "state": "undetermined",
+            "version": null,
+            "path": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "newline must not match an end anchor",
+      "accept": false,
+      "changes": [
+        {
+          "path": ["commandLineTools", "version"],
+          "value": "27.0\n"
+        }
+      ]
+    },
+    {
+      "id": "bad version grammar",
+      "accept": false,
+      "changes": [
+        {
+          "path": ["commandLineTools", "version"],
+          "value": "27..0"
+        }
+      ]
+    },
+    {
+      "id": "Unicode digit",
+      "accept": false,
+      "changes": [
+        {
+          "path": ["commandLineTools", "version"],
+          "value": "\uff12\uff17.\uff10"
+        }
+      ]
+    },
+    {
+      "id": "unknown state",
+      "accept": false,
+      "changes": [
+        {
+          "path": ["commandLineTools", "state"],
+          "value": "unknown"
+        }
+      ]
+    },
+    {
+      "id": "null block is not an observation",
+      "accept": false,
+      "changes": [
+        {
+          "path": ["commandLineTools"],
+          "value": null
+        }
+      ]
+    },
+    {
+      "id": "block required",
+      "accept": false,
+      "changes": [
+        {
+          "path": ["commandLineTools"],
+          "remove": true
+        }
+      ]
+    },
+    {
+      "id": "nullable required member cannot be absent",
+      "accept": false,
+      "changes": [
+        {
+          "path": ["commandLineTools", "version"],
+          "remove": true
+        }
+      ]
+    },
+    {
+      "id": "forged or leaked path",
+      "accept": false,
+      "changes": [
+        {
+          "path": ["commandLineTools", "path"],
+          "value": "/usr/local/bin"
+        }
+      ]
+    },
+    {
+      "id": "installed path cannot be null",
+      "accept": false,
+      "changes": [
+        {
+          "path": ["commandLineTools", "path"],
+          "value": null
+        }
+      ]
+    },
+    {
+      "id": "absent state cannot have a version",
+      "accept": false,
+      "changes": [
+        {
+          "path": ["commandLineTools"],
+          "value": {
+            "state": "not-installed",
+            "version": "27",
+            "path": null
+          }
+        }
+      ]
+    },
+    {
+      "id": "undeclared nested field",
+      "accept": false,
+      "changes": [
+        {
+          "path": ["commandLineTools", "error"],
+          "value": "dummy"
+        }
+      ]
+    },
+    {
+      "id": "crossed platform",
+      "accept": false,
+      "changes": [
+        {
+          "path": ["platform"],
+          "value": "linux"
+        }
+      ]
+    },
+    {
+      "id": "old revision with extra block",
+      "accept": false,
+      "changes": [
+        {
+          "path": ["hashRevision"],
+          "value": "brewmdm.device-facts/v3"
+        }
+      ]
+    },
+    {
+      "id": "sole component with leading zeroes",
+      "accept": true,
+      "changes": [
+        {
+          "path": ["commandLineTools", "version"],
+          "value": "027"
+        }
+      ]
+    },
+    {
+      "id": "empty version",
+      "accept": false,
+      "changes": [
+        {
+          "path": ["commandLineTools", "version"],
+          "value": ""
+        }
+      ]
+    },
+    {
+      "id": "leading dot",
+      "accept": false,
+      "changes": [
+        {
+          "path": ["commandLineTools", "version"],
+          "value": ".27"
+        }
+      ]
+    },
+    {
+      "id": "trailing dot",
+      "accept": false,
+      "changes": [
+        {
+          "path": ["commandLineTools", "version"],
+          "value": "27."
+        }
+      ]
+    },
+    {
+      "id": "trailing carriage return",
+      "accept": false,
+      "changes": [
+        {
+          "path": ["commandLineTools", "version"],
+          "value": "27\r"
+        }
+      ]
+    },
+    {
+      "id": "trailing Unicode line separator",
+      "accept": false,
+      "changes": [
+        {
+          "path": ["commandLineTools", "version"],
+          "value": "27\u2028"
+        }
+      ]
+    },
+    {
+      "id": "surrounding whitespace",
+      "accept": false,
+      "changes": [
+        {
+          "path": ["commandLineTools", "version"],
+          "value": " 27 "
+        }
+      ]
+    },
+    {
+      "id": "suffix is not a receipt",
+      "accept": false,
+      "changes": [
+        {
+          "path": ["commandLineTools", "version"],
+          "value": "27-beta"
+        }
+      ]
+    },
+    {
+      "id": "version must be string or null",
+      "accept": false,
+      "changes": [
+        {
+          "path": ["commandLineTools", "version"],
+          "value": 27
+        }
+      ]
+    },
+    {
+      "id": "wrong state case",
+      "accept": false,
+      "changes": [
+        {
+          "path": ["commandLineTools", "state"],
+          "value": "Installed"
+        }
+      ]
+    },
+    {
+      "id": "state is required",
+      "accept": false,
+      "changes": [
+        {
+          "path": ["commandLineTools", "state"],
+          "remove": true
+        }
+      ]
+    },
+    {
+      "id": "path is required",
+      "accept": false,
+      "changes": [
+        {
+          "path": ["commandLineTools", "path"],
+          "remove": true
+        }
+      ]
+    },
+    {
+      "id": "non-installed cannot have path",
+      "accept": false,
+      "changes": [
+        {
+          "path": ["commandLineTools"],
+          "value": {
+            "state": "incomplete",
+            "version": null,
+            "path": "/Library/Developer/CommandLineTools"
+          }
+        }
+      ]
+    },
+    {
+      "id": "wrong path kind",
+      "accept": false,
+      "changes": [
+        {
+          "path": ["commandLineTools", "path"],
+          "value": []
+        }
+      ]
+    },
+    {
+      "id": "unknown revision",
+      "accept": false,
+      "changes": [
+        {
+          "path": ["hashRevision"],
+          "value": "brewmdm.device-facts/unknown"
+        }
+      ]
+    },
+    {
+      "id": "wrong platform case",
+      "accept": false,
+      "changes": [
+        {
+          "path": ["platform"],
+          "value": "MacOS"
+        }
+      ]
+    },
+    {
+      "id": "Linux OS name is not Mac",
+      "accept": false,
+      "changes": [
+        {
+          "path": ["operatingSystem", "name"],
+          "value": "Linux"
+        }
+      ]
+    },
+    {
+      "id": "non-null shape of inherited optional member",
+      "accept": false,
+      "changes": [
+        {
+          "path": ["homebrewPrefixObservations"],
+          "value": null
+        }
+      ]
+    }
+  ],
+  "rawCases": [
+    {
+      "id": "raw duplicate",
+      "find": "\"state\":",
+      "replace": "\"state\":\"installed\",\"state\":"
+    },
+    {
+      "id": "raw nested escaped duplicate",
+      "find": "\"version\": \"27.0.0.0.1.1000000000\"",
+      "replace": "\"versi\\u006fn\":null,\"version\": \"27.0.0.0.1.1000000000\""
+    },
+    {
+      "id": "duplicate observation",
+      "find": "\"commandLineTools\":",
+      "replace": "\"commandLineTools\":null,\"commandLineTools\":"
+    },
+    {
+      "id": "wrong key case",
+      "find": "\"state\":",
+      "replace": "\"State\":"
+    },
+    {
+      "id": "lone surrogate",
+      "find": "\"27.0.0.0.1.1000000000\"",
+      "replace": "\"27.\\ud800\""
+    }
+  ]
+}

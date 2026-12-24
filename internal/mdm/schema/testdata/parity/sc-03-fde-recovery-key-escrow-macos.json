@@ -1,0 +1,32 @@
+{
+  "id": "sc-03-fde-recovery-key-escrow-macos",
+  "rows": [
+    "SC-03"
+  ],
+  "description": "FileVault recovery key escrow location, linked to a certificate payload by a derived identifier.",
+  "kind": "profile",
+  "target": {
+    "os": "macOS",
+    "osVersion": "26.4",
+    "channel": "device",
+    "enrollment": "supervised",
+    "scope": "system",
+    "platform": "macos",
+    "modelFamily": "Mac",
+    "supervisionKnown": true,
+    "supervised": true,
+    "ade": false
+  },
+  "payloads": [
+    {
+      "type": "com.apple.security.FDERecoveryKeyEscrow",
+      "content": {
+        "Location": "escrow location placeholder",
+        "EncryptCertPayloadUUID": {
+          "$uuid": "escrow-certificate"
+        }
+      }
+    }
+  ],
+  "expect": "accept"
+}

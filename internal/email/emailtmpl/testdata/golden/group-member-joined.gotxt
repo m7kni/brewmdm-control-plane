@@ -1,0 +1,13 @@
+group-member-joined status
+
+group-member-joined summary
+
+Object: group-member-joined-object
+Occurred: 30 Aug 2026, 12:00 UTC
+
+Review group-member-joined: https://control.example.test/group-member-joined
+
+No state was changed by this notification.
+
+Sent by the BrewMDM control plane at https://control.example.test.
+

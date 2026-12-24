@@ -1,0 +1,361 @@
+package authz_test
+
+import (
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-protocol/go/browserauth"
+)
+
+func TestConsoleCapabilitiesMatchTheFrozenRoleMatrix(t *testing.T) {
+	t.Parallel()
+	fleetRingRead := authz.FleetRingRead
+	fleetRingManage := authz.FleetRingManage
+	endpointUpdateRead := authz.EndpointUpdateRead
+	endpointUpdateManage := authz.EndpointUpdateManage
+
+	tests := []struct {
+		role authz.Role
+		want []authz.Capability
+	}{
+		{authz.Owner, []authz.Capability{
+			authz.FleetConfigExport, authz.FleetConfigPlan, authz.FleetConfigApply,
+			authz.FleetRead, authz.VulnerabilitiesRead, authz.FleetMetadataRead, authz.FleetMetadataManage, authz.FleetMetadataRedact,
+			authz.DeviceGroupsRead, authz.DeviceGroupsManage,
+			fleetRingRead, fleetRingManage, endpointUpdateRead, endpointUpdateManage, authz.DeviceApprove, authz.DeviceRevoke,
+			authz.OperationsRead, authz.OperationsCreate, authz.OperationsCancel, authz.SoftwareManage,
+			authz.PolicyRead, authz.PolicyActivate,
+			authz.AccessRead, authz.AccessMutate,
+			authz.GovernanceRead, authz.GovernanceMutate,
+			authz.CatalogueRequestsRead, authz.CatalogueRequestsManage,
+			authz.ReportsRead, authz.ReportsManage,
+			authz.BrewConfigurationRead, authz.BrewConfigurationManage,
+			authz.CommandsRead, authz.CommandsRun,
+			authz.CustomAttributesRead, authz.CustomAttributesManage,
+			authz.EndpointSecretsManage, authz.ConformanceRead, authz.DiagnosticsManage, authz.VettedCommandsManage,
+			authz.NotificationsManage, authz.BrewfilesManage, authz.AuditExport, authz.SBOMExport, authz.SBOMVerifierMetadata, authz.IdentityManage, authz.RemediationManage, authz.ManageADECredential,
+			authz.MDMLostModeManage, authz.MDMLocationRead, authz.MDMRemoteOperations, authz.MDMEnrolmentLinksManage,
+			authz.DeviceDestructive, authz.DeviceSecretsReveal,
+			authz.AuditRead, authz.VettedCommandsRun, authz.MDMCommandsCancel,
+			authz.ScriptsManage, authz.ScriptsRun,
+		}},
+		{authz.Admin, []authz.Capability{
+			authz.FleetConfigExport, authz.FleetConfigPlan, authz.FleetConfigApply,
+			authz.FleetRead, authz.VulnerabilitiesRead, authz.FleetMetadataRead, authz.FleetMetadataManage, authz.FleetMetadataRedact,
+			authz.DeviceGroupsRead, authz.DeviceGroupsManage,
+			fleetRingRead, fleetRingManage, endpointUpdateRead, endpointUpdateManage,
+			authz.OperationsRead, authz.OperationsCreate, authz.OperationsCancel, authz.SoftwareManage,
+			authz.PolicyRead,
+			authz.AccessRead, authz.AccessMutate,
+			authz.GovernanceRead, authz.GovernanceMutate,
+			authz.CatalogueRequestsRead, authz.CatalogueRequestsManage,
+			authz.ReportsRead, authz.ReportsManage,
+			authz.BrewConfigurationRead, authz.BrewConfigurationManage,
+			authz.CommandsRead, authz.CommandsRun,
+			authz.CustomAttributesRead, authz.CustomAttributesManage,
+			authz.ConformanceRead, authz.DiagnosticsManage,
+			authz.MDMLostModeManage, authz.MDMLocationRead, authz.MDMRemoteOperations, authz.MDMEnrolmentLinksManage,
+			authz.DeviceDestructive, authz.DeviceSecretsReveal,
+			authz.AuditRead, authz.VettedCommandsRun, authz.MDMCommandsCancel,
+			authz.ScriptsManage, authz.ScriptsRun,
+		}},
+		{authz.Operator, []authz.Capability{
+			authz.FleetRead, authz.VulnerabilitiesRead, authz.FleetMetadataRead, authz.FleetMetadataManage, authz.DeviceGroupsRead,
+			authz.OperationsRead, authz.OperationsCreate, authz.OperationsCancel,
+			authz.PolicyRead,
+			authz.BrewConfigurationRead,
+			authz.CommandsRead, authz.CommandsRun,
+			authz.CustomAttributesRead,
+			authz.ConformanceRead,
+			authz.MDMRemoteOperations,
+			authz.ScriptsRun,
+		}},
+		{authz.Auditor, []authz.Capability{
+			authz.FleetRead, authz.VulnerabilitiesRead, authz.FleetMetadataRead, authz.DeviceGroupsRead,
+			fleetRingRead, endpointUpdateRead, authz.OperationsRead, authz.PolicyRead,
+			authz.AccessRead, authz.GovernanceRead,
+			authz.CatalogueRequestsRead, authz.ReportsRead,
+			authz.BrewConfigurationRead,
+			authz.CommandsRead, authz.CustomAttributesRead,
+			authz.ConformanceRead,
+			authz.AuditRead,
+		}},
+	}
+
+	for _, test := range tests {
+		test := test
+		t.Run(string(test.role), func(t *testing.T) {
+			t.Parallel()
+			got := authz.Capabilities(test.role)
+			if !reflect.DeepEqual(got, test.want) {
+				t.Fatalf("Capabilities(%q) = %#v, want %#v", test.role, got, test.want)
+			}
+			preset := authz.Preset(test.role)
+			for _, capability := range allFrozenCapabilities(fleetRingRead, fleetRingManage, endpointUpdateRead, endpointUpdateManage) {
+				want := containsCapability(test.want, capability)
+				if got := preset.Has(capability); got != want {
+					t.Fatalf("Preset(%q).Has(%q) = %v, want %v", test.role, capability, got, want)
+				}
+				if got := authz.Allows(test.role, capability); got != want {
+					t.Fatalf("Allows(%q, %q) = %v, want %v", test.role, capability, got, want)
+				}
+			}
+		})
+	}
+
+	if got := authz.Capabilities(authz.Role("unknown")); got != nil {
+		t.Fatalf("Capabilities(unknown) = %#v, want nil", got)
+	}
+}
+
+func allFrozenCapabilities(fleetRingRead, fleetRingManage, endpointUpdateRead, endpointUpdateManage authz.Capability) []authz.Capability {
+	return []authz.Capability{
+		authz.FleetRead, authz.VulnerabilitiesRead, authz.FleetMetadataRead, authz.FleetMetadataManage, authz.FleetMetadataRedact,
+		authz.DeviceGroupsRead, authz.DeviceGroupsManage,
+		fleetRingRead, fleetRingManage, endpointUpdateRead, endpointUpdateManage, authz.DeviceApprove, authz.DeviceRevoke,
+		authz.OperationsRead, authz.OperationsCreate, authz.OperationsCancel, authz.SoftwareManage,
+		authz.PolicyRead, authz.PolicyActivate,
+		authz.AccessRead, authz.AccessMutate,
+		authz.GovernanceRead, authz.GovernanceMutate,
+		authz.CatalogueRequestsRead, authz.CatalogueRequestsManage,
+		authz.ReportsRead, authz.ReportsManage,
+		authz.BrewConfigurationRead, authz.BrewConfigurationManage,
+		authz.CommandsRead, authz.CommandsRun,
+		authz.CustomAttributesRead, authz.CustomAttributesManage,
+		authz.EndpointSecretsManage, authz.ConformanceRead, authz.DiagnosticsManage, authz.VettedCommandsManage,
+		authz.NotificationsManage, authz.BrewfilesManage, authz.AuditExport, authz.SBOMExport, authz.SBOMVerifierMetadata, authz.IdentityManage, authz.RemediationManage, authz.ManageADECredential,
+		authz.FleetConfigExport, authz.FleetConfigPlan, authz.FleetConfigApply,
+		authz.MDMLostModeManage, authz.MDMLocationRead, authz.MDMRemoteOperations,
+		authz.DeviceDestructive, authz.DeviceSecretsReveal, authz.MDMCommandsCancel, authz.MDMEnrolmentLinksManage,
+		authz.ScriptsManage, authz.ScriptsRun,
+	}
+}
+
+// Only Owner and Admin put new software in reach of a Mac. Preset-only keeps it
+// out of custom roles, whatever a stored row says.
+func TestSoftwareManageIsOwnerAndAdminOnly(t *testing.T) {
+	t.Parallel()
+	for role, want := range map[authz.Role]bool{authz.Owner: true, authz.Admin: true, authz.Operator: false, authz.Auditor: false} {
+		if got := authz.Allows(role, authz.SoftwareManage); got != want {
+			t.Fatalf("Allows(%q, software.manage) = %v, want %v", role, got, want)
+		}
+	}
+	if authz.CustomRoleSet([]string{string(authz.SoftwareManage), string(authz.OperationsCreate)}).Has(authz.SoftwareManage) {
+		t.Fatal("a custom role must not confer software.manage")
+	}
+}
+
+// #359 AC3: Owner and Admin edit diagnostics levels; Auditor reads them through
+// endpoint.update.read and never edits. diagnostics.manage is preset-only, so
+// no custom role can hold it.
+func TestDiagnosticsManageIsOwnerAndAdminOnlyAndAuditorReads(t *testing.T) {
+	t.Parallel()
+	for role, want := range map[authz.Role]bool{authz.Owner: true, authz.Admin: true, authz.Operator: false, authz.Auditor: false} {
+		if got := authz.Allows(role, authz.DiagnosticsManage); got != want {
+			t.Fatalf("Allows(%q, diagnostics.manage) = %v, want %v", role, got, want)
+		}
+	}
+	if !authz.Allows(authz.Auditor, authz.EndpointUpdateRead) {
+		t.Fatal("Auditor must read diagnostics levels through endpoint.update.read")
+	}
+	if !authz.PresetOnly().Has(authz.DiagnosticsManage) || authz.Grantable().Has(authz.DiagnosticsManage) || authz.OwnerReserved().Has(authz.DiagnosticsManage) {
+		t.Fatal("diagnostics.manage must be preset-only")
+	}
+	if authz.CustomRoleSet([]string{string(authz.DiagnosticsManage)}).Has(authz.DiagnosticsManage) {
+		t.Fatal("a custom role must not confer diagnostics.manage")
+	}
+}
+
+// The destructive preset capability belongs to Owner and Admin only. Every
+// holder must also hold fleet.read.
+func TestDeviceDestructiveIsOwnerAdminAndImpliesFleetRead(t *testing.T) {
+	t.Parallel()
+	for role, want := range map[authz.Role]bool{authz.Owner: true, authz.Admin: true, authz.Operator: false, authz.Auditor: false} {
+		if got := authz.Allows(role, authz.DeviceDestructive); got != want {
+			t.Fatalf("Allows(%q, device.destructive) = %v, want %v", role, got, want)
+		}
+		if err := authz.CheckImplications(authz.Capabilities(role)); err != nil {
+			t.Fatalf("%s preset violates the implication rule: %v", role, err)
+		}
+	}
+	if string(authz.DeviceDestructive) != "device.destructive" {
+		t.Fatalf("capability name = %q", authz.DeviceDestructive)
+	}
+	if authz.CheckImplications([]authz.Capability{authz.DeviceDestructive}) == nil {
+		t.Fatal("device.destructive without fleet.read was admitted")
+	}
+	if authz.CheckImplications([]authz.Capability{authz.DeviceDestructive, authz.FleetRead}) != nil {
+		t.Fatal("device.destructive with fleet.read was refused")
+	}
+	if authz.AllowsSession(authz.SessionScope("recovery"), authz.DeviceDestructive) {
+		t.Fatal("recovery scope admitted device.destructive")
+	}
+}
+
+func TestADECapabilityRequiresNativeOwner(t *testing.T) {
+	for _, role := range []authz.Role{authz.Owner, authz.Admin, authz.Operator, authz.Auditor} {
+		if authz.Allows(role, authz.ManageADECredential) != (role == authz.Owner) {
+			t.Fatal("ADE authority widened or lost")
+		}
+	}
+	if authz.AllowsSession(authz.SessionScope("recovery"), authz.ManageADECredential) {
+		t.Fatal("recovery scope admitted")
+	}
+}
+
+func TestDeviceMetadataAndGroupCapabilitiesRemainLeastPrivilege(t *testing.T) {
+	t.Parallel()
+
+	for _, role := range []authz.Role{authz.Owner, authz.Admin, authz.Operator, authz.Auditor} {
+		if !authz.Allows(role, authz.FleetMetadataRead) || !authz.Allows(role, authz.DeviceGroupsRead) {
+			t.Fatalf("%s lost required metadata/group read authority", role)
+		}
+	}
+	for _, role := range []authz.Role{authz.Owner, authz.Admin, authz.Operator} {
+		if !authz.Allows(role, authz.FleetMetadataManage) {
+			t.Fatalf("%s lost approved metadata mutation authority", role)
+		}
+	}
+	if authz.Allows(authz.Auditor, authz.FleetMetadataManage) || authz.Allows(authz.Operator, authz.FleetMetadataRedact) || authz.Allows(authz.Auditor, authz.FleetMetadataRedact) {
+		t.Fatal("metadata mutation/redaction authority widened")
+	}
+	for _, role := range []authz.Role{authz.Owner, authz.Admin} {
+		if !authz.Allows(role, authz.FleetMetadataRedact) || !authz.Allows(role, authz.DeviceGroupsManage) {
+			t.Fatalf("%s lost approved redaction/group mutation authority", role)
+		}
+	}
+	if authz.Allows(authz.Operator, authz.DeviceGroupsManage) || authz.Allows(authz.Auditor, authz.DeviceGroupsManage) {
+		t.Fatal("group mutation authority widened")
+	}
+}
+
+func containsCapability(capabilities []authz.Capability, want authz.Capability) bool {
+	for _, capability := range capabilities {
+		if capability == want {
+			return true
+		}
+	}
+	return false
+}
+
+func TestRolesHaveClosedLeastPrivilegeCapabilities(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		role       authz.Role
+		capability authz.Capability
+		allowed    bool
+	}{
+		{authz.Owner, authz.ApproveDeviceEnrollment, true},
+		{authz.Admin, authz.ApproveDeviceEnrollment, false},
+		{authz.Operator, authz.AuditRead, false},
+		{authz.Auditor, authz.AuditRead, true},
+		{authz.Auditor, authz.AccessMutate, false},
+		{authz.Owner, authz.PolicyActivate, true},
+		// Device-secret reveal: Owner and Admin presets only.
+		{authz.Owner, authz.DeviceSecretsReveal, true},
+		{authz.Admin, authz.DeviceSecretsReveal, true},
+		{authz.Operator, authz.DeviceSecretsReveal, false},
+		{authz.Auditor, authz.DeviceSecretsReveal, false},
+	}
+	for _, tt := range tests {
+		t.Run(string(tt.role)+"/"+string(tt.capability), func(t *testing.T) {
+			t.Parallel()
+			if got := authz.Allows(tt.role, tt.capability); got != tt.allowed {
+				t.Fatalf("Allows(%q, %q) = %v, want %v", tt.role, tt.capability, got, tt.allowed)
+			}
+		})
+	}
+}
+
+func TestAuditorEndpointUpdateAuthorityIsReadOnly(t *testing.T) {
+	t.Parallel()
+
+	if !authz.Allows(authz.Auditor, authz.EndpointUpdateRead) {
+		t.Fatal("Auditor cannot read endpoint update releases")
+	}
+	for _, capability := range []authz.Capability{authz.EndpointUpdateManage, authz.FleetRingManage} {
+		if authz.Allows(authz.Auditor, capability) {
+			t.Fatalf("Auditor received mutation capability %q", capability)
+		}
+	}
+}
+
+func TestFreshnessIsStrictlyBeforeTheBoundary(t *testing.T) {
+	t.Parallel()
+
+	const window = time.Duration(browserauth.BrowserAuthFreshAuthenticationLifetimeSeconds) * time.Second
+	if authz.FreshnessWindow != window {
+		t.Fatalf("freshness window = %s, want protocol lifetime %s", authz.FreshnessWindow, window)
+	}
+	now := time.Date(2026, 8, 4, 12, 0, 0, 0, time.UTC)
+	if authz.IsFresh(now.Add(-window), now) {
+		t.Fatal("IsFresh() accepted equality at the stale boundary")
+	}
+	if !authz.IsFresh(now.Add(-window+time.Nanosecond), now) {
+		t.Fatal("IsFresh() rejected a proof inside the freshness window")
+	}
+}
+
+func TestCanEraseDeviceDataAdmitsOnlyBuiltInOwnerAndAdmin(t *testing.T) {
+	t.Parallel()
+
+	for _, allowed := range []authz.Role{authz.Owner, authz.Admin} {
+		if !authz.CanEraseDeviceData(allowed) {
+			t.Fatalf("CanEraseDeviceData(%q) = false, want true", allowed)
+		}
+	}
+	for _, denied := range []authz.Role{authz.Operator, authz.Auditor, authz.Custom, authz.Role("")} {
+		if authz.CanEraseDeviceData(denied) {
+			t.Fatalf("CanEraseDeviceData(%q) = true, want false", denied)
+		}
+	}
+}
+
+func TestRecoveryScopedSessionsHoldNoAuthority(t *testing.T) {
+	t.Parallel()
+
+	for _, capability := range []authz.Capability{authz.ManageAuthenticators, authz.ApproveDeviceEnrollment, authz.PolicyActivate, authz.AccessMutate, authz.AuditRead} {
+		if authz.AllowsSession(authz.SessionScope("recovery"), capability) {
+			t.Fatalf("recovery scope received capability %q", capability)
+		}
+	}
+}
+
+// Owner and Admin hold apply only so their fresh session can mint an apply token;
+// no browser route accepts it, so code apply stays on the scoped token path.
+func TestFleetConfigCapabilitiesRequireOwnerOrAdminBrowserAuthority(t *testing.T) {
+	t.Parallel()
+
+	for _, capability := range []authz.Capability{authz.FleetConfigExport, authz.FleetConfigPlan, authz.FleetConfigApply} {
+		if !authz.ValidCapability(capability) {
+			t.Fatalf("token capability %q is outside the closed vocabulary", capability)
+		}
+		for _, role := range []authz.Role{authz.Owner, authz.Admin, authz.Operator, authz.Auditor} {
+			want := role == authz.Owner || role == authz.Admin
+			if authz.Allows(role, capability) != want {
+				t.Fatalf("browser role %q capability %q: want allowed=%t", role, capability, want)
+			}
+		}
+	}
+}
+
+// BMC-0355: device-secrets.reveal is projected to the console session of the
+// Owner and Admin presets only. Operator and Auditor sessions never carry it,
+// and projecting it changes nobody's server-side authority.
+func TestDeviceSecretsRevealIsProjectedToOwnerAndAdminOnly(t *testing.T) {
+	t.Parallel()
+	for role, want := range map[authz.Role]bool{authz.Owner: true, authz.Admin: true, authz.Operator: false, authz.Auditor: false} {
+		if got := containsCapability(authz.Capabilities(role), authz.DeviceSecretsReveal); got != want {
+			t.Fatalf("Capabilities(%q) carries device-secrets.reveal = %v, want %v", role, got, want)
+		}
+		if got := authz.Allows(role, authz.DeviceSecretsReveal); got != want {
+			t.Fatalf("Allows(%q, device-secrets.reveal) = %v, want %v", role, got, want)
+		}
+	}
+	if string(authz.DeviceSecretsReveal) != "device-secrets.reveal" {
+		t.Fatalf("capability name = %q", authz.DeviceSecretsReveal)
+	}
+}

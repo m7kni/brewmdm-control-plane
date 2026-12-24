@@ -1,0 +1,71 @@
+.console-saved-views {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.console-saved-views > summary {
+  list-style: none;
+}
+
+.console-saved-views > summary::-webkit-details-marker {
+  display: none;
+}
+
+.console-saved-views__menu {
+  position: absolute;
+  z-index: 2;
+  top: calc(100% + var(--space-2));
+  right: 0;
+  display: grid;
+  min-width: var(--console-column-min);
+  max-block-size: 60dvh;
+  overflow: auto;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  background: var(--color-bg-surface);
+  border: var(--console-hairline) solid var(--color-border-default);
+  border-radius: var(--radius-control);
+  box-shadow: var(--console-shadow-md);
+}
+
+.console-saved-views__title {
+  margin: 0;
+  color: var(--color-fg-soft);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--tracking-label);
+  text-transform: uppercase;
+}
+
+.console-saved-views__note {
+  margin: 0;
+  color: var(--color-fg-soft);
+  font-size: var(--font-size-xs);
+  line-height: 1.45;
+}
+
+.console-saved-views__list {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.console-saved-views__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+/* The toolbar buttons start at the left edge here, so a menu anchored to their
+   right edge opens off screen. Anchor it to the left instead. */
+@media (max-width: 39.99rem) {
+  .console-saved-views__menu {
+    right: auto;
+    left: 0;
+    max-width: calc(100vw - var(--space-6));
+  }
+}

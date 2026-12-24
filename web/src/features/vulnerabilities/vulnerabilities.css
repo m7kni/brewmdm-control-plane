@@ -1,0 +1,170 @@
+.vulnerabilities-page {
+  display: grid;
+  gap: var(--space-6);
+}
+.vulnerabilities-page__coverage {
+  border-inline-start: var(--space-1) solid var(--color-status-warn);
+  background: var(--console-status-warn-bg);
+  padding: var(--space-4);
+}
+.vulnerabilities-page__coverage p {
+  margin-block: var(--space-2) 0;
+}
+.vulnerabilities-page__states {
+  display: grid;
+  gap: var(--space-4);
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+}
+.vulnerabilities-state {
+  border: var(--console-hairline) solid var(--color-border-default);
+  border-radius: var(--radius-control);
+  padding: var(--space-4);
+}
+.vulnerabilities-state h2,
+.vulnerabilities-state p {
+  margin: 0;
+}
+.vulnerabilities-state p + p {
+  margin-top: var(--space-2);
+}
+.vulnerabilities-state__heading {
+  align-items: baseline;
+  display: flex;
+  gap: var(--space-2);
+}
+.vulnerabilities-state__word {
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: 0.04em;
+}
+.vulnerabilities-state__value {
+  font-weight: var(--font-weight-semibold);
+}
+.vulnerabilities-state__facts {
+  display: grid;
+  gap: var(--space-1) var(--space-3);
+  grid-template-columns: max-content minmax(0, 1fr);
+  margin: var(--space-3) 0 0;
+}
+.vulnerabilities-state__facts dt {
+  color: var(--color-fg-soft);
+}
+.vulnerabilities-state__facts dd {
+  margin: 0;
+}
+.vulnerabilities-state__caveat {
+  line-height: 1.5;
+}
+.vulnerabilities-state__count {
+  font-size: var(--font-size-2xl);
+  font-weight: var(--font-weight-bold);
+}
+.vulnerabilities-state--neutral {
+  border-color: var(--color-border-default);
+  background: var(--color-bg-hover);
+}
+.vulnerabilities-state--unmapped {
+  border-color: var(--color-status-warn);
+  background: var(--console-status-warn-bg);
+}
+.vulnerabilities-state--unavailable {
+  border-color: var(--color-status-fail);
+  background: var(--console-status-fail-bg);
+}
+.vulnerabilities-state--zero {
+  border-color: var(--color-status-ok);
+  background: var(--console-status-ok-bg);
+}
+.vulnerabilities-state--findings {
+  border-color: var(--color-status-info);
+  background: var(--console-status-info-bg);
+}
+.vulnerabilities-state--healthy {
+  border-color: var(--color-status-ok);
+  background: var(--console-status-ok-bg);
+}
+.vulnerabilities-state--healthy .vulnerabilities-state__word {
+  color: var(--color-status-ok);
+}
+.vulnerabilities-state--failing {
+  border-color: var(--color-status-fail);
+  background: var(--console-status-fail-bg);
+}
+.vulnerabilities-state--failing .vulnerabilities-state__word {
+  color: var(--color-status-fail);
+}
+.vulnerabilities-state--stale {
+  border-color: var(--color-status-warn);
+  background: var(--console-status-warn-bg);
+}
+.vulnerabilities-state--stale .vulnerabilities-state__word {
+  color: var(--color-status-warn);
+}
+.vulnerabilities-state--disabled {
+  border-color: var(--color-border-default);
+  background: var(--color-bg-hover);
+}
+.vulnerabilities-page__asof {
+  color: var(--color-fg-soft);
+}
+.vulnerabilities-packages__name {
+  border: 0;
+  background: transparent;
+  color: var(--color-bg-accent);
+  cursor: pointer;
+  padding: 0;
+  text-align: start;
+  text-decoration: underline;
+  font-size: inherit;
+  font-weight: var(--font-weight-semibold);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.vulnerabilities-packages__worst {
+  color: var(--color-fg-soft);
+}
+.vulnerabilities-evidence {
+  display: grid;
+  gap: var(--space-3);
+  margin-block-start: var(--space-3);
+  overflow-wrap: anywhere;
+}
+.vulnerabilities-evidence p {
+  margin: 0;
+}
+.vulnerabilities-evidence__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.vulnerabilities-evidence [data-slot='table-cell'],
+.vulnerabilities-evidence [data-slot='table-head'] {
+  white-space: normal;
+}
+.vulnerabilities-changes__controls {
+  align-items: end;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-block: var(--space-4);
+}
+.vulnerabilities-changes__controls label {
+  display: grid;
+  gap: var(--space-1);
+}
+.vulnerabilities-changes__controls fieldset {
+  border: 0;
+  display: flex;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+}
+.vulnerabilities-changes__controls legend {
+  font-size: var(--font-size-xs);
+  margin-bottom: var(--space-1);
+}
+.vulnerabilities-changes__controls [aria-pressed='true'] {
+  background: var(--color-bg-accent);
+  color: var(--color-fg-on-accent);
+}

@@ -1,0 +1,77 @@
+name: Go test cache
+
+# All twelve shards read one race cache. Only this workflow saves compiler output.
+# Try daily before the nightly tests. Unchanged inputs reuse the same archive.
+on:
+  schedule:
+    - cron: '17 1 * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: go-test-cache-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  compile:
+    name: Compile Go packages (${{ matrix.mode }})
+    if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'schedule' && !github.event.repository.private)) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      # Give tests first use of the budget and count the previous upload.
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        mode: [race, plain]
+    steps:
+      - name: Check out source
+        timeout-minutes: 4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up the Go test environment
+        id: setup
+        timeout-minutes: 15
+        uses: ./.github/actions/go-test-env
+        with:
+          cache-mode: ${{ matrix.mode }}
+      - name: Compile the race tests
+        if: ${{ steps.setup.outputs.cache-hit != 'true' && matrix.mode == 'race' }}
+        run: just test-go-compile </dev/null
+      - name: Compile the plain packages
+        if: ${{ steps.setup.outputs.cache-hit != 'true' && matrix.mode == 'plain' }}
+        run: just build </dev/null
+      - name: Reserve room for other caches
+        id: budget
+        if: ${{ steps.setup.outputs.cache-hit != 'true' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ matrix.mode }}
+        run: |
+          set -euo pipefail
+          test "$GOCACHE" = "$RUNNER_TEMP/go-compile"
+          # Estimate the archive without writing a second copy to the runner.
+          bytes=$(tar -C "$GOCACHE" -cf - . | zstd -q -1 -c | wc -c)
+          used=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?key=go-compile-&per_page=100" \
+            --jq '.actions_caches[].size_in_bytes' | awk '{n += $1} END {printf "%.0f", n}')
+          echo "Go $MODE cache: $(du -sh "$GOCACHE" | cut -f1) on disk, about $bytes bytes compressed, $used bytes already stored." >> "$GITHUB_STEP_SUMMARY"
+          # Leave at least 2 GB of the 10 GB quota for other jobs, plus
+          # room for another race archive before admitting a plain build.
+          limit=8000000000
+          if [[ "$MODE" == plain ]]; then limit=6000000000; fi
+          if (( used + bytes <= limit )); then
+            echo 'save=true' >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::Skipping the $MODE upload until older compiler caches expire."
+          fi
+      - name: Save compiled packages
+        if: ${{ steps.budget.outputs.save == 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: ${{ steps.setup.outputs.cache-key }}
+          path: ${{ runner.temp }}/go-compile

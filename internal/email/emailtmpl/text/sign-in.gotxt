@@ -1,0 +1,9 @@
+Open this link to sign in to BrewMDM:
+
+{{.Link}}
+
+It works once and expires {{.ExpiresAbsolute}} ({{.ExpiresRelative}}).
+
+If you did not ask to sign in, ignore this message. Nothing happens until the link is opened, and no one can sign in to your account without it.
+
+Sent by the BrewMDM control plane at {{.PublicOrigin}}.

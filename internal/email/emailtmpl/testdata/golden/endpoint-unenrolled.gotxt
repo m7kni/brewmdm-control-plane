@@ -1,0 +1,13 @@
+endpoint-unenrolled status
+
+endpoint-unenrolled summary
+
+Object: endpoint-unenrolled-object
+Occurred: 30 Aug 2026, 12:00 UTC
+
+Review endpoint-unenrolled: https://control.example.test/endpoint-unenrolled
+
+No state was changed by this notification.
+
+Sent by the BrewMDM control plane at https://control.example.test.
+

@@ -1,0 +1,13 @@
+inventory-changed status
+
+inventory-changed summary
+
+Object: inventory-changed-object
+Occurred: 30 Aug 2026, 12:00 UTC
+
+Review inventory-changed: https://control.example.test/inventory-changed
+
+No state was changed by this notification.
+
+Sent by the BrewMDM control plane at https://control.example.test.
+

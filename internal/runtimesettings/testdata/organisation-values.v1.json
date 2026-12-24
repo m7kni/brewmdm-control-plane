@@ -1,0 +1,90 @@
+{
+  "formatVersion": 1,
+  "name": {
+    "accepted": [
+      "Example Ltd",
+      "\u00dcbung & S\u00f6hne GmbH",
+      "\u4f8b\u306e\u4f1a\u793e",
+      "IT help desk (24/7)"
+    ],
+    "refused": [
+      " Example",
+      "Example ",
+      "Example\nLtd",
+      "Example\u0007",
+      "Example\u202eevil",
+      "Example\u200bLtd",
+      "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    ]
+  },
+  "supportEmail": {
+    "accepted": [
+      "help@example.test",
+      "it.help+mac@example.test",
+      "o'brien_it@mail.example.test",
+      "help@xn--bcher-kva.example"
+    ],
+    "refused": [
+      "help",
+      "help@",
+      "@example.test",
+      "help@localhost",
+      "Help <help@example.test>",
+      "help@example.test?subject=x",
+      "help@example.test&cc=a@example.test",
+      "help@exam ple.test",
+      "help@example.test\nBcc: a@example.test",
+      "\"help desk\"@example.test",
+      "h\u00e9lp@example.test",
+      "a..b@example.test",
+      "mailto:help@example.test",
+      " help@example.test",
+      "a%0Ab@example.test",
+      "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx@example.test"
+    ]
+  },
+  "supportPhone": {
+    "accepted": [
+      "+44 20 7946 0000",
+      "(555) 010-0199",
+      "0800 00 1066",
+      "555.010.0199 ext. 12",
+      "+15550100199 x12"
+    ],
+    "refused": [
+      "phone",
+      "+",
+      "5",
+      "tel:5550100",
+      "+44 20 7946 0000;ext=1",
+      "555\n0100",
+      "\uff15\uff15\uff15\uff15\uff15\uff15",
+      "555 0100 call me",
+      "111111111111111111111111111111111111111111111111111"
+    ]
+  },
+  "supportLink": {
+    "accepted": [
+      "https://help.example.test",
+      "https://help.example.test/new?topic=mac#form",
+      "https://helpdesk/portal",
+      "https://help.example.test:8443/"
+    ],
+    "refused": [
+      "http://help.example.test",
+      "help.example.test",
+      "javascript:alert(1)",
+      "https://",
+      "https:///path",
+      "https://user:secret@help.example.test",
+      "https://user@help.example.test",
+      "HTTPS://help.example.test",
+      "https://help.example.test/a b",
+      "https://help.example.test/\"><b>",
+      "https://help.example.test\\@evil.example",
+      "https://help.example.test/\n",
+      "https://h\u00e9lp.example.test",
+      "https://help.example.test/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    ]
+  }
+}

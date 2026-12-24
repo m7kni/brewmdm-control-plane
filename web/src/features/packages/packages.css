@@ -1,0 +1,41 @@
+.packages-page,
+.packages-page > *,
+.packages-page .ui-table-wrap {
+  min-width: 0;
+}
+
+.packages-page .ui-table-wrap {
+  max-width: 100%;
+}
+
+.packages-page [data-slot='table-cell'] .ui-machine-value {
+  display: inline-block;
+  max-width: 14rem;
+  vertical-align: bottom;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.packages-page__version-distribution {
+  display: grid;
+  gap: var(--space-1);
+  min-width: 10rem;
+}
+
+.packages-page__version-distribution ul {
+  display: grid;
+  gap: calc(var(--space-1) / 2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.packages-page__version-status {
+  color: var(--color-fg-soft);
+  font-size: var(--font-size-xs);
+  line-height: 1.45;
+}
+
+.packages-page .console-table__primary {
+  min-width: 12rem;
+}

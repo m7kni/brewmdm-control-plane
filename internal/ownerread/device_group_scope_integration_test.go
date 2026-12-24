@@ -1,0 +1,216 @@
+package ownerread
+
+import (
+	"context"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
+)
+
+// A person scoped to a device group finds only that group's devices in the
+// device list and its search once the HTTP boundary marks the request as
+// narrowed; the Owner still sees the whole fleet, even if a request of theirs
+// were marked (#2927).
+func TestDeviceListAndSearchShowAScopedPersonOnlyTheirGroups(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	harness := startAuthoritativeOwnerReadSchema(t)
+	owner := seedOwnerReadSession(ctx, t, harness, "owner", "general", "active", false)
+	person := seedOwnerReadSession(ctx, t, harness, "operator", "general", "active", false)
+	service := newOwnerReadTestService(t, harness, 10)
+	now := time.Now().UTC()
+	inside := seedOwnerReadDevice(ctx, t, harness, owner.UserID, "Scoped device", "lab", now)
+	outside := seedOwnerReadDevice(ctx, t, harness, owner.UserID, "Other device", "lab", now)
+	group := uuid.NewString()
+	tx, err := harness.ApplicationPool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	for _, statement := range []struct {
+		sql  string
+		args []any
+	}{
+		{`INSERT INTO device_groups(id,name,current_revision,created_by_user_id,created_at,updated_at) VALUES($1,'Scope',1,$2,$3,$3)`, []any{group, owner.UserID, now}},
+		{`INSERT INTO device_group_revisions(group_id,revision,name_snapshot,membership_digest,created_by_user_id,created_at) VALUES($1,1,'Scope',$2,$3,$4)`, []any{group, make([]byte, 32), owner.UserID, now}},
+		{`INSERT INTO device_group_membership_spans(group_id,added_revision,endpoint_id) VALUES($1,1,$2)`, []any{group, inside}},
+		{`INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,$3)`, []any{person.UserID, owner.UserID, now}},
+		{`INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, []any{person.UserID, group}},
+	} {
+		if _, err := tx.Exec(ctx, statement.sql, statement.args...); err != nil {
+			t.Fatalf("seed scope: %v", err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	narrowed := devicescope.WithNarrowed(ctx)
+	listed := func(ctx context.Context, session auth.Session) ([]string, []string) {
+		t.Helper()
+		page, err := service.ListDevices(ctx, session, "")
+		if err != nil {
+			t.Fatalf("ListDevices: %v", err)
+		}
+		searched, err := service.ListDevicesQuery(ctx, session, ListQuery{Search: "device", Sort: "name", Direction: "asc"})
+		if err != nil {
+			t.Fatalf("ListDevicesQuery: %v", err)
+		}
+		var list, search []string
+		for _, item := range page.Items {
+			list = append(list, item.ID)
+		}
+		for _, item := range searched.Items {
+			search = append(search, item.ID)
+		}
+		slices.Sort(list)
+		slices.Sort(search)
+		return list, search
+	}
+	everything := []string{inside, outside}
+	slices.Sort(everything)
+	if list, search := listed(narrowed, person); !slices.Equal(list, []string{inside}) || !slices.Equal(search, []string{inside}) {
+		t.Fatalf("scoped person list=%v search=%v, want only %s", list, search, inside)
+	}
+	for name, ctx := range map[string]context.Context{"unmarked": ctx, "marked": narrowed} {
+		if list, search := listed(ctx, owner); !slices.Equal(list, everything) || !slices.Equal(search, everything) {
+			t.Fatalf("%s Owner list=%v search=%v, want %v", name, list, search, everything)
+		}
+	}
+}
+
+// A scoped person combining device-list tag, warranty and lease filters uses
+// the shifted dynamic parameter slots ($29 for scope, $30..$32 for metadata
+// filters) without leaking out-of-scope devices that match the same filters,
+// and tag search remains bounded to the scope (#2927).
+func TestScopedPersonCombinesDeviceListWithTagWarrantyAndLeaseFilters(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	harness := startAuthoritativeOwnerReadSchema(t)
+	owner := seedOwnerReadSession(ctx, t, harness, "owner", "general", "active", false)
+	person := seedOwnerReadSession(ctx, t, harness, "operator", "general", "active", false)
+	service := newOwnerReadTestService(t, harness, 10)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := harness.ApplicationPool().Exec(ctx, sql, args...); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+
+	inSoon := seedOwnerReadDevice(ctx, t, harness, owner.UserID, "Scoped Soon", "lab", now.Add(-4*time.Hour))
+	inLater := seedOwnerReadDevice(ctx, t, harness, owner.UserID, "Scoped Later", "lab", now.Add(-3*time.Hour))
+	outMatch := seedOwnerReadDevice(ctx, t, harness, owner.UserID, "Outside Match", "lab", now.Add(-2*time.Hour))
+	inPlain := seedOwnerReadDevice(ctx, t, harness, owner.UserID, "Scoped Plain", "lab", now.Add(-time.Hour))
+
+	day := func(offset int) string { return now.AddDate(0, 0, offset).Format("2006-01-02") }
+	text := func(value string) *string { return &value }
+	insertDetails := func(device string, tags []string, warranty, lease *string) {
+		t.Helper()
+		exec(`INSERT INTO device_details(device_id,tags,warranty_end,lease_end,updated_by_user_id,updated_at) VALUES($1,$2::text[],$3::date,$4::date,$5,$6)`,
+			device, tags, warranty, lease, owner.UserID, now)
+	}
+	insertDetails(inSoon, []string{"Loan-Pool", "finance"}, text(day(10)), nil)
+	insertDetails(inLater, []string{"finance"}, text(day(90)), text(day(20)))
+	// outMatch satisfies every filter simultaneously; it must never leak to the scoped person.
+	insertDetails(outMatch, []string{"Loan-Pool", "finance"}, text(day(5)), text(day(10)))
+
+	group := uuid.NewString()
+	tx, err := harness.ApplicationPool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	for _, statement := range []struct {
+		sql  string
+		args []any
+	}{
+		{`INSERT INTO device_groups(id,name,current_revision,created_by_user_id,created_at,updated_at) VALUES($1,'Scope',1,$2,$3,$3)`, []any{group, owner.UserID, now}},
+		{`INSERT INTO device_group_revisions(group_id,revision,name_snapshot,membership_digest,created_by_user_id,created_at) VALUES($1,1,'Scope',$2,$3,$4)`, []any{group, make([]byte, 32), owner.UserID, now}},
+		{`INSERT INTO device_group_membership_spans(group_id,added_revision,endpoint_id) VALUES($1,1,$2),($1,1,$3),($1,1,$4)`, []any{group, inSoon, inLater, inPlain}},
+		{`INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,$3)`, []any{person.UserID, owner.UserID, now}},
+		{`INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, []any{person.UserID, group}},
+	} {
+		if _, err := tx.Exec(ctx, statement.sql, statement.args...); err != nil {
+			t.Fatalf("seed scope: %v", err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	narrowed := devicescope.WithNarrowed(ctx)
+	ids := func(callCtx context.Context, session auth.Session, filters map[string]string, search string) []string {
+		t.Helper()
+		page, err := service.ListDevicesQuery(callCtx, session, ListQuery{Search: search, Sort: "createdAt", Direction: "asc", Filters: filters})
+		if err != nil {
+			t.Fatalf("ListDevicesQuery(%v, %q): %v", filters, search, err)
+		}
+		var found []string
+		for _, item := range page.Items {
+			found = append(found, item.ID)
+		}
+		return found
+	}
+	want := func(label string, got []string, expected ...string) {
+		t.Helper()
+		if !slices.Equal(got, expected) {
+			t.Errorf("%s = %v, want %v", label, got, expected)
+		}
+	}
+
+	want("scoped tag", ids(narrowed, person, map[string]string{"tag": "loan-pool"}, ""), inSoon)
+	want("scoped shared tag", ids(narrowed, person, map[string]string{"tag": "FINANCE"}, ""), inSoon, inLater)
+	want("scoped warranty 30", ids(narrowed, person, map[string]string{"warrantyEndsWithinDays": "30"}, ""), inSoon)
+	want("scoped lease 30", ids(narrowed, person, map[string]string{"leaseEndsWithinDays": "30"}, ""), inLater)
+	want("scoped tag + warranty + lease", ids(narrowed, person, map[string]string{
+		"tag":                    "finance",
+		"warrantyEndsWithinDays": "90",
+		"leaseEndsWithinDays":    "30",
+	}, ""), inLater)
+	want("scoped tag search", ids(narrowed, person, nil, "loan-pool"), inSoon)
+
+	for id, model := range map[string]string{inSoon: "Fixture_One", inLater: "Fixture_Two", outMatch: "Fixture_Three", inPlain: "FixtureXFour"} {
+		observation := uuid.New()
+		exec(`INSERT INTO device_fact_observations(id,device_id,collected_at,accepted_at,content_digest,facts)
+			VALUES($1,$2,$3,$3,sha256(uuid_send($1)),jsonb_build_object('operatingSystem',jsonb_build_object('version','27.0','build','26A1'),
+				'hardware',jsonb_build_object('architecture','arm64','marketingName',$4::text,'modelIdentifier',$5::text)))`,
+			observation, id, now, model, model+",1")
+		exec(`INSERT INTO device_fact_heads(device_id,observation_id,collected_at,accepted_at) VALUES($1,$2,$3,$3)`, id, observation, now)
+	}
+	t.Run("hardware model search", func(t *testing.T) {
+		paged := newOwnerReadTestService(t, harness, 1)
+		check := func(query ListQuery, expected string, more bool) *string {
+			t.Helper()
+			page, err := paged.ListDevicesQuery(narrowed, person, query)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(page.Items) != 1 || page.Items[0].ID != expected || (page.NextCursor != nil) != more {
+				t.Fatalf("scoped model search %q: got %+v, want only %s on this page (more: %t)", query.Search, page, expected, more)
+			}
+			return page.NextCursor
+		}
+		// Outside Match sorts first but is not in scope. Scoped Plain would be a
+		// false match if the underscore were treated as an SQL wildcard.
+		query := ListQuery{Search: "fIXTURE_", Sort: "name", Direction: "asc"}
+		query.Cursor = *check(query, inLater, true)
+		check(query, inSoon, false)
+		query.Search, query.Cursor = "fixture_one,1", ""
+		check(query, inSoon, false)
+	})
+
+	// An Owner sees matching devices across the entire fleet regardless of narrowed context.
+	for name, callCtx := range map[string]context.Context{"unmarked": ctx, "marked": narrowed} {
+		want(name+" owner tag", ids(callCtx, owner, map[string]string{"tag": "loan-pool"}, ""), inSoon, outMatch)
+		want(name+" owner tag + warranty + lease", ids(callCtx, owner, map[string]string{
+			"tag":                    "finance",
+			"warrantyEndsWithinDays": "90",
+			"leaseEndsWithinDays":    "30",
+		}, ""), inLater, outMatch)
+	}
+}

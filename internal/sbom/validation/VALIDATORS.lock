@@ -1,0 +1,35 @@
+# This lock is deliberately an input to review, not a fetch instruction. Runtime and
+# CI must supply these tools from a separately provisioned, content-addressed cache.
+# No mutable tags, version ranges, or network fallback are accepted.
+
+spdx-tools-java:
+  version: "2.0.4"
+  establishes: "SPDX 3.0.1 JSON Schema validation and tools-java doc.verify object-model checks; it does not establish OWL or SHACL semantic conformance"
+  release: "https://github.com/spdx/tools-java/releases/tag/v2.0.4"
+  distribution: "tools-java-2.0.4.zip"
+  distribution_sha256: "sha256:0402775f1cad1f81ac6456b39de4e8b1011003b585a2f61ea526b46ba3999ef0"
+  executable_jar: "tools-java-2.0.4-jar-with-dependencies.jar"
+  executable_jar_sha256: "sha256:415e0d656dd47ea4091ac8bbb9f4357b458221db167eac46be3eb028979711b0"
+
+apache-jena-shacl:
+  version: "6.1.0"
+  establishes: "SPDX 3.0.1 RDF semantic conformance through genuine SHACL validation against the vendored ontology and shapes, with explicit class targets and parsed sh:conforms/violation results"
+  distribution: "https://archive.apache.org/dist/jena/binaries/apache-jena-6.1.0.tar.gz"
+  distribution_mirror: "https://repo1.maven.org/maven2/org/apache/jena/apache-jena/6.1.0/apache-jena-6.1.0.tar.gz"
+  distribution_sha512: "sha512:6aa4bb8eeb41c0d05c30f3c91a7eb065bd867af00a6a95fd10f7873b90271c62734b28aebd7ae648d5be6b1e185c9037df90633c471a68b791b19026fd03ea3a"
+  shacl_executable_sha256: "sha256:be5b114463caeb51d9835722255f904f98cc739bb28a346107deb96814074546"
+  shacl_jar_sha256: "sha256:d03e61141624b45ea601c4bf10dc65f9b17c9637cbf534425e88edecb74c2f9b"
+  riot_executable_sha256: "sha256:f017b02e84ae0c0fb2781bf066905cad6d8226e31ebbbfbe04467640eef1b6a0"
+
+temurin-jdk:
+  version: "21.0.8+9"
+  establishes: "Pinned Java runtime for SPDX tools-java and Apache Jena; it establishes no SBOM conformance property by itself"
+  linux_arm64_distribution: "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.8%2B9/OpenJDK21U-jdk_aarch64_linux_hotspot_21.0.8_9.tar.gz"
+  linux_arm64_distribution_sha256: "sha256:e5c41a1ab0865ea5de9b4529bf8526005f1d4593090845387d14fe450ce39c33"
+  linux_arm64_java_executable_sha256: "sha256:2287dbbde677356c8a199b57f530960b04a3470d94dc9093a551fea78de049ed"
+  linux_amd64_distribution: "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.8%2B9/OpenJDK21U-jdk_x64_linux_hotspot_21.0.8_9.tar.gz"
+  linux_amd64_distribution_sha256: "sha256:f2dc5418092c43003db8f9005c4a286e1c0104fea96ccdd49e8ebd037cac9219"
+  linux_amd64_java_executable_sha256: "sha256:90d0a6d25da103678013f193db078b90ed8aeb27b66ebe78e0149616c9c1b811"
+  osx_arm64_distribution: "https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.8%2B9/OpenJDK21U-jdk_aarch64_mac_hotspot_21.0.8_9.tar.gz"
+  osx_arm64_distribution_sha256: "sha256:59422c2292ae4e76b87e00d8808dbe49cffa39af731e08bb0292ddb0af4e0261"
+  osx_arm64_java_executable_sha256: "sha256:0045ae168ee132bbf469a26fb17dac6d1dee431c9b7826474f3b6ee574a997c9"

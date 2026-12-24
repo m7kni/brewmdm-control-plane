@@ -1,0 +1,2829 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>pfm_app_url</key>
+	<string>https://github.com/App-Auto-Patch/App-Auto-Patch/releases</string>
+	<key>pfm_description</key>
+	<string>This will configure the settings for the App Auto-Patch tool</string>
+	<key>pfm_documentation_url</key>
+	<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/</string>
+	<key>pfm_domain</key>
+	<string>xyz.techitout.appAutoPatch</string>
+	<key>pfm_format_version</key>
+	<integer>1</integer>
+	<key>pfm_last_modified</key>
+	<date>2026-10-04T00:00:00Z</date>
+	<key>pfm_platforms</key>
+	<array>
+		<string>macOS</string>
+	</array>
+	<key>pfm_subkeys</key>
+	<array>
+		<dict>
+			<key>pfm_default</key>
+			<string>Configures App Auto-Patch configuration preferences</string>
+			<key>pfm_description</key>
+			<string>The human-readable description of this payload. This description appears on the Detail screen.</string>
+			<key>pfm_description_reference</key>
+			<string>Optional. A human-readable description of this payload. This description is shown on the Detail screen.</string>
+			<key>pfm_name</key>
+			<string>PayloadDescription</string>
+			<key>pfm_title</key>
+			<string>Payload Description</string>
+			<key>pfm_type</key>
+			<string>string</string>
+		</dict>
+		<dict>
+			<key>pfm_default</key>
+			<string>App Auto-Patch</string>
+			<key>pfm_description</key>
+			<string>The human-readable name for the profile payload. The name appears on the Detail screen and doesn't need to be unique.</string>
+			<key>pfm_description_reference</key>
+			<string>A human-readable name for the profile payload. This name is displayed on the Detail screen. It does not have to be unique.</string>
+			<key>pfm_name</key>
+			<string>PayloadDisplayName</string>
+			<key>pfm_require</key>
+			<string>always</string>
+			<key>pfm_title</key>
+			<string>Payload Display Name</string>
+			<key>pfm_type</key>
+			<string>string</string>
+		</dict>
+		<dict>
+			<key>pfm_default</key>
+			<string>xyz.techitout.appAutoPatch</string>
+			<key>pfm_description</key>
+			<string>The reverse-DNS-style identifier for the payload. This identifier is usually the same as the 'TopLevel' value, with an additional appended component. This string must be unique within the profile.
+During a profile replacement, the system updates payloads with the same 'PayloadIdentifier' and 'PayloadUUID' in the old and new profiles.</string>
+			<key>pfm_description_reference</key>
+			<string>A reverse-DNS-style identifier for the specific payload. It is usually the same identifier as the root-level PayloadIdentifier value with an additional component appended.</string>
+			<key>pfm_name</key>
+			<string>PayloadIdentifier</string>
+			<key>pfm_require</key>
+			<string>always</string>
+			<key>pfm_title</key>
+			<string>Payload Identifier</string>
+			<key>pfm_type</key>
+			<string>string</string>
+		</dict>
+		<dict>
+			<key>pfm_default</key>
+			<string>xyz.techitout.appAutoPatch</string>
+			<key>pfm_description</key>
+			<string>The payload type, which each payload domain's reference page specifies.</string>
+			<key>pfm_description_reference</key>
+			<string>The payload type.</string>
+			<key>pfm_name</key>
+			<string>PayloadType</string>
+			<key>pfm_require</key>
+			<string>always</string>
+			<key>pfm_title</key>
+			<string>Payload Type</string>
+			<key>pfm_type</key>
+			<string>string</string>
+		</dict>
+		<dict>
+			<key>pfm_description</key>
+			<string>The globally unique identifier for the payload. The actual content is unimportant, but must be globally unique. In macOS, use 'uuidgen' to generate UUIDs.
+During a profile replacement, the system updates payloads with the same 'PayloadIdentifier' and 'PayloadUUID' in the old and new profiles.</string>
+			<key>pfm_description_reference</key>
+			<string>A globally unique identifier for the payload. The actual content is unimportant, but it must be globally unique. In macOS, you can use uuidgen to generate reasonable UUIDs.</string>
+			<key>pfm_format</key>
+			<string>^[0-9A-Za-z]{8}-[0-9A-Za-z]{4}-[0-9A-Za-z]{4}-[0-9A-Za-z]{4}-[0-9A-Za-z]{12}$</string>
+			<key>pfm_name</key>
+			<string>PayloadUUID</string>
+			<key>pfm_require</key>
+			<string>always</string>
+			<key>pfm_title</key>
+			<string>Payload UUID</string>
+			<key>pfm_type</key>
+			<string>string</string>
+		</dict>
+		<dict>
+			<key>pfm_default</key>
+			<integer>1</integer>
+			<key>pfm_description</key>
+			<string>The version of this specific payload.</string>
+			<key>pfm_description_reference</key>
+			<string>The version number of the individual payload.</string>
+			<key>pfm_name</key>
+			<string>PayloadVersion</string>
+			<key>pfm_range_list</key>
+			<array>
+				<integer>1</integer>
+			</array>
+			<key>pfm_require</key>
+			<string>always</string>
+			<key>pfm_title</key>
+			<string>Payload Version</string>
+			<key>pfm_type</key>
+			<string>integer</string>
+		</dict>
+		<dict>
+			<key>pfm_description</key>
+			<string>The human-readable string containing the name of the organization that provides the profile. This value doesn't need to match the organization payload value in the enclosing dictionary.</string>
+			<key>pfm_name</key>
+			<string>PayloadOrganization</string>
+			<key>pfm_title</key>
+			<string>Payload Organization</string>
+			<key>pfm_type</key>
+			<string>string</string>
+		</dict>
+		<dict>
+			<key>pfm_name</key>
+			<string>PFC_SegmentedControl_0</string>
+			<key>pfm_range_list_titles</key>
+			<array>
+				<string>Deferrals and Deadlines</string>
+				<string>Dialogs and Notifications</string>
+				<string>Labels</string>
+				<string>Workflow and Options</string>
+				<string>UI</string>
+			</array>
+			<key>pfm_require</key>
+			<string>always</string>
+			<key>pfm_type</key>
+			<string>string</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.0</string>
+			<key>pfm_description</key>
+			<string>The number of days after the patching cadence start date (Zero Date) that the patching complete status will reset from TRUE to FALSE</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Deferral-Behavior#days-until-reset</string>
+			<key>pfm_name</key>
+			<string>DaysUntilReset</string>
+			<key>pfm_title</key>
+			<string>Days Until Reset</string>
+			<key>pfm_type</key>
+			<string>string</string>
+			<key>pfm_value_placeholder</key>
+			<integer>7</integer>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.0</string>
+			<key>pfm_description</key>
+			<string>The day of the week to force the patching cadence start date (Zero Date) to go back to in order to have the patch cadence start the same day of the week for all users</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Deferral-Behavior#patch-week-start-day-optional</string>
+			<key>pfm_name</key>
+			<string>PatchWeekStartDay</string>
+			<key>pfm_range_list</key>
+			<array>
+				<integer>1</integer>
+				<integer>2</integer>
+				<integer>3</integer>
+				<integer>4</integer>
+				<integer>5</integer>
+				<integer>6</integer>
+				<integer>7</integer>
+			</array>
+			<key>pfm_range_list_titles</key>
+			<array>
+				<string>Monday - 1</string>
+				<string>Tuesday - 2</string>
+				<string>Wednesday - 3</string>
+				<string>Thursday - 4</string>
+				<string>Friday - 5</string>
+				<string>Saturday - 6</string>
+				<string>Sunday - 7</string>
+			</array>
+			<key>pfm_title</key>
+			<string>Patch Week Start Day</string>
+			<key>pfm_type</key>
+			<string>integer</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.0</string>
+			<key>pfm_description</key>
+			<string>The maximum number of automatic deferrals allowed if the system is in user-enabled Focus/Do Not Disturb or when a process has requested that the display not go to sleep</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Count-Deadlines#focus-count-deadline</string>
+			<key>pfm_name</key>
+			<string>DeadlineCountFocus</string>
+			<key>pfm_title</key>
+			<string>Focus Count Deadline</string>
+			<key>pfm_type</key>
+			<string>string</string>
+			<key>pfm_value_placeholder</key>
+			<string>5</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.0</string>
+			<key>pfm_description</key>
+			<string>The maximum number of user selected deferrals allowed before App Auto-Patch will no longer allow deferrals and will automatically patch when the timer expires</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Count-Deadlines#hard-count-deadline</string>
+			<key>pfm_name</key>
+			<string>DeadlineCountHard</string>
+			<key>pfm_title</key>
+			<string>Hard Count Deadline</string>
+			<key>pfm_type</key>
+			<string>string</string>
+			<key>pfm_value_placeholder</key>
+			<string>5</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.1</string>
+			<key>pfm_description</key>
+			<string>The maximum number of days that automatic deferrals are allowed if the system is in user-enabled Focus/Do Not Disturb or when a process has requested that the display not go to sleep</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Days-Deadlines#focus-days-deadline</string>
+			<key>pfm_name</key>
+			<string>DeadlineDaysFocus</string>
+			<key>pfm_title</key>
+			<string>Focus Days Deadline</string>
+			<key>pfm_type</key>
+			<string>string</string>
+			<key>pfm_value_placeholder</key>
+			<string>5</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.1</string>
+			<key>pfm_description</key>
+			<string>The maximum number of days deferrals allowed before App Auto-Patch will no longer allow deferrals and will automatically patch when the timer expires</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Days-Deadlines#hard-days-deadline</string>
+			<key>pfm_name</key>
+			<string>DeadlineDaysHard</string>
+			<key>pfm_title</key>
+			<string>Hard Days Deadline</string>
+			<key>pfm_type</key>
+			<string>string</string>
+			<key>pfm_value_placeholder</key>
+			<string>5</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.0</string>
+			<key>pfm_description</key>
+			<string>The number of minutes to defer until the next update workflow attempt if a user choses not install updates</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Deferral-Behavior#deferral-time-default</string>
+			<key>pfm_name</key>
+			<string>DeferralTimerDefault</string>
+			<key>pfm_title</key>
+			<string>Deferral Timer Default</string>
+			<key>pfm_type</key>
+			<string>string</string>
+			<key>pfm_value_placeholder</key>
+			<string>1440</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.0</string>
+			<key>pfm_description</key>
+			<string>The number of minutes to defer if AAP detects an error in the workflow</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Deferral-Behavior#deferral-timer-error</string>
+			<key>pfm_name</key>
+			<string>DeferralTimerError</string>
+			<key>pfm_title</key>
+			<string>Deferral Timer Error</string>
+			<key>pfm_type</key>
+			<string>string</string>
+			<key>pfm_value_placeholder</key>
+			<string>60</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.0</string>
+			<key>pfm_description</key>
+			<string>The number of minutes to defer the update restart dialog automatically if a process has prevented display sleep (for example, during an active meeting) or the user has Focus or Do Not Disturb enabled</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Deferral-Behavior#deferral-timer-focus</string>
+			<key>pfm_name</key>
+			<string>DeferralTimerFocus</string>
+			<key>pfm_title</key>
+			<string>Deferral Timer Focus</string>
+			<key>pfm_type</key>
+			<string>string</string>
+			<key>pfm_value_placeholder</key>
+			<string>60</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.0</string>
+			<key>pfm_description</key>
+			<string>Display a deferral time pop-up menu in the non-deadline install dialog that allows the user to override the Deferral Timer Default timer</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Deferral-Behavior#deferral-timer-menu</string>
+			<key>pfm_name</key>
+			<string>DeferralTimerMenu</string>
+			<key>pfm_title</key>
+			<string>Deferral Timer Menu</string>
+			<key>pfm_type</key>
+			<string>string</string>
+			<key>pfm_value_placeholder</key>
+			<string>120,1440,10080</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.0</string>
+			<key>pfm_description</key>
+			<string>Amount of time in minutes until AAP is relaunched after a workflow. This timer results in AAP acting as a permanent agent that checks for app updates on a regular basis</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Deferral-Behavior#deferral-timer-workflow-relaunch</string>
+			<key>pfm_name</key>
+			<string>DeferralTimerWorkflowRelaunch</string>
+			<key>pfm_title</key>
+			<string>Deferral Timer Workflow Relaunch</string>
+			<key>pfm_type</key>
+			<string>string</string>
+			<key>pfm_value_placeholder</key>
+			<string>1440</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.4.0</string>
+			<key>pfm_description</key>
+			<string></string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Monthly-Patching-Cadence</string>
+			<key>pfm_name</key>
+			<string>MonthlyPatchingCadenceEnabled</string>
+			<key>pfm_title</key>
+			<string>Monthly Patching Cadence Enabled</string>
+			<key>pfm_type</key>
+			<string>boolean</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.4.0</string>
+			<key>pfm_description</key>
+			<string>Week of the month you want AAP to be scheduled</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Monthly-Patching-Cadence</string>
+			<key>pfm_name</key>
+			<string>MonthlyPatchingCadenceOrdinalValue</string>
+			<key>pfm_range_list</key>
+			<array>
+				<string>first</string>
+				<string>second</string>
+				<string>third</string>
+				<string>fourth</string>
+				<string>fifth</string>
+				<string>final</string>
+			</array>
+			<key>pfm_range_list_titles</key>
+			<array>
+				<string>First Week</string>
+				<string>Second Week</string>
+				<string>Third Week</string>
+				<string>Fourth Week</string>
+				<string>Fifth Week</string>
+				<string>Final Week</string>
+			</array>
+			<key>pfm_title</key>
+			<string>Monthly Patching Cadence Ordinal Value</string>
+			<key>pfm_type</key>
+			<string>string</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.4.0</string>
+			<key>pfm_description</key>
+			<string>Day of the week you want AAP to be scheduled</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Monthly-Patching-Cadence</string>
+			<key>pfm_name</key>
+			<string>MonthlyPatchingCadenceWeekdayIndex</string>
+			<key>pfm_range_list</key>
+			<array>
+				<string>sunday</string>
+				<string>monday</string>
+				<string>tuesday</string>
+				<string>wednesday</string>
+				<string>thursday</string>
+				<string>friday</string>
+				<string>saturday</string>
+			</array>
+			<key>pfm_range_list_titles</key>
+			<array>
+				<string>Sunday</string>
+				<string>Monday</string>
+				<string>Tuesday</string>
+				<string>Wednesday</string>
+				<string>Thursday</string>
+				<string>Friday</string>
+				<string>Saturday</string>
+			</array>
+			<key>pfm_title</key>
+			<string>Monthly Patching Cadence Weekday Index</string>
+			<key>pfm_type</key>
+			<string>string</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.4.0</string>
+			<key>pfm_description</key>
+			<string>Local time you want AAP to be scheduled</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Monthly-Patching-Cadence</string>
+			<key>pfm_name</key>
+			<string>MonthlyPatchingCadenceStartTime</string>
+			<key>pfm_title</key>
+			<string>Monthly Patching Cadence Start Time</string>
+			<key>pfm_type</key>
+			<string>string</string>
+			<key>pfm_value_placeholder</key>
+			<string>09:00:00</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.6.0</string>
+			<key>pfm_default</key>
+			<integer>24</integer>
+			<key>pfm_description</key>
+			<string>The number of hours since the last successful App Discovery before App Auto-Patch will run discovery again. If the workflow resets and re-runs (e.g. after a deferral) within this window, discovery is skipped and the previously discovered queue is reused. A value of 0 forces discovery to run on every workflow execution</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Workflows#discovery-frequency-version-36</string>
+			<key>pfm_name</key>
+			<string>DiscoveryFrequency</string>
+			<key>pfm_title</key>
+			<string>Discovery Frequency</string>
+			<key>pfm_type</key>
+			<string>integer</string>
+			<key>pfm_value_unit</key>
+			<string>hours</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.5.0</string>
+			<key>pfm_description</key>
+			<string>When enabled, AAP will automatically skip updating Zoom if a call is active</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Zoom-Call-Active-Check</string>
+			<key>pfm_name</key>
+			<string>ZoomCallActiveCheck</string>
+			<key>pfm_title</key>
+			<string>Zoom Call Active Check</string>
+			<key>pfm_type</key>
+			<string>boolean</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.0</string>
+			<key>pfm_description</key>
+			<string>Forces the AAP dialogs to stay on top of all other windows</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Configure-Settings#dialogontop</string>
+			<key>pfm_name</key>
+			<string>DialogOnTop</string>
+			<key>pfm_range_list</key>
+			<array>
+				<string>TRUE</string>
+				<string>FALSE</string>
+			</array>
+			<key>pfm_range_list_titles</key>
+			<array>
+				<string>Force Dialog On Top</string>
+				<string>Do Not Force Dialog On Top</string>
+			</array>
+			<key>pfm_title</key>
+			<string>Dialog On Top</string>
+			<key>pfm_type</key>
+			<string>string</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.7.0</string>
+			<key>pfm_default</key>
+			<true/>
+			<key>pfm_description</key>
+			<string>When true, workflow swiftDialog windows show the App Auto-Patch logo in the macOS Dock (requires swiftDialog 3.0+). Deferral dialogs badge the pending update count; the installation dialog counts the badge down as updates finish. Default true.</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/End-User-Experience#dock-icon-and-quit-behavior-version-37</string>
+			<key>pfm_name</key>
+			<string>ShowDockIcon</string>
+			<key>pfm_title</key>
+			<string>Show Dock Icon</string>
+			<key>pfm_type</key>
+			<string>boolean</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.7.0</string>
+			<key>pfm_default</key>
+			<string>PROMPT</string>
+			<key>pfm_description</key>
+			<string>What happens if the user quits the discovery or staging window (Dock Quit / menu Quit / ⌘Q). PROMPT (default) asks whether to Keep Running in the background or Stop App Auto-Patch until the next scheduled run. CONTINUE keeps the workflow running with no prompt (previous implicit behavior). STOP ends the current run cleanly and preserves NextAutoLaunch. Stop is ignored when a hard deadline is already due or Install Now is running — the workflow continues instead.</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Process-Recovery#discovery-and-staging-dock-quit</string>
+			<key>pfm_name</key>
+			<string>DialogQuitHandlingDiscoveryStaging</string>
+			<key>pfm_range_list</key>
+			<array>
+				<string>PROMPT</string>
+				<string>CONTINUE</string>
+				<string>STOP</string>
+			</array>
+			<key>pfm_range_list_titles</key>
+			<array>
+				<string>PROMPT — Keep Running or Stop</string>
+				<string>CONTINUE — keep running, no prompt</string>
+				<string>STOP — stop until next scheduled run</string>
+			</array>
+			<key>pfm_title</key>
+			<string>Discovery/Staging Dialog Quit Handling</string>
+			<key>pfm_type</key>
+			<string>string</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.7.0</string>
+			<key>pfm_default</key>
+			<true/>
+			<key>pfm_description</key>
+			<string>Master switch for banner-style swiftDialog notifications. When true (default), every notification type is shown and individual ShowNotifications* keys are ignored. When false, enable specific types with ShowNotificationsSilentUpdated, ShowNotificationsAppsQueued, and/or ShowNotificationsSilentAndQueued. Does not itself enable discovery during Business Hours.</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Notifications-and-Pending-Apps#banner-notifications</string>
+			<key>pfm_name</key>
+			<string>ShowNotificationsAll</string>
+			<key>pfm_title</key>
+			<string>Show Notifications (All)</string>
+			<key>pfm_type</key>
+			<string>boolean</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.7.0</string>
+			<key>pfm_default</key>
+			<false/>
+			<key>pfm_description</key>
+			<string>When ShowNotificationsAll is false, enable the banner that reports successful silent closed-app updates (e.g. “updated {count} application(s) in the background”). Ignored when ShowNotificationsAll is true.</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Notifications-and-Pending-Apps#notification-preferences</string>
+			<key>pfm_name</key>
+			<string>ShowNotificationsSilentUpdated</string>
+			<key>pfm_title</key>
+			<string>Show Notification: Silent Updated</string>
+			<key>pfm_type</key>
+			<string>boolean</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.7.0</string>
+			<key>pfm_default</key>
+			<false/>
+			<key>pfm_description</key>
+			<string>When ShowNotificationsAll is false, enable the banner that reports pending updates with Install Now / Dismiss (including after BusinessHoursAllowDiscovery). Ignored when ShowNotificationsAll is true.</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Notifications-and-Pending-Apps#notification-preferences</string>
+			<key>pfm_name</key>
+			<string>ShowNotificationsAppsQueued</string>
+			<key>pfm_title</key>
+			<string>Show Notification: Apps Queued</string>
+			<key>pfm_type</key>
+			<string>boolean</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.7.0</string>
+			<key>pfm_default</key>
+			<false/>
+			<key>pfm_description</key>
+			<string>When ShowNotificationsAll is false, enable the combined banner after Business Hours Silent During (“{count} updated… {remaining} remain queued”). Ignored when ShowNotificationsAll is true.</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Notifications-and-Pending-Apps#notification-preferences</string>
+			<key>pfm_name</key>
+			<string>ShowNotificationsSilentAndQueued</string>
+			<key>pfm_title</key>
+			<string>Show Notification: Silent And Queued</string>
+			<key>pfm_type</key>
+			<string>boolean</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.0</string>
+			<key>pfm_description</key>
+			<string>Time given to the user to respond to deferral prompt if enabled</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Configure-Settings#dialogtimeoutdeferral</string>
+			<key>pfm_name</key>
+			<string>DialogTimeoutDeferral</string>
+			<key>pfm_title</key>
+			<string>Deferral Dialog Timeout</string>
+			<key>pfm_type</key>
+			<string>integer</string>
+			<key>pfm_value_placeholder</key>
+			<string>300</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.0</string>
+			<key>pfm_description</key>
+			<string>What happens when the deferral timer expires</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Configure-Settings#dialogtimeoutdeferralaction</string>
+			<key>pfm_name</key>
+			<string>DialogTimeoutDeferralAction</string>
+			<key>pfm_range_list</key>
+			<array>
+				<string>Defer</string>
+				<string>Continue</string>
+			</array>
+			<key>pfm_range_list_titles</key>
+			<array>
+				<string>Defer after timer expires</string>
+				<string>Continue after timer expires</string>
+			</array>
+			<key>pfm_title</key>
+			<string>Deferral Dialog Timeout Action</string>
+			<key>pfm_type</key>
+			<string>string</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.6.0</string>
+			<key>pfm_default</key>
+			<integer>15</integer>
+			<key>pfm_description</key>
+			<string>The number of seconds given to the user to respond to the "Are you sure?" confirmation dialog shown after clicking Install Now on the deferral dialog. If the timer expires with no response, App Auto-Patch defaults to continuing with the install</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Configure-Settings#dialogtimeoutconfirminstall</string>
+			<key>pfm_name</key>
+			<string>DialogTimeoutConfirmInstall</string>
+			<key>pfm_title</key>
+			<string>Confirm Install Dialog Timeout</string>
+			<key>pfm_type</key>
+			<string>integer</string>
+			<key>pfm_value_unit</key>
+			<string>seconds</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.0</string>
+			<key>pfm_description</key>
+			<string>Deterines if the Dialog should automatically close after completion if there is no response from the end-user</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Configure-Settings#unattendedexit</string>
+			<key>pfm_name</key>
+			<string>UnattendedExit</string>
+			<key>pfm_range_list</key>
+			<array>
+				<string>TRUE</string>
+				<string>FALSE</string>
+			</array>
+			<key>pfm_range_list_titles</key>
+			<array>
+				<string>Auto Close Dialog</string>
+				<string>Do Not Auto Close Dialog</string>
+			</array>
+			<key>pfm_title</key>
+			<string>Unattended Exit</string>
+			<key>pfm_type</key>
+			<string>string</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.0</string>
+			<key>pfm_description</key>
+			<string>The number of seconds the AAP dialog will automatically close if UnattendedExit is set to TRUE</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Configure-Settings#unattendedexitseconds</string>
+			<key>pfm_name</key>
+			<string>UnattendedExitSeconds</string>
+			<key>pfm_title</key>
+			<string>Unattended Exit Seconds</string>
+			<key>pfm_type</key>
+			<string>integer</string>
+			<key>pfm_value_placeholder</key>
+			<string>60</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.0</string>
+			<key>pfm_description</key>
+			<string>Toggles swiftDialog to use an overlay icon</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Configure-Settings#useoverlayicon</string>
+			<key>pfm_name</key>
+			<string>UseOverlayIcon</string>
+			<key>pfm_range_list</key>
+			<array>
+				<string>TRUE</string>
+				<string>FALSE</string>
+			</array>
+			<key>pfm_range_list_titles</key>
+			<array>
+				<string>Use Overlay Icon</string>
+				<string>Do Not Use Overlay Icon</string>
+			</array>
+			<key>pfm_title</key>
+			<string>Use Overlay Icon</string>
+			<key>pfm_type</key>
+			<string>string</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.4.0</string>
+			<key>pfm_description</key>
+			<string>Allows you to set a custom icon for the dialog vs. the default Laptop/Desktop symbol</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/End-User-Experience#dialog-icon</string>
+			<key>pfm_name</key>
+			<string>DialogIcon</string>
+			<key>pfm_title</key>
+			<string>Dialog Icon</string>
+			<key>pfm_type</key>
+			<string>string</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.6.0</string>
+			<key>pfm_description</key>
+			<string>Displays a swiftDialog banner image in place of the standard title text. Accepts a filepath, a URL, a solid colour (colour=#hex), or a gradient (gradient=colour,colour). When set, this replaces the standard --title text banner and hides the standard dialog icon area, matching swiftDialog's own banner behavior. Not applied to the App Discovery or "All Apps Up To Date" mini dialogs, which are too small to display a banner</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/End-User-Experience#banner-image</string>
+			<key>pfm_name</key>
+			<string>BannerImage</string>
+			<key>pfm_title</key>
+			<string>Banner Image</string>
+			<key>pfm_type</key>
+			<string>string</string>
+			<key>pfm_value_placeholder</key>
+			<string>Filepath|URL|colour=#hex|gradient=colour,colour</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.6.0</string>
+			<key>pfm_description</key>
+			<string>The text displayed within the banner image set by BannerImage. Falls back to AppTitle if left blank. Has no effect unless BannerImage is also configured</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/End-User-Experience#banner-image</string>
+			<key>pfm_name</key>
+			<string>BannerTitle</string>
+			<key>pfm_title</key>
+			<string>Banner Title</string>
+			<key>pfm_type</key>
+			<string>string</string>
+			<key>pfm_value_placeholder</key>
+			<string>App Auto-Patch</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.6.0</string>
+			<key>pfm_description</key>
+			<string>Overrides the default height, in points, of the banner image set by BannerImage. Invalid (non-integer) values are ignored. Has no effect unless BannerImage is also configured</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/End-User-Experience#banner-image</string>
+			<key>pfm_name</key>
+			<string>BannerHeight</string>
+			<key>pfm_title</key>
+			<string>Banner Height</string>
+			<key>pfm_type</key>
+			<string>integer</string>
+			<key>pfm_value_unit</key>
+			<string>points</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.0</string>
+			<key>pfm_description</key>
+			<string>A space-separated list of Installomator labels to ignore for the AAP workflow. Supports wildcards, for example "microsoft*". A single "*" ignores every Installomator label except those listed in Required Labels and Optional Labels.</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Populating-App-Labels#ignored</string>
+			<key>pfm_name</key>
+			<string>IgnoredLabels</string>
+			<key>pfm_title</key>
+			<string>Ignored Labels</string>
+			<key>pfm_type</key>
+			<string>string</string>
+			<key>pfm_value_placeholder</key>
+			<string>1password* androidstudio microsoft*</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.7.0</string>
+			<key>pfm_description</key>
+			<string>A space-separated list of Installomator labels to discover and report, but not update during fully-silent runs (InteractiveMode 0 / --workflow-install-now-silent) or Background Patch Closed Apps. Interactive Install Now and hard-deadline installs still update them. Supports wildcards. Unlike Ignored Labels, these apps stay visible in discovery, logs, and inventory.</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Populating-App-Labels#excluded-background</string>
+			<key>pfm_name</key>
+			<string>ExcludedBackgroundLabels</string>
+			<key>pfm_title</key>
+			<string>Excluded Background Labels</string>
+			<key>pfm_type</key>
+			<string>string</string>
+			<key>pfm_value_placeholder</key>
+			<string>amazoncorretto* nodejs python*</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.0</string>
+			<key>pfm_description</key>
+			<string>a space-separated list of Installomator labels that are required, regardless if the app is installed or or the latest version. Supports wildcards.</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Populating-App-Labels#required</string>
+			<key>pfm_name</key>
+			<string>RequiredLabels</string>
+			<key>pfm_title</key>
+			<string>Required Labels</string>
+			<key>pfm_type</key>
+			<string>string</string>
+			<key>pfm_value_placeholder</key>
+			<string>1password* androidstudio microsoft*</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.0</string>
+			<key>pfm_description</key>
+			<string>A space-separated list of optional Installomator labels. Labels in this category are only included if the app exists on the end-users device and will force install even if its the latest version. Does Not Support Wildcards</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Populating-App-Labels#optional</string>
+			<key>pfm_name</key>
+			<string>OptionalLabels</string>
+			<key>pfm_title</key>
+			<string>Optional Labels</string>
+			<key>pfm_type</key>
+			<string>string</string>
+			<key>pfm_value_placeholder</key>
+			<string>1password androidstudio googlechromepkg</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.0</string>
+			<key>pfm_default</key>
+			<string>App Auto-Patch</string>
+			<key>pfm_description</key>
+			<string>Allows you to customize the name of App Auto-Patch to something else</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Configure-Settings#apptitle</string>
+			<key>pfm_name</key>
+			<string>AppTitle</string>
+			<key>pfm_title</key>
+			<string>App Title</string>
+			<key>pfm_type</key>
+			<string>string</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.0</string>
+			<key>pfm_default</key>
+			<string>TRUE</string>
+			<key>pfm_description</key>
+			<string>This will convert any apps found in the users home folder to the /Applications folder</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Configure-Settings#convertappsinhomefolder</string>
+			<key>pfm_name</key>
+			<string>ConvertAppsInHomeFolder</string>
+			<key>pfm_range_list</key>
+			<array>
+				<string>TRUE</string>
+				<string>FALSE</string>
+			</array>
+			<key>pfm_range_list_titles</key>
+			<array>
+				<string>Convert Apps</string>
+				<string>Do Not Convert Apps</string>
+			</array>
+			<key>pfm_title</key>
+			<string>Convert Apps In Home Folder</string>
+			<key>pfm_type</key>
+			<string>string</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.0</string>
+			<key>pfm_default</key>
+			<string>FALSE</string>
+			<key>pfm_description</key>
+			<string>Ignore apps found in '/Users/'. If an update is found in '/Users/' and variable is set to false, the app will be updated into the application's default path</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Configure-Settings#ignoreappsinhomefolder</string>
+			<key>pfm_name</key>
+			<string>IgnoreAppsInHomeFolder</string>
+			<key>pfm_range_list</key>
+			<array>
+				<string>TRUE</string>
+				<string>FALSE</string>
+			</array>
+			<key>pfm_range_list_titles</key>
+			<array>
+				<string>Ignore Apps in Home Folder</string>
+				<string>Move Apps to the Default Path</string>
+			</array>
+			<key>pfm_title</key>
+			<string>Ignore Apps In Home Folder</string>
+			<key>pfm_type</key>
+			<string>string</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.7.0</string>
+			<key>pfm_default</key>
+			<false/>
+			<key>pfm_description</key>
+			<string>When true, discovery skips the local Gatekeeper (spctl) / Team ID pre-update check for already-installed apps. Use this when spctl assessment intermittently fails for a valid app and would otherwise exclude it from discovery/updates. Installomator still validates the downloaded package after download. Default false.</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Installomator-Integration#skip-pre-update-verification-version-37</string>
+			<key>pfm_name</key>
+			<string>SkipPreUpdateVerification</string>
+			<key>pfm_title</key>
+			<string>Skip Pre-Update Verification</string>
+			<key>pfm_type</key>
+			<string>boolean</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.0</string>
+			<key>pfm_description</key>
+			<string>A space-separated list of options to override default Installomator options (i.e., BLOCKING_PROCESS_ACTION=prompt_user NOTIFY=silent LOGO=appstore)</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Installomator-Integration#blocking-process-action</string>
+			<key>pfm_name</key>
+			<string>InstallomatorOptions</string>
+			<key>pfm_title</key>
+			<string>Installomator Options</string>
+			<key>pfm_type</key>
+			<string>string</string>
+			<key>pfm_value_placeholder</key>
+			<string>BLOCKING_PROCESS_ACTION=quit_kill NOTIFY=silent</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.2</string>
+			<key>pfm_default</key>
+			<string>FALSE</string>
+			<key>pfm_description</key>
+			<string>This will prevent Installomator from automatically updating. If Installomator does not exist in the working folder, it will still download from GitHub to prevent script failure</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Installomator-Integration#installomator-update-disable</string>
+			<key>pfm_name</key>
+			<string>InstallomatorUpdateDisable</string>
+			<key>pfm_range_list</key>
+			<array>
+				<string>TRUE</string>
+				<string>FALSE</string>
+			</array>
+			<key>pfm_range_list_titles</key>
+			<array>
+				<string>Disable Installomator Updates</string>
+				<string>Enable Installomator Updates</string>
+			</array>
+			<key>pfm_title</key>
+			<string>Installomator Update Disable</string>
+			<key>pfm_type</key>
+			<string>string</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.7.0</string>
+			<key>pfm_default</key>
+			<string>FALSE</string>
+			<key>pfm_description</key>
+			<string>When TRUE, App Auto-Patch authenticates GitHub REST API requests (api.github.com) with the personal access token in GitHubAPIToken, raising the rate limit from 60 to 5,000 requests per hour. Managed preferences only - the token is never written to the local preference file and is never logged. If this key is TRUE, GitHubAPIToken is required or startup validation fails.</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Configure-Settings#githubapiauthenabled</string>
+			<key>pfm_name</key>
+			<string>GitHubAPIAuthEnabled</string>
+			<key>pfm_range_list</key>
+			<array>
+				<string>TRUE</string>
+				<string>FALSE</string>
+			</array>
+			<key>pfm_range_list_titles</key>
+			<array>
+				<string>Enable GitHub API Authentication</string>
+				<string>Disable GitHub API Authentication</string>
+			</array>
+			<key>pfm_title</key>
+			<string>GitHub API Auth Enabled</string>
+			<key>pfm_type</key>
+			<string>string</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.7.0</string>
+			<key>pfm_description</key>
+			<string>GitHub personal access token (classic or fine-grained) used when GitHubAPIAuthEnabled is TRUE. Sent as Authorization: Bearer on api.github.com requests for Installomator and swiftDialog lookups. Prefer a fine-grained token with Contents: Read on the repositories AAP queries. Managed preferences only - never stored in the local preference file or written to logs.</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Configure-Settings#githubapitoken</string>
+			<key>pfm_name</key>
+			<string>GitHubAPIToken</string>
+			<key>pfm_title</key>
+			<string>GitHub API Token</string>
+			<key>pfm_type</key>
+			<string>string</string>
+			<key>pfm_value_placeholder</key>
+			<string>github_pat_...</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.7.0</string>
+			<key>pfm_description</key>
+			<string>Absolute path to a root-owned executable script run once before Installomator installations in a patch run. Must live under /Library/Management/AppAutoPatch/Hooks/, must not be a symlink, and must not be group/world-writable. Managed preferences only - never accepted from CLI or the local preference file. Never evaluated as a shell string.</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Workflows#prepost-patch-scripts-version-37</string>
+			<key>pfm_name</key>
+			<string>PrePatchScript</string>
+			<key>pfm_title</key>
+			<string>Pre Patch Script</string>
+			<key>pfm_type</key>
+			<string>string</string>
+			<key>pfm_value_placeholder</key>
+			<string>/Library/Management/AppAutoPatch/Hooks/pre.sh</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.7.0</string>
+			<key>pfm_description</key>
+			<string>Absolute path to a root-owned executable script run once after Installomator installations complete in a patch run (for example the external service recon). Same security requirements as PrePatchScript. Managed preferences only.</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Workflows#prepost-patch-scripts-version-37</string>
+			<key>pfm_name</key>
+			<string>PostPatchScript</string>
+			<key>pfm_title</key>
+			<string>Post Patch Script</string>
+			<key>pfm_type</key>
+			<string>string</string>
+			<key>pfm_value_placeholder</key>
+			<string>/Library/Management/AppAutoPatch/Hooks/post.sh</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.7.0</string>
+			<key>pfm_default</key>
+			<string>ABORT</string>
+			<key>pfm_description</key>
+			<string>What to do if PrePatchScript is missing/invalid or exits non-zero. ABORT stops the install run; CONTINUE logs the failure and proceeds with patching.</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Workflows#prepost-patch-scripts-version-37</string>
+			<key>pfm_name</key>
+			<string>PrePatchScriptFailAction</string>
+			<key>pfm_range_list</key>
+			<array>
+				<string>ABORT</string>
+				<string>CONTINUE</string>
+			</array>
+			<key>pfm_title</key>
+			<string>Pre Patch Script Fail Action</string>
+			<key>pfm_type</key>
+			<string>string</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.7.0</string>
+			<key>pfm_default</key>
+			<string>CONTINUE</string>
+			<key>pfm_description</key>
+			<string>What to do if PostPatchScript is missing/invalid or exits non-zero. ABORT exits AAP with an error after installs; CONTINUE (default) logs the failure and proceeds with webhook/relaunch.</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Workflows#prepost-patch-scripts-version-37</string>
+			<key>pfm_name</key>
+			<string>PostPatchScriptFailAction</string>
+			<key>pfm_range_list</key>
+			<array>
+				<string>ABORT</string>
+				<string>CONTINUE</string>
+			</array>
+			<key>pfm_title</key>
+			<string>Post Patch Script Fail Action</string>
+			<key>pfm_type</key>
+			<string>string</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.7.0</string>
+			<key>pfm_default</key>
+			<integer>300</integer>
+			<key>pfm_description</key>
+			<string>Maximum seconds allowed for a PrePatchScript or PostPatchScript run before AAP terminates it (treated as failure).</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Workflows#prepost-patch-scripts-version-37</string>
+			<key>pfm_name</key>
+			<string>PatchScriptTimeoutSeconds</string>
+			<key>pfm_title</key>
+			<string>Patch Script Timeout Seconds</string>
+			<key>pfm_type</key>
+			<string>integer</string>
+			<key>pfm_value_placeholder</key>
+			<string>300</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.7.0</string>
+			<key>pfm_default</key>
+			<integer>3600</integer>
+			<key>pfm_description</key>
+			<string>Seconds of missing heartbeat after which a leftover App Auto-Patch process is treated as hung and recovered (graceful TERM, then KILL if needed). The PID file is also validated so a recycled PID is not mistaken for a live AAP run. Default 3600 (1 hour). 0 disables timeout-based stale-process killing (dead/reused PID cleanup still runs). Any other value below 300 is raised to 300.</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Process-Recovery#stale-process-timeout</string>
+			<key>pfm_name</key>
+			<string>StaleProcessTimeoutSeconds</string>
+			<key>pfm_title</key>
+			<string>Stale Process Timeout Seconds</string>
+			<key>pfm_type</key>
+			<string>integer</string>
+			<key>pfm_value_placeholder</key>
+			<string>3600</string>
+			<key>pfm_value_unit</key>
+			<string>seconds</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.0</string>
+			<key>pfm_default</key>
+			<string>Main</string>
+			<key>pfm_description</key>
+			<string>Determines if the AAP script should use the Main, Release, or Custom version of Installomator. The version from the Main branch typically includes more recent updates from PR's to fix issues or add new labels. If using Custom, you must also set the InstallomatorVersionCustomRepoPath and InstallomatorVersionCustomBranchName keys</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Installomator-Integration#installomator-versions</string>
+			<key>pfm_name</key>
+			<string>InstallomatorVersion</string>
+			<key>pfm_range_list</key>
+			<array>
+				<string>Main</string>
+				<string>Release</string>
+				<string>Custom</string>
+			</array>
+			<key>pfm_title</key>
+			<string>Installomator Version</string>
+			<key>pfm_type</key>
+			<string>string</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.0</string>
+			<key>pfm_description</key>
+			<string>If InstallomatorVersion is set to Custom, enter the Github Site and Repository name in the following format: site_name/repo_name . For example, if the custom fork is located at https://github.com/TechTrekkie/Installomator, you would set this key to techtrekkie/installomator</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Installomator-Integration#custom-installomator-repo</string>
+			<key>pfm_name</key>
+			<string>InstallomatorVersionCustomRepoPath</string>
+			<key>pfm_title</key>
+			<string>Installomator Version custom Repo Path</string>
+			<key>pfm_type</key>
+			<string>string</string>
+			<key>pfm_value_placeholder</key>
+			<string>Installomator/Installomator</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.0</string>
+			<key>pfm_description</key>
+			<string>The name of the branch you want to use in your custom repo, typically main.</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Installomator-Integration#custom-installomator-repo</string>
+			<key>pfm_name</key>
+			<string>InstallomatorVersionCustomBranchName</string>
+			<key>pfm_title</key>
+			<string>Installomator Version Custom Branch Name</string>
+			<key>pfm_type</key>
+			<string>string</string>
+			<key>pfm_value_placeholder</key>
+			<string>main</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.0</string>
+			<key>pfm_default</key>
+			<integer>2</integer>
+			<key>pfm_description</key>
+			<string>0 (Completely Silent) | 1 (Silent Discovery, Interactive Patching) | 2 (Full Interactive) (default)</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/End-User-Experience#interactive-mode</string>
+			<key>pfm_name</key>
+			<string>InteractiveMode</string>
+			<key>pfm_range_list</key>
+			<array>
+				<integer>0</integer>
+				<integer>1</integer>
+				<integer>2</integer>
+			</array>
+			<key>pfm_range_list_titles</key>
+			<array>
+				<string>0 - Completely Silent</string>
+				<string>1 - Silent Discovery, Interactive Patching</string>
+				<string>2 - Full Interactive</string>
+			</array>
+			<key>pfm_title</key>
+			<string>Interactive Mode</string>
+			<key>pfm_type</key>
+			<string>integer</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.0</string>
+			<key>pfm_default</key>
+			<string>FALSE</string>
+			<key>pfm_description</key>
+			<string>Remove Installomator after App Auto-Patch is completed</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Configure-Settings#removeinstallomatorpath</string>
+			<key>pfm_name</key>
+			<string>RemoveInstallomatorPath</string>
+			<key>pfm_range_list</key>
+			<array>
+				<string>TRUE</string>
+				<string>FALSE</string>
+			</array>
+			<key>pfm_range_list_titles</key>
+			<array>
+				<string>Remove Installomator</string>
+				<string>Do Not Remove Installomator</string>
+			</array>
+			<key>pfm_title</key>
+			<string>Remove Installomator Path</string>
+			<key>pfm_type</key>
+			<string>string</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.0</string>
+			<key>pfm_description</key>
+			<string>For the Support Team details that display in the Help Message</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Configure-Settings#supportteamname</string>
+			<key>pfm_name</key>
+			<string>SupportTeamName</string>
+			<key>pfm_title</key>
+			<string>Support Team Name</string>
+			<key>pfm_type</key>
+			<string>string</string>
+			<key>pfm_value_placeholder</key>
+			<string>Support Team Name</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.0</string>
+			<key>pfm_description</key>
+			<string>For the Support Team details that display in the Help Message</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Configure-Settings#supportteamemail</string>
+			<key>pfm_name</key>
+			<string>SupportTeamEmail</string>
+			<key>pfm_title</key>
+			<string>Support Team Email</string>
+			<key>pfm_type</key>
+			<string>string</string>
+			<key>pfm_value_placeholder</key>
+			<string>Support Team Email</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.0</string>
+			<key>pfm_description</key>
+			<string>For the Support Team details that display in the Help Message</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Configure-Settings#supportteamphone</string>
+			<key>pfm_name</key>
+			<string>SupportTeamPhone</string>
+			<key>pfm_title</key>
+			<string>Support Team Phone</string>
+			<key>pfm_type</key>
+			<string>string</string>
+			<key>pfm_value_placeholder</key>
+			<string>Support Team Phone</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.0</string>
+			<key>pfm_description</key>
+			<string>For the Support Team details that display in the Help Message</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Configure-Settings#supportteamwebsite</string>
+			<key>pfm_name</key>
+			<string>SupportTeamWebsite</string>
+			<key>pfm_title</key>
+			<string>Support Team Website</string>
+			<key>pfm_type</key>
+			<string>string</string>
+			<key>pfm_value_placeholder</key>
+			<string>Support Team Website</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.0</string>
+			<key>pfm_default</key>
+			<string>FAILURES</string>
+			<key>pfm_description</key>
+			<string>Determines if Webhooks are sent when patching is completed</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Webhooks#when-a-message-is-sent</string>
+			<key>pfm_name</key>
+			<string>WebhookFeature</string>
+			<key>pfm_range_list</key>
+			<array>
+				<string>FALSE</string>
+				<string>ALL</string>
+				<string>FAILURES</string>
+			</array>
+			<key>pfm_title</key>
+			<string>Webhook Feature</string>
+			<key>pfm_type</key>
+			<string>string</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.0</string>
+			<key>pfm_description</key>
+			<string>The Slack Webhook URL to use if WebhookFeature is set to TRUE</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Webhooks#slack</string>
+			<key>pfm_name</key>
+			<string>WebhookURLSlack</string>
+			<key>pfm_title</key>
+			<string>Slack Webhook URL</string>
+			<key>pfm_type</key>
+			<string>string</string>
+			<key>pfm_value_placeholder</key>
+			<string>https://webhook.slack.com</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.0</string>
+			<key>pfm_description</key>
+			<string>The Teams Webhook URL to use if WebhookFeature is set to TRUE</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Webhooks#microsoft-teams</string>
+			<key>pfm_name</key>
+			<string>WebhookURLTeams</string>
+			<key>pfm_title</key>
+			<string>Teams Webhook URL</string>
+			<key>pfm_type</key>
+			<string>string</string>
+			<key>pfm_value_placeholder</key>
+			<string>https://webhook.microsoft.com</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.7.1</string>
+			<key>pfm_description</key>
+			<string>The Google Chat incoming webhook URL to use if WebhookFeature is set to ALL or FAILURES. The card includes the same status, serial, user, labels, errors, and MDM device link as the Slack and Teams webhooks.</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Webhooks#google-chat</string>
+			<key>pfm_name</key>
+			<string>WebhookURLGoogleChat</string>
+			<key>pfm_title</key>
+			<string>Google Chat Webhook URL</string>
+			<key>pfm_type</key>
+			<string>string</string>
+			<key>pfm_value_placeholder</key>
+			<string>https://chat.googleapis.com/v1/spaces/...</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.0</string>
+			<key>pfm_default</key>
+			<string>FALSE</string>
+			<key>pfm_description</key>
+			<string>Disables the discovery of applications that require patching. If a list of labels from a previous discovery exists, AAP will use that list for the workflow</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Workflows#disable-app-discovery</string>
+			<key>pfm_name</key>
+			<string>WorkflowDisableAppDiscovery</string>
+			<key>pfm_range_list</key>
+			<array>
+				<string>TRUE</string>
+				<string>FALSE</string>
+			</array>
+			<key>pfm_range_list_titles</key>
+			<array>
+				<string>Disable App Discovery</string>
+				<string>Enable App Discovery</string>
+			</array>
+			<key>pfm_title</key>
+			<string>Disable App Discovery Workflow</string>
+			<key>pfm_type</key>
+			<string>string</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.6.0</string>
+			<key>pfm_default</key>
+			<true/>
+			<key>pfm_description</key>
+			<string>When InteractiveMode is 1 or 2, silently pre-patches apps that are not currently open immediately after discovery and before any deferral/deadline dialog is shown. Apps that are open (blocking process detected) remain in the queue and are presented to the user as normal</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Workflows#background-patch-closed-apps-version-36</string>
+			<key>pfm_name</key>
+			<string>WorkflowBackgroundPatchClosedApps</string>
+			<key>pfm_title</key>
+			<string>Background Patch Closed Apps</string>
+			<key>pfm_type</key>
+			<string>boolean</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.6.0</string>
+			<key>pfm_default</key>
+			<false/>
+			<key>pfm_description</key>
+			<string>Pre-downloads (stages) installers for queued updates to a local staging folder immediately after discovery, before the deferral/deadline dialog is shown to the user. This makes the later install step nearly instantaneous for staged updates. Works alongside Background Patch Closed Apps without downloading the same update twice</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Workflows#update-staging-version-36</string>
+			<key>pfm_name</key>
+			<string>WorkflowStageUpdates</string>
+			<key>pfm_title</key>
+			<string>Stage Updates</string>
+			<key>pfm_type</key>
+			<string>boolean</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.6.0</string>
+			<key>pfm_description</key>
+			<string>A comma-separated list of app/process names to exclude from display-sleep assertion (Focus/Do Not Disturb) detection. Useful for background utilities that permanently hold display assertions (e.g. Logi Options+, Amphetamine) that should not block interactive patching. Process names must match exactly as pmset reports them, including spaces</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Configure-Settings#ignorednapps</string>
+			<key>pfm_name</key>
+			<string>IgnoreDNDApps</string>
+			<key>pfm_title</key>
+			<string>Ignore Do Not Disturb Apps</string>
+			<key>pfm_type</key>
+			<string>string</string>
+			<key>pfm_value_placeholder</key>
+			<string>App1,App2,App3</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.7.0</string>
+			<key>pfm_default</key>
+			<false/>
+			<key>pfm_description</key>
+			<string>When WorkflowDisableRelaunch is also enabled, keep periodic headless discovery runs active using DiscoveryFrequency. These runs refresh the pending-app report, optionally stage updates, and can notify users, but never silently patch, show deferral or deadline dialogs, or install apps. Users initiate installation from the pending-apps dialog, Support App, notification action, or another explicit Install Now trigger</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Scheduled-Discovery-and-User-Driven-Patching</string>
+			<key>pfm_name</key>
+			<string>WorkflowScheduledDiscovery</string>
+			<key>pfm_title</key>
+			<string>Scheduled Discovery Only</string>
+			<key>pfm_type</key>
+			<string>boolean</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.0</string>
+			<key>pfm_default</key>
+			<string>FALSE</string>
+			<key>pfm_description</key>
+			<string>Disable the automatic relaunch of AAP after the current workflow successfully completes</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Workflows#disable-automatic-relaunch</string>
+			<key>pfm_name</key>
+			<string>WorkflowDisableRelaunch</string>
+			<key>pfm_range_list</key>
+			<array>
+				<string>TRUE</string>
+				<string>FALSE</string>
+			</array>
+			<key>pfm_range_list_titles</key>
+			<array>
+				<string>Disable Automatic Relaunch</string>
+				<string>Enable Automatic Relaunch</string>
+			</array>
+			<key>pfm_title</key>
+			<string>Disable Relaunch Workflow</string>
+			<key>pfm_type</key>
+			<string>string</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.7.0</string>
+			<key>pfm_description</key>
+			<string>Weekday time windows when interactive App Auto-Patch must NOT run (blocked / do-not-disturb hours). Format: DAY:hh:mm-hh:mm, comma-separated, no spaces (MON-SUN, 24-hour). Multiple windows per day are allowed — for example MON:09:00-11:59,MON:13:00-17:00 blocks morning and afternoon but leaves lunch clear. Same-day ranges only — split overnight spans into two windows. Empty/unset = always allowed. During a window, AAP reschedules NextAutoLaunch to the next clear time and exits without interactive patching unless BusinessHoursSilentDuring or BusinessHoursAllowDiscovery is true. Local Mac timezone. Intentionally bypassed by --workflow-install-now / --workflow-install-now-silent / --preview-deferral-dialog. Overdue hard deadlines bypass BusinessHours by default unless BusinessHoursRespectHardDeadline is true.</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Business-Hours</string>
+			<key>pfm_name</key>
+			<string>BusinessHours</string>
+			<key>pfm_title</key>
+			<string>Business Hours</string>
+			<key>pfm_type</key>
+			<string>string</string>
+			<key>pfm_value_placeholder</key>
+			<string>MON:09:00-17:00,TUE:09:00-17:00,WED:09:00-17:00,THU:09:00-17:00,FRI:09:00-17:00</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.7.0</string>
+			<key>pfm_default</key>
+			<false/>
+			<key>pfm_description</key>
+			<string>When true, even an overdue hard deadline (days or count) waits until BusinessHours clear. When false (default), an overdue hard deadline bypasses BusinessHours so mandatory installs are not delayed by days.</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Business-Hours#hard-deadlines</string>
+			<key>pfm_name</key>
+			<string>BusinessHoursRespectHardDeadline</string>
+			<key>pfm_title</key>
+			<string>Business Hours Respect Hard Deadline</string>
+			<key>pfm_type</key>
+			<string>boolean</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.7.0</string>
+			<key>pfm_default</key>
+			<false/>
+			<key>pfm_description</key>
+			<string>When true and during BusinessHours, AAP still runs discovery and silently patches closed apps only — no dialogs even if InteractiveMode is 1 or 2. Open or blocked apps remain queued and are deferred until BusinessHours clear. When false (default), during BusinessHours AAP only reschedules NextAutoLaunch and exits — unless BusinessHoursAllowDiscovery is true.</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Business-Hours#silently-patch-closed-apps</string>
+			<key>pfm_name</key>
+			<string>BusinessHoursSilentDuring</string>
+			<key>pfm_title</key>
+			<string>Business Hours Silent During</string>
+			<key>pfm_type</key>
+			<string>boolean</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.7.0</string>
+			<key>pfm_default</key>
+			<false/>
+			<key>pfm_description</key>
+			<string>When true and during BusinessHours without BusinessHoursSilentDuring, AAP runs discovery then defers until the window clears (no interactive dialogs or silent patching). Notification prefs independently control whether pending apps get a banner with Install Now. When false (default), AAP exits immediately during BusinessHours without discovery — matching historical behavior.</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Business-Hours#allow-discovery-without-patching</string>
+			<key>pfm_name</key>
+			<string>BusinessHoursAllowDiscovery</string>
+			<key>pfm_title</key>
+			<string>Business Hours Allow Discovery</string>
+			<key>pfm_type</key>
+			<string>boolean</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.1</string>
+			<key>pfm_default</key>
+			<string>SUCCESS</string>
+			<key>pfm_description</key>
+			<string>Determines if the Patching Completion Status is set to true when using the --workflow-install-now trigger</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Workflows#workflow-install-now-patching-status-action</string>
+			<key>pfm_name</key>
+			<string>WorkflowInstallNowPatchingStatusAction</string>
+			<key>pfm_range_list</key>
+			<array>
+				<string>NEVER</string>
+				<string>ALWAYS</string>
+				<string>SUCCESS</string>
+			</array>
+			<key>pfm_title</key>
+			<string>Workflow Install Now Patching Status Action</string>
+			<key>pfm_type</key>
+			<string>string</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.4.0</string>
+			<key>pfm_description</key>
+			<string>Determines if the Self Update feature is enabled. this will automatically update App Auto-Patch if a new version is posted on github</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Self-Update-Function</string>
+			<key>pfm_name</key>
+			<string>SelfUpdateEnabled</string>
+			<key>pfm_title</key>
+			<string>Self Update Enabled</string>
+			<key>pfm_type</key>
+			<string>boolean</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.4.0</string>
+			<key>pfm_description</key>
+			<string>The frequency to check for updates to the App Auto-Patch script</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Self-Update-Function</string>
+			<key>pfm_name</key>
+			<string>SelfUpdateFrequency</string>
+			<key>pfm_range_list</key>
+			<array>
+				<string>daily</string>
+				<string>weekly</string>
+				<string>monthly</string>
+			</array>
+			<key>pfm_range_list_titles</key>
+			<array>
+				<string>Daily</string>
+				<string>Weekly</string>
+				<string>Monthly</string>
+			</array>
+			<key>pfm_title</key>
+			<string>Self Update Frequency</string>
+			<key>pfm_type</key>
+			<string>string</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.5.0</string>
+			<key>pfm_description</key>
+			<string>Determines the version comparison method used when checking for updates</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Version-Comparison-Methods#version-comparison-method</string>
+			<key>pfm_name</key>
+			<string>VersionComparisonMethod</string>
+			<key>pfm_range_list</key>
+			<array>
+				<string>IS_AT_LEAST</string>
+				<string>EQUAL_TO</string>
+			</array>
+			<key>pfm_range_list_titles</key>
+			<array>
+				<string>Is At Least</string>
+				<string>Equal To</string>
+			</array>
+			<key>pfm_title</key>
+			<string>Version Comparison Method</string>
+			<key>pfm_type</key>
+			<string>string</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.5.0</string>
+			<key>pfm_description</key>
+			<string>When enabled, if version comparison fails, AAP will fall back to using Installomator for version checking</string>
+			<key>pfm_documentation_url</key>
+			<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Version-Comparison-Methods#version-comparison-installomator-fallback</string>
+			<key>pfm_name</key>
+			<string>VersionComparisonInstallomatorFallback</string>
+			<key>pfm_title</key>
+			<string>Version Comparison Installomator Fallback</string>
+			<key>pfm_type</key>
+			<string>boolean</string>
+		</dict>
+		<dict>
+			<key>pfm_app_min</key>
+			<string>3.2</string>
+			<key>pfm_description</key>
+			<string>All features related to how App Auto Patch defines the user interface.</string>
+			<key>pfm_name</key>
+			<string>userInterface</string>
+			<key>pfm_subkeys</key>
+			<array>
+				<dict>
+					<key>pfm_app_min</key>
+					<string>3.2</string>
+					<key>pfm_description</key>
+					<string>The individual buttons and text elements that can be customized. This includes per country localization.</string>
+					<key>pfm_documentation_url</key>
+					<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+					<key>pfm_name</key>
+					<string>dialogElements</string>
+					<key>pfm_subkeys</key>
+					<array>
+						<dict>
+							<key>pfm_subkeys</key>
+							<array>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>The targeted language locale for the user interface. Note: For a list of locales, please run the following command in Terminal: /usr/bin/locale -a</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>language</string>
+									<key>pfm_note</key>
+									<string>For a list of locales, please run the following command in Terminal: /usr/bin/locale -a</string>
+									<key>pfm_title</key>
+									<string>Language</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>EX: en</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>Language for the defer button in dialogs when the deferral time is sometime today.</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_defer_today_button</string>
+									<key>pfm_title</key>
+									<string>Defer Today Button</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Defer</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>Language for the defer button in dialogs when the deferral time is tomorrow</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_defer_tomorrow_button</string>
+									<key>pfm_title</key>
+									<string>Defer Tomorrow Button</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Defer Until Tomorrow</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>Language for the defer button in dialogs when the deferral time is in the future.</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_defer_future_button</string>
+									<key>pfm_title</key>
+									<string>Defer Future Button</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Defer Until</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>Language for deferral timer durations - Minutes</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_minutes</string>
+									<key>pfm_title</key>
+									<string>Minutes Display String</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Minutes</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>Language for deferral timer durations - Hour</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_hour</string>
+									<key>pfm_title</key>
+									<string>Hour Display String</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Hour</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>Language for deferral timer durations - Hours</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_hours</string>
+									<key>pfm_title</key>
+									<string>Hours Display String</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Hours</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>Language for deferral timer durations - and</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_and</string>
+									<key>pfm_title</key>
+									<string>and Display String</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>and</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>Language for deferral timer durations - days</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_days</string>
+									<key>pfm_title</key>
+									<string>days Display String</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>days</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>Language for deferral timer durations - times</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_times</string>
+									<key>pfm_title</key>
+									<string>times Display String</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>times</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>Language for deferral timer durations - There are</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_there_are</string>
+									<key>pfm_title</key>
+									<string>There are Display String</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>There are</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>Language for the message displayed during App Discovery</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_discovery_message</string>
+									<key>pfm_title</key>
+									<string>Discovery Message</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Analyzing installed apps</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>Language for the action message during App Discovery</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_discovery_action_message</string>
+									<key>pfm_title</key>
+									<string>Discovery action message</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Analyzing</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>Langauge for the progress message during App Discovery</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_discovery_progress</string>
+									<key>pfm_title</key>
+									<string>Discovery progress message</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Scanning</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.6.0</string>
+									<key>pfm_description</key>
+									<string>Language for the message shown on the progress dialog covering the update staging and background-patch-closed-apps phases (InteractiveMode 2 only)</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_staging_message</string>
+									<key>pfm_title</key>
+									<string>Staging Dialog Message</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Preparing updates</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.6.0</string>
+									<key>pfm_description</key>
+									<string>Language for the progress text shown while an update is being staged (downloaded ahead of time). The app display name is appended (e.g. "Staging Google Chrome …").</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_staging_progress</string>
+									<key>pfm_title</key>
+									<string>Staging Dialog Progress</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Staging</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.6.0</string>
+									<key>pfm_description</key>
+									<string>Language for the progress text shown while a closed app is being silently patched in the background. The app display name is appended (e.g. "Installing Google Chrome …").</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_silent_patch_progress</string>
+									<key>pfm_title</key>
+									<string>Silent Patch Progress</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Installing</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>Language for Button1 of the Deferral Dialog</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_deferral_button1</string>
+									<key>pfm_title</key>
+									<string>Deferral Dialog Button1</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Continue</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>Language for Button1 of the Deferral Dialog</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_deferral_button2</string>
+									<key>pfm_title</key>
+									<string>Deferral Dialog Button2</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Defer</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.7.0</string>
+									<key>pfm_description</key>
+									<string>Language for the Later / dismiss button on the pending-apps dialog (--pending-apps-dialog and queued-apps notification Install Now action)</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_pendingapps_button_later</string>
+									<key>pfm_title</key>
+									<string>Pending Apps Dialog Later Button</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Later</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.6.0</string>
+									<key>pfm_description</key>
+									<string>Language for the message on the "Install Now" confirmation dialog shown after clicking Install Now on the Deferral Dialog</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_confirminstall_message</string>
+									<key>pfm_title</key>
+									<string>Confirm Install Dialog Message</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Are you sure you want to install updates now? This will close the applications listed.</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.6.0</string>
+									<key>pfm_description</key>
+									<string>Language for Button1 (confirm) of the "Install Now" confirmation dialog</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_confirminstall_button1</string>
+									<key>pfm_title</key>
+									<string>Confirm Install Dialog Button1</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Yes, Install Now</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.6.0</string>
+									<key>pfm_description</key>
+									<string>Language for Button2 (cancel, returns to Deferral Dialog) of the "Install Now" confirmation dialog</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_confirminstall_button2</string>
+									<key>pfm_title</key>
+									<string>Confirm Install Dialog Button2</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>No, Go Back</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.6.0</string>
+									<key>pfm_description</key>
+									<string>Language for the first part of the countdown text on the "Install Now" confirmation dialog, shown before the remaining number of seconds</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_confirminstall_countdown</string>
+									<key>pfm_title</key>
+									<string>Confirm Install Dialog Countdown</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Continuing automatically in</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.6.0</string>
+									<key>pfm_description</key>
+									<string>Language for the suffix of the countdown text on the "Install Now" confirmation dialog, shown after the remaining number of seconds</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_confirminstall_countdown_suffix</string>
+									<key>pfm_title</key>
+									<string>Confirm Install Dialog Countdown Suffix</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>seconds…</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.7.0</string>
+									<key>pfm_description</key>
+									<string>Language for the message on the dialog shown when the patching progress window was closed (Dock Quit / menu Quit) while updates are still running</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_dialogdismissed_message</string>
+									<key>pfm_title</key>
+									<string>Dialog Dismissed Message</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>The App Auto-Patch window was closed, but updates are still running in the background.</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.7.0</string>
+									<key>pfm_description</key>
+									<string>Language for Button1 (Show Progress) on the dialog shown when the patching progress window was closed while updates are still running</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_dialogdismissed_button1</string>
+									<key>pfm_title</key>
+									<string>Dialog Dismissed Button1</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Show Progress</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.7.0</string>
+									<key>pfm_description</key>
+									<string>Language for Button2 (Continue in Background) on the dialog shown when the patching progress window was closed while updates are still running</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_dialogdismissed_button2</string>
+									<key>pfm_title</key>
+									<string>Dialog Dismissed Button2</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Continue in Background</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.7.0</string>
+									<key>pfm_description</key>
+									<string>Language for the message on the dialog shown when the discovery or staging window was closed (Dock Quit / menu Quit) while App Auto-Patch is still preparing. Default explains Keep Running vs Stop App Auto-Patch.</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_preparationdismissed_message</string>
+									<key>pfm_title</key>
+									<string>Preparation Dismissed Message</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>The App Auto-Patch preparation window was closed. You can keep the workflow running in the background or stop App Auto-Patch until its next scheduled run.</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.7.0</string>
+									<key>pfm_description</key>
+									<string>Language for Button1 (Keep Running) on the discovery/staging quit prompt</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_preparationdismissed_button1</string>
+									<key>pfm_title</key>
+									<string>Preparation Dismissed Button1</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Keep Running</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.7.0</string>
+									<key>pfm_description</key>
+									<string>Language for Button2 (Stop App Auto-Patch) on the discovery/staging quit prompt</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_preparationdismissed_button2</string>
+									<key>pfm_title</key>
+									<string>Preparation Dismissed Button2</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Stop App Auto-Patch</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.7.0</string>
+									<key>pfm_description</key>
+									<string>Banner notification message when silent background patching updates apps. Use {count} for the number of apps updated.</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_notification_silent_updated</string>
+									<key>pfm_title</key>
+									<string>Notification Silent Updated Message</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>App Auto-Patch has updated {count} application(s) in the background.</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.7.0</string>
+									<key>pfm_description</key>
+									<string>Banner notification message when apps require updates (e.g. during Business Hours). Use {count} for the number of apps queued. Includes Install Now / Dismiss actions.</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_notification_apps_queued</string>
+									<key>pfm_title</key>
+									<string>Notification Apps Queued Message</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>{count} application(s) require updates.</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.7.0</string>
+									<key>pfm_description</key>
+									<string>Banner notification message when silent patching updated some apps and others remain queued. Use {count} for updated and {remaining} for still-queued apps. Includes Install Now / Dismiss when remaining &gt; 0.</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_notification_silent_and_queued</string>
+									<key>pfm_title</key>
+									<string>Notification Silent And Queued Message</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>{count} application(s) were updated in the background. {remaining} open application(s) remain queued.</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.7.0</string>
+									<key>pfm_description</key>
+									<string>Label for the Install Now action on banner notifications that offer starting --workflow-install-now</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_notification_button_install</string>
+									<key>pfm_title</key>
+									<string>Notification Install Now Button</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Install Now</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.7.0</string>
+									<key>pfm_description</key>
+									<string>Label for the Dismiss action on banner notifications</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_notification_button_dismiss</string>
+									<key>pfm_title</key>
+									<string>Notification Dismiss Button</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Dismiss</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>Langauge for part 1 of the infobox on the Deferral Dialog</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_deferral_infobox1</string>
+									<key>pfm_title</key>
+									<string>Deferral Dialog Infobox part1</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Deferral available until</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>Langauge for part 2 of the infobox on the Deferral Dialog</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_deferral_infobox2</string>
+									<key>pfm_title</key>
+									<string>Deferral Dialog Infobox part2</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>out of</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>Langauge for part 3 of the infobox on the Deferral Dialog</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_deferral_infobox3</string>
+									<key>pfm_title</key>
+									<string>Deferral Dialog Infobox part3</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>deferrals remaining</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>Langauge for part 1 of the message on the Deferral Dialog</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_deferral_message_01</string>
+									<key>pfm_title</key>
+									<string>Deferral Dialog Message part 1</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>You can **Defer** the updates or **Continue** to close the applications and apply updates.</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>Language for part 2 of the message on the Deferral Dialog</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_deferral_message_02</string>
+									<key>pfm_title</key>
+									<string>Deferral Dialog Message part 2</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>application(s) that require updates:</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>Langauge for unlimited deferrals</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_deferral_unlimited</string>
+									<key>pfm_title</key>
+									<string>Deferral Dialog Unlimited Deferrals</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>No deadline date and unlimited deferrals</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.5</string>
+									<key>pfm_description</key>
+									<string>Langauge for deferral select title</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_deferral_selecttitle</string>
+									<key>pfm_title</key>
+									<string>Deferral Dialog Select Title</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Defer updates for:</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.6.0</string>
+									<key>pfm_description</key>
+									<string>Language for the "Current Version" prefix shown under each app in the deferral/hard deadline dialog patch lists</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_version_current</string>
+									<key>pfm_title</key>
+									<string>Current Version Prefix</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Current Version:</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.6.0</string>
+									<key>pfm_description</key>
+									<string>Language for the "New Version" prefix shown under each app in the deferral/hard deadline dialog patch lists</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_version_new</string>
+									<key>pfm_title</key>
+									<string>New Version Prefix</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>New Version:</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.6.0</string>
+									<key>pfm_description</key>
+									<string>Language for the "Later" button shown by the aap_pending_apps_dialog.zsh Root3 Support App Extension example script (Resources/SupportApp-Extension/) - not used by App Auto-Patch itself</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/Reporting</string>
+									<key>pfm_name</key>
+									<string>display_string_pendingapps_button_later</string>
+									<key>pfm_title</key>
+									<string>Pending Apps Dialog "Later" Button (Support App Extension)</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Later</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>Deferral Deadline Dialog button1</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_deferraldeadline_button1</string>
+									<key>pfm_title</key>
+									<string>Deadline Dialog Button 1</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Continue</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>Deferral Deadline Dialog button2</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_deferraldeadline_button2</string>
+									<key>pfm_title</key>
+									<string>Deadline Dialog Button 2</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Max Deferrals Reached</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>Deferral Deadline Dialog infbox</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_deferraldeadline_infobox</string>
+									<key>pfm_title</key>
+									<string>Deadline Dialog infobox</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Updates will automatically install after the timer expires. \n\n #### No Deferrals Remaining ####</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>Deferral Deadline Dialog Message</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_deferraldeadline_message_deadline</string>
+									<key>pfm_title</key>
+									<string>Deadline Dialog Message</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>application(s) that require updates\n\n You have deferred the maximum number of</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>Patching Dialog button1</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_patching_button1</string>
+									<key>pfm_title</key>
+									<string>Patching Dialog Button 1</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Done</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>Patching Dialog Checking</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_patching_checking</string>
+									<key>pfm_title</key>
+									<string>Patching Dialog Checking</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Checking</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>Patching Dialog Progress</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_patching_progress</string>
+									<key>pfm_title</key>
+									<string>Patching Dialog Progress</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Processing</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>Patching Dialog Infobox Computer Name</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_patching_infobox_computer_name</string>
+									<key>pfm_title</key>
+									<string>Patching Dialog Infobox Computer Name</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>**Computer Name:**</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>Patching Dialog Infobox macOS Version</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_patching_infobox_macos_version</string>
+									<key>pfm_title</key>
+									<string>Patching Dialog Infobox macOS Version</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>**macOS Version:**</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>Patching Dialog infobox updates</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_patching_infobox_updates</string>
+									<key>pfm_title</key>
+									<string>Patching Dialog infobox updates</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Updates:</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>Patching Dialog Message</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_patching_message</string>
+									<key>pfm_title</key>
+									<string>Patching Dialog Message</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Updating the following apps</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>Patching Complete Progress Message</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_complete_progress</string>
+									<key>pfm_title</key>
+									<string>Patching Complete Progress Message</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Updates Complete!</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>All Apps Up To Date Button 1</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_uptodate_button1</string>
+									<key>pfm_title</key>
+									<string>All Apps Up To Date Button 1</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Close</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>All Apps Up To Date Message</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_uptodate_message</string>
+									<key>pfm_title</key>
+									<string>All Apps Up To Date Message</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>All apps are up to date.</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>Help Message - Intro</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_help_message_intro</string>
+									<key>pfm_title</key>
+									<string>Help Message - Intro</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>If you need assistance, please contact</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>Help Message - Telephone</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_help_message_telephone</string>
+									<key>pfm_title</key>
+									<string>Help Message - Telephone</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Telephone</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>Help Message - Email</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_help_message_email</string>
+									<key>pfm_title</key>
+									<string>Help Message - Email</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Email</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>Help Message - Help Website</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_help_message_help_website</string>
+									<key>pfm_title</key>
+									<string>Help Message - Help Website</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Help Website</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>Help Message - Computer Info</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_help_message_computer_info</string>
+									<key>pfm_title</key>
+									<string>Help Message - Computer Info</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Computer Information</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>Help Message - Operating System</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_help_message_operating_system</string>
+									<key>pfm_title</key>
+									<string>Help Message - Operating System</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Operating System</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>Help Message - Serial Number</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_help_message_serial</string>
+									<key>pfm_title</key>
+									<string>Help Message - Serial Number</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Serial Number</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>Help Message - Dialog</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_help_message_dialog</string>
+									<key>pfm_title</key>
+									<string>Help Message - Dialog</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Dialog</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>Help Message - Started</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_help_message_started</string>
+									<key>pfm_title</key>
+									<string>Help Message - Started</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Started</string>
+								</dict>
+								<dict>
+									<key>pfm_app_min</key>
+									<string>3.2</string>
+									<key>pfm_description</key>
+									<string>Help Message - Script Version</string>
+									<key>pfm_documentation_url</key>
+									<string>https://github.com/App-Auto-Patch/App-Auto-Patch/wiki/User-Interface-%7C-Multi%E2%80%90Language-Support</string>
+									<key>pfm_name</key>
+									<string>display_string_help_message_script_version</string>
+									<key>pfm_title</key>
+									<string>Help Message - Script Version</string>
+									<key>pfm_type</key>
+									<string>string</string>
+									<key>pfm_value_placeholder</key>
+									<string>Script Version</string>
+								</dict>
+							</array>
+							<key>pfm_title</key>
+							<string>dialogElements - Dictionary</string>
+							<key>pfm_type</key>
+							<string>dictionary</string>
+						</dict>
+					</array>
+					<key>pfm_title</key>
+					<string>Dialog Elements</string>
+					<key>pfm_type</key>
+					<string>array</string>
+				</dict>
+			</array>
+			<key>pfm_title</key>
+			<string>User Interface</string>
+			<key>pfm_type</key>
+			<string>dictionary</string>
+		</dict>
+	</array>
+	<key>pfm_targets</key>
+	<array>
+		<string>system</string>
+		<string>user</string>
+	</array>
+	<key>pfm_title</key>
+	<string>App Auto-Patch</string>
+	<key>pfm_unique</key>
+	<true/>
+	<key>pfm_version</key>
+	<integer>5</integer>
+</dict>
+</plist>

@@ -1,0 +1,31 @@
+.ui-entity-picker {
+  min-width: 0;
+}
+.ui-entity-picker__results {
+  overflow-x: auto;
+}
+.ui-entity-picker table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.ui-entity-picker th,
+.ui-entity-picker td {
+  padding: var(--space-2);
+  text-align: left;
+}
+.ui-entity-picker__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: 0;
+  list-style: none;
+}
+.ui-entity-picker__chips li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  background: var(--color-bg-surface);
+  border: var(--console-hairline) solid var(--color-border-default);
+  border-radius: var(--radius-control);
+}

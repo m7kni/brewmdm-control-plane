@@ -1,0 +1,351 @@
+{
+  "format": "brewmdm.macos-baseline.export.v1",
+  "revision": "2026.10.2",
+  "digest": "sha256:4f50e697f4db69cebe4811b4319df4c6294b0c4be4cb3a0141c161b719750968",
+  "template": "server",
+  "rows": [
+    {
+      "key": "server/app-deployment",
+      "family": "app-deployment",
+      "disposition": "unsupported",
+      "reason": "owned-by-app-install-workload",
+      "route": "none",
+      "state": "unsupported-not-effective"
+    },
+    {
+      "key": "server/associated-domains",
+      "family": "associated-domains",
+      "disposition": "supported",
+      "route": "profile",
+      "payloadType": "com.apple.associated-domains",
+      "channel": "device",
+      "placeholders": [
+        "<private-domain>"
+      ],
+      "state": "desired-not-observed"
+    },
+    {
+      "key": "server/background-items",
+      "family": "background-items",
+      "disposition": "supported",
+      "route": "profile",
+      "payloadType": "com.apple.servicemanagement",
+      "channel": "device",
+      "placeholders": [
+        "<team-id>"
+      ],
+      "state": "desired-not-observed"
+    },
+    {
+      "key": "server/certificate-enrolment",
+      "family": "certificate-enrolment",
+      "disposition": "supported",
+      "route": "profile",
+      "payloadType": "com.apple.security.scep",
+      "channel": "device",
+      "placeholders": [
+        "<credential-ref>",
+        "<server-address>"
+      ],
+      "state": "desired-not-observed"
+    },
+    {
+      "key": "server/compliance-policy",
+      "family": "compliance-policy",
+      "disposition": "unsupported",
+      "reason": "compliance-is-not-a-configuration-payload",
+      "route": "none",
+      "state": "unsupported-not-effective"
+    },
+    {
+      "key": "server/content-caching",
+      "family": "content-caching",
+      "disposition": "scoped-exception",
+      "reason": "server-content-caching-removed",
+      "desired": "absent",
+      "route": "none",
+      "state": "excluded"
+    },
+    {
+      "key": "server/custom-app-payloads",
+      "family": "custom-app-payloads",
+      "disposition": "unsupported",
+      "reason": "third-party-payload-types-need-schema-and-app-identity",
+      "route": "none",
+      "state": "unsupported-not-effective"
+    },
+    {
+      "key": "server/custom-attributes",
+      "family": "custom-attributes",
+      "disposition": "unsupported",
+      "reason": "script-collected-attributes-are-not-a-baseline-payload",
+      "route": "none",
+      "state": "unsupported-not-effective"
+    },
+    {
+      "key": "server/disk-encryption",
+      "family": "disk-encryption",
+      "disposition": "scoped-exception",
+      "reason": "server-encryption-owner-decision",
+      "desired": "absent",
+      "route": "none",
+      "state": "excluded"
+    },
+    {
+      "key": "server/endpoint-security-onboarding",
+      "family": "endpoint-security-onboarding",
+      "disposition": "scoped-exception",
+      "reason": "server-endpoint-security-removed",
+      "desired": "absent",
+      "route": "none",
+      "state": "excluded"
+    },
+    {
+      "key": "server/endpoint-security-preferences",
+      "family": "endpoint-security-preferences",
+      "disposition": "scoped-exception",
+      "reason": "server-endpoint-security-removed",
+      "desired": "absent",
+      "route": "none",
+      "state": "excluded"
+    },
+    {
+      "key": "server/enrolment-setup",
+      "family": "enrolment-setup",
+      "disposition": "unsupported",
+      "reason": "owned-by-ade-enrolment-profile",
+      "route": "none",
+      "state": "unsupported-not-effective"
+    },
+    {
+      "key": "server/external-intelligence",
+      "family": "external-intelligence",
+      "disposition": "supported",
+      "route": "profile",
+      "payloadType": "com.apple.applicationaccess",
+      "channel": "device",
+      "placeholders": [
+        "<tenant-value>"
+      ],
+      "state": "desired-not-observed"
+    },
+    {
+      "key": "server/firewall",
+      "family": "firewall",
+      "disposition": "supported",
+      "route": "profile",
+      "payloadType": "com.apple.security.firewall",
+      "channel": "device",
+      "placeholders": [
+        "<tenant-value>"
+      ],
+      "state": "desired-not-observed"
+    },
+    {
+      "key": "server/gatekeeper",
+      "family": "gatekeeper",
+      "disposition": "supported",
+      "route": "profile",
+      "payloadType": "com.apple.systempolicy.control",
+      "channel": "device",
+      "placeholders": [
+        "<tenant-value>"
+      ],
+      "state": "desired-not-observed"
+    },
+    {
+      "key": "server/google-account",
+      "family": "google-account",
+      "disposition": "unsupported",
+      "reason": "google-account-payload-is-ios-only",
+      "route": "none",
+      "state": "unsupported-not-effective"
+    },
+    {
+      "key": "server/managed-preferences",
+      "family": "managed-preferences",
+      "disposition": "unsupported",
+      "reason": "third-party-preference-domains-need-schema-and-app-identity",
+      "route": "none",
+      "state": "unsupported-not-effective"
+    },
+    {
+      "key": "server/mdm-options",
+      "family": "mdm-options",
+      "disposition": "unsupported",
+      "reason": "owned-by-activation-lock-policy",
+      "route": "none",
+      "state": "unsupported-not-effective"
+    },
+    {
+      "key": "server/notifications",
+      "family": "notifications",
+      "disposition": "supported",
+      "route": "profile",
+      "payloadType": "com.apple.notificationsettings",
+      "channel": "device",
+      "placeholders": [
+        "<bundle-id>"
+      ],
+      "state": "desired-not-observed"
+    },
+    {
+      "key": "server/os-update-enforcement",
+      "family": "os-update-enforcement",
+      "disposition": "unsupported",
+      "reason": "owned-by-update-enforcement-workload",
+      "route": "none",
+      "state": "unsupported-not-effective"
+    },
+    {
+      "key": "server/platform-sso",
+      "family": "platform-sso",
+      "disposition": "supported",
+      "route": "profile",
+      "payloadType": "com.apple.extensiblesso",
+      "channel": "device",
+      "placeholders": [
+        "<containing-app-bundle-id>",
+        "<extension-bundle-id>",
+        "<server-address>",
+        "<team-id>"
+      ],
+      "state": "desired-not-observed"
+    },
+    {
+      "key": "server/power",
+      "family": "power",
+      "disposition": "supported",
+      "route": "profile",
+      "payloadType": "com.apple.MCX",
+      "channel": "device",
+      "state": "desired-not-observed"
+    },
+    {
+      "key": "server/privacy-permissions",
+      "family": "privacy-permissions",
+      "disposition": "supported",
+      "route": "profile",
+      "payloadType": "com.apple.TCC.configuration-profile-policy",
+      "channel": "device",
+      "state": "desired-not-observed"
+    },
+    {
+      "key": "server/recovery-lock",
+      "family": "recovery-lock",
+      "disposition": "unsupported",
+      "reason": "secret-bearing-command-not-a-baseline-payload",
+      "route": "none",
+      "state": "unsupported-not-effective"
+    },
+    {
+      "key": "server/screen-lock",
+      "family": "screen-lock",
+      "disposition": "supported",
+      "route": "profile",
+      "payloadType": "com.apple.screensaver",
+      "channel": "device",
+      "state": "desired-not-observed"
+    },
+    {
+      "key": "server/shell-scripts",
+      "family": "shell-scripts",
+      "disposition": "unsupported",
+      "reason": "remote-execution-is-not-a-baseline-payload",
+      "route": "none",
+      "state": "unsupported-not-effective"
+    },
+    {
+      "key": "server/software-update",
+      "family": "software-update",
+      "disposition": "scoped-exception",
+      "reason": "server-thinned-update-posture",
+      "desired": "reduced",
+      "route": "declaration",
+      "payloadType": "com.apple.configuration.softwareupdate.settings",
+      "channel": "device",
+      "placeholders": [
+        "<tenant-value>"
+      ],
+      "state": "reduced-not-observed"
+    },
+    {
+      "key": "server/system-extensions",
+      "family": "system-extensions",
+      "disposition": "supported",
+      "route": "profile",
+      "payloadType": "com.apple.system-extension-policy",
+      "channel": "device",
+      "placeholders": [
+        "<containing-app-bundle-id>",
+        "<extension-bundle-id>",
+        "<team-id>"
+      ],
+      "state": "desired-not-observed"
+    },
+    {
+      "key": "server/time-server",
+      "family": "time-server",
+      "disposition": "supported",
+      "route": "profile",
+      "payloadType": "com.apple.MCX",
+      "channel": "device",
+      "placeholders": [
+        "<server-address>"
+      ],
+      "state": "desired-not-observed"
+    },
+    {
+      "key": "server/trusted-certificates",
+      "family": "trusted-certificates",
+      "disposition": "supported",
+      "route": "profile",
+      "payloadType": "com.apple.security.root",
+      "channel": "device",
+      "placeholders": [
+        "<certificate-ref>"
+      ],
+      "state": "desired-not-observed"
+    },
+    {
+      "key": "server/vpn",
+      "family": "vpn",
+      "disposition": "supported",
+      "route": "profile",
+      "payloadType": "com.apple.vpn.managed",
+      "channel": "device",
+      "placeholders": [
+        "<server-address>",
+        "<tenant-value>"
+      ],
+      "state": "desired-not-observed"
+    },
+    {
+      "key": "server/web-content-filter",
+      "family": "web-content-filter",
+      "disposition": "supported",
+      "route": "profile",
+      "payloadType": "com.apple.webcontent-filter",
+      "channel": "device",
+      "placeholders": [
+        "<code-requirement>",
+        "<containing-app-bundle-id>",
+        "<extension-bundle-id>"
+      ],
+      "state": "desired-not-observed"
+    },
+    {
+      "key": "server/wifi",
+      "family": "wifi",
+      "disposition": "supported",
+      "route": "profile",
+      "payloadType": "com.apple.wifi.managed",
+      "channel": "device",
+      "placeholders": [
+        "<credential-ref>",
+        "<tenant-value>"
+      ],
+      "state": "desired-not-observed"
+    }
+  ]
+}

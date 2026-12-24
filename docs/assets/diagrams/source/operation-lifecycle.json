@@ -1,0 +1,104 @@
+{
+  "title": "Operation lifecycle",
+  "description": "A target starts as queued and becomes offered, then acknowledged. An offered target returns to queued if its lease is returned before the start. An acknowledged target becomes running when the start is admitted, or cancelled if it is cancelled before the start. A running target ends as succeeded when the result is accepted, or failed when a failure is recorded.",
+  "size": [480, 524],
+  "boxes": [
+    {
+      "id": "s",
+      "kind": "start",
+      "label": " ",
+      "box": [112, 20, 18, 18]
+    },
+    {
+      "id": "queued",
+      "kind": "plain",
+      "label": "queued",
+      "box": [31, 66, 180, 44]
+    },
+    {
+      "id": "offered",
+      "kind": "plain",
+      "label": "offered",
+      "box": [31, 156, 180, 44]
+    },
+    {
+      "id": "ack",
+      "kind": "plain",
+      "label": "acknowledged",
+      "box": [31, 246, 180, 44]
+    },
+    {
+      "id": "run",
+      "kind": "core",
+      "label": "running",
+      "box": [31, 346, 180, 44]
+    },
+    {
+      "id": "cancel",
+      "kind": "trust",
+      "label": "cancelled",
+      "box": [269, 320, 180, 44]
+    },
+    {
+      "id": "ok",
+      "kind": "accent",
+      "label": "succeeded",
+      "box": [31, 460, 180, 44]
+    },
+    {
+      "id": "fail",
+      "kind": "trust",
+      "label": "failed",
+      "box": [269, 460, 180, 44]
+    }
+  ],
+  "arrows": [
+    {
+      "from": "s.bottom",
+      "to": "queued.top"
+    },
+    {
+      "from": "queued.bottom",
+      "to": "offered.top"
+    },
+    {
+      "from": "offered.right",
+      "to": "queued.right",
+      "label": "Lease returned before start",
+      "at": [290, 133],
+      "via": 262,
+      "kind": "dashed"
+    },
+    {
+      "from": "offered.bottom",
+      "to": "ack.top"
+    },
+    {
+      "from": "ack.bottom",
+      "to": "run.top",
+      "label": "Start admitted",
+      "at": [121, 318],
+      "kind": "main"
+    },
+    {
+      "from": "ack.right",
+      "to": "cancel.top",
+      "label": "Cancelled before start",
+      "at": [359, 293],
+      "width": 170
+    },
+    {
+      "from": "run.bottom",
+      "to": "ok.top",
+      "label": "Result accepted",
+      "at": [121, 425],
+      "kind": "main"
+    },
+    {
+      "from": "run.right@0.8",
+      "to": "fail.top",
+      "label": "Failure recorded",
+      "at": [359, 425]
+    }
+  ]
+}

@@ -1,0 +1,1669 @@
+import { useUnsavedChanges } from '../../components/unsaved-changes'
+import { skippedTargetsNotice } from '../../lib/skipped-targets'
+import {
+  Button as PublishedButton,
+  Input,
+  NativeSelect,
+  NativeSelectOption,
+} from '@m7kni/ui'
+import { Link } from 'react-router'
+import { SegmentedMeter } from '../../components/segmented-meter'
+import { TargetPicker } from '../../components/target-picker'
+import { ConfirmWithBlastRadius } from '../../components/confirm-with-blast-radius'
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react'
+import {
+  Badge,
+  ColumnVisibilityMenu,
+  EmptyState,
+  FactList,
+  Field,
+  Icon,
+  PageHeader,
+  Panel,
+  PermissionState,
+  Table,
+  Timestamp,
+  type BadgeProps,
+  type ColumnVisibilityOption,
+  type FactListItem,
+  type TableColumn,
+  type TableSort,
+} from '../../components'
+import { FilterBar, type FilterBarChip } from '../../components/filter-bar'
+import { epochSecondsToDate } from '../../lib/timestamps'
+import { useAppliedDraft } from '../../lib/use-applied-draft'
+import { consoleHref } from '../../lib/console-links'
+import { allLeftOutText, leftOutText } from '../../lib/left-out-macs'
+import {
+  createIntentKeyHolder,
+  submitWithIntentKey,
+} from '../../lib/intent-idempotency-key'
+import {
+  buildCampaignCreationRequest,
+  buildOperationCreationRequest,
+  campaignPresentation,
+  canCancelOperation,
+  canCancelOperationSummary,
+  newTapHint,
+  newTapRefusal,
+  operationErrorMessage,
+  operationKindsForPackage,
+  operationStatePresentation,
+  outputManifestPresentation,
+  outputSummaryPresentation,
+  singleOperationDeviceLimit,
+  targetOutcomeEvidence,
+  terminalDispositionPresentation,
+  tooManyDevicesRefusal,
+} from './operation-presentation'
+import type {
+  CampaignV1,
+  OperationDetailV1,
+  CaskUpgradePolicy,
+  OperationKind,
+  OperationListFilters,
+  OperationListSort,
+  OperationSummaryV1,
+  OperationTargetListFilters,
+  OperationTargetListSort,
+  OperationTargetV1,
+  OperationTransitionEvidenceV1,
+  OperationsApiClient,
+  PackageKind,
+} from './operations-api'
+import type { DeviceGroup } from '../fleet/device-groups-api'
+import { CopyIdentifier } from './operations-surface-utils'
+
+export type ViewLoadState = 'loading' | 'ready' | 'failed' | 'not-found'
+export type EndpointSelectionState =
+  'idle' | 'loading' | 'ready' | 'failed' | 'partial-failed'
+
+export const defaultOperationColumnKeys = [
+  'operationId',
+  'state',
+  'createdAt',
+  'targetCounts',
+  'creator',
+] as const
+
+export type OperationColumnKey = (typeof defaultOperationColumnKeys)[number]
+
+export const operationColumnLabels: Record<OperationColumnKey, string> = {
+  operationId: 'Operation',
+  state: 'State',
+  createdAt: 'Created',
+  targetCounts: 'Targets',
+  creator: 'Actions',
+}
+
+export function operationColumnsFromSearchParams(
+  parameters: URLSearchParams,
+): readonly OperationColumnKey[] {
+  const raw = parameters.get('columns')
+  if (raw === null) return defaultOperationColumnKeys
+  const columns = raw
+    .split(',')
+    .filter((key): key is OperationColumnKey =>
+      defaultOperationColumnKeys.includes(key as OperationColumnKey),
+    )
+  return columns.length === 0
+    ? defaultOperationColumnKeys
+    : [...new Set(columns)]
+}
+
+export function operationColumnsToSearchParams(
+  columns: readonly OperationColumnKey[],
+  current = new URLSearchParams(),
+): URLSearchParams {
+  const parameters = new URLSearchParams(current)
+  if (
+    columns.length === defaultOperationColumnKeys.length &&
+    columns.every(
+      (column, index) => column === defaultOperationColumnKeys[index],
+    )
+  )
+    parameters.delete('columns')
+  else parameters.set('columns', columns.join(','))
+  return parameters
+}
+
+/**
+ * The columns the table renders: the primary Operation column never hides, so
+ * a URL or saved view that omits it still shows it, and the visible CSV
+ * carries it too.
+ */
+export function renderedOperationColumnKeys(
+  columns: readonly OperationColumnKey[],
+): readonly OperationColumnKey[] {
+  return columns.includes('operationId') ? columns : ['operationId', ...columns]
+}
+
+export function toggleOperationColumn(
+  columns: readonly OperationColumnKey[],
+  key: OperationColumnKey,
+): readonly OperationColumnKey[] {
+  if (columns.includes(key))
+    return columns.length === 1
+      ? columns
+      : columns.filter((column) => column !== key)
+  return [...columns, key]
+}
+
+export function OperationsPermissionDenied({
+  title = 'Operations',
+}: {
+  readonly title?: string
+}) {
+  return (
+    <div className="console-page">
+      <PageHeader eyebrow="Activity" title={title} />
+      <PermissionState capability="operations.read" />
+    </div>
+  )
+}
+
+export function OperationNotFound({
+  returnLink,
+}: {
+  readonly returnLink: ReactNode
+}) {
+  return (
+    <div className="console-page">
+      <PageHeader eyebrow="Activity" title="Operation detail" />
+      <EmptyState
+        title="Operation not found"
+        description="This operation is not available in the current console view."
+        action={returnLink}
+      />
+    </div>
+  )
+}
+
+export function OperationsTable({
+  items,
+  mayCancel,
+  busy,
+  onCancel,
+  sort,
+  onSortChange,
+  visibleColumnKeys = defaultOperationColumnKeys,
+  operationListQuery,
+}: {
+  readonly items: readonly OperationSummaryV1[]
+  readonly mayCancel: boolean
+  readonly busy: boolean
+  readonly onCancel: (operation: OperationSummaryV1) => void
+  readonly sort: TableSort<OperationListSort>
+  readonly onSortChange: (sort: TableSort<OperationListSort>) => void
+  readonly visibleColumnKeys?: readonly OperationColumnKey[]
+  readonly operationListQuery?: string
+}) {
+  const columns: readonly TableColumn<OperationSummaryV1, OperationListSort>[] =
+    [
+      {
+        key: 'operationId',
+        header: 'Operation',
+        primary: true,
+        render: (operation) => (
+          <div>
+            <Link
+              className="operations-page__link operations-page__operation-name"
+              to={`/activity/operations/${encodeURIComponent(operation.operationId)}`}
+              state={{ operationListQuery }}
+            >
+              <span>
+                {operationLabel(operation.operation.kind)}{' '}
+                <span className="ui-machine-value">
+                  {operation.operation.target.identity}
+                </span>
+              </span>
+            </Link>
+            <CopyIdentifier
+              label="operation ID"
+              value={operation.operationId}
+            />
+            {operation.campaign === undefined ? null : (
+              <Link
+                to={`/activity/campaigns/${encodeURIComponent(operation.campaign.campaignId)}`}
+              >
+                Campaign-managed — stage{' '}
+                <span className="ui-machine-value">
+                  {operation.campaign.stageNumber}
+                </span>{' '}
+                · batch{' '}
+                <span className="ui-machine-value">
+                  {operation.campaign.batchNumber}
+                </span>
+              </Link>
+            )}
+          </div>
+        ),
+        sortKey: 'packageIdentity',
+      },
+      {
+        key: 'state',
+        header: 'State',
+        render: (operation) => (
+          <Badge dot tone={operationStateTone(operation)}>
+            Operation: {operationStatePresentation(operation)}
+          </Badge>
+        ),
+      },
+      {
+        key: 'createdAt',
+        header: 'Created',
+        render: (operation) => (
+          <Timestamp
+            value={{ kind: 'unix-seconds', value: operation.createdAt }}
+          />
+        ),
+        sortKey: 'createdAt',
+        initialDirection: 'descending',
+      },
+      {
+        key: 'targetCounts',
+        header: 'Targets',
+        render: (operation) => (
+          <OperationTargetProgress operation={operation} />
+        ),
+      },
+      {
+        key: 'creator',
+        header: 'Actions',
+        render: (operation) =>
+          mayCancel && canCancelOperationSummary(operation) ? (
+            <PublishedButton
+              variant="destructive"
+              onClick={() => onCancel(operation)}
+              disabled={busy}
+            >
+              Cancel
+            </PublishedButton>
+          ) : (
+            '—'
+          ),
+      },
+    ]
+
+  // The primary column carries the row's identity and never hides.
+  const visibleColumns = columns.filter(
+    (column) =>
+      column.primary === true ||
+      visibleColumnKeys.includes(column.key as OperationColumnKey),
+  )
+
+  return (
+    <Table
+      caption="Recorded operations"
+      columns={visibleColumns}
+      rows={items}
+      rowKey={(operation) => operation.operationId}
+      sort={sort}
+      busy={busy}
+      onSortChange={onSortChange}
+      stickyHeader
+      layout="cards"
+    />
+  )
+}
+
+/** The Columns menu over the URL-backed column choice, so a view stays shareable. */
+export function OperationColumnsMenu({
+  visibleColumnKeys,
+  onChange,
+}: {
+  readonly visibleColumnKeys: readonly OperationColumnKey[]
+  readonly onChange: (columns: readonly OperationColumnKey[]) => void
+}) {
+  const options: readonly ColumnVisibilityOption[] =
+    defaultOperationColumnKeys.map((key) => ({
+      key,
+      label: operationColumnLabels[key],
+      visible: key === 'operationId' || visibleColumnKeys.includes(key),
+      hideable:
+        key !== 'operationId' &&
+        !(visibleColumnKeys.length === 1 && visibleColumnKeys.includes(key)),
+    }))
+  return (
+    <ColumnVisibilityMenu
+      options={options}
+      onChange={(key) =>
+        onChange(
+          toggleOperationColumn(visibleColumnKeys, key as OperationColumnKey),
+        )
+      }
+    />
+  )
+}
+
+export function OperationFilters({
+  filters,
+  busy,
+  onApply,
+}: {
+  readonly filters: OperationListFilters
+  readonly busy: boolean
+  readonly onApply: (filters: OperationListFilters) => void
+}) {
+  const [state, setState] = useAppliedDraft(filters.state ?? '')
+  const [endpointId, setEndpointID] = useAppliedDraft(filters.endpointId ?? '')
+  const [from, setFrom] = useAppliedDraft(toLocalDateTime(filters.from))
+  const [to, setTo] = useAppliedDraft(toLocalDateTime(filters.to))
+  const [packageSearch, setPackageSearch] = useAppliedDraft(
+    filters.search ?? '',
+  )
+
+  const apply = useCallback(
+    (next: Partial<OperationListFilters>) => {
+      onApply({
+        ...filters,
+        ...next,
+        cursor: undefined,
+      })
+    },
+    [filters, onApply],
+  )
+
+  function clear() {
+    setState('')
+    setEndpointID('')
+    setFrom('')
+    setTo('')
+    setPackageSearch('')
+    onApply({ sort: 'createdAt', direction: 'desc' })
+  }
+
+  useEffect(() => {
+    const search = packageSearch.trim()
+    if (search === (filters.search ?? '')) return
+    const timer = window.setTimeout(
+      () => apply({ search: search === '' ? undefined : search }),
+      250,
+    )
+    return () => window.clearTimeout(timer)
+  }, [apply, filters.search, packageSearch])
+
+  const activeFilters: readonly FilterBarChip[] = (
+    [
+      state === ''
+        ? undefined
+        : {
+            key: 'state',
+            label: `State: ${state}`,
+            onRemove: () => {
+              setState('')
+              apply({ state: undefined })
+            },
+          },
+      endpointId.trim() === ''
+        ? undefined
+        : {
+            key: 'endpointId',
+            label: `Device: ${endpointId.trim()}`,
+            onRemove: () => {
+              setEndpointID('')
+              apply({ endpointId: undefined })
+            },
+          },
+      from === ''
+        ? undefined
+        : {
+            key: 'from',
+            label: 'Created from',
+            onRemove: () => {
+              setFrom('')
+              apply({ from: undefined })
+            },
+          },
+      to === ''
+        ? undefined
+        : {
+            key: 'to',
+            label: 'Created before',
+            onRemove: () => {
+              setTo('')
+              apply({ to: undefined })
+            },
+          },
+      packageSearch.trim() === ''
+        ? undefined
+        : {
+            key: 'search',
+            label: `Package: ${packageSearch.trim()}`,
+            onRemove: () => setPackageSearch(''),
+          },
+    ] as readonly (FilterBarChip | undefined)[]
+  ).filter((filter): filter is FilterBarChip => filter !== undefined)
+
+  function leaveDateTimeField(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key !== 'Tab') return
+    const form = event.currentTarget.form
+    if (form === null) return
+    const controls = Array.from(form.elements).filter(
+      (control): control is HTMLElement =>
+        control instanceof HTMLElement &&
+        !('disabled' in control && control.disabled),
+    )
+    const current = controls.indexOf(event.currentTarget)
+    const next = controls[current + (event.shiftKey ? -1 : 1)]
+    if (next === undefined) return
+    event.preventDefault()
+    next.focus()
+  }
+
+  return (
+    <div className="operations-page__filters">
+      <FilterBar
+        label="Operation list controls"
+        activeFilters={activeFilters}
+        onClear={clear}
+      >
+        <div className="operations-page__filter-grid">
+          <Field id="operation-filter-state" label="State">
+            <NativeSelect
+              value={state}
+              disabled={busy}
+              onChange={(event) => {
+                const next = event.target.value
+                setState(next)
+                apply({
+                  state:
+                    next === ''
+                      ? undefined
+                      : (next as OperationListFilters['state']),
+                })
+              }}
+            >
+              <NativeSelectOption value="">All states</NativeSelectOption>
+              <NativeSelectOption value="active">Active</NativeSelectOption>
+              <NativeSelectOption value="cancelled">
+                Cancelled
+              </NativeSelectOption>
+              <NativeSelectOption value="terminal">Complete</NativeSelectOption>
+            </NativeSelect>
+          </Field>
+          <details className="operations-page__endpoint-filter">
+            <summary>
+              Target device{endpointId === '' ? '' : ' (1 selected)'}
+            </summary>
+            <TargetPicker
+              label="Target device"
+              kind="device"
+              activeOnly={false}
+              single
+              selected={endpointId === '' ? [] : [endpointId]}
+              disabled={busy}
+              onChange={(ids) => {
+                const next = ids[0] ?? ''
+                setEndpointID(next)
+                apply({ endpointId: next || undefined })
+              }}
+            />
+          </details>
+          <Field id="operation-filter-from" label="Created from">
+            <input
+              type="datetime-local"
+              value={from}
+              disabled={busy}
+              onChange={(event) => {
+                const next = event.target.value
+                setFrom(next)
+                apply({
+                  from: next === '' ? undefined : new Date(next).toISOString(),
+                })
+              }}
+              onKeyDown={leaveDateTimeField}
+            />
+          </Field>
+          <Field id="operation-filter-to" label="Created before">
+            <input
+              type="datetime-local"
+              value={to}
+              disabled={busy}
+              onChange={(event) => {
+                const next = event.target.value
+                setTo(next)
+                apply({
+                  to: next === '' ? undefined : new Date(next).toISOString(),
+                })
+              }}
+              onKeyDown={leaveDateTimeField}
+            />
+          </Field>
+          <Field id="operation-filter-package" label="Package identity">
+            <input
+              value={packageSearch}
+              autoComplete="off"
+              onChange={(event) => setPackageSearch(event.target.value)}
+            />
+          </Field>
+        </div>
+      </FilterBar>
+    </div>
+  )
+}
+
+export function OperationCreatePanel({
+  api,
+  enabled,
+  mayAddTap = true,
+  busy,
+  open,
+  onCreate,
+  initialTargetEndpointIDs,
+  operationListQuery,
+}: {
+  readonly api: OperationsApiClient
+  readonly enabled: boolean
+  readonly mayAddTap?: boolean
+  readonly busy: boolean
+  /** False while the dialog is closed but still mounted: nothing is read. */
+  readonly open: boolean
+  readonly onCreate: () => Promise<void>
+  readonly initialTargetEndpointIDs?: readonly string[]
+  readonly operationListQuery?: string
+}) {
+  const intentKey = useRef(createIntentKeyHolder())
+  const [packageKind, setPackageKind] = useState<PackageKind>('formula')
+  const [operationKind, setOperationKind] =
+    useState<OperationKind>('homebrew-install')
+  const [caskUpgradePolicy, setCaskUpgradePolicy] = useState<
+    CaskUpgradePolicy | undefined
+  >()
+  const [packageIdentity, setPackageIdentity] = useState('')
+  const [targetEndpointIds, setTargetEndpointIds] = useState<readonly string[]>(
+    initialTargetEndpointIDs ?? [],
+  )
+  const [message, setMessage] = useState<string | null>(null)
+  const [leftOut, setLeftOut] = useState<string | null>(null)
+  const [createdOperationID, setCreatedOperationID] = useState<string | null>(
+    null,
+  )
+  const [createdCampaignID, setCreatedCampaignID] = useState<string | null>(
+    null,
+  )
+  const [confirmingMany, setConfirmingMany] = useState(false)
+  const [selectingAll, setSelectingAll] = useState(false)
+  const [groupSizes, setGroupSizes] = useState<ReadonlyMap<
+    string,
+    number
+  > | null>(null)
+  const [submitting, setSubmitting] = useState(false)
+  const [targetMode, setTargetMode] = useState<'endpoints' | 'group'>(
+    'endpoints',
+  )
+  const [selectedGroupID, setSelectedGroupID] = useState('')
+  // The revisions the group picker is showing right now (null while it is
+  // closed, loading or failed). The revision sent on Create is read from here at
+  // render, never remembered from the moment of selection, so it is always the
+  // revision displayed for the selected group.
+  const [groupRevisions, setGroupRevisions] = useState<ReadonlyMap<
+    string,
+    number
+  > | null>(null)
+  const selectedGroupRevision =
+    selectedGroupID === ''
+      ? null
+      : (groupRevisions?.get(selectedGroupID) ?? null)
+  const options = JSON.stringify([
+    packageKind,
+    operationKind,
+    caskUpgradePolicy,
+    targetMode,
+  ])
+  const [savedOptions, setSavedOptions] = useState(options)
+  const [initialTargets, setInitialTargets] = useState(
+    initialTargetEndpointIDs ?? [],
+  )
+  useUnsavedChanges(
+    options !== savedOptions ||
+      packageIdentity !== '' ||
+      selectedGroupID !== '' ||
+      targetEndpointIds.length !== initialTargets.length ||
+      targetEndpointIds.some((id, index) => id !== initialTargets[index]),
+  )
+  const disabled = busy || submitting || !enabled
+  // For a group this is its member count. The server leaves some members out,
+  // so only it knows whether the rest fit one operation.
+  const deviceCount =
+    targetMode === 'endpoints'
+      ? targetEndpointIds.length
+      : (groupSizes?.get(selectedGroupID) ?? 0)
+  const many = deviceCount > singleOperationDeviceLimit
+  // A campaign cannot carry the cask upgrade's self-updating choice.
+  const caskUpgrade =
+    packageKind === 'cask' && operationKind === 'homebrew-upgrade'
+  const tooManyForCaskUpgrade =
+    many && caskUpgrade && targetMode === 'endpoints'
+  const mayBecomeCampaign = many && !caskUpgrade
+  const confirmAction = `${operationLabel(operationKind)} ${
+    targetMode === 'endpoints'
+      ? `on ${deviceCount.toLocaleString('en-GB')} devices`
+      : `for ${deviceCount.toLocaleString('en-GB')} group members`
+  }`
+  const kinds = operationKindsForPackage(packageKind)
+  const canSubmit =
+    enabled &&
+    !busy &&
+    !submitting &&
+    !selectingAll &&
+    !tooManyForCaskUpgrade &&
+    packageIdentity.trim() !== '' &&
+    (packageKind !== 'cask' ||
+      operationKind !== 'homebrew-upgrade' ||
+      caskUpgradePolicy !== undefined) &&
+    (targetMode === 'endpoints'
+      ? targetEndpointIds.length > 0
+      : selectedGroupID !== '' && selectedGroupRevision !== null)
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!canSubmit) return
+    if (mayBecomeCampaign) setConfirmingMany(true)
+    else void create()
+  }
+
+  async function create() {
+    if (!canSubmit) return
+    setSubmitting(true)
+    setMessage(null)
+    setLeftOut(null)
+    setCreatedOperationID(null)
+    setCreatedCampaignID(null)
+    try {
+      const explicit = buildOperationCreationRequest({
+        packageKind,
+        operationKind,
+        caskUpgradePolicy,
+        packageIdentity: packageIdentity.trim(),
+        targetEndpointIds,
+      })
+      const body =
+        targetMode === 'group' && selectedGroupRevision !== null
+          ? {
+              schemaVersion: 1 as const,
+              operation: explicit.operation,
+              targetGroup: {
+                groupId: selectedGroupID,
+                revision: selectedGroupRevision,
+              },
+            }
+          : explicit
+      const campaign = mayBecomeCampaign
+        ? buildCampaignCreationRequest(body)
+        : null
+      await completeOperationListMutation(async () => {
+        // A large group is offered as one operation first, because the server
+        // alone knows how many members can run it. Both routes take one key.
+        const send = (key: string): Promise<OperationDetailV1 | CampaignV1> => {
+          if (campaign === null) return api.createOperation(body, key)
+          if (targetMode === 'endpoints')
+            return api.createCampaign(campaign, key)
+          return api.createOperation(body, key).catch((error: unknown) => {
+            if (tooManyDevicesRefusal(error, deviceCount) === null) throw error
+            return api.createCampaign(campaign, key)
+          })
+        }
+        const created = await submitWithIntentKey(
+          intentKey.current,
+          JSON.stringify(campaign ?? body),
+          send,
+        )
+        setSavedOptions(options)
+        setInitialTargets([])
+        setPackageIdentity('')
+        setTargetEndpointIds([])
+        setSelectedGroupID('')
+        if ('campaignId' in created) setCreatedCampaignID(created.campaignId)
+        else setCreatedOperationID(created.operationId)
+        setLeftOut(leftOutText(created.leftOut))
+      }, onCreate)
+    } catch (error) {
+      setMessage(
+        allLeftOutText(error) ??
+          newTapRefusal(error, operationKind, packageIdentity) ??
+          (many
+            ? tooManyDevicesRefusal(error, deviceCount, caskUpgrade)
+            : null) ??
+          operationErrorMessage(error, 'create'),
+      )
+    } finally {
+      setSubmitting(false)
+      setConfirmingMany(false)
+    }
+  }
+
+  return (
+    <form onSubmit={submit}>
+      <div className="operations-page__form-grid">
+        <Field id="operation-package-kind" label="Package kind">
+          <NativeSelect
+            value={packageKind}
+            disabled={disabled}
+            onChange={(event) => {
+              const nextKind = event.target.value as PackageKind
+              setPackageKind(nextKind)
+              setOperationKind(operationKindsForPackage(nextKind)[0]!)
+              setCaskUpgradePolicy(undefined)
+            }}
+          >
+            <NativeSelectOption value="formula">Formula</NativeSelectOption>
+            <NativeSelectOption value="cask">Cask</NativeSelectOption>
+          </NativeSelect>
+        </Field>
+        <Field id="operation-kind" label="Operation">
+          <NativeSelect
+            value={operationKind}
+            disabled={disabled}
+            onChange={(event) => {
+              setOperationKind(event.target.value as OperationKind)
+              setCaskUpgradePolicy(undefined)
+            }}
+          >
+            {kinds.map((kind) => (
+              <NativeSelectOption key={kind} value={kind}>
+                {operationLabel(kind)}
+              </NativeSelectOption>
+            ))}
+          </NativeSelect>
+        </Field>
+        {packageKind === 'cask' && operationKind === 'homebrew-upgrade' ? (
+          <Field
+            id="operation-cask-upgrade-policy"
+            label="Self-updating applications"
+            hint="Choose whether Homebrew includes applications that update themselves."
+          >
+            <NativeSelect
+              value={caskUpgradePolicy ?? ''}
+              disabled={disabled}
+              onChange={(event) =>
+                setCaskUpgradePolicy(
+                  event.target.value === ''
+                    ? undefined
+                    : (event.target.value as CaskUpgradePolicy),
+                )
+              }
+            >
+              <NativeSelectOption value="">Choose a policy</NativeSelectOption>
+              <NativeSelectOption value="skip-self-updating">
+                Skip self-updating applications
+              </NativeSelectOption>
+              <NativeSelectOption value="include-self-updating">
+                Include self-updating applications
+              </NativeSelectOption>
+            </NativeSelect>
+          </Field>
+        ) : null}
+        <Field
+          id="operation-package-identity"
+          label="Package identity"
+          hint={
+            mayAddTap
+              ? 'Use the package identity accepted by the service.'
+              : newTapHint
+          }
+        >
+          <input
+            value={packageIdentity}
+            disabled={disabled}
+            required
+            autoComplete="off"
+            onChange={(event) => setPackageIdentity(event.target.value)}
+          />
+        </Field>
+      </div>
+      <Field id="operation-target-mode" label="Target selection">
+        <NativeSelect
+          value={targetMode}
+          disabled={disabled}
+          onChange={(event) =>
+            setTargetMode(event.target.value as 'endpoints' | 'group')
+          }
+        >
+          <NativeSelectOption value="endpoints">
+            Select devices
+          </NativeSelectOption>
+          <NativeSelectOption value="group">
+            Saved group revision
+          </NativeSelectOption>
+        </NativeSelect>
+      </Field>
+      {targetMode === 'endpoints' ? (
+        <TargetPicker
+          key="endpoints"
+          label="Operation devices"
+          kind="device"
+          excludeLinux
+          active={open}
+          allowPaste={false}
+          selectAll
+          onSelectingAll={setSelectingAll}
+          disabled={disabled}
+          selected={targetEndpointIds}
+          onChange={setTargetEndpointIds}
+        />
+      ) : (
+        <TargetPicker
+          key="group"
+          label="Target saved group"
+          kind="group"
+          single
+          active={open}
+          allowPaste={false}
+          disabled={disabled}
+          selected={selectedGroupID === '' ? [] : [selectedGroupID]}
+          onChange={(ids) => setSelectedGroupID(ids[0] ?? '')}
+          onRevisions={setGroupRevisions}
+          onMemberCounts={setGroupSizes}
+        />
+      )}
+      {selectingAll ? (
+        <p className="operations-page__status" role="status">
+          Selecting every device. Wait before you create.
+        </p>
+      ) : null}
+      {tooManyForCaskUpgrade ? (
+        <p className="operations-page__status" role="alert">
+          A cask upgrade can be sent to at most {singleOperationDeviceLimit}{' '}
+          devices at once. Select fewer devices.
+        </p>
+      ) : null}
+      <div className="operations-page__form-actions">
+        <PublishedButton type="submit" disabled={!canSubmit}>
+          {submitting ? 'Creating operation…' : 'Create operation'}
+        </PublishedButton>
+        {createdOperationID === null ? null : (
+          <p className="operations-page__status" role="status">
+            Operation recorded by the service. This is not a device result.{' '}
+            <Link
+              to={`/activity/operations/${encodeURIComponent(createdOperationID)}`}
+              state={{ operationListQuery }}
+            >
+              View operation outcomes
+            </Link>
+          </p>
+        )}
+        {createdCampaignID === null ? null : (
+          <p className="operations-page__status" role="status">
+            Campaign recorded by the service. This is not a device result.{' '}
+            <Link
+              to={`/activity/campaigns/${encodeURIComponent(createdCampaignID)}`}
+            >
+              View campaign progress
+            </Link>
+          </p>
+        )}
+        {leftOut === null ? null : (
+          <p className="operations-page__status" role="status">
+            {leftOut}
+          </p>
+        )}
+        {message ? (
+          <p className="operations-page__status" role="alert">
+            {message}
+          </p>
+        ) : null}
+      </div>
+      <ConfirmWithBlastRadius
+        open={confirmingMany}
+        title={confirmAction}
+        actionLabel={submitting ? 'Creating…' : confirmAction}
+        object={{
+          kind: packageKind === 'cask' ? 'Cask' : 'Formula',
+          name: packageIdentity.trim(),
+        }}
+        blastRadius={
+          targetMode === 'endpoints'
+            ? `The ${deviceCount.toLocaleString('en-GB')} devices you selected.`
+            : `The ${deviceCount.toLocaleString('en-GB')} members of the saved group. Members this action cannot run on are left out.`
+        }
+        impact={{
+          kind: 'fleet-change',
+          description:
+            targetMode === 'endpoints'
+              ? `This is more than ${singleOperationDeviceLimit} devices, so it is sent as one campaign, in batches. You can cancel it from the campaign page.`
+              : `If more than ${singleOperationDeviceLimit} members can run it, it is sent as one campaign, in batches. You can cancel it afterwards.`,
+        }}
+        portal
+        busy={submitting}
+        onCancel={() => setConfirmingMany(false)}
+        onConfirm={() => void create()}
+      />
+    </form>
+  )
+}
+
+export async function completeOperationListMutation<T>(
+  mutation: () => Promise<T>,
+  reloadActiveQuery: () => Promise<void>,
+): Promise<T> {
+  const result = await mutation()
+  await reloadActiveQuery()
+  return result
+}
+
+export function mergeDeviceGroupPages(
+  current: readonly DeviceGroup[],
+  next: readonly DeviceGroup[],
+): readonly DeviceGroup[] {
+  const seen = new Set(current.map((group) => group.id))
+  return [...current, ...next.filter((group) => !seen.has(group.id))]
+}
+
+/** Absolute UTC wording for a recorded time, so a fact never depends on the viewer's zone. */
+export function absoluteUTC(epochSeconds: number): string {
+  const date = epochSecondsToDate(epochSeconds)
+  // toISOString writes a signed six-digit year outside 0000 to 9999.
+  if (Number.isNaN(date.getTime()) || date.getUTCFullYear() > 9999)
+    return 'Recorded time unavailable'
+  return `${date.toISOString().slice(0, 19).replace('T', ' ')} UTC`
+}
+
+export function operationFactItems(
+  operation: OperationDetailV1,
+): readonly FactListItem[] {
+  return [
+    {
+      key: 'operation',
+      label: 'Operation',
+      value: (
+        <>
+          {operationLabel(operation.operation.kind)}{' '}
+          <span className="ui-machine-value">
+            {operation.operation.target.identity}
+          </span>
+        </>
+      ),
+    },
+    {
+      key: 'state',
+      label: 'State',
+      value: (
+        <Badge dot tone={operationStateTone(operation)}>
+          Operation: {operationStatePresentation(operation)}
+        </Badge>
+      ),
+    },
+    {
+      key: 'created',
+      label: 'Created by the operation service',
+      value: (
+        <>
+          <Timestamp
+            value={{ kind: 'unix-seconds', value: operation.createdAt }}
+          />{' '}
+          <span className="operations-page__muted">
+            ({absoluteUTC(operation.createdAt)})
+          </span>
+        </>
+      ),
+    },
+    {
+      key: 'snapshot',
+      label: 'Target snapshot',
+      value: (
+        <CopyIdentifier
+          label="target snapshot digest"
+          value={operation.targetSnapshotDigest}
+        />
+      ),
+    },
+    {
+      key: 'creator',
+      label: 'Creator',
+      value: (
+        <CopyIdentifier
+          label="creator identifier"
+          value={operationCreatorLabel(operation.creator)}
+        />
+      ),
+    },
+    ...(operation.targetGroup === undefined
+      ? []
+      : [
+          {
+            key: 'group',
+            label: 'Target group',
+            value:
+              `${operation.targetGroup.name} (revision ${operation.targetGroup.revision}) ${skippedTargetsNotice(operation.targetGroup.skippedTargets)}`.trim(),
+          },
+        ]),
+    ...(operation.campaign === undefined
+      ? []
+      : [
+          {
+            key: 'campaign',
+            label: 'Campaign',
+            value: (
+              <Link
+                to={`/activity/campaigns/${encodeURIComponent(operation.campaign.campaignId)}`}
+              >
+                {campaignPresentation(operation.campaign)}
+              </Link>
+            ),
+          },
+        ]),
+  ]
+}
+
+export function OperationFacts({
+  operation,
+}: {
+  readonly operation: OperationDetailV1
+}) {
+  return (
+    <FactList label="Operation facts" items={operationFactItems(operation)} />
+  )
+}
+
+/** Refresh, and Cancel only while the server would accept it. */
+export function OperationDetailActions({
+  operation,
+  canCancel,
+  busy,
+  onCancel,
+  onRefresh,
+}: {
+  readonly operation: OperationDetailV1
+  readonly canCancel: boolean
+  readonly busy: boolean
+  readonly onCancel: () => void
+  readonly onRefresh: () => void
+}) {
+  return (
+    <div className="operations-page__detail-actions">
+      <PublishedButton
+        variant="outline"
+        size="sm"
+        onClick={onRefresh}
+        disabled={busy}
+      >
+        <Icon name="refresh-target" />
+        Refresh
+      </PublishedButton>
+      {canCancelOperation(operation) ? (
+        <PublishedButton
+          variant="destructive"
+          onClick={onCancel}
+          disabled={!canCancel || busy}
+        >
+          Cancel operation
+        </PublishedButton>
+      ) : null}
+    </div>
+  )
+}
+
+export function OperationDetailPanels({
+  operation,
+  mayReadFleet,
+  targetSort,
+  targetBusy,
+  targetControls,
+  onTargetSortChange,
+}: {
+  readonly operation: OperationDetailV1
+  readonly mayReadFleet: boolean
+  readonly targetSort: TableSort<OperationTargetListSort>
+  readonly targetBusy: boolean
+  readonly targetControls?: ReactNode
+  readonly onTargetSortChange: (
+    sort: TableSort<OperationTargetListSort>,
+  ) => void
+}) {
+  return (
+    <>
+      <Panel>
+        <header className="ui-panel__header">
+          <div className="ui-panel__heading">
+            <p className="ui-panel__eyebrow">Progress</p>
+            <h2 className="ui-panel__title">Target progress</h2>
+          </div>
+        </header>
+        <OperationTargetProgress operation={operation} />
+      </Panel>
+      {targetControls}
+      <Panel>
+        <header className="ui-panel__header">
+          <div className="ui-panel__heading">
+            <p className="ui-panel__eyebrow">Targets</p>
+            <h2 className="ui-panel__title">Target outcomes</h2>
+          </div>
+        </header>
+        <p>
+          A device acknowledgement is not a result. A completed operation is not
+          an independent observation of what is installed.
+        </p>
+        <Table
+          caption="Operation target outcomes"
+          columns={targetColumns(
+            operation.operationId,
+            operation.operation.target,
+            mayReadFleet,
+          )}
+          rows={operation.targets}
+          rowKey={(target) => target.endpointId}
+          empty={
+            Object.values(operation.targetCounts).some((count) => count > 0)
+              ? 'No recorded targets match this view.'
+              : 'This operation has no recorded targets.'
+          }
+          sort={targetSort}
+          busy={targetBusy}
+          onSortChange={onTargetSortChange}
+          stickyHeader
+          layout="cards"
+        />
+      </Panel>
+    </>
+  )
+}
+
+const targetColumns = (
+  operationId: string,
+  packageRef: OperationDetailV1['operation']['target'],
+  mayReadFleet: boolean,
+): readonly TableColumn<OperationTargetV1, OperationTargetListSort>[] => [
+  {
+    key: 'endpointId',
+    header: 'Device',
+    primary: true,
+    render: (target) => (
+      <span>
+        {mayReadFleet ? (
+          <>
+            <Link
+              className="operations-page__link"
+              to={consoleHref(
+                'fleet-device',
+                { deviceId: target.endpointId },
+                {
+                  tab: 'activity',
+                  deviceOperationsSearch: operationId,
+                },
+              )}
+            >
+              View device activity
+            </Link>{' '}
+          </>
+        ) : null}
+        <CopyIdentifier label="device ID" value={target.endpointId} />
+      </span>
+    ),
+    sortKey: 'endpointId',
+  },
+  {
+    key: 'state',
+    header: 'State',
+    render: (target) => (
+      <div>
+        <OperationTargetOutcome target={target} />
+        {mayReadFleet ? (
+          <Link
+            to={consoleHref(
+              'fleet-device',
+              { deviceId: target.endpointId },
+              {
+                tab: 'software',
+                inventorySearch: packageRef.identity,
+                inventoryKind: packageRef.kind,
+              },
+            )}
+          >
+            Check observed state in device software
+          </Link>
+        ) : null}
+      </div>
+    ),
+  },
+  {
+    key: 'attemptCount',
+    header: 'Attempts',
+    render: (target) => (
+      <span className="ui-machine-value">{target.attemptCount}</span>
+    ),
+  },
+  {
+    key: 'terminalDisposition',
+    header: 'Disposition',
+    render: (target) => {
+      if (target.offerBlockReason === 'missing-bottle') {
+        return 'Waiting for a Linux bottle'
+      }
+      if (target.offerBlockReason === 'policy-unavailable') {
+        return 'Waiting for signed policy'
+      }
+      return targetDispositionBadge(target.terminalDisposition)
+    },
+  },
+  {
+    key: 'outputManifest',
+    header: 'Output projection',
+    render: (target) => (
+      <div className="operations-page__output">
+        <p>{outputManifestPresentation(target.outputManifest)}</p>
+        <p className="operations-page__muted">
+          {outputSummaryPresentation(
+            target.outputSummary,
+            target.terminalDisposition,
+          )}
+        </p>
+      </div>
+    ),
+  },
+]
+
+export function OperationTargetFilters({
+  filters,
+  busy,
+  onApply,
+}: {
+  readonly filters: OperationTargetListFilters
+  readonly busy: boolean
+  readonly onApply: (filters: OperationTargetListFilters) => void
+}) {
+  const [state, setState] = useAppliedDraft(filters.state ?? '')
+  const [terminalDisposition, setTerminalDisposition] = useAppliedDraft(
+    filters.terminalDisposition ?? '',
+  )
+  const [search, setSearch] = useAppliedDraft(filters.search ?? '')
+
+  useEffect(() => {
+    const next = search.trim()
+    if (next === (filters.search ?? '')) return
+    const timer = window.setTimeout(
+      () =>
+        onApply({
+          ...filters,
+          search: next === '' ? undefined : next,
+          cursor: undefined,
+        }),
+      250,
+    )
+    return () => window.clearTimeout(timer)
+  }, [filters, onApply, search])
+
+  const activeFilters: readonly FilterBarChip[] = (
+    [
+      search.trim() === ''
+        ? undefined
+        : {
+            key: 'search',
+            label: `Device: ${search.trim()}`,
+            onRemove: () => setSearch(''),
+          },
+      state === ''
+        ? undefined
+        : {
+            key: 'state',
+            label: `State: ${state}`,
+            onRemove: () => {
+              setState('')
+              onApply({ ...filters, state: undefined, cursor: undefined })
+            },
+          },
+      terminalDisposition === ''
+        ? undefined
+        : {
+            key: 'disposition',
+            label: `Disposition: ${terminalDisposition}`,
+            onRemove: () => {
+              setTerminalDisposition('')
+              onApply({
+                ...filters,
+                terminalDisposition: undefined,
+                cursor: undefined,
+              })
+            },
+          },
+    ] as readonly (FilterBarChip | undefined)[]
+  ).filter((filter): filter is FilterBarChip => filter !== undefined)
+
+  return (
+    <Panel>
+      <header className="ui-panel__header">
+        <div className="ui-panel__heading">
+          <p className="ui-panel__eyebrow">Target controls</p>
+          <h2 className="ui-panel__title">Filter target outcomes</h2>
+        </div>
+      </header>
+      <FilterBar
+        label="Operation target controls"
+        activeFilters={activeFilters}
+        onClear={() => {
+          setSearch('')
+          setState('')
+          setTerminalDisposition('')
+          onApply({ sort: 'endpointId', direction: 'asc' })
+        }}
+      >
+        <Field id="operation-target-filter-search" label="Search device IDs">
+          <Input
+            value={search}
+            disabled={busy}
+            autoComplete="off"
+            onChange={(event) => setSearch(event.target.value)}
+          />
+        </Field>
+        <Field id="operation-target-filter-state" label="Target state">
+          <NativeSelect
+            value={state}
+            disabled={busy}
+            onChange={(event) => {
+              const next = event.target.value
+              setState(next)
+              onApply({
+                ...filters,
+                state:
+                  next === ''
+                    ? undefined
+                    : (next as OperationTargetListFilters['state']),
+                cursor: undefined,
+              })
+            }}
+          >
+            <NativeSelectOption value="">All states</NativeSelectOption>
+            <NativeSelectOption value="queued">Queued</NativeSelectOption>
+            <NativeSelectOption value="offered">Offered</NativeSelectOption>
+            <NativeSelectOption value="acknowledged">
+              Accepted (acknowledged)
+            </NativeSelectOption>
+            <NativeSelectOption value="running">Running</NativeSelectOption>
+            <NativeSelectOption value="succeeded">
+              Completed successfully
+            </NativeSelectOption>
+            <NativeSelectOption value="failed">Failed</NativeSelectOption>
+            <NativeSelectOption value="cancelled">Cancelled</NativeSelectOption>
+            <NativeSelectOption value="expired">Expired</NativeSelectOption>
+            <NativeSelectOption value="target-authority-revoked">
+              Target authority revoked
+            </NativeSelectOption>
+          </NativeSelect>
+        </Field>
+        <Field
+          id="operation-target-filter-disposition"
+          label="Terminal disposition"
+        >
+          <NativeSelect
+            value={terminalDisposition}
+            disabled={busy}
+            onChange={(event) => {
+              const next = event.target.value
+              setTerminalDisposition(next)
+              onApply({
+                ...filters,
+                terminalDisposition:
+                  next === ''
+                    ? undefined
+                    : (next as NonNullable<
+                        OperationTargetListFilters['terminalDisposition']
+                      >),
+                cursor: undefined,
+              })
+            }}
+          >
+            <NativeSelectOption value="">All dispositions</NativeSelectOption>
+            <NativeSelectOption value="succeeded">
+              Completed successfully
+            </NativeSelectOption>
+            <NativeSelectOption value="failed">Failed</NativeSelectOption>
+            <NativeSelectOption value="authority-revoked">
+              Authority revoked
+            </NativeSelectOption>
+            <NativeSelectOption value="authority-revoked-postcondition-unavailable">
+              Authority revoked, postcondition unavailable
+            </NativeSelectOption>
+            <NativeSelectOption value="cancelled">Cancelled</NativeSelectOption>
+            <NativeSelectOption value="expired">Expired</NativeSelectOption>
+            <NativeSelectOption value="attempts-exhausted">
+              Attempts exhausted
+            </NativeSelectOption>
+            <NativeSelectOption value="policy-changed">
+              Policy changed or version ceiling
+            </NativeSelectOption>
+            <NativeSelectOption value="policy-unavailable">
+              Policy unavailable
+            </NativeSelectOption>
+          </NativeSelect>
+        </Field>
+      </FilterBar>
+    </Panel>
+  )
+}
+
+export function operationCreatorLabel(
+  creator: OperationSummaryV1['creator'],
+): string {
+  if (creator.kind === 'console-user') return creator.userId
+  return `Local UID ${creator.localUser.uid} on ${creator.deviceId}`
+}
+
+export function operationLabel(kind: OperationKind): string {
+  if (kind === 'homebrew-install') return 'Install'
+  if (kind === 'homebrew-upgrade') return 'Upgrade'
+  return 'Uninstall'
+}
+
+/**
+ * The segmented meter covers targets that were offered the operation and are
+ * still moving or finished by running. Cancelled, expired and authority-revoked
+ * targets never ran, so they stay as counts beside it instead of looking queued.
+ */
+export function operationMeterCounts(
+  counts: OperationSummaryV1['targetCounts'],
+) {
+  return {
+    total:
+      counts.queued +
+      counts.offered +
+      counts.acknowledged +
+      counts.running +
+      counts.succeeded +
+      counts.failed,
+    succeeded: counts.succeeded,
+    failed: counts.failed,
+    exhausted: 0,
+    running: counts.acknowledged + counts.running,
+  }
+}
+
+export function OperationTargetProgress({
+  operation,
+}: {
+  readonly operation: OperationSummaryV1
+}) {
+  const counts = operation.targetCounts
+  const unrun =
+    counts.cancelled + counts.expired + counts.targetAuthorityRevoked
+  const mixed = counts.succeeded > 0 && counts.failed + unrun > 0
+  return (
+    <div className="operations-page__target-summary">
+      <SegmentedMeter
+        label={`Target progress for operation ${operation.operationId}`}
+        {...operationMeterCounts(counts)}
+      />
+      {counts.queued + counts.offered + counts.acknowledged + counts.running >
+      0 ? (
+        <p>
+          {counts.queued} queued · {counts.offered} offered ·{' '}
+          {counts.acknowledged} accepted · {counts.running} running
+        </p>
+      ) : null}
+      {mixed ? (
+        <p>
+          Partial failure: some targets completed successfully and others did
+          not.
+        </p>
+      ) : null}
+      {unrun === 0 ? null : (
+        <p>
+          <strong className="ui-machine-value">{counts.cancelled}</strong>{' '}
+          cancelled ·{' '}
+          <strong className="ui-machine-value">{counts.expired}</strong> expired
+          ·{' '}
+          <strong className="ui-machine-value">
+            {counts.targetAuthorityRevoked}
+          </strong>{' '}
+          authority revoked
+        </p>
+      )}
+    </div>
+  )
+}
+
+export function TargetOutcomeBreakdown({
+  operation,
+}: {
+  readonly operation: OperationSummaryV1
+}) {
+  const counts = operation.targetCounts
+  return (
+    <div className="operations-page__target-summary">
+      <p>
+        <strong className="ui-machine-value">
+          {counts.queued +
+            counts.offered +
+            counts.acknowledged +
+            counts.running}
+        </strong>{' '}
+        in progress
+      </p>
+      <p>
+        <strong className="ui-machine-value">{counts.succeeded}</strong>{' '}
+        succeeded ·{' '}
+        <strong className="ui-machine-value">{counts.failed}</strong> failed
+      </p>
+      <p>
+        <strong className="ui-machine-value">{counts.cancelled}</strong>{' '}
+        cancelled ·{' '}
+        <strong className="ui-machine-value">{counts.expired}</strong> expired ·{' '}
+        <strong className="ui-machine-value">
+          {counts.targetAuthorityRevoked}
+        </strong>{' '}
+        authority revoked
+      </p>
+    </div>
+  )
+}
+
+function toLocalDateTime(value: string | undefined): string {
+  if (value === undefined) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  const offset = date.getTimezoneOffset() * 60_000
+  return new Date(date.getTime() - offset).toISOString().slice(0, 16)
+}
+
+function operationStateTone(operation: OperationSummaryV1): BadgeProps['tone'] {
+  if (operation.state === 'terminal')
+    return operation.targetCounts.failed > 0 ? 'danger' : 'neutral'
+  if (operation.state === 'cancelled') return 'warn'
+  return 'info'
+}
+
+function targetDispositionBadge(
+  disposition: OperationDetailV1['targets'][number]['terminalDisposition'],
+) {
+  return (
+    <Badge dot tone={targetDispositionTone(disposition)}>
+      Disposition: {terminalDispositionPresentation(disposition)}
+    </Badge>
+  )
+}
+
+function targetDispositionTone(
+  disposition: OperationDetailV1['targets'][number]['terminalDisposition'],
+): BadgeProps['tone'] {
+  if (disposition === null) return 'info'
+  if (disposition === 'succeeded') return 'success'
+  if (
+    disposition === 'failed' ||
+    disposition === 'authority-revoked-postcondition-unavailable' ||
+    disposition === 'attempts-exhausted'
+  )
+    return 'danger'
+  if (
+    disposition === 'authority-revoked' ||
+    disposition === 'expired' ||
+    disposition === 'policy-changed'
+  )
+    return 'warn'
+  if (disposition === 'policy-unavailable') return 'outline'
+  return 'neutral'
+}
+
+/** The same recorded facts appear in Activity and in the device record. */
+export function OperationTargetOutcome({
+  target,
+}: {
+  readonly target: OperationTargetV1
+}) {
+  const { label, source } = targetOutcomeEvidence(target)
+  const { initialQueueEvidence, acceptanceEvidence, terminalEvidence } = target
+  const hasStateTime =
+    target.state === 'queued'
+      ? target.attemptCount === 0 && initialQueueEvidence !== undefined
+      : target.state === 'acknowledged'
+        ? acceptanceEvidence !== undefined
+        : target.state !== 'offered' &&
+          target.state !== 'running' &&
+          terminalEvidence !== undefined
+  return (
+    <div>
+      <Badge dot tone={targetStateTone(target.state)}>
+        Target: {label}
+      </Badge>
+      <p>
+        {source}.{hasStateTime ? '' : ' Transition time not available.'}
+      </p>
+      {initialQueueEvidence ? (
+        <TargetEvidenceTime evidence={initialQueueEvidence} />
+      ) : null}
+      {acceptanceEvidence ? (
+        <TargetEvidenceTime evidence={acceptanceEvidence} />
+      ) : null}
+      {terminalEvidence ? (
+        <TargetEvidenceTime evidence={terminalEvidence} />
+      ) : null}
+    </div>
+  )
+}
+
+const targetTimeSources = {
+  'queue-record': 'Initial queue entry (operation service queue record)',
+  'agent-acknowledgement':
+    'Device agent acknowledgement received by the server',
+  'terminal-record': 'Target outcome recorded by the operation service',
+} as const
+
+function TargetEvidenceTime({
+  evidence,
+}: {
+  readonly evidence: OperationTransitionEvidenceV1
+}) {
+  return (
+    <p>
+      {targetTimeSources[evidence.source]}:{' '}
+      <Timestamp value={{ kind: 'unix-seconds', value: evidence.at }} /> (
+      {absoluteUTC(evidence.at)})
+    </p>
+  )
+}
+
+function targetStateTone(
+  state: OperationDetailV1['targets'][number]['state'],
+): BadgeProps['tone'] {
+  if (state === 'succeeded') return 'success'
+  if (state === 'failed' || state === 'target-authority-revoked')
+    return 'danger'
+  if (state === 'cancelled' || state === 'expired') return 'warn'
+  return 'info'
+}

@@ -1,0 +1,33 @@
+{
+  "id": "p-11-wifi-macos",
+  "rows": [
+    "P-11"
+  ],
+  "description": "Wi-Fi on macOS without CaptiveBypass (the supported subset).",
+  "kind": "profile",
+  "target": {
+    "os": "macOS",
+    "osVersion": "26.4",
+    "channel": "device",
+    "enrollment": "supervised",
+    "scope": "system",
+    "platform": "macos",
+    "modelFamily": "Mac",
+    "supervisionKnown": true,
+    "supervised": true,
+    "ade": false
+  },
+  "payloads": [
+    {
+      "type": "com.apple.wifi.managed",
+      "content": {
+        "SSID_STR": "ParityNet",
+        "EncryptionType": "WPA2",
+        "Password": "example-passphrase",
+        "EnableIPv6": true,
+        "DisableAssociationMACRandomization": true
+      }
+    }
+  ],
+  "expect": "accept"
+}

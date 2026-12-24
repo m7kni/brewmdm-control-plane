@@ -1,0 +1,35 @@
+{
+  "id": "sc-18-settings-mdmoptions-unsupervised-macos",
+  "rows": [
+    "SC-18"
+  ],
+  "description": "Negative control: the MDMOptions setting is not eligible on an unsupervised Mac.",
+  "kind": "command",
+  "target": {
+    "os": "macOS",
+    "osVersion": "26.4",
+    "channel": "device",
+    "enrollment": "device",
+    "scope": "system",
+    "platform": "macos",
+    "modelFamily": "Mac",
+    "supervisionKnown": true,
+    "supervised": false,
+    "ade": false
+  },
+  "command": {
+    "requestType": "Settings",
+    "keys": [
+      "Settings.MDMOptions",
+      "Settings.MDMOptions.Item",
+      "Settings.MDMOptions.MDMOptions",
+      "Settings.MDMOptions.MDMOptions.ActivationLockAllowedWhileSupervised"
+    ],
+    "accessRights": [
+      "AllowSettings"
+    ]
+  },
+  "expect": "refuse",
+  "error": "not eligible",
+  "control": true
+}

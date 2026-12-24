@@ -1,0 +1,35 @@
+{
+  "id": "22222222-2222-4222-8222-222222222222",
+  "kind": "assign",
+  "profileUuid": "PROFILE-ONE",
+  "profileName": "Office Macs",
+  "outcome": "partial",
+  "started": true,
+  "cause": null,
+  "deviceCount": 2,
+  "assignedCount": 1,
+  "readback": {
+    "current": 1,
+    "notCurrent": 0
+  },
+  "requestedAt": "2026-11-30T11:00:00Z",
+  "resolvedAt": "2026-11-30T11:00:05Z",
+  "devices": [
+    {
+      "id": "U0VSSUFMLUE",
+      "serial": "SERIAL-A",
+      "result": "assigned",
+      "observedProfileUuid": "PROFILE-ONE",
+      "observedProfileStatus": "assigned",
+      "unansweredRequest": false
+    },
+    {
+      "id": "U0VSSUFMLUI",
+      "serial": "SERIAL-B",
+      "result": "not-accessible",
+      "observedProfileUuid": "FOREIGN-PROFILE",
+      "observedProfileStatus": "pushed",
+      "unansweredRequest": true
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "formatVersion": 1,
+  "interpreters": ["zsh", "bash", "python3"],
+  "maximumScripts": 16,
+  "bodyMaximumBytes": 2048,
+  "intervalMinimumSeconds": 900,
+  "intervalMaximumSeconds": 31536000,
+  "intervalDefaultSeconds": 86400,
+  "timeoutMilliseconds": 30000,
+  "outputBytesPerStream": 4096,
+  "stringValueMaximumBytes": 4096,
+  "integerValueMaximum": 9007199254740991
+}

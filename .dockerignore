@@ -1,0 +1,11 @@
+.git
+.github
+.private-dependencies
+.gaterun
+.data
+.tools
+**/node_modules
+web/test-results
+web/playwright-report
+**/*_test.go
+docs

@@ -1,0 +1,281 @@
+{
+  "schemaVersion": "v1",
+  "version": "2026-12-20.1",
+  "generatedAt": "2026-12-16T00:28:51Z",
+  "homebrewSnapshot": {
+    "sourceURL": "https://formulae.brew.sh/api/formula.json",
+    "fetchedAt": "2026-12-16T00:21:03Z",
+    "tapGitHead": "95b90cacbea011c08223a18f8a04cb0c86b401ad",
+    "sha256": "968b475fa66e31d781b10cbb283b8fdb06f874bcd6c17f82bfd3c7f3ecc9f64d"
+  },
+  "osvSnapshot": {
+    "sourceURL": "https://osv-vulnerabilities.storage.googleapis.com/",
+    "fetchedAt": "2026-12-16T00:21:03Z",
+    "generation": "merged-OSS-Fuzz=1797346153531441,PyPI=1797379415870124,npm=1797378510001008,Go=1797378506315838,crates.io=1797363214216782,RubyGems=1797064408545174,Maven=1797201214238298,NuGet=1797035610042850,Packagist=1797365905640728,Hex=1797365050239156,Pub=1792096383969034,Hackage=1796593698485654,CRAN=1788845738705494,opam=1796703513393843,SwiftURL=1797363214063652,Julia=1797366828319204,GitHub_Actions=1796261619430885",
+    "sha256": "29b18fea9d45d1f40e88a13b4640271147909de7258fa9a0eefeebb91c40c2f5"
+  },
+  "rows": [
+    {
+      "formula": {"kind": "formula", "tap": "homebrew/core", "token": "assimp"},
+      "coordinate": {"type": "package", "ecosystem": "OSS-Fuzz", "name": "assimp"},
+      "disposition": "approved",
+      "candidateStatus": "unique",
+      "evidence": [
+        {"sourceField": "homebrew.urls.head.url", "rawURL": "https://github.com/assimp/assimp.git", "normalizedRepository": "https://github.com/assimp/assimp"},
+        {"sourceField": "homebrew.urls.stable.url", "rawURL": "https://github.com/assimp/assimp/archive/refs/tags/v6.0.6.tar.gz"},
+        {"sourceField": "osv.affected.ranges.repo", "rawURL": "https://github.com/assimp/assimp.git", "normalizedRepository": "https://github.com/assimp/assimp", "upstreamRecord": "OSV-2021-1641"},
+        {"sourceField": "osv.affected.versions", "value": "5.2.0", "upstreamRecord": "OSV-2021-1641"}
+      ],
+      "reviewer": "brewmdm-advisory-review",
+      "reviewedAt": "2026-12-03T01:01:06Z",
+      "rationale": "Homebrew builds from the same upstream repository named by this OSS-Fuzz package. OSV lists the upstream release 5.2.0 without a tag prefix."
+    },
+    {
+      "formula": {"kind": "formula", "tap": "homebrew/core", "token": "curl"},
+      "coordinate": {"type": "package", "ecosystem": "OSS-Fuzz", "name": "curl"},
+      "disposition": "approved",
+      "candidateStatus": "unique",
+      "evidence": [
+        {"sourceField": "homebrew.homepage", "rawURL": "https://github.com/curl/curl", "normalizedRepository": "https://github.com/curl/curl"},
+        {"sourceField": "homebrew.urls.head.url", "rawURL": "https://github.com/curl/curl.git", "normalizedRepository": "https://github.com/curl/curl"},
+        {"sourceField": "osv.reference.PACKAGE", "rawURL": "https://github.com/curl/curl", "normalizedRepository": "https://github.com/curl/curl", "upstreamRecord": "OSV-FIXTURE-CURL"}
+      ],
+      "reviewer": "rob",
+      "reviewedAt": "2026-08-28T00:00:00Z",
+      "rationale": "Exact Homebrew core repository and OSV package coordinate reviewed."
+    },
+    {
+      "formula": {"kind": "formula", "tap": "homebrew/core", "token": "draco"},
+      "coordinate": {"type": "package", "ecosystem": "OSS-Fuzz", "name": "draco"},
+      "disposition": "approved",
+      "candidateStatus": "unique",
+      "evidence": [
+        {"sourceField": "homebrew.urls.stable.url", "rawURL": "https://github.com/google/draco/archive/refs/tags/1.5.9.tar.gz", "normalizedRepository": "https://github.com/google/draco"},
+        {"sourceField": "osv.affected.ranges.repo", "rawURL": "https://github.com/google/draco", "normalizedRepository": "https://github.com/google/draco", "upstreamRecord": "OSV-2020-2200"},
+        {"sourceField": "osv.affected.versions", "value": "1.4.0", "upstreamRecord": "OSV-2020-2200"}
+      ],
+      "reviewer": "brewmdm-advisory-review",
+      "reviewedAt": "2026-12-05T00:30:00Z",
+      "rationale": "The Homebrew archive comes from the repository named by the sole matching OSS-Fuzz package. The published version 1.4.0 matches the upstream tag."
+    },
+    {
+      "formula": {"kind": "formula", "tap": "homebrew/core", "token": "espeak-ng"},
+      "coordinate": {"type": "package", "ecosystem": "OSS-Fuzz", "name": "espeak-ng"},
+      "disposition": "approved",
+      "candidateStatus": "unique",
+      "evidence": [
+        {"sourceField": "homebrew.homepage", "rawURL": "https://github.com/espeak-ng/espeak-ng", "normalizedRepository": "https://github.com/espeak-ng/espeak-ng"},
+        {"sourceField": "homebrew.urls.head.url", "rawURL": "https://github.com/espeak-ng/espeak-ng.git", "normalizedRepository": "https://github.com/espeak-ng/espeak-ng"},
+        {"sourceField": "homebrew.urls.stable.url", "rawURL": "https://github.com/espeak-ng/espeak-ng/archive/refs/tags/1.52.0.tar.gz"},
+        {"sourceField": "homebrew.versions.stable", "value": "1.52.0"},
+        {"sourceField": "osv.affected.ranges.repo", "rawURL": "https://github.com/espeak-ng/espeak-ng", "normalizedRepository": "https://github.com/espeak-ng/espeak-ng", "upstreamRecord": "OSV-2021-1024"},
+        {"sourceField": "osv.affected.versions", "value": "1.52.0", "upstreamRecord": "OSV-2021-1024"}
+      ],
+      "reviewer": "codex-advisory-agent",
+      "reviewedAt": "2026-12-16T00:28:51Z",
+      "rationale": "The stable archive comes from https://github.com/espeak-ng/espeak-ng, the Git range repository of the sole matching OSS-Fuzz project espeak-ng. Homebrew 1.52.0 and OSV 1.52.0 use unprefixed release numbers."
+    },
+    {
+      "formula": {"kind": "formula", "tap": "homebrew/core", "token": "harfbuzz"},
+      "coordinate": {"type": "package", "ecosystem": "OSS-Fuzz", "name": "harfbuzz"},
+      "disposition": "approved",
+      "candidateStatus": "unique",
+      "evidence": [
+        {"sourceField": "homebrew.urls.head.url", "rawURL": "https://github.com/harfbuzz/harfbuzz.git", "normalizedRepository": "https://github.com/harfbuzz/harfbuzz"},
+        {"sourceField": "homebrew.urls.stable.url", "rawURL": "https://github.com/harfbuzz/harfbuzz/releases/download/15.2.0/harfbuzz-15.2.0.tar.xz"},
+        {"sourceField": "osv.affected.ranges.repo", "rawURL": "https://github.com/harfbuzz/harfbuzz.git", "normalizedRepository": "https://github.com/harfbuzz/harfbuzz", "upstreamRecord": "OSV-2018-115"},
+        {"sourceField": "osv.affected.versions", "value": "2.1.2", "upstreamRecord": "OSV-2018-115"}
+      ],
+      "reviewer": "brewmdm-advisory-review",
+      "reviewedAt": "2026-12-03T01:01:06Z",
+      "rationale": "Homebrew builds from the same upstream repository named by this OSS-Fuzz package. OSV lists the upstream release 2.1.2 without a tag prefix."
+    },
+    {
+      "formula": {"kind": "formula", "tap": "homebrew/core", "token": "htslib"},
+      "coordinate": {"type": "package", "ecosystem": "OSS-Fuzz", "name": "htslib"},
+      "disposition": "approved",
+      "candidateStatus": "unique",
+      "evidence": [
+        {"sourceField": "homebrew.urls.stable.url", "rawURL": "https://github.com/samtools/htslib/releases/download/1.25/htslib-1.25.tar.bz2", "normalizedRepository": "https://github.com/samtools/htslib"},
+        {"sourceField": "osv.affected.ranges.repo", "rawURL": "https://github.com/samtools/htslib.git", "normalizedRepository": "https://github.com/samtools/htslib", "upstreamRecord": "OSV-2020-1222"},
+        {"sourceField": "osv.affected.versions", "value": "1.10", "upstreamRecord": "OSV-2020-1222"}
+      ],
+      "reviewer": "brewmdm-advisory-review",
+      "reviewedAt": "2026-12-05T00:30:00Z",
+      "rationale": "The Homebrew release archive and the sole matching OSS-Fuzz package point to the HTSlib repository. The published version 1.10 matches the upstream tag."
+    },
+    {
+      "formula": {"kind": "formula", "tap": "homebrew/core", "token": "jpeg-turbo"},
+      "coordinate": {"type": "package", "ecosystem": "OSS-Fuzz", "name": "libjpeg-turbo"},
+      "disposition": "approved",
+      "candidateStatus": "unique",
+      "evidence": [
+        {"sourceField": "homebrew.urls.head.url", "rawURL": "https://github.com/libjpeg-turbo/libjpeg-turbo.git", "normalizedRepository": "https://github.com/libjpeg-turbo/libjpeg-turbo"},
+        {"sourceField": "homebrew.urls.stable.url", "rawURL": "https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.2.1/libjpeg-turbo-3.2.1.tar.gz"},
+        {"sourceField": "osv.affected.ranges.repo", "rawURL": "https://github.com/libjpeg-turbo/libjpeg-turbo", "normalizedRepository": "https://github.com/libjpeg-turbo/libjpeg-turbo", "upstreamRecord": "OSV-2026-1068"},
+        {"sourceField": "osv.affected.versions", "value": "3.1.4", "upstreamRecord": "OSV-2026-1068"}
+      ],
+      "reviewer": "brewmdm-advisory-review",
+      "reviewedAt": "2026-12-03T01:01:06Z",
+      "rationale": "The Homebrew token differs from the OSS-Fuzz package name, but their source repository is the same. OSV lists the upstream release 3.1.4 without a tag prefix."
+    },
+    {
+      "formula": {"kind": "formula", "tap": "homebrew/core", "token": "libass"},
+      "coordinate": {"type": "package", "ecosystem": "OSS-Fuzz", "name": "libass"},
+      "disposition": "approved",
+      "candidateStatus": "unique",
+      "evidence": [
+        {"sourceField": "homebrew.urls.stable.url", "rawURL": "https://github.com/libass/libass/releases/download/0.17.5/libass-0.17.5.tar.xz", "normalizedRepository": "https://github.com/libass/libass"},
+        {"sourceField": "osv.affected.ranges.repo", "rawURL": "https://github.com/libass/libass.git", "normalizedRepository": "https://github.com/libass/libass", "upstreamRecord": "OSV-2020-2099"},
+        {"sourceField": "osv.affected.versions", "value": "0.15.0", "upstreamRecord": "OSV-2020-2099"}
+      ],
+      "reviewer": "brewmdm-advisory-review",
+      "reviewedAt": "2026-12-05T00:30:00Z",
+      "rationale": "The Homebrew release archive and the sole matching OSS-Fuzz package point to the same repository. The published version 0.15.0 matches the upstream tag."
+    },
+    {
+      "formula": {"kind": "formula", "tap": "homebrew/core", "token": "libucl"},
+      "coordinate": {"type": "package", "ecosystem": "OSS-Fuzz", "name": "libucl"},
+      "disposition": "approved",
+      "candidateStatus": "unique",
+      "evidence": [
+        {"sourceField": "homebrew.homepage", "rawURL": "https://github.com/vstakhov/libucl", "normalizedRepository": "https://github.com/vstakhov/libucl"},
+        {"sourceField": "homebrew.urls.stable.url", "rawURL": "https://github.com/vstakhov/libucl/archive/refs/tags/0.10.0.tar.gz"},
+        {"sourceField": "homebrew.versions.stable", "value": "0.10.0"},
+        {"sourceField": "osv.affected.ranges.repo", "rawURL": "https://github.com/vstakhov/libucl", "normalizedRepository": "https://github.com/vstakhov/libucl", "upstreamRecord": "OSV-2021-1261"},
+        {"sourceField": "osv.affected.versions", "value": "0.10.0", "upstreamRecord": "OSV-2021-1261"}
+      ],
+      "reviewer": "codex-advisory-agent",
+      "reviewedAt": "2026-12-16T00:28:51Z",
+      "rationale": "The stable archive comes from https://github.com/vstakhov/libucl, the Git range repository of the sole matching OSS-Fuzz project libucl. Homebrew 0.10.0 and OSV 0.10.0 use unprefixed release numbers."
+    },
+    {
+      "formula": {"kind": "formula", "tap": "homebrew/core", "token": "libxml2"},
+      "coordinate": {"type": "package", "ecosystem": "OSS-Fuzz", "name": "libxml2"},
+      "disposition": "approved",
+      "candidateStatus": "unique",
+      "evidence": [
+        {"sourceField": "homebrew.homepage", "rawURL": "https://github.com/GNOME/libxml2", "normalizedRepository": "https://github.com/GNOME/libxml2"},
+        {"sourceField": "osv.reference.PACKAGE", "rawURL": "https://github.com/GNOME/libxml2.git", "normalizedRepository": "https://github.com/GNOME/libxml2", "upstreamRecord": "OSV-FIXTURE-LIBXML2"}
+      ],
+      "reviewer": "rob",
+      "reviewedAt": "2026-08-28T00:00:00Z",
+      "rationale": "Exact Homebrew core repository and OSV package coordinate reviewed."
+    },
+    {
+      "formula": {"kind": "formula", "tap": "homebrew/core", "token": "libyaml"},
+      "coordinate": {"type": "package", "ecosystem": "OSS-Fuzz", "name": "libyaml"},
+      "disposition": "approved",
+      "candidateStatus": "unique",
+      "evidence": [
+        {"sourceField": "homebrew.urls.stable.url", "rawURL": "https://github.com/yaml/libyaml/archive/refs/tags/0.2.7.tar.gz", "normalizedRepository": "https://github.com/yaml/libyaml"},
+        {"sourceField": "osv.affected.ranges.repo", "rawURL": "https://github.com/yaml/libyaml", "normalizedRepository": "https://github.com/yaml/libyaml", "upstreamRecord": "OSV-2020-1611"},
+        {"sourceField": "osv.affected.versions", "value": "0.2.6", "upstreamRecord": "OSV-2020-1611"}
+      ],
+      "reviewer": "brewmdm-advisory-review",
+      "reviewedAt": "2026-12-05T00:30:00Z",
+      "rationale": "The Homebrew archive comes from the repository named by the sole matching OSS-Fuzz package. The published version 0.2.6 matches the upstream tag."
+    },
+    {
+      "formula": {"kind": "formula", "tap": "homebrew/core", "token": "miniz"},
+      "coordinate": {"type": "package", "ecosystem": "OSS-Fuzz", "name": "miniz"},
+      "disposition": "approved",
+      "candidateStatus": "unique",
+      "evidence": [
+        {"sourceField": "homebrew.urls.stable.url", "rawURL": "https://github.com/richgel999/miniz/archive/refs/tags/3.1.2.tar.gz", "normalizedRepository": "https://github.com/richgel999/miniz"},
+        {"sourceField": "osv.affected.ranges.repo", "rawURL": "https://github.com/richgel999/miniz.git", "normalizedRepository": "https://github.com/richgel999/miniz", "upstreamRecord": "OSV-2020-2151"},
+        {"sourceField": "osv.affected.versions", "value": "2.2.0", "upstreamRecord": "OSV-2020-2151"}
+      ],
+      "reviewer": "brewmdm-advisory-review",
+      "reviewedAt": "2026-12-05T00:30:00Z",
+      "rationale": "The Homebrew archive comes from the repository named by the sole matching OSS-Fuzz package. The published version 2.2.0 matches the upstream tag."
+    },
+    {
+      "formula": {"kind": "formula", "tap": "homebrew/core", "token": "mruby"},
+      "coordinate": {"type": "package", "ecosystem": "OSS-Fuzz", "name": "mruby"},
+      "disposition": "approved",
+      "candidateStatus": "unique",
+      "evidence": [
+        {"sourceField": "homebrew.urls.head.url", "rawURL": "https://github.com/mruby/mruby.git", "normalizedRepository": "https://github.com/mruby/mruby"},
+        {"sourceField": "homebrew.urls.stable.url", "rawURL": "https://github.com/mruby/mruby/archive/refs/tags/4.1.1.tar.gz"},
+        {"sourceField": "homebrew.versions.stable", "value": "4.1.1"},
+        {"sourceField": "osv.affected.ranges.repo", "rawURL": "https://github.com/mruby/mruby", "normalizedRepository": "https://github.com/mruby/mruby", "upstreamRecord": "OSV-2022-599"},
+        {"sourceField": "osv.affected.versions", "value": "4.1.1", "upstreamRecord": "OSV-2022-599"}
+      ],
+      "reviewer": "codex-advisory-agent",
+      "reviewedAt": "2026-12-16T00:28:51Z",
+      "rationale": "The stable archive comes from https://github.com/mruby/mruby, the Git range repository of the sole matching OSS-Fuzz project mruby. Homebrew 4.1.1 and OSV 4.1.1 use unprefixed release numbers."
+    },
+    {
+      "formula": {"kind": "formula", "tap": "homebrew/core", "token": "opensc"},
+      "coordinate": {"type": "package", "ecosystem": "OSS-Fuzz", "name": "opensc"},
+      "disposition": "approved",
+      "candidateStatus": "unique",
+      "evidence": [
+        {"sourceField": "homebrew.urls.head.url", "rawURL": "https://github.com/OpenSC/OpenSC.git", "normalizedRepository": "https://github.com/OpenSC/OpenSC"},
+        {"sourceField": "homebrew.urls.stable.url", "rawURL": "https://github.com/OpenSC/OpenSC/releases/download/0.27.1/opensc-0.27.1.tar.gz"},
+        {"sourceField": "homebrew.versions.stable", "value": "0.27.1"},
+        {"sourceField": "osv.affected.ranges.repo", "rawURL": "https://github.com/OpenSC/OpenSC", "normalizedRepository": "https://github.com/OpenSC/OpenSC", "upstreamRecord": "OSV-2022-1188"},
+        {"sourceField": "osv.affected.versions", "value": "0.27.1", "upstreamRecord": "OSV-2022-1188"}
+      ],
+      "reviewer": "codex-advisory-agent",
+      "reviewedAt": "2026-12-16T00:28:51Z",
+      "rationale": "The stable archive comes from https://github.com/OpenSC/OpenSC, the Git range repository of the sole matching OSS-Fuzz project opensc. Homebrew 0.27.1 and OSV 0.27.1 use unprefixed release numbers."
+    },
+    {
+      "formula": {"kind": "formula", "tap": "homebrew/core", "token": "openssl@3"},
+      "coordinate": {"type": "package", "ecosystem": "OSS-Fuzz", "name": "openssl"},
+      "disposition": "approved",
+      "candidateStatus": "unique",
+      "evidence": [
+        {"sourceField": "homebrew.homepage", "rawURL": "https://github.com/openssl/openssl", "normalizedRepository": "https://github.com/openssl/openssl"},
+        {"sourceField": "osv.reference.PACKAGE", "rawURL": "https://github.com/openssl/openssl", "normalizedRepository": "https://github.com/openssl/openssl", "upstreamRecord": "OSV-FIXTURE-OPENSSL"}
+      ],
+      "reviewer": "rob",
+      "reviewedAt": "2026-08-28T00:00:00Z",
+      "rationale": "The versioned Homebrew token is approved independently from its unversioned sibling."
+    },
+    {
+      "formula": {"kind": "formula", "tap": "homebrew/core", "token": "radare2"},
+      "coordinate": {"type": "package", "ecosystem": "OSS-Fuzz", "name": "radare2"},
+      "disposition": "approved",
+      "candidateStatus": "unique",
+      "evidence": [
+        {"sourceField": "homebrew.urls.head.url", "rawURL": "https://github.com/radareorg/radare2.git", "normalizedRepository": "https://github.com/radareorg/radare2"},
+        {"sourceField": "homebrew.urls.stable.url", "rawURL": "https://github.com/radareorg/radare2/archive/refs/tags/6.2.6.tar.gz"},
+        {"sourceField": "homebrew.versions.stable", "value": "6.2.6"},
+        {"sourceField": "osv.affected.ranges.repo", "rawURL": "https://github.com/radareorg/radare2", "normalizedRepository": "https://github.com/radareorg/radare2", "upstreamRecord": "OSV-2022-1137"},
+        {"sourceField": "osv.affected.versions", "value": "6.2.6", "upstreamRecord": "OSV-2022-1137"}
+      ],
+      "reviewer": "codex-advisory-agent",
+      "reviewedAt": "2026-12-16T00:28:51Z",
+      "rationale": "The stable archive comes from https://github.com/radareorg/radare2, the Git range repository of the sole matching OSS-Fuzz project radare2. Homebrew 6.2.6 and OSV 6.2.6 use unprefixed release numbers."
+    },
+    {
+      "formula": {"kind": "formula", "tap": "homebrew/core", "token": "sqlite"},
+      "coordinate": {"type": "package", "ecosystem": "OSS-Fuzz", "name": "sqlite"},
+      "disposition": "approved",
+      "candidateStatus": "unique",
+      "evidence": [
+        {"sourceField": "homebrew.urls.head.url", "rawURL": "https://github.com/sqlite/sqlite.git", "normalizedRepository": "https://github.com/sqlite/sqlite"},
+        {"sourceField": "osv.reference.PACKAGE", "rawURL": "https://github.com/sqlite/sqlite", "normalizedRepository": "https://github.com/sqlite/sqlite", "upstreamRecord": "OSV-FIXTURE-SQLITE"}
+      ],
+      "reviewer": "rob",
+      "reviewedAt": "2026-08-28T00:00:00Z",
+      "rationale": "Exact Homebrew core repository and OSV package coordinate reviewed."
+    },
+    {
+      "formula": {"kind": "formula", "tap": "homebrew/core", "token": "xz"},
+      "coordinate": {"type": "package", "ecosystem": "OSS-Fuzz", "name": "xz"},
+      "disposition": "approved",
+      "candidateStatus": "unique",
+      "evidence": [
+        {"sourceField": "homebrew.urls.head.url", "rawURL": "https://github.com/tukaani-project/xz.git", "normalizedRepository": "https://github.com/tukaani-project/xz"},
+        {"sourceField": "osv.reference.PACKAGE", "rawURL": "https://github.com/tukaani-project/xz", "normalizedRepository": "https://github.com/tukaani-project/xz", "upstreamRecord": "OSV-FIXTURE-XZ"}
+      ],
+      "reviewer": "rob",
+      "reviewedAt": "2026-08-28T00:00:00Z",
+      "rationale": "Exact Homebrew core repository and OSV package coordinate reviewed."
+    }
+  ]
+}

@@ -1,0 +1,11 @@
+.export-page {
+  max-width: 56rem;
+}
+.export-page__job {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+.export-page__job p {
+  margin: 0;
+}

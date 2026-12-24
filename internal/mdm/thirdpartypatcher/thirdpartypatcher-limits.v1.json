@@ -1,0 +1,13 @@
+{
+  "formatVersion": 1,
+  "titles": 200,
+  "labelBytes": 64,
+  "textBytes": 256,
+  "delayDays": 90,
+  "settingsBytes": 65536,
+  "profileBytes": 131072,
+  "revisionItems": 50,
+  "targetPreviewItems": 200,
+  "deferralMinutes": 10080,
+  "deadlineDays": 6
+}

@@ -1,0 +1,29 @@
+{
+  "id": "sc-15-external-intelligence-macos",
+  "rows": [
+    "SC-15"
+  ],
+  "description": "External intelligence declaration for a supervised Mac.",
+  "kind": "declaration",
+  "target": {
+    "os": "macOS",
+    "osVersion": "26.4",
+    "channel": "device",
+    "enrollment": "supervised",
+    "scope": "system",
+    "platform": "macos",
+    "modelFamily": "Mac",
+    "supervisionKnown": true,
+    "supervised": true,
+    "ade": false
+  },
+  "declaration": {
+    "class": "configuration",
+    "type": "com.apple.configuration.external-intelligence.settings",
+    "payload": {
+      "AllowSignIn": true,
+      "Enabled": true
+    }
+  },
+  "expect": "accept"
+}

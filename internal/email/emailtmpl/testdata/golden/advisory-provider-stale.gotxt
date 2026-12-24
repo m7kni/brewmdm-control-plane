@@ -1,0 +1,13 @@
+advisory-provider-stale status
+
+advisory-provider-stale summary
+
+Object: advisory-provider-stale-object
+Occurred: 30 Aug 2026, 12:00 UTC
+
+Review advisory-provider-stale: https://control.example.test/advisory-provider-stale
+
+No state was changed by this notification.
+
+Sent by the BrewMDM control plane at https://control.example.test.
+

@@ -1,0 +1,93 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="524" viewBox="0 0 480 524" role="img" aria-labelledby="title description">
+<!-- Generated from source/ by brewmdm-docs scripts/render_diagram.py; do not edit.
+     Embedded font: subset of Space Grotesk, (c) 2020 The Space Grotesk Project
+     Authors, SIL Open Font License 1.1, https://openfontlicense.org -->
+<title id="title">Operation lifecycle</title>
+<desc id="description">A target starts as queued and becomes offered, then acknowledged. An offered target returns to queued if its lease is returned before the start. An acknowledged target becomes running when the start is admitted, or cancelled if it is cancelled before the start. A running target ends as succeeded when the result is accepted, or failed when a failure is recorded.</desc>
+<style>@font-face{font-family:"Space Grotesk";font-weight:400 600;src:url(data:font/woff2;base64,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) format("woff2")}
+svg{--ground:#f2f7f7;--rule:#d0e2e2;--card:#fff;--ink:#102e2e;--soft:#405d5d;--line:#667f79;
+--main:#00645c;--teal:#003f40;--on:#fff;--onsoft:#d6efeb;--mint:#d3f3ec;--amber:#fff0d6;--amberline:#b4792b}
+@media (prefers-color-scheme:dark){svg{--ground:#07191c;--rule:#25484b;--card:#1b3439;--ink:#f6fcf3;
+--soft:#b4cdc8;--line:#7b9993;--main:#65e6cb;--teal:#8cebd2;--on:#003532;--onsoft:#003532;
+--mint:#143d3d;--amber:#462f16;--amberline:#ffbf47}}
+text{font-family:"Space Grotesk",system-ui,sans-serif;fill:var(--ink);text-anchor:middle}
+.t{font-size:15px;font-weight:600}.s{font-size:13px;font-weight:600}.d{font-size:13px;fill:var(--soft)}.l{font-size:13px}
+.f{font-size:13px;font-weight:600;text-anchor:start;fill:var(--soft)}
+.ground{fill:var(--ground);stroke:var(--rule)}
+.frame{fill:none;stroke:var(--line);stroke-width:1.5}
+.box{fill:var(--card);stroke:var(--line);stroke-width:1.25}
+.accent .box{fill:var(--mint);stroke:var(--main)}.core .box{fill:var(--teal);stroke:var(--teal)}
+.core .t,.core .s{fill:var(--on)}.core .d{fill:var(--onsoft)}
+.trust .box{fill:var(--amber);stroke:var(--amberline)}
+.store .box{stroke:var(--main);stroke-width:2.5}
+.start{fill:var(--ink)}.life{stroke:var(--line);stroke-dasharray:3 5}
+.e{fill:none;stroke:var(--line);stroke-width:1.75}.e.main{stroke:var(--main);stroke-width:2.5}
+.e.trust{stroke:var(--amberline)}.e.dashed{stroke-dasharray:6 5}
+.h{fill:none;stroke:var(--ground);stroke-width:7}
+.m{fill:var(--line)}.m.main{fill:var(--main)}.m.trust{fill:var(--amberline)}
+.mask{fill:var(--ground)}
+</style>
+<defs>
+<marker id="plain" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path class="m plain" d="M0 0 10 5 0 10z"/></marker>
+<marker id="main" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path class="m main" d="M0 0 10 5 0 10z"/></marker>
+<marker id="trust" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path class="m trust" d="M0 0 10 5 0 10z"/></marker>
+<marker id="dashed" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path class="m dashed" d="M0 0 10 5 0 10z"/></marker>
+</defs>
+<rect class="ground" x=".5" y=".5" width="479" height="523" rx="16"/>
+<path class="h" d="M121 38L121 66"/>
+<path class="e plain" d="M121 38L121 66" marker-end="url(#plain)"/>
+<path class="h" d="M121 110L121 156"/>
+<path class="e plain" d="M121 110L121 156" marker-end="url(#plain)"/>
+<path class="h" d="M211 178L254 178Q262 178 262 170L262 96Q262 88 254 88L211 88"/>
+<path class="e dashed" d="M211 178L254 178Q262 178 262 170L262 96Q262 88 254 88L211 88" marker-end="url(#dashed)"/>
+<path class="h" d="M121 200L121 246"/>
+<path class="e plain" d="M121 200L121 246" marker-end="url(#plain)"/>
+<path class="h" d="M121 290L121 346"/>
+<path class="e main" d="M121 290L121 346" marker-end="url(#main)"/>
+<path class="h" d="M211 268L351 268Q359 268 359 276L359 320"/>
+<path class="e plain" d="M211 268L351 268Q359 268 359 276L359 320" marker-end="url(#plain)"/>
+<path class="h" d="M121 390L121 460"/>
+<path class="e main" d="M121 390L121 460" marker-end="url(#main)"/>
+<path class="h" d="M211 381.2L351 381.2Q359 381.2 359 389.2L359 460"/>
+<path class="e plain" d="M211 381.2L351 381.2Q359 381.2 359 389.2L359 460" marker-end="url(#plain)"/>
+<circle class="start" cx="121" cy="29" r="9"/>
+<g class="plain">
+<rect class="box" x="31" y="66" width="180" height="44" rx="12"/>
+<text class="t" x="121" y="93">queued</text>
+</g>
+<g class="plain">
+<rect class="box" x="31" y="156" width="180" height="44" rx="12"/>
+<text class="t" x="121" y="183">offered</text>
+</g>
+<g class="plain">
+<rect class="box" x="31" y="246" width="180" height="44" rx="12"/>
+<text class="t" x="121" y="273">acknowledged</text>
+</g>
+<g class="core">
+<rect class="box" x="31" y="346" width="180" height="44" rx="12"/>
+<text class="t" x="121" y="373">running</text>
+</g>
+<g class="trust">
+<rect class="box" x="269" y="320" width="180" height="44" rx="12"/>
+<text class="t" x="359" y="347">cancelled</text>
+</g>
+<g class="accent">
+<rect class="box" x="31" y="460" width="180" height="44" rx="12"/>
+<text class="t" x="121" y="487">succeeded</text>
+</g>
+<g class="trust">
+<rect class="box" x="269" y="460" width="180" height="44" rx="12"/>
+<text class="t" x="359" y="487">failed</text>
+</g>
+<rect class="mask" x="238.3" y="115" width="103.3" height="36" rx="4"/>
+<text class="l" x="290" y="129">Lease returned</text>
+<text class="l" x="290" y="145">before start</text>
+<rect class="mask" x="70.1" y="308" width="101.7" height="20" rx="4"/>
+<text class="l" x="121" y="322">Start admitted</text>
+<rect class="mask" x="284.1" y="283" width="149.8" height="20" rx="4"/>
+<text class="l" x="359" y="297">Cancelled before start</text>
+<rect class="mask" x="65.1" y="415" width="111.7" height="20" rx="4"/>
+<text class="l" x="121" y="429">Result accepted</text>
+<rect class="mask" x="303.6" y="415" width="110.7" height="20" rx="4"/>
+<text class="l" x="359" y="429">Failure recorded</text>
+</svg>

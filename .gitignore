@@ -1,0 +1,62 @@
+# If you prefer the allow list template instead of the deny list, see community template:
+# https://github.com/github/gitignore/blob/main/community/Golang/Go.AllowList.gitignore
+#
+# Binaries for programs and plugins
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Test binary, built with `go test -c`
+*.test
+
+# Code coverage profiles and other test artifacts
+*.out
+coverage.*
+*.coverprofile
+profile.cov
+
+# Dependency directories (remove the comment below to include it)
+# vendor/
+
+# Go workspace file
+go.work
+go.work.sum
+
+# env file
+.env
+.data/
+.private-dependencies/
+# Old worktrees can still hold the retired remote gate's staging directory, with the private
+# protocol module and a bundle of its history: never commit it.
+.gaterun/
+docs/superpowers/
+web/node_modules/
+spec/node_modules/
+web/.tmp-adherence-*/
+web/*.tsbuildinfo
+web/screenshots/
+web/test-results/
+web/playwright-report/
+web/playwright-timing.txt
+# The console bundle is built by just build-web and at image build, never committed.
+/internal/webui/dist/
+
+# Editor/IDE
+# .idea/
+# .vscode/
+
+# codex run artefacts: charters, launch files, run records
+codex/
+
+# Everything under .claude/ is per-machine state (worktrees, scheduler locks, settings.local.json)
+# except the contributor kit's skills.
+.claude/*
+!.claude/skills/
+
+# pi coding agent per-repo config (loop-pi preflight requires it ignored)
+.pi/
+
+# Local pinned developer tools installed by just recipes (e.g. gremlins)
+.tools/

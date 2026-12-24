@@ -1,0 +1,82 @@
+package targetplatform
+
+import (
+	"context"
+	"slices"
+
+	"github.com/jackc/pgx/v5"
+)
+
+// SkipReasonPlatform is why a group's device was left out of an action its
+// platform does not take.
+const SkipReasonPlatform = "platform-unsupported"
+
+// Skipped is a group member an action left out, and why.
+type Skipped struct {
+	EndpointID string `json:"endpointId"`
+	Reason     string `json:"reason"`
+}
+
+// DropLinux returns the targets that are not Linux devices, in their order. A
+// selection of Linux devices alone has nothing left and returns ErrLinux.
+func DropLinux(ctx context.Context, tx pgx.Tx, targets []string) ([]string, error) {
+	linux, err := queryIDs(ctx, tx, `SELECT id::text FROM managed_endpoints WHERE id=ANY($1::uuid[]) AND platform='linux'`, targets)
+	if err != nil {
+		return nil, err
+	}
+	kept := slices.DeleteFunc(slices.Clone(targets), func(target string) bool { return slices.Contains(linux, target) })
+	if len(targets) != 0 && len(kept) == 0 {
+		return nil, ErrLinux
+	}
+	return kept, nil
+}
+
+// SkippedInGroup names the Linux members of one group revision. The revision's
+// membership does not change, so a later read gives the same answer.
+func SkippedInGroup(ctx context.Context, tx pgx.Tx, groupID string, revision uint64) ([]Skipped, error) {
+	linux, err := queryIDs(ctx, tx, `SELECT member.endpoint_id::text FROM device_group_memberships AS member
+		JOIN managed_endpoints AS endpoint ON endpoint.id=member.endpoint_id AND endpoint.platform='linux'
+		WHERE member.group_id=$1 AND member.revision=$2 ORDER BY member.endpoint_id`, groupID, revision)
+	if err != nil {
+		return nil, err
+	}
+	var skipped []Skipped
+	for _, id := range linux {
+		skipped = append(skipped, Skipped{EndpointID: id, Reason: SkipReasonPlatform})
+	}
+	return skipped, nil
+}
+
+// SkippedAmong is SkippedInGroup for a list of devices rather than a group.
+func SkippedAmong(ctx context.Context, tx pgx.Tx, targets []string) ([]Skipped, error) {
+	linux, err := queryIDs(ctx, tx, `SELECT id::text FROM managed_endpoints WHERE id=ANY($1::uuid[]) AND platform='linux' ORDER BY id`, targets)
+	if err != nil {
+		return nil, err
+	}
+	var skipped []Skipped
+	for _, id := range linux {
+		skipped = append(skipped, Skipped{EndpointID: id, Reason: SkipReasonPlatform})
+	}
+	return skipped, nil
+}
+
+// SkippedActive is SkippedInGroup for an action that goes to the whole fleet.
+func SkippedActive(ctx context.Context, tx pgx.Tx) ([]Skipped, error) {
+	linux, err := queryIDs(ctx, tx, `SELECT id::text FROM managed_endpoints WHERE status='active' AND platform='linux' ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	var skipped []Skipped
+	for _, id := range linux {
+		skipped = append(skipped, Skipped{EndpointID: id, Reason: SkipReasonPlatform})
+	}
+	return skipped, nil
+}
+
+func queryIDs(ctx context.Context, tx pgx.Tx, query string, arguments ...any) ([]string, error) {
+	rows, err := tx.Query(ctx, query, arguments...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}

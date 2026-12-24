@@ -1,0 +1,96 @@
+.governance-page,
+.governance-form {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.governance-page > *,
+.governance-page .ui-panel > *,
+.governance-page .stated-retention {
+  min-width: 0;
+}
+.governance-retention-settings {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.governance-retention-settings h3,
+.governance-retention-settings p {
+  margin: 0;
+}
+.governance-page .ui-table-wrap,
+.governance-page .stated-retention__table-wrap {
+  max-width: 100%;
+}
+.governance-admission-state {
+  min-width: 12rem;
+}
+.governance-admission-state p {
+  margin: var(--space-2) 0 0;
+  color: var(--color-fg-soft);
+  /* Explanations must not push the retry column out of the table viewport. */
+  white-space: normal;
+}
+
+.governance-page .ui-machine-value {
+  font-variant-numeric: tabular-nums;
+}
+
+.governance-form__partial {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  background: var(--console-status-warn-bg);
+  border: var(--console-hairline) solid var(--color-status-warn);
+  border-radius: var(--radius-container);
+}
+
+.governance-form__partial p {
+  margin: 0;
+  color: var(--color-fg-soft);
+}
+
+.governance-summary,
+.governance-form__grid {
+  display: grid;
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(var(--console-column-min), 1fr)
+  );
+  gap: var(--space-3);
+}
+
+.governance-summary {
+  margin: 0;
+}
+
+.governance-summary div {
+  padding: var(--space-3);
+  background: var(--color-bg-hover);
+  border-radius: var(--radius-control);
+}
+
+.governance-summary dt {
+  color: var(--color-fg-soft);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+  text-transform: uppercase;
+}
+
+.governance-summary dd {
+  margin: var(--space-1) 0 0;
+}
+
+.governance-form input {
+  min-height: var(--space-8);
+  padding: var(--space-2);
+  color: var(--color-fg-default);
+  background: var(--color-bg-surface);
+  border: var(--console-hairline) solid var(--color-border-default);
+  border-radius: var(--radius-control);
+}
+
+.governance-form__error {
+  color: var(--color-status-fail);
+}

@@ -1,0 +1,384 @@
+---
+kind: guide
+reader: operator
+---
+
+# Choose a software delivery path
+
+Choose a delivery path by what you want to change. Homebrew policy controls
+which Homebrew operations a Mac may run. Signed packages and Apps and Books use Apple MDM to
+deliver software. [App Auto-Patch](../../device-administration.md#third-party-patcher-profile)
+updates apps already on a Mac.
+
+## Decide a request
+
+Open **Software > Requests**. Check which kind of request you have before
+approving it. On a Mac's **Software** tab you can also see **Self-service
+requests** for signed packages and **App Store requests** for that Mac.
+Use **View managed app requests** to return to the decisions.
+
+### Homebrew catalogue and requests
+
+Start in **Software > Packages** to inspect what devices report. Catalogue
+metadata and [availability by platform](../homebrew-management/index.md#check-package-availability) help you decide what to allow, but neither proves
+that a package is installed. Look at the device's accepted inventory for that.
+
+**Approve** saves a policy proposal. If you can activate policy, **Approve
+and activate** also changes what future operations can admit. Check the
+fleet revision before confirming. If it changed, refresh and review again.
+Neither action queues an install. See [Homebrew policy enforcement](../../homebrew-policy-enforcement.md).
+
+### Signed packages and App Store apps
+
+For a signed package, [check the offer](#managed-package-self-service).
+Approval can start an install on one Mac. For an [Optional App Store app](#optional-apps-and-the-management-app),
+the assignment already gives permission.
+
+## Managed signed macOS packages
+
+Start in **Library > Signed packages** when you want a repeatable MDM delivery
+of a signed `.pkg`. Admission verifies the installer against a trusted publisher
+and saves an immutable revision. Approval applies to that exact revision;
+promotion makes an approved revision the one that following assignments use.
+None of these steps alone queues an install.
+
+Assign a Mac or device group to a fixed approved revision or let it follow the
+promoted revision. Use **Reconcile now** to evaluate delivery. Conflicting
+assignments queue nothing. Reconciliation uses fresh app inventory to decide
+whether delivery is needed; it does not downgrade a Mac. A directly imported
+PKG with a stable, versioned vendor URL can be delivered from that URL. For an
+upload or a [vendor ZIP import](../../mdm-enterprise-applications.md#import-a-vendor-zip),
+the catalogue hosts the verified PKG. For a one-off delivery that does not use
+the catalogue, see [Deliver a package from the console](../../mdm-enterprise-applications.md#deliver-a-package-from-the-console).
+
+Each item has one **delivery route**, and only that route acts on it. **Install
+command** (the default) covers assignments, one-off installs and companion
+self-service. **Apple declaration** covers the system install view.
+**App Auto-Patch** reserves the title for the patcher. You still need to
+assign the patcher separately. To change routes, withdraw assignments and
+self-service offers, detach scripts and wait for any install or patcher
+withdrawal to finish. Choose **Change delivery route** on the item.
+Withdrawing a package assignment leaves installed software in place.
+
+### Check for a release
+
+BrewMDM checks vendor metadata on a schedule for built-in titles with a
+reviewed source. Use **Check upstream version** for a fresh check. Finding
+a version does not download or approve an installer.
+
+Under **Curated import policy**, check the policy before choosing **Check
+and import latest release**. **Manual approval** stages the revision for
+review. Once you have promoted a verified revision, **Follow latest verified
+release** can approve and promote a strictly newer verified import. Check
+which assignments follow promotion before you enable it.
+
+### Run package scripts
+
+On an item delivered by install command, open **Scripts** and choose
+**Change scripts**. You need permission to manage software and to read and
+manage scripts. Only active library scripts that run as root are available.
+
+1. Choose a script for **Before install**, **After install** or **Uninstall**.
+2. Read the version shown below each choice. Check its interpreter, time-out,
+   parameters and commands. If a version cannot be read, choose **Try again**.
+3. Choose **Approve and save**. If the script changes, approve the new version
+   here before the package can run it.
+
+BrewMDM sends the package only when the first script ends with exit code 0.
+The second runs after inventory shows the new version. The assignment is
+complete when that script also succeeds. A failed script is tried again like
+a failed delivery. **Retry script** allows more attempts without sending the
+package again. The Mac needs a BrewMDM agent that can run scripts.
+
+One-off and self-service installs run the same scripts in the same order. Each
+script gets one try there. **Asked for on one Mac** on the item shows how each
+install went, and to try again you ask again.
+
+An item can also have an **uninstall** script. To run it, open the Mac's MDM record and
+choose **Configuration**. Under **Signed package delivery > Install from catalogue**,
+select the **Catalogue title** and choose **Uninstall**. You need
+`software.manage`. The Mac must not be assigned the title, or BrewMDM would install
+it again. The uninstall is done when the Mac no longer reports the app.
+
+Read a delivery's queue entry, device acknowledgement and inventory verification
+separately. An acknowledgement does not establish installation. Verification
+checks the expected app and version in the Mac's inventory; it is not a read-back
+of the installer bytes.
+
+### Managed-package self-service
+
+On a signed package item, use **Self-service** to offer a deliverable revision
+to a device group. An offer is not an assignment: nothing is queued just because
+a device belongs to the group. On an eligible Mac, open **Software Catalogue**
+in the companion and choose **Signed packages**. The companion submits the
+request through the daemon; the control plane delivers the package through MDM.
+
+In **Software > Requests**, look under **Managed app requests**. Unlike a
+Homebrew catalogue approval, this decision concerns an install on the requesting
+Mac, not a policy proposal. Check the enrolment before approving. Use **Refresh**
+to see new device evidence without leaving the page. Only installed app
+inventory can confirm an install. The request ID matches the subject on
+its request and decision audit entries.
+
+An offer without approval pins an approved revision and lets an eligible Mac's
+request proceed without another operator decision. Treat the group's membership
+as part of delivery authority. See the [operator guide's protected-group rules](../../device-administration.md#endpoint-secrets-and-device-groups)
+before delegating membership or device correlation, and withdraw the offer when
+that standing authority should end.
+
+For companion self-service, leave the Mac enrolment field blank when
+creating the offer. Entering an enrolment selects Apple's system view.
+
+### Offer a signed package in Apple's system install view
+
+You need a supervised Mac running macOS 26.4 or later with declarative management
+enabled. BrewMDM does not supply the management app. Deploy one as a required
+managed app before offering packages. Its developer needs Apple's **Managed App
+Installation UI** entitlement for [ManagedAppDistribution](https://developer.apple.com/documentation/managedappdistribution).
+The app must display [ManagedPackageView](https://developer.apple.com/documentation/managedappdistribution/managedpackageview).
+
+1. In **Settings** under **Management app**, enter the app's bundle ID. This
+   lets BrewMDM check the Mac's report. It does not install the app or set
+   `RequiredAppIDForMDM`, which takes a numeric App Store ID.
+2. On the signed package item, choose **Apple declaration** as the delivery
+   route. Under **Self-service**, select a group containing the Mac, pin an
+   approved revision and choose **Install when a Mac asks (pinned revision only)**.
+3. Enter the Mac enrolment ID. Check both the Mac's eligibility and the
+   management app status. If the app is missing from the current report,
+   check the bundle ID and confirm that the app is installed and managed.
+   The report cannot verify the app's entitlement.
+4. Choose **Offer in self-service**. Only that Mac receives the declaration.
+   To renew an expired offer, select the same group, revision and Mac and
+   choose **Refresh system install offer**. This keeps the same version.
+
+Open the management app on the Mac to check that the package appears.
+Use [Apple's system view](https://developer.apple.com/documentation/devicemanagement/displaying-managed-apps-and-packages)
+to start installation and watch progress. In the device record, check
+**Configuration > Declarative device management** for `package.list` and
+the management app's `app.managed.list` status. An `optional` report alone
+cannot confirm discovery, installation or an update. Withdrawing the offer
+leaves the installed app in place and may leave an installation in progress.
+
+## Configure the management app on iPhone and iPad
+
+The app for iPhone and iPad has no sign-in and no address field. It learns its
+server from managed app configuration, which BrewMDM builds itself.
+
+1. Deploy the app to the devices as a required app with Apps and Books.
+2. In **Settings** under **Management app**, enter the app's bundle ID.
+3. To name it in new account-driven enrolment profiles, also enter the
+   [App Store ID](../../mdm-enrolment-profile.md#name-the-management-app-at-account-driven-enrolment).
+   This leaves existing enrolments unchanged.
+
+On every iPhone and iPad that has the app managed, the app's configuration then
+carries `ServerURL`, the configured device origin, and `OrganisationName`, the
+organisation name from **Settings**. A key with no value is left out. If you
+give the same app a configuration of your own in the Library, your keys are
+kept and BrewMDM's two keys win a clash. A change to the origin or the
+organisation name reaches enrolled devices at their next check-in, without
+re-enrolment. A Mac and a device without the app receive nothing.
+
+## Apps and Books
+
+Use **Settings > Setup > Set up Apps and Books** to register a dedicated Apple
+location as Owner. Use the token for that location only if another management
+service is not using it. The token is sealed and is not shown again. Use
+**Register a location**, then **Check token with Apple**. Verify the location
+before you choose **Register location**.
+
+### Assign to one device
+
+1. Open the device's **Software** tab. Under **Apps and Books installs**,
+   choose **Assign an app to this device**.
+2. In **Library > Apps**, choose **View details** for the app. Check the
+   selected device under **Direct device assignment**.
+3. Review **Automatic updates** and choose **Assign to this device**. This
+   requests a device licence and a Required install. Check the result on
+   the device's **Apps and Books installs** panel.
+
+**Withdraw direct assignment** leaves group assignments in place. If the
+last assignment goes, the app can disappear. For a command install with
+**Remove when unassigned** saved, use **Review withdrawal and uninstall**
+to check and confirm removal separately.
+
+### Assign to groups
+
+In **Library > Apps**, open **View details** for an app, select the groups
+and choose the install mode.
+For a new eligible **Required** assignment,
+**Allocate device licences for these groups** is selected.
+Clear it before saving if you want to use only licences
+already assigned to devices. An untouched choice turns off when you switch to
+**Optional**. Optional assignments can still allocate licences if you select the
+option yourself. Changing the mode does not replace an explicit or saved licence
+choice. Direct API calls do not get this console default.
+
+With allocation on, BrewMDM requests a licence for each eligible device,
+including devices that join the groups later. It retries failed licence requests
+within a bound. With allocation off, the assignment uses only licences already
+assigned to devices.
+
+An eligible device is an iPhone, iPad or Mac with a device enrolment (not a User
+Enrollment), a serial number no other enrolled device shares, and the right to
+install apps. The app must be device-assignable and revocable in Apple Business
+Manager or Apple School Manager, and Apple must list the device's platform for
+it: iOS for an iPhone or iPad, macOS for a Mac. An iPhone or iPad app that Apple
+lists only for iOS gets no licence on a Mac.
+
+A personal iPhone or iPad under User Enrollment gets one app only: the management
+app named in Settings, as **Required**, from a licence assigned to the person's
+Managed Apple Account.
+
+On each catalogue refresh the server learns the app's bundle identifier from
+Apple and waits for a confirmed device licence for either install mode.
+
+- **Required** installs automatically on an eligible device. The server uses
+  an `app.managed` declaration when the device supports it, and otherwise
+  uses the InstallApplication command. Required wins if both modes apply.
+- **Optional** publishes an `app.managed` declaration for a user to install
+  from Apple's system view. The server does not send InstallApplication as a
+  fallback. Before offering an app, distribute a management app with Apple's
+  Managed App Installation UI entitlement that displays `ManagedAppView`.
+  Check the entitlement with the app developer. BrewMDM cannot verify it.
+
+### Automatic updates
+
+Each assigned group, and each direct device assignment, has an **Automatic
+updates** choice. It is **Always on** unless you change it.
+
+| Choice                              | What the device does              |
+| ----------------------------------- | --------------------------------- |
+| Always on                           | Updates the app by itself         |
+| Use the device's App Store settings | Follows the setting on the device |
+| Always off                          | Never updates the app by itself   |
+
+BrewMDM sends the choice with an app's `app.managed` declaration to iOS, iPadOS,
+macOS and visionOS 26 or later. Earlier releases, and apps installed by command,
+get no automatic update choice.
+
+An app that a device already has gets a changed choice too. BrewMDM revises the
+app's declaration during regular maintenance, a batch of devices at a time, and
+leaves an app that already has the right setting alone.
+
+**A device may then install the app again, and the app may lose the data it keeps
+there.** Apple does not say whether that data stays. The console shows how many
+devices a change reaches before you save it. A device can also get another choice
+when its groups change, without that question.
+
+If more than one assignment covers an app on a device, a direct assignment
+decides. Otherwise **Always on** wins over the App Store settings, and those win
+over **Always off**.
+
+An update can take more than a day. The device checks about once every 24 hours,
+then waits for a good time to install. An iPhone or iPad updates an app while it
+is locked, so a wall display that never locks may update late or not at all. On a
+Mac, the person is asked to quit the app if needed.
+
+The assignment's device list and the device's own **Apps and Books installs**
+panel show the version the device last reported, and whether an update is
+available, waiting for the person, in progress or failed. A device that has
+accepted the declaration has not necessarily updated the app. In a managed app
+configuration you write yourself, a pinned version turns automatic updates off.
+
+### Optional apps and the management app
+
+An Optional app is invisible on an iPhone or iPad until the management app is
+installed there. When a device has an Optional offer, its **Apps and Books
+installs** panel says whether the management app named in **Settings** under
+**Management app** is missing from the device's current managed app report.
+The asset's device evidence counts the targeted iPhones and iPads in the same
+state and links to them. The message is advice: an Optional assignment is never
+refused for it, and the offer appears once the app arrives. Name the app in
+Settings, or assign it to the device as **Required**.
+
+Under **Managed app configuration and credentials**, select a group and choose
+whether to keep, assign or clear coverage for the app's Library configuration.
+Use **App configurations** to prepare the app's Library configuration first.
+Removing the app assignment does not clear that coverage. To clear it, save the
+clear choice before removing the group. Other coverage still applies.
+
+For credential references, use the identifiers supplied by the app developer
+and choose existing Library credential assets that already cover the devices.
+Eligible devices receive references in the managed app declaration, not
+credential values. The devices fetch the assets separately through their
+assigned declarations. Credential references have no Settings fallback, and
+BrewMDM does not fall back to Settings for the Library configuration of a
+declaratively managed app. Saving these choices does not confirm delivery or
+installation. **Add a managed app** and **Add a credential asset** still open the
+raw declaration builder.
+
+On a Mac, an Optional app also appears in **Software Catalogue** in the
+companion, and a person can ask for it there. The assignment is the approval, so
+no one decides the request. BrewMDM then treats the app as Required on that Mac
+only, assigns the licence if the assignment allocates licences, and installs it.
+A request is held while App Auto-Patch updates the same app on that Mac. To see
+who asked and what happened, look under **App Store requests** in **Software >
+Requests** or on the device's page. Taking the app away from the group ends a
+request that is still open.
+
+The assignment's device list distinguishes a command acknowledgement from
+`app.managed.list` evidence. An optional offer is not an install. Once the
+app is reported as managed, the list shows it as installed and shows any
+update state the device reports separately. An update failure is not an
+install failure. A device that already has another declaration for the same
+app waits until that declaration is removed. Re-enrolment can send a required
+install command again for the new device authentication generation.
+
+An optional offer needs iOS or iPadOS 17.2 or later, because Apple shows
+optional apps only from that release. BrewMDM does not publish the offer to an
+iPhone or iPad on an earlier release. The device's row says "Optional apps need
+iOS 17.2 or later", and the assignment's device list counts the devices held
+back. When the device reports 17.2 or later, the offer is published at the next
+evaluation with no action from you. A required assignment is not held back.
+
+### Withdraw a group assignment
+
+When a device leaves the assignment's groups, or the assignment is removed, a
+licence the assignment allocated is released and any other licence stays
+assigned. An app sent as a command stays installed, unless the assignment has
+**Remove when unassigned** on. This is off for new assignments. Turning it
+on can delete local app data without another prompt when a group rule
+stops matching. To keep a command-installed app, clear the option and
+save before removing the group.
+
+**Remove when management is removed** applies to future install commands
+only. Every assignment covering the device must opt in.
+
+An app sent as a declaration
+loses its declaration, and Apple removes a declaratively managed app when its
+declaration is removed. That is also how you remove such an app: uninstalling
+from **Library > Apps** refuses while an assignment of the app covers the device,
+and names the group to change. An assignment, declaration or licence change for a
+different app does not block an uninstall once Apple has confirmed that app's
+bundle identifier. A licence Apple confirms as
+assigned is still not an installation observation. Do not use the licence count
+as a device inventory count.
+
+### Uninstall a managed app
+
+**Removing the app can delete its local data. Reinstalling the app does not
+restore that data.** Check whether anyone needs to keep it before you confirm.
+
+An Owner or Admin with `device.destructive` can request a separate uninstall.
+This leaves assignments and licences in place. A Required or Optional
+assignment can block the uninstall.
+
+1. In **Library > Apps**, choose **Uninstall managed app** and enter the
+   **App bundle identifier**.
+2. For **One device**, enter its **MDM enrolment ID**. For **Device group**,
+   select the group or enter its ID if the picker is unavailable.
+3. Choose **Review devices**. For a group, expand **Reviewed enrolments**
+   and check the list before choosing **Request uninstall**.
+4. Read **Managed app removal results**. BrewMDM first asks each device
+   whether it manages the app. A pending check does not mean the app is gone.
+
+For a signed package, use its [uninstall script](#managed-signed-macos-packages) instead.
+
+### Renew an Apps and Books token
+
+Download a fresh content token for the same location in Apple Business Manager
+or Apple School Manager. As an Owner, go to **Settings > All settings > Apps and Books** and
+choose **Renew token** on that location. Confirm in your current session if
+asked. Do not register the location again: renewal keeps its assignments and
+licence history. If the first catalogue refresh cannot reach Apple, the server
+keeps the last observation and tries again on its normal schedule.

@@ -1,0 +1,41 @@
+{
+  "id": "sc-07-notifications-macos",
+  "rows": [
+    "SC-07",
+    "P-03"
+  ],
+  "description": "Per-app notification settings on macOS.",
+  "kind": "profile",
+  "target": {
+    "os": "macOS",
+    "osVersion": "26.4",
+    "channel": "device",
+    "enrollment": "supervised",
+    "scope": "system",
+    "platform": "macos",
+    "modelFamily": "Mac",
+    "supervisionKnown": true,
+    "supervised": true,
+    "ade": false
+  },
+  "payloads": [
+    {
+      "type": "com.apple.notificationsettings",
+      "content": {
+        "NotificationSettings": [
+          {
+            "AlertType": 0,
+            "BadgesEnabled": true,
+            "BundleIdentifier": "com.example.parity.application",
+            "CriticalAlertEnabled": false,
+            "NotificationsEnabled": true,
+            "ShowInLockScreen": true,
+            "ShowInNotificationCenter": true,
+            "SoundsEnabled": true
+          }
+        ]
+      }
+    }
+  ],
+  "expect": "accept"
+}

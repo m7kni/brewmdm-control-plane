@@ -1,0 +1,110 @@
+.release-actions,
+.release-ring__heading,
+.release-filters,
+.release-filters__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.release-ring__heading {
+  justify-content: space-between;
+}
+
+.releases-page__partial,
+.release-ring__heading h3,
+.release-ring__ratio,
+.release-history p,
+.release-history__empty {
+  margin: 0;
+}
+
+.release-ring__ratio,
+.release-history__empty,
+.release-history li p:not(:first-child) {
+  color: var(--color-fg-soft);
+  line-height: 1.5;
+}
+
+.releases-page__partial {
+  padding: var(--space-3);
+  color: var(--color-fg-default);
+  background: var(--color-bg-hover);
+  border: var(--console-hairline) solid var(--color-border-default);
+  border-radius: var(--radius-control);
+}
+
+.release-filters {
+  align-items: end;
+  padding: var(--space-4);
+  background: var(--color-bg-hover);
+  border: var(--console-hairline) solid var(--color-border-default);
+  border-radius: var(--radius-container);
+}
+
+.release-filters input,
+.release-filters select {
+  inline-size: 100%;
+  padding: var(--space-2);
+  color: var(--color-fg-default);
+  background: var(--color-bg-surface);
+  border: var(--console-hairline) solid var(--color-border-default);
+  border-radius: var(--radius-control);
+}
+
+.release-rings {
+  display: grid;
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(var(--console-column-min), 1fr)
+  );
+  gap: var(--space-4);
+}
+
+.release-ring {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  background: var(--color-bg-hover);
+  border: var(--console-hairline) solid var(--color-border-default);
+  border-radius: var(--radius-container);
+}
+
+.release-ring__counts {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: var(--space-3);
+  margin: 0;
+}
+
+.release-ring__counts dt {
+  color: var(--color-fg-soft);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-semibold);
+}
+
+.release-ring__counts dd {
+  margin: var(--space-1) 0 0;
+  color: var(--color-fg-default);
+}
+
+.release-history {
+  display: grid;
+  gap: var(--space-3);
+  padding-inline-start: var(--space-5);
+  margin: 0;
+}
+
+.release-history li {
+  display: grid;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  background: var(--color-bg-hover);
+  border: var(--console-hairline) solid var(--color-border-default);
+  border-radius: var(--radius-control);
+}
+
+.releases-page__back {
+  inline-size: fit-content;
+}

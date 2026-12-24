@@ -1,0 +1,10 @@
+{
+  "maximumAttempts": 6,
+  "retryBaseSeconds": 5,
+  "retryMaximumSeconds": 300,
+  "pauseAfterFailedDeliveries": 10,
+  "pauseAfterSeconds": 3600,
+  "fleetDeliveriesPerMinute": 100,
+  "alarmReservePerMinute": 100,
+  "securityReservePerMinute": 100
+}

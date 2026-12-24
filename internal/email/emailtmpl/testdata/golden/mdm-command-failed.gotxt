@@ -1,0 +1,13 @@
+mdm-command-failed status
+
+mdm-command-failed summary
+
+Object: mdm-command-failed-object
+Occurred: 30 Aug 2026, 12:00 UTC
+
+Review mdm-command-failed: https://control.example.test/mdm-command-failed
+
+No state was changed by this notification.
+
+Sent by the BrewMDM control plane at https://control.example.test.
+

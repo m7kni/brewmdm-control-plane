@@ -1,0 +1,5 @@
+{
+  "providerPauseSeconds": 900,
+  "baseBackoffSeconds": 1,
+  "jitterFraction": 0.5
+}

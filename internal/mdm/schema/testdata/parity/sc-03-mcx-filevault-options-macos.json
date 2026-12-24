@@ -1,0 +1,29 @@
+{
+  "id": "sc-03-mcx-filevault-options-macos",
+  "rows": [
+    "SC-03"
+  ],
+  "description": "MCX FileVault option (dontAllowFDEDisable).",
+  "kind": "profile",
+  "target": {
+    "os": "macOS",
+    "osVersion": "26.4",
+    "channel": "device",
+    "enrollment": "supervised",
+    "scope": "system",
+    "platform": "macos",
+    "modelFamily": "Mac",
+    "supervisionKnown": true,
+    "supervised": true,
+    "ade": false
+  },
+  "payloads": [
+    {
+      "type": "com.apple.MCX",
+      "content": {
+        "dontAllowFDEDisable": false
+      }
+    }
+  ],
+  "expect": "accept"
+}

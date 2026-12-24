@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CommandUUID</key>
+	<string>command</string>
+	<key>Status</key>
+	<string>NotNow</string>
+	<key>UDID</key>
+	<string>connect-simulator</string>
+</dict>
+</plist>

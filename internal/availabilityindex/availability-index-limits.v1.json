@@ -1,0 +1,10 @@
+{
+  "formatVersion": 1,
+  "maxEntries": 25000,
+  "maxPayloadBytes": 2097152,
+  "maxIdentityBytes": 256,
+  "maxInputDigests": 32,
+  "maxGeneratorVersionBytes": 64,
+  "staleAfterDays": 30,
+  "expiredAfterDays": 90
+}

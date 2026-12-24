@@ -1,0 +1,34 @@
+.ui-create-drawer[hidden] {
+  display: none;
+}
+.ui-create-drawer {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+}
+.ui-create-drawer__backdrop {
+  position: absolute;
+  inset: 0;
+  background: var(--console-overlay);
+}
+.ui-create-drawer__panel {
+  position: absolute;
+  inset-block: 0;
+  right: 0;
+  width: min(100%, 48rem);
+  overflow: auto;
+  background: var(--color-bg-surface);
+  color: var(--color-fg-default);
+  padding: var(--space-6);
+  box-shadow: var(--console-shadow-lg);
+}
+.ui-create-drawer__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.ui-create-drawer__header button {
+  font: inherit;
+  cursor: pointer;
+}

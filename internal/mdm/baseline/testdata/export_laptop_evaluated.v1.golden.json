@@ -1,0 +1,365 @@
+{
+  "format": "brewmdm.macos-baseline.export.v1",
+  "revision": "2026.10.2",
+  "digest": "sha256:4f50e697f4db69cebe4811b4319df4c6294b0c4be4cb3a0141c161b719750968",
+  "template": "laptop",
+  "bindingRevision": 41,
+  "rows": [
+    {
+      "key": "laptop/app-deployment",
+      "family": "app-deployment",
+      "disposition": "unsupported",
+      "reason": "owned-by-app-install-workload",
+      "route": "none",
+      "state": "unsupported-not-effective"
+    },
+    {
+      "key": "laptop/associated-domains",
+      "family": "associated-domains",
+      "disposition": "supported",
+      "route": "profile",
+      "payloadType": "com.apple.associated-domains",
+      "channel": "device",
+      "placeholders": [
+        "<private-domain>"
+      ],
+      "state": "desired-not-observed"
+    },
+    {
+      "key": "laptop/background-items",
+      "family": "background-items",
+      "disposition": "supported",
+      "route": "profile",
+      "payloadType": "com.apple.servicemanagement",
+      "channel": "device",
+      "placeholders": [
+        "<team-id>"
+      ],
+      "state": "desired-not-observed"
+    },
+    {
+      "key": "laptop/certificate-enrolment",
+      "family": "certificate-enrolment",
+      "disposition": "supported",
+      "route": "profile",
+      "payloadType": "com.apple.security.scep",
+      "channel": "device",
+      "placeholders": [
+        "<credential-ref>",
+        "<server-address>"
+      ],
+      "state": "desired-not-observed"
+    },
+    {
+      "key": "laptop/compliance-policy",
+      "family": "compliance-policy",
+      "disposition": "unsupported",
+      "reason": "compliance-is-not-a-configuration-payload",
+      "route": "none",
+      "state": "unsupported-not-effective"
+    },
+    {
+      "key": "laptop/custom-app-payloads",
+      "family": "custom-app-payloads",
+      "disposition": "unsupported",
+      "reason": "third-party-payload-types-need-schema-and-app-identity",
+      "route": "none",
+      "state": "unsupported-not-effective"
+    },
+    {
+      "key": "laptop/custom-attributes",
+      "family": "custom-attributes",
+      "disposition": "unsupported",
+      "reason": "script-collected-attributes-are-not-a-baseline-payload",
+      "route": "none",
+      "state": "unsupported-not-effective"
+    },
+    {
+      "key": "laptop/disk-encryption",
+      "family": "disk-encryption",
+      "disposition": "supported",
+      "route": "profile",
+      "payloadType": "com.apple.MCX.FileVault2",
+      "channel": "device",
+      "placeholders": [
+        "<tenant-value>"
+      ],
+      "state": "desired-not-observed"
+    },
+    {
+      "key": "laptop/endpoint-security-onboarding",
+      "family": "endpoint-security-onboarding",
+      "disposition": "supported",
+      "route": "profile",
+      "payloadType": "<third-party-domain>",
+      "channel": "device",
+      "placeholders": [
+        "<tenant-value>",
+        "<third-party-domain>"
+      ],
+      "state": "blocked",
+      "refusals": [
+        "refused:custom-preference-domain-invalid:<third-party-domain>"
+      ]
+    },
+    {
+      "key": "laptop/endpoint-security-preferences",
+      "family": "endpoint-security-preferences",
+      "disposition": "supported",
+      "route": "profile",
+      "payloadType": "<third-party-domain>",
+      "channel": "device",
+      "placeholders": [
+        "<tenant-value>",
+        "<third-party-domain>"
+      ],
+      "state": "blocked",
+      "refusals": [
+        "refused:custom-preference-domain-invalid:<third-party-domain>"
+      ]
+    },
+    {
+      "key": "laptop/enrolment-setup",
+      "family": "enrolment-setup",
+      "disposition": "unsupported",
+      "reason": "owned-by-ade-enrolment-profile",
+      "route": "none",
+      "state": "unsupported-not-effective"
+    },
+    {
+      "key": "laptop/external-intelligence",
+      "family": "external-intelligence",
+      "disposition": "supported",
+      "route": "profile",
+      "payloadType": "com.apple.applicationaccess",
+      "channel": "device",
+      "placeholders": [
+        "<tenant-value>"
+      ],
+      "state": "desired-not-observed"
+    },
+    {
+      "key": "laptop/firewall",
+      "family": "firewall",
+      "disposition": "supported",
+      "route": "profile",
+      "payloadType": "com.apple.security.firewall",
+      "channel": "device",
+      "placeholders": [
+        "<tenant-value>"
+      ],
+      "state": "desired-not-observed",
+      "evidence": [
+        "ev-00000000000000a0",
+        "ev-00000000000000a1"
+      ]
+    },
+    {
+      "key": "laptop/gatekeeper",
+      "family": "gatekeeper",
+      "disposition": "supported",
+      "route": "profile",
+      "payloadType": "com.apple.systempolicy.control",
+      "channel": "device",
+      "placeholders": [
+        "<tenant-value>"
+      ],
+      "state": "desired-not-observed"
+    },
+    {
+      "key": "laptop/google-account",
+      "family": "google-account",
+      "disposition": "unsupported",
+      "reason": "google-account-payload-is-ios-only",
+      "route": "none",
+      "state": "unsupported-not-effective"
+    },
+    {
+      "key": "laptop/managed-preferences",
+      "family": "managed-preferences",
+      "disposition": "unsupported",
+      "reason": "third-party-preference-domains-need-schema-and-app-identity",
+      "route": "none",
+      "state": "unsupported-not-effective"
+    },
+    {
+      "key": "laptop/mdm-options",
+      "family": "mdm-options",
+      "disposition": "unsupported",
+      "reason": "owned-by-activation-lock-policy",
+      "route": "none",
+      "state": "unsupported-not-effective"
+    },
+    {
+      "key": "laptop/notifications",
+      "family": "notifications",
+      "disposition": "supported",
+      "route": "profile",
+      "payloadType": "com.apple.notificationsettings",
+      "channel": "device",
+      "placeholders": [
+        "<bundle-id>"
+      ],
+      "state": "pending-user-session"
+    },
+    {
+      "key": "laptop/os-update-enforcement",
+      "family": "os-update-enforcement",
+      "disposition": "unsupported",
+      "reason": "owned-by-update-enforcement-workload",
+      "route": "none",
+      "state": "unsupported-not-effective"
+    },
+    {
+      "key": "laptop/platform-sso",
+      "family": "platform-sso",
+      "disposition": "supported",
+      "route": "profile",
+      "payloadType": "com.apple.extensiblesso",
+      "channel": "device",
+      "placeholders": [
+        "<containing-app-bundle-id>",
+        "<extension-bundle-id>",
+        "<server-address>",
+        "<team-id>"
+      ],
+      "state": "blocked",
+      "refusals": [
+        "refused:prerequisite-app-missing:<containing-app-bundle-id>"
+      ]
+    },
+    {
+      "key": "laptop/privacy-permissions",
+      "family": "privacy-permissions",
+      "disposition": "supported",
+      "route": "profile",
+      "payloadType": "com.apple.TCC.configuration-profile-policy",
+      "channel": "device",
+      "state": "blocked",
+      "refusals": [
+        "refused:code-requirement-mismatch:SystemPolicyAllFiles"
+      ]
+    },
+    {
+      "key": "laptop/recovery-lock",
+      "family": "recovery-lock",
+      "disposition": "unsupported",
+      "reason": "secret-bearing-command-not-a-baseline-payload",
+      "route": "none",
+      "state": "unsupported-not-effective"
+    },
+    {
+      "key": "laptop/screen-lock",
+      "family": "screen-lock",
+      "disposition": "supported",
+      "route": "profile",
+      "payloadType": "com.apple.screensaver",
+      "channel": "device",
+      "placeholders": [
+        "<tenant-value>"
+      ],
+      "state": "desired-not-observed"
+    },
+    {
+      "key": "laptop/shell-scripts",
+      "family": "shell-scripts",
+      "disposition": "unsupported",
+      "reason": "remote-execution-is-not-a-baseline-payload",
+      "route": "none",
+      "state": "unsupported-not-effective"
+    },
+    {
+      "key": "laptop/software-update",
+      "family": "software-update",
+      "disposition": "supported",
+      "route": "declaration",
+      "payloadType": "com.apple.configuration.softwareupdate.settings",
+      "channel": "device",
+      "placeholders": [
+        "<tenant-value>"
+      ],
+      "state": "desired-not-observed"
+    },
+    {
+      "key": "laptop/system-extensions",
+      "family": "system-extensions",
+      "disposition": "supported",
+      "route": "profile",
+      "payloadType": "com.apple.system-extension-policy",
+      "channel": "device",
+      "placeholders": [
+        "<containing-app-bundle-id>",
+        "<extension-bundle-id>",
+        "<team-id>"
+      ],
+      "state": "blocked",
+      "refusals": [
+        "refused:prerequisite-app-missing:<containing-app-bundle-id>"
+      ]
+    },
+    {
+      "key": "laptop/trusted-certificates",
+      "family": "trusted-certificates",
+      "disposition": "supported",
+      "route": "profile",
+      "payloadType": "com.apple.security.root",
+      "channel": "device",
+      "placeholders": [
+        "<certificate-ref>"
+      ],
+      "state": "desired-not-observed"
+    },
+    {
+      "key": "laptop/vpn",
+      "family": "vpn",
+      "disposition": "supported",
+      "route": "profile",
+      "payloadType": "com.apple.vpn.managed",
+      "channel": "device",
+      "placeholders": [
+        "<server-address>",
+        "<tenant-value>"
+      ],
+      "state": "desired-not-observed"
+    },
+    {
+      "key": "laptop/web-content-filter",
+      "family": "web-content-filter",
+      "disposition": "supported",
+      "route": "profile",
+      "payloadType": "com.apple.webcontent-filter",
+      "channel": "device",
+      "placeholders": [
+        "<code-requirement>",
+        "<containing-app-bundle-id>",
+        "<extension-bundle-id>"
+      ],
+      "state": "blocked",
+      "refusals": [
+        "refused:prerequisite-app-missing:<containing-app-bundle-id>"
+      ]
+    },
+    {
+      "key": "laptop/wifi",
+      "family": "wifi",
+      "disposition": "supported",
+      "route": "profile",
+      "payloadType": "com.apple.wifi.managed",
+      "channel": "device",
+      "placeholders": [
+        "<credential-ref>",
+        "<tenant-value>"
+      ],
+      "state": "desired-not-observed"
+    },
+    {
+      "key": "binding",
+      "family": "binding",
+      "route": "none",
+      "state": "blocked",
+      "refusals": [
+        "refused:binding-unexpected"
+      ]
+    }
+  ]
+}

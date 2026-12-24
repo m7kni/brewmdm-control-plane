@@ -1,0 +1,34 @@
+{
+  "id": "sc-11-single-app-mode-ios",
+  "rows": [
+    "SC-11"
+  ],
+  "description": "Single App Mode on a supervised iPhone.",
+  "kind": "profile",
+  "target": {
+    "os": "iOS",
+    "osVersion": "26.4",
+    "channel": "device",
+    "enrollment": "supervised",
+    "scope": "system",
+    "platform": "ios",
+    "modelFamily": "iPhone",
+    "supervisionKnown": true,
+    "supervised": true,
+    "ade": false
+  },
+  "payloads": [
+    {
+      "type": "com.apple.app.lock",
+      "content": {
+        "App": {
+          "Identifier": "com.example.parity.kiosk",
+          "Options": {
+            "DisableAutoLock": false
+          }
+        }
+      }
+    }
+  ],
+  "expect": "accept"
+}

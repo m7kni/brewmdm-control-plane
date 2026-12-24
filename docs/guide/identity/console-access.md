@@ -1,0 +1,93 @@
+---
+kind: guide
+reader: operator
+---
+
+# Console identity and access
+
+Use this guide to decide who can sign in, what they can do, and which work to
+hand to automation. It describes the server composition in the checked-out
+source, not what any particular installation has configured.
+
+## Single sign-on proves identity, not authority
+
+People sign in only through the OpenID Connect (OIDC) identity provider
+configured at server startup. Choose **Sign in with organisation account**.
+There is no local passkey sign-in or recovery path. To set up the first Owner,
+follow the [first Owner sign-in runbook](../../runbooks/first-owner-bootstrap.md)
+and keep the client secret in [deployment custody](../../operator-guide.md#oidc-custody).
+Recover lost access at the provider.
+
+BrewMDM identifies the person by the provider's issuer and subject in the
+active connection, not by email or display name. Just-in-time admission is off
+by default. Assign the provider subject in **People and roles** or provision
+the person through the directory (SCIM) with a mapped group. If the provider
+already restricts who can use the application, an Owner can enable just-in-time
+admission so an eligible new subject gets the Auditor role on first verified
+sign-in. This does not give a role to a directory user with **No role** or
+reinstate a disabled identity.
+
+## Give people a role at the right source
+
+Use a preset for the job: Owner for custody and account administration, Admin
+for broader administration, Operator for day-to-day fleet operations, and
+Auditor for read-only oversight. For example, Admins write and approve
+scripts, and Operators run only approved ones: see
+[managed scripts](../../device-administration.md#managed-scripts). These labels are not
+substitutes for the server's checks. A route can require a capability, the actual Owner role, and
+fresh proof. Custom roles use explicitly granted capabilities; a capability
+with the same name as one held by an Owner does not make the holder an Owner.
+
+For locally managed people, review role assignments in **People and roles**.
+For directory-managed people, fix the group membership or mapping instead. The
+server can recompute a directory user's role on later synchronisation, so a
+manual assignment is not a lasting override.
+
+## SCIM provisions people and groups
+
+The directory uses its own SCIM bearer credential, not an agent credential or
+a browser session. The bearer and group mappings belong to the active identity
+provider connection. Rotating the bearer requires a browser session with the
+`identity.manage` capability and recent confirmation from the provider. A person
+changes a mapping in the same way. An Owner's agent credential can also change a
+mapping, and the audit log names the credential. Keep the bearer in the directory integration's secret store.
+A SCIM credential does not sign anybody in to the console.
+
+Map directory groups to Admin, Operator or Auditor, in that order of
+precedence when several apply. The directory cannot grant Owner or a custom role. If
+the last mapping stops applying, the person stays active but loses console
+access and their existing sessions and tokens end. To suspend a person for
+good, also remove their assignment at the provider: an explicit SCIM
+reactivation can reinstate a disabled directory user, but an ordinary profile
+or group update cannot. See [directory users and console roles](../../local-control-plane.md#directory-users-and-console-roles)
+for the effects of changing a mapping or replacing the connection.
+
+## Step-up keeps the existing session
+
+Routine work uses the signed-in session. When a permitted action needs fresher
+proof, confirm in the provider's sign-in window. You stay signed in to the
+console and the form stays open. The provider must report a fresh authentication
+time (`auth_time`) for the same subject. A cancelled or failed confirmation does
+not run the action. Step-up does not grant a new role or revive an expired
+session.
+
+The same confirmation window covers sensitive actions you are allowed to take,
+including FileVault recovery key and Activation Lock bypass code reveals. You
+do not need a separate passkey assertion for each reveal. See [session and provider confirmation behaviour](../../local-control-plane.md#signed-in-sessions-and-provider-confirmation)
+for session lifetime and elevation details.
+
+## Give automation a separate credential
+
+Choose a credential in **Settings > API tokens** according to the job.
+
+- For masked reads, choose **New read-only API token**. See [read-only MCP](../../api/read-only-mcp.md)
+  for the scopes each tool needs.
+- For [fleet configuration](../../configuration-from-git.md), choose **New API token**
+  and select the operations the job needs.
+- For administration, **New agent credential** delegates the issuing Owner's
+  authority. It can issue other tokens and send destructive commands. Read
+  [agent credentials](../../agent-credentials.md) before granting it.
+
+Check the method and path in the [route inventory](../../agent-credential-routes.csv).
+Some actions need a person. An agent credential cannot complete a browser
+confirmation or approve its own request to reveal a FileVault recovery key.

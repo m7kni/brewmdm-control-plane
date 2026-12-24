@@ -1,0 +1,61 @@
+{
+  "name": "brewmdm-email-inbound",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-08-06",
+  "workers_dev": true,
+  "vars": {
+    "INBOUND_SWEEP_ENABLED": "true",
+    // The only deployment of this Worker is production. Emitted as the deployment.environment.name
+    // resource attribute on exported spans ("production" or "test"; see src/telemetry.ts).
+    "DEPLOYMENT_ENVIRONMENT_NAME": "production",
+    // Both placeholder values are filled in at deploy time (see README.md). Traces are exported in code.
+    "OTLP_EXPORT_ENDPOINT": "https://otlp.placeholder.test/otlp"
+  },
+  // Complete "Basic ..." Authorization header value for the OTLP endpoint, bound by reference from a
+  // Cloudflare Secrets Store, never a literal.
+  "secrets_store_secrets": [
+    {
+      "binding": "OTLP_EXPORT_AUTHORIZATION_STORE",
+      "store_id": "00000000000000000000000000000000",
+      "secret_name": "OTLP_EXPORT_AUTHORIZATION"
+    }
+  ],
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "INBOUND_RECIPIENTS",
+        "class_name": "RecipientInbox"
+      },
+      {
+        "name": "INBOUND_SWEEP",
+        "class_name": "InboxSweep"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["RecipientInbox"]
+    },
+    {
+      "tag": "v2",
+      "new_sqlite_classes": ["InboxSweep"]
+    }
+  ],
+  // Ship logs to the BrewMDM-only OTLP destination, which reaches Grafana through a private Alloy
+  // receiver (Alloy sets deployment.environment.name where unset); the name must match the
+  // account-level slug exactly. Grafana is the only consumer, so nothing is persisted in Cloudflare. Traces are
+  // exported in code (src/telemetry.ts) so they carry deployment.environment.name; the native trace
+  // export is off because it would create a duplicate, environment-less service.
+  "observability": {
+    "logs": {
+      "enabled": true,
+      "persist": false,
+      "destinations": ["brewmdm-logs"]
+    },
+    "traces": {
+      "enabled": false
+    }
+  }
+}

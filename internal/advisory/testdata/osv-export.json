@@ -1,0 +1,40 @@
+[
+  {
+    "schema_version": "1.7.4",
+    "id": "OSV-FIXTURE-CURL",
+    "modified": "2026-08-28T00:00:00Z",
+    "affected": [{"package": {"ecosystem": "OSS-Fuzz", "name": "curl"}}],
+    "references": [
+      {"type": "PACKAGE", "url": "https://github.com/curl/curl"},
+      {"type": "WEB", "url": "https://github.com/curl/curl/security"}
+    ]
+  },
+  {
+    "schema_version": "1.7.4",
+    "id": "OSV-FIXTURE-LIBXML2",
+    "modified": "2026-08-28T00:00:00Z",
+    "affected": [{"package": {"ecosystem": "OSS-Fuzz", "name": "libxml2"}}],
+    "references": [{"type": "PACKAGE", "url": "https://github.com/GNOME/libxml2.git"}]
+  },
+  {
+    "schema_version": "1.7.4",
+    "id": "OSV-FIXTURE-OPENSSL",
+    "modified": "2026-08-28T00:00:00Z",
+    "affected": [{"package": {"ecosystem": "OSS-Fuzz", "name": "openssl"}}],
+    "references": [{"type": "PACKAGE", "url": "https://github.com/openssl/openssl"}]
+  },
+  {
+    "schema_version": "1.7.4",
+    "id": "OSV-FIXTURE-SQLITE",
+    "modified": "2026-08-28T00:00:00Z",
+    "affected": [{"package": {"ecosystem": "OSS-Fuzz", "name": "sqlite"}}],
+    "references": [{"type": "PACKAGE", "url": "https://github.com/sqlite/sqlite"}]
+  },
+  {
+    "schema_version": "1.7.4",
+    "id": "OSV-FIXTURE-XZ",
+    "modified": "2026-08-28T00:00:00Z",
+    "affected": [{"package": {"ecosystem": "OSS-Fuzz", "name": "xz"}}],
+    "references": [{"type": "PACKAGE", "url": "https://github.com/tukaani-project/xz"}]
+  }
+]

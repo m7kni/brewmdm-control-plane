@@ -1,0 +1,140 @@
+name: Package storage on a network file system
+
+# Several control plane nodes share one directory for package bytes (#4367). The stores publish by
+# hard link, sync files and directories, and rely on owner-only modes, so this proves those on a real
+# NFS mount. A local disk or a tmpfs would pass without proving anything: the tests refuse one.
+#
+# One job compiles the test binaries. Another runs them on a GitHub-hosted runner, a disposable VM
+# that receives no secret, because the test mounts a network file system.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/package-storage.yml'
+      - 'internal/mdm/pkgcatalogue/store*.go'
+      - 'internal/storemarker/**'
+      - 'internal/update/package_store*.go'
+
+permissions: {}
+
+concurrency:
+  group: package-storage-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Compile the package store tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - name: Check out source
+        timeout-minutes: 4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up the Go test environment
+        id: go-test-env
+        timeout-minutes: 8
+        uses: ./.github/actions/go-test-env
+        with:
+          cache-mode: none
+      - name: Compile static test binaries
+        env:
+          CGO_ENABLED: '0'
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/package-storage"
+          go test -c -tags=http2legacy -o "$RUNNER_TEMP/package-storage/endpoint-updates.test" ./internal/update </dev/null
+          go test -c -tags=http2legacy -o "$RUNNER_TEMP/package-storage/package-catalogue.test" ./internal/mdm/pkgcatalogue </dev/null
+      - name: Hand over the test binaries
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-storage-tests
+          path: ${{ runner.temp }}/package-storage/
+          if-no-files-found: error
+          retention-days: 1
+      - name: Clean up Go test containers
+        if: ${{ always() && steps.go-test-env.outputs.testcontainers-session-id != '' }}
+        timeout-minutes: 1
+        uses: ./.github/actions/go-test-cleanup
+        with:
+          testcontainers-session-id: ${{ steps.go-test-env.outputs.testcontainers-session-id }}
+
+  nfs:
+    name: Package stores on NFS
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions: {}
+    steps:
+      - name: Fetch the test binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: package-storage-tests
+          path: ${{ runner.temp }}/package-storage
+      - name: Export one directory and mount it twice
+        timeout-minutes: 6
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends nfs-kernel-server nfs-common
+          sudo modprobe nfsd || {
+            sudo apt-get install -y -q "linux-modules-extra-$(uname -r)"
+            sudo modprobe nfsd
+          }
+          sudo install -d -m 0700 -o "$(id -u)" -g "$(id -g)" /srv/packages
+          echo '/srv/packages 127.0.0.1(rw,sync,no_subtree_check,root_squash)' | sudo tee /etc/exports >/dev/null
+          sudo systemctl restart nfs-kernel-server
+          sudo exportfs -ra
+          # nosharecache gives each mount its own cache, as two nodes have. The tests look for these
+          # two paths (internal/storemarker/markertest).
+          for node in a b; do
+            sudo mkdir -p "/mnt/node-$node"
+            sudo mount -t nfs4 -o vers=4.2,hard,nosharecache,lookupcache=positive 127.0.0.1:/srv/packages "/mnt/node-$node"
+          done
+          findmnt -t nfs4
+      - name: Run both stores through the two mounts
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          prove() {
+            chmod +x "$RUNNER_TEMP/package-storage/$1"
+            "$RUNNER_TEMP/package-storage/$1" -test.v -test.count=1 -test.timeout=3m -test.run "^$2\$" </dev/null 2>&1 | tee "$RUNNER_TEMP/$2.log"
+            # A skipped or renamed test is not a pass.
+            grep -q "^--- PASS: $2 " "$RUNNER_TEMP/$2.log"
+          }
+          prove endpoint-updates.test TestNetworkFilesystemEndpointUpdatePackages
+          prove package-catalogue.test TestNetworkFilesystemPackageCatalogue
+          nfsstat -c -4
+      - name: Read the result from the server's own disk
+        timeout-minutes: 2
+        run: |
+          set -euo pipefail
+          sudo umount /mnt/node-a /mnt/node-b
+          sudo systemctl stop nfs-kernel-server
+          check() {
+            store="$1" want_mode="$2" packages=0
+            [ "$(stat -c %a "/srv/packages/$store/.brewmdm-store-id")" = 400 ]
+            while IFS= read -r -d '' path; do
+              name="$(basename "$path")"
+              [ "$name" = .brewmdm-store-id ] && continue
+              # Every other entry is a whole package under its digest, with one link and its mode.
+              [[ "$name" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::$store holds $name"; exit 1; }
+              [ "$(sha256sum "$path" | cut -d ' ' -f 1)" = "$name" ]
+              [ "$(stat -c '%a %h' "$path")" = "$want_mode 1" ]
+              packages=$((packages + 1))
+            done < <(find "/srv/packages/$store" -mindepth 1 -print0)
+            [ "$packages" -eq 21 ] || { echo "::error::$store holds $packages packages, want 21"; exit 1; }
+            echo "- $store: 21 packages, each whole, linked once, mode 0$want_mode; marker mode 0400" | tee -a "$GITHUB_STEP_SUMMARY"
+          }
+          {
+            echo '### Package stores on NFS 4.2, two mounts of one export'
+            echo
+            echo 'Hard-link publishing, file and directory sync, and a package published by both mounts at once all succeeded.'
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+          check endpoint-update-packages 600
+          check package-catalogue 400

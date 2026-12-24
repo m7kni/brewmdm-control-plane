@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>ProfileList</key>
+	<array>
+		<dict>
+			<key>PayloadIdentifier</key>
+			<string>com.example.profile</string>
+			<key>PayloadUUID</key>
+			<string>11111111-1111-4111-8111-111111111111</string>
+			<key>Source</key>
+			<string>Declarative Device Management</string>
+		</dict>
+		<dict>
+			<key>PayloadIdentifier</key>
+			<string>com.example.second</string>
+			<key>PayloadUUID</key>
+			<string>22222222-2222-4222-8222-222222222222</string>
+			<key>Source</key>
+			<string>Declarative Device Management</string>
+		</dict>
+	</array>
+</dict>
+</plist>

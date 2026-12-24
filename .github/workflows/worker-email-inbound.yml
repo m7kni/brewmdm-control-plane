@@ -1,0 +1,143 @@
+name: Worker (email-inbound)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'workers/email-inbound/**'
+      - '.github/workflows/worker-email-inbound.yml'
+  pull_request:
+    paths:
+      - 'workers/email-inbound/**'
+      - '.github/workflows/worker-email-inbound.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: worker-email-inbound-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  worker-check:
+    name: Worker typecheck
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: workers/email-inbound/package.json
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.15.1
+          cache: pnpm
+          cache-dependency-path: workers/email-inbound/pnpm-lock.yaml
+      - name: Install just
+        if: ${{ runner.environment == 'github-hosted' }}
+        uses: rknightion/.github/.github/actions/setup-just@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0
+      - name: Verify just comes from the runner image
+        run: |
+          command -v just >/dev/null 2>&1 || { echo "::error::just missing from the runner image"; exit 1; }
+          just_path="$(command -v just)"
+          [ "$RUNNER_ENVIRONMENT" = github-hosted ] || [ "$just_path" = /usr/local/bin/just ] || { echo "::error::just on PATH is ${just_path}, not the runner image's /usr/local/bin/just"; exit 1; }
+          just --version
+      - name: Typecheck worker
+        run: just typecheck-worker </dev/null
+      - name: Check worker formatting and lint
+        run: just lint-worker </dev/null
+
+  worker-test:
+    name: Worker test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: workers/email-inbound/package.json
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.15.1
+          cache: pnpm
+          cache-dependency-path: workers/email-inbound/pnpm-lock.yaml
+      - name: Install just
+        if: ${{ runner.environment == 'github-hosted' }}
+        uses: rknightion/.github/.github/actions/setup-just@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0
+      - name: Verify just comes from the runner image
+        run: |
+          command -v just >/dev/null 2>&1 || { echo "::error::just missing from the runner image"; exit 1; }
+          just_path="$(command -v just)"
+          [ "$RUNNER_ENVIRONMENT" = github-hosted ] || [ "$just_path" = /usr/local/bin/just ] || { echo "::error::just on PATH is ${just_path}, not the runner image's /usr/local/bin/just"; exit 1; }
+          just --version
+      - name: Test worker
+        run: just test-worker </dev/null
+
+  worker-deploy:
+    name: Worker deploy
+    needs: [worker-check, worker-test]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write # exchanged for a short-lived token; required by bao-secret
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: workers/email-inbound/package.json
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.15.1
+          cache: pnpm
+          cache-dependency-path: workers/email-inbound/pnpm-lock.yaml
+      - name: Install worker dependencies
+        run: pnpm install --frozen-lockfile
+        working-directory: workers/email-inbound
+      # The deploy credential is in the project's secret store, not in GitHub. Only this
+      # repository's main branch can read it.
+      - name: Read the deploy credential from the secret store
+        uses: rknightion/.github/.github/actions/bao-secret@06d6727487515cd6628e01696af6f886f1421e04
+        with:
+          role: brewmdm-control-plane
+          path: brewmdm/control-plane
+          tailscale-client-id: ${{ secrets.TS_WIF_CLIENT_ID }}
+          tailscale-audience: ${{ secrets.TS_WIF_AUDIENCE }}
+          join-tailnet: "true"
+      - name: Fill in this deployment's values
+        env:
+          STORE_ID: ${{ secrets.EMAIL_WORKER_SECRETS_STORE_ID }}
+          OTLP_ENDPOINT: ${{ secrets.EMAIL_WORKER_OTLP_ENDPOINT }}
+        working-directory: workers/email-inbound
+        run: |
+          set -euo pipefail
+          [ -n "$STORE_ID" ] && [ -n "$OTLP_ENDPOINT" ] || { echo "::error::the two deployment secrets are not set"; exit 1; }
+          sed -i -e "s|00000000000000000000000000000000|$STORE_ID|" -e "s|https://otlp.placeholder.test/otlp|$OTLP_ENDPOINT|" wrangler.jsonc
+          if grep -q -e '00000000000000000000000000000000' -e 'https://otlp.placeholder.test/otlp' wrangler.jsonc; then echo "::error::a placeholder is left"; exit 1; fi
+      - name: Deploy worker
+        # Deploys code and wrangler.jsonc config only. Runtime secrets
+        # (INBOUND_READ_TOKEN) are set out of band with `wrangler secret put`
+        # and are deliberately never held by CI.
+        #
+        # CLOUDFLARE_API_TOKEN arrives from the step above as a masked env
+        # var, so this step is otherwise unchanged.
+        run: pnpm exec wrangler deploy
+        working-directory: workers/email-inbound
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

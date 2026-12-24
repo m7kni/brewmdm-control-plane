@@ -1,0 +1,21 @@
+version: "2"
+run:
+  # Package loading counts against this. A wide change needs about 550 CPU seconds (loading plus
+  # analysis, 2026-11-30), so 10m failed with no findings on a runner given less than one core.
+  timeout: 15m
+  build-tags:
+    - http2legacy
+linters:
+  default: standard
+  enable:
+    - bodyclose
+    - errorlint
+    - gosec
+    - misspell
+    - revive
+  settings:
+    revive:
+      enable-default-rules: true
+      rules:
+        - name: exported
+          disabled: true

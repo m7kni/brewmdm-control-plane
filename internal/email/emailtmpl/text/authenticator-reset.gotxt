@@ -1,0 +1,9 @@
+Open this link to register a replacement BrewMDM authenticator:
+
+{{.Link}}
+
+It expires {{.ExpiresAbsolute}} ({{.ExpiresRelative}}).
+
+Your existing authenticators keep working until a replacement is registered. If you did not request a reset, ignore this message and your account is unchanged — but tell your administrator, because someone knows your email address.
+
+Sent by the BrewMDM control plane at {{.PublicOrigin}}.

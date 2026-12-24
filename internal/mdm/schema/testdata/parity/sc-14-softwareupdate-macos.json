@@ -1,0 +1,41 @@
+{
+  "id": "sc-14-softwareupdate-macos",
+  "rows": [
+    "SC-14"
+  ],
+  "description": "Software update settings declaration for a supervised Mac.",
+  "kind": "declaration",
+  "target": {
+    "os": "macOS",
+    "osVersion": "26.4",
+    "channel": "device",
+    "enrollment": "supervised",
+    "scope": "system",
+    "platform": "macos",
+    "modelFamily": "Mac",
+    "supervisionKnown": true,
+    "supervised": true,
+    "ade": false
+  },
+  "declaration": {
+    "class": "configuration",
+    "type": "com.apple.configuration.softwareupdate.settings",
+    "payload": {
+      "AllowStandardUserOSUpdates": true,
+      "AutomaticActions": {
+        "Download": "Allowed",
+        "InstallOSUpdates": "Allowed",
+        "InstallSecurityUpdate": "Allowed"
+      },
+      "Beta": {
+        "ProgramEnrollment": "Allowed"
+      },
+      "Notifications": true,
+      "RapidSecurityResponse": {
+        "Enable": true,
+        "EnableRollback": true
+      }
+    }
+  },
+  "expect": "accept"
+}

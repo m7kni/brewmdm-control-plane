@@ -1,0 +1,14 @@
+{
+  "formatVersion": 1,
+  "requestBytes": 1048576,
+  "cborMaxNestedLevels": 8,
+  "cborMaxArrayElements": 16,
+  "cborMaxMapPairs": 16,
+  "rsaAccountMinBits": 2048,
+  "permanentIdentifierBytes": 43,
+  "nonceLifetimeMinutes": 10,
+  "attestationMinChainCertificates": 2,
+  "openOrdersPerAccount": 5,
+  "unusedAccountMinutes": 60,
+  "unprovenAccounts": 10000
+}

@@ -1,0 +1,12 @@
+{
+  // Throwaway receiver for the scripted bearer automation run: deploy it, run, delete it.
+  "name": "brewmdm-automation-receiver",
+  "main": "receiver.js",
+  "compatibility_date": "2026-08-06",
+  "workers_dev": true,
+  "preview_urls": false,
+  "durable_objects": {
+    "bindings": [{ "name": "INBOX", "class_name": "Inbox" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Inbox"] }]
+}

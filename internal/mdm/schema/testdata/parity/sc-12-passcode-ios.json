@@ -1,0 +1,30 @@
+{
+  "id": "sc-12-passcode-ios",
+  "rows": [
+    "SC-12"
+  ],
+  "description": "Passcode declaration for a supervised iPhone.",
+  "kind": "declaration",
+  "target": {
+    "os": "iOS",
+    "osVersion": "26.4",
+    "channel": "device",
+    "enrollment": "supervised",
+    "scope": "system",
+    "platform": "ios",
+    "modelFamily": "iPhone",
+    "supervisionKnown": true,
+    "supervised": true,
+    "ade": false
+  },
+  "declaration": {
+    "class": "configuration",
+    "type": "com.apple.configuration.passcode.settings",
+    "payload": {
+      "MaximumFailedAttempts": 2,
+      "MaximumGracePeriodInMinutes": 1,
+      "MaximumInactivityInMinutes": 1
+    }
+  },
+  "expect": "accept"
+}

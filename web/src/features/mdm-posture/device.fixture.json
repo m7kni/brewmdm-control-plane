@@ -1,0 +1,169 @@
+{
+  "schemaVersion": 1,
+  "asOf": "2026-10-30T12:00:00Z",
+  "device": {
+    "enrolmentId": "22222222-2222-4222-8222-222222222222",
+    "deviceId": null,
+    "platform": "macos",
+    "modelFamily": "Mac",
+    "osVersion": "27.0",
+    "verdict": {
+      "state": "non-compliant",
+      "reason": "value-mismatch",
+      "policyId": "macos",
+      "policyVersion": 1,
+      "evaluatedAt": "2026-10-30T12:00:00Z",
+      "lastSeenAt": "2026-10-30T11:00:00Z",
+      "rules": [
+        {
+          "ruleId": "system-integrity-protection",
+          "fact": "system-integrity-protection-enabled",
+          "expected": "true",
+          "state": "compliant",
+          "reason": "satisfied",
+          "evidence": [
+            {
+              "source": "mdm-security-info",
+              "observedAt": "2026-10-30T10:00:00Z",
+              "ageSeconds": 7200,
+              "observed": true
+            }
+          ],
+          "exception": null,
+          "sources": []
+        },
+        {
+          "ruleId": "storage-encryption",
+          "fact": "filevault-enabled",
+          "expected": "true",
+          "state": "non-compliant",
+          "reason": "value-mismatch",
+          "evidence": [
+            {
+              "source": "mdm-security-info",
+              "observedAt": "2026-10-30T10:00:00Z",
+              "ageSeconds": 7200,
+              "observed": false
+            }
+          ],
+          "exception": null,
+          "sources": []
+        },
+        {
+          "ruleId": "firewall",
+          "fact": "firewall-enabled",
+          "expected": "true",
+          "state": "compliant",
+          "reason": "satisfied",
+          "evidence": [
+            {
+              "source": "mdm-security-info",
+              "observedAt": "2026-10-30T10:00:00Z",
+              "ageSeconds": 7200,
+              "observed": true
+            }
+          ],
+          "exception": null,
+          "sources": []
+        },
+        {
+          "ruleId": "gatekeeper-app-source",
+          "fact": "gatekeeper-app-source-restricted",
+          "expected": "true",
+          "state": "unsupported",
+          "reason": "fact-not-collected",
+          "evidence": [],
+          "exception": null,
+          "sources": []
+        },
+        {
+          "ruleId": "password-required",
+          "fact": "password-required",
+          "expected": "true",
+          "state": "unsupported",
+          "reason": "fact-not-collected",
+          "evidence": [],
+          "exception": null,
+          "sources": []
+        },
+        {
+          "ruleId": "password-expiration",
+          "fact": "password-expiration-enforced",
+          "expected": "true",
+          "state": "unsupported",
+          "reason": "fact-not-collected",
+          "evidence": [],
+          "exception": null,
+          "sources": []
+        }
+      ],
+      "appliedPolicies": []
+    }
+  },
+  "policy": {
+    "id": "macos",
+    "platform": "macos",
+    "version": 1,
+    "rules": [
+      {
+        "id": "system-integrity-protection",
+        "fact": "system-integrity-protection-enabled",
+        "expect": "true",
+        "collected": true,
+        "switchedOff": false
+      },
+      {
+        "id": "storage-encryption",
+        "fact": "filevault-enabled",
+        "expect": "true",
+        "collected": true,
+        "switchedOff": false
+      },
+      {
+        "id": "firewall",
+        "fact": "firewall-enabled",
+        "expect": "true",
+        "collected": true,
+        "switchedOff": false
+      },
+      {
+        "id": "gatekeeper-app-source",
+        "fact": "gatekeeper-app-source-restricted",
+        "expect": "true",
+        "collected": false,
+        "switchedOff": false
+      },
+      {
+        "id": "password-required",
+        "fact": "password-required",
+        "expect": "true",
+        "collected": false,
+        "switchedOff": false
+      },
+      {
+        "id": "password-expiration",
+        "fact": "password-expiration-enforced",
+        "expect": "true",
+        "collected": false,
+        "switchedOff": false
+      }
+    ]
+  },
+  "exceptions": [
+    {
+      "id": "88888888-8888-4888-8888-888888888881",
+      "policyId": "macos",
+      "ruleId": "firewall",
+      "grantedBy": "77777777-7777-4777-8777-777777777777",
+      "grantedAt": "2026-10-28T12:00:00Z",
+      "expiresAt": "2026-10-31T12:00:00Z",
+      "revokedBy": "77777777-7777-4777-8777-777777777777",
+      "revokedAt": "2026-10-30T11:30:00Z",
+      "state": "revoked"
+    }
+  ],
+  "checkPolicies": [],
+  "factMaxAgeSeconds": 86400,
+  "offlineNonCompliantSeconds": 604800,
+  "exceptionMaximumSeconds": 7776000
+}

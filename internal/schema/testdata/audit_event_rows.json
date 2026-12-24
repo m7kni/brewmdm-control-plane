@@ -1,0 +1,907 @@
+{
+  "access.role.created": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"added": ["fleet.read"], "removed": [], "revision": 1, "schemaVersion": 1}}
+  ],
+  "access.role.retired": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"added": [], "removed": [], "revision": 2, "schemaVersion": 1}}
+  ],
+  "access.role.updated": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"added": ["fleet.read"], "removed": [], "revision": 2, "schemaVersion": 1}}
+  ],
+  "access.user.device-scope.changed": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"deviceGroupIds": null, "schemaVersion": 1}}
+  ],
+  "api-token.preauthorization-grant.changed": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"change": "updated", "schemaVersion": 1, "sessionId": "00000009-0000-4000-8000-000000000009", "tokenId": "00000001-0000-4000-8000-000000000001"}}
+  ],
+  "audit.stream.configured": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"created": true, "host": "audit.example.com", "kind": "https", "schemaVersion": 1, "secretReplaced": true}}
+  ],
+  "audit.stream.paused": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"created": false, "host": "audit.example.com", "kind": "https", "schemaVersion": 1, "secretReplaced": false}}
+  ],
+  "audit.stream.removed": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"created": false, "host": "audit.example.com", "kind": "https", "schemaVersion": 1, "secretReplaced": false}}
+  ],
+  "audit.stream.resumed": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"created": false, "host": "audit.example.com", "kind": "https", "schemaVersion": 1, "secretReplaced": false}}
+  ],
+  "brewfile.source-revised": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"configurationRevision": 2, "previousRevision": 1, "sourceDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "sessionId": "00000004-0000-4000-8000-000000000004"}}
+  ],
+  "command-analytics.user-origin.control-updated": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"schemaVersion": 1}}
+  ],
+  "credential.disabled": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {}}
+  ],
+  "credential.registered": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"kind": "passkey"}}
+  ],
+  "custom-attribute.definitions.published": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {}}
+  ],
+  "custom-attribute.value.changed": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"definitionId": "00000009-0000-4000-8000-000000000009", "operation": "set", "subjectKind": "endpoint", "sessionId": "00000004-0000-4000-8000-000000000004"}}
+  ],
+  "development.authentication.used": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"outcome": "accepted"}}
+  ],
+  "device-group.deleted": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {}}
+  ],
+  "device-group.rule.changed": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"agentCredentialId": "00000009-0000-4000-8000-000000000009", "change": "set", "ruleDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "schemaVersion": 1}}
+  ],
+  "device-message.sent": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"schemaVersion": 1, "targetId": "00000009-0000-4000-8000-000000000009", "targetKind": "device"}}
+  ],
+  "device.attachment.added": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"attachmentId": "00000009-0000-4000-8000-000000000009", "byteSize": 1, "schemaVersion": 1, "sessionId": "00000009-0000-4000-8000-000000000009", "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}
+  ],
+  "device.attachment.removed": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"attachmentId": "00000009-0000-4000-8000-000000000009", "byteSize": 1, "schemaVersion": 1, "sessionId": "00000009-0000-4000-8000-000000000009", "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}
+  ],
+  "device.authentication.anomaly": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"schemaVersion": 1, "anomalyClass": "session-challenge-expired", "ceremony": "device-session", "expected": "challenge-unexpired", "observed": "challenge-expired", "disposition": "tolerated", "deviceId": "00000001-0000-4000-8000-000000000001", "keyId": "00000009-0000-4000-8000-000000000009", "challengeId": "00000009-0000-4000-8000-000000000009", "operationId": null}},
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"schemaVersion": 1, "anomalyClass": "session-challenge-expired", "ceremony": "device-session", "expected": "challenge-unexpired", "observed": "challenge-expired", "disposition": "refused", "deviceId": "00000001-0000-4000-8000-000000000001", "keyId": "00000009-0000-4000-8000-000000000009", "challengeId": "00000009-0000-4000-8000-000000000009", "operationId": null}},
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"schemaVersion": 1, "anomalyClass": "session-challenge-unbound", "ceremony": "device-session", "expected": "challenge-bound-to-device-key", "observed": "challenge-not-bound-to-device-key", "disposition": "refused", "deviceId": "00000001-0000-4000-8000-000000000001", "keyId": "00000009-0000-4000-8000-000000000009", "challengeId": "00000009-0000-4000-8000-000000000009", "operationId": null}},
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"schemaVersion": 1, "anomalyClass": "session-challenge-terminal", "ceremony": "device-session", "expected": "challenge-pending", "observed": "challenge-terminal", "disposition": "refused", "deviceId": "00000001-0000-4000-8000-000000000001", "keyId": "00000009-0000-4000-8000-000000000009", "challengeId": "00000009-0000-4000-8000-000000000009", "operationId": null}},
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"schemaVersion": 1, "anomalyClass": "session-challenge-state-invalid", "ceremony": "device-session", "expected": "challenge-state-valid", "observed": "challenge-state-invalid", "disposition": "refused", "deviceId": "00000001-0000-4000-8000-000000000001", "keyId": "00000009-0000-4000-8000-000000000009", "challengeId": "00000009-0000-4000-8000-000000000009", "operationId": null}},
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"schemaVersion": 1, "anomalyClass": "session-proof-verification-failed", "ceremony": "device-session", "expected": "proof-valid", "observed": "proof-invalid", "disposition": "refused", "deviceId": "00000001-0000-4000-8000-000000000001", "keyId": "00000009-0000-4000-8000-000000000009", "challengeId": "00000009-0000-4000-8000-000000000009", "operationId": null}},
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"schemaVersion": 1, "anomalyClass": "rotation-current-proof-verification-failed", "ceremony": "device-key-rotation", "expected": "current-key-proof-valid", "observed": "current-key-proof-invalid", "disposition": "refused", "deviceId": "00000001-0000-4000-8000-000000000001", "keyId": "00000009-0000-4000-8000-000000000009", "challengeId": null, "operationId": "00000009-0000-4000-8000-000000000009"}},
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"schemaVersion": 1, "anomalyClass": "rotation-proposed-proof-verification-failed", "ceremony": "device-key-rotation", "expected": "proposed-key-proof-valid", "observed": "proposed-key-proof-invalid", "disposition": "refused", "deviceId": "00000001-0000-4000-8000-000000000001", "keyId": "00000009-0000-4000-8000-000000000009", "challengeId": null, "operationId": "00000009-0000-4000-8000-000000000009"}},
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"schemaVersion": 1, "anomalyClass": "rotation-proofs-verification-failed", "ceremony": "device-key-rotation", "expected": "current-and-proposed-key-proofs-valid", "observed": "current-and-proposed-key-proofs-invalid", "disposition": "refused", "deviceId": "00000001-0000-4000-8000-000000000001", "keyId": "00000009-0000-4000-8000-000000000009", "challengeId": null, "operationId": "00000009-0000-4000-8000-000000000009"}}
+  ],
+  "device.authority.revoked": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {}}
+  ],
+  "device.details.changed": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"fields": ["logicalName"], "schemaVersion": 1, "source": "console"}}
+  ],
+  "device.directory-assignment.cleared": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"assignmentId": "00000009-0000-4000-8000-000000000009", "schemaVersion": 1}}
+  ],
+  "device.directory-assignment.set": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"assignmentId": "00000009-0000-4000-8000-000000000009", "holder": "user", "schemaVersion": 1}}
+  ],
+  "device.enrollment.approved": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {}}
+  ],
+  "device.enrollment.completed": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {}}
+  ],
+  "device.enrollment.preauthorization.list-refused": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"reason": "authority-refused", "schemaVersion": 1}}
+  ],
+  "device.enrollment.preauthorization.listed": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"resultCount": 1, "schemaVersion": 1}}
+  ],
+  "device.enrollment.preauthorization.mint-refused": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"reason": "authority-refused", "schemaVersion": 1}}
+  ],
+  "device.enrollment.preauthorization.minted": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"batchId": "00000009-0000-4000-8000-000000000009", "schemaVersion": 1}}
+  ],
+  "device.enrollment.preauthorization.revoke-refused": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"reason": "authority-refused", "schemaVersion": 1}}
+  ],
+  "device.enrollment.preauthorization.revoked": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"priorState": "active", "schemaVersion": 1}}
+  ],
+  "device.enrollment.rejected": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {}}
+  ],
+  "device.erased": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"schemaVersion": 1, "serialNumber": null}}
+  ],
+  "device.key.rotated": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {}}
+  ],
+  "device.reader-pair.activated": [
+    {"device": "00000003-0000-4000-8000-000000000003", "subject": "00000001-0000-4000-8000-000000000001", "data": {"schemaVersion": 1, "occurrenceId": "00000005-0000-4000-8000-000000000005", "approvalReceiptId": "00000006-0000-4000-8000-000000000006", "deviceId": "00000003-0000-4000-8000-000000000003", "enrolmentId": "00000007-0000-4000-8000-000000000007", "authenticationGeneration": "00000008-0000-4000-8000-000000000008", "challengeId": "00000009-0000-4000-8000-000000000009"}}
+  ],
+  "device.reader-pair.confirmed": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"schemaVersion": 1, "occurrenceId": "00000005-0000-4000-8000-000000000005", "approvalReceiptId": "00000006-0000-4000-8000-000000000006", "deviceId": "00000003-0000-4000-8000-000000000003", "enrolmentId": "00000007-0000-4000-8000-000000000007", "authenticationGeneration": "00000008-0000-4000-8000-000000000008", "assignmentId": "00000009-0000-4000-8000-000000000009", "assignmentGeneration": 1, "applyActionId": "00000010-0000-4000-8000-000000000010", "sessionId": "00000004-0000-4000-8000-000000000004"}}
+  ],
+  "device.reader-pair.withdrawn": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"schemaVersion": 1, "occurrenceId": "00000005-0000-4000-8000-000000000005", "approvalReceiptId": "00000006-0000-4000-8000-000000000006", "deviceId": "00000003-0000-4000-8000-000000000003", "phase": "staged", "sessionId": "00000004-0000-4000-8000-000000000004"}}
+  ],
+  "device.retirement.completed": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"retiredCount": 1}}
+  ],
+  "device.stopped-reporting": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {}}
+  ],
+  "device.update-ring.assigned": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"ring": "canary"}}
+  ],
+  "diagnostics.levels.changed": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"mutation": "set", "scope": "device"}},
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"mutation": "set", "scope": "fleet"}}
+  ],
+  "export.downloaded": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {}}
+  ],
+  "export.materialized": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {}}
+  ],
+  "fleet-config.resource.applied": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"action": "create", "actorKind": "api-token", "key": "00000009-0000-4000-8000-000000000009", "kind": "StaticGroup", "receiptId": "00000009-0000-4000-8000-000000000009", "schemaVersion": 1, "tokenId": "00000009-0000-4000-8000-000000000009", "tokenScope": "fleet-config:apply"}}
+  ],
+  "foundation.started": [
+    {"data": {}}
+  ],
+  "homebrew-inventory-observation-accepted": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"acceptedAt": "2026-12-22T10:00:00Z", "collectedAt": "2026-12-22T10:00:00Z", "projectionOutcome": "baseline", "receiptId": "00000009-0000-4000-8000-000000000009", "schemaVersion": 1}}
+  ],
+  "homebrew.containment-recorded": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"executionId": "00000009-0000-4000-8000-000000000009", "outcome": "policy-unavailable-or-corrupt"}}
+  ],
+  "homebrew.containment-violation": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"executionId": "00000009-0000-4000-8000-000000000009", "outcome": "containment-breach"}}
+  ],
+  "homebrew.mirror-assignment.published": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {}}
+  ],
+  "homebrew.mirror-assignment.withdrawn": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {}}
+  ],
+  "invitation.acceptance-refused": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"reason": "creator-role-ceiling", "role": "owner", "schemaVersion": 1}}
+  ],
+  "invitation.accepted": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"invitationId": "00000009-0000-4000-8000-000000000009", "role": "owner"}}
+  ],
+  "invitation.create-refused": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"reason": "role-ceiling", "role": "owner", "schemaVersion": 1}}
+  ],
+  "invitation.created": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"role": "owner"}}
+  ],
+  "invitation.resent": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {}}
+  ],
+  "managed-script.assignment-changed": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"schemaVersion": 1, "scriptId": "00000001-0000-4000-8000-000000000001", "sessionId": "00000009-0000-4000-8000-000000000009"}}
+  ],
+  "managed-script.revision-created": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"agentCredentialId": "00000009-0000-4000-8000-000000000009", "agentUseId": "00000009-0000-4000-8000-000000000009", "schemaVersion": 1, "scriptId": "00000001-0000-4000-8000-000000000001"}}
+  ],
+  "managed-script.run-requested": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"agentCredentialId": "00000009-0000-4000-8000-000000000009", "agentUseId": "00000009-0000-4000-8000-000000000009", "schemaVersion": 1, "scriptId": "00000001-0000-4000-8000-000000000001"}}
+  ],
+  "mdm.account-driven.authenticated": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"ceremonyId": "00000001-0000-4000-8000-000000000001", "mode": "BYOD", "schemaVersion": 1}}
+  ],
+  "mdm.account-driven.profile-issued": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"ceremonyId": "00000001-0000-4000-8000-000000000001", "mode": "BYOD", "schemaVersion": 1}}
+  ],
+  "mdm.account-driven.refused": [
+    {"data": {"reason": "mode-off", "schemaVersion": 1, "stage": "challenge"}}
+  ],
+  "mdm.activation-lock.bypass-code-baseline": [
+    {"data": {"count": 1, "schemaVersion": 1}}
+  ],
+  "mdm.activation-lock.bypass-code-escrowed": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"commandUuid": "00000009-0000-4000-8000-000000000009", "schemaVersion": 1}}
+  ],
+  "mdm.activation-lock.bypass-code-missed": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"platform": "ios", "schemaVersion": 1, "windowEndsAt": "2026-12-22T10:00:00Z"}}
+  ],
+  "mdm.activation-lock.bypass-code-revealed": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"escrowCurrent": true, "escrowGeneration": null, "escrowId": "00000009-0000-4000-8000-000000000009", "escrowSource": "device", "reasonCode": "user_locked_out", "schemaVersion": 1, "stepUp": "per-reveal-assertion"}}
+  ],
+  "mdm.activation-lock.policy-requested": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"allowedWhileSupervised": true, "commandUuid": "00000009-0000-4000-8000-000000000009", "schemaVersion": 1}}
+  ],
+  "mdm.activation-lock.server-code-admitted": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"adeCredentialVersion": "00000009-0000-4000-8000-000000000009", "confirmationId": "00000009-0000-4000-8000-000000000009", "lostMessageIncluded": true, "previousConfirmationId": null, "schemaVersion": 1, "serverCodeId": "00000009-0000-4000-8000-000000000009", "sessionId": "00000009-0000-4000-8000-000000000009"}}
+  ],
+  "mdm.activation-lock.server-code-settled": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"cause": null, "confirmationId": "00000009-0000-4000-8000-000000000009", "outcome": "refused", "responseStatus": "NOT_ACCESSIBLE", "schemaVersion": 1, "serverCodeId": "00000009-0000-4000-8000-000000000009"}}
+  ],
+  "mdm.ade-profile.change-requested": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"deviceCount": 1, "kind": "assign", "schemaVersion": 1}}
+  ],
+  "mdm.ade-profile.change-resolved": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"assignedCount": 1, "cause": null, "deviceCount": 1, "kind": "default-assign", "outcome": "completed", "schemaVersion": 1}}
+  ],
+  "mdm.ade.manual-sync-requested": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"schemaVersion": 1}}
+  ],
+  "mdm.ade.onboarding.abandoned": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"reason": "accepted", "recordId": "00000001-0000-4000-8000-000000000001", "sessionId": "00000009-0000-4000-8000-000000000009"}}
+  ],
+  "mdm.ade.onboarding.candidate-validated": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"reason": "accepted", "recordId": "00000001-0000-4000-8000-000000000001", "sessionId": "00000009-0000-4000-8000-000000000009"}}
+  ],
+  "mdm.ade.onboarding.completed": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"reason": "accepted", "recordId": "00000001-0000-4000-8000-000000000001", "sessionId": "00000009-0000-4000-8000-000000000009"}}
+  ],
+  "mdm.ade.onboarding.refused": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"reason": "accepted", "recordId": "00000001-0000-4000-8000-000000000001", "sessionId": "00000009-0000-4000-8000-000000000009"}}
+  ],
+  "mdm.ade.onboarding.started": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"reason": "accepted", "recordId": "00000001-0000-4000-8000-000000000001", "sessionId": "00000009-0000-4000-8000-000000000009"}}
+  ],
+  "mdm.ade.release-timed-out": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"compositionPending": true, "holdStartedAt": "2026-12-22T10:00:00Z", "schemaVersion": 1, "unmetProfileCount": 1, "unmetProfiles": []}}
+  ],
+  "mdm.ade.sign-in.completed": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"schemaVersion": 1}}
+  ],
+  "mdm.ade.sign-in.policy-saved": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"lockPrimaryAccount": true, "prefillPrimaryAccount": true, "profileUuid": "00000009-0000-4000-8000-000000000009", "schemaVersion": 1, "serverId": "00000009-0000-4000-8000-000000000009"}}
+  ],
+  "mdm.ade.sign-in.refused": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"reason": "provider-cancelled", "schemaVersion": 1}}
+  ],
+  "mdm.agent-rollout.delivery-settled": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"attempt": 1, "deliveryId": "00000009-0000-4000-8000-000000000009", "outcome": "expired", "schemaVersion": 1}}
+  ],
+  "mdm.agent-rollout.retry-requested": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"agentCredentialId": "00000009-0000-4000-8000-000000000009", "attempt": 1, "deliveryId": "00000009-0000-4000-8000-000000000009", "schemaVersion": 1}}
+  ],
+  "mdm.agent-rollout.token-delivered": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"attempt": 1, "deliveryId": "00000009-0000-4000-8000-000000000009", "schemaVersion": 1}}
+  ],
+  "mdm.app-configuration.assigned": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"schemaVersion": 1, "bundleIdentifier": "com.example.app", "targetKind": "group", "targetId": "00000009-0000-4000-8000-000000000009", "sessionId": "00000004-0000-4000-8000-000000000004"}}
+  ],
+  "mdm.app-configuration.delivery": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"schemaVersion": 1, "bundleIdentifier": "com.example.app", "revision": 1, "authenticationGeneration": "00000008-0000-4000-8000-000000000008", "intentId": "00000009-0000-4000-8000-000000000009", "outcome": "queued", "queueId": "00000010-0000-4000-8000-000000000010"}}
+  ],
+  "mdm.app-configuration.saved": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"schemaVersion": 1, "bundleIdentifier": "com.example.app", "revision": 1, "sessionId": "00000004-0000-4000-8000-000000000004"}}
+  ],
+  "mdm.app-configuration.withdrawn": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"schemaVersion": 1, "bundleIdentifier": "com.example.app", "targetKind": "group", "targetId": "00000009-0000-4000-8000-000000000009", "sessionId": "00000004-0000-4000-8000-000000000004"}}
+  ],
+  "mdm.app-session.created": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"schemaVersion": 1, "sessionId": "00000009-0000-4000-8000-000000000009"}}
+  ],
+  "mdm.app-session.ended": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"reason": "unreceived", "schemaVersion": 1, "sessionId": "00000009-0000-4000-8000-000000000009"}}
+  ],
+  "mdm.app-session.refused": [
+    {"data": {"reason": "refused", "schemaVersion": 1}}
+  ],
+  "mdm.apple-business.activity-requested": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"activityType": "ASSIGN_DEVICES_WITH_MDM_MIGRATION_DEADLINE", "deviceCount": 1, "migrationDeadline": "2026-12-22T10:00:00Z", "schemaVersion": 1}}
+  ],
+  "mdm.apple-business.activity-resolved": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"activityType": "ASSIGN_DEVICES", "cause": null, "outcome": "submitted", "schemaVersion": 1}}
+  ],
+  "mdm.application.delivery-requested": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"actorKind": "patcher-rollout", "bundleIdentifier": "com.example.app", "commandUuid": "00000009-0000-4000-8000-000000000009", "deliveryId": "00000009-0000-4000-8000-000000000009", "expectedVersion": "1.0", "packageSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "purpose": "application", "route": "command", "schemaVersion": 1}}
+  ],
+  "mdm.apps-books.device-licences-set": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"adamId": "361285480", "enabled": true, "pricingParam": "STDQ", "schemaVersion": 1, "sessionId": "00000009-0000-4000-8000-000000000009", "unitId": "00000001-0000-4000-8000-000000000001"}}
+  ],
+  "mdm.apps-books.removal-queued": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"adamId": "361285480", "commandUuid": "00000009-0000-4000-8000-000000000009", "installId": "00000009-0000-4000-8000-000000000009", "reason": "unassigned", "schemaVersion": 1}}
+  ],
+  "mdm.baseline.binding-read": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"bindingRevision": 1, "schemaVersion": 1}}
+  ],
+  "mdm.baseline.binding-saved": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"bindingRevision": 1, "schemaVersion": 1}}
+  ],
+  "mdm.baseline.diff-served": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"from": "2026.11.1", "responseBytes": 1, "schemaVersion": 1, "to": "2026.12.1"}}
+  ],
+  "mdm.baseline.export-served": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"responseBytes": 1, "revision": "2026.12.1", "schemaVersion": 1, "template": "laptop"}}
+  ],
+  "mdm.beta-programme.choice-set": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"agentCredentialId": "00000009-0000-4000-8000-000000000009", "agentUseId": "00000009-0000-4000-8000-000000000009", "choiceId": "00000001-0000-4000-8000-000000000001", "policyMode": "offer", "schemaVersion": 1}}
+  ],
+  "mdm.bootstrap-token.missing": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"missingSince": "2026-12-22T10:00:00Z"}}
+  ],
+  "mdm.command.cancelled": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"queueId": "00000009-0000-4000-8000-000000000009", "schemaVersion": 1}}
+  ],
+  "mdm.configuration.withdrawn": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"cohortTargets": 0, "configuration": "00000009-0000-4000-8000-000000000009", "configurationKind": "declaration", "devices": 1, "directTargets": 1, "layerTargets": 1, "previewId": "00000009-0000-4000-8000-000000000009", "publicationId": null, "schemaVersion": 1}}
+  ],
+  "mdm.correlation.resolved": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"schemaVersion": 1}}
+  ],
+  "mdm.declaration.archived": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {}}
+  ],
+  "mdm.declaration.assigned": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"declarationId": "00000009-0000-4000-8000-000000000009", "schemaVersion": 1}}
+  ],
+  "mdm.declaration.renamed": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"mutation": "set", "schemaVersion": 1}}
+  ],
+  "mdm.declaration.revision-values-read": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"fromRevisionId": "00000009-0000-4000-8000-000000000009", "schemaVersion": 1, "toRevisionId": "00000010-0000-4000-8000-000000000010"}}
+  ],
+  "mdm.declaration.saved": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"declarationId": "00000009-0000-4000-8000-000000000009", "revisionId": "00000009-0000-4000-8000-000000000009", "schemaVersion": 1, "serverToken": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}}
+  ],
+  "mdm.declaration.unassigned": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"declarationId": "00000009-0000-4000-8000-000000000009", "schemaVersion": 1}}
+  ],
+  "mdm.declarative.enablement-requested": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"commandUuid": "00000009-0000-4000-8000-000000000009", "declarationsToken": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "irreversible": true, "newlyEnabled": true, "schemaVersion": 1}}
+  ],
+  "mdm.declarative.sync-requested": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"commandUuid": "00000009-0000-4000-8000-000000000009", "declarationsToken": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "schemaVersion": 1}}
+  ],
+  "mdm.destructive-command.requested": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"command": "DeviceLock", "commandUuid": "00000009-0000-4000-8000-000000000009", "disallowProximitySetup": true, "messageIncluded": true, "obliterationBehavior": "DoNotObliterate", "phoneNumberIncluded": true, "pinIncluded": true, "platform": "macOS", "preserveDataPlan": true, "returnToService": "not-applicable", "schemaVersion": 2, "sessionKind": "credential", "unlockTokenSource": "not-applicable"}}
+  ],
+  "mdm.directory-assignment.ended": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"assignmentId": "00000009-0000-4000-8000-000000000009", "reason": "reassigned", "schemaVersion": 1}}
+  ],
+  "mdm.directory-assignment.set": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"assignmentId": "00000009-0000-4000-8000-000000000009", "schemaVersion": 1, "source": "enrolment"}}
+  ],
+  "mdm.enrolment-issuer.activated": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"issuerId": "00000001-0000-4000-8000-000000000001", "previousIssuerId": "00000009-0000-4000-8000-000000000009", "schemaVersion": 1, "trustAnchorSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "urlHost": "00000009-0000-4000-8000-000000000009"}}
+  ],
+  "mdm.enrolment-issuer.retired": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"issuerId": "00000001-0000-4000-8000-000000000001", "schemaVersion": 1, "trustAnchorSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "urlHost": "00000009-0000-4000-8000-000000000009"}}
+  ],
+  "mdm.enrolment-issuer.saved": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"issuerId": "00000001-0000-4000-8000-000000000001", "schemaVersion": 1, "trustAnchorSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "urlHost": "00000009-0000-4000-8000-000000000009"}}
+  ],
+  "mdm.enrolment-link.created": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"schemaVersion": 1}}
+  ],
+  "mdm.enrolment-link.revoked": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"schemaVersion": 1}}
+  ],
+  "mdm.enrolment-link.used": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"schemaVersion": 1}}
+  ],
+  "mdm.enrolment-profile.issued": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"accessRights": 8191, "expiresAt": "2026-12-22T10:15:00Z", "issuedAt": "2026-12-22T10:00:00Z", "profileSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "profileUuid": "00000009-0000-4000-8000-000000000009", "schemaVersion": 1}}
+  ],
+  "mdm.enrolment.acme-identity-issued": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"attestationFormat": "apple", "certificateSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "mode": "initial", "orderId": "00000001-0000-4000-8000-000000000001", "schemaVersion": 1}}
+  ],
+  "mdm.enrolment.channel-released": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"enrolmentCount": 1, "releasedAt": "2026-12-22T10:00:00Z", "schemaVersion": 1, "targetEnrolmentId": "00000009-0000-4000-8000-000000000009"}}
+  ],
+  "mdm.enrolment.external-identity-issued": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"certificateSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "issuerId": "00000001-0000-4000-8000-000000000001", "schemaVersion": 1}}
+  ],
+  "mdm.enrolment.first-hold-ended": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"endedAt": "2026-12-22T10:00:00Z", "identityCount": 1, "schemaVersion": 1, "targetIssuanceId": "00000009-0000-4000-8000-000000000009"}}
+  ],
+  "mdm.enrolment.identity-replacement-requested": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"commandId": "00000009-0000-4000-8000-000000000009", "enrolmentId": "00000001-0000-4000-8000-000000000001", "reason": "expiry", "schemaVersion": 1, "sessionId": "00000009-0000-4000-8000-000000000009", "targetProtocol": "scep"}}
+  ],
+  "mdm.enrolment.inactive": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"inactivityStartedAt": "2026-12-22T10:00:00Z"}}
+  ],
+  "mdm.enrolment.rebind-refused": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"certificateSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "reason": "foreign-lineage-held-channel", "schemaVersion": 1, "subjectKind": "enrolment"}}
+  ],
+  "mdm.enrolment.retired": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"enrolmentCount": 1, "identityCount": 1, "identityDisposition": "retired-enrolment-denied", "lineageCount": 1, "parkedCommandCount": 1, "retiredAt": "2026-12-22T10:00:00Z", "schemaVersion": 1, "targetEnrolmentId": "00000009-0000-4000-8000-000000000009"}}
+  ],
+  "mdm.filevault.anomaly-resolved": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"anomalyAuditId": "00000009-0000-4000-8000-000000000009", "schemaVersion": 1}}
+  ],
+  "mdm.filevault.escrow-anomaly": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"reason": "cross_device_replay", "schemaVersion": 1}}
+  ],
+  "mdm.filevault.escrow-key-created": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"epoch": 1, "schemaVersion": 1}}
+  ],
+  "mdm.filevault.escrow-key-rotated": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"epoch": 1, "previousEpoch": 1, "schemaVersion": 1}}
+  ],
+  "mdm.filevault.prk-escrow-rejected": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"reason": "malformed_cms", "schemaVersion": 1}}
+  ],
+  "mdm.filevault.prk-escrowed": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"epoch": 1, "prkGeneration": 1, "schemaVersion": 1, "source": "security_info"}}
+  ],
+  "mdm.filevault.prk-revealed": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"fallbackGeneration": null, "prkGeneration": 1, "reasonCode": "user_locked_out", "schemaVersion": 1}},
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"fallbackGeneration": 1, "prkGeneration": 1, "reasonCode": "user_locked_out", "schemaVersion": 1}}
+  ],
+  "mdm.filevault.prk-shredded": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"prkGeneration": 1, "reason": "confirmed_newer", "schemaVersion": 1}},
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"prkGeneration": 1, "reason": "confirmed_newer", "schemaVersion": 1}}
+  ],
+  "mdm.filevault.reveal-burst": [
+    {"data": {"reason": "reveal_burst", "schemaVersion": 1}}
+  ],
+  "mdm.filevault.rotation-alarm": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"enrolmentId": "00000009-0000-4000-8000-000000000009", "intervalMonths": 1, "reason": "missed", "schemaVersion": 1}}
+  ],
+  "mdm.filevault.rotation-completed": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"fromGeneration": 1, "rotationId": "00000009-0000-4000-8000-000000000009", "schemaVersion": 1, "toGeneration": 1}}
+  ],
+  "mdm.filevault.rotation-failed": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"failure": "command_failed", "fromGeneration": 1, "rotationId": "00000009-0000-4000-8000-000000000009", "schemaVersion": 1}}
+  ],
+  "mdm.filevault.rotation-requested": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"fromGeneration": 1, "rotationId": "00000009-0000-4000-8000-000000000009", "schemaVersion": 1}}
+  ],
+  "mdm.filevault.rotation-schedule-set": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"documentId": "00000009-0000-4000-8000-000000000009", "intervalMonths": null, "schemaVersion": 1}}
+  ],
+  "mdm.filevault.rotation-scheduled": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"fromGeneration": 1, "intervalMonths": 1, "rotationId": "00000009-0000-4000-8000-000000000009", "schemaVersion": 1}}
+  ],
+  "mdm.inactive-retirement.exclusions-changed": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"revision": 1, "schemaVersion": 1}}
+  ],
+  "mdm.inactive-retirement.threshold-changed": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"revision": 1, "schemaVersion": 1}}
+  ],
+  "mdm.layer.composer-paused": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"schemaVersion": 1}},
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"schemaVersion": 1}}
+  ],
+  "mdm.layer.composer-resumed": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"schemaVersion": 1}},
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"schemaVersion": 1}}
+  ],
+  "mdm.layer.targeting-carried": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"schemaVersion": 1}}
+  ],
+  "mdm.layer.unit-rejected": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"schemaVersion": 1}}
+  ],
+  "mdm.local-admin.credential-requested": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"automaticReason": "after-reveal", "commandUuid": "00000009-0000-4000-8000-000000000009", "credentialId": "00000009-0000-4000-8000-000000000009", "operation": "rotate", "schemaVersion": 1}}
+  ],
+  "mdm.local-admin.credential-resolved": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"credentialId": "00000009-0000-4000-8000-000000000009", "operation": "create", "outcome": "current", "schemaVersion": 1}}
+  ],
+  "mdm.local-admin.password-revealed": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"credentialId": "00000009-0000-4000-8000-000000000009", "credentialState": "pending", "generationCurrent": true, "reasonCode": "user_locked_out", "schemaVersion": 1, "stepUp": "fresh-native-owner"}}
+  ],
+  "mdm.local-admin.policy-saved": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"adminHidden": true, "primaryAccount": "standard", "profileUuid": "00000009-0000-4000-8000-000000000009", "rotationIntervalDays": 1, "schemaVersion": 1, "serverId": "00000009-0000-4000-8000-000000000009"}}
+  ],
+  "mdm.location.read": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"present": true, "schemaVersion": 1}}
+  ],
+  "mdm.lost-mode.requested": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"command": "EnableLostMode", "commandUuid": "00000009-0000-4000-8000-000000000009", "schemaVersion": 1}}
+  ],
+  "mdm.migration-wave.closed": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"revision": 1, "schemaVersion": 1, "sessionId": "00000009-0000-4000-8000-000000000009", "waveId": "00000001-0000-4000-8000-000000000001"}}
+  ],
+  "mdm.migration-wave.created": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"name": "00000009-0000-4000-8000-000000000009", "revision": 1, "schemaVersion": 1, "waveId": "00000001-0000-4000-8000-000000000001"}}
+  ],
+  "mdm.migration-wave.devices-added": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"agentCredentialId": "00000009-0000-4000-8000-000000000009", "agentUseId": "00000009-0000-4000-8000-000000000009", "deviceCount": 1, "revision": 1, "schemaVersion": 1, "waveId": "00000001-0000-4000-8000-000000000001"}}
+  ],
+  "mdm.migration-wave.devices-removed": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"deviceCount": 1, "revision": 1, "schemaVersion": 1, "serialNumbers": ["EXAMPLE001"], "waveId": "00000001-0000-4000-8000-000000000001"}}
+  ],
+  "mdm.migration-wave.updated": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"name": "00000009-0000-4000-8000-000000000009", "revision": 1, "schemaVersion": 1, "waveId": "00000001-0000-4000-8000-000000000001"}}
+  ],
+  "mdm.operator-details.changed": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"schemaVersion": 1, "fields": ["assetTag"]}}
+  ],
+  "mdm.package-catalogue.assignment-set": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"assignmentId": "00000009-0000-4000-8000-000000000009", "itemId": "00000001-0000-4000-8000-000000000001", "schemaVersion": 1, "targetId": "00000009-0000-4000-8000-000000000009", "targetKind": "group", "versionPolicy": "fixed", "revisionId": "00000011-0000-4000-8000-000000000011", "sessionId": "00000004-0000-4000-8000-000000000004"}}
+  ],
+  "mdm.package-catalogue.assignment-withdrawn": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"assignmentId": "00000009-0000-4000-8000-000000000009", "itemId": "00000001-0000-4000-8000-000000000001", "schemaVersion": 1, "sessionId": "00000004-0000-4000-8000-000000000004"}}
+  ],
+  "mdm.package-catalogue.curated-policy-applied": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"curatedTitleId": "00000009-0000-4000-8000-000000000009", "itemId": "00000001-0000-4000-8000-000000000001", "packageSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "policy": "follow-latest", "schemaVersion": 1, "sessionId": "00000009-0000-4000-8000-000000000009", "policyChangeId": "00000010-0000-4000-8000-000000000010", "revisionId": "00000011-0000-4000-8000-000000000011"}}
+  ],
+  "mdm.package-catalogue.curated-policy-changed": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"curatedTitleId": "00000009-0000-4000-8000-000000000009", "itemId": "00000001-0000-4000-8000-000000000001", "policy": "manual", "schemaVersion": 1, "sessionId": "00000009-0000-4000-8000-000000000009", "policyChangeId": "00000010-0000-4000-8000-000000000010"}}
+  ],
+  "mdm.package-catalogue.delivery-retried": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"itemId": "00000001-0000-4000-8000-000000000001", "schemaVersion": 1, "revisionId": "00000011-0000-4000-8000-000000000011", "deliveryId": "00000012-0000-4000-8000-000000000012", "enrolmentId": "00000013-0000-4000-8000-000000000013", "sessionId": "00000004-0000-4000-8000-000000000004"}}
+  ],
+  "mdm.package-catalogue.delivery-route-changed": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"deliveryRoute": "declaration", "itemId": "00000001-0000-4000-8000-000000000001", "previousDeliveryRoute": "command", "schemaVersion": 1, "sessionId": "00000009-0000-4000-8000-000000000009"}}
+  ],
+  "mdm.package-catalogue.item-created": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"deliveryRoute": "definitions", "installerIdentifier": "com.example.definitions.pkg", "itemId": "00000001-0000-4000-8000-000000000001", "publisherTeamId": "EXAMPLE001", "schemaVersion": 1, "sessionId": "00000004-0000-4000-8000-000000000004"}}
+  ],
+  "mdm.package-catalogue.item-renamed": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"itemId": "00000001-0000-4000-8000-000000000001", "schemaVersion": 1, "sessionId": "00000004-0000-4000-8000-000000000004"}}
+  ],
+  "mdm.package-catalogue.item-retired": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"agentCredentialId": "00000009-0000-4000-8000-000000000009", "agentUseId": "00000009-0000-4000-8000-000000000009", "itemId": "00000001-0000-4000-8000-000000000001", "schemaVersion": 1}}
+  ],
+  "mdm.package-catalogue.patcher-label-changed": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"agentCredentialId": "00000009-0000-4000-8000-000000000009", "agentUseId": "00000009-0000-4000-8000-000000000009", "itemId": "00000001-0000-4000-8000-000000000001", "patcherLabel": "00000009-0000-4000-8000-000000000009", "previousPatcherLabel": null, "schemaVersion": 1}}
+  ],
+  "mdm.package-catalogue.release-checked": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"itemId": "00000001-0000-4000-8000-000000000001", "schemaVersion": 1, "status": "observed"}}
+  ],
+  "mdm.package-catalogue.release-source-changed": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"configured": true, "itemId": "00000001-0000-4000-8000-000000000001", "schemaVersion": 1, "sessionId": "00000009-0000-4000-8000-000000000009"}}
+  ],
+  "mdm.package-catalogue.revision-admitted": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"itemId": "00000001-0000-4000-8000-000000000001", "packageSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "packageSize": 1, "revisionId": "00000009-0000-4000-8000-000000000009", "revisionNumber": 1, "schemaVersion": 1, "sessionId": "00000004-0000-4000-8000-000000000004"}}
+  ],
+  "mdm.package-catalogue.revision-approved": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"itemId": "00000001-0000-4000-8000-000000000001", "packageSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "revisionId": "00000009-0000-4000-8000-000000000009", "schemaVersion": 1, "sessionId": "00000004-0000-4000-8000-000000000004"}}
+  ],
+  "mdm.package-catalogue.revision-promoted": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"itemId": "00000001-0000-4000-8000-000000000001", "packageSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "revisionId": "00000009-0000-4000-8000-000000000009", "schemaVersion": 1, "sessionId": "00000004-0000-4000-8000-000000000004"}}
+  ],
+  "mdm.package-catalogue.revision-refused": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"itemId": "00000001-0000-4000-8000-000000000001", "reason": "format", "schemaVersion": 1, "sessionId": "00000004-0000-4000-8000-000000000004"}}
+  ],
+  "mdm.package-catalogue.revision-retired": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"agentCredentialId": "00000009-0000-4000-8000-000000000009", "agentUseId": "00000009-0000-4000-8000-000000000009", "itemId": "00000001-0000-4000-8000-000000000001", "revisionId": "00000009-0000-4000-8000-000000000009", "schemaVersion": 1}}
+  ],
+  "mdm.package-catalogue.scripts-changed": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"itemId": "00000001-0000-4000-8000-000000000001", "postinstallScriptId": "00000009-0000-4000-8000-000000000009", "preinstallScriptId": null, "schemaVersion": 1, "sessionId": "00000009-0000-4000-8000-000000000009", "uninstallScriptId": null}}
+  ],
+  "mdm.profile-removal.requested": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"commandUuid": "00000009-0000-4000-8000-000000000009", "payloadIdentifier": "00000009-0000-4000-8000-000000000009"}}
+  ],
+  "mdm.profile.archived": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {}}
+  ],
+  "mdm.profile.declarative-removal": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"generation": 1, "route": "imperative", "schemaVersion": 1}}
+  ],
+  "mdm.profile.delivery-retry-requested": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"generation": 1, "route": "imperative", "schemaVersion": 1}}
+  ],
+  "mdm.profile.downloaded": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"agentCredentialId": "00000009-0000-4000-8000-000000000009", "agentUseId": "00000009-0000-4000-8000-000000000009", "assignmentId": "00000009-0000-4000-8000-000000000009", "enrolmentId": "00000009-0000-4000-8000-000000000009", "generation": 1, "profileId": "00000001-0000-4000-8000-000000000001", "schemaVersion": 1, "signed": true, "source": "enrolment_compiled"}}
+  ],
+  "mdm.profile.filevault-saved": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"generation": 1, "route": "imperative", "schemaVersion": 1}}
+  ],
+  "mdm.profile.generation-retired": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"generation": 1, "route": "imperative", "schemaVersion": 1}}
+  ],
+  "mdm.profile.intent-saved": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"generation": 1, "route": "imperative", "schemaVersion": 1}}
+  ],
+  "mdm.profile.layer-composed": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"causes": [], "causesDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "causesTruncated": true, "evaluationId": "00000009-0000-4000-8000-000000000009", "generation": 1, "route": "imperative", "schemaVersion": 1}}
+  ],
+  "mdm.profile.pppc-saved": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"generation": 1, "route": "imperative", "schemaVersion": 1}}
+  ],
+  "mdm.profile.route-reselected": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"generation": 1, "route": "imperative", "schemaVersion": 1}}
+  ],
+  "mdm.profile.route-selected": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"generation": 1, "route": "imperative", "schemaVersion": 1}}
+  ],
+  "mdm.push-certificate.expiring": [
+    {"data": {"cause": "renewal-window", "expiresAt": "2026-12-22T10:00:00Z"}}
+  ],
+  "mdm.push-certificate.rejected": [
+    {"data": {"cause": "provider-rejected", "expiresAt": "2026-12-22T10:00:00Z"}}
+  ],
+  "mdm.push.routing-failure": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"tokenUpdateTally": 1, "topic": "00000009-0000-4000-8000-000000000009"}}
+  ],
+  "mdm.push.token-dead": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {}}
+  ],
+  "mdm.recovery-lock.change-requested": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"commandUuid": "00000009-0000-4000-8000-000000000009", "credentialId": "00000009-0000-4000-8000-000000000009", "operation": "set", "schemaVersion": 1}}
+  ],
+  "mdm.recovery-lock.change-resolved": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"credentialId": "00000009-0000-4000-8000-000000000009", "operation": "set", "outcome": "current", "schemaVersion": 1}}
+  ],
+  "mdm.recovery-lock.password-revealed": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"credentialId": "00000009-0000-4000-8000-000000000009", "credentialState": "pending", "generationCurrent": true, "reasonCode": "user_locked_out", "schemaVersion": 1, "stepUp": "fresh-native-owner"}}
+  ],
+  "mdm.remote-operation.requested": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"command": "RestartDevice", "commandUuid": "00000009-0000-4000-8000-000000000009", "schemaVersion": 1}}
+  ],
+  "mdm.return-to-service.answered": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"actorKind": "mdm-enrolment", "bootstrapIncluded": false, "enabled": true, "fullEraseFallback": false, "planId": "00000009-0000-4000-8000-000000000009", "reason": "consumed", "schemaVersion": 1}}
+  ],
+  "mdm.return-to-service.voided": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"actorKind": "mdm-enrolment", "bootstrapIncluded": false, "enabled": false, "fullEraseFallback": false, "planId": "00000009-0000-4000-8000-000000000009", "reason": "authenticate", "schemaVersion": 1}}
+  ],
+  "mdm.self-service.approved": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"schemaVersion": 1, "deliveryId": "00000009-0000-4000-8000-000000000009", "sessionId": "00000004-0000-4000-8000-000000000004"}}
+  ],
+  "mdm.self-service.failed": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"deliveryId": "00000009-0000-4000-8000-000000000009", "deviceId": "00000009-0000-4000-8000-000000000009", "itemId": "00000009-0000-4000-8000-000000000009", "observedAt": "2026-12-22T10:00:00Z", "reason": "install-refused", "revisionId": "00000009-0000-4000-8000-000000000009", "schemaVersion": 1, "source": "signed-package"}}
+  ],
+  "mdm.self-service.offer-set": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"schemaVersion": 1, "offerId": "00000009-0000-4000-8000-000000000009", "groupId": "00000010-0000-4000-8000-000000000010", "revisionId": "00000011-0000-4000-8000-000000000011", "versionPolicy": "fixed", "approval": "required", "sessionId": "00000004-0000-4000-8000-000000000004"}}
+  ],
+  "mdm.self-service.offer-withdrawn": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"schemaVersion": 1, "offerId": "00000009-0000-4000-8000-000000000009", "sessionId": "00000004-0000-4000-8000-000000000004"}}
+  ],
+  "mdm.self-service.rejected": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"schemaVersion": 1, "sessionId": "00000004-0000-4000-8000-000000000004"}}
+  ],
+  "mdm.self-service.requested": [
+    {"device": "00000003-0000-4000-8000-000000000003", "subject": "00000001-0000-4000-8000-000000000001", "data": {"schemaVersion": 1, "approval": "not-required", "deliveryId": "00000012-0000-4000-8000-000000000012", "itemId": "00000009-0000-4000-8000-000000000009", "localUid": 501, "offerId": "00000010-0000-4000-8000-000000000010", "revisionId": "00000011-0000-4000-8000-000000000011", "source": "signed-package"}}
+  ],
+  "mdm.service-ca.certificate-issued": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"configurationId": "00000009-0000-4000-8000-000000000009", "generation": 1, "issuerId": "00000009-0000-4000-8000-000000000009", "protocol": "scep", "revision": 1, "schemaVersion": 1, "serial": "0a1b"}}
+  ],
+  "mdm.service-ca.certificate-revoked": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"issuerId": "00000009-0000-4000-8000-000000000009", "reason": "unspecified", "schemaVersion": 1, "serial": "0a1b"}}
+  ],
+  "mdm.service-ca.issuing-activated": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"issuerId": "00000001-0000-4000-8000-000000000001", "schemaVersion": 1}}
+  ],
+  "mdm.service-ca.issuing-requested": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"issuerId": "00000001-0000-4000-8000-000000000001", "schemaVersion": 1}}
+  ],
+  "mdm.service-ca.issuing-retired": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"issuerId": "00000001-0000-4000-8000-000000000001", "schemaVersion": 1}}
+  ],
+  "mdm.service-certificate.configuration-saved": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"challengeReplaced": true, "configurationId": "00000009-0000-4000-8000-000000000009", "revision": 1, "schemaVersion": 1}}
+  ],
+  "mdm.service-certificate.delivery-requested": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"configurationId": "00000009-0000-4000-8000-000000000009", "enrolmentId": "00000009-0000-4000-8000-000000000009", "revision": 1, "schemaVersion": 1}}
+  ],
+  "mdm.service-certificate.revocation-recorded": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"configurationId": "00000009-0000-4000-8000-000000000009", "enrolmentId": "00000009-0000-4000-8000-000000000009", "generation": 1, "revision": 1, "schemaVersion": 1}}
+  ],
+  "mdm.settings-command.requested": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"command": "RefreshCellularPlans", "commandUuid": "00000009-0000-4000-8000-000000000009", "item": null, "schemaVersion": 1}}
+  ],
+  "mdm.third-party-patcher.rollout-assignment-set": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"assignmentId": "00000001-0000-4000-8000-000000000001", "effect": "exclude", "schemaVersion": 1, "sessionId": "00000009-0000-4000-8000-000000000009", "targetId": "00000009-0000-4000-8000-000000000009", "targetKind": "enrolment"}}
+  ],
+  "mdm.third-party-patcher.rollout-assignment-withdrawn": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"assignmentId": "00000001-0000-4000-8000-000000000001", "effect": "exclude", "schemaVersion": 1, "sessionId": "00000009-0000-4000-8000-000000000009", "targetId": "00000009-0000-4000-8000-000000000009", "targetKind": "enrolment"}}
+  ],
+  "mdm.update-latest.hold-acknowledged": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"afterDeadline": "2026-12-29T10:00:00", "beforeDeadline": "2026-12-22T10:00:00", "role": "laptop", "schemaVersion": 1, "version": "1.0"}}
+  ],
+  "mdm.update-latest.intent-set": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"deadlineTime": "18:00:00", "delayDays": 1, "intentRevision": 1, "majorUpgrades": "exclude", "role": "laptop", "schemaVersion": 1}}
+  ],
+  "mdm.update-latest.major-withdrawn": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"deviceIds": ["00000009-0000-4000-8000-000000000009"], "groupKey": "1.0", "resolutionRevision": 1, "role": "laptop", "schemaVersion": 1}}
+  ],
+  "mdm.update-latest.resolution-committed": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"outcome": "stored", "resolutionRevision": 1, "schemaVersion": 1, "scope": "laptop"}}
+  ],
+  "oidc.admission.changed": [
+    {"actor": "00000001-0000-4000-8000-000000000001", "data": {"jitEnabled": true, "revision": 1}}
+  ],
+  "oidc.binding.replaced": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"change": "initialised", "generation": 1, "revision": 1}}
+  ],
+  "oidc.emergency.bootstrapped": [
+    {"actor": "00000001-0000-4000-8000-000000000001", "data": {"generation": 1}}
+  ],
+  "oidc.emergency.denied": [
+    {"data": {"generation": 1, "outcome": "entitlement-missing"}}
+  ],
+  "oidc.emergency.elevated": [
+    {"actor": "00000001-0000-4000-8000-000000000001", "data": {"generation": 1}}
+  ],
+  "oidc.emergency.signed-in": [
+    {"actor": "00000001-0000-4000-8000-000000000001", "data": {"generation": 1}}
+  ],
+  "oidc.first-owner.granted": [
+    {"actor": "00000001-0000-4000-8000-000000000001", "subject": "00000001-0000-4000-8000-000000000001", "data": {}}
+  ],
+  "oidc.role-first-used": [
+    {"actor": "00000001-0000-4000-8000-000000000001", "subject": "00000001-0000-4000-8000-000000000001", "data": {"assignmentEventId": "00000022-0000-4000-8000-000000000022", "identityId": "00000021-0000-4000-8000-000000000021"}}
+  ],
+  "onboarding.dismissed": [
+    {"actor": "00000001-0000-4000-8000-000000000001", "subject": "00000001-0000-4000-8000-000000000001", "data": {}}
+  ],
+  "operation.cancelled": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {}}
+  ],
+  "operation.created": [
+    {"device": "00000003-0000-4000-8000-000000000003", "subject": "00000001-0000-4000-8000-000000000001", "data": {}},
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {}}
+  ],
+  "operation.schedule.cancelled": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {}}
+  ],
+  "operation.schedule.created": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {}}
+  ],
+  "operation.schedule.expired": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"reason": "window-expired"}}
+  ],
+  "operation.schedule.failed": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"reason": "creator-authority-unavailable"}}
+  ],
+  "operation.schedule.materialized": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"operationId": "00000009-0000-4000-8000-000000000009"}}
+  ],
+  "operation.target.dead-lettered": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"deliveryAttemptId": "00000009-0000-4000-8000-000000000009", "operationId": "00000009-0000-4000-8000-000000000009", "terminalDisposition": "attempts-exhausted"}}
+  ],
+  "operation.target.terminal": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"operationId": "00000009-0000-4000-8000-000000000009", "targetState": "cancelled", "terminalDisposition": "attempts-exhausted"}}
+  ],
+  "package.local-command.outcome": [
+    {"device": "00000003-0000-4000-8000-000000000003", "subject": "00000003-0000-4000-8000-000000000003", "data": {"commandKind": "update", "disposition": "denied"}}
+  ],
+  "package.taxonomy.override.changed": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"schemaVersion": 1, "kind": "formula", "packageIdentity": "homebrew/core/openssl", "beforeTags": ["security"], "afterTags": ["build-tools", "security"], "cleared": false}}
+  ],
+  "policy.activated": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"actorKind": "api-token", "schemaVersion": 1, "tokenId": "00000009-0000-4000-8000-000000000009", "tokenScope": "fleet-config:apply"}},
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {}}
+  ],
+  "policy.signing-key.changed": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"schemaVersion": 1, "epoch": 1, "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "devicesLeft": 0, "sessionId": "00000009-0000-4000-8000-000000000009", "nextEpoch": 2, "nextFingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "chain": "signed"}},
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"schemaVersion": 1, "epoch": 1, "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "devicesLeft": 0, "agentCredentialId": "00000009-0000-4000-8000-000000000009", "nextEpoch": 2, "nextFingerprint": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", "chain": "broken"}}
+  ],
+  "policy.signing-key.retired": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"schemaVersion": 1, "epoch": 1, "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "devicesLeft": 0, "sessionId": "00000009-0000-4000-8000-000000000009"}},
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"schemaVersion": 1, "epoch": 1, "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "devicesLeft": 0, "agentCredentialId": "00000009-0000-4000-8000-000000000009"}}
+  ],
+  "posture.device.non-compliant": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"policyId": "example", "schemaVersion": 1}}
+  ],
+  "posture.device.recovered": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"policyId": "example", "schemaVersion": 1}}
+  ],
+  "posture.exception.expired": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"exceptionId": "00000009-0000-4000-8000-000000000009", "expiresAt": "2026-12-22T10:00:00Z", "groupRevision": 1, "policyId": "example", "ruleId": "example", "schemaVersion": 1, "scope": "cohort"}}
+  ],
+  "posture.exception.granted": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"exceptionId": "00000009-0000-4000-8000-000000000009", "expiresAt": "2026-12-22T10:00:00Z", "policyId": "example", "ruleId": "example", "schemaVersion": 1, "scope": "cohort"}}
+  ],
+  "posture.exception.revoked": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"exceptionId": "00000009-0000-4000-8000-000000000009", "policyId": "example", "ruleId": "example", "schemaVersion": 1}}
+  ],
+  "posture.ios-update-delay.set": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"schemaVersion": 1}}
+  ],
+  "posture.macos-update-delay.set": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"schemaVersion": 1}}
+  ],
+  "posture.rule.switched-off": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"policyId": "example", "ruleId": "example", "schemaVersion": 1}}
+  ],
+  "posture.rule.switched-on": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"policyId": "example", "ruleId": "example", "schemaVersion": 1}}
+  ],
+  "recovery.address.changed": [
+    {"actor": "00000001-0000-4000-8000-000000000001", "subject": "00000001-0000-4000-8000-000000000001", "data": {}}
+  ],
+  "recovery.address.registered": [
+    {"actor": "00000001-0000-4000-8000-000000000001", "subject": "00000001-0000-4000-8000-000000000001", "data": {}}
+  ],
+  "recovery.request.unknown": [
+    {"data": {}}
+  ],
+  "recovery.session.created": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {}}
+  ],
+  "recovery.token.consumed": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {}}
+  ],
+  "recovery.token.failed": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {}}
+  ],
+  "recovery.token.issued": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {}}
+  ],
+  "report.schedule.changed": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"action": "delete", "addedRecipientIds": [], "removedRecipientIds": [], "types": []}}
+  ],
+  "retention.maintenance.completed": [
+    {"data": {"affectedCount": 1, "class": "raw-inventory-evidence", "completedAt": "2026-12-22T10:00:00Z", "cutoffAt": "2026-12-22T10:00:00Z", "runId": "00000009-0000-4000-8000-000000000009", "schemaVersion": 1}}
+  ],
+  "retention.policy.changed": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"revision": 1}}
+  ],
+  "scim.credential.rotated": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {}}
+  ],
+  "scim.group-mapping.set": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"role": "admin"}}
+  ],
+  "scim.user.deactivated": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"scimCredentialId": "00000009-0000-4000-8000-000000000009"}}
+  ],
+  "scim.user.provisioned": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"origin": "created", "scimCredentialId": "00000009-0000-4000-8000-000000000009"}}
+  ],
+  "scim.user.reactivated": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"scimCredentialId": "00000009-0000-4000-8000-000000000009"}}
+  ],
+  "scim.user.role-changed": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {"role": "admin", "scimCredentialId": "00000009-0000-4000-8000-000000000009"}}
+  ],
+  "sensitive.reveal.burst": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"reason": "reveal_burst", "schemaVersion": 1, "windowStartedAt": "2026-12-22T10:00:00Z", "windowEndsAt": "2026-12-22T10:15:00Z"}}
+  ],
+  "sensitive.value.read": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"access": "list", "itemCount": 1, "schemaVersion": 1, "stepUp": "session", "valueClass": "endpoint-secret"}}
+  ],
+  "session.elevation.ended": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"schemaVersion": 1}}
+  ],
+  "settings.outbound-mail.test-recorded": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"outcome": "accepted", "revision": 1, "schemaVersion": 1}}
+  ],
+  "settings.runtime.changed": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "data": {"key": "mail.connection", "revision": 1, "schemaVersion": 1, "before": "unconfigured", "after": "configured", "sessionId": "00000004-0000-4000-8000-000000000004"}}
+  ],
+  "user-enrolment.profile-issued": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"schemaVersion": 1}}
+  ],
+  "user-enrolment.refused": [
+    {"data": {"reason": "page-off", "schemaVersion": 1, "stage": "sign-in"}}
+  ],
+  "user-enrolment.signed-in": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"schemaVersion": 1}}
+  ],
+  "user.authenticated": [
+    {"actor": "00000001-0000-4000-8000-000000000001", "subject": "00000001-0000-4000-8000-000000000001", "data": {}}
+  ],
+  "user.bootstrapped": [
+    {"subject": "00000001-0000-4000-8000-000000000001", "data": {}}
+  ],
+  "user.contact.changed": [
+    {"actor": "00000001-0000-4000-8000-000000000001", "subject": "00000001-0000-4000-8000-000000000001", "data": {"change": "verified"}}
+  ],
+  "user.disabled": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {}}
+  ],
+  "user.display-name.changed": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"mutation": "set"}}
+  ],
+  "user.preassigned": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"role": "00000009-0000-4000-8000-000000000009"}}
+  ],
+  "user.reinstated": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {}}
+  ],
+  "user.removed": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {}}
+  ],
+  "user.role-assigned": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"source": "explicit", "connectionId": "00000020-0000-4000-8000-000000000020", "identityId": "00000021-0000-4000-8000-000000000021", "preset": "admin"}}
+  ],
+  "user.role.changed": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {}}
+  ],
+  "version-lock.group-lock.set": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"groupId": "00000001-0000-4000-8000-000000000001", "groupLockId": "00000009-0000-4000-8000-000000000009", "groupLockRevision": 1, "groupRevision": 1, "manifestDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "schemaVersion": 1, "sessionId": "00000004-0000-4000-8000-000000000004"}}
+  ],
+  "version-lock.group-lock.withdrawn": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"groupId": "00000001-0000-4000-8000-000000000001", "groupLockId": "00000009-0000-4000-8000-000000000009", "groupLockRevision": 1, "groupRevision": 1, "manifestDigest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "schemaVersion": 1, "sessionId": "00000004-0000-4000-8000-000000000004"}}
+  ],
+  "vulnerability.risk-accepted": [
+    {"actor": "00000002-0000-4000-8000-000000000002", "subject": "00000001-0000-4000-8000-000000000001", "data": {"sessionId": "00000004-0000-4000-8000-000000000004"}}
+  ]
+}

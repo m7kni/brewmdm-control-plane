@@ -1,0 +1,33 @@
+{
+  "id": "t-07-restrictions-ios",
+  "rows": [
+    "T-07"
+  ],
+  "description": "Restrictions subset: cookie policy, content ratings and blocked app list.",
+  "kind": "profile",
+  "target": {
+    "os": "iOS",
+    "osVersion": "26.4",
+    "channel": "device",
+    "enrollment": "supervised",
+    "scope": "system",
+    "platform": "ios",
+    "modelFamily": "iPhone",
+    "supervisionKnown": true,
+    "supervised": true,
+    "ade": false
+  },
+  "payloads": [
+    {
+      "type": "com.apple.applicationaccess",
+      "content": {
+        "safariAcceptCookies": 2,
+        "ratingApps": 1000,
+        "blockedAppBundleIDs": [
+          "com.example.parity.blocked"
+        ]
+      }
+    }
+  ],
+  "expect": "accept"
+}

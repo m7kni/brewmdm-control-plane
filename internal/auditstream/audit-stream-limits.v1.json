@@ -1,0 +1,6 @@
+{
+  "formatVersion": 1,
+  "minimumSecretBytes": 16,
+  "isolateAfterRefusals": 5,
+  "skipAfterRefusals": 5
+}

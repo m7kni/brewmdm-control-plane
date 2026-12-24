@@ -1,0 +1,29 @@
+.stated-retention__table-wrap {
+  overflow-x: auto;
+}
+.stated-retention table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.stated-retention th,
+.stated-retention td {
+  padding: var(--space-2);
+  text-align: left;
+  border-bottom: var(--console-hairline) solid var(--color-border-default);
+}
+.stated-retention input {
+  max-width: 18rem;
+}
+.stated-retention__policy-note {
+  display: block;
+  max-width: 32rem;
+}
+.stated-retention__controls {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+}
+.stated-retention__controls label {
+  display: grid;
+  gap: var(--space-1);
+}

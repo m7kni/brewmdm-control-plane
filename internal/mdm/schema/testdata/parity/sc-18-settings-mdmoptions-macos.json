@@ -1,0 +1,33 @@
+{
+  "id": "sc-18-settings-mdmoptions-macos",
+  "rows": [
+    "SC-18"
+  ],
+  "description": "Settings command MDMOptions.ActivationLockAllowedWhileSupervised on a supervised Mac.",
+  "kind": "command",
+  "target": {
+    "os": "macOS",
+    "osVersion": "26.4",
+    "channel": "device",
+    "enrollment": "supervised",
+    "scope": "system",
+    "platform": "macos",
+    "modelFamily": "Mac",
+    "supervisionKnown": true,
+    "supervised": true,
+    "ade": false
+  },
+  "command": {
+    "requestType": "Settings",
+    "keys": [
+      "Settings.MDMOptions",
+      "Settings.MDMOptions.Item",
+      "Settings.MDMOptions.MDMOptions",
+      "Settings.MDMOptions.MDMOptions.ActivationLockAllowedWhileSupervised"
+    ],
+    "accessRights": [
+      "AllowSettings"
+    ]
+  },
+  "expect": "accept"
+}

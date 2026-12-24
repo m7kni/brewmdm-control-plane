@@ -1,0 +1,180 @@
+{
+  "readerV10": {
+    "schemaId": "urn:brewmdm:protocol:reader-capability-candidate:v10",
+    "deviceId": "123e4567-e89b-42d3-a456-426614174004",
+    "keyId": "123e4567-e89b-42d3-a456-426614174005",
+    "readerCapabilities": [
+      "local-homebrew-writes-reader/v1",
+      "managed-scripts-reader/v3",
+      "managed-tap-trust-reader/v3",
+      "upgrade-safety-reader/v1",
+      "version-ceilings-enforcement/v1",
+      "version-locking-projection-reader/v1",
+      "version-locking-visibility/v1"
+    ]
+  },
+  "readerV9": {
+    "schemaId": "urn:brewmdm:protocol:reader-capability-candidate:v9",
+    "deviceId": "123e4567-e89b-42d3-a456-426614174004",
+    "keyId": "123e4567-e89b-42d3-a456-426614174005",
+    "readerCapabilities": [
+      "local-homebrew-writes-reader/v1",
+      "managed-scripts-reader/v3",
+      "upgrade-safety-reader/v1",
+      "version-ceilings-enforcement/v1",
+      "version-locking-visibility/v1"
+    ]
+  },
+  "inventory": {
+    "collectedAt": "2026-08-03T10:00:00.000Z",
+    "agentVersion": "0.0.0-dev",
+    "endpointUpdateVariant": "production",
+    "sourceVersions": {
+      "homebrewVersion": "7.0.0",
+      "workbrewVersion": null
+    },
+    "content": {
+      "hashRevision": "brewmdm.homebrew-inventory-content/v2.2",
+      "installed": {
+        "hashRevision": "brewmdm.homebrew-inventory-content/v1.2",
+        "sourceFormat": "homebrew-info-json-v2",
+        "formulae": [
+          {
+            "identity": {
+              "kind": "formula",
+              "tap": "homebrew/core",
+              "token": "tree"
+            },
+            "installed": [
+              {
+                "version": "2.2.1",
+                "installedOnRequest": true
+              }
+            ],
+            "linkedVersion": "2.2.1",
+            "kegOnly": false,
+            "pinned": false,
+            "outdated": true,
+            "license": "GPL-2.0-only",
+            "licenseTruncated": false
+          }
+        ],
+        "casks": []
+      },
+      "outdated": {
+        "sourceFormat": "homebrew-outdated-json-v2",
+        "formulae": [
+          {
+            "identity": {
+              "kind": "formula",
+              "tap": "homebrew/core",
+              "token": "tree"
+            },
+            "installedVersions": [
+              "2.2.1"
+            ],
+            "currentVersion": "2.2.4",
+            "pinned": false,
+            "pinnedVersion": null
+          }
+        ],
+        "casks": []
+      },
+      "catalogueMetadata": []
+    },
+    "contentHash": "MWqCcj62i87YmAa2fATLNPQgTtZpTlAU0rZeROtvOdk"
+  },
+  "inventoryAfterGap": {
+    "collectedAt": "2026-08-03T14:00:00.000Z",
+    "agentVersion": "0.0.0-dev",
+    "endpointUpdateVariant": "production",
+    "sourceVersions": {
+      "homebrewVersion": "7.0.0",
+      "workbrewVersion": null
+    },
+    "content": {
+      "hashRevision": "brewmdm.homebrew-inventory-content/v2.2",
+      "installed": {
+        "hashRevision": "brewmdm.homebrew-inventory-content/v1.2",
+        "sourceFormat": "homebrew-info-json-v2",
+        "formulae": [
+          {
+            "identity": {
+              "kind": "formula",
+              "tap": "homebrew/core",
+              "token": "tree"
+            },
+            "installed": [
+              {
+                "version": "2.2.2",
+                "installedOnRequest": true
+              }
+            ],
+            "linkedVersion": "2.2.2",
+            "kegOnly": false,
+            "pinned": false,
+            "outdated": true,
+            "license": "GPL-2.0-only",
+            "licenseTruncated": false
+          }
+        ],
+        "casks": []
+      },
+      "outdated": {
+        "sourceFormat": "homebrew-outdated-json-v2",
+        "formulae": [
+          {
+            "identity": {
+              "kind": "formula",
+              "tap": "homebrew/core",
+              "token": "tree"
+            },
+            "installedVersions": [
+              "2.2.2"
+            ],
+            "currentVersion": "2.2.4",
+            "pinned": false,
+            "pinnedVersion": null
+          }
+        ],
+        "casks": []
+      },
+      "catalogueMetadata": []
+    },
+    "contentHash": "Z2wsp1UEQlvnEOxuzZQapJRD2qc9tQEuuhTjXwN98_o"
+  },
+  "deviceFacts": {
+    "hashRevision": "brewmdm.device-facts/v3",
+    "platform": "linux",
+    "collectedAt": "2026-08-03T10:00:00Z",
+    "operatingSystem": {
+      "name": "Linux",
+      "distributionId": "ubuntu",
+      "version": "24.04",
+      "kernelRelease": "6.8.0-31-generic"
+    },
+    "hardware": {
+      "modelIdentifier": null,
+      "marketingName": null,
+      "architecture": "x86_64",
+      "chip": null,
+      "physicalMemoryBytes": null,
+      "storageCapacityBytes": null,
+      "storageFreeBytes": null,
+      "serialNumber": null
+    },
+    "runtime": {
+      "uptimeSeconds": null,
+      "lastBootAt": null,
+      "locale": null,
+      "timeZone": null
+    },
+    "security": {
+      "uefiSecureBoot": "unknown",
+      "kernelLockdown": "unknown",
+      "selinux": "unknown",
+      "appArmor": "unknown",
+      "rootVolumeEncryption": "unknown"
+    }
+  }
+}

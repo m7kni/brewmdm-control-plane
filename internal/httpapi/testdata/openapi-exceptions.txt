@@ -1,0 +1,497 @@
+# Deliberate differences between the registered handler scan and the public API.
+# The guard rejects a stale method, path or fact. A comment explains each group.
+
+# An enrolment profile, browser redirect or callback belongs to the Apple enrolment
+# ceremony.
+GET /mdm/v1/account-driven/authenticate/{reference} operation
+GET /mdm/v1/account-driven/employee/callback operation
+GET /mdm/v1/ade/auth operation
+GET /mdm/v1/ade/auth/callback operation
+GET /mdm/v1/ade/psso/authenticate/{reference} operation
+GET /mdm/v1/ade/psso/callback operation
+POST /mdm/v1/account-driven/enrol operation
+POST /mdm/v1/ade/enroll operation
+POST /mdm/v1/watch/enrol operation
+
+# Apple clients discover the enrolment service using the discovery document defined by
+# Apple.
+GET /.well-known/com.apple.remotemanagement operation
+GET /MDMServiceConfig operation
+
+# Apple installer clients fetch the per-manifest property list from the device channel.
+GET /mdm/v1/applications/{manifestId}/manifest operation
+
+# Certificate clients speak ACME, including nonce handling and signed JWS requests.
+GET /mdm/v1/acme/directory operation
+GET /mdm/v1/acme/new-nonce operation
+GET /mdm/v1/service-ca/acme/directory operation
+GET /mdm/v1/service-ca/acme/new-nonce operation
+HEAD /mdm/v1/acme/new-nonce operation
+HEAD /mdm/v1/service-ca/acme/new-nonce operation
+POST /mdm/v1/acme/account/{acmeId} operation
+POST /mdm/v1/acme/authz/{acmeId} operation
+POST /mdm/v1/acme/cert/{acmeId} operation
+POST /mdm/v1/acme/chall/{acmeId} operation
+POST /mdm/v1/acme/new-account operation
+POST /mdm/v1/acme/new-order operation
+POST /mdm/v1/acme/order/{acmeId} operation
+POST /mdm/v1/acme/order/{acmeId}/finalize operation
+POST /mdm/v1/service-ca/acme/account/{acmeId} operation
+POST /mdm/v1/service-ca/acme/authz/{acmeId} operation
+POST /mdm/v1/service-ca/acme/cert/{acmeId} operation
+POST /mdm/v1/service-ca/acme/chall/{acmeId} operation
+POST /mdm/v1/service-ca/acme/new-account operation
+POST /mdm/v1/service-ca/acme/new-order operation
+POST /mdm/v1/service-ca/acme/order/{acmeId} operation
+POST /mdm/v1/service-ca/acme/order/{acmeId}/finalize operation
+
+# Certificate clients use SCEP capability and PKI messages.
+GET /mdm/v1/scep operation
+GET /mdm/v1/service-ca/scep operation
+POST /mdm/v1/scep operation
+POST /mdm/v1/service-ca/scep operation
+
+# Certificate validators fetch the issuer certificate or revocation list in its native
+# binary format.
+GET /mdm/v1/service-ca/issuers/{issuerId}/certificate operation
+GET /mdm/v1/service-ca/issuers/{issuerId}/crl operation
+
+# Enrolled devices exchange Apple check-in and command property lists on this channel.
+PUT /mdm/v1/checkin operation
+PUT /mdm/v1/connect operation
+
+# The Mac agent polls for signed work and posts script state using the versioned script
+# protocol.
+GET /agent/v1/scripts/work operation
+POST /agent/v1/scripts/runs operation
+PUT /agent/v1/scripts/status operation
+
+# The agent reads its effective diagnostics configuration using the device session protocol.
+GET /agent/v1/diagnostics/configuration operation
+
+# The database readiness probe is for the load balancer. It uses the infrastructure health
+# contract.
+GET /readyz/database operation
+
+# The device policy verifier consumes a signed trust root through its bootstrap protocol.
+GET /agent/v1/policy/root operation
+
+# The device reports an execution failure under the operation protocol.
+POST /agent/v1/operations/{operationId}/failures operation
+
+# The updater reports a device-side refusal under the endpoint update protocol.
+POST /agent/v1/endpoint-update/refusals operation
+
+# A change creates a key. Only retirement needs to find an existing key by ID.
+POST /api/v1/policy/signing-key/change status:404
+
+# A client may omit the key. The singleton check applies only when supplied.
+POST /agent/v1/enrollment/complete header:Idempotency-Key
+POST /api/v1/mdm/applications header:Idempotency-Key
+POST /api/v1/mdm/applications/agent header:Idempotency-Key
+
+# A list can be empty and setting a secret upserts it. Only reads and changes by ID require
+# an existing secret.
+GET /api/v1/endpoint-secrets status:404
+POST /api/v1/endpoint-secrets status:404
+
+# A preauthorisation search with no matches returns an empty page.
+GET /api/v1/device-enrollment/preauthorizations status:404
+
+# A session bootstrap GET can run before the browser has its CSRF token.
+GET /api/v1/session header:X-Csrf-Token
+
+# An absent digest is allowed. Only a supplied digest must be a singleton.
+POST /api/v1/mdm/package-catalogue/definitions header:Content-Digest
+POST /api/v1/mdm/package-catalogue/items/inspection header:Content-Digest
+POST /api/v1/mdm/package-catalogue/items/{itemId}/revisions header:Content-Digest
+
+# An absent override inherits defaults. Clearing a device override is idempotent and fleet
+# writes have no target ID.
+DELETE /api/v1/devices/{deviceId}/diagnostics-levels status:404
+DELETE /api/v1/diagnostics-levels status:404
+GET /api/v1/device-groups/{groupId}/diagnostics-levels status:404
+GET /api/v1/devices/{deviceId}/diagnostics-levels status:404
+GET /api/v1/diagnostics-levels status:404
+GET /api/v1/diagnostics-levels/overrides status:404
+PUT /api/v1/diagnostics-levels status:404
+
+# An absent update assignment returns a null assignment. Only the release detail lookup
+# requires a matching row.
+GET /api/v1/devices/{deviceId}/endpoint-update status:404
+
+# An empty library is valid. Only comparing named revisions needs a lookup.
+GET /api/v1/mdm/builder/library status:404
+
+# Assignment and installation lists return empty results. They do not mutate an assignment
+# by ID.
+GET /api/v1/mdm/apps-catalogue/assignments status:404
+GET /api/v1/mdm/apps-catalogue/assignments/devices status:404
+GET /api/v1/mdm/apps-catalogue/installs status:404
+
+# Campaign creation reports an invalidated target as a conflict. Listing does not look up a
+# campaign by ID.
+GET /api/v1/operation-campaigns status:404
+POST /api/v1/operation-campaigns status:404
+
+# Configuring the stream creates or replaces its settings. An existing stream is not
+# required.
+PUT /api/v1/audit-events/stream status:404
+
+# Directory search returns an empty page if no user matches.
+POST /api/v1/directory-users/search status:404
+
+# Fleet inventory lists do not look up an enrolment by ID.
+GET /api/v1/mdm/fleet-certificates status:404
+GET /api/v1/mdm/uncorrelated-enrolments status:404
+
+# Fleet lists and update delay settings do not lock an individual device or policy.
+GET /api/v1/posture/benchmarks status:404
+GET /api/v1/posture/check-policies status:404
+GET /api/v1/posture/devices status:404
+POST /api/v1/posture/ios-update-delay status:404
+POST /api/v1/posture/macos-update-delay status:404
+
+# Fleet package history and inventory can be empty. Only per-device reads assert a device
+# exists.
+GET /api/v1/inventory/homebrew/packages status:404
+GET /api/v1/inventory/homebrew/packages/history status:404
+
+# Listing policy revisions does not select a revision by ID.
+GET /api/v1/policy/revisions status:404
+
+# Listing providers takes no provider ID. It returns an empty collection when none are
+# configured.
+GET /api/v1/external-device-metadata/providers status:404
+
+# Listing tokens and audit events does not select a token for revocation or rotation.
+GET /api/v1/access/api-token-audit-events status:404
+GET /api/v1/access/api-tokens status:404
+
+# Listing, previewing a rule and creating a group do not load a saved group or revision.
+GET /api/v1/device-groups status:404
+GET /api/v1/device-groups/rule/options status:404
+POST /api/v1/device-groups status:404
+POST /api/v1/device-groups/rule/preview status:404
+
+# No existing operation is requested. Creation handles stale group targets as a conflict.
+GET /api/v1/operations status:404
+POST /api/v1/conformance/remediate status:404
+POST /api/v1/operations status:404
+
+# No notice is addressed by ID. Only marking an individual notice as read needs that lookup.
+GET /app/v1/device status:404
+GET /app/v1/notices status:404
+GET /app/v1/organisation status:404
+
+# No wave is locked by ID. The wave list treats a malformed cursor as bad input.
+GET /api/v1/mdm/migration-waves status:404
+GET /api/v1/mdm/migration-waves/apple-business-devices status:404
+POST /api/v1/mdm/migration-waves status:404
+
+# Only a caller-supplied runtime setting key can be unknown. These use fixed keys or list
+# settings.
+GET /api/v1/settings/git-credential status:404
+GET /api/v1/settings/git-proposal-token status:404
+GET /api/v1/settings/git-webhook status:404
+GET /api/v1/settings/intune status:404
+GET /api/v1/settings/outbound-mail status:404
+GET /api/v1/settings/package-storage status:404
+GET /api/v1/settings/runtime status:404
+POST /api/v1/settings/outbound-mail/test status:404
+PUT /api/v1/settings/git-credential status:404
+PUT /api/v1/settings/git-proposal-token status:404
+PUT /api/v1/settings/git-webhook status:404
+PUT /api/v1/settings/intune status:404
+PUT /api/v1/settings/outbound-mail status:404
+PUT /api/v1/settings/package-storage status:404
+
+# Only a signed grant has a 200 JSON response. Unsigned admission acknowledges with 204.
+POST /agent/v1/homebrew-mirror-artefact-admission-grants status:204
+POST /agent/v1/homebrew-mirror-artefact-admissions status:200
+
+# Only a supplied revision precondition is checked. Unconditional deletion is supported.
+DELETE /api/v1/device-groups/{groupId} header:If-Match
+
+# Only an attachment upload can exceed the metadata attachment limit. These methods do not
+# upload attachments.
+GET /api/v1/devices/{deviceId}/custodians status:413
+GET /api/v1/devices/{deviceId}/notes status:413
+GET /api/v1/directory-users/{directoryUserId} status:413
+GET /api/v1/mdm/enrolments/{enrolmentId}/operator-metadata status:413
+POST /api/v1/devices/{deviceId}/custodians status:413
+POST /api/v1/devices/{deviceId}/directory status:413
+POST /api/v1/devices/{deviceId}/notes status:413
+POST /api/v1/devices/{deviceId}/notes/search status:413
+POST /api/v1/devices/{deviceId}/notes/{noteId}/redact status:413
+POST /api/v1/devices/{deviceId}/notes/{noteId}/supersede status:413
+POST /api/v1/directory-users/search status:413
+POST /api/v1/mdm/enrolments/{enrolmentId}/operator-metadata/details status:413
+POST /api/v1/mdm/enrolments/{enrolmentId}/operator-metadata/directory status:413
+
+# Only an individual window lookup sets the ID filter. Creating a window inserts a new row.
+GET /api/v1/maintenance-windows status:404
+POST /api/v1/maintenance-windows status:404
+
+# Only assigning a directory identity can fail to resolve it.
+GET /api/v1/devices/{deviceId}/custodians status:422
+GET /api/v1/devices/{deviceId}/notes status:422
+GET /api/v1/directory-users/{directoryUserId} status:422
+GET /api/v1/mdm/enrolments/{enrolmentId}/operator-metadata status:422
+POST /api/v1/devices/{deviceId}/custodians status:422
+POST /api/v1/devices/{deviceId}/notes status:422
+POST /api/v1/devices/{deviceId}/notes/search status:422
+POST /api/v1/devices/{deviceId}/notes/{noteId}/redact status:422
+POST /api/v1/devices/{deviceId}/notes/{noteId}/supersede status:422
+POST /api/v1/directory-users/search status:422
+POST /api/v1/mdm/enrolments/{enrolmentId}/operator-metadata/details status:422
+
+# Only checking a specific issuer or retrieving its chain needs an existing issuer.
+DELETE /api/v1/mdm/enrolment-issuer/external/activation status:404
+GET /api/v1/mdm/enrolment-issuer status:404
+GET /api/v1/mdm/enrolment-issuer/external/revocations-due status:404
+POST /api/v1/mdm/enrolment-issuer/external/activation status:404
+PUT /api/v1/mdm/enrolment-issuer/external status:404
+
+# Only creating a request or install consumes the write quota. The catalogue read does not.
+POST /agent/v1/catalogue/managed-items/query status:429
+POST /agent/v1/catalogue/query status:429
+
+# Only file admission and inspection can refuse a package. A release check records a failed
+# check as a result, not a source refusal.
+GET /api/v1/mdm/package-catalogue status:422
+GET /api/v1/mdm/package-catalogue/definitions status:422
+GET /api/v1/mdm/package-catalogue/items/{itemId} status:422
+GET /api/v1/mdm/package-catalogue/items/{itemId}/assignment-status status:422
+GET /api/v1/mdm/package-catalogue/items/{itemId}/assignments status:422
+GET /api/v1/mdm/package-catalogue/items/{itemId}/curated-policy status:422
+GET /api/v1/mdm/package-catalogue/items/{itemId}/mac-requests status:422
+GET /api/v1/mdm/package-catalogue/items/{itemId}/release-source status:422
+GET /api/v1/mdm/package-catalogue/items/{itemId}/revisions/{revisionId}/package status:422
+GET /api/v1/mdm/package-catalogue/items/{itemId}/script-steps/{stepId}/output status:422
+POST /api/v1/mdm/package-catalogue/definitions/{itemId}/revisions/{revisionId}/approval status:422
+POST /api/v1/mdm/package-catalogue/items status:422
+POST /api/v1/mdm/package-catalogue/items/{itemId}/assignments status:422
+POST /api/v1/mdm/package-catalogue/items/{itemId}/assignments/{assignmentId}/withdrawal status:422
+POST /api/v1/mdm/package-catalogue/items/{itemId}/curated-policy status:422
+POST /api/v1/mdm/package-catalogue/items/{itemId}/delivery-retries status:422
+POST /api/v1/mdm/package-catalogue/items/{itemId}/delivery-route status:422
+POST /api/v1/mdm/package-catalogue/items/{itemId}/install status:422
+POST /api/v1/mdm/package-catalogue/items/{itemId}/patcher-label status:422
+POST /api/v1/mdm/package-catalogue/items/{itemId}/presentation status:422
+POST /api/v1/mdm/package-catalogue/items/{itemId}/promotion status:422
+POST /api/v1/mdm/package-catalogue/items/{itemId}/reconciliation status:422
+POST /api/v1/mdm/package-catalogue/items/{itemId}/release-check status:422
+POST /api/v1/mdm/package-catalogue/items/{itemId}/release-source status:422
+POST /api/v1/mdm/package-catalogue/items/{itemId}/rename status:422
+POST /api/v1/mdm/package-catalogue/items/{itemId}/retirement status:422
+POST /api/v1/mdm/package-catalogue/items/{itemId}/revisions/{revisionId}/approval status:422
+POST /api/v1/mdm/package-catalogue/items/{itemId}/revisions/{revisionId}/retirement status:422
+POST /api/v1/mdm/package-catalogue/items/{itemId}/script-steps/{stepId}/retry status:422
+POST /api/v1/mdm/package-catalogue/items/{itemId}/scripts status:422
+POST /api/v1/mdm/package-catalogue/items/{itemId}/uninstall status:422
+
+# Only opening the update package checks download permission. The other agent calls use
+# session authentication.
+GET /agent/v1/endpoint-update/resolve status:403
+POST /agent/v1/endpoint-update/outcomes status:403
+POST /agent/v1/endpoint-update/stages status:403
+
+# Only redeeming or revoking can find a closed link. List and create need no existing link.
+GET /api/v1/mdm/enrolment-links status:404
+POST /api/v1/mdm/enrolment-links status:404
+
+# Only reporting a new local user can exceed the notice quota. The query is read-only.
+POST /agent/v1/notices/query status:409
+
+# Only retiring or revising a role locks an existing role by ID.
+GET /api/v1/access/custom-roles status:404
+POST /api/v1/access/custom-roles status:404
+
+# Only saving package storage checks a bucket. Other settings and reads do not probe
+# storage.
+GET /api/v1/settings/git-credential status:422
+GET /api/v1/settings/git-proposal-token status:422
+GET /api/v1/settings/git-webhook status:422
+GET /api/v1/settings/intune status:422
+GET /api/v1/settings/outbound-mail status:422
+GET /api/v1/settings/package-storage status:422
+GET /api/v1/settings/runtime status:422
+GET /api/v1/settings/runtime/{key}/history status:422
+POST /api/v1/settings/outbound-mail/test status:422
+PUT /api/v1/settings/git-credential status:422
+PUT /api/v1/settings/git-proposal-token status:422
+PUT /api/v1/settings/git-webhook status:422
+PUT /api/v1/settings/intune status:422
+PUT /api/v1/settings/outbound-mail status:422
+PUT /api/v1/settings/runtime/{key} status:422
+
+# Only saving settings rejects validation issues. Preview returns the issues in a successful
+# result.
+GET /api/v1/mdm/enrolments/{enrolmentId}/app-auto-patch status:422
+GET /api/v1/settings/third-party-patcher status:422
+GET /api/v1/settings/third-party-patcher/app-auto-patch/assignments status:422
+GET /api/v1/settings/third-party-patcher/revisions/{revision} status:422
+POST /api/v1/settings/third-party-patcher/preview status:422
+
+# Only saving the rollout validates a new target. Reads and delivery retries do not change
+# the target.
+GET /api/v1/device-groups/{groupId}/agent-rollout status:422
+GET /api/v1/device-groups/{groupId}/agent-rollout/deliveries status:422
+POST /api/v1/mdm/enrolments/{enrolmentId}/agent-rollout/retry status:422
+
+# Only script-scoped history checks script existence. Device history can be empty, as can
+# the scripts list. Creation inserts a new script.
+GET /api/v1/devices/{deviceId}/script-runs status:404
+GET /api/v1/scripts status:404
+POST /api/v1/scripts status:404
+
+# Only withdrawal sends 204. Approval, rejection and rebase return the updated request with
+# 200.
+POST /api/v1/catalogue/requests/{requestId}/approve status:204
+POST /api/v1/catalogue/requests/{requestId}/rebase status:204
+POST /api/v1/catalogue/requests/{requestId}/reject status:204
+POST /api/v1/catalogue/requests/{requestId}/withdraw status:200
+
+# Prefer selects an optional representation. Omitting it requests the default.
+GET /api/v1/mdm/enrolments/{enrolmentId} header:Prefer
+
+# Preview and save use the supplied settings. Neither they nor the settings and assignment
+# lists look up a revision by ID.
+GET /api/v1/settings/third-party-patcher status:404
+GET /api/v1/settings/third-party-patcher/app-auto-patch/assignments status:404
+POST /api/v1/settings/third-party-patcher/preview status:404
+POST /api/v1/settings/third-party-patcher/revisions status:404
+
+# Reading pins neither claims a job nor changes a materialisation or credential.
+POST /api/v1/homebrew-mirror-pins status:409
+
+# Recovery calls the onboarding mutation helper with idempotency disabled.
+POST /api/v1/mdm/ade/onboarding/recover header:Idempotency-Key
+
+# Release creation and listing need no previous release. A stale rollout or missing rollback
+# variant is a conflict.
+GET /api/v1/endpoint-update/releases status:404
+POST /api/v1/endpoint-update/releases status:404
+POST /api/v1/endpoint-update/releases/{releaseId}/halt status:404
+POST /api/v1/endpoint-update/releases/{releaseId}/promote status:404
+POST /api/v1/endpoint-update/rollback-directives status:404
+
+# Retry acknowledges acceptance with writeNoStoreEmpty. There is no response body.
+POST /api/v1/mdm/profiles/enrolments/{enrolmentId}/delivery-actions/{actionId}/retry body:202
+
+# SCIM collections allow no matches. Group replacement upserts and group deletion is
+# idempotent.
+DELETE /scim/v2/Groups/{id} status:404
+GET /scim/v2/Groups status:404
+GET /scim/v2/Users status:404
+POST /scim/v2/Groups status:404
+PUT /scim/v2/Groups/{id} status:404
+
+# Saving bindings validates and seals the supplied data without loading a named manifest.
+PUT /api/v1/mdm/baseline/bindings status:404
+
+# Schedule creation reports a stale target as a conflict. Listing does not load a schedule
+# by ID.
+GET /api/v1/operation-schedules status:404
+POST /api/v1/operation-schedules status:404
+
+# Schedule lists and previews need no existing row. Updating a missing schedule is a
+# conflict.
+GET /api/v1/report-recipients status:404
+GET /api/v1/report-schedules status:404
+GET /api/v1/report-schedules/next-run status:404
+POST /api/v1/report-schedules status:404
+PUT /api/v1/report-schedules/{scheduleId} status:404
+
+# Taxonomy lists have no individual tag or package lookup.
+GET /api/v1/package-taxonomy/packages status:404
+GET /api/v1/package-taxonomy/tags status:404
+
+# The browser GET checks Origin only when supplied. It does not require the header.
+GET /api/v1/device-enrollment/preauthorizations header:Origin
+GET /api/v1/mdm/enrolments/{enrolmentId}/app-auto-patch header:Origin
+GET /api/v1/session header:Origin
+GET /api/v1/session/step-up header:Origin
+GET /api/v1/settings/third-party-patcher header:Origin
+GET /api/v1/settings/third-party-patcher/app-auto-patch/assignments header:Origin
+GET /api/v1/settings/third-party-patcher/revisions/{revision} header:Origin
+GET /api/v1/user-enrolment header:Origin
+
+# The document builder calls StatusText to describe the claim endpoint. These are not
+# responses of the document endpoint.
+GET /api/v1/openapi.json status:201 status:403
+
+# The fleet rollup list may be empty. Only detail requires a matching package.
+GET /api/v1/inventory/homebrew/package-rollups status:404
+
+# The managed items query lists available items without looking up a requested item.
+POST /agent/v1/catalogue/managed-items/query status:404
+
+# The name and completion conflict checks run when completing enrolment, not when issuing
+# the challenge.
+POST /agent/v1/enrollment/challenges status:409
+
+# The notice query lists notices. It does not look up a notice to change.
+POST /agent/v1/notices/query status:404
+
+# The quota handler checks the method for direct calls. The router intercepts other methods
+# with a bodyless 405.
+GET /api/v1/admission/quotas body:405
+
+# The shared schedule writer returns 204 only on delete and 200 only on create or update.
+DELETE /api/v1/report-schedules/{scheduleId} status:200
+POST /api/v1/report-schedules status:204
+PUT /api/v1/report-schedules/{scheduleId} status:204
+
+# These do not load a request by ID. Missing package availability is returned as unknown.
+GET /api/v1/catalogue status:404
+GET /api/v1/catalogue/availability/disagreements status:404
+GET /api/v1/catalogue/availability/package status:404
+GET /api/v1/catalogue/requests status:404
+POST /api/v1/catalogue/presentation status:404
+POST /api/v1/catalogue/requests status:404
+
+# These read aggregate CA state, list certificates, start a request or upsert a definition
+# without loading a named certificate.
+GET /api/v1/mdm/service-ca status:404
+GET /api/v1/mdm/service-certificates status:404
+POST /api/v1/mdm/service-ca/issuing-requests status:404
+PUT /api/v1/mdm/service-certificates/{slug} status:404
+
+# These reads and priority restoration do not validate a new layer claim.
+GET /api/v1/mdm/device-correlations/suggestions status:422
+GET /api/v1/mdm/device-groups/{groupId}/layer-priority status:422
+GET /api/v1/mdm/layer-assignments status:422
+GET /api/v1/mdm/layer-assignments/{assignmentId} status:422
+GET /api/v1/mdm/layer-assignments/{assignmentId}/members status:422
+GET /api/v1/mdm/layering/composer status:422
+POST /api/v1/mdm/device-groups/{groupId}/layer-priority/restore status:422
+
+# These reads have no device ID. The missing device branch belongs to individual reads.
+GET /api/v1/devices status:404
+GET /api/v1/policy status:404
+GET /api/v1/policy/upgrade-deferrals status:404
+
+# Token status reports the unconfigured state. It does not select a device.
+GET /api/v1/mdm/ade/token-status status:404
+
+# Trust bootstrap returns signing material without fetching a policy revision.
+POST /agent/v1/policy/trust-bootstrap status:404
+
+# Verifier metadata does not open a named artefact.
+GET /api/v1/sbom-verifier-metadata status:404
+
+# Webhook authentication uses the signature and refuses a mismatch with 401. There is no
+# operator permission check.
+POST /api/v1/fleet-config/git-webhook status:403
+
+# Webhook intake, refresh status and profile restoration do not export a configuration or
+# validate an incoming plan.
+GET /api/v1/fleet-config/git-refresh status:422
+POST /api/v1/fleet-config/git-webhook status:422
+POST /api/v1/mdm/ade-profiles/restore/{changeId} status:422
+
+# Only completing a rotation consumes the admission budget. Issuing the challenges
+# uses the same error writer but cannot return ErrDeviceAdmissionExceeded.
+POST /agent/v1/device-key-rotation/challenges status:429

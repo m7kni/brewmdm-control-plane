@@ -1,0 +1,12 @@
+{
+  "formatVersion": 1,
+  "windowSeconds": 60,
+  "trackedAddresses": 4096,
+  "acmeRequests": { "perAddress": 6000, "perSite": 30000, "unknownAddresses": 60000 },
+  "acmeAccounts": { "perAddress": 600, "perSite": 3000, "unknownAddresses": 6000 },
+  "acmeOrders": { "perAddress": 600, "perSite": 3000, "unknownAddresses": 6000 },
+  "accountDrivenRequests": { "perAddress": 300, "perSite": 1500, "unknownAddresses": 3000 },
+  "accountDrivenStarts": { "perAddress": 60, "perSite": 300, "unknownAddresses": 600 },
+  "accountDrivenServerStarts": 3000,
+  "accountDrivenServerActive": 30000
+}

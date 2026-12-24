@@ -1,0 +1,267 @@
+[
+  {
+    "id": "advisory-providers",
+    "name": "Vulnerability advisories",
+    "state": "on",
+    "detail": "Checks installed packages against public vulnerability services once a day.",
+    "settingKey": "advisory.providersEnabled",
+    "issue": null,
+    "prerequisite": null,
+    "connector": null
+  },
+  {
+    "id": "single-sign-on",
+    "name": "Single sign-on",
+    "state": "needs-setup",
+    "detail": "Set the identity provider's client secret and the sign-in attempt key at start-up before connecting one.",
+    "settingKey": null,
+    "issue": null,
+    "prerequisite": {
+      "kind": "start-up",
+      "feature": null,
+      "keys": [
+        "BREWMDM_OIDC_CLIENT_SECRET_REFERENCE",
+        "BREWMDM_OIDC_CLIENT_SECRET_VERSION_LOCATOR",
+        "BREWMDM_OIDC_CLIENT_SECRET_MATERIAL",
+        "BREWMDM_OIDC_ATTEMPT_KEY_REFERENCE",
+        "BREWMDM_OIDC_ATTEMPT_KEY"
+      ],
+      "guide": "oidc-custody"
+    },
+    "connector": null
+  },
+  {
+    "id": "notifications",
+    "name": "Notifications",
+    "state": "on",
+    "detail": "Events go to the destinations in Settings \u003e Notifications.",
+    "settingKey": null,
+    "issue": null,
+    "prerequisite": null,
+    "connector": "notification-sink"
+  },
+  {
+    "id": "email",
+    "name": "Email",
+    "state": "on",
+    "detail": "Configure the connection and see its delivery status under Outbound email on this page.",
+    "settingKey": null,
+    "issue": null,
+    "prerequisite": null,
+    "connector": null
+  },
+  {
+    "id": "mdm",
+    "name": "Apple device management",
+    "state": "needs-setup",
+    "detail": "Open Settings \u003e Setup to configure the push certificate and see missing host prerequisites.",
+    "settingKey": null,
+    "issue": null,
+    "prerequisite": {
+      "kind": "start-up",
+      "feature": null,
+      "keys": [
+        "BREWMDM_MDM_SCEP_CA_SECRET_REFERENCE",
+        "BREWMDM_MDM_SCEP_CA_SECRET_VERSION",
+        "BREWMDM_MDM_ASSET_ORIGIN"
+      ],
+      "guide": "apple-mdm"
+    },
+    "connector": "push-certificate"
+  },
+  {
+    "id": "ddm-status-subscriptions",
+    "name": "Declarative status subscriptions",
+    "state": "needs-setup",
+    "detail": "Needs Apple device management.",
+    "settingKey": null,
+    "issue": null,
+    "prerequisite": {
+      "kind": "feature",
+      "feature": "mdm",
+      "keys": [],
+      "guide": null
+    },
+    "connector": null
+  },
+  {
+    "id": "ddm-custom-predicates",
+    "name": "Custom declarative predicates",
+    "state": "needs-setup",
+    "detail": "Needs Apple device management.",
+    "settingKey": null,
+    "issue": null,
+    "prerequisite": {
+      "kind": "feature",
+      "feature": "mdm",
+      "keys": [],
+      "guide": null
+    },
+    "connector": null
+  },
+  {
+    "id": "profile-declarative-route",
+    "name": "Declarative profile delivery",
+    "state": "needs-setup",
+    "detail": "Needs Apple device management.",
+    "settingKey": null,
+    "issue": null,
+    "prerequisite": {
+      "kind": "feature",
+      "feature": "mdm",
+      "keys": [],
+      "guide": null
+    },
+    "connector": null
+  },
+  {
+    "id": "profile-layering",
+    "name": "Profile layering",
+    "state": "needs-setup",
+    "detail": "Needs Apple device management.",
+    "settingKey": null,
+    "issue": null,
+    "prerequisite": {
+      "kind": "feature",
+      "feature": "mdm",
+      "keys": [],
+      "guide": null
+    },
+    "connector": null
+  },
+  {
+    "id": "apps-and-books",
+    "name": "Apps and Books",
+    "state": "needs-setup",
+    "detail": "Needs Apple device management.",
+    "settingKey": null,
+    "issue": null,
+    "prerequisite": {
+      "kind": "feature",
+      "feature": "mdm",
+      "keys": [],
+      "guide": null
+    },
+    "connector": null
+  },
+  {
+    "id": "service-certificates",
+    "name": "Service certificates",
+    "state": "needs-setup",
+    "detail": "Needs Apple device management.",
+    "settingKey": null,
+    "issue": null,
+    "prerequisite": {
+      "kind": "feature",
+      "feature": "mdm",
+      "keys": [],
+      "guide": null
+    },
+    "connector": null
+  },
+  {
+    "id": "remote-operations",
+    "name": "Remote operations",
+    "state": "needs-setup",
+    "detail": "Needs Apple device management.",
+    "settingKey": null,
+    "issue": null,
+    "prerequisite": {
+      "kind": "feature",
+      "feature": "mdm",
+      "keys": [],
+      "guide": null
+    },
+    "connector": null
+  },
+  {
+    "id": "settings-commands",
+    "name": "iPhone and iPad settings and commands",
+    "state": "needs-setup",
+    "detail": "Needs Apple device management.",
+    "settingKey": null,
+    "issue": null,
+    "prerequisite": {
+      "kind": "feature",
+      "feature": "mdm",
+      "keys": [],
+      "guide": null
+    },
+    "connector": null
+  },
+  {
+    "id": "activation-lock-escrow",
+    "name": "Activation Lock bypass codes",
+    "state": "needs-setup",
+    "detail": "Needs Apple device management.",
+    "settingKey": null,
+    "issue": null,
+    "prerequisite": {
+      "kind": "feature",
+      "feature": "mdm",
+      "keys": [],
+      "guide": null
+    },
+    "connector": null
+  },
+  {
+    "id": "ade-sync",
+    "name": "Automated Device Enrolment sync",
+    "state": "needs-setup",
+    "detail": "Needs Apple device management.",
+    "settingKey": null,
+    "issue": null,
+    "prerequisite": {
+      "kind": "feature",
+      "feature": "mdm",
+      "keys": [],
+      "guide": null
+    },
+    "connector": null
+  },
+  {
+    "id": "signed-package-catalogue",
+    "name": "Signed package catalogue",
+    "state": "needs-setup",
+    "detail": "Needs Apple device management.",
+    "settingKey": null,
+    "issue": null,
+    "prerequisite": {
+      "kind": "feature",
+      "feature": "mdm",
+      "keys": [],
+      "guide": null
+    },
+    "connector": null
+  },
+  {
+    "id": "ddm-automatic-enablement",
+    "name": "Automatic declarative management enablement",
+    "state": "needs-setup",
+    "detail": "Needs Apple device management.",
+    "settingKey": null,
+    "issue": null,
+    "prerequisite": {
+      "kind": "feature",
+      "feature": "mdm",
+      "keys": [],
+      "guide": null
+    },
+    "connector": null
+  },
+  {
+    "id": "apple-business",
+    "name": "Apple Business",
+    "state": "needs-setup",
+    "detail": "Set up Apple device management before connecting Apple Business.",
+    "settingKey": null,
+    "issue": null,
+    "prerequisite": {
+      "kind": "feature",
+      "feature": "mdm",
+      "keys": [],
+      "guide": null
+    },
+    "connector": null
+  }
+]

@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Managed app report fixture</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module">
+      import { createElement } from 'react'
+      import { createRoot } from 'react-dom/client'
+      import { MemoryRouter, Route, Routes, useParams } from 'react-router'
+      import { createOwnerApiClient } from '../../admin-api'
+      import { applyAppearance } from '../../app/Navigation'
+      import { CapabilityProvider } from '../../auth/CapabilityContext'
+      import { InventorySection } from '../fleet/device-detail-inventory-panels'
+      import { MDMEnrolmentDetailPage } from '../mdm-enrolments/MDMEnrolmentDetailPage'
+      import { PackageCataloguePage } from '../mdm-package-catalogue/PackageCataloguePage'
+      import { PackageDetailPage } from '../packages/PackageDetailPage'
+      import { AppsCataloguePage } from './AppsCataloguePage'
+      import '../../style.css'
+
+      // Mount the real content, with fixture route wiring instead of the sign-in shell.
+      const parameters = new URLSearchParams(window.location.search)
+      const api = createOwnerApiClient()
+      applyAppearance(
+        parameters.get('theme') === 'dark' ? 'dark' : 'light',
+        document.documentElement,
+        false,
+      )
+      function AgentInventory() {
+        return createElement(InventorySection, {
+          deviceId: useParams().deviceId,
+          platform: 'macos',
+        })
+      }
+
+      createRoot(document.getElementById('root')).render(
+        createElement(
+          MemoryRouter,
+          { initialEntries: [parameters.get('entry') ?? '/library/apps'] },
+          createElement(
+            CapabilityProvider,
+            {
+              role: 'auditor',
+              ownerAuthority: false,
+              sessionIdentity: {},
+              capabilities: parameters.has('remove')
+                ? ['fleet.read', 'operations.create', 'device.destructive']
+                : parameters.has('edit')
+                  ? ['fleet.read', 'operations.create']
+                  : parameters.has('availability')
+                    ? ['fleet.read', 'catalogue.requests.read']
+                    : ['fleet.read'],
+            },
+            createElement(
+              Routes,
+              null,
+              createElement(Route, {
+                path: '/library/apps',
+                element: createElement(AppsCataloguePage, {
+                  api: api.appsCatalogue,
+                }),
+              }),
+              createElement(Route, {
+                path: '/library/signed-packages',
+                element: createElement(PackageCataloguePage, {
+                  api: api.packageCatalogue,
+                }),
+              }),
+              createElement(Route, {
+                path: '/devices/enrolments/:enrolmentId',
+                element: createElement(MDMEnrolmentDetailPage),
+              }),
+              createElement(Route, {
+                path: '/devices/:deviceId',
+                element: createElement(AgentInventory),
+              }),
+              createElement(Route, {
+                path: '/software/packages/:packageId',
+                element: createElement(PackageDetailPage),
+              }),
+            ),
+          ),
+        ),
+      )
+    </script>
+  </body>
+</html>

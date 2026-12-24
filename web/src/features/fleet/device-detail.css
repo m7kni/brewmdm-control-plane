@@ -1,0 +1,61 @@
+/* Investigation tabs can contain wide tables. Keep this workspace wide without
+   changing the shared frame or the measure of forms elsewhere in the console. */
+.console-v2-shell__content:has(> .device-detail-page--workbench) {
+  max-width: none;
+}
+
+.device-detail-page--workbench {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.device-detail-page--workbench .device-record__summary {
+  gap: var(--space-2);
+}
+
+.device-detail-page--workbench .device-record__header {
+  align-items: flex-start;
+}
+
+.device-detail-page--workbench .device-record__title {
+  font-size: var(--font-size-2xl);
+}
+
+.device-detail-page--workbench .device-record__actions {
+  width: auto;
+}
+
+.device-detail-page--workbench .device-record__actions > .fleet-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: start;
+  gap: var(--space-2);
+}
+
+.device-detail-page--workbench .device-record__summary > .device-record__facts {
+  align-items: start;
+}
+
+.device-detail-page--workbench
+  .device-record
+  > .console-navigation__tabs
+  > .console-navigation__tab-list {
+  width: auto;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-3);
+}
+
+.device-detail-page__name-editor {
+  max-inline-size: var(--console-form-measure);
+  padding-block-start: var(--space-3);
+  border-block-start: var(--console-hairline) solid var(--color-border-default);
+}
+
+.device-detail-page__name-editor form {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-2);
+}
+
+.device-detail-page__name-editor input:not([type='checkbox']) {
+  max-inline-size: 100%;
+}

@@ -1,0 +1,32 @@
+{
+  "from": "1.5.5",
+  "to": "main-70afd789",
+  "added": [],
+  "removed": [],
+  "changed": [
+    {
+      "name": "DeferralTimerMenu",
+      "field": "manifestDefault",
+      "from": "\"5,30,60,120,240,480,1440\"",
+      "to": "\"30,60,120,240,480,1440\""
+    },
+    {
+      "name": "DeferralTimerMenu",
+      "field": "sourceDefault",
+      "from": "\"5,30,60,120,240,480,1440\"",
+      "to": "Self.defaultDeferralTimerMenu"
+    }
+  ],
+  "files": [
+    {
+      "path": "ProfileManifest/com.gilburns.patcher.plist",
+      "from": "16d8fca7a534b40355e8ac33b8c887a0f3014d3b6112e5f2f4d9e63a93f68ca0",
+      "to": "48bbce325d4e1a583867f8926cef416fbacdd98cb89b7bdfa6fb4394a96944b0"
+    },
+    {
+      "path": "Shared/Preferences.swift",
+      "from": "890bd23a2bb48c81aac9ec3514030af77f1855036454d59de6586489c2c29f0d",
+      "to": "567399f817ac07d38884a2ab83d69980aa69195f0923c2361f5fedabf52b38b1"
+    }
+  ]
+}

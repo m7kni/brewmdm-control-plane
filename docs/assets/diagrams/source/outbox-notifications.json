@@ -1,0 +1,83 @@
+{
+  "title": "Outbox and notifications",
+  "description": "A domain transaction writes its delivery intent to the outbox in the same commit. The drainer claims work with a lease and hands it to the dispatcher, which selects by topic. A fan-out intent selects the notification deliveries and enqueues one delivery intent for each back in the outbox. A delivery intent attempts the notification send.",
+  "size": [480, 520],
+  "boxes": [
+    {
+      "id": "tx",
+      "kind": "plain",
+      "label": "Domain transaction",
+      "box": [140, 20, 200, 46]
+    },
+    {
+      "id": "box",
+      "kind": "store",
+      "label": "Outbox",
+      "box": [140, 122, 200, 46]
+    },
+    {
+      "id": "drain",
+      "kind": "core",
+      "label": "Drainer",
+      "detail": "claims work with a lease",
+      "box": [140, 208, 200, 60]
+    },
+    {
+      "id": "disp",
+      "kind": "core",
+      "label": "Dispatcher",
+      "detail": "selects by topic",
+      "box": [140, 308, 200, 60]
+    },
+    {
+      "id": "fan",
+      "kind": "accent",
+      "label": "Select notification deliveries",
+      "box": [44, 440, 180, 60]
+    },
+    {
+      "id": "send",
+      "kind": "accent",
+      "label": "Attempt notification send",
+      "box": [262, 440, 180, 60]
+    }
+  ],
+  "arrows": [
+    {
+      "from": "tx.bottom",
+      "to": "box.top",
+      "label": "Same commit",
+      "at": [240, 94],
+      "kind": "main"
+    },
+    {
+      "from": "box.bottom",
+      "to": "drain.top"
+    },
+    {
+      "from": "drain.bottom",
+      "to": "disp.top"
+    },
+    {
+      "from": "disp.bottom@0.1",
+      "to": "fan.top@0.6444",
+      "label": "Fan-out intent",
+      "at": [160, 404]
+    },
+    {
+      "from": "disp.bottom@0.9",
+      "to": "send.top@0.3222",
+      "label": "Delivery intent",
+      "at": [320, 404]
+    },
+    {
+      "from": "fan.left",
+      "to": "box.left",
+      "label": "Enqueue delivery intents",
+      "at": [66, 300],
+      "via": 22,
+      "width": 110,
+      "kind": "dashed"
+    }
+  ]
+}

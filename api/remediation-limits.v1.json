@@ -1,0 +1,9 @@
+{
+  "formatVersion": 1,
+  "confidencePercentExclusiveMinimum": 0,
+  "confidencePercentMaximum": 100,
+  "durationMinimumSeconds": 1,
+  "durationMaximumSeconds": 9223372036,
+  "waveLimitMinimum": 1,
+  "waveLimitMaximum": 1000
+}

@@ -1,0 +1,206 @@
+{
+  "provenance": {
+    "executionSHA": "c1b4415210c91a15289071ce9bb54222c52e0786",
+    "manifestSHA256": "0fc6c2c3a63767956cdbfc5c1b7f3e52b30c0b65c0fcee02c07a4f33c6ff4fef",
+    "scope": "Actual synthetic local TLS HTTP with real PG; not live or PG-backed browser evidence"
+  },
+  "captures": {
+    "missing": {
+      "sha256": "c343f4eae804bd8108a53f562d88b2b9afb0c6f63393e290aefb10bb9e19494c",
+      "capture": {
+        "status": 200,
+        "headers": {
+          "Cache-Control": "no-store",
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "readAt": "2026-10-24T03:22:37.892146Z",
+          "certificate": null,
+          "pending": false
+        },
+        "expectedFixtureFacts": {
+          "certificateStatus": "",
+          "databaseLower": "2026-10-24T03:22:37.879839Z",
+          "databaseUpper": "2026-10-24T03:22:37.893928Z",
+          "expectedStatus": 200,
+          "pending": false
+        }
+      }
+    },
+    "pending": {
+      "sha256": "cfded5d5c6d4d44b8af8f3dad491345f2dea86f7231719bcb8019aa1e0e6e7b9",
+      "capture": {
+        "status": 200,
+        "headers": {
+          "Cache-Control": "no-store",
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "readAt": "2026-10-24T03:22:37.901Z",
+          "certificate": null,
+          "pending": true
+        },
+        "expectedFixtureFacts": {
+          "certificateStatus": "",
+          "databaseLower": "2026-10-24T03:22:37.897723Z",
+          "databaseUpper": "2026-10-24T03:22:37.902653Z",
+          "expectedStatus": 200,
+          "pending": true
+        }
+      }
+    },
+    "active-broken-material": {
+      "sha256": "81ccaa837dede2e00a693fd367a0afd69ae008d7d8683fd3befd5c6c7e5e1115",
+      "capture": {
+        "status": 200,
+        "headers": {
+          "Cache-Control": "no-store",
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "readAt": "2026-10-24T03:22:37.912205Z",
+          "certificate": {
+            "status": "active",
+            "topic": "com.apple.mgmt.External.11111111-1111-4111-8111-111111111111",
+            "expiresAt": "2099-01-02T03:04:05Z",
+            "accountHint": "Renew using the original account (self-reported fixture)"
+          },
+          "pending": false
+        },
+        "expectedFixtureFacts": {
+          "accountHint": "Renew using the original account (self-reported fixture)",
+          "certificateStatus": "active",
+          "databaseLower": "2026-10-24T03:22:37.909188Z",
+          "databaseUpper": "2026-10-24T03:22:37.913881Z",
+          "expectedStatus": 200,
+          "pending": false,
+          "topic": "com.apple.mgmt.External.11111111-1111-4111-8111-111111111111"
+        }
+      }
+    },
+    "active-pending": {
+      "sha256": "61841c0713e551805701a0b415ab308566263966c289079db679800b7f29053d",
+      "capture": {
+        "status": 200,
+        "headers": {
+          "Cache-Control": "no-store",
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "readAt": "2026-10-24T03:22:37.919329Z",
+          "certificate": {
+            "status": "active",
+            "topic": "com.apple.mgmt.External.11111111-1111-4111-8111-111111111111",
+            "expiresAt": "2099-01-02T03:04:05Z",
+            "accountHint": "Renew using the original account (self-reported fixture)"
+          },
+          "pending": true
+        },
+        "expectedFixtureFacts": {
+          "accountHint": "Renew using the original account (self-reported fixture)",
+          "certificateStatus": "active",
+          "databaseLower": "2026-10-24T03:22:37.9167Z",
+          "databaseUpper": "2026-10-24T03:22:37.9209Z",
+          "expectedStatus": 200,
+          "pending": true,
+          "topic": "com.apple.mgmt.External.11111111-1111-4111-8111-111111111111"
+        }
+      }
+    },
+    "expired-pending": {
+      "sha256": "53a941d565bdf120ddbba53be77f071842af99bad35d2c14324e8f3467aa47ef",
+      "capture": {
+        "status": 200,
+        "headers": {
+          "Cache-Control": "no-store",
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "readAt": "2026-10-24T03:22:37.925473Z",
+          "certificate": {
+            "status": "expired",
+            "topic": "com.apple.mgmt.External.11111111-1111-4111-8111-111111111111",
+            "expiresAt": "2020-01-02T03:04:05Z",
+            "accountHint": "Renew using the original account (self-reported fixture)"
+          },
+          "pending": true
+        },
+        "expectedFixtureFacts": {
+          "accountHint": "Renew using the original account (self-reported fixture)",
+          "certificateStatus": "expired",
+          "databaseLower": "2026-10-24T03:22:37.922733Z",
+          "databaseUpper": "2026-10-24T03:22:37.926942Z",
+          "expectedStatus": 200,
+          "pending": true,
+          "topic": "com.apple.mgmt.External.11111111-1111-4111-8111-111111111111"
+        }
+      }
+    },
+    "sql-unavailable": {
+      "sha256": "cc41bd5a1c6cbe54333f540d6d470a6f96c66a32ced40baf9001216a94ac829a",
+      "capture": {
+        "status": 503,
+        "headers": {
+          "Cache-Control": "no-store",
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "cause": "A required service is unavailable.",
+          "error": "unavailable",
+          "requestId": "fdeffe24-e201-4ba6-9d5d-f1544cdbd0dc",
+          "retryable": true
+        },
+        "expectedFixtureFacts": {
+          "databaseLower": "2026-10-24T03:22:37.959897Z",
+          "databaseUpper": "2026-10-24T03:22:37.962941Z",
+          "expectedStatus": 503,
+          "metadataDisclosure": false
+        }
+      }
+    },
+    "native-disabled-user": {
+      "sha256": "d788c466448082a02ead50872f5e85678e24bf7b43eb24e46c4d261448fae5c4",
+      "capture": {
+        "status": 401,
+        "headers": {
+          "Cache-Control": "no-store",
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "cause": "Authentication is required.",
+          "error": "unauthorized",
+          "requestId": "bf7db866-4c1c-487f-9331-a50ea7950016",
+          "retryable": false
+        },
+        "expectedFixtureFacts": {
+          "databaseLower": "2026-10-24T03:22:38.216391Z",
+          "databaseUpper": "2026-10-24T03:22:38.218021Z",
+          "expectedStatus": 401,
+          "metadataDisclosure": false
+        }
+      }
+    },
+    "native-demoted": {
+      "sha256": "173faa57cb9e01d5ec07a8d71bc63ad5e2d937262c6c110881ac6a82c09a76de",
+      "capture": {
+        "status": 403,
+        "headers": {
+          "Cache-Control": "no-store",
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "cause": "This session is not permitted to perform this action.",
+          "error": "forbidden",
+          "requestId": "030dae55-24a9-4ed5-99b7-8396ca50d263",
+          "retryable": false
+        },
+        "expectedFixtureFacts": {
+          "databaseLower": "2026-10-24T03:22:38.210765Z",
+          "databaseUpper": "2026-10-24T03:22:38.213922Z",
+          "expectedStatus": 403,
+          "metadataDisclosure": false
+        }
+      }
+    }
+  }
+}

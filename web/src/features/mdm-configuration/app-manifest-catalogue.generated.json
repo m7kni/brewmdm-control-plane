@@ -1,0 +1,1007 @@
+{
+  "revision": "d2c65bf0973112be8578ddae7b5d4bd65acb85ef",
+  "appleRevision": "4247d8083a5d86f9e10df303ba5f60d7e5f48f3c",
+  "types": [
+    {
+      "family": "app-settings",
+      "schema": "SupportCompanion",
+      "domain": "SupportCompanion",
+      "title": "Support Companion v1",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.1password.1password",
+      "domain": "com.1password.1password",
+      "title": "1Password 8",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.ThomsonResearchSoft.EndNote",
+      "domain": "com.ThomsonResearchSoft.EndNote",
+      "title": "EndNote",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.agilebits.onepassword7",
+      "domain": "com.agilebits.onepassword7",
+      "title": "1Password 7",
+      "platforms": [
+        "iOS",
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.alectrona.patch-agent",
+      "domain": "com.alectrona.patch-agent",
+      "title": "Alectrona Patch Agent",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.alectrona.patch-notifier",
+      "domain": "com.alectrona.patch-notifier",
+      "title": "Alectrona Patch Notifier",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.alectrona.patch",
+      "domain": "com.alectrona.patch",
+      "title": "Alectrona Patch Command Line Tool",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.anthropic.claudefordesktop",
+      "domain": "com.anthropic.claudefordesktop",
+      "title": "Claude Desktop",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.barebones.bbedit",
+      "domain": "com.barebones.bbedit",
+      "title": "BBEdit",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.brave.Browser",
+      "domain": "com.brave.Browser",
+      "title": "Brave Browser",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.citrix.receiver.nomas",
+      "domain": "com.citrix.receiver.nomas",
+      "title": "Citrix Receiver",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.cloudflare.warp",
+      "domain": "com.cloudflare.warp",
+      "title": "Cloudflare WARP Client",
+      "platforms": [
+        "iOS",
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.crowdstrike.falcon",
+      "domain": "com.crowdstrike.falcon",
+      "title": "CrowdStrike Falcon",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.dare.zappl.preferences",
+      "domain": "com.dare.zappl.preferences",
+      "title": "Zappl",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.docker.config",
+      "domain": "com.docker.config",
+      "title": "Docker Desktop",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.electron.dialpad",
+      "domain": "com.electron.dialpad",
+      "title": "Dialpad",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.frontapp.Front",
+      "domain": "com.frontapp.Front",
+      "title": "Front",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.fxfactory.FxFactory",
+      "domain": "com.fxfactory.FxFactory",
+      "title": "FxFactory",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.gilburns.patcher",
+      "domain": "com.gilburns.patcher",
+      "title": "Third Party Patcher",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.gingerlabs.notability-iOS",
+      "domain": "com.gingerlabs.notability",
+      "title": "Notability",
+      "platforms": [
+        "iOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.gingerlabs.notability-macOS",
+      "domain": "com.gingerlabs.notability",
+      "title": "Notability",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.github.ants-framework",
+      "domain": "com.github.ants-framework",
+      "title": "ANTS Framework",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.github.macadmins.Nudge",
+      "domain": "com.github.macadmins.Nudge",
+      "title": "Nudge",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.github.macadmins.SupportCompanion",
+      "domain": "com.github.macadmins.SupportCompanion",
+      "title": "Support Companion",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.github.mpanighetti.install-or-defer",
+      "domain": "com.github.mpanighetti.install-or-defer",
+      "title": "Install or Defer",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.github.salopensource.sal",
+      "domain": "com.github.salopensource.sal",
+      "title": "Sal",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.github.wavebirddash.install-or-defer",
+      "domain": "com.github.wavebirddash.install-or-defer",
+      "title": "Install or Defer",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.google.Chrome",
+      "domain": "com.google.Chrome",
+      "title": "Google Chrome",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.google.Keystone",
+      "domain": "com.google.Keystone",
+      "title": "Google Software Updates",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.google.drivefs.settings",
+      "domain": "com.google.drivefs.settings",
+      "title": "Google Drive for desktop",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.google.santa",
+      "domain": "com.google.santa",
+      "title": "Santa (Google)",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.grahamgilbert.crypt",
+      "domain": "com.grahamgilbert.crypt",
+      "title": "Crypt",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.grammarly.ProjectLlama",
+      "domain": "com.grammarly.ProjectLlama",
+      "title": "Grammarly",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.granola.app",
+      "domain": "com.granola.app",
+      "title": "Granola",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.hjuutilainen.bigsurblocker",
+      "domain": "com.hjuutilainen.bigsurblocker",
+      "title": "Big Sur Blocker",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.jelockwood.pinpoint",
+      "domain": "com.jelockwood.pinpoint",
+      "title": "Pinpoint",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.jigsaw24.Elevate24",
+      "domain": "com.jigsaw24.Elevate24",
+      "title": "Elevate24",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.jigsaw24.ElevateSecurityLogs",
+      "domain": "com.jigsaw24.Elevate24SecurityExtension",
+      "title": "Elevate24 Security Logging",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.keepersecurity.passwordmanager",
+      "domain": "com.keepersecurity.passwordmanager",
+      "title": "Keeper Security Password Manager",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.macjutsu.super",
+      "domain": "com.macjutsu.super",
+      "title": "S.U.P.E.R.M.A.N",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.macpaw.site.theunarchiver",
+      "domain": "com.macpaw.site.theunarchiver",
+      "title": "The Unarchiver (Standalone)",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.mcneel.rhinoceros",
+      "domain": "com.mcneel.rhinoceros",
+      "title": "Rhinoceros",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.microsoft.Edge",
+      "domain": "com.microsoft.Edge",
+      "title": "Microsoft Edge",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.microsoft.Excel",
+      "domain": "com.microsoft.Excel",
+      "title": "Microsoft Excel",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.microsoft.Office365ServiceV2",
+      "domain": "com.microsoft.Office365ServiceV2",
+      "title": "Microsoft Office 365 Service",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.microsoft.OneDrive-mac",
+      "domain": "com.microsoft.OneDrive-mac",
+      "title": "Microsoft OneDrive (MAS)",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.microsoft.OneDrive",
+      "domain": "com.microsoft.OneDrive",
+      "title": "Microsoft OneDrive (Standalone)",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.microsoft.OneDriveUpdater",
+      "domain": "com.microsoft.OneDriveUpdater",
+      "title": "Microsoft OneDrive Updater",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.microsoft.Outlook",
+      "domain": "com.microsoft.Outlook",
+      "title": "Microsoft Outlook",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.microsoft.Powerpoint",
+      "domain": "com.microsoft.Powerpoint",
+      "title": "Microsoft PowerPoint",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.microsoft.SkypeForBusiness",
+      "domain": "com.microsoft.SkypeForBusiness",
+      "title": "Skype for Business",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.microsoft.VSCode",
+      "domain": "com.microsoft.VSCode",
+      "title": "Visual Studio Code",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.microsoft.Word",
+      "domain": "com.microsoft.Word",
+      "title": "Microsoft Word",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.microsoft.autoupdate.fba",
+      "domain": "com.microsoft.autoupdate.fba",
+      "title": "Microsoft AutoUpdate FBA",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.microsoft.autoupdate2",
+      "domain": "com.microsoft.autoupdate2",
+      "title": "Microsoft AutoUpdate",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.microsoft.errorreporting",
+      "domain": "com.microsoft.errorreporting",
+      "title": "Microsoft Error Reporting",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.microsoft.office",
+      "domain": "com.microsoft.office",
+      "title": "Microsoft Office",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.microsoft.onenote.mac",
+      "domain": "com.microsoft.onenote.mac",
+      "title": "Microsoft OneNote",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.microsoft.rdc.macos",
+      "domain": "com.microsoft.rdc.macos",
+      "title": "Windows App",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.microsoft.wdav",
+      "domain": "com.microsoft.wdav",
+      "title": "Microsoft Defender for Endpoint",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.missiveapp.osx",
+      "domain": "com.missiveapp.osx",
+      "title": "Missive",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.northpolesec.santa",
+      "domain": "com.northpolesec.santa",
+      "title": "Santa (North Pole Security)",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.okta.mobile.auth-service-extension",
+      "domain": "com.okta.mobile.auth-service-extension",
+      "title": "Okta Verify (SSO Extension)",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.okta.mobile",
+      "domain": "com.okta.mobile",
+      "title": "Okta Verify",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.openai.codex",
+      "domain": "com.openai.codex",
+      "title": "ChatGPT / Codex",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.papercut.printdeploy.client",
+      "domain": "com.papercut.printdeploy.client",
+      "title": "PaperCut Print Deploy",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.parallels.desktop.managedprefs",
+      "domain": "com.parallels.desktop.managedprefs",
+      "title": "Parallels Desktop for Mac",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.pratikkumar.airserver-mac",
+      "domain": "com.pratikkumar.airserver-mac",
+      "title": "AirServer",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.secondsonconsulting.baseline",
+      "domain": "com.secondsonconsulting.baseline",
+      "title": "Baseline by Second Son Consulting",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.secondsonconsulting.renew",
+      "domain": "com.secondsonconsulting.renew",
+      "title": "Renew - Second Son Consulting",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.sentinelone.registration-token",
+      "domain": "com.sentinelone.registration-token",
+      "title": "SentinelOne",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.skype.skype",
+      "domain": "com.skype.skype",
+      "title": "Skype",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.sqwarq.DetectX-Swift",
+      "domain": "com.sqwarq.DetectX-Swift",
+      "title": "DetectX Swift",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.tinyspeck.slackmacgap",
+      "domain": "com.tinyspeck.slackmacgap",
+      "title": "Slack",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.todesktop.230313mzl4w4u92",
+      "domain": "com.todesktop.230313mzl4w4u92",
+      "title": "Cursor",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.trelica.macapp",
+      "domain": "com.trelica.macapp",
+      "title": "Trelica Browser Helper",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.trusourcelabs.NoMAD",
+      "domain": "com.trusourcelabs.NoMAD",
+      "title": "NoMAD",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.twingate.macos",
+      "domain": "com.twingate.macos",
+      "title": "Twingate",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.twocanoes.dfu-blaster-pro",
+      "domain": "com.twocanoes.dfu-blaster-pro",
+      "title": "DFU Blaster Pro",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.twocanoes.xcreds",
+      "domain": "com.twocanoes.xcreds",
+      "title": "XCreds",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.unity3d.UnityEditor5.x",
+      "domain": "com.unity3d.UnityEditor5.x",
+      "title": "Unity Editor",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.vpntracker.365mac-config",
+      "domain": "com.vpntracker.365mac",
+      "title": "VPN Tracker",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.zappl.AppBar",
+      "domain": "com.zappl.AppBar",
+      "title": "Zappl AppBar",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "com.zscaler.installparams",
+      "domain": "com.zscaler.installparams",
+      "title": "Zscaler Client Connector",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "corp.sap.privileges",
+      "domain": "corp.sap.privileges",
+      "title": "SAP Privileges",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "cx.c3.theunarchiver",
+      "domain": "cx.c3.theunarchiver",
+      "title": "The Unarchiver (MAS)",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "de.fau.rrze.NetworkShareMounter",
+      "domain": "de.fau.rrze.NetworkShareMounter",
+      "title": "Network Share Mounter",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "dev.firezone.firezone",
+      "domain": "dev.firezone.firezone",
+      "title": "Firezone",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "edu.ncsu.confboard",
+      "domain": "edu.ncsu.confboard",
+      "title": "ConfBoard",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "edu.psu.macoslaps",
+      "domain": "edu.psu.macoslaps",
+      "title": "macOS LAPS",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "fr.handbrake.HandBrake",
+      "domain": "fr.handbrake.HandBrake",
+      "title": "Handbrake",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "fr.jeremyb.sumb",
+      "domain": "fr.jeremyb.sumb",
+      "title": "SUMB (Software Update Menu Bar)",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "io.macadmins.Outset",
+      "domain": "io.macadmins.Outset",
+      "title": "Outset",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "io.tailscale.ipn.macos",
+      "domain": "io.tailscale.ipn.macos",
+      "title": "Tailscale (MAS)",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "io.tailscale.ipn.macsys",
+      "domain": "io.tailscale.ipn.macsys",
+      "title": "Tailscale (Standalone)",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "menu.nomad.NoMADPro",
+      "domain": "menu.nomad.NoMADPro",
+      "title": "NoMAD Pro",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "menu.nomad.login.ad",
+      "domain": "menu.nomad.login.ad",
+      "title": "NoMAD Login",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "menu.nomad.login.okta",
+      "domain": "menu.nomad.login.okta",
+      "title": "NoMAD Login+",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "menu.nomad.shares",
+      "domain": "menu.nomad.shares",
+      "title": "NoMAD Shares",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "net.glencode.Particulars.Widget",
+      "domain": "net.glencode.Particulars.Widget",
+      "title": "Particulars Today Extension (Widget)",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "net.glencode.Particulars",
+      "domain": "net.glencode.Particulars",
+      "title": "Particulars",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "net.whatsapp.WhatsApp",
+      "domain": "net.whatsapp.WhatsApp",
+      "title": "WhatsApp",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "nl.root3.support",
+      "domain": "nl.root3.support",
+      "title": "SupportApp by Root3",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "notion.id",
+      "domain": "notion.id",
+      "title": "Notion",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "org.churchofjesuschrist.dorm",
+      "domain": "org.churchofjesuschrist.dorm",
+      "title": "DDM OS Reminder",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "org.mozilla.firefox",
+      "domain": "org.mozilla.firefox",
+      "title": "Firefox",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "org.sveinbjorn.Platypus",
+      "domain": "org.sveinbjorn.Platypus",
+      "title": "Platypus",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "org.videolan.vlc",
+      "domain": "org.videolan.VLC",
+      "title": "VLC",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "uk.co.dataJAR.jamJAR",
+      "domain": "uk.co.dataJAR.jamJAR",
+      "title": "jamJAR",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "us.zoom.config",
+      "domain": "us.zoom.config",
+      "title": "Zoom",
+      "platforms": [
+        "macOS"
+      ]
+    },
+    {
+      "family": "app-settings",
+      "schema": "xyz.techitout.appAutoPatch",
+      "domain": "xyz.techitout.appAutoPatch",
+      "title": "App Auto-Patch",
+      "platforms": [
+        "macOS"
+      ]
+    }
+  ]
+}

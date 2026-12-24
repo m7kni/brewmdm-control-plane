@@ -1,0 +1,12 @@
+{{define "notification-event-text"}}{{.StatusLabel}}
+
+{{.Summary}}
+
+{{range .Facts}}{{.Label}}: {{.Value}}
+{{end}}
+{{.LinkLabel}}: {{.Link}}
+
+{{.SafetyNote}}
+
+Sent by the BrewMDM control plane at {{.PublicOrigin}}.
+{{end}}

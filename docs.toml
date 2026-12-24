@@ -1,0 +1,161 @@
+# This child owns the Markdown pages and this manifest. The documentation hub
+# supplies the generated site configuration, theme, assets, build, and deploy.
+
+[site]
+name = "BrewMDM control plane"
+description = "Documentation for BrewMDM, the open-source, self-hosted MDM for Mac, iPhone and iPad: setup, enrolment, configuration, software delivery, Homebrew management and architecture."
+keywords = [
+    "BrewMDM",
+    "control plane",
+    "Homebrew management",
+    "macOS endpoint management",
+    "policy enforcement",
+    "device enrollment",
+    "inventory",
+    "compliance",
+    "operations",
+    "security",
+    "Go",
+    "PostgreSQL",
+]
+
+# The documentation site is public. The hub publishes only the pages in the
+# navigation below and the files named here, so a new file under docs/ stays
+# out of the site until it is added to one of them.
+publish = [
+    "advisory-provider-matching.md",
+    "agent-credential-routes.csv",
+    "api/read-only-mcp.md",
+    "api/reference/*.md",
+    "apple-beta-support.md",
+    "assets/diagrams/*.svg",
+    "audit-log-stream.md",
+    "customer-mirror-materialiser.md",
+    "examples/admin-automation/*",
+    "examples/compose/*",
+    "examples/otlp-control-plane-dashboard.json",
+    "fleet-version-locking.md",
+    "guide/troubleshooting/*.md",
+    "mdm-app-settings-binaries.md",
+    "mdm-declarative-support.md",
+    "mdm-enrolment-profile.md",
+    "mdm-enterprise-applications.md",
+    "mdm-inventory.md",
+    "mdm-maintenance.md",
+    "mdm-profile-layering.md",
+    "mdm-profile-upload.md",
+    "mdm-push-custody.md",
+    "mdm-push-onboarding.md",
+    "mdm-relay-protected-headers.md",
+    "mdm-scep-bootstrap.md",
+    "retention-policy.md",
+    "security/mdm-ingress-and-tls.md",
+]
+
+# These pages remain source material where needed, but are not reusable hub
+# content: they contain history, agent-only material, device-specific details,
+# or evidence from a particular investigation.
+exclude = [
+    "history/**",
+    "design/*.md",
+    "runbooks/external-ca-proof.md",
+]
+
+[[site.nav]]
+Home = "index.md"
+
+[[site.nav]]
+"Architecture & Core Concepts" = [
+    { "Architecture" = [
+        { "Overview" = "guide/architecture/index.md" },
+        { "System Overview" = "guide/architecture/system-overview.md" },
+        { "Data Flow" = "guide/architecture/data-flow.md" },
+    ] },
+    { "Database Upgrades" = "guide/data-model/index.md" },
+    { "Product Decisions" = "decisions.md" },
+    { "Glossary" = "glossary.md" },
+    { "Homebrew Policy Enforcement" = "homebrew-policy-enforcement.md" },
+    { "Configuration from Git" = "configuration-from-git.md" },
+]
+
+[[site.nav]]
+"Operator Guide" = [
+    { "Operator Guide" = "operator-guide.md" },
+    { "Run a Local Control Plane" = "local-control-plane.md" },
+    { "Agent Credentials" = "agent-credentials.md" },
+    { "Privacy for Operators" = "operator-privacy.md" },
+    { "Device Administration" = "device-administration.md" },
+    { "Server Operations" = "server-operations.md" },
+    { "Back Up and Restore" = "backup-and-restore.md" },
+    { "From Install to a Managed Fleet" = "guide/getting-started/index.md" },
+    { "BrewMDM Capabilities Compared" = "guide/capabilities/index.md" },
+    { "Self-host a BrewMDM Server" = [
+        { "Overview" = "guide/self-hosting/index.md" },
+        { "Try the Published Image" = "guide/self-hosting/compose.md" },
+        { "Restore and Upgrade a Compose Lab" = "guide/self-hosting/compose-recovery.md" },
+        { "What You Run and What Apple Provides" = "guide/self-hosting/what-apple-provides.md" },
+        { "Requirements" = "guide/self-hosting/requirements.md" },
+        { "Credentials and Tokens" = "guide/self-hosting/credentials-and-tokens.md" },
+        { "Identity Provider" = "guide/self-hosting/identity-provider.md" },
+        { "Network and TLS" = "guide/self-hosting/network-and-tls.md" },
+        { "Apple Setup" = "guide/self-hosting/apple.md" },
+        { "External Enrolment CA" = "guide/self-hosting/external-enrolment-ca.md" },
+        { "Push Certificate Signing Service" = "guide/self-hosting/signing-service.md" },
+        { "First Start" = "guide/self-hosting/first-start.md" },
+        { "Renewal Calendar" = "guide/self-hosting/renewal-calendar.md" },
+        { "Upgrade, Back Up and Restore" = "guide/self-hosting/upgrade-backup-restore.md" },
+        { "Run More Than One Node" = "guide/self-hosting/high-availability.md" },
+        { "Shared Package Storage" = "guide/self-hosting/package-storage.md" },
+    ] },
+    { "Console Identity and Access" = "guide/identity/console-access.md" },
+    { "Apple MDM Onboarding" = "guide/apple-mdm-onboarding/index.md" },
+    { "Move Devices from Another MDM" = "guide/apple-mdm-onboarding/moving-from-another-mdm.md" },
+    { "Service Certificates" = "mdm-service-certificates.md" },
+    { "Apple Profiles, Declarations and OS Updates" = "guide/apple-configuration/index.md" },
+    { "Manage Homebrew on Enrolled Macs" = "guide/homebrew-management/index.md" },
+    { "Run an Offline Homebrew Mirror" = "offline-mirror-operation.md" },
+    { "Choose a Software Delivery Path" = "guide/software-delivery/index.md" },
+    { "Fleet Compliance and Alerts" = "guide/fleet-assurance/index.md" },
+    { "Troubleshooting by Symptom" = "guide/troubleshooting/index.md" },
+    { "Monitoring" = "monitoring.md" },
+    { "First Owner Sign-in" = "runbooks/first-owner-bootstrap.md" },
+    { "Maintenance Health" = "runbooks/maintenance-health.md" },
+    { "ADE Token Renewal" = "runbooks/ade-token-renewal.md" },
+]
+
+[[site.nav]]
+"Operator Traps" = [
+    { "Claim Precedence and Retraction" = "explainers/claim-precedence-and-retraction.md" },
+    { "Conflicts and Accepted Generations" = "explainers/conflicts-and-accepted-generations.md" },
+    { "Withdrawal and Device Observation" = "explainers/withdrawal-and-device-observation.md" },
+    { "Homebrew Containment and Uninstall" = "explainers/homebrew-containment-and-uninstall.md" },
+    { "Managed Ownership and Operator Edits" = "explainers/managed-ownership-and-operator-edits.md" },
+    { "Offline Behaviour" = "explainers/offline-behaviour.md" },
+    { "What Removal Does Not Undo" = "explainers/what-removal-does-not-undo.md" },
+]
+
+[[site.nav]]
+Security = [
+    { "SBOM Attestation and Export" = "sbom-attestation.md" },
+    { "Release Images" = "release-images.md" },
+    { "MDM Vendor Licence Constraints" = "security/mdm-vendor-licence-constraints.md" },
+]
+
+[[site.nav]]
+APIs = [
+    { "API Reference" = "api/reference/index.md" },
+    { "Notification Webhook Payload v2" = "api/notification-webhook-payload-v2.md" },
+]
+
+[[site.nav]]
+"Design records" = [
+    { "Catalogue Availability Reconciliation" = "catalogue-availability-reconciliation.md" },
+    { "Embedded Availability Index" = "embedded-availability-index.md" },
+    { "External Device-Metadata Seam" = "external-device-metadata-seam.md" },
+    { "Fleet-as-Code v1 (superseded)" = "fleet-as-code-v1.md" },
+    { "Fleet-as-Code v2" = "fleet-as-code-v2.md" },
+    { "Offline Mirror Bundle" = "offline-mirror-bundle.md" },
+    { "Private-Tap Credential Delivery" = "private-tap-credential-delivery.md" },
+    { "Tap Execution Contract" = "tap-execution-contract.md" },
+    { "Fleet Version Locking" = "fleet-version-locking.md" },
+]

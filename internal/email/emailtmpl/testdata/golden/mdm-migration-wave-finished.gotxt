@@ -1,0 +1,13 @@
+mdm-migration-wave-finished status
+
+mdm-migration-wave-finished summary
+
+Object: mdm-migration-wave-finished-object
+Occurred: 30 Aug 2026, 12:00 UTC
+
+Review mdm-migration-wave-finished: https://control.example.test/mdm-migration-wave-finished
+
+No state was changed by this notification.
+
+Sent by the BrewMDM control plane at https://control.example.test.
+

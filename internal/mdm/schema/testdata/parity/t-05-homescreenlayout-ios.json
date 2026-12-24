@@ -1,0 +1,42 @@
+{
+  "id": "t-05-homescreenlayout-ios",
+  "rows": [
+    "T-05"
+  ],
+  "description": "Home Screen dock and pages.",
+  "kind": "profile",
+  "target": {
+    "os": "iOS",
+    "osVersion": "26.4",
+    "channel": "device",
+    "enrollment": "supervised",
+    "scope": "system",
+    "platform": "ios",
+    "modelFamily": "iPhone",
+    "supervisionKnown": true,
+    "supervised": true,
+    "ade": false
+  },
+  "payloads": [
+    {
+      "type": "com.apple.homescreenlayout",
+      "content": {
+        "Dock": [
+          {
+            "Type": "Application",
+            "BundleID": "com.example.parity.application"
+          }
+        ],
+        "Pages": [
+          [
+            {
+              "Type": "Application",
+              "BundleID": "com.example.parity.application"
+            }
+          ]
+        ]
+      }
+    }
+  ],
+  "expect": "accept"
+}

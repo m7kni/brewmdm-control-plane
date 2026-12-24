@@ -1,0 +1,30 @@
+{
+  "id": "p-07-mcx-sleep-disabled-macos",
+  "rows": [
+    "P-07"
+  ],
+  "description": "Server power: sleep disabled, plus the time server key (the Energy Saver variant keys that have no dot in their name).",
+  "kind": "profile",
+  "target": {
+    "os": "macOS",
+    "osVersion": "26.4",
+    "channel": "device",
+    "enrollment": "supervised",
+    "scope": "system",
+    "platform": "macos",
+    "modelFamily": "Mac",
+    "supervisionKnown": true,
+    "supervised": true,
+    "ade": false
+  },
+  "payloads": [
+    {
+      "type": "com.apple.MCX",
+      "content": {
+        "SleepDisabled": true,
+        "timeServer": "time.example.test"
+      }
+    }
+  ],
+  "expect": "accept"
+}

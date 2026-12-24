@@ -1,0 +1,9 @@
+{
+  "status": 303,
+  "headers": {
+    "Cache-Control": "no-store",
+    "Location": "/sign-in/error#",
+    "Referrer-Policy": "no-referrer",
+    "Set-Cookie": "__Host-brewmdm-oidc-correlation=; Path=/; Expires=Thu, 01 Jan 1970 00:00:01 GMT; Max-Age=0; HttpOnly; Secure; SameSite=Lax"
+  }
+}

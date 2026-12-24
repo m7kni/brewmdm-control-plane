@@ -1,0 +1,13 @@
+mdm-enrolment-inactive status
+
+mdm-enrolment-inactive summary
+
+Object: mdm-enrolment-inactive-object
+Occurred: 30 Aug 2026, 12:00 UTC
+
+Review mdm-enrolment-inactive: https://control.example.test/mdm-enrolment-inactive
+
+No state was changed by this notification.
+
+Sent by the BrewMDM control plane at https://control.example.test.
+

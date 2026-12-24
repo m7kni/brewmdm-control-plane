@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="470" viewBox="0 0 480 470" role="img" aria-labelledby="title description">
+<!-- Generated from source/ by brewmdm-docs scripts/render_diagram.py; do not edit.
+     Embedded font: subset of Space Grotesk, (c) 2020 The Space Grotesk Project
+     Authors, SIL Open Font License 1.1, https://openfontlicense.org -->
+<title id="title">Policy to endpoint</title>
+<desc id="description">An accepted policy baseline becomes a device-bound policy, which the endpoint fetches after authenticating. The endpoint then sends a containment report and an inventory snapshot separately. The report gives a containment verdict and the snapshot gives an inventory read-back. The console shows both.</desc>
+<style>@font-face{font-family:"Space Grotesk";font-weight:400 600;src:url(data:font/woff2;base64,d09GMgABAAAAAA7AABQAAAAAIAgAAA5UAAEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGoFXG4pIHIEIP0hWQVJrBmA/U1RBVDwnGgB8LzQRCAqUAJAPMJB8ATYCJAOBDAtIAAQgBYREByAMBxt7HLMRFWwcAIR8haL4PxxwYyjawPoFAYw7uxJxxJpkK1vsRgkVyV3UtXWVK+5fsfQgLuMOcfdGzLc+H4NjHzRwDjRMfsYjJJmF//q1z3O73xAsALsNKmRhUtExIiyjtvxXKb82hMaRJlY0w/82/w+4KNGtr4G5KowcJiaIGyyiuVn5+qYvsv9uRBJVQ1bvLCkaAUqFJAwqBg2OQqM0QkZl4YNx/9cE/7AALZzzP2DuCrozflOqHYFyqW3siDUZRf+rsxL4GyGgDO8Bddy01xXbR5mZd9sUV3eDYIcNKA3e3PQCFeVFgQa2eSC8fTyvmw1LrhlIIPh/a6mdnymrveKlKuFNWUgSKrKkSOi52U2ye5N7twlPCPeKG+K2WwBSrQKATZEssmIF5Iisr3E1kkAFnVNSAhf53Psx//+gb422KRkXiWi8sf5/iBHXD3AMAGAbWMrkpFSSWj/IoEyQMWNAJkjApsnB5inBWjFmFTDD+dSBxFgbSkaimpDA6yZhv2pPDNAzepmEKy/twLGS1w1poLzNwY8wDGE2GH7qhAPsQAGEP/+ELNhDFCcI5BZh4I0tkgXI/cmEEYAIgE4S0N3FuBEQBwQkrMCd6wEZ5gaILdOyCpthAZCYmMIwERTMxt5ZovHkH6KpfR3DU413bxO0688Ya+fFKsajGQz+ahsxYAlGsQzLKZn/k0VgGKLw0wT3Fjfgr32bEALoMgMqmvWrdYHQ3W5z0tWQvEX2WnxjX/S7OjSq4kaGHK82ZOndkjZr/NKl75mBrVjMq4HdNaqEM/5O3RsO5HT3WsylTJKiSVUZRCOcrsf1EhjvRbmpGaNGsA2LmyB7ZTdBb7wCOR5pBU3OiqXkmrlL2U2bwEM62jCzrveupcrF/6qOdXMdcGOj5V1CzaCtsBMK3OMPJjDDAKOypBORyICSGwNiZkSLJVIZAIHAmYI4B1Cq1KABOSMQGBHJNyokG6+ZnGpAYN7eV0kilUiez4CQAlwHJzjHhgN2nGHhFMcQjfmnac/3N73tEJiezu0QWG6vaKVBEkp5ZHgKldkeaxwvTHRtlUnWELF5i2XNtEerDgYBjhitrwTc7+Hr70d9itz/OCvrph2cI8rCahSfpnXq5vK0aRte6l5FIcszivkkLssmIeR4rRENe0kdwGm/PjqElQo/vgI2ju2f8CmzpvYf//9BeCo1yAPqbyIAs3i0QrcGBsFgEvx41TcBAkAwiAesTFuAvZGktX75YyLhy1MAZhWuLp5ByJzaxeO4TlEuAQwT4onNKubg5tejH2eSqUOCKLjabddn0LjvxfjuRh/2QZEOdqD97WvPIBWF1Bb8jc5STWiNpAMOiiIKRFCH6dmPhtQAsBaOoc0Qvg2EFShpD2BwyK3wtkzjUg3WrVyOFwK3ZjNhtk4IK0VmrcotREnqSBW1PNxfT+xFsDEwnKIhNSQBEW2TCEXdDX044wTdpOxxiEXzQa1/HF8AtP5Q8wDCi+MPlRIerPTQNImMkb00SrEG0NNVF8BHwkxqfVU5U/fy09kDplQyqtiqv7glU3oG18t5bC8rBJ6GBztBmp09uAgBjloSJqGyFOU5PErX9DpxqY5jIyW+xbqgpYPiQZYMSGYRb9W2Pw2pY20VbKHU2pYcBXRnMCww1WDnlEYL9zhfoIsh3dFSNqstmG/mOweuEbsSdqKXOUcUZ25CDveUuWWMknBoWdOC6aXKZWQnTOFTFht10Tv5N1caxeLROf1b2NscXt6/Hdjn3v68P4LrD22MLp9RN90wSVaapdl93UBxTPc15IAj9itN436S74wKvYMuKPQ0lfVENmnamLHEqMVME/vC083MRnqQ9iCZwrwIU5D3d1JmpSZBl1H8ctmy93SvFxwu8LzJkYkvJfkz169Zvmd5fBozZyxYOiWaiaPZrvr6zqGOAx0/0idjOi1k+FNW/DlAaR05HcHkZZuWr523btOyZQ3Bxp7ezv6lg73tPY0gHGEj4DINoyp1lWOldkauPajWfm21OIzv+zPPapw1eRUtvW11/6KSYhehmCCLTtrne5rv8tRUBRP3lX6Rn38DtPNJ1qRGKqkILUdOn/WINPY+awUX4ofwsX0WhiBb2mrjaz2JDLZ5gjXQ8HJW+9hQIm3nOE2vp0NjrOZIgSvoUJWVk4VFlaZ4EwSt3H/QsJgSvmaq3mYECrZ+S0Wu80MVXN8V70zjEZ09jcjpCFWJaBmT/mI6JjCKH0sMJpHtB3QY9xL9ZstwQL0aDrXW+WwuU6ZLfpNi86+U4DwXG3S6qoPgrQObiE0z874tmO7uRtGx24htBwAToRXIxkX2MZihpkRT58yjlX6fA/fWNTY+TDnKDuT/L0aQGxlPhy//gvwaViJ22leoCuTPZ2aTp/we4u5yvNyfWxDQBumRtS3R6N2EM+eKTnkdDHKXNAYNNcWaehZLrQBXgXMUn8TH9p2BIdFYkk/hXDm/J9TUwcaz7aQQ1ewIZwuqPn+DqkTUrIm09VnxUZofqhjbZzFsvc+9g6Qfe2UULeFZsCLfNxeZfTad3YwXgEyNM5ikhoBw9ml7RrbhWXbOd/5FlyjFn0XObj/L9AQQlz9lgasAwzaoVW2/LzJWofGlvgEKxBZ8mxdaT6w/RZ/aQ+xxotJhN+DH6eqKsQaHsqaeekYv2oIygu+/zK47ibQUtn8UsPJzT5YUfRPZsMSRhU3trN6RT6t8L9GY920hCP3jz/NvlW2Ku+PbvEfcO3DvCn0lVzNGIRLLx4iFYlHyfjrv7Q8fpxVtJSmpzJwwnZiec2AKMWUkrkd6ENiDR4lX7WQFd4m7B9bmz6e9Ei4FgakBXSTpbiR8bmagr6xkiznEnMQPCv6dsY0jxgl7ib0I/X9EBfA6CoDY1AwgAIB9AHfsFAiIwAUqALgIAIkxuGY9dvMVv0omb7XXrFpUW2tffV/Xk2o2q86i7M67+SZ38ryVjnugJ/Wp/qcvTggOmCOQisB1TpdwHgLReZjd06nxvI5PZu+UI8ov1PUaBcH7+3keODJPZdfI3klqoFfvnXQOuSN3Y44ZS4pgvsADPU9EZ0K/vvfZ0sE/EQIFYsgFHei0qQxJlSktx/QQjnVs9y+n19vHiPA5PT5+eFi4wJJy41Q+iSTpnSwY4qtCUTCGPP5fGPqyfm/qygnt8CbKBzWZtm17gXUfRWnLjZZuVkXRMkwkFjNLC8GcM0wV0E0JSpWJSmybKtgUfFB+EUjRdZigA4lavie3UwNmCFBn8YMVzg4ZK0vGDg9GnqUB+Kq62Dx5b4U1PZqFnuOk2mzOZ3EcmGnWqkKkROiRQ2j9xpCaEudIHwQ83/V9U6I0g3oHqcDzc1oKNWScVaiK3fMTUDmgCj+WkihQslFTSVtkr4jXPSXm6HitoU2luHhJ3uYllMu32cv93eMjpLOIu4cUnDa1l7rjZhDH58FmUwF4ss+quoLMuh2Eupgxo90933dHb2ZXV1kLU1RYHGJKlfUx4qEvS+sIi8TuEUZJdvMmV2MqFBjiLBMiQ1QNhLieNgzpEdBzc0hTgGWx0F5QYSpMH5SxyR4YZyPfch3L0Zu9GFRGD6NBD0NXB8Toxeqw+YjLIR9ii85hioT8MghS5tJ9rvXkn8nmkDEU84USRQAKx3l+cfooNg75AJWRP54Cy2nomZbrGgqhitCDPSuFhzJ7hQ1Gl6MEEbcsc5VjvWolGpC5JLUr5Lll132hEI9nwYKrcnMDIIpsRUw65Z0IAMJzKkRb0qQVTQn4EiHWj95rYTOnveHNDgVoTu1cegt0fKw1r6Y2NDgGOvIHo3lo6X8HnaRb3ujg0LjYPmm8zRkqPHcAksQ76V6wwYuwL7bbZ1BF+uSFpkEUxZPlIRfZTL+YY5draT7UW/42NE07mXh0KJ4lyjsFd6VVJwSF55e90McS2bTpCVhh9NLihxKZCVNVH9oi3+dFnaCrtswz9ldIzQvCwHdM4DGKEHJsBOFFaPtcbNEsl2LpC9/3YOC6FaVQQjqbcZSHMAMaV3lRG5rZXeg/NNtOLV8/dohyD2PVAAQjOdQC3C/B6X7f4hMP6fUbbzkjsAyPkcrn21OnUxCE7Bo6PqKln1ry28cqZ+I27iI+Z0dG99mJGRuqEKZE1iUbits/JQimpKrWZO2iGCoqlMSIELxowPujBFOKKSZx9h5UhkBZN/WFeIs1XzPmNKUpd0hUA9CDomgoCFHJrNDkvaut1zYrZLx/G3xDCcdUKCaUUlFATCs1UaNIO8N0InB8EoijE5GIIKGJtWp0CIIQhVIoNhjyDUBmRe4ZT0/ITU2IBOImfDLDLmTcsV2i5IoZmTabuTlIP5szxjpbhOmZ5S5hwop78QnGKFmpkvkI+GfGDJPxKR4fB1zjA+0lXxr3m43cRDiKQuNsJyyMgfvJBgABQ2/2g6WtAuvvlOfvAK96yq0C4PLaw8aMf3xbvgIxAyD814d0HVvQvwsBqa7MQldqLAjswZjMY81mpe4LxwaWBZjUsAxIB4WPUedJ043xAB4RCEw30UhMBtCcqakTRxOwo74xlS5UxMi9oT53PpudtgwAu/PMkvsPIJGpiL0+CCzQi9KCBcvBExVuwaOJDHgJgUBZ9kmgqX0IdLs9Hj8gAyPjVRIYWyxfQG13DZUQlHUbRiRGOpeytrmM4kw1Tr9efSaQw5S1uBw7Dd1FGZx2nT6k1zijJvDxBgschgHWScEdJg7UvgU+znhnedR8Aq7gZqVNcq9+nGeiDiXORw0v8R5DJRXD242UrJ2EspGp9FLjZYQu1jv5+RLdpDpPlW69BRuiH4wpUVZ7LDyC3QiqUd10XQw1VJqt3+h4cjfGFKM2gwxYp2rOmTDBSsjVIadWHLpXKZoHqVa3CKDUrqjIRMN4qn51/w9T+K5eXd5KAAA=) format("woff2")}
+svg{--ground:#f2f7f7;--rule:#d0e2e2;--card:#fff;--ink:#102e2e;--soft:#405d5d;--line:#667f79;
+--main:#00645c;--teal:#003f40;--on:#fff;--onsoft:#d6efeb;--mint:#d3f3ec;--amber:#fff0d6;--amberline:#b4792b}
+@media (prefers-color-scheme:dark){svg{--ground:#07191c;--rule:#25484b;--card:#1b3439;--ink:#f6fcf3;
+--soft:#b4cdc8;--line:#7b9993;--main:#65e6cb;--teal:#8cebd2;--on:#003532;--onsoft:#003532;
+--mint:#143d3d;--amber:#462f16;--amberline:#ffbf47}}
+text{font-family:"Space Grotesk",system-ui,sans-serif;fill:var(--ink);text-anchor:middle}
+.t{font-size:15px;font-weight:600}.s{font-size:13px;font-weight:600}.d{font-size:13px;fill:var(--soft)}.l{font-size:13px}
+.f{font-size:13px;font-weight:600;text-anchor:start;fill:var(--soft)}
+.ground{fill:var(--ground);stroke:var(--rule)}
+.frame{fill:none;stroke:var(--line);stroke-width:1.5}
+.box{fill:var(--card);stroke:var(--line);stroke-width:1.25}
+.accent .box{fill:var(--mint);stroke:var(--main)}.core .box{fill:var(--teal);stroke:var(--teal)}
+.core .t,.core .s{fill:var(--on)}.core .d{fill:var(--onsoft)}
+.trust .box{fill:var(--amber);stroke:var(--amberline)}
+.store .box{stroke:var(--main);stroke-width:2.5}
+.start{fill:var(--ink)}.life{stroke:var(--line);stroke-dasharray:3 5}
+.e{fill:none;stroke:var(--line);stroke-width:1.75}.e.main{stroke:var(--main);stroke-width:2.5}
+.e.trust{stroke:var(--amberline)}.e.dashed{stroke-dasharray:6 5}
+.h{fill:none;stroke:var(--ground);stroke-width:7}
+.m{fill:var(--line)}.m.main{fill:var(--main)}.m.trust{fill:var(--amberline)}
+.mask{fill:var(--ground)}
+</style>
+<defs>
+<marker id="plain" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path class="m plain" d="M0 0 10 5 0 10z"/></marker>
+<marker id="main" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path class="m main" d="M0 0 10 5 0 10z"/></marker>
+<marker id="trust" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path class="m trust" d="M0 0 10 5 0 10z"/></marker>
+<marker id="dashed" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path class="m dashed" d="M0 0 10 5 0 10z"/></marker>
+</defs>
+<rect class="ground" x=".5" y=".5" width="479" height="469" rx="16"/>
+<path class="h" d="M240 66L240 102"/>
+<path class="e main" d="M240 66L240 102" marker-end="url(#main)"/>
+<path class="h" d="M240 148L240 184"/>
+<path class="e main" d="M240 148L240 184" marker-end="url(#main)"/>
+<path class="h" d="M215 230L215 245Q215 253 207 253L130.5 253Q122.5 253 122.5 261L122.5 276"/>
+<path class="e plain" d="M215 230L215 245Q215 253 207 253L130.5 253Q122.5 253 122.5 261L122.5 276" marker-end="url(#plain)"/>
+<path class="h" d="M265 230L265 245Q265 253 273 253L349.5 253Q357.5 253 357.5 261L357.5 276"/>
+<path class="e plain" d="M265 230L265 245Q265 253 273 253L349.5 253Q357.5 253 357.5 261L357.5 276" marker-end="url(#plain)"/>
+<path class="h" d="M122.5 322L122.5 350"/>
+<path class="e plain" d="M122.5 322L122.5 350" marker-end="url(#plain)"/>
+<path class="h" d="M357.5 322L357.5 350"/>
+<path class="e plain" d="M357.5 322L357.5 350" marker-end="url(#plain)"/>
+<path class="h" d="M122.5 396L122.52 424"/>
+<path class="e plain" d="M122.5 396L122.52 424" marker-end="url(#plain)"/>
+<path class="h" d="M357.5 396L357.48 424"/>
+<path class="e plain" d="M357.5 396L357.48 424" marker-end="url(#plain)"/>
+<g class="trust">
+<rect class="box" x="115" y="20" width="250" height="46" rx="12"/>
+<text class="t" x="240" y="48">Accepted policy baseline</text>
+</g>
+<g class="trust">
+<rect class="box" x="115" y="102" width="250" height="46" rx="12"/>
+<text class="t" x="240" y="130">Device-bound policy</text>
+</g>
+<g class="accent">
+<rect class="box" x="115" y="184" width="250" height="46" rx="12"/>
+<text class="t" x="240" y="212">Authenticated endpoint fetch</text>
+</g>
+<g class="plain">
+<rect class="box" x="20" y="276" width="205" height="46" rx="12"/>
+<text class="t" x="122.5" y="304">Containment report</text>
+</g>
+<g class="plain">
+<rect class="box" x="255" y="276" width="205" height="46" rx="12"/>
+<text class="t" x="357.5" y="304">Inventory snapshot</text>
+</g>
+<g class="core">
+<rect class="box" x="20" y="350" width="205" height="46" rx="12"/>
+<text class="t" x="122.5" y="378">Containment verdict</text>
+</g>
+<g class="core">
+<rect class="box" x="255" y="350" width="205" height="46" rx="12"/>
+<text class="t" x="357.5" y="378">Inventory read-back</text>
+</g>
+<g class="accent">
+<rect class="box" x="20" y="424" width="440" height="34" rx="12"/>
+<text class="t" x="240" y="446">Console</text>
+</g>
+</svg>

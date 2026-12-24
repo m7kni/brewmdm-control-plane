@@ -1,0 +1,32 @@
+{
+  "id": "p-11-wifi-captivebypass-macos",
+  "rows": [
+    "P-11"
+  ],
+  "description": "CaptiveBypass on a macOS Wi-Fi profile.",
+  "kind": "profile",
+  "target": {
+    "os": "macOS",
+    "osVersion": "26.4",
+    "channel": "device",
+    "enrollment": "supervised",
+    "scope": "system",
+    "platform": "macos",
+    "modelFamily": "Mac",
+    "supervisionKnown": true,
+    "supervised": true,
+    "ade": false
+  },
+  "payloads": [
+    {
+      "type": "com.apple.wifi.managed",
+      "content": {
+        "CaptiveBypass": true
+      }
+    }
+  ],
+  "expect": "refuse",
+  "error": "invalid unsigned configuration profile: key CaptiveBypass of com.apple.wifi.managed is unavailable on the target platform",
+  "schemaError": "com.apple.wifi.managed is unavailable on macOS",
+  "gap": "CaptiveBypass is iOS-only, so a macOS Wi-Fi profile that carries it is refused (BMC-0393)."
+}

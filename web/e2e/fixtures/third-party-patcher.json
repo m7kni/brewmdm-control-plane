@@ -1,0 +1,4338 @@
+{
+  "blocked": {
+    "release": "1.5.5",
+    "settings": {
+      "preset": "patch-selected-titles",
+      "openWork": "preserve",
+      "titles": [
+        {
+          "label": "firefox",
+          "managedBy": "patcher",
+          "install": "update",
+          "delayDays": null
+        }
+      ],
+      "values": {
+        "AppTitle": "Third Party Patcher",
+        "ApplyDialogSize": "notifications",
+        "ApplyFailThreshold": 3,
+        "ApplyIntervalHours": 4,
+        "BlockingProcessAction": "kill",
+        "BrandColorBackground": "blue",
+        "BrandColorFont": "white",
+        "CheckIntervalHours": 12,
+        "DeadlineDaysFocus": 4,
+        "DeadlineDaysHard": 10,
+        "DeferralTimerFocus": 60,
+        "DownloadBandwidthLimit": "",
+        "FocusCheckEnabled": true,
+        "FocusIgnoredProcesses": "",
+        "IgnoreAppsInHomeFolder": true,
+        "IgnoreAppsOnExternalVolumes": true,
+        "IgnoreManagedApps": true,
+        "IgnoreNonProductionLabels": true,
+        "IgnoreUnknownVersionLabels": false,
+        "InitialScanDelayEnabled": true,
+        "InitialScanDelayMaxSeconds": 86400,
+        "LightScanIntervalHours": 24,
+        "LogRetentionDays": 90,
+        "LogVerbose": false,
+        "MonthlyPatchingCadenceEnabled": false,
+        "NonProductionLabelSuffixes": "beta canary dev",
+        "PreferPkgLabels": true,
+        "QuietApplyEnabled": true,
+        "QuietApplyNotifications": true,
+        "ScanIntervalDays": 30,
+        "ScanOnLabelUpdate": true,
+        "ShowHelpButton": true,
+        "ShowMenuBarApp": false,
+        "StageDownloadFailThreshold": 3,
+        "StageIntervalHours": 12,
+        "SupportTeamEmail": "",
+        "SupportTeamName": "",
+        "SupportTeamPhone": "",
+        "SupportTeamWebsite": "",
+        "SwiftDialogEnabled": false,
+        "UnknownVersionCheckIntervalDays": 7,
+        "UpdateDelayDays": 0,
+        "UpdateDelayMaxDays": 0,
+        "VersionMismatchThrottleDays": 7
+      },
+      "notifierProfile": true,
+      "availableSoftwareAccess": false
+    },
+    "issues": [
+      {
+        "code": "open-work-not-preserved",
+        "severity": "blocking",
+        "field": "BlockingProcessAction",
+        "message": "Release 1.5.5 force-quits the app without asking, so open work is not preserved."
+      }
+    ],
+    "rendered": {
+      "profiles": [
+        {
+          "payload": "preferences",
+          "identifier": "com.brewmdm.third-party-patcher.preferences",
+          "payloadType": "com.gilburns.patcher",
+          "included": true,
+          "applies": "Always: these are the patcher's settings.",
+          "access": [],
+          "sha256": "894c72c778949f0f2182be863d60d42bd837299a297e4bcccc807f92a09968c2",
+          "properties": [
+            {
+              "key": "AppTitle",
+              "type": "string",
+              "value": "Third Party Patcher",
+              "source": "control"
+            },
+            {
+              "key": "ApplyDialogSize",
+              "type": "string",
+              "value": "notifications",
+              "source": "control"
+            },
+            {
+              "key": "ApplyFailThreshold",
+              "type": "integer",
+              "value": 3,
+              "source": "control"
+            },
+            {
+              "key": "ApplyIntervalHours",
+              "type": "integer",
+              "value": 4,
+              "source": "control"
+            },
+            {
+              "key": "BlockingProcessAction",
+              "type": "string",
+              "value": "kill",
+              "source": "control"
+            },
+            {
+              "key": "BrandColorBackground",
+              "type": "string",
+              "value": "blue",
+              "source": "control"
+            },
+            {
+              "key": "BrandColorFont",
+              "type": "string",
+              "value": "white",
+              "source": "control"
+            },
+            {
+              "key": "CheckIntervalHours",
+              "type": "integer",
+              "value": 12,
+              "source": "control"
+            },
+            {
+              "key": "DeadlineDaysFocus",
+              "type": "integer",
+              "value": 4,
+              "source": "control"
+            },
+            {
+              "key": "DeadlineDaysHard",
+              "type": "integer",
+              "value": 10,
+              "source": "control"
+            },
+            {
+              "key": "DeferralTimerFocus",
+              "type": "integer",
+              "value": 60,
+              "source": "control"
+            },
+            {
+              "key": "FocusCheckEnabled",
+              "type": "boolean",
+              "value": true,
+              "source": "control"
+            },
+            {
+              "key": "IgnoreAppsInHomeFolder",
+              "type": "boolean",
+              "value": true,
+              "source": "control"
+            },
+            {
+              "key": "IgnoreAppsOnExternalVolumes",
+              "type": "boolean",
+              "value": true,
+              "source": "control"
+            },
+            {
+              "key": "IgnoreManagedApps",
+              "type": "boolean",
+              "value": true,
+              "source": "control"
+            },
+            {
+              "key": "IgnoreNonProductionLabels",
+              "type": "boolean",
+              "value": true,
+              "source": "control"
+            },
+            {
+              "key": "IgnoreUnknownVersionLabels",
+              "type": "boolean",
+              "value": false,
+              "source": "control"
+            },
+            {
+              "key": "InitialScanDelayEnabled",
+              "type": "boolean",
+              "value": true,
+              "source": "control"
+            },
+            {
+              "key": "InitialScanDelayMaxSeconds",
+              "type": "integer",
+              "value": 86400,
+              "source": "control"
+            },
+            {
+              "key": "InstallomatorLabelsDisable",
+              "type": "boolean",
+              "value": true,
+              "source": "fixed"
+            },
+            {
+              "key": "LightScanIntervalHours",
+              "type": "integer",
+              "value": 24,
+              "source": "control"
+            },
+            {
+              "key": "LogRetentionDays",
+              "type": "integer",
+              "value": 90,
+              "source": "control"
+            },
+            {
+              "key": "LogVerbose",
+              "type": "boolean",
+              "value": false,
+              "source": "control"
+            },
+            {
+              "key": "MetadataSyncEnabled",
+              "type": "boolean",
+              "value": false,
+              "source": "fixed"
+            },
+            {
+              "key": "MonthlyPatchingCadenceEnabled",
+              "type": "boolean",
+              "value": false,
+              "source": "control"
+            },
+            {
+              "key": "NonProductionLabelSuffixes",
+              "type": "string",
+              "value": "beta canary dev",
+              "source": "control"
+            },
+            {
+              "key": "PreferPkgLabels",
+              "type": "boolean",
+              "value": true,
+              "source": "control"
+            },
+            {
+              "key": "QuietApplyEnabled",
+              "type": "boolean",
+              "value": true,
+              "source": "control"
+            },
+            {
+              "key": "QuietApplyNotifications",
+              "type": "boolean",
+              "value": true,
+              "source": "control"
+            },
+            {
+              "key": "ScanIntervalDays",
+              "type": "integer",
+              "value": 30,
+              "source": "control"
+            },
+            {
+              "key": "ScanOnLabelUpdate",
+              "type": "boolean",
+              "value": true,
+              "source": "control"
+            },
+            {
+              "key": "ShowHelpButton",
+              "type": "boolean",
+              "value": true,
+              "source": "control"
+            },
+            {
+              "key": "ShowMenuBarApp",
+              "type": "boolean",
+              "value": false,
+              "source": "control"
+            },
+            {
+              "key": "StageDownloadFailThreshold",
+              "type": "integer",
+              "value": 3,
+              "source": "control"
+            },
+            {
+              "key": "StageIntervalHours",
+              "type": "integer",
+              "value": 12,
+              "source": "control"
+            },
+            {
+              "key": "SwiftDialogEnabled",
+              "type": "boolean",
+              "value": false,
+              "source": "control"
+            },
+            {
+              "key": "UnknownVersionCheckIntervalDays",
+              "type": "integer",
+              "value": 7,
+              "source": "control"
+            },
+            {
+              "key": "UpdateDelayDays",
+              "type": "integer",
+              "value": 0,
+              "source": "control"
+            },
+            {
+              "key": "UpdateDelayMaxDays",
+              "type": "integer",
+              "value": 0,
+              "source": "control"
+            },
+            {
+              "key": "VersionMismatchThrottleDays",
+              "type": "integer",
+              "value": 7,
+              "source": "control"
+            },
+            {
+              "key": "WebhookFeature",
+              "type": "string",
+              "value": "FALSE",
+              "source": "fixed"
+            },
+            {
+              "key": "WebhookSelfServiceFeature",
+              "type": "string",
+              "value": "FALSE",
+              "source": "fixed"
+            }
+          ]
+        },
+        {
+          "payload": "notifications",
+          "identifier": "com.brewmdm.third-party-patcher.notifications",
+          "payloadType": "com.apple.notificationsettings",
+          "included": true,
+          "applies": "When a setting makes the notifier run: notifications after a silent install, or installs shown as notifications.",
+          "access": [
+            "Notifications from PatcherNotifier (com.gilburns.PatcherNotifier) are on and the employee cannot turn them off: persistent alerts, badges, sounds, the lock screen and Notification Centre. Critical alerts stay off."
+          ],
+          "sha256": "739ed7fc91f9facfd27b454fd3e7fdd94cd8eeb50fbe7b20f85503aeac3b2336",
+          "properties": [
+            {
+              "key": "NotificationSettings",
+              "type": "array",
+              "value": [
+                {
+                  "AlertType": 2,
+                  "BadgesEnabled": true,
+                  "BundleIdentifier": "com.gilburns.PatcherNotifier",
+                  "CriticalAlertEnabled": false,
+                  "NotificationsEnabled": true,
+                  "ShowInLockScreen": true,
+                  "ShowInNotificationCenter": true,
+                  "SoundsEnabled": true
+                }
+              ],
+              "source": "fixed"
+            }
+          ]
+        },
+        {
+          "payload": "available-software-access",
+          "identifier": "com.brewmdm.third-party-patcher.available-software-access",
+          "payloadType": "com.apple.TCC.configuration-profile-policy",
+          "included": false,
+          "applies": "When a title is offered in Available Software and you choose to grant the permission.",
+          "access": [
+            "App Management (SystemPolicyAppBundles) is allowed for Available Software (com.gilburns.AvailableSoftware): it may update and delete other apps. It applies only to code that meets the upstream designated requirement, which names the developer's team."
+          ],
+          "sha256": "",
+          "properties": [
+            {
+              "key": "Services",
+              "type": "dictionary",
+              "value": {
+                "SystemPolicyAppBundles": [
+                  {
+                    "Authorization": "Allow",
+                    "CodeRequirement": "identifier \"com.gilburns.AvailableSoftware\" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = G4MQ57TVLE",
+                    "Identifier": "com.gilburns.AvailableSoftware",
+                    "IdentifierType": "bundleID",
+                    "StaticCode": false
+                  }
+                ]
+              },
+              "source": "fixed"
+            }
+          ]
+        }
+      ],
+      "omissions": [
+        {
+          "key": "AddToDockOnSelfServiceInstall",
+          "reason": "Only Available Software uses it, and no title is offered there."
+        },
+        {
+          "key": "AggressivePatchDayDeferral",
+          "reason": "Only the install window on a monthly patch day uses it."
+        },
+        {
+          "key": "BannerHeight",
+          "reason": "The manifest's editor layout names it, with no definition and no program that reads it."
+        },
+        {
+          "key": "BannerImage",
+          "reason": "The manifest's editor layout names it, with no definition and no program that reads it."
+        },
+        {
+          "key": "BannerTitle",
+          "reason": "The manifest's editor layout names it, with no definition and no program that reads it."
+        },
+        {
+          "key": "BlockingProcessCountdownSeconds",
+          "reason": "Only asking before closing an app uses it."
+        },
+        {
+          "key": "CompanyName",
+          "reason": "Only Available Software uses it, and no title is offered there."
+        },
+        {
+          "key": "ConvertAppsInHomeFolder",
+          "reason": "Apps in home folders are ignored, so the program never moves them."
+        },
+        {
+          "key": "CustomAppIconPath",
+          "reason": "Only Available Software uses it, and no title is offered there."
+        },
+        {
+          "key": "DaysUntilReset",
+          "reason": "Upstream's example still lists it, and no released program reads it."
+        },
+        {
+          "key": "DeadlineCountFocus",
+          "reason": "Upstream's example still lists it, and no released program reads it."
+        },
+        {
+          "key": "DeadlineHardCount",
+          "reason": "Upstream's example still lists it, and no released program reads it."
+        },
+        {
+          "key": "DeferralAutomaticAction",
+          "reason": "Only the window that asks before installing uses it, and notifications replace that window."
+        },
+        {
+          "key": "DeferralCountdownSeconds",
+          "reason": "Only the window that asks before installing uses it, and notifications replace that window."
+        },
+        {
+          "key": "DeferralNextLaunchMinutes",
+          "reason": "Upstream's example still lists it, and no released program reads it."
+        },
+        {
+          "key": "DeferralTimerDefault",
+          "reason": "Only the window that asks before installing uses it, and notifications replace that window."
+        },
+        {
+          "key": "DeferralTimerError",
+          "reason": "Upstream's example still lists it, and no released program reads it."
+        },
+        {
+          "key": "DeferralTimerMenu",
+          "reason": "Only the window that asks before installing uses it, and notifications replace that window."
+        },
+        {
+          "key": "DialogBlurscreen",
+          "reason": "Only swiftDialog windows use it."
+        },
+        {
+          "key": "DialogHideotherapps",
+          "reason": "Only swiftDialog windows use it."
+        },
+        {
+          "key": "DialogIcon",
+          "reason": "Only swiftDialog windows use it."
+        },
+        {
+          "key": "DialogMoveable",
+          "reason": "Only swiftDialog windows use it."
+        },
+        {
+          "key": "DialogOnTop",
+          "reason": "Only swiftDialog windows use it."
+        },
+        {
+          "key": "DialogQuitHandlingDiscoveryStaging",
+          "reason": "The manifest's editor layout names it, with no definition and no program that reads it."
+        },
+        {
+          "key": "DialogScreenPosition",
+          "reason": "Only swiftDialog windows use it."
+        },
+        {
+          "key": "DialogScreenProgressPosition",
+          "reason": "Only swiftDialog windows use it."
+        },
+        {
+          "key": "DialogShowWindowButtons",
+          "reason": "Only swiftDialog windows use it."
+        },
+        {
+          "key": "DialogTimeoutConfirmInstall",
+          "reason": "The manifest's editor layout names it, with no definition and no program that reads it."
+        },
+        {
+          "key": "DialogTimeoutDeferral",
+          "reason": "Upstream's example still lists it, and no released program reads it."
+        },
+        {
+          "key": "DialogTimeoutDeferralAction",
+          "reason": "Upstream's example still lists it, and no released program reads it."
+        },
+        {
+          "key": "DownloadBandwidthLimit",
+          "reason": "Left empty, so the program's own default applies."
+        },
+        {
+          "key": "FocusIgnoredProcesses",
+          "reason": "Left empty, so the program's own default applies."
+        },
+        {
+          "key": "IgnoredLabels",
+          "reason": "No selected title needs it."
+        },
+        {
+          "key": "InstallomatorGitHubAccount",
+          "reason": "Only the upstream label catalogue uses it, and this profile uses reviewed managed labels alone."
+        },
+        {
+          "key": "InstallomatorGitHubBranch",
+          "reason": "Only the upstream label catalogue uses it, and this profile uses reviewed managed labels alone."
+        },
+        {
+          "key": "InstallomatorGitHubMetadataAccount",
+          "reason": "Only the live icon and description download uses it, which is off. Icons placed with the reviewed labels are used first."
+        },
+        {
+          "key": "InstallomatorGitHubMetadataBranch",
+          "reason": "Only the live icon and description download uses it, which is off. Icons placed with the reviewed labels are used first."
+        },
+        {
+          "key": "InstallomatorGitHubMetadataRepo",
+          "reason": "Only the live icon and description download uses it, which is off. Icons placed with the reviewed labels are used first."
+        },
+        {
+          "key": "InstallomatorGitHubRepo",
+          "reason": "Only the upstream label catalogue uses it, and this profile uses reviewed managed labels alone."
+        },
+        {
+          "key": "InstallomatorUpdateDisable",
+          "reason": "Only the upstream label catalogue uses it, and this profile uses reviewed managed labels alone."
+        },
+        {
+          "key": "InteractiveMode",
+          "reason": "Upstream's example still lists it, and no released program reads it."
+        },
+        {
+          "key": "MenuBarIcon",
+          "reason": "Only the menu bar app uses it."
+        },
+        {
+          "key": "MenuDeferralCountDisplay",
+          "reason": "Only the menu bar app uses it."
+        },
+        {
+          "key": "MetadataSyncIntervalDays",
+          "reason": "Only the live icon and description download uses it, which is off. Icons placed with the reviewed labels are used first."
+        },
+        {
+          "key": "OptionalLabels",
+          "reason": "No selected title needs it."
+        },
+        {
+          "key": "OverlayIcon",
+          "reason": "Only used when an overlay icon is shown."
+        },
+        {
+          "key": "PFC_SegmentedControl_0",
+          "reason": "The manifest's editor layout, not a preference."
+        },
+        {
+          "key": "PatchWeekStartDay",
+          "reason": "Upstream's example still lists it, and no released program reads it."
+        },
+        {
+          "key": "PatchingEndTime",
+          "reason": "Only a monthly patch day uses it."
+        },
+        {
+          "key": "PatchingStartTime",
+          "reason": "Only a monthly patch day uses it."
+        },
+        {
+          "key": "PatchingWeekOfMonth",
+          "reason": "Only a monthly patch day uses it."
+        },
+        {
+          "key": "PatchingWeekday",
+          "reason": "Only a monthly patch day uses it."
+        },
+        {
+          "key": "PayloadDescription",
+          "reason": "Profile identity. BrewMDM allocates it and never copies the sample."
+        },
+        {
+          "key": "PayloadDisplayName",
+          "reason": "Profile identity. BrewMDM allocates it and never copies the sample."
+        },
+        {
+          "key": "PayloadIdentifier",
+          "reason": "Profile identity. BrewMDM allocates it and never copies the sample."
+        },
+        {
+          "key": "PayloadOrganization",
+          "reason": "Profile identity. BrewMDM allocates it and never copies the sample."
+        },
+        {
+          "key": "PayloadType",
+          "reason": "Profile identity. BrewMDM allocates it and never copies the sample."
+        },
+        {
+          "key": "PayloadUUID",
+          "reason": "Profile identity. BrewMDM allocates it and never copies the sample."
+        },
+        {
+          "key": "PayloadVersion",
+          "reason": "Profile identity. BrewMDM allocates it and never copies the sample."
+        },
+        {
+          "key": "RemoveInstallomatorPath",
+          "reason": "Upstream's example still lists it, and no released program reads it."
+        },
+        {
+          "key": "RequiredLabels",
+          "reason": "No selected title needs it."
+        },
+        {
+          "key": "ShowActivitySection",
+          "reason": "Only the menu bar app uses it."
+        },
+        {
+          "key": "ShowMenuCheckAction",
+          "reason": "Only the menu bar app uses it."
+        },
+        {
+          "key": "ShowMenuDownloadAction",
+          "reason": "Only the menu bar app uses it."
+        },
+        {
+          "key": "ShowMenuScanAction",
+          "reason": "Only the menu bar app uses it."
+        },
+        {
+          "key": "ShowNotificationsAll",
+          "reason": "The manifest's editor layout names it, with no definition and no program that reads it."
+        },
+        {
+          "key": "ShowNotificationsAppsQueued",
+          "reason": "The manifest's editor layout names it, with no definition and no program that reads it."
+        },
+        {
+          "key": "ShowNotificationsSilentAndQueued",
+          "reason": "The manifest's editor layout names it, with no definition and no program that reads it."
+        },
+        {
+          "key": "ShowNotificationsSilentUpdated",
+          "reason": "The manifest's editor layout names it, with no definition and no program that reads it."
+        },
+        {
+          "key": "ShowScanCheckProgressDialog",
+          "reason": "Only the menu bar app with swiftDialog windows uses it."
+        },
+        {
+          "key": "StaleProcessTimeoutSeconds",
+          "reason": "The manifest's editor layout names it, with no definition and no program that reads it."
+        },
+        {
+          "key": "SupportTeamEmail",
+          "reason": "Left empty, so the program's own default applies."
+        },
+        {
+          "key": "SupportTeamName",
+          "reason": "Left empty, so the program's own default applies."
+        },
+        {
+          "key": "SupportTeamPhone",
+          "reason": "Left empty, so the program's own default applies."
+        },
+        {
+          "key": "SupportTeamWebsite",
+          "reason": "Left empty, so the program's own default applies."
+        },
+        {
+          "key": "UnattendedExit",
+          "reason": "Only swiftDialog windows use it."
+        },
+        {
+          "key": "UnattendedExitSeconds",
+          "reason": "Only used when the results window closes by itself."
+        },
+        {
+          "key": "UpdateDelayOverrides",
+          "reason": "No selected title needs it."
+        },
+        {
+          "key": "UseOverlayIcon",
+          "reason": "Only swiftDialog windows use it."
+        },
+        {
+          "key": "VerboseMode",
+          "reason": "Upstream's example still lists it, and no released program reads it."
+        },
+        {
+          "key": "WebhookAttributes",
+          "reason": "The program's own webhook reports are off. BrewMDM reports patching, and a webhook address is a secret any local user could read from the profile."
+        },
+        {
+          "key": "WebhookSchedule",
+          "reason": "The program's own webhook reports are off. BrewMDM reports patching, and a webhook address is a secret any local user could read from the profile."
+        },
+        {
+          "key": "WebhookScheduleHour",
+          "reason": "The program's own webhook reports are off. BrewMDM reports patching, and a webhook address is a secret any local user could read from the profile."
+        },
+        {
+          "key": "WebhookScheduleMonthDay",
+          "reason": "The program's own webhook reports are off. BrewMDM reports patching, and a webhook address is a secret any local user could read from the profile."
+        },
+        {
+          "key": "WebhookScheduleWeekday",
+          "reason": "The program's own webhook reports are off. BrewMDM reports patching, and a webhook address is a secret any local user could read from the profile."
+        },
+        {
+          "key": "WebhookStageFailureThreshold",
+          "reason": "The program's own webhook reports are off. BrewMDM reports patching, and a webhook address is a secret any local user could read from the profile."
+        },
+        {
+          "key": "WebhookURLSlack",
+          "reason": "The program's own webhook reports are off. BrewMDM reports patching, and a webhook address is a secret any local user could read from the profile."
+        },
+        {
+          "key": "WebhookURLTeams",
+          "reason": "The program's own webhook reports are off. BrewMDM reports patching, and a webhook address is a secret any local user could read from the profile."
+        },
+        {
+          "key": "WorkflowDisableAppDiscovery",
+          "reason": "Upstream's example still lists it, and no released program reads it."
+        },
+        {
+          "key": "GroupingType",
+          "reason": "Apple defines notification grouping for iOS only, and macOS ignores it."
+        },
+        {
+          "key": "PreviewType",
+          "reason": "Apple defines notification previews for iOS only, and macOS ignores it."
+        }
+      ],
+      "managedLabels": [
+        "firefox"
+      ]
+    }
+  },
+  "preview": {
+    "release": "1.5.5",
+    "settings": {
+      "preset": "patch-selected-titles",
+      "openWork": "preserve",
+      "titles": [
+        {
+          "label": "firefox",
+          "managedBy": "patcher",
+          "install": "update",
+          "delayDays": null
+        }
+      ],
+      "values": {
+        "AppTitle": "Third Party Patcher",
+        "ApplyDialogSize": "notifications",
+        "ApplyFailThreshold": 3,
+        "ApplyIntervalHours": 4,
+        "BlockingProcessAction": "notify",
+        "BrandColorBackground": "blue",
+        "BrandColorFont": "white",
+        "CheckIntervalHours": 12,
+        "DeadlineDaysFocus": 4,
+        "DeadlineDaysHard": 10,
+        "DeferralTimerFocus": 60,
+        "DownloadBandwidthLimit": "",
+        "FocusCheckEnabled": true,
+        "FocusIgnoredProcesses": "",
+        "IgnoreAppsInHomeFolder": true,
+        "IgnoreAppsOnExternalVolumes": true,
+        "IgnoreManagedApps": true,
+        "IgnoreNonProductionLabels": true,
+        "IgnoreUnknownVersionLabels": false,
+        "InitialScanDelayEnabled": true,
+        "InitialScanDelayMaxSeconds": 86400,
+        "LightScanIntervalHours": 24,
+        "LogRetentionDays": 90,
+        "LogVerbose": false,
+        "MonthlyPatchingCadenceEnabled": false,
+        "NonProductionLabelSuffixes": "beta canary dev",
+        "PreferPkgLabels": true,
+        "QuietApplyEnabled": true,
+        "QuietApplyNotifications": true,
+        "ScanIntervalDays": 30,
+        "ScanOnLabelUpdate": true,
+        "ShowHelpButton": true,
+        "ShowMenuBarApp": false,
+        "StageDownloadFailThreshold": 3,
+        "StageIntervalHours": 12,
+        "SupportTeamEmail": "",
+        "SupportTeamName": "",
+        "SupportTeamPhone": "",
+        "SupportTeamWebsite": "",
+        "SwiftDialogEnabled": false,
+        "UnknownVersionCheckIntervalDays": 7,
+        "UpdateDelayDays": 0,
+        "UpdateDelayMaxDays": 0,
+        "VersionMismatchThrottleDays": 7
+      },
+      "notifierProfile": true,
+      "availableSoftwareAccess": false
+    },
+    "issues": [
+      {
+        "code": "deadline-waits-for-app",
+        "severity": "note",
+        "field": "DeadlineDaysHard",
+        "message": "The deadline ends deferrals and respect for Focus. It never closes an open app: that update waits until the app is closed."
+      }
+    ],
+    "rendered": {
+      "profiles": [
+        {
+          "payload": "preferences",
+          "identifier": "com.brewmdm.third-party-patcher.preferences",
+          "payloadType": "com.gilburns.patcher",
+          "included": true,
+          "applies": "Always: these are the patcher's settings.",
+          "access": [],
+          "sha256": "7625b08a44bb861479d0d8a2a8126ea1614b89459e46ad35fff8b51b43f4ee62",
+          "properties": [
+            {
+              "key": "AppTitle",
+              "type": "string",
+              "value": "Third Party Patcher",
+              "source": "control"
+            },
+            {
+              "key": "ApplyDialogSize",
+              "type": "string",
+              "value": "notifications",
+              "source": "control"
+            },
+            {
+              "key": "ApplyFailThreshold",
+              "type": "integer",
+              "value": 3,
+              "source": "control"
+            },
+            {
+              "key": "ApplyIntervalHours",
+              "type": "integer",
+              "value": 4,
+              "source": "control"
+            },
+            {
+              "key": "BlockingProcessAction",
+              "type": "string",
+              "value": "notify",
+              "source": "control"
+            },
+            {
+              "key": "BrandColorBackground",
+              "type": "string",
+              "value": "blue",
+              "source": "control"
+            },
+            {
+              "key": "BrandColorFont",
+              "type": "string",
+              "value": "white",
+              "source": "control"
+            },
+            {
+              "key": "CheckIntervalHours",
+              "type": "integer",
+              "value": 12,
+              "source": "control"
+            },
+            {
+              "key": "DeadlineDaysFocus",
+              "type": "integer",
+              "value": 4,
+              "source": "control"
+            },
+            {
+              "key": "DeadlineDaysHard",
+              "type": "integer",
+              "value": 10,
+              "source": "control"
+            },
+            {
+              "key": "DeferralTimerFocus",
+              "type": "integer",
+              "value": 60,
+              "source": "control"
+            },
+            {
+              "key": "FocusCheckEnabled",
+              "type": "boolean",
+              "value": true,
+              "source": "control"
+            },
+            {
+              "key": "IgnoreAppsInHomeFolder",
+              "type": "boolean",
+              "value": true,
+              "source": "control"
+            },
+            {
+              "key": "IgnoreAppsOnExternalVolumes",
+              "type": "boolean",
+              "value": true,
+              "source": "control"
+            },
+            {
+              "key": "IgnoreManagedApps",
+              "type": "boolean",
+              "value": true,
+              "source": "control"
+            },
+            {
+              "key": "IgnoreNonProductionLabels",
+              "type": "boolean",
+              "value": true,
+              "source": "control"
+            },
+            {
+              "key": "IgnoreUnknownVersionLabels",
+              "type": "boolean",
+              "value": false,
+              "source": "control"
+            },
+            {
+              "key": "InitialScanDelayEnabled",
+              "type": "boolean",
+              "value": true,
+              "source": "control"
+            },
+            {
+              "key": "InitialScanDelayMaxSeconds",
+              "type": "integer",
+              "value": 86400,
+              "source": "control"
+            },
+            {
+              "key": "InstallomatorLabelsDisable",
+              "type": "boolean",
+              "value": true,
+              "source": "fixed"
+            },
+            {
+              "key": "LightScanIntervalHours",
+              "type": "integer",
+              "value": 24,
+              "source": "control"
+            },
+            {
+              "key": "LogRetentionDays",
+              "type": "integer",
+              "value": 90,
+              "source": "control"
+            },
+            {
+              "key": "LogVerbose",
+              "type": "boolean",
+              "value": false,
+              "source": "control"
+            },
+            {
+              "key": "MetadataSyncEnabled",
+              "type": "boolean",
+              "value": false,
+              "source": "fixed"
+            },
+            {
+              "key": "MonthlyPatchingCadenceEnabled",
+              "type": "boolean",
+              "value": false,
+              "source": "control"
+            },
+            {
+              "key": "NonProductionLabelSuffixes",
+              "type": "string",
+              "value": "beta canary dev",
+              "source": "control"
+            },
+            {
+              "key": "PreferPkgLabels",
+              "type": "boolean",
+              "value": true,
+              "source": "control"
+            },
+            {
+              "key": "QuietApplyEnabled",
+              "type": "boolean",
+              "value": true,
+              "source": "control"
+            },
+            {
+              "key": "QuietApplyNotifications",
+              "type": "boolean",
+              "value": true,
+              "source": "control"
+            },
+            {
+              "key": "ScanIntervalDays",
+              "type": "integer",
+              "value": 30,
+              "source": "control"
+            },
+            {
+              "key": "ScanOnLabelUpdate",
+              "type": "boolean",
+              "value": true,
+              "source": "control"
+            },
+            {
+              "key": "ShowHelpButton",
+              "type": "boolean",
+              "value": true,
+              "source": "control"
+            },
+            {
+              "key": "ShowMenuBarApp",
+              "type": "boolean",
+              "value": false,
+              "source": "control"
+            },
+            {
+              "key": "StageDownloadFailThreshold",
+              "type": "integer",
+              "value": 3,
+              "source": "control"
+            },
+            {
+              "key": "StageIntervalHours",
+              "type": "integer",
+              "value": 12,
+              "source": "control"
+            },
+            {
+              "key": "SwiftDialogEnabled",
+              "type": "boolean",
+              "value": false,
+              "source": "control"
+            },
+            {
+              "key": "UnknownVersionCheckIntervalDays",
+              "type": "integer",
+              "value": 7,
+              "source": "control"
+            },
+            {
+              "key": "UpdateDelayDays",
+              "type": "integer",
+              "value": 0,
+              "source": "control"
+            },
+            {
+              "key": "UpdateDelayMaxDays",
+              "type": "integer",
+              "value": 0,
+              "source": "control"
+            },
+            {
+              "key": "VersionMismatchThrottleDays",
+              "type": "integer",
+              "value": 7,
+              "source": "control"
+            },
+            {
+              "key": "WebhookFeature",
+              "type": "string",
+              "value": "FALSE",
+              "source": "fixed"
+            },
+            {
+              "key": "WebhookSelfServiceFeature",
+              "type": "string",
+              "value": "FALSE",
+              "source": "fixed"
+            }
+          ]
+        },
+        {
+          "payload": "notifications",
+          "identifier": "com.brewmdm.third-party-patcher.notifications",
+          "payloadType": "com.apple.notificationsettings",
+          "included": true,
+          "applies": "When a setting makes the notifier run: notifications after a silent install, or installs shown as notifications.",
+          "access": [
+            "Notifications from PatcherNotifier (com.gilburns.PatcherNotifier) are on and the employee cannot turn them off: persistent alerts, badges, sounds, the lock screen and Notification Centre. Critical alerts stay off."
+          ],
+          "sha256": "739ed7fc91f9facfd27b454fd3e7fdd94cd8eeb50fbe7b20f85503aeac3b2336",
+          "properties": [
+            {
+              "key": "NotificationSettings",
+              "type": "array",
+              "value": [
+                {
+                  "AlertType": 2,
+                  "BadgesEnabled": true,
+                  "BundleIdentifier": "com.gilburns.PatcherNotifier",
+                  "CriticalAlertEnabled": false,
+                  "NotificationsEnabled": true,
+                  "ShowInLockScreen": true,
+                  "ShowInNotificationCenter": true,
+                  "SoundsEnabled": true
+                }
+              ],
+              "source": "fixed"
+            }
+          ]
+        },
+        {
+          "payload": "available-software-access",
+          "identifier": "com.brewmdm.third-party-patcher.available-software-access",
+          "payloadType": "com.apple.TCC.configuration-profile-policy",
+          "included": false,
+          "applies": "When a title is offered in Available Software and you choose to grant the permission.",
+          "access": [
+            "App Management (SystemPolicyAppBundles) is allowed for Available Software (com.gilburns.AvailableSoftware): it may update and delete other apps. It applies only to code that meets the upstream designated requirement, which names the developer's team."
+          ],
+          "sha256": "",
+          "properties": [
+            {
+              "key": "Services",
+              "type": "dictionary",
+              "value": {
+                "SystemPolicyAppBundles": [
+                  {
+                    "Authorization": "Allow",
+                    "CodeRequirement": "identifier \"com.gilburns.AvailableSoftware\" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = G4MQ57TVLE",
+                    "Identifier": "com.gilburns.AvailableSoftware",
+                    "IdentifierType": "bundleID",
+                    "StaticCode": false
+                  }
+                ]
+              },
+              "source": "fixed"
+            }
+          ]
+        }
+      ],
+      "omissions": [
+        {
+          "key": "AddToDockOnSelfServiceInstall",
+          "reason": "Only Available Software uses it, and no title is offered there."
+        },
+        {
+          "key": "AggressivePatchDayDeferral",
+          "reason": "Only the install window on a monthly patch day uses it."
+        },
+        {
+          "key": "BannerHeight",
+          "reason": "The manifest's editor layout names it, with no definition and no program that reads it."
+        },
+        {
+          "key": "BannerImage",
+          "reason": "The manifest's editor layout names it, with no definition and no program that reads it."
+        },
+        {
+          "key": "BannerTitle",
+          "reason": "The manifest's editor layout names it, with no definition and no program that reads it."
+        },
+        {
+          "key": "BlockingProcessCountdownSeconds",
+          "reason": "Only asking before closing an app uses it."
+        },
+        {
+          "key": "CompanyName",
+          "reason": "Only Available Software uses it, and no title is offered there."
+        },
+        {
+          "key": "ConvertAppsInHomeFolder",
+          "reason": "Apps in home folders are ignored, so the program never moves them."
+        },
+        {
+          "key": "CustomAppIconPath",
+          "reason": "Only Available Software uses it, and no title is offered there."
+        },
+        {
+          "key": "DaysUntilReset",
+          "reason": "Upstream's example still lists it, and no released program reads it."
+        },
+        {
+          "key": "DeadlineCountFocus",
+          "reason": "Upstream's example still lists it, and no released program reads it."
+        },
+        {
+          "key": "DeadlineHardCount",
+          "reason": "Upstream's example still lists it, and no released program reads it."
+        },
+        {
+          "key": "DeferralAutomaticAction",
+          "reason": "Only the window that asks before installing uses it, and notifications replace that window."
+        },
+        {
+          "key": "DeferralCountdownSeconds",
+          "reason": "Only the window that asks before installing uses it, and notifications replace that window."
+        },
+        {
+          "key": "DeferralNextLaunchMinutes",
+          "reason": "Upstream's example still lists it, and no released program reads it."
+        },
+        {
+          "key": "DeferralTimerDefault",
+          "reason": "Only the window that asks before installing uses it, and notifications replace that window."
+        },
+        {
+          "key": "DeferralTimerError",
+          "reason": "Upstream's example still lists it, and no released program reads it."
+        },
+        {
+          "key": "DeferralTimerMenu",
+          "reason": "Only the window that asks before installing uses it, and notifications replace that window."
+        },
+        {
+          "key": "DialogBlurscreen",
+          "reason": "Only swiftDialog windows use it."
+        },
+        {
+          "key": "DialogHideotherapps",
+          "reason": "Only swiftDialog windows use it."
+        },
+        {
+          "key": "DialogIcon",
+          "reason": "Only swiftDialog windows use it."
+        },
+        {
+          "key": "DialogMoveable",
+          "reason": "Only swiftDialog windows use it."
+        },
+        {
+          "key": "DialogOnTop",
+          "reason": "Only swiftDialog windows use it."
+        },
+        {
+          "key": "DialogQuitHandlingDiscoveryStaging",
+          "reason": "The manifest's editor layout names it, with no definition and no program that reads it."
+        },
+        {
+          "key": "DialogScreenPosition",
+          "reason": "Only swiftDialog windows use it."
+        },
+        {
+          "key": "DialogScreenProgressPosition",
+          "reason": "Only swiftDialog windows use it."
+        },
+        {
+          "key": "DialogShowWindowButtons",
+          "reason": "Only swiftDialog windows use it."
+        },
+        {
+          "key": "DialogTimeoutConfirmInstall",
+          "reason": "The manifest's editor layout names it, with no definition and no program that reads it."
+        },
+        {
+          "key": "DialogTimeoutDeferral",
+          "reason": "Upstream's example still lists it, and no released program reads it."
+        },
+        {
+          "key": "DialogTimeoutDeferralAction",
+          "reason": "Upstream's example still lists it, and no released program reads it."
+        },
+        {
+          "key": "DownloadBandwidthLimit",
+          "reason": "Left empty, so the program's own default applies."
+        },
+        {
+          "key": "FocusIgnoredProcesses",
+          "reason": "Left empty, so the program's own default applies."
+        },
+        {
+          "key": "IgnoredLabels",
+          "reason": "No selected title needs it."
+        },
+        {
+          "key": "InstallomatorGitHubAccount",
+          "reason": "Only the upstream label catalogue uses it, and this profile uses reviewed managed labels alone."
+        },
+        {
+          "key": "InstallomatorGitHubBranch",
+          "reason": "Only the upstream label catalogue uses it, and this profile uses reviewed managed labels alone."
+        },
+        {
+          "key": "InstallomatorGitHubMetadataAccount",
+          "reason": "Only the live icon and description download uses it, which is off. Icons placed with the reviewed labels are used first."
+        },
+        {
+          "key": "InstallomatorGitHubMetadataBranch",
+          "reason": "Only the live icon and description download uses it, which is off. Icons placed with the reviewed labels are used first."
+        },
+        {
+          "key": "InstallomatorGitHubMetadataRepo",
+          "reason": "Only the live icon and description download uses it, which is off. Icons placed with the reviewed labels are used first."
+        },
+        {
+          "key": "InstallomatorGitHubRepo",
+          "reason": "Only the upstream label catalogue uses it, and this profile uses reviewed managed labels alone."
+        },
+        {
+          "key": "InstallomatorUpdateDisable",
+          "reason": "Only the upstream label catalogue uses it, and this profile uses reviewed managed labels alone."
+        },
+        {
+          "key": "InteractiveMode",
+          "reason": "Upstream's example still lists it, and no released program reads it."
+        },
+        {
+          "key": "MenuBarIcon",
+          "reason": "Only the menu bar app uses it."
+        },
+        {
+          "key": "MenuDeferralCountDisplay",
+          "reason": "Only the menu bar app uses it."
+        },
+        {
+          "key": "MetadataSyncIntervalDays",
+          "reason": "Only the live icon and description download uses it, which is off. Icons placed with the reviewed labels are used first."
+        },
+        {
+          "key": "OptionalLabels",
+          "reason": "No selected title needs it."
+        },
+        {
+          "key": "OverlayIcon",
+          "reason": "Only used when an overlay icon is shown."
+        },
+        {
+          "key": "PFC_SegmentedControl_0",
+          "reason": "The manifest's editor layout, not a preference."
+        },
+        {
+          "key": "PatchWeekStartDay",
+          "reason": "Upstream's example still lists it, and no released program reads it."
+        },
+        {
+          "key": "PatchingEndTime",
+          "reason": "Only a monthly patch day uses it."
+        },
+        {
+          "key": "PatchingStartTime",
+          "reason": "Only a monthly patch day uses it."
+        },
+        {
+          "key": "PatchingWeekOfMonth",
+          "reason": "Only a monthly patch day uses it."
+        },
+        {
+          "key": "PatchingWeekday",
+          "reason": "Only a monthly patch day uses it."
+        },
+        {
+          "key": "PayloadDescription",
+          "reason": "Profile identity. BrewMDM allocates it and never copies the sample."
+        },
+        {
+          "key": "PayloadDisplayName",
+          "reason": "Profile identity. BrewMDM allocates it and never copies the sample."
+        },
+        {
+          "key": "PayloadIdentifier",
+          "reason": "Profile identity. BrewMDM allocates it and never copies the sample."
+        },
+        {
+          "key": "PayloadOrganization",
+          "reason": "Profile identity. BrewMDM allocates it and never copies the sample."
+        },
+        {
+          "key": "PayloadType",
+          "reason": "Profile identity. BrewMDM allocates it and never copies the sample."
+        },
+        {
+          "key": "PayloadUUID",
+          "reason": "Profile identity. BrewMDM allocates it and never copies the sample."
+        },
+        {
+          "key": "PayloadVersion",
+          "reason": "Profile identity. BrewMDM allocates it and never copies the sample."
+        },
+        {
+          "key": "RemoveInstallomatorPath",
+          "reason": "Upstream's example still lists it, and no released program reads it."
+        },
+        {
+          "key": "RequiredLabels",
+          "reason": "No selected title needs it."
+        },
+        {
+          "key": "ShowActivitySection",
+          "reason": "Only the menu bar app uses it."
+        },
+        {
+          "key": "ShowMenuCheckAction",
+          "reason": "Only the menu bar app uses it."
+        },
+        {
+          "key": "ShowMenuDownloadAction",
+          "reason": "Only the menu bar app uses it."
+        },
+        {
+          "key": "ShowMenuScanAction",
+          "reason": "Only the menu bar app uses it."
+        },
+        {
+          "key": "ShowNotificationsAll",
+          "reason": "The manifest's editor layout names it, with no definition and no program that reads it."
+        },
+        {
+          "key": "ShowNotificationsAppsQueued",
+          "reason": "The manifest's editor layout names it, with no definition and no program that reads it."
+        },
+        {
+          "key": "ShowNotificationsSilentAndQueued",
+          "reason": "The manifest's editor layout names it, with no definition and no program that reads it."
+        },
+        {
+          "key": "ShowNotificationsSilentUpdated",
+          "reason": "The manifest's editor layout names it, with no definition and no program that reads it."
+        },
+        {
+          "key": "ShowScanCheckProgressDialog",
+          "reason": "Only the menu bar app with swiftDialog windows uses it."
+        },
+        {
+          "key": "StaleProcessTimeoutSeconds",
+          "reason": "The manifest's editor layout names it, with no definition and no program that reads it."
+        },
+        {
+          "key": "SupportTeamEmail",
+          "reason": "Left empty, so the program's own default applies."
+        },
+        {
+          "key": "SupportTeamName",
+          "reason": "Left empty, so the program's own default applies."
+        },
+        {
+          "key": "SupportTeamPhone",
+          "reason": "Left empty, so the program's own default applies."
+        },
+        {
+          "key": "SupportTeamWebsite",
+          "reason": "Left empty, so the program's own default applies."
+        },
+        {
+          "key": "UnattendedExit",
+          "reason": "Only swiftDialog windows use it."
+        },
+        {
+          "key": "UnattendedExitSeconds",
+          "reason": "Only used when the results window closes by itself."
+        },
+        {
+          "key": "UpdateDelayOverrides",
+          "reason": "No selected title needs it."
+        },
+        {
+          "key": "UseOverlayIcon",
+          "reason": "Only swiftDialog windows use it."
+        },
+        {
+          "key": "VerboseMode",
+          "reason": "Upstream's example still lists it, and no released program reads it."
+        },
+        {
+          "key": "WebhookAttributes",
+          "reason": "The program's own webhook reports are off. BrewMDM reports patching, and a webhook address is a secret any local user could read from the profile."
+        },
+        {
+          "key": "WebhookSchedule",
+          "reason": "The program's own webhook reports are off. BrewMDM reports patching, and a webhook address is a secret any local user could read from the profile."
+        },
+        {
+          "key": "WebhookScheduleHour",
+          "reason": "The program's own webhook reports are off. BrewMDM reports patching, and a webhook address is a secret any local user could read from the profile."
+        },
+        {
+          "key": "WebhookScheduleMonthDay",
+          "reason": "The program's own webhook reports are off. BrewMDM reports patching, and a webhook address is a secret any local user could read from the profile."
+        },
+        {
+          "key": "WebhookScheduleWeekday",
+          "reason": "The program's own webhook reports are off. BrewMDM reports patching, and a webhook address is a secret any local user could read from the profile."
+        },
+        {
+          "key": "WebhookStageFailureThreshold",
+          "reason": "The program's own webhook reports are off. BrewMDM reports patching, and a webhook address is a secret any local user could read from the profile."
+        },
+        {
+          "key": "WebhookURLSlack",
+          "reason": "The program's own webhook reports are off. BrewMDM reports patching, and a webhook address is a secret any local user could read from the profile."
+        },
+        {
+          "key": "WebhookURLTeams",
+          "reason": "The program's own webhook reports are off. BrewMDM reports patching, and a webhook address is a secret any local user could read from the profile."
+        },
+        {
+          "key": "WorkflowDisableAppDiscovery",
+          "reason": "Upstream's example still lists it, and no released program reads it."
+        },
+        {
+          "key": "GroupingType",
+          "reason": "Apple defines notification grouping for iOS only, and macOS ignores it."
+        },
+        {
+          "key": "PreviewType",
+          "reason": "Apple defines notification previews for iOS only, and macOS ignores it."
+        }
+      ],
+      "managedLabels": [
+        "firefox"
+      ]
+    }
+  },
+  "view": {
+    "groups": [
+      {
+        "id": "open-apps",
+        "label": "Apps that are open"
+      },
+      {
+        "id": "schedule",
+        "label": "Scan, check, download and install times"
+      },
+      {
+        "id": "delays",
+        "label": "Download and update delays"
+      },
+      {
+        "id": "deadlines",
+        "label": "Deadlines and deferrals"
+      },
+      {
+        "id": "notifications",
+        "label": "Notifications and dialogs"
+      },
+      {
+        "id": "components",
+        "label": "Menu bar and Available Software"
+      },
+      {
+        "id": "support",
+        "label": "Support contact and branding"
+      },
+      {
+        "id": "discovery",
+        "label": "App discovery"
+      },
+      {
+        "id": "logging",
+        "label": "Logging"
+      }
+    ],
+    "releases": [
+      {
+        "tag": "1.5.5",
+        "revision": "b3c6af2aeb9cd1c574e8a0b90568843fff0bd674",
+        "packageSha256": "7649357aad84cd5f227b9ddf18ae64e8bddb7ef19d2d12a56f09e5d9ae090721",
+        "controls": [
+          {
+            "key": "BlockingProcessAction",
+            "group": "open-apps",
+            "label": "When an app that needs updating is open",
+            "help": "The release does this each time it installs, including at the deadline.",
+            "kind": "choice",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [
+              {
+                "value": "notify",
+                "label": "Tell the employee and wait until it is closed"
+              },
+              {
+                "value": "defer",
+                "label": "Wait silently until it is closed"
+              },
+              {
+                "value": "prompt",
+                "label": "Ask, then close it when the countdown ends"
+              },
+              {
+                "value": "kill",
+                "label": "Close it without asking"
+              }
+            ],
+            "format": "",
+            "preset": "notify",
+            "when": [],
+            "whenUnmet": ""
+          },
+          {
+            "key": "BlockingProcessCountdownSeconds",
+            "group": "open-apps",
+            "label": "Countdown before an open app is closed",
+            "help": "The app is force-quit when the countdown ends.",
+            "kind": "integer",
+            "minimum": 60,
+            "maximum": 3600,
+            "unit": "seconds",
+            "choices": [],
+            "format": "",
+            "preset": 300,
+            "when": [
+              {
+                "key": "BlockingProcessAction",
+                "value": "prompt",
+                "not": false
+              }
+            ],
+            "whenUnmet": "Only asking before closing an app uses it."
+          },
+          {
+            "key": "QuietApplyEnabled",
+            "group": "open-apps",
+            "label": "Install silently first",
+            "help": "Installs updates for closed apps without asking. This pass skips an open app, never closes it and never counts as a deferral.",
+            "kind": "boolean",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "",
+            "preset": true,
+            "when": [],
+            "whenUnmet": ""
+          },
+          {
+            "key": "FocusCheckEnabled",
+            "group": "open-apps",
+            "label": "Respect Focus and presentations",
+            "help": "Waits while the employee has a Focus on or a meeting keeps the display awake.",
+            "kind": "boolean",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "",
+            "preset": true,
+            "when": [],
+            "whenUnmet": ""
+          },
+          {
+            "key": "FocusIgnoredProcesses",
+            "group": "open-apps",
+            "label": "Processes that do not count as a presentation",
+            "help": "Process names separated by spaces, such as a music player.",
+            "kind": "text",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "words",
+            "preset": "",
+            "when": [
+              {
+                "key": "FocusCheckEnabled",
+                "value": true,
+                "not": false
+              }
+            ],
+            "whenUnmet": "Only used while Focus is respected."
+          },
+          {
+            "key": "DeferralTimerFocus",
+            "group": "open-apps",
+            "label": "Wait when Focus is on",
+            "help": "",
+            "kind": "integer",
+            "minimum": 10,
+            "maximum": 1440,
+            "unit": "minutes",
+            "choices": [],
+            "format": "",
+            "preset": 60,
+            "when": [
+              {
+                "key": "FocusCheckEnabled",
+                "value": true,
+                "not": false
+              }
+            ],
+            "whenUnmet": "Only used while Focus is respected."
+          },
+          {
+            "key": "InitialScanDelayEnabled",
+            "group": "schedule",
+            "label": "Spread the first scan across the fleet",
+            "help": "",
+            "kind": "boolean",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "",
+            "preset": true,
+            "when": [],
+            "whenUnmet": ""
+          },
+          {
+            "key": "InitialScanDelayMaxSeconds",
+            "group": "schedule",
+            "label": "Longest first-scan delay",
+            "help": "",
+            "kind": "integer",
+            "minimum": 60,
+            "maximum": 604800,
+            "unit": "seconds",
+            "choices": [],
+            "format": "",
+            "preset": 86400,
+            "when": [
+              {
+                "key": "InitialScanDelayEnabled",
+                "value": true,
+                "not": false
+              }
+            ],
+            "whenUnmet": "Only used when the first scan is spread."
+          },
+          {
+            "key": "ScanIntervalDays",
+            "group": "schedule",
+            "label": "Scan for assigned apps every",
+            "help": "",
+            "kind": "integer",
+            "minimum": 1,
+            "maximum": 365,
+            "unit": "days",
+            "choices": [],
+            "format": "",
+            "preset": 30,
+            "when": [],
+            "whenUnmet": ""
+          },
+          {
+            "key": "ScanOnLabelUpdate",
+            "group": "schedule",
+            "label": "Scan when the reviewed labels change",
+            "help": "",
+            "kind": "boolean",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "",
+            "preset": true,
+            "when": [],
+            "whenUnmet": ""
+          },
+          {
+            "key": "LightScanIntervalHours",
+            "group": "schedule",
+            "label": "Look for newly installed assigned apps every",
+            "help": "",
+            "kind": "integer",
+            "minimum": 1,
+            "maximum": 720,
+            "unit": "hours",
+            "choices": [],
+            "format": "",
+            "preset": 24,
+            "when": [],
+            "whenUnmet": ""
+          },
+          {
+            "key": "CheckIntervalHours",
+            "group": "schedule",
+            "label": "Check versions every",
+            "help": "",
+            "kind": "integer",
+            "minimum": 1,
+            "maximum": 720,
+            "unit": "hours",
+            "choices": [],
+            "format": "",
+            "preset": 12,
+            "when": [],
+            "whenUnmet": ""
+          },
+          {
+            "key": "StageIntervalHours",
+            "group": "schedule",
+            "label": "Download updates every",
+            "help": "",
+            "kind": "integer",
+            "minimum": 1,
+            "maximum": 720,
+            "unit": "hours",
+            "choices": [],
+            "format": "",
+            "preset": 12,
+            "when": [],
+            "whenUnmet": ""
+          },
+          {
+            "key": "ApplyIntervalHours",
+            "group": "schedule",
+            "label": "Install at most every",
+            "help": "",
+            "kind": "integer",
+            "minimum": 1,
+            "maximum": 168,
+            "unit": "hours",
+            "choices": [],
+            "format": "",
+            "preset": 4,
+            "when": [],
+            "whenUnmet": ""
+          },
+          {
+            "key": "MonthlyPatchingCadenceEnabled",
+            "group": "schedule",
+            "label": "Install on a monthly patch day",
+            "help": "Installs from that day to the end of the month instead of as soon as updates are ready.",
+            "kind": "boolean",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "",
+            "preset": false,
+            "when": [],
+            "whenUnmet": ""
+          },
+          {
+            "key": "PatchingWeekday",
+            "group": "schedule",
+            "label": "Patch day",
+            "help": "",
+            "kind": "choice",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [
+              {
+                "value": 1,
+                "label": "Sunday"
+              },
+              {
+                "value": 2,
+                "label": "Monday"
+              },
+              {
+                "value": 3,
+                "label": "Tuesday"
+              },
+              {
+                "value": 4,
+                "label": "Wednesday"
+              },
+              {
+                "value": 5,
+                "label": "Thursday"
+              },
+              {
+                "value": 6,
+                "label": "Friday"
+              },
+              {
+                "value": 7,
+                "label": "Saturday"
+              }
+            ],
+            "format": "",
+            "preset": 3,
+            "when": [
+              {
+                "key": "MonthlyPatchingCadenceEnabled",
+                "value": true,
+                "not": false
+              }
+            ],
+            "whenUnmet": "Only a monthly patch day uses it."
+          },
+          {
+            "key": "PatchingWeekOfMonth",
+            "group": "schedule",
+            "label": "Week of the month",
+            "help": "",
+            "kind": "choice",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [
+              {
+                "value": 1,
+                "label": "First"
+              },
+              {
+                "value": 2,
+                "label": "Second"
+              },
+              {
+                "value": 3,
+                "label": "Third"
+              },
+              {
+                "value": 4,
+                "label": "Fourth"
+              }
+            ],
+            "format": "",
+            "preset": 2,
+            "when": [
+              {
+                "key": "MonthlyPatchingCadenceEnabled",
+                "value": true,
+                "not": false
+              }
+            ],
+            "whenUnmet": "Only a monthly patch day uses it."
+          },
+          {
+            "key": "PatchingStartTime",
+            "group": "schedule",
+            "label": "Earliest install time on the patch day",
+            "help": "24-hour local time. Empty means no earliest time.",
+            "kind": "text",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "time",
+            "preset": "",
+            "when": [
+              {
+                "key": "MonthlyPatchingCadenceEnabled",
+                "value": true,
+                "not": false
+              }
+            ],
+            "whenUnmet": "Only a monthly patch day uses it."
+          },
+          {
+            "key": "PatchingEndTime",
+            "group": "schedule",
+            "label": "Latest install time on the patch day",
+            "help": "24-hour local time. The release uses 17:00 when this is empty.",
+            "kind": "text",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "time",
+            "preset": "17:00",
+            "when": [
+              {
+                "key": "MonthlyPatchingCadenceEnabled",
+                "value": true,
+                "not": false
+              }
+            ],
+            "whenUnmet": "Only a monthly patch day uses it."
+          },
+          {
+            "key": "DownloadBandwidthLimit",
+            "group": "delays",
+            "label": "Download speed limit",
+            "help": "A number with K, M or G, in bytes per second. Empty means no limit.",
+            "kind": "text",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "rate",
+            "preset": "",
+            "when": [],
+            "whenUnmet": ""
+          },
+          {
+            "key": "UpdateDelayDays",
+            "group": "delays",
+            "label": "Wait after a version is released",
+            "help": "A newer release restarts the wait. A title can have its own delay.",
+            "kind": "integer",
+            "minimum": 0,
+            "maximum": 90,
+            "unit": "days",
+            "choices": [],
+            "format": "",
+            "preset": 0,
+            "when": [],
+            "whenUnmet": ""
+          },
+          {
+            "key": "UpdateDelayMaxDays",
+            "group": "delays",
+            "label": "Longest an app may be held out of date",
+            "help": "0 means no maximum.",
+            "kind": "integer",
+            "minimum": 0,
+            "maximum": 180,
+            "unit": "days",
+            "choices": [],
+            "format": "",
+            "preset": 0,
+            "when": [],
+            "whenUnmet": ""
+          },
+          {
+            "key": "StageDownloadFailThreshold",
+            "group": "delays",
+            "label": "Failed downloads before a title is set aside",
+            "help": "",
+            "kind": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "unit": "",
+            "choices": [],
+            "format": "",
+            "preset": 3,
+            "when": [],
+            "whenUnmet": ""
+          },
+          {
+            "key": "ApplyFailThreshold",
+            "group": "delays",
+            "label": "Failed installs before a version is set aside",
+            "help": "",
+            "kind": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "unit": "",
+            "choices": [],
+            "format": "",
+            "preset": 3,
+            "when": [],
+            "whenUnmet": ""
+          },
+          {
+            "key": "IgnoreUnknownVersionLabels",
+            "group": "delays",
+            "label": "Skip titles whose label reports no version",
+            "help": "",
+            "kind": "boolean",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "",
+            "preset": false,
+            "when": [],
+            "whenUnmet": ""
+          },
+          {
+            "key": "UnknownVersionCheckIntervalDays",
+            "group": "delays",
+            "label": "Download a title with no reported version every",
+            "help": "",
+            "kind": "integer",
+            "minimum": 1,
+            "maximum": 90,
+            "unit": "days",
+            "choices": [],
+            "format": "",
+            "preset": 7,
+            "when": [
+              {
+                "key": "IgnoreUnknownVersionLabels",
+                "value": false,
+                "not": false
+              }
+            ],
+            "whenUnmet": "Titles with no reported version are skipped."
+          },
+          {
+            "key": "VersionMismatchThrottleDays",
+            "group": "delays",
+            "label": "Wait after a download is not the reported version",
+            "help": "",
+            "kind": "integer",
+            "minimum": 1,
+            "maximum": 90,
+            "unit": "days",
+            "choices": [],
+            "format": "",
+            "preset": 7,
+            "when": [],
+            "whenUnmet": ""
+          },
+          {
+            "key": "DeadlineDaysHard",
+            "group": "deadlines",
+            "label": "Deadline",
+            "help": "After this many days no further deferral is offered. 0 means no deadline.",
+            "kind": "integer",
+            "minimum": 0,
+            "maximum": 365,
+            "unit": "days",
+            "choices": [],
+            "format": "",
+            "preset": 10,
+            "when": [],
+            "whenUnmet": ""
+          },
+          {
+            "key": "DeadlineDaysFocus",
+            "group": "deadlines",
+            "label": "Stop respecting Focus after",
+            "help": "0 means Focus is always respected.",
+            "kind": "integer",
+            "minimum": 0,
+            "maximum": 365,
+            "unit": "days",
+            "choices": [],
+            "format": "",
+            "preset": 4,
+            "when": [
+              {
+                "key": "FocusCheckEnabled",
+                "value": true,
+                "not": false
+              }
+            ],
+            "whenUnmet": "Only used while Focus is respected."
+          },
+          {
+            "key": "DeferralCountdownSeconds",
+            "group": "deadlines",
+            "label": "Time to answer the install window",
+            "help": "",
+            "kind": "integer",
+            "minimum": 30,
+            "maximum": 3600,
+            "unit": "seconds",
+            "choices": [],
+            "format": "",
+            "preset": 300,
+            "when": [
+              {
+                "key": "SwiftDialogEnabled",
+                "value": true,
+                "not": false
+              },
+              {
+                "key": "ApplyDialogSize",
+                "value": "notifications",
+                "not": true
+              }
+            ],
+            "whenUnmet": "Only the window that asks before installing uses it, and notifications replace that window."
+          },
+          {
+            "key": "DeferralAutomaticAction",
+            "group": "deadlines",
+            "label": "When nobody answers",
+            "help": "The manifest names the second value kill; the released program only reads continue.",
+            "kind": "choice",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [
+              {
+                "value": "defer",
+                "label": "Defer"
+              },
+              {
+                "value": "continue",
+                "label": "Continue to install"
+              }
+            ],
+            "format": "",
+            "preset": "defer",
+            "when": [
+              {
+                "key": "SwiftDialogEnabled",
+                "value": true,
+                "not": false
+              },
+              {
+                "key": "ApplyDialogSize",
+                "value": "notifications",
+                "not": true
+              }
+            ],
+            "whenUnmet": "Only the window that asks before installing uses it, and notifications replace that window."
+          },
+          {
+            "key": "DeferralTimerDefault",
+            "group": "deadlines",
+            "label": "Default deferral",
+            "help": "It must be one of the deferrals on offer.",
+            "kind": "integer",
+            "minimum": 5,
+            "maximum": 10080,
+            "unit": "minutes",
+            "choices": [],
+            "format": "",
+            "preset": 120,
+            "when": [
+              {
+                "key": "SwiftDialogEnabled",
+                "value": true,
+                "not": false
+              },
+              {
+                "key": "ApplyDialogSize",
+                "value": "notifications",
+                "not": true
+              }
+            ],
+            "whenUnmet": "Only the window that asks before installing uses it, and notifications replace that window."
+          },
+          {
+            "key": "DeferralTimerMenu",
+            "group": "deadlines",
+            "label": "Deferrals on offer",
+            "help": "Minutes separated by commas, shortest first.",
+            "kind": "text",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "minutes",
+            "preset": "30,60,120,240,480,1440",
+            "when": [
+              {
+                "key": "SwiftDialogEnabled",
+                "value": true,
+                "not": false
+              },
+              {
+                "key": "ApplyDialogSize",
+                "value": "notifications",
+                "not": true
+              }
+            ],
+            "whenUnmet": "Only the window that asks before installing uses it, and notifications replace that window."
+          },
+          {
+            "key": "AggressivePatchDayDeferral",
+            "group": "deadlines",
+            "label": "Shorten deferrals as the patch day ends",
+            "help": "",
+            "kind": "boolean",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "",
+            "preset": true,
+            "when": [
+              {
+                "key": "MonthlyPatchingCadenceEnabled",
+                "value": true,
+                "not": false
+              },
+              {
+                "key": "SwiftDialogEnabled",
+                "value": true,
+                "not": false
+              },
+              {
+                "key": "ApplyDialogSize",
+                "value": "notifications",
+                "not": true
+              }
+            ],
+            "whenUnmet": "Only the install window on a monthly patch day uses it."
+          },
+          {
+            "key": "ApplyDialogSize",
+            "group": "notifications",
+            "label": "Show installs as",
+            "help": "",
+            "kind": "choice",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [
+              {
+                "value": "notifications",
+                "label": "Notifications"
+              },
+              {
+                "value": "compact",
+                "label": "A small window"
+              },
+              {
+                "value": "large",
+                "label": "A full window"
+              }
+            ],
+            "format": "",
+            "preset": "notifications",
+            "when": [],
+            "whenUnmet": ""
+          },
+          {
+            "key": "QuietApplyNotifications",
+            "group": "notifications",
+            "label": "Notify after a silent install",
+            "help": "",
+            "kind": "boolean",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "",
+            "preset": true,
+            "when": [
+              {
+                "key": "QuietApplyEnabled",
+                "value": true,
+                "not": false
+              }
+            ],
+            "whenUnmet": "Only the silent install pass uses it."
+          },
+          {
+            "key": "SwiftDialogEnabled",
+            "group": "notifications",
+            "label": "Use swiftDialog windows",
+            "help": "Windows need swiftDialog on the Mac. Notifications do not.",
+            "kind": "boolean",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "",
+            "preset": false,
+            "when": [],
+            "whenUnmet": ""
+          },
+          {
+            "key": "DialogOnTop",
+            "group": "notifications",
+            "label": "Keep windows on top",
+            "help": "",
+            "kind": "boolean",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "",
+            "preset": true,
+            "when": [
+              {
+                "key": "SwiftDialogEnabled",
+                "value": true,
+                "not": false
+              }
+            ],
+            "whenUnmet": "Only swiftDialog windows use it."
+          },
+          {
+            "key": "DialogMoveable",
+            "group": "notifications",
+            "label": "Let people move windows",
+            "help": "",
+            "kind": "boolean",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "",
+            "preset": true,
+            "when": [
+              {
+                "key": "SwiftDialogEnabled",
+                "value": true,
+                "not": false
+              }
+            ],
+            "whenUnmet": "Only swiftDialog windows use it."
+          },
+          {
+            "key": "DialogBlurscreen",
+            "group": "notifications",
+            "label": "Blur the screen behind the install window",
+            "help": "",
+            "kind": "boolean",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "",
+            "preset": false,
+            "when": [
+              {
+                "key": "SwiftDialogEnabled",
+                "value": true,
+                "not": false
+              }
+            ],
+            "whenUnmet": "Only swiftDialog windows use it."
+          },
+          {
+            "key": "DialogHideotherapps",
+            "group": "notifications",
+            "label": "Hide other apps behind the install window",
+            "help": "",
+            "kind": "boolean",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "",
+            "preset": false,
+            "when": [
+              {
+                "key": "SwiftDialogEnabled",
+                "value": true,
+                "not": false
+              }
+            ],
+            "whenUnmet": "Only swiftDialog windows use it."
+          },
+          {
+            "key": "DialogScreenPosition",
+            "group": "notifications",
+            "label": "Install window position",
+            "help": "Where the window opens.",
+            "kind": "choice",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [
+              {
+                "value": "topleft",
+                "label": "Top left"
+              },
+              {
+                "value": "top",
+                "label": "Top"
+              },
+              {
+                "value": "topright",
+                "label": "Top right"
+              },
+              {
+                "value": "left",
+                "label": "Left"
+              },
+              {
+                "value": "center",
+                "label": "Centre"
+              },
+              {
+                "value": "right",
+                "label": "Right"
+              },
+              {
+                "value": "bottomleft",
+                "label": "Bottom left"
+              },
+              {
+                "value": "bottom",
+                "label": "Bottom"
+              },
+              {
+                "value": "bottomright",
+                "label": "Bottom right"
+              }
+            ],
+            "format": "",
+            "preset": "center",
+            "when": [
+              {
+                "key": "SwiftDialogEnabled",
+                "value": true,
+                "not": false
+              }
+            ],
+            "whenUnmet": "Only swiftDialog windows use it."
+          },
+          {
+            "key": "DialogScreenProgressPosition",
+            "group": "notifications",
+            "label": "Progress window position",
+            "help": "Where the window opens.",
+            "kind": "choice",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [
+              {
+                "value": "topleft",
+                "label": "Top left"
+              },
+              {
+                "value": "top",
+                "label": "Top"
+              },
+              {
+                "value": "topright",
+                "label": "Top right"
+              },
+              {
+                "value": "left",
+                "label": "Left"
+              },
+              {
+                "value": "center",
+                "label": "Centre"
+              },
+              {
+                "value": "right",
+                "label": "Right"
+              },
+              {
+                "value": "bottomleft",
+                "label": "Bottom left"
+              },
+              {
+                "value": "bottom",
+                "label": "Bottom"
+              },
+              {
+                "value": "bottomright",
+                "label": "Bottom right"
+              }
+            ],
+            "format": "",
+            "preset": "bottomright",
+            "when": [
+              {
+                "key": "SwiftDialogEnabled",
+                "value": true,
+                "not": false
+              }
+            ],
+            "whenUnmet": "Only swiftDialog windows use it."
+          },
+          {
+            "key": "DialogShowWindowButtons",
+            "group": "notifications",
+            "label": "Window buttons",
+            "help": "",
+            "kind": "choice",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [
+              {
+                "value": "",
+                "label": "None"
+              },
+              {
+                "value": "close",
+                "label": "Close"
+              },
+              {
+                "value": "min",
+                "label": "Minimise"
+              },
+              {
+                "value": "max",
+                "label": "Zoom"
+              },
+              {
+                "value": "close,min",
+                "label": "Close and minimise"
+              },
+              {
+                "value": "close,max",
+                "label": "Close and zoom"
+              },
+              {
+                "value": "min,max",
+                "label": "Minimise and zoom"
+              },
+              {
+                "value": "close,min,max",
+                "label": "All three"
+              }
+            ],
+            "format": "",
+            "preset": "",
+            "when": [
+              {
+                "key": "SwiftDialogEnabled",
+                "value": true,
+                "not": false
+              }
+            ],
+            "whenUnmet": "Only swiftDialog windows use it."
+          },
+          {
+            "key": "UnattendedExit",
+            "group": "notifications",
+            "label": "Close the results window by itself",
+            "help": "",
+            "kind": "boolean",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "",
+            "preset": true,
+            "when": [
+              {
+                "key": "SwiftDialogEnabled",
+                "value": true,
+                "not": false
+              }
+            ],
+            "whenUnmet": "Only swiftDialog windows use it."
+          },
+          {
+            "key": "UnattendedExitSeconds",
+            "group": "notifications",
+            "label": "Close the results window after",
+            "help": "",
+            "kind": "integer",
+            "minimum": 10,
+            "maximum": 3600,
+            "unit": "seconds",
+            "choices": [],
+            "format": "",
+            "preset": 60,
+            "when": [
+              {
+                "key": "SwiftDialogEnabled",
+                "value": true,
+                "not": false
+              },
+              {
+                "key": "UnattendedExit",
+                "value": true,
+                "not": false
+              }
+            ],
+            "whenUnmet": "Only used when the results window closes by itself."
+          },
+          {
+            "key": "DialogIcon",
+            "group": "notifications",
+            "label": "Window icon",
+            "help": "An absolute path on the Mac, or SF= and a symbol name. Empty uses the built-in icon.",
+            "kind": "text",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "icon",
+            "preset": "",
+            "when": [
+              {
+                "key": "SwiftDialogEnabled",
+                "value": true,
+                "not": false
+              }
+            ],
+            "whenUnmet": "Only swiftDialog windows use it."
+          },
+          {
+            "key": "UseOverlayIcon",
+            "group": "notifications",
+            "label": "Show an overlay icon",
+            "help": "",
+            "kind": "boolean",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "",
+            "preset": true,
+            "when": [
+              {
+                "key": "SwiftDialogEnabled",
+                "value": true,
+                "not": false
+              }
+            ],
+            "whenUnmet": "Only swiftDialog windows use it."
+          },
+          {
+            "key": "OverlayIcon",
+            "group": "notifications",
+            "label": "Overlay icon",
+            "help": "An absolute path on the Mac. Empty lets the program choose one.",
+            "kind": "text",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "path",
+            "preset": "",
+            "when": [
+              {
+                "key": "SwiftDialogEnabled",
+                "value": true,
+                "not": false
+              },
+              {
+                "key": "UseOverlayIcon",
+                "value": true,
+                "not": false
+              }
+            ],
+            "whenUnmet": "Only used when an overlay icon is shown."
+          },
+          {
+            "key": "ShowMenuBarApp",
+            "group": "components",
+            "label": "Install the menu bar app",
+            "help": "It shows pending updates and lets the employee run patching.",
+            "kind": "boolean",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "",
+            "preset": false,
+            "when": [],
+            "whenUnmet": ""
+          },
+          {
+            "key": "MenuBarIcon",
+            "group": "components",
+            "label": "Menu bar icon",
+            "help": "An SF Symbol name or an absolute path on the Mac. Empty uses the built-in icon.",
+            "kind": "text",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "icon",
+            "preset": "",
+            "when": [
+              {
+                "key": "ShowMenuBarApp",
+                "value": true,
+                "not": false
+              }
+            ],
+            "whenUnmet": "Only the menu bar app uses it."
+          },
+          {
+            "key": "ShowActivitySection",
+            "group": "components",
+            "label": "Show last activity in the menu",
+            "help": "",
+            "kind": "boolean",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "",
+            "preset": true,
+            "when": [
+              {
+                "key": "ShowMenuBarApp",
+                "value": true,
+                "not": false
+              }
+            ],
+            "whenUnmet": "Only the menu bar app uses it."
+          },
+          {
+            "key": "MenuDeferralCountDisplay",
+            "group": "components",
+            "label": "Deferral count in the menu",
+            "help": "",
+            "kind": "choice",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [
+              {
+                "value": "combined",
+                "label": "One total"
+              },
+              {
+                "value": "split",
+                "label": "Chosen and automatic"
+              },
+              {
+                "value": "userOnly",
+                "label": "Chosen only"
+              }
+            ],
+            "format": "",
+            "preset": "combined",
+            "when": [
+              {
+                "key": "ShowMenuBarApp",
+                "value": true,
+                "not": false
+              }
+            ],
+            "whenUnmet": "Only the menu bar app uses it."
+          },
+          {
+            "key": "ShowMenuDownloadAction",
+            "group": "components",
+            "label": "Offer Download in the menu",
+            "help": "",
+            "kind": "boolean",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "",
+            "preset": true,
+            "when": [
+              {
+                "key": "ShowMenuBarApp",
+                "value": true,
+                "not": false
+              }
+            ],
+            "whenUnmet": "Only the menu bar app uses it."
+          },
+          {
+            "key": "ShowMenuCheckAction",
+            "group": "components",
+            "label": "Offer Check in the menu",
+            "help": "",
+            "kind": "boolean",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "",
+            "preset": true,
+            "when": [
+              {
+                "key": "ShowMenuBarApp",
+                "value": true,
+                "not": false
+              }
+            ],
+            "whenUnmet": "Only the menu bar app uses it."
+          },
+          {
+            "key": "ShowMenuScanAction",
+            "group": "components",
+            "label": "Offer Full scan in the menu",
+            "help": "",
+            "kind": "boolean",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "",
+            "preset": false,
+            "when": [
+              {
+                "key": "ShowMenuBarApp",
+                "value": true,
+                "not": false
+              }
+            ],
+            "whenUnmet": "Only the menu bar app uses it."
+          },
+          {
+            "key": "ShowScanCheckProgressDialog",
+            "group": "components",
+            "label": "Show progress for a scan run from the menu",
+            "help": "",
+            "kind": "boolean",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "",
+            "preset": true,
+            "when": [
+              {
+                "key": "ShowMenuBarApp",
+                "value": true,
+                "not": false
+              },
+              {
+                "key": "SwiftDialogEnabled",
+                "value": true,
+                "not": false
+              }
+            ],
+            "whenUnmet": "Only the menu bar app with swiftDialog windows uses it."
+          },
+          {
+            "key": "ShowHelpButton",
+            "group": "components",
+            "label": "Show the support contact button",
+            "help": "Used by the menu bar app and Available Software.",
+            "kind": "boolean",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "",
+            "preset": true,
+            "when": [],
+            "whenUnmet": ""
+          },
+          {
+            "key": "CompanyName",
+            "group": "components",
+            "label": "Organisation name in Available Software",
+            "help": "The release shows an example name when this is empty.",
+            "kind": "text",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "line",
+            "preset": "",
+            "when": [
+              {
+                "key": "@offers",
+                "value": true,
+                "not": false
+              }
+            ],
+            "whenUnmet": "Only Available Software uses it, and no title is offered there."
+          },
+          {
+            "key": "CustomAppIconPath",
+            "group": "components",
+            "label": "Available Software icon",
+            "help": "An absolute path on the Mac.",
+            "kind": "text",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "path",
+            "preset": "",
+            "when": [
+              {
+                "key": "@offers",
+                "value": true,
+                "not": false
+              }
+            ],
+            "whenUnmet": "Only Available Software uses it, and no title is offered there."
+          },
+          {
+            "key": "AddToDockOnSelfServiceInstall",
+            "group": "components",
+            "label": "Add installed apps to the Dock",
+            "help": "",
+            "kind": "boolean",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "",
+            "preset": false,
+            "when": [
+              {
+                "key": "@offers",
+                "value": true,
+                "not": false
+              }
+            ],
+            "whenUnmet": "Only Available Software uses it, and no title is offered there."
+          },
+          {
+            "key": "AppTitle",
+            "group": "support",
+            "label": "Name shown to employees",
+            "help": "",
+            "kind": "text",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "line",
+            "preset": "Third Party Patcher",
+            "when": [],
+            "whenUnmet": ""
+          },
+          {
+            "key": "SupportTeamName",
+            "group": "support",
+            "label": "Support team",
+            "help": "The release shows an example name when this is empty.",
+            "kind": "text",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "line",
+            "preset": "",
+            "when": [],
+            "whenUnmet": ""
+          },
+          {
+            "key": "SupportTeamEmail",
+            "group": "support",
+            "label": "Support email",
+            "help": "The release shows an example address when this is empty and cannot hide it.",
+            "kind": "text",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "email",
+            "preset": "",
+            "when": [],
+            "whenUnmet": ""
+          },
+          {
+            "key": "SupportTeamPhone",
+            "group": "support",
+            "label": "Support phone",
+            "help": "",
+            "kind": "text",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "line",
+            "preset": "",
+            "when": [],
+            "whenUnmet": ""
+          },
+          {
+            "key": "SupportTeamWebsite",
+            "group": "support",
+            "label": "Support website",
+            "help": "",
+            "kind": "text",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "link",
+            "preset": "",
+            "when": [],
+            "whenUnmet": ""
+          },
+          {
+            "key": "BrandColorFont",
+            "group": "support",
+            "label": "Text colour",
+            "help": "An Apple colour name or a hex value.",
+            "kind": "text",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "colour",
+            "preset": "white",
+            "when": [],
+            "whenUnmet": ""
+          },
+          {
+            "key": "BrandColorBackground",
+            "group": "support",
+            "label": "Background colour",
+            "help": "An Apple colour name or a hex value.",
+            "kind": "text",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "colour",
+            "preset": "blue",
+            "when": [],
+            "whenUnmet": ""
+          },
+          {
+            "key": "IgnoreManagedApps",
+            "group": "discovery",
+            "label": "Leave apps alone when their own updater is managed",
+            "help": "Covers Microsoft 365, Microsoft Edge, Google Chrome and Google Drive.",
+            "kind": "boolean",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "",
+            "preset": true,
+            "when": [],
+            "whenUnmet": ""
+          },
+          {
+            "key": "IgnoreNonProductionLabels",
+            "group": "discovery",
+            "label": "Ignore beta and developer variants",
+            "help": "",
+            "kind": "boolean",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "",
+            "preset": true,
+            "when": [],
+            "whenUnmet": ""
+          },
+          {
+            "key": "NonProductionLabelSuffixes",
+            "group": "discovery",
+            "label": "Variant suffixes",
+            "help": "Separated by spaces.",
+            "kind": "text",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "required-words",
+            "preset": "beta canary dev",
+            "when": [
+              {
+                "key": "IgnoreNonProductionLabels",
+                "value": true,
+                "not": false
+              }
+            ],
+            "whenUnmet": "Variants are not ignored."
+          },
+          {
+            "key": "PreferPkgLabels",
+            "group": "discovery",
+            "label": "Prefer the package label when a title has two",
+            "help": "",
+            "kind": "boolean",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "",
+            "preset": true,
+            "when": [],
+            "whenUnmet": ""
+          },
+          {
+            "key": "IgnoreAppsInHomeFolder",
+            "group": "discovery",
+            "label": "Ignore apps in home folders",
+            "help": "",
+            "kind": "boolean",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "",
+            "preset": true,
+            "when": [],
+            "whenUnmet": ""
+          },
+          {
+            "key": "ConvertAppsInHomeFolder",
+            "group": "discovery",
+            "label": "Move apps from home folders to Applications",
+            "help": "",
+            "kind": "boolean",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "",
+            "preset": false,
+            "when": [
+              {
+                "key": "IgnoreAppsInHomeFolder",
+                "value": false,
+                "not": false
+              }
+            ],
+            "whenUnmet": "Apps in home folders are ignored, so the program never moves them."
+          },
+          {
+            "key": "IgnoreAppsOnExternalVolumes",
+            "group": "discovery",
+            "label": "Ignore apps on external volumes",
+            "help": "",
+            "kind": "boolean",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "",
+            "preset": true,
+            "when": [],
+            "whenUnmet": ""
+          },
+          {
+            "key": "LogVerbose",
+            "group": "logging",
+            "label": "Verbose logging",
+            "help": "",
+            "kind": "boolean",
+            "minimum": null,
+            "maximum": null,
+            "unit": "",
+            "choices": [],
+            "format": "",
+            "preset": false,
+            "when": [],
+            "whenUnmet": ""
+          },
+          {
+            "key": "LogRetentionDays",
+            "group": "logging",
+            "label": "Keep logs for",
+            "help": "0 keeps them forever.",
+            "kind": "integer",
+            "minimum": 0,
+            "maximum": 3650,
+            "unit": "days",
+            "choices": [],
+            "format": "",
+            "preset": 90,
+            "when": [],
+            "whenUnmet": ""
+          }
+        ],
+        "keys": [
+          {
+            "key": "AddToDockOnSelfServiceInstall",
+            "disposition": "control",
+            "reason": "",
+            "type": "boolean",
+            "manifestDefault": true,
+            "sourceDefault": "true"
+          },
+          {
+            "key": "AggressivePatchDayDeferral",
+            "disposition": "control",
+            "reason": "",
+            "type": "boolean",
+            "manifestDefault": true,
+            "sourceDefault": "true"
+          },
+          {
+            "key": "AppTitle",
+            "disposition": "control",
+            "reason": "",
+            "type": "string",
+            "manifestDefault": "Third Party Patcher",
+            "sourceDefault": "Self.defaultAppTitle"
+          },
+          {
+            "key": "ApplyDialogSize",
+            "disposition": "control",
+            "reason": "",
+            "type": "string",
+            "manifestDefault": "large",
+            "sourceDefault": "\"large\""
+          },
+          {
+            "key": "ApplyFailThreshold",
+            "disposition": "control",
+            "reason": "",
+            "type": "integer",
+            "manifestDefault": 3,
+            "sourceDefault": "3"
+          },
+          {
+            "key": "ApplyIntervalHours",
+            "disposition": "control",
+            "reason": "",
+            "type": "integer",
+            "manifestDefault": 4,
+            "sourceDefault": "4"
+          },
+          {
+            "key": "BannerHeight",
+            "disposition": "excluded",
+            "reason": "The manifest's editor layout names it, with no definition and no program that reads it.",
+            "type": "undefined",
+            "manifestDefault": null,
+            "sourceDefault": ""
+          },
+          {
+            "key": "BannerImage",
+            "disposition": "excluded",
+            "reason": "The manifest's editor layout names it, with no definition and no program that reads it.",
+            "type": "undefined",
+            "manifestDefault": null,
+            "sourceDefault": ""
+          },
+          {
+            "key": "BannerTitle",
+            "disposition": "excluded",
+            "reason": "The manifest's editor layout names it, with no definition and no program that reads it.",
+            "type": "undefined",
+            "manifestDefault": null,
+            "sourceDefault": ""
+          },
+          {
+            "key": "BlockingProcessAction",
+            "disposition": "control",
+            "reason": "",
+            "type": "string",
+            "manifestDefault": "prompt",
+            "sourceDefault": "\"prompt\""
+          },
+          {
+            "key": "BlockingProcessCountdownSeconds",
+            "disposition": "control",
+            "reason": "",
+            "type": "integer",
+            "manifestDefault": 120,
+            "sourceDefault": "120"
+          },
+          {
+            "key": "BrandColorBackground",
+            "disposition": "control",
+            "reason": "",
+            "type": "string",
+            "manifestDefault": "blue",
+            "sourceDefault": "\"blue\""
+          },
+          {
+            "key": "BrandColorFont",
+            "disposition": "control",
+            "reason": "",
+            "type": "string",
+            "manifestDefault": "white",
+            "sourceDefault": "\"white\""
+          },
+          {
+            "key": "CheckIntervalHours",
+            "disposition": "control",
+            "reason": "",
+            "type": "integer",
+            "manifestDefault": 12,
+            "sourceDefault": "12"
+          },
+          {
+            "key": "CompanyName",
+            "disposition": "control",
+            "reason": "",
+            "type": "string",
+            "manifestDefault": "Patcher Corp.",
+            "sourceDefault": "\"Patcher Corp.\""
+          },
+          {
+            "key": "ConvertAppsInHomeFolder",
+            "disposition": "control",
+            "reason": "",
+            "type": "boolean",
+            "manifestDefault": false,
+            "sourceDefault": "false"
+          },
+          {
+            "key": "CustomAppIconPath",
+            "disposition": "control",
+            "reason": "",
+            "type": "string",
+            "manifestDefault": "",
+            "sourceDefault": "none"
+          },
+          {
+            "key": "DaysUntilReset",
+            "disposition": "excluded",
+            "reason": "Upstream's example still lists it, and no released program reads it.",
+            "type": "integer",
+            "manifestDefault": null,
+            "sourceDefault": ""
+          },
+          {
+            "key": "DeadlineCountFocus",
+            "disposition": "excluded",
+            "reason": "Upstream's example still lists it, and no released program reads it.",
+            "type": "integer",
+            "manifestDefault": null,
+            "sourceDefault": ""
+          },
+          {
+            "key": "DeadlineDaysFocus",
+            "disposition": "control",
+            "reason": "",
+            "type": "integer",
+            "manifestDefault": 4,
+            "sourceDefault": "4"
+          },
+          {
+            "key": "DeadlineDaysHard",
+            "disposition": "control",
+            "reason": "",
+            "type": "integer",
+            "manifestDefault": 10,
+            "sourceDefault": "10"
+          },
+          {
+            "key": "DeadlineHardCount",
+            "disposition": "excluded",
+            "reason": "Upstream's example still lists it, and no released program reads it.",
+            "type": "integer",
+            "manifestDefault": null,
+            "sourceDefault": ""
+          },
+          {
+            "key": "DeferralAutomaticAction",
+            "disposition": "control",
+            "reason": "",
+            "type": "string",
+            "manifestDefault": "defer",
+            "sourceDefault": "\"defer\""
+          },
+          {
+            "key": "DeferralCountdownSeconds",
+            "disposition": "control",
+            "reason": "",
+            "type": "integer",
+            "manifestDefault": 300,
+            "sourceDefault": "300"
+          },
+          {
+            "key": "DeferralNextLaunchMinutes",
+            "disposition": "excluded",
+            "reason": "Upstream's example still lists it, and no released program reads it.",
+            "type": "integer",
+            "manifestDefault": null,
+            "sourceDefault": ""
+          },
+          {
+            "key": "DeferralTimerDefault",
+            "disposition": "control",
+            "reason": "",
+            "type": "integer",
+            "manifestDefault": 240,
+            "sourceDefault": "120"
+          },
+          {
+            "key": "DeferralTimerError",
+            "disposition": "excluded",
+            "reason": "Upstream's example still lists it, and no released program reads it.",
+            "type": "integer",
+            "manifestDefault": null,
+            "sourceDefault": ""
+          },
+          {
+            "key": "DeferralTimerFocus",
+            "disposition": "control",
+            "reason": "",
+            "type": "integer",
+            "manifestDefault": null,
+            "sourceDefault": "60"
+          },
+          {
+            "key": "DeferralTimerMenu",
+            "disposition": "control",
+            "reason": "",
+            "type": "string",
+            "manifestDefault": "5,30,60,120,240,480,1440",
+            "sourceDefault": "\"5,30,60,120,240,480,1440\""
+          },
+          {
+            "key": "DialogBlurscreen",
+            "disposition": "control",
+            "reason": "",
+            "type": "boolean",
+            "manifestDefault": false,
+            "sourceDefault": "false"
+          },
+          {
+            "key": "DialogHideotherapps",
+            "disposition": "control",
+            "reason": "",
+            "type": "boolean",
+            "manifestDefault": false,
+            "sourceDefault": "false"
+          },
+          {
+            "key": "DialogIcon",
+            "disposition": "control",
+            "reason": "",
+            "type": "string",
+            "manifestDefault": null,
+            "sourceDefault": "\"\""
+          },
+          {
+            "key": "DialogMoveable",
+            "disposition": "control",
+            "reason": "",
+            "type": "boolean",
+            "manifestDefault": true,
+            "sourceDefault": "true"
+          },
+          {
+            "key": "DialogOnTop",
+            "disposition": "control",
+            "reason": "",
+            "type": "boolean",
+            "manifestDefault": true,
+            "sourceDefault": "true"
+          },
+          {
+            "key": "DialogQuitHandlingDiscoveryStaging",
+            "disposition": "excluded",
+            "reason": "The manifest's editor layout names it, with no definition and no program that reads it.",
+            "type": "undefined",
+            "manifestDefault": null,
+            "sourceDefault": ""
+          },
+          {
+            "key": "DialogScreenPosition",
+            "disposition": "control",
+            "reason": "",
+            "type": "string",
+            "manifestDefault": "center",
+            "sourceDefault": "\"center\""
+          },
+          {
+            "key": "DialogScreenProgressPosition",
+            "disposition": "control",
+            "reason": "",
+            "type": "string",
+            "manifestDefault": "bottomright",
+            "sourceDefault": "\"bottomright\""
+          },
+          {
+            "key": "DialogShowWindowButtons",
+            "disposition": "control",
+            "reason": "",
+            "type": "string",
+            "manifestDefault": "",
+            "sourceDefault": "\"\""
+          },
+          {
+            "key": "DialogTimeoutConfirmInstall",
+            "disposition": "excluded",
+            "reason": "The manifest's editor layout names it, with no definition and no program that reads it.",
+            "type": "undefined",
+            "manifestDefault": null,
+            "sourceDefault": ""
+          },
+          {
+            "key": "DialogTimeoutDeferral",
+            "disposition": "excluded",
+            "reason": "Upstream's example still lists it, and no released program reads it.",
+            "type": "integer",
+            "manifestDefault": null,
+            "sourceDefault": ""
+          },
+          {
+            "key": "DialogTimeoutDeferralAction",
+            "disposition": "excluded",
+            "reason": "Upstream's example still lists it, and no released program reads it.",
+            "type": "string",
+            "manifestDefault": null,
+            "sourceDefault": ""
+          },
+          {
+            "key": "DownloadBandwidthLimit",
+            "disposition": "control",
+            "reason": "",
+            "type": "string",
+            "manifestDefault": "",
+            "sourceDefault": "none"
+          },
+          {
+            "key": "FocusCheckEnabled",
+            "disposition": "control",
+            "reason": "",
+            "type": "boolean",
+            "manifestDefault": true,
+            "sourceDefault": "true"
+          },
+          {
+            "key": "FocusIgnoredProcesses",
+            "disposition": "control",
+            "reason": "",
+            "type": "string",
+            "manifestDefault": null,
+            "sourceDefault": "none"
+          },
+          {
+            "key": "IgnoreAppsInHomeFolder",
+            "disposition": "control",
+            "reason": "",
+            "type": "boolean",
+            "manifestDefault": true,
+            "sourceDefault": "false"
+          },
+          {
+            "key": "IgnoreAppsOnExternalVolumes",
+            "disposition": "control",
+            "reason": "",
+            "type": "boolean",
+            "manifestDefault": false,
+            "sourceDefault": "false"
+          },
+          {
+            "key": "IgnoreManagedApps",
+            "disposition": "control",
+            "reason": "",
+            "type": "boolean",
+            "manifestDefault": true,
+            "sourceDefault": "true"
+          },
+          {
+            "key": "IgnoreNonProductionLabels",
+            "disposition": "control",
+            "reason": "",
+            "type": "boolean",
+            "manifestDefault": true,
+            "sourceDefault": "true"
+          },
+          {
+            "key": "IgnoreUnknownVersionLabels",
+            "disposition": "control",
+            "reason": "",
+            "type": "boolean",
+            "manifestDefault": false,
+            "sourceDefault": "false"
+          },
+          {
+            "key": "IgnoredLabels",
+            "disposition": "titles",
+            "reason": "Set from the selected titles.",
+            "type": "string",
+            "manifestDefault": null,
+            "sourceDefault": "none"
+          },
+          {
+            "key": "InitialScanDelayEnabled",
+            "disposition": "control",
+            "reason": "",
+            "type": "boolean",
+            "manifestDefault": false,
+            "sourceDefault": "false"
+          },
+          {
+            "key": "InitialScanDelayMaxSeconds",
+            "disposition": "control",
+            "reason": "",
+            "type": "integer",
+            "manifestDefault": 86400,
+            "sourceDefault": "86400"
+          },
+          {
+            "key": "InstallomatorGitHubAccount",
+            "disposition": "excluded",
+            "reason": "Only the upstream label catalogue uses it, and this profile uses reviewed managed labels alone.",
+            "type": "string",
+            "manifestDefault": "Installomator",
+            "sourceDefault": "\"Installomator\""
+          },
+          {
+            "key": "InstallomatorGitHubBranch",
+            "disposition": "excluded",
+            "reason": "Only the upstream label catalogue uses it, and this profile uses reviewed managed labels alone.",
+            "type": "string",
+            "manifestDefault": "main",
+            "sourceDefault": "\"main\""
+          },
+          {
+            "key": "InstallomatorGitHubMetadataAccount",
+            "disposition": "excluded",
+            "reason": "Only the live icon and description download uses it, which is off. Icons placed with the reviewed labels are used first.",
+            "type": "string",
+            "manifestDefault": "gilburns",
+            "sourceDefault": "\"gilburns\""
+          },
+          {
+            "key": "InstallomatorGitHubMetadataBranch",
+            "disposition": "excluded",
+            "reason": "Only the live icon and description download uses it, which is off. Icons placed with the reviewed labels are used first.",
+            "type": "string",
+            "manifestDefault": "main",
+            "sourceDefault": "\"main\""
+          },
+          {
+            "key": "InstallomatorGitHubMetadataRepo",
+            "disposition": "excluded",
+            "reason": "Only the live icon and description download uses it, which is off. Icons placed with the reviewed labels are used first.",
+            "type": "string",
+            "manifestDefault": "Installomator-Metadata",
+            "sourceDefault": "\"Installomator-Metadata\""
+          },
+          {
+            "key": "InstallomatorGitHubRepo",
+            "disposition": "excluded",
+            "reason": "Only the upstream label catalogue uses it, and this profile uses reviewed managed labels alone.",
+            "type": "string",
+            "manifestDefault": "Installomator",
+            "sourceDefault": "\"Installomator\""
+          },
+          {
+            "key": "InstallomatorLabelsDisable",
+            "disposition": "fixed",
+            "reason": "Only reviewed managed labels run. The upstream label catalogue is code fetched live and run as root.",
+            "type": "boolean",
+            "manifestDefault": false,
+            "sourceDefault": "false"
+          },
+          {
+            "key": "InstallomatorUpdateDisable",
+            "disposition": "excluded",
+            "reason": "Only the upstream label catalogue uses it, and this profile uses reviewed managed labels alone.",
+            "type": "boolean",
+            "manifestDefault": false,
+            "sourceDefault": "false"
+          },
+          {
+            "key": "InteractiveMode",
+            "disposition": "excluded",
+            "reason": "Upstream's example still lists it, and no released program reads it.",
+            "type": "string",
+            "manifestDefault": null,
+            "sourceDefault": ""
+          },
+          {
+            "key": "LightScanIntervalHours",
+            "disposition": "control",
+            "reason": "",
+            "type": "integer",
+            "manifestDefault": 24,
+            "sourceDefault": "24"
+          },
+          {
+            "key": "LogRetentionDays",
+            "disposition": "control",
+            "reason": "",
+            "type": "integer",
+            "manifestDefault": 90,
+            "sourceDefault": "90"
+          },
+          {
+            "key": "LogVerbose",
+            "disposition": "control",
+            "reason": "",
+            "type": "boolean",
+            "manifestDefault": false,
+            "sourceDefault": "false"
+          },
+          {
+            "key": "MenuBarIcon",
+            "disposition": "control",
+            "reason": "",
+            "type": "string",
+            "manifestDefault": "",
+            "sourceDefault": "\"\""
+          },
+          {
+            "key": "MenuDeferralCountDisplay",
+            "disposition": "control",
+            "reason": "",
+            "type": "string",
+            "manifestDefault": "combined",
+            "sourceDefault": "\"combined\""
+          },
+          {
+            "key": "MetadataSyncEnabled",
+            "disposition": "fixed",
+            "reason": "Icons and descriptions would come from a live repository nobody reviewed.",
+            "type": "boolean",
+            "manifestDefault": true,
+            "sourceDefault": "true"
+          },
+          {
+            "key": "MetadataSyncIntervalDays",
+            "disposition": "excluded",
+            "reason": "Only the live icon and description download uses it, which is off. Icons placed with the reviewed labels are used first.",
+            "type": "integer",
+            "manifestDefault": 10,
+            "sourceDefault": "10"
+          },
+          {
+            "key": "MonthlyPatchingCadenceEnabled",
+            "disposition": "control",
+            "reason": "",
+            "type": "boolean",
+            "manifestDefault": null,
+            "sourceDefault": "false"
+          },
+          {
+            "key": "NonProductionLabelSuffixes",
+            "disposition": "control",
+            "reason": "",
+            "type": "string",
+            "manifestDefault": "beta canary dev",
+            "sourceDefault": "\"beta canary dev\""
+          },
+          {
+            "key": "OptionalLabels",
+            "disposition": "titles",
+            "reason": "Set from the selected titles.",
+            "type": "string",
+            "manifestDefault": null,
+            "sourceDefault": "none"
+          },
+          {
+            "key": "OverlayIcon",
+            "disposition": "control",
+            "reason": "",
+            "type": "string",
+            "manifestDefault": null,
+            "sourceDefault": "\"\""
+          },
+          {
+            "key": "PFC_SegmentedControl_0",
+            "disposition": "excluded",
+            "reason": "The manifest's editor layout, not a preference.",
+            "type": "string",
+            "manifestDefault": null,
+            "sourceDefault": ""
+          },
+          {
+            "key": "PatchWeekStartDay",
+            "disposition": "excluded",
+            "reason": "Upstream's example still lists it, and no released program reads it.",
+            "type": "integer",
+            "manifestDefault": null,
+            "sourceDefault": ""
+          },
+          {
+            "key": "PatchingEndTime",
+            "disposition": "control",
+            "reason": "",
+            "type": "string",
+            "manifestDefault": null,
+            "sourceDefault": "\"17:00\""
+          },
+          {
+            "key": "PatchingStartTime",
+            "disposition": "control",
+            "reason": "",
+            "type": "string",
+            "manifestDefault": null,
+            "sourceDefault": "\"\""
+          },
+          {
+            "key": "PatchingWeekOfMonth",
+            "disposition": "control",
+            "reason": "",
+            "type": "integer",
+            "manifestDefault": 2,
+            "sourceDefault": "2"
+          },
+          {
+            "key": "PatchingWeekday",
+            "disposition": "control",
+            "reason": "",
+            "type": "integer",
+            "manifestDefault": 3,
+            "sourceDefault": "3"
+          },
+          {
+            "key": "PayloadDescription",
+            "disposition": "excluded",
+            "reason": "Profile identity. BrewMDM allocates it and never copies the sample.",
+            "type": "string",
+            "manifestDefault": "Configures Third Party Patcher configuration preferences",
+            "sourceDefault": ""
+          },
+          {
+            "key": "PayloadDisplayName",
+            "disposition": "excluded",
+            "reason": "Profile identity. BrewMDM allocates it and never copies the sample.",
+            "type": "string",
+            "manifestDefault": "Third Party Patcher",
+            "sourceDefault": ""
+          },
+          {
+            "key": "PayloadIdentifier",
+            "disposition": "excluded",
+            "reason": "Profile identity. BrewMDM allocates it and never copies the sample.",
+            "type": "string",
+            "manifestDefault": "com.gilburns.patcher",
+            "sourceDefault": ""
+          },
+          {
+            "key": "PayloadOrganization",
+            "disposition": "excluded",
+            "reason": "Profile identity. BrewMDM allocates it and never copies the sample.",
+            "type": "string",
+            "manifestDefault": null,
+            "sourceDefault": ""
+          },
+          {
+            "key": "PayloadType",
+            "disposition": "excluded",
+            "reason": "Profile identity. BrewMDM allocates it and never copies the sample.",
+            "type": "string",
+            "manifestDefault": "com.gilburns.patcher",
+            "sourceDefault": ""
+          },
+          {
+            "key": "PayloadUUID",
+            "disposition": "excluded",
+            "reason": "Profile identity. BrewMDM allocates it and never copies the sample.",
+            "type": "string",
+            "manifestDefault": null,
+            "sourceDefault": ""
+          },
+          {
+            "key": "PayloadVersion",
+            "disposition": "excluded",
+            "reason": "Profile identity. BrewMDM allocates it and never copies the sample.",
+            "type": "integer",
+            "manifestDefault": 1,
+            "sourceDefault": ""
+          },
+          {
+            "key": "PreferPkgLabels",
+            "disposition": "control",
+            "reason": "",
+            "type": "boolean",
+            "manifestDefault": true,
+            "sourceDefault": "true"
+          },
+          {
+            "key": "QuietApplyEnabled",
+            "disposition": "control",
+            "reason": "",
+            "type": "boolean",
+            "manifestDefault": false,
+            "sourceDefault": "false"
+          },
+          {
+            "key": "QuietApplyNotifications",
+            "disposition": "control",
+            "reason": "",
+            "type": "boolean",
+            "manifestDefault": false,
+            "sourceDefault": "false"
+          },
+          {
+            "key": "RemoveInstallomatorPath",
+            "disposition": "excluded",
+            "reason": "Upstream's example still lists it, and no released program reads it.",
+            "type": "boolean",
+            "manifestDefault": null,
+            "sourceDefault": ""
+          },
+          {
+            "key": "RequiredLabels",
+            "disposition": "titles",
+            "reason": "Set from the selected titles.",
+            "type": "string",
+            "manifestDefault": null,
+            "sourceDefault": "none"
+          },
+          {
+            "key": "ScanIntervalDays",
+            "disposition": "control",
+            "reason": "",
+            "type": "integer",
+            "manifestDefault": 30,
+            "sourceDefault": "30"
+          },
+          {
+            "key": "ScanOnLabelUpdate",
+            "disposition": "control",
+            "reason": "",
+            "type": "boolean",
+            "manifestDefault": true,
+            "sourceDefault": "true"
+          },
+          {
+            "key": "ShowActivitySection",
+            "disposition": "control",
+            "reason": "",
+            "type": "boolean",
+            "manifestDefault": true,
+            "sourceDefault": "true"
+          },
+          {
+            "key": "ShowHelpButton",
+            "disposition": "control",
+            "reason": "",
+            "type": "boolean",
+            "manifestDefault": true,
+            "sourceDefault": "true"
+          },
+          {
+            "key": "ShowMenuBarApp",
+            "disposition": "control",
+            "reason": "",
+            "type": "boolean",
+            "manifestDefault": true,
+            "sourceDefault": "true"
+          },
+          {
+            "key": "ShowMenuCheckAction",
+            "disposition": "control",
+            "reason": "",
+            "type": "boolean",
+            "manifestDefault": true,
+            "sourceDefault": "true"
+          },
+          {
+            "key": "ShowMenuDownloadAction",
+            "disposition": "control",
+            "reason": "",
+            "type": "boolean",
+            "manifestDefault": true,
+            "sourceDefault": "true"
+          },
+          {
+            "key": "ShowMenuScanAction",
+            "disposition": "control",
+            "reason": "",
+            "type": "boolean",
+            "manifestDefault": true,
+            "sourceDefault": "true"
+          },
+          {
+            "key": "ShowNotificationsAll",
+            "disposition": "excluded",
+            "reason": "The manifest's editor layout names it, with no definition and no program that reads it.",
+            "type": "undefined",
+            "manifestDefault": null,
+            "sourceDefault": ""
+          },
+          {
+            "key": "ShowNotificationsAppsQueued",
+            "disposition": "excluded",
+            "reason": "The manifest's editor layout names it, with no definition and no program that reads it.",
+            "type": "undefined",
+            "manifestDefault": null,
+            "sourceDefault": ""
+          },
+          {
+            "key": "ShowNotificationsSilentAndQueued",
+            "disposition": "excluded",
+            "reason": "The manifest's editor layout names it, with no definition and no program that reads it.",
+            "type": "undefined",
+            "manifestDefault": null,
+            "sourceDefault": ""
+          },
+          {
+            "key": "ShowNotificationsSilentUpdated",
+            "disposition": "excluded",
+            "reason": "The manifest's editor layout names it, with no definition and no program that reads it.",
+            "type": "undefined",
+            "manifestDefault": null,
+            "sourceDefault": ""
+          },
+          {
+            "key": "ShowScanCheckProgressDialog",
+            "disposition": "control",
+            "reason": "",
+            "type": "boolean",
+            "manifestDefault": true,
+            "sourceDefault": "true"
+          },
+          {
+            "key": "StageDownloadFailThreshold",
+            "disposition": "control",
+            "reason": "",
+            "type": "integer",
+            "manifestDefault": 3,
+            "sourceDefault": "3"
+          },
+          {
+            "key": "StageIntervalHours",
+            "disposition": "control",
+            "reason": "",
+            "type": "integer",
+            "manifestDefault": 12,
+            "sourceDefault": "12"
+          },
+          {
+            "key": "StaleProcessTimeoutSeconds",
+            "disposition": "excluded",
+            "reason": "The manifest's editor layout names it, with no definition and no program that reads it.",
+            "type": "undefined",
+            "manifestDefault": null,
+            "sourceDefault": ""
+          },
+          {
+            "key": "SupportTeamEmail",
+            "disposition": "control",
+            "reason": "",
+            "type": "string",
+            "manifestDefault": "sample sha256:273e735330397733ae6914b1035e7ff122631f70325f8d79c116d45ce775b01b",
+            "sourceDefault": "sample sha256:273e735330397733ae6914b1035e7ff122631f70325f8d79c116d45ce775b01b"
+          },
+          {
+            "key": "SupportTeamName",
+            "disposition": "control",
+            "reason": "",
+            "type": "string",
+            "manifestDefault": "IT Support Team",
+            "sourceDefault": "\"IT Support Team\""
+          },
+          {
+            "key": "SupportTeamPhone",
+            "disposition": "control",
+            "reason": "",
+            "type": "string",
+            "manifestDefault": "None",
+            "sourceDefault": "\"None\""
+          },
+          {
+            "key": "SupportTeamWebsite",
+            "disposition": "control",
+            "reason": "",
+            "type": "string",
+            "manifestDefault": "None",
+            "sourceDefault": "\"None\""
+          },
+          {
+            "key": "SwiftDialogEnabled",
+            "disposition": "control",
+            "reason": "",
+            "type": "boolean",
+            "manifestDefault": true,
+            "sourceDefault": "true"
+          },
+          {
+            "key": "UnattendedExit",
+            "disposition": "control",
+            "reason": "",
+            "type": "boolean",
+            "manifestDefault": true,
+            "sourceDefault": "true"
+          },
+          {
+            "key": "UnattendedExitSeconds",
+            "disposition": "control",
+            "reason": "",
+            "type": "integer",
+            "manifestDefault": null,
+            "sourceDefault": "60"
+          },
+          {
+            "key": "UnknownVersionCheckIntervalDays",
+            "disposition": "control",
+            "reason": "",
+            "type": "integer",
+            "manifestDefault": 7,
+            "sourceDefault": "7"
+          },
+          {
+            "key": "UpdateDelayDays",
+            "disposition": "control",
+            "reason": "",
+            "type": "integer",
+            "manifestDefault": 0,
+            "sourceDefault": "0"
+          },
+          {
+            "key": "UpdateDelayMaxDays",
+            "disposition": "control",
+            "reason": "",
+            "type": "integer",
+            "manifestDefault": 0,
+            "sourceDefault": "0"
+          },
+          {
+            "key": "UpdateDelayOverrides",
+            "disposition": "titles",
+            "reason": "Set from the selected titles.",
+            "type": "string",
+            "manifestDefault": null,
+            "sourceDefault": "none"
+          },
+          {
+            "key": "UseOverlayIcon",
+            "disposition": "control",
+            "reason": "",
+            "type": "boolean",
+            "manifestDefault": true,
+            "sourceDefault": "true"
+          },
+          {
+            "key": "VerboseMode",
+            "disposition": "excluded",
+            "reason": "Upstream's example still lists it, and no released program reads it.",
+            "type": "boolean",
+            "manifestDefault": null,
+            "sourceDefault": ""
+          },
+          {
+            "key": "VersionMismatchThrottleDays",
+            "disposition": "control",
+            "reason": "",
+            "type": "integer",
+            "manifestDefault": 7,
+            "sourceDefault": "7"
+          },
+          {
+            "key": "WebhookAttributes",
+            "disposition": "excluded",
+            "reason": "The program's own webhook reports are off. BrewMDM reports patching, and a webhook address is a secret any local user could read from the profile.",
+            "type": "string",
+            "manifestDefault": "deviceName,serial,osVersion,user",
+            "sourceDefault": "\"deviceName,serial,osVersion,user\""
+          },
+          {
+            "key": "WebhookFeature",
+            "disposition": "fixed",
+            "reason": "The program's own webhook reports are off. BrewMDM reports patching, and a webhook address is a secret any local user could read from the profile.",
+            "type": "string",
+            "manifestDefault": "FAILURES",
+            "sourceDefault": "\"FALSE\""
+          },
+          {
+            "key": "WebhookSchedule",
+            "disposition": "excluded",
+            "reason": "The program's own webhook reports are off. BrewMDM reports patching, and a webhook address is a secret any local user could read from the profile.",
+            "type": "string",
+            "manifestDefault": "immediate",
+            "sourceDefault": "\"immediate\""
+          },
+          {
+            "key": "WebhookScheduleHour",
+            "disposition": "excluded",
+            "reason": "The program's own webhook reports are off. BrewMDM reports patching, and a webhook address is a secret any local user could read from the profile.",
+            "type": "integer",
+            "manifestDefault": 8,
+            "sourceDefault": "8"
+          },
+          {
+            "key": "WebhookScheduleMonthDay",
+            "disposition": "excluded",
+            "reason": "The program's own webhook reports are off. BrewMDM reports patching, and a webhook address is a secret any local user could read from the profile.",
+            "type": "integer",
+            "manifestDefault": 1,
+            "sourceDefault": "1"
+          },
+          {
+            "key": "WebhookScheduleWeekday",
+            "disposition": "excluded",
+            "reason": "The program's own webhook reports are off. BrewMDM reports patching, and a webhook address is a secret any local user could read from the profile.",
+            "type": "integer",
+            "manifestDefault": 1,
+            "sourceDefault": "1"
+          },
+          {
+            "key": "WebhookSelfServiceFeature",
+            "disposition": "fixed",
+            "reason": "The program's own webhook reports are off. BrewMDM reports patching, and a webhook address is a secret any local user could read from the profile.",
+            "type": "string",
+            "manifestDefault": "FALSE",
+            "sourceDefault": "\"FALSE\""
+          },
+          {
+            "key": "WebhookStageFailureThreshold",
+            "disposition": "excluded",
+            "reason": "The program's own webhook reports are off. BrewMDM reports patching, and a webhook address is a secret any local user could read from the profile.",
+            "type": "integer",
+            "manifestDefault": 2,
+            "sourceDefault": "2"
+          },
+          {
+            "key": "WebhookURLSlack",
+            "disposition": "excluded",
+            "reason": "The program's own webhook reports are off. BrewMDM reports patching, and a webhook address is a secret any local user could read from the profile.",
+            "type": "string",
+            "manifestDefault": null,
+            "sourceDefault": "\"\""
+          },
+          {
+            "key": "WebhookURLTeams",
+            "disposition": "excluded",
+            "reason": "The program's own webhook reports are off. BrewMDM reports patching, and a webhook address is a secret any local user could read from the profile.",
+            "type": "string",
+            "manifestDefault": null,
+            "sourceDefault": "\"\""
+          },
+          {
+            "key": "WorkflowDisableAppDiscovery",
+            "disposition": "excluded",
+            "reason": "Upstream's example still lists it, and no released program reads it.",
+            "type": "boolean",
+            "manifestDefault": null,
+            "sourceDefault": ""
+          }
+        ],
+        "preset": {
+          "preset": "patch-selected-titles",
+          "openWork": "preserve",
+          "titles": [],
+          "values": {
+            "AppTitle": "Third Party Patcher",
+            "ApplyDialogSize": "notifications",
+            "ApplyFailThreshold": 3,
+            "ApplyIntervalHours": 4,
+            "BlockingProcessAction": "notify",
+            "BrandColorBackground": "blue",
+            "BrandColorFont": "white",
+            "CheckIntervalHours": 12,
+            "DeadlineDaysFocus": 4,
+            "DeadlineDaysHard": 10,
+            "DeferralTimerFocus": 60,
+            "DownloadBandwidthLimit": "",
+            "FocusCheckEnabled": true,
+            "FocusIgnoredProcesses": "",
+            "IgnoreAppsInHomeFolder": true,
+            "IgnoreAppsOnExternalVolumes": true,
+            "IgnoreManagedApps": true,
+            "IgnoreNonProductionLabels": true,
+            "IgnoreUnknownVersionLabels": false,
+            "InitialScanDelayEnabled": true,
+            "InitialScanDelayMaxSeconds": 86400,
+            "LightScanIntervalHours": 24,
+            "LogRetentionDays": 90,
+            "LogVerbose": false,
+            "MonthlyPatchingCadenceEnabled": false,
+            "NonProductionLabelSuffixes": "beta canary dev",
+            "PreferPkgLabels": true,
+            "QuietApplyEnabled": true,
+            "QuietApplyNotifications": true,
+            "ScanIntervalDays": 30,
+            "ScanOnLabelUpdate": true,
+            "ShowHelpButton": true,
+            "ShowMenuBarApp": false,
+            "StageDownloadFailThreshold": 3,
+            "StageIntervalHours": 12,
+            "SupportTeamEmail": "",
+            "SupportTeamName": "",
+            "SupportTeamPhone": "",
+            "SupportTeamWebsite": "",
+            "SwiftDialogEnabled": false,
+            "UnknownVersionCheckIntervalDays": 7,
+            "UpdateDelayDays": 0,
+            "UpdateDelayMaxDays": 0,
+            "VersionMismatchThrottleDays": 7
+          },
+          "notifierProfile": true,
+          "availableSoftwareAccess": false
+        }
+      }
+    ],
+    "defaultRelease": "1.5.5",
+    "maximumTitles": 200,
+    "revisions": [],
+    "revisionsTruncated": false,
+    "publications": [],
+    "saveAvailable": true,
+    "publicationAvailable": true
+  }
+}

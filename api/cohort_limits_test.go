@@ -1,0 +1,46 @@
+package adminapi
+
+import (
+	"bytes"
+	"encoding/json"
+	"testing"
+)
+
+func TestCohortLimitsRejectAmbiguousOrUnsafeAuthority(t *testing.T) {
+	if _, err := CohortLimitsV1(); err != nil {
+		t.Fatal(err)
+	}
+	changed := func(mutate func(map[string]json.RawMessage)) []byte {
+		t.Helper()
+		fields := map[string]json.RawMessage{}
+		if err := json.Unmarshal(cohortLimitsJSON, &fields); err != nil {
+			t.Fatal(err)
+		}
+		mutate(fields)
+		raw, err := json.Marshal(fields)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	for name, raw := range map[string][]byte{
+		"duplicate": bytes.Replace(cohortLimitsJSON, []byte(`"formatVersion": 1`), []byte(`"formatVersion": 1, "formatVersion": 1`), 1),
+		"missing":   changed(func(fields map[string]json.RawMessage) { delete(fields, "formatVersion") }),
+		"zero":      changed(func(fields map[string]json.RawMessage) { fields["requestBytes"] = json.RawMessage(`0`) }),
+		"overflow": changed(func(fields map[string]json.RawMessage) {
+			fields["previewTtlSeconds"] = json.RawMessage(`18446744073709551615`)
+		}),
+		"operation timeout zero": changed(func(fields map[string]json.RawMessage) { fields["operationTimeoutSeconds"] = json.RawMessage(`0`) }),
+		"lock duration overflow": changed(func(fields map[string]json.RawMessage) {
+			fields["lockTimeoutMilliseconds"] = json.RawMessage(`18446744073709551615`)
+		}),
+		"cleanup zero": changed(func(fields map[string]json.RawMessage) { fields["cleanupItems"] = json.RawMessage(`0`) }),
+		"trailing":     append(append([]byte(nil), cohortLimitsJSON...), []byte(`{}`)...),
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := parseCohortLimits(raw); err == nil {
+				t.Fatal("unsafe bounds accepted")
+			}
+		})
+	}
+}

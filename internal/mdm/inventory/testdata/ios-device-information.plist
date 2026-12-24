@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CommandUUID</key><string>FIXTURE-COMMAND</string>
+<key>UDID</key><string>fixture-ios</string>
+<key>Status</key><string>Acknowledged</string>
+<key>QueryResponses</key><dict>
+<key>ProductName</key><string>iPhone17,1</string>
+<key>Model</key><string>TEST-MODEL</string>
+<key>OSVersion</key><string>26.0</string>
+<key>IsSupervised</key><true/>
+<key>IsMDMLostModeEnabled</key><false/>
+<key>IsActivationLockEnabled</key><true/>
+<key>IsMultiUser</key><false/>
+<key>IsNetworkTethered</key><false/>
+<key>DataRoamingEnabled</key><false/>
+<key>PersonalHotspotEnabled</key><true/>
+<key>ServiceSubscriptions</key><array>
+<dict><key>Slot</key><string>CTSubscriptionSlotOne</string>
+<key>Label</key><string>Work</string>
+<key>ICCID</key><string>SYNTHETIC-ICCID</string>
+<key>IMEI</key><string>SYNTHETIC-IMEI</string>
+<key>PhoneNumber</key><string>SYNTHETIC-PHONE</string>
+<key>IsDataPreferred</key><true/>
+<key>IsVoicePreferred</key><false/>
+<key>IsRoaming</key><false/>
+<key>SubscriberCarrierNetwork</key><string>Fixture Carrier</string>
+<key>FutureSubscriptionField</key><string>must-not-project</string></dict>
+<dict><key>Slot</key><string>CTSubscriptionSlotTwo</string>
+<key>IsDataPreferred</key><false/></dict>
+</array>
+<key>FutureDeviceField</key><dict><key>Nested</key><string>must-not-project</string></dict>
+</dict></dict></plist>

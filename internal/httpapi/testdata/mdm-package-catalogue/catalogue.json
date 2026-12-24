@@ -1,0 +1,71 @@
+{
+  "admission": {
+    "state": "available",
+    "publisherTeams": [
+      "EXAMPLE001"
+    ],
+    "maxPackageBytes": 2147483648
+  },
+  "items": [
+    {
+      "id": "22222222-2222-4222-8222-222222222222",
+      "displayName": "Example Tool",
+      "installerIdentifier": "com.example.tool.pkg",
+      "publisherTeamId": "EXAMPLE001",
+      "targetBundleIdentifier": "com.example.tool",
+      "targetVersionField": "CFBundleShortVersionString",
+      "activeRevision": {
+        "id": "44444444-4444-4444-8444-444444444441",
+        "number": 1,
+        "targetVersion": "1.2.3",
+        "minimumMacOS": null,
+        "minimumMacOSSource": null,
+        "packageSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "createdAt": "2026-11-27T09:59:00Z",
+      "retiredAt": null,
+      "deliveryRoute": "command",
+      "patcherLabel": null
+    }
+  ],
+  "truncated": false,
+  "curatedTitles": [
+    {
+      "id": "example-tool",
+      "displayName": "Example Tool",
+      "installerIdentifier": "com.example.tool.pkg",
+      "publisherTeamId": "EXAMPLE001",
+      "targetBundleIdentifier": "com.example.tool",
+      "targetVersionField": "CFBundleShortVersionString",
+      "platform": "macOS",
+      "eligibilitySource": "verified-installer",
+      "releaseSource": {
+        "discoveryUrl": "https://metadata.example.test/example-tool.json",
+        "installerUrl": "https://vendor.example.test/Example.pkg",
+        "token": "example-tool",
+        "channel": "stable",
+        "architectures": ["arm64", "x86_64"],
+        "updateOwner": "vendor"
+      }
+    },
+    {
+      "id": "example-archive",
+      "displayName": "Example Archive",
+      "installerIdentifier": "com.example.archive.pkg",
+      "publisherTeamId": "EXAMPLE001",
+      "targetBundleIdentifier": "com.example.archive",
+      "targetVersionField": "CFBundleShortVersionString",
+      "platform": "macOS",
+      "eligibilitySource": "verified-installer",
+      "releaseSource": null,
+      "nonFeed": {
+        "intake": "public-archive",
+        "channel": "stable",
+        "architectures": ["arm64", "x86_64"],
+        "updateOwner": "vendor",
+        "updateBehaviour": "The client can update itself.",
+        "enterpriseAlternative": "The administrator can enable web access instead of installing the client."
+      }
+    }
+  ]
+}

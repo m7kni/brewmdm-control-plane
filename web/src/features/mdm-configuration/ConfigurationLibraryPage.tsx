@@ -1,0 +1,481 @@
+import { useCallback, useEffect, useId, useState } from 'react'
+import {
+  Link,
+  useLocation,
+  useNavigationType,
+  useSearchParams,
+} from 'react-router'
+import {
+  Button as PublishedButton,
+  StatStrip,
+  Input,
+  NativeSelect,
+} from '@m7kni/ui'
+import { useCapabilities } from '../../auth/CapabilityContext'
+import {
+  Button,
+  DataLoadingState,
+  ErrorState,
+  ListPage,
+  StatusWord,
+  Table,
+  Timestamp,
+  type TableColumn,
+  type TableSort,
+} from '../../components'
+import { consoleHref } from '../../lib/console-links'
+import { ConfigurationGroups } from './ConfigurationGroups'
+import { LibraryProfileImport } from './LibraryProfileImport'
+import {
+  useAssignedGroups,
+  type AssignedGroupsState,
+} from '../library-assignments/use-assigned-groups'
+import {
+  readLibrary,
+  readLibraryEntry,
+  type Library,
+  type LibraryItem,
+} from './builder-client'
+import {
+  assignedText,
+  deploymentText,
+  detailPath,
+  displayName,
+  kindFilters,
+  kindText,
+  libraryStats,
+  revisionText,
+  statCells,
+  stateNote,
+  statusWord,
+  targetsText,
+} from './library-presentation'
+import {
+  libraryCountText,
+  libraryRows,
+  libraryViewFromParameters,
+  libraryViewParameters,
+  stateFilters,
+  type LibrarySortKey,
+  type LibraryView,
+} from './library-view'
+
+export const configurationReadCapability = 'fleet.read'
+
+type LoadState =
+  | { readonly kind: 'loading' }
+  | { readonly kind: 'failed' }
+  | {
+      readonly kind: 'loaded'
+      readonly library: Library
+      readonly stale?: boolean
+    }
+
+export function ConfigurationHeaderActions({
+  canImport = true,
+  onImported,
+}: {
+  readonly canImport?: boolean
+  readonly onImported?: () => void
+}) {
+  return (
+    <>
+      {canImport ? <LibraryProfileImport onImported={onImported} /> : null}
+      <Button href="/library/configuration/new">New configuration</Button>
+    </>
+  )
+}
+
+export function NoConfigurationPermission() {
+  return (
+    <section
+      className="flex flex-col gap-3 px-6 py-8"
+      aria-label="No permission"
+    >
+      <p>
+        You can&apos;t view MDM configuration. It needs the{' '}
+        <span className="font-mono">{configurationReadCapability}</span>{' '}
+        capability. Ask an Owner to grant it on the Access page.
+      </p>
+      <div>
+        <Button variant="secondary" href="/">
+          Go to dashboard
+        </Button>
+      </div>
+    </section>
+  )
+}
+
+function libraryColumns(
+  groups: AssignedGroupsState,
+  librarySearch: string,
+): readonly TableColumn<LibraryItem, LibrarySortKey>[] {
+  return [
+    {
+      key: 'name',
+      header: 'Name',
+      sortKey: 'name',
+      render: (item) => (
+        <Link to={detailPath(item)} state={{ librarySearch }}>
+          {displayName(item)}
+        </Link>
+      ),
+    },
+    {
+      key: 'kind',
+      header: 'Kind',
+      sortKey: 'kind',
+      render: (item) => {
+        const kind = kindText(item)
+        return (
+          <span className="font-mono">
+            {kind.main}
+            {kind.sub !== null ? (
+              <span className="text-ink-muted"> {kind.sub}</span>
+            ) : null}
+          </span>
+        )
+      },
+    },
+    {
+      key: 'identifier',
+      header: 'Identifier',
+      render: (item) => <span className="font-mono">{item.identifier}</span>,
+    },
+    {
+      key: 'revisionId',
+      header: 'Revision',
+      render: (item) => (
+        <span className="font-mono">{revisionText(item.revisionId)}</span>
+      ),
+    },
+    {
+      key: 'targets',
+      header: 'Targets',
+      render: (item) => (
+        <span className="flex flex-col">
+          <span className="font-mono">{targetsText(item)}</span>
+          <span className="font-mono text-xs text-ink-muted">
+            {deploymentText(item)}
+          </span>
+          <Link
+            to={detailPath(item)}
+            state={{ librarySearch, openDeliveryEvidence: true }}
+            aria-label={`Delivery evidence for ${displayName(item)}`}
+          >
+            Delivery evidence
+          </Link>
+        </span>
+      ),
+    },
+    {
+      key: 'id',
+      header: 'Groups',
+      render: (item) => <ConfigurationGroups item={item} cohorts={groups} />,
+    },
+    {
+      key: 'layerAssignments',
+      header: 'Assigned to',
+      render: (item) => assignedText(item),
+    },
+    {
+      key: 'worst',
+      header: 'State',
+      sortKey: 'state',
+      render: (item) => (
+        <StatusWord status={statusWord(item.worst)} note={stateNote(item)} />
+      ),
+    },
+    {
+      key: 'updatedAt',
+      header: 'Updated',
+      sortKey: 'updated',
+      initialDirection: 'descending',
+      render: (item) => (
+        <Timestamp value={{ kind: 'rfc3339', value: item.updatedAt }} />
+      ),
+    },
+  ]
+}
+
+export function ConfigurationLibraryView({
+  state,
+  onRetry,
+  onImported,
+  canImport,
+  canReadProfileTools,
+}: {
+  readonly state: LoadState
+  readonly onRetry: () => void
+  readonly onImported?: () => void
+  readonly canImport?: boolean
+  readonly canReadProfileTools?: boolean
+}) {
+  const [parameters, setParameters] = useSearchParams()
+  const view = libraryViewFromParameters(parameters)
+  const location = useLocation()
+  const navigationType = useNavigationType()
+  const filterWriter = useId()
+  const [searchLocation, setSearchLocation] = useState(location.key)
+  const [query, setQuery] = useState(view.search)
+  if (location.key !== searchLocation) {
+    setSearchLocation(location.key)
+    // A delayed acknowledgement of our own edit must not rewind typing.
+    if (navigationType !== 'REPLACE' || location.state !== filterWriter) {
+      setQuery(view.search)
+    }
+  }
+  const update = (change: Partial<LibraryView>) => {
+    if (change.search !== undefined) setQuery(change.search)
+    setParameters(
+      libraryViewParameters(parameters, { ...view, search: query, ...change }),
+      { replace: true, state: filterWriter },
+    )
+  }
+  const loaded =
+    state.kind === 'loaded' && state.library.items.length > 0
+      ? state.library
+      : null
+  const rows = loaded === null ? [] : libraryRows(loaded.items, view)
+  return (
+    <ListPage
+      eyebrow="Library"
+      title="Configuration"
+      description="Profiles and declarations with assignment totals and links to delivery evidence."
+      actions={
+        <ConfigurationHeaderActions
+          canImport={canImport}
+          onImported={onImported}
+        />
+      }
+      filters={
+        loaded === null ? undefined : (
+          <LibraryFilters
+            query={query}
+            view={view}
+            shown={rows.length}
+            total={loaded.items.length}
+            onChange={update}
+          />
+        )
+      }
+    >
+      {state.kind === 'loaded' && state.stale ? (
+        <p role="alert" className="px-6 text-sm">
+          <StatusWord status="warn" /> Refresh failed. Showing the last
+          successful read.{' '}
+          <Button variant="secondary" onClick={onRetry}>
+            Try again
+          </Button>
+        </p>
+      ) : null}
+      {state.kind === 'loading' ? (
+        <DataLoadingState label="Loading configuration" rows={3} />
+      ) : state.kind === 'failed' ? (
+        <section
+          className="flex flex-col gap-3 px-6 py-8"
+          aria-label="Configuration list error"
+        >
+          <ErrorState
+            title="The configuration list could not be loaded"
+            message="Nothing was changed. Try again in a moment; if it keeps failing, check System for server health."
+            action={
+              <Button variant="secondary" onClick={onRetry}>
+                Try again
+              </Button>
+            }
+          />
+        </section>
+      ) : loaded === null ? (
+        <section className="flex flex-col gap-3 px-6 py-8" aria-label="Empty">
+          <p>
+            No configuration yet. Build a declaration or profile from
+            Apple&apos;s schema, or import a profile you already have, then
+            assign it to a Fleet group.
+          </p>
+          <div>
+            <Button variant="secondary" href="/library/configuration/new">
+              New configuration
+            </Button>
+          </div>
+        </section>
+      ) : (
+        <LoadedLibrary
+          library={loaded}
+          librarySearch={location.search}
+          rows={rows}
+          sort={view.sort}
+          onSortChange={(sort) => update({ sort })}
+        />
+      )}
+      <div className="flex flex-wrap gap-4 px-6 py-3 text-sm">
+        <Link className="ui-inline-link" to={consoleHref('mdm-declarations')}>
+          Declaration diagnostics
+        </Link>
+        {canReadProfileTools ? (
+          <Link className="ui-inline-link" to="/library/configuration/import">
+            Profile history and policy tools
+          </Link>
+        ) : null}
+      </div>
+    </ListPage>
+  )
+}
+
+function LibraryFilters({
+  query,
+  view,
+  shown,
+  total,
+  onChange,
+}: {
+  readonly query: string
+  readonly view: LibraryView
+  readonly shown: number
+  readonly total: number
+  readonly onChange: (change: Partial<LibraryView>) => void
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <label className="sr-only" htmlFor="configuration-search">
+        Search configurations
+      </label>
+      <Input
+        id="configuration-search"
+        className="font-mono"
+        placeholder="Search name or identifier   /"
+        value={query}
+        onChange={(event) => onChange({ search: event.target.value })}
+      />
+      <div className="flex flex-wrap" role="group" aria-label="Kind">
+        {kindFilters.map((option) => (
+          <PublishedButton
+            key={option}
+            type="button"
+            size="sm"
+            variant={view.kind === option ? 'secondary' : 'ghost'}
+            aria-pressed={view.kind === option}
+            onClick={() => onChange({ kind: option })}
+          >
+            {option}
+          </PublishedButton>
+        ))}
+      </div>
+      <label className="sr-only" htmlFor="configuration-state">
+        State filter
+      </label>
+      <NativeSelect
+        id="configuration-state"
+        value={view.state ?? ''}
+        onChange={(event) =>
+          onChange({
+            state:
+              stateFilters.find((word) => word === event.target.value) ?? null,
+          })
+        }
+      >
+        <option value="">Every state</option>
+        {stateFilters.map((word) => (
+          <option key={word} value={word}>
+            {word}
+          </option>
+        ))}
+      </NativeSelect>
+      <span className="ml-auto font-mono text-xs text-ink-muted">
+        {libraryCountText(shown, total, view.sort)}
+      </span>
+    </div>
+  )
+}
+
+function LoadedLibrary({
+  library,
+  librarySearch,
+  rows,
+  sort,
+  onSortChange,
+}: {
+  readonly library: Library
+  readonly librarySearch: string
+  readonly rows: readonly LibraryItem[]
+  readonly sort: TableSort<LibrarySortKey>
+  readonly onSortChange: (sort: TableSort<LibrarySortKey>) => void
+}) {
+  const { state: groups } = useAssignedGroups()
+  return (
+    <>
+      <StatStrip stats={statCells(libraryStats(library.items))} />
+      {library.status === 'partial' ? (
+        <p role="status" className="px-6 py-2 text-sm">
+          <StatusWord status="warn" note="partial" />
+        </p>
+      ) : null}
+      <Table
+        caption="Configurations"
+        columns={libraryColumns(groups, librarySearch)}
+        rows={rows}
+        rowKey={(item) => `${item.kind}:${item.id}`}
+        sort={sort}
+        onSortChange={onSortChange}
+      />
+      <p className="m-0 px-6 py-3 text-sm text-ink-muted">
+        Target and delivery totals read{' '}
+        <Timestamp value={{ kind: 'rfc3339', value: library.readAt }} />. Open
+        Delivery evidence on a row to see device reports. Totals are not an
+        inventory of installed profiles.
+      </p>
+    </>
+  )
+}
+
+export function useLibrary(configurationId?: string) {
+  const [state, setState] = useState<LoadState>({ kind: 'loading' })
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    const controller = new AbortController()
+    const request =
+      configurationId === undefined
+        ? readLibrary(controller.signal)
+        : readLibraryEntry(configurationId, controller.signal)
+    request
+      .then((library) => {
+        if (!controller.signal.aborted) setState({ kind: 'loaded', library })
+      })
+      .catch(() => {
+        if (!controller.signal.aborted)
+          setState((current) =>
+            current.kind === 'loaded'
+              ? { ...current, stale: true }
+              : { kind: 'failed' },
+          )
+      })
+    return () => controller.abort()
+  }, [attempt, configurationId])
+  const refresh = useCallback(() => setAttempt((value) => value + 1), [])
+  const retry = useCallback(() => {
+    setState({ kind: 'loading' })
+    refresh()
+  }, [refresh])
+  return { state, retry, refresh }
+}
+
+export function ConfigurationLibraryPage() {
+  const { hasCapability } = useCapabilities()
+  if (!hasCapability(configurationReadCapability))
+    return <NoConfigurationPermission />
+  return <LibraryRoute />
+}
+
+function LibraryRoute() {
+  const { hasCapability } = useCapabilities()
+  const { state, retry, refresh } = useLibrary()
+  return (
+    <ConfigurationLibraryView
+      state={state}
+      onRetry={state.kind === 'loaded' ? refresh : retry}
+      onImported={refresh}
+      canImport={hasCapability('software.manage')}
+      canReadProfileTools={hasCapability('operations.read')}
+    />
+  )
+}

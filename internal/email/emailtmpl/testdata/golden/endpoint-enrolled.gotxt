@@ -1,0 +1,13 @@
+endpoint-enrolled status
+
+endpoint-enrolled summary
+
+Object: endpoint-enrolled-object
+Occurred: 30 Aug 2026, 12:00 UTC
+
+Review endpoint-enrolled: https://control.example.test/endpoint-enrolled
+
+No state was changed by this notification.
+
+Sent by the BrewMDM control plane at https://control.example.test.
+

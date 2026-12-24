@@ -1,0 +1,33 @@
+{
+  "id": "t-07-passcode-policy-ios",
+  "rows": [
+    "T-07"
+  ],
+  "description": "Legacy passcode policy payload.",
+  "kind": "profile",
+  "target": {
+    "os": "iOS",
+    "osVersion": "26.4",
+    "channel": "device",
+    "enrollment": "supervised",
+    "scope": "system",
+    "platform": "ios",
+    "modelFamily": "iPhone",
+    "supervisionKnown": true,
+    "supervised": true,
+    "ade": false
+  },
+  "payloads": [
+    {
+      "type": "com.apple.mobiledevice.passwordpolicy",
+      "content": {
+        "forcePIN": true,
+        "minLength": 6,
+        "allowSimple": false,
+        "requireAlphanumeric": true,
+        "maxFailedAttempts": 10
+      }
+    }
+  ],
+  "expect": "accept"
+}

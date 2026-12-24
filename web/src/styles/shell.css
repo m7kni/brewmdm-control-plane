@@ -1,0 +1,662 @@
+.console-application {
+  min-height: 100vh;
+  background: var(--color-bg-canvas);
+}
+
+.app-shell__skip-link {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 50;
+  padding: var(--space-2) var(--space-3);
+  color: var(--color-fg-on-accent);
+  background: var(--color-bg-accent);
+  border-radius: var(--radius-control);
+  transform: translateY(calc(var(--space-16) * -1));
+}
+
+.app-shell__skip-link:focus {
+  transform: translateY(var(--space-2));
+}
+
+.appearance-control__heading {
+  margin: 0;
+  padding-inline: var(--space-3);
+  color: var(--color-fg-muted);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-2xs);
+  font-weight: var(--font-weight-semibold);
+  letter-spacing: var(--tracking-label);
+  line-height: 1.4;
+}
+
+.appearance-control__option {
+  display: inline-flex;
+  flex: 1 1 0;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+  min-height: var(--space-8);
+  padding: var(--space-1) var(--space-2);
+  color: var(--color-fg-soft);
+  background: transparent;
+  border: var(--console-hairline) solid transparent;
+  border-radius: var(--radius-control);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-regular);
+  line-height: 1.45;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.console-navigation__tabs {
+  margin: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.console-navigation__tab-list {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: var(--space-4);
+  width: max-content;
+  min-width: 100%;
+  padding: 0;
+  margin: 0;
+  border-bottom: var(--console-hairline) solid var(--color-border-default);
+  list-style: none;
+}
+
+.console-navigation__tab-link {
+  position: relative;
+  display: inline-flex;
+  padding: var(--space-1) var(--space-1)
+    calc(var(--space-2) + var(--space-1) / 2);
+  color: var(--color-fg-soft);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-regular);
+  line-height: 1.5;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+/* Keep the whole outline inside the horizontal scrollport, including at its ends. */
+.console-navigation__tabs .console-navigation__tab-link:focus-visible {
+  outline: var(--console-focus-width) solid var(--color-bg-accent);
+  outline-offset: calc(-1 * var(--console-focus-width));
+  border-radius: var(--radius-control);
+}
+
+.console-navigation__tab-link:hover,
+.console-navigation__tab-link--active,
+.console-navigation__tab-link--active:hover {
+  color: var(--color-bg-accent);
+}
+
+.console-navigation__tab-link--active {
+  font-weight: var(--font-weight-medium);
+}
+
+[data-theme='dark'] .console-navigation__tab-link:hover,
+[data-theme='dark'] .console-navigation__tab-link--active,
+[data-theme='dark'] .console-navigation__tab-link--active:hover {
+  color: var(--color-fg-default);
+}
+
+.console-navigation__tab-link--active::after {
+  position: absolute;
+  right: 0;
+  bottom: calc(var(--console-hairline) * -1);
+  left: 0;
+  height: calc(var(--console-hairline) * 2);
+  background: var(--color-bg-accent);
+  content: '';
+}
+
+.appearance-control {
+  display: grid;
+  flex: 0 0 auto;
+  gap: var(--space-2);
+  padding: var(--space-4);
+  border-top: var(--console-hairline) solid var(--color-border-default);
+}
+
+.appearance-control__options {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.platform-health-banner {
+  display: flex;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  margin-block-end: var(--space-4);
+  color: var(--color-status-warn);
+  background: var(--console-status-warn-bg);
+  border: var(--console-hairline) solid currentcolor;
+  border-radius: var(--radius-control);
+}
+
+.platform-health-banner__dismiss {
+  align-self: flex-start;
+  margin-inline-start: auto;
+  padding: calc(var(--space-1) / 2) var(--space-2);
+  color: inherit;
+  background: transparent;
+  border: var(--console-hairline) solid currentcolor;
+  border-radius: var(--radius-control);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-regular);
+  line-height: 1.45;
+  cursor: pointer;
+}
+
+.platform-health-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--row-table);
+  color: var(--color-fg-default);
+  border-radius: var(--radius-control);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.platform-health-pill:hover {
+  background: var(--color-bg-selected);
+}
+
+.platform-health-pill__note {
+  color: var(--color-fg-muted);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-regular);
+  line-height: 1.45;
+}
+
+.console-breadcrumbs {
+  padding-block-end: var(--space-2);
+}
+
+.console-breadcrumbs__list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  padding: 0;
+  margin: 0;
+  color: var(--color-fg-muted);
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-regular);
+  line-height: 1.45;
+  list-style: none;
+}
+
+.console-breadcrumbs__item + .console-breadcrumbs__item::before {
+  margin-inline-end: var(--space-1);
+  content: '/';
+}
+
+.console-breadcrumbs__item a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.console-breadcrumbs__item a:hover {
+  color: var(--color-fg-default);
+  text-decoration: underline;
+}
+
+.console-breadcrumbs__item [aria-current='page'] {
+  color: var(--color-fg-default);
+}
+
+.platform-health-banner h2,
+.platform-health-banner ul {
+  margin: 0;
+}
+
+.platform-health-banner h2 {
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.5;
+}
+
+.platform-health-banner ul {
+  padding-inline-start: var(--space-5);
+}
+
+.platform-health-banner a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: var(--space-1);
+}
+
+.session-menu {
+  color: var(--color-fg-on-inverse);
+}
+
+.session-menu__summary {
+  display: grid;
+  gap: calc(var(--space-1) / 2);
+  padding: var(--space-3) var(--space-5);
+  cursor: pointer;
+}
+
+.session-menu__identity {
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
+  line-height: 1.5;
+}
+
+.session-menu__role,
+.session-menu__address,
+.session-menu__expiry,
+.session-menu__warning {
+  margin: 0;
+  font-family: var(--font-family-sans);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-regular);
+  line-height: 1.45;
+}
+
+.session-menu__role,
+.session-menu__address,
+.session-menu__expiry {
+  color: var(--color-fg-on-inverse);
+}
+
+.session-menu__content {
+  display: grid;
+  gap: var(--space-2);
+  padding: 0 var(--space-5) var(--space-4);
+}
+
+.session-menu__address {
+  overflow-wrap: anywhere;
+}
+
+.session-menu__warning {
+  padding: var(--space-2);
+  color: var(--color-status-warn);
+  background: var(--console-status-warn-bg);
+  border-radius: var(--radius-control);
+}
+
+.session-menu__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* The shared frame owns the rail, gutters and scrolling workspace. The
+   session panel still lives in the console's modal sheet on narrow screens. */
+.console-v2-shell {
+  --console-content-gutter: var(--space-6);
+  --console-form-measure: 42rem;
+}
+
+.console-v2-shell > div > header > button[aria-controls] {
+  display: none;
+}
+
+.console-v2-shell__mark {
+  flex: none;
+}
+
+.console-v2-shell main:focus-visible {
+  outline-offset: calc(-1 * var(--console-focus-width));
+}
+
+/* Title and one line of description, whether or not a page has one, so the
+   tabs stay at the same height from page to page. */
+.console-v2-shell__section-heading {
+  --console-description-lines: 1;
+  margin-block-end: var(--space-3);
+}
+
+.console-v2-shell__section-heading .console-page-header {
+  min-block-size: calc(
+    var(--space-12) + var(--console-description-lines) * 1.5em + var(--space-1)
+  );
+  align-content: flex-start;
+  align-items: flex-start;
+}
+
+.console-v2-shell__section-heading .console-page-header__description {
+  display: -webkit-box;
+  max-width: none;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--console-description-lines);
+}
+
+.console-v2-shell__page-actions:not(:empty) {
+  margin-block-start: var(--space-3);
+}
+
+/* Buttons that fit on one row sit at the right. A longer set takes the whole
+   width and reads from the left. */
+.console-v2-shell__page-actions .console-page-header__actions {
+  width: fit-content;
+  max-width: 100%;
+  margin-inline-start: auto;
+}
+
+@media (max-width: 63.99rem) {
+  .console-v2-shell__section-heading {
+    --console-description-lines: 2;
+  }
+}
+
+@media (max-width: 39.99rem) {
+  .console-v2-shell__section-heading {
+    --console-description-lines: 3;
+  }
+
+  /* A shortcut hint means nothing on a touch screen, and without it the
+     header controls fit one row. */
+  .console-v2-shell [data-slot='app-shell-search'] kbd {
+    display: none;
+  }
+
+  /* The page heading below already says where this is, and the section name
+     would push the controls onto a second row. */
+  .console-v2-shell > div > header > span {
+    display: none;
+  }
+}
+
+.console-v2-shell__content {
+  min-width: 0;
+  max-width: var(--console-content-max);
+  margin-inline: auto;
+}
+
+.console-v2-shell__content[data-workspace='table'] {
+  max-width: none;
+}
+
+.console-v2-shell__content[data-workspace='form'] {
+  max-width: var(--console-form-measure);
+  margin-inline-start: 0;
+}
+
+.console-v2-shell--dashboard .platform-health-banner {
+  /* Keep the text on the heading edge at every width. Only the icon
+     and border extend into the shared shell's existing side padding. */
+  min-width: 0;
+  margin-inline: calc(
+    max(0%, (100% - var(--console-content-max)) / 2) -
+      var(--console-content-gutter)
+  );
+  display: grid;
+  grid-template-columns:
+    calc(var(--console-content-gutter) - var(--console-hairline))
+    minmax(0, 1fr) auto;
+  column-gap: 0;
+  padding-inline-start: 0;
+}
+
+.console-v2-shell--dashboard .platform-health-banner > svg {
+  max-inline-size: 100%;
+  justify-self: center;
+}
+
+.console-v2-shell--dashboard .platform-health-banner ul {
+  padding-inline-start: 0;
+}
+
+.console-v2-shell--dashboard .platform-health-banner__dismiss {
+  margin-inline-start: var(--space-3);
+}
+
+.console-v2-shell [data-slot='app-shell-sidebar-footer'] {
+  flex-shrink: 0;
+}
+
+.console-v2-shell
+  [data-slot='app-shell-sidebar-footer']
+  > #console-session-panel {
+  display: contents;
+}
+
+:is(.console-v2-shell, .console-v2-shell__drawer) .appearance-control {
+  padding: var(--space-2) var(--space-4);
+  border-top: 0;
+}
+
+:is(.console-v2-shell > div > aside, .console-v2-shell__drawer) {
+  --console-session-inset: var(--space-3);
+  color: var(--color-fg-on-nav);
+  background: var(--color-bg-nav);
+}
+:is(.console-v2-shell > div > aside, .console-v2-shell__drawer)
+  :is(
+    nav a,
+    .session-menu,
+    .session-menu__role,
+    .session-menu__address,
+    .session-menu__expiry,
+    .appearance-control__heading,
+    .appearance-control__option
+  ) {
+  color: var(--color-fg-on-nav);
+}
+:is(.console-v2-shell > div > aside, .console-v2-shell__drawer)
+  :is(nav a[aria-current='page'], .appearance-control__option--selected) {
+  color: var(--color-fg-on-nav-selected);
+  background: var(--color-bg-nav-selected);
+}
+:is(.console-v2-shell > div > aside, .console-v2-shell__drawer) :focus-visible {
+  outline-color: var(--color-bg-nav-selected);
+}
+:is(.console-v2-shell > div > aside, .console-v2-shell__drawer)
+  :is(.session-menu__summary, .session-menu__content, .appearance-control) {
+  padding: var(--space-2) var(--console-session-inset);
+}
+/* Keep the account controls on the nav surface until the shared components
+   provide an on-nav variant. */
+:is(.console-v2-shell > div > aside, .console-v2-shell__drawer)
+  .session-menu__actions
+  > button {
+  color: var(--color-fg-on-nav);
+  background: transparent;
+  border-color: var(--color-bg-nav-selected);
+}
+:is(.console-v2-shell > div > aside, .console-v2-shell__drawer)
+  .session-menu__actions
+  > button:not(:disabled):hover {
+  background: color-mix(in srgb, var(--color-bg-nav-selected) 15%, transparent);
+}
+:is(.console-v2-shell > div > aside, .console-v2-shell__drawer)
+  .session-menu__actions
+  > button:disabled {
+  opacity: 0.5;
+}
+:is(.console-v2-shell > div > aside, .console-v2-shell__drawer)
+  .appearance-control__option {
+  min-width: 0;
+  min-height: var(--row-quiet);
+  padding-inline: var(--space-1);
+}
+:is(.console-v2-shell > div > aside, .console-v2-shell__drawer)
+  .appearance-control__option:hover {
+  text-decoration: underline;
+}
+
+.console-v2-shell__menu-trigger {
+  display: none;
+  color: var(--color-fg-default);
+  background: var(--color-bg-raised);
+  border: var(--console-hairline) solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+}
+
+.console-v2-shell__drawer {
+  position: fixed;
+  display: flex;
+  flex-direction: column;
+  inset-block: 0;
+  inset-inline-start: 0;
+  height: 100dvh;
+  width: calc(var(--space-16) * 4 + var(--space-8));
+  max-width: 100vw;
+  padding: var(--space-4);
+  overflow-y: auto;
+  color: var(--color-fg-on-nav);
+}
+
+.console-v2-shell__drawer
+  :is([data-slot='sheet-title'], [data-slot='sheet-close']) {
+  color: var(--color-fg-on-nav);
+}
+
+.console-v2-shell__drawer [data-slot='sheet-close']:hover {
+  color: var(--color-fg-on-nav-selected);
+  background: var(--color-bg-nav-selected);
+}
+
+.console-v2-shell__drawer nav {
+  display: grid;
+}
+
+.console-v2-shell__drawer nav a {
+  display: flex;
+  border-radius: var(--radius-control);
+  align-items: center;
+  min-height: calc(var(--space-8) + var(--space-3));
+  gap: var(--space-2);
+  padding-inline: var(--space-4);
+  color: var(--color-fg-on-nav);
+}
+
+/* Elevated mode (issue 1550): the open step-up window in the sidebar. */
+.elevated-mode {
+  display: grid;
+  gap: var(--space-1);
+  margin: var(--space-2) 0;
+  /* Count the panel border as part of the neighbouring session menu's inset. */
+  padding: var(--space-2)
+    calc(var(--console-session-inset, var(--space-4)) - var(--console-hairline));
+  border: var(--console-hairline) solid var(--color-bg-accent);
+  border-radius: var(--radius-container);
+  background: var(--color-bg-hover);
+}
+
+.elevated-mode__title {
+  margin: 0;
+  color: var(--color-fg-default);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-2xs);
+  letter-spacing: var(--tracking-label);
+}
+
+.elevated-mode__remaining {
+  margin: 0;
+  color: var(--color-fg-soft);
+  font-size: var(--font-size-xs);
+}
+
+.sign-in-page {
+  display: grid;
+  min-height: 100vh;
+  align-content: center;
+  justify-content: center;
+  grid-template-columns: minmax(0, 28rem);
+  padding: var(--space-4);
+}
+
+/* The mark is drawn for the navigation surface, dark in both themes. */
+.sign-in-page__brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--color-bg-nav);
+  border-radius: var(--radius-control);
+  color: var(--color-fg-on-nav);
+  font-weight: var(--font-weight-semibold);
+}
+
+.step-up-complete,
+.sign-in-error {
+  padding: var(--space-5);
+}
+
+.step-up-cancellation-notice,
+.ui-copy-notice {
+  position: fixed;
+  inset-block-end: var(--space-4);
+  inset-inline-end: var(--space-4);
+  z-index: 50;
+  max-width: calc(100vw - 2 * var(--space-4));
+}
+
+/* Above a drawer, which covers the page at 100. */
+.ui-copy-notice {
+  z-index: 110;
+}
+
+.step-up-cancellation-notice .ui-toast,
+.ui-copy-notice .ui-toast {
+  max-width: 100%;
+}
+
+.console-v2-shell__micro-label {
+  margin: var(--space-3) 0 var(--space-1);
+  color: var(--color-fg-on-nav);
+  font-family: var(--font-family-mono);
+  font-size: var(--font-size-2xs);
+  letter-spacing: var(--tracking-label);
+}
+
+@media (width < 56rem) {
+  .console-v2-shell > div > aside {
+    display: none;
+  }
+
+  .console-v2-shell__menu-trigger {
+    display: grid;
+    width: calc(var(--space-8) + var(--space-3));
+    height: calc(var(--space-8) + var(--space-3));
+    place-items: center;
+  }
+
+  .console-v2-shell {
+    --console-content-gutter: var(--space-4);
+  }
+
+  .console-navigation__tabs--wrap {
+    overflow: visible;
+  }
+
+  .console-navigation__tabs--wrap .console-navigation__tab-list {
+    width: auto;
+    flex-wrap: wrap;
+    row-gap: var(--space-1);
+  }
+
+  .platform-health-pill__note {
+    display: none;
+  }
+
+  .console-v2-shell > div > header {
+    flex-wrap: wrap;
+    row-gap: var(--space-1);
+  }
+}
+
+.console-v2-shell [data-slot='app-shell-search'] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}

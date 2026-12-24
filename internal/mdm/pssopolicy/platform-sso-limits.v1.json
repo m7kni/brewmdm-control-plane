@@ -1,0 +1,8 @@
+{
+  "challengeSeconds": 1800,
+  "secretBytes": 32,
+  "urlBytes": 2048,
+  "pinCertificates": 16,
+  "profiles": 64,
+  "identifierBytes": 255
+}

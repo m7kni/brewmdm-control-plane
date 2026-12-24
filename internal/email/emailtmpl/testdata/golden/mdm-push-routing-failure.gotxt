@@ -1,0 +1,13 @@
+mdm-push-routing-failure status
+
+mdm-push-routing-failure summary
+
+Object: mdm-push-routing-failure-object
+Occurred: 30 Aug 2026, 12:00 UTC
+
+Review mdm-push-routing-failure: https://control.example.test/mdm-push-routing-failure
+
+No state was changed by this notification.
+
+Sent by the BrewMDM control plane at https://control.example.test.
+

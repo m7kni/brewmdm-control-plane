@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <title>Search recents fixture</title>
+  <div id="root"></div>
+  <script type="module">
+    import { createElement, useEffect, useState } from 'react'
+    import { createRoot } from 'react-dom/client'
+    import { MemoryRouter } from 'react-router'
+    import { CapabilityProvider } from '../../auth/CapabilityContext.tsx'
+    import { GlobalSearchPalette } from './GlobalSearchPalette.tsx'
+
+    const capabilities = ['fleet.read']
+    const sessionIdentity = { userId: 'fixture-operator' }
+    const freshResult = {
+      kind: 'device',
+      id: 'fixture-endpoint',
+      label: 'Current fixture endpoint',
+      description: 'FIXTURE-CURRENT-SERIAL',
+      href: '/devices/fixture-endpoint',
+    }
+
+    function Fixture() {
+      const [scope, setScope] = useState('fleet')
+      const [selection, setSelection] = useState('')
+      useEffect(() => {
+        const update = (event) => setScope(event.detail)
+        window.addEventListener('fixture-scope', update)
+        return () => window.removeEventListener('fixture-scope', update)
+      }, [])
+      return createElement(
+        MemoryRouter,
+        null,
+        createElement('div', { 'data-testid': 'selection' }, selection),
+        createElement(
+          CapabilityProvider,
+          {
+            role: 'operator',
+            ownerAuthority: false,
+            sessionIdentity,
+            capabilities,
+            // Both a group scope and an explicitly empty scope carry this flag.
+            deviceGroupScoped: scope !== 'fleet',
+          },
+          createElement(GlobalSearchPalette, {
+            navigate: setSelection,
+            search: async (query) => ({
+              results:
+                scope === 'group' && query === 'Current fixture endpoint'
+                  ? [freshResult]
+                  : [],
+              unavailable: [],
+            }),
+          }),
+        ),
+        createElement('div', { 'data-testid': 'scope' }, scope),
+      )
+    }
+
+    createRoot(document.getElementById('root')).render(createElement(Fixture))
+  </script>
+</html>

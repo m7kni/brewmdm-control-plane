@@ -1,0 +1,49 @@
+.console-list-page:has(.fleet-certificate-filters) {
+  gap: var(--space-3);
+}
+
+.fleet-certificate-filters,
+.fleet-certificate-warning {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.fleet-certificate-filters {
+  align-items: end;
+}
+
+.fleet-certificate-filters label {
+  display: grid;
+  gap: var(--space-1);
+  font-size: var(--font-size-sm);
+}
+
+.fleet-certificate-filters input {
+  inline-size: 16ch;
+}
+
+.fleet-certificate-warning {
+  align-self: center;
+  font-size: var(--font-size-sm);
+}
+
+.fleet-certificate-references summary {
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.fleet-certificate-references dl {
+  margin: var(--space-2) 0;
+}
+
+.fleet-certificate-references dd {
+  margin-inline-start: 0;
+}
+
+.fleet-certificate-references > :not(summary) {
+  max-inline-size: 24ch;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

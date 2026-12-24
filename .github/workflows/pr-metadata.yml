@@ -1,0 +1,96 @@
+name: PR metadata
+
+# Pull request metadata checks, kept apart from the heavy CI workflow. They rerun on
+# opened, reopened and synchronize. Edits and draft changes leave checks running.
+# The required check is pr-metadata-success. The workflow name must differ from CI's
+# because the hub reusables key their own cancellation groups on github.workflow.
+run-name: PR ${{ github.event.pull_request.number }} metadata
+
+on:
+  pull_request:
+    types: [opened, reopened, synchronize]
+
+permissions:
+  contents: read
+
+# Distinct from the hub reusables' own groups.
+concurrency:
+  group: pr-meta-caller-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  # Every pull request closes issues with an evidence row per acceptance
+  # criterion, says "Refs #N", or says "Task: none, <reason>". Renovate's prFooter supplies that line on dependency PRs.
+  # The job id stays ac-evidence: the tracker reads the check run named
+  # "ac-evidence / Acceptance evidence".
+  ac-evidence:
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    uses: rknightion/.github/.github/workflows/ac-evidence.yml@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0
+    with:
+      enforce-all-prs: true
+      runs-on: ubuntu-24.04
+      harden: false
+
+  # zizmor fails a pull request on any finding and annotates it, without a
+  # SARIF upload, so the job needs no write permission. It runs here through the
+  # hub's metadata workflow with that one check on; ac-evidence stays above.
+  zizmor:
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    uses: rknightion/.github/.github/workflows/pr-metadata.yml@282c2e532e9f25650b5e4e9d45ccd67b64c02fab # v1.64.2
+    with:
+      runs-on: ubuntu-24.04
+      check-privacy: false
+      check-actionlint: false
+      check-zizmor: true
+
+  # The metadata check a ruleset can require. Every job must succeed; a skipped
+  # or cancelled dependency fails it.
+  pr-metadata-success:
+    name: pr-metadata-success
+    needs: [ac-evidence, zizmor]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    steps:
+      # The Backlog.md board is frozen history since the move to GitHub issues. A pull request
+      # may delete files under backlog/ (or move them out of it), never add or change one there.
+      # Folded in from its own job (a runner start for a few seconds of shell): it runs even when
+      # a needed job failed, so one run reports both, and a failure here fails the sentinel.
+      # Reads the file list from the API, so no pull request code is checked out.
+      - name: Refuse additions and changes under backlog/
+        if: ${{ always() }}
+        timeout-minutes: 3
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          files() {
+            timeout -k 5 60 gh api --paginate "repos/$GH_REPO/pulls/$PR/files" \
+            --jq '.[] | select(.filename | startswith("backlog/")) | select(.status != "removed") | "\(.status) \(.filename)"'
+          }
+          touched=$(files) || touched=$(files)
+          if [ -n "$touched" ]; then
+            echo "backlog/ is frozen: work is tracked in GitHub issues. Only deletions may touch it."
+            printf '%s\n' "$touched"
+            exit 1
+          fi
+          echo "No additions or changes under backlog/."
+      - name: Require every job to succeed
+        if: ${{ always() }}
+        env:
+          EVIDENCE: ${{ needs.ac-evidence.result }}
+          ZIZMOR: ${{ needs.zizmor.result }}
+        run: |
+          if [ "$EVIDENCE" != "success" ] || [ "$ZIZMOR" != "success" ]; then
+            echo "evidence=$EVIDENCE zizmor=$ZIZMOR (all must succeed)"
+            exit 1
+          fi

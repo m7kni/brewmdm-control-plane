@@ -1,0 +1,13 @@
+group-member-left status
+
+group-member-left summary
+
+Object: group-member-left-object
+Occurred: 30 Aug 2026, 12:00 UTC
+
+Review group-member-left: https://control.example.test/group-member-left
+
+No state was changed by this notification.
+
+Sent by the BrewMDM control plane at https://control.example.test.
+

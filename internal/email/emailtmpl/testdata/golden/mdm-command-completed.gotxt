@@ -1,0 +1,13 @@
+mdm-command-completed status
+
+mdm-command-completed summary
+
+Object: mdm-command-completed-object
+Occurred: 30 Aug 2026, 12:00 UTC
+
+Review mdm-command-completed: https://control.example.test/mdm-command-completed
+
+No state was changed by this notification.
+
+Sent by the BrewMDM control plane at https://control.example.test.
+

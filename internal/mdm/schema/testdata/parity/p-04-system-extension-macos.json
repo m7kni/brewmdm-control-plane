@@ -1,0 +1,34 @@
+{
+  "id": "p-04-system-extension-macos",
+  "rows": [
+    "P-04"
+  ],
+  "description": "System extension policy as authored in a custom profile: override flag and the allowed-extensions dictionary.",
+  "kind": "profile",
+  "target": {
+    "os": "macOS",
+    "osVersion": "26.4",
+    "channel": "device",
+    "enrollment": "supervised",
+    "scope": "system",
+    "platform": "macos",
+    "modelFamily": "Mac",
+    "supervisionKnown": true,
+    "supervised": true,
+    "ade": false
+  },
+  "payloads": [
+    {
+      "type": "com.apple.system-extension-policy",
+      "content": {
+        "AllowUserOverrides": true,
+        "AllowedSystemExtensions": {
+          "EXAMPLETEAM": [
+            "com.example.parity.extension"
+          ]
+        }
+      }
+    }
+  ],
+  "expect": "accept"
+}

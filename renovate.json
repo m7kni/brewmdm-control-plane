@@ -1,0 +1,169 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "prFooter": "Task: none, dependency update",
+  "gitIgnoredAuthors": [
+    "268667784+rknightion-renovate[bot]@users.noreply.github.com",
+    "rknightion-renovate[bot]@users.noreply.github.com",
+    "314405621+rknightion-token-broker[bot]@users.noreply.github.com"
+  ],
+  "packageRules": [
+    {
+      "description": "The protocol revision moves only through the three-repository lockstep cut.",
+      "matchPackageNames": [
+        "github.com/m7kni/brewmdm-protocol/go"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "OpenTelemetry Go modules release in lockstep.",
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchPackageNames": [
+        "go.opentelemetry.io/**"
+      ],
+      "groupName": "opentelemetry"
+    },
+    {
+      "description": "Prometheus Go modules release in lockstep.",
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchPackageNames": [
+        "github.com/prometheus/**"
+      ],
+      "groupName": "prometheus"
+    },
+    {
+      "description": "golangci-lint, sqlc and actionlint come from the runner image where it carries them, and ci.yml asserts the justfile pin against the binary on PATH, so a bump can stay red until the image has been rebuilt. That can be days behind, so these are grouped and labelled on their own rather than landing in a mixed PR nobody can merge. No matchUpdateTypes here on purpose, so a major bump still arrives labelled and explained even though it is not automerged.",
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchFileNames": [
+        "justfile",
+        "scripts/cloud-environment-setup.sh"
+      ],
+      "matchDepNames": [
+        "github.com/golangci/golangci-lint/v2",
+        "github.com/sqlc-dev/sqlc",
+        "github.com/rhysd/actionlint"
+      ],
+      "groupName": "runner-image tools",
+      "labels": [
+        "runner-image"
+      ]
+    },
+    {
+      "description": "Automerge the routine runner-image tool bumps; majors stay manual. rebaseWhen is behind-base-branch because the PR is expected to sit red while the image catches up, and nothing reruns its checks on its own: Renovate will not merge a red branch, and a run that failed the version assertion stays failed until something pushes to the branch. Rebasing when main moves is that something.",
+      "matchManagers": [
+        "custom.regex"
+      ],
+      "matchFileNames": [
+        "justfile",
+        "scripts/cloud-environment-setup.sh"
+      ],
+      "matchDepNames": [
+        "github.com/golangci/golangci-lint/v2",
+        "github.com/sqlc-dev/sqlc",
+        "github.com/rhysd/actionlint"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest"
+      ],
+      "automerge": true,
+      "rebaseWhen": "behind-base-branch"
+    },
+    {
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["postgres"],
+      "groupName": "postgres"
+    },
+    {
+      "description": "A Postgres major needs a data migration (environments #294, then #2655 here). Renovate offers minor and patch releases only.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["postgres", "docker.io/library/postgres"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
+      "description": "Dockerfile base images are pinned by index digest with the tag kept for readability, so a base cannot change under a deploy; Renovate keeps both the tag and the digest current.",
+      "matchManagers": ["dockerfile"],
+      "pinDigests": true,
+      "groupName": "container base images",
+      "labels": ["dependencies"]
+    },
+    {
+      "description": "A merge that touches workers/email-inbound/ or its workflow deploys the production email Worker, so Renovate never automerges an update there: a maintainer merges each one.",
+      "matchFileNames": ["workers/email-inbound/**", ".github/workflows/worker-email-inbound.yml"],
+      "automerge": false,
+      "labels": ["dependencies", "production-worker"]
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Keep the Linux enrolment link and install commands on the same agent release.",
+      "managerFilePatterns": [
+        "/^web/src/features/add-device/LinuxEnrolment\\.tsx$/"
+      ],
+      "matchStrings": [
+        "// renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s+const linuxReleaseTag = '(?<currentValue>v[0-9]+\\.[0-9]+\\.[0-9]+)'"
+      ]
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^internal/testdb/harness\\.go$/"],
+      "matchStrings": ["// renovate: datasource=docker depName=postgres\\s+const PostgresImage = \"docker\\.io/library/postgres:(?<currentValue>[^\"]+)\""],
+      "datasourceTemplate": "docker",
+      "depNameTemplate": "postgres"
+    },
+    {
+      "customType": "regex",
+      "description": "Manage the annotated tool pins in the justfile, which is the single source of truth for all three.",
+      "managerFilePatterns": [
+        "/^justfile$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s+(?:[A-Za-z0-9_]+) := \"(?<currentValue>[^\"]+)\""
+      ]
+    },
+    {
+      "customType": "regex",
+      "description": "cloud-environment-setup.sh is pasted verbatim into a Codex or Claude Code cloud environment's setup field and cannot read the justfile, so it carries its own copy of the same three versions. It is listed as a separate manager per tool because a regex manager takes ONE depNameTemplate, and the script has no annotation to capture a depName from - it is deliberately left unreferenced by the task surface. Matching the same depName as the justfile is what puts both files in one Renovate PR; drop one of these and the cloud agent silently gets a different toolchain from CI.",
+      "managerFilePatterns": [
+        "/^scripts/cloud-environment-setup\\.sh$/"
+      ],
+      "matchStrings": [
+        "readonly GOLANGCI_LINT_VERSION=\"(?<currentValue>[^\"]+)\""
+      ],
+      "datasourceTemplate": "go",
+      "depNameTemplate": "github.com/golangci/golangci-lint/v2"
+    },
+    {
+      "customType": "regex",
+      "description": "See the GOLANGCI_LINT_VERSION manager above for why this is one entry per tool.",
+      "managerFilePatterns": [
+        "/^scripts/cloud-environment-setup\\.sh$/"
+      ],
+      "matchStrings": [
+        "readonly SQLC_VERSION=\"(?<currentValue>[^\"]+)\""
+      ],
+      "datasourceTemplate": "go",
+      "depNameTemplate": "github.com/sqlc-dev/sqlc"
+    },
+    {
+      "customType": "regex",
+      "description": "See the GOLANGCI_LINT_VERSION manager above for why this is one entry per tool.",
+      "managerFilePatterns": [
+        "/^scripts/cloud-environment-setup\\.sh$/"
+      ],
+      "matchStrings": [
+        "readonly ACTIONLINT_VERSION=\"(?<currentValue>[^\"]+)\""
+      ],
+      "datasourceTemplate": "go",
+      "depNameTemplate": "github.com/rhysd/actionlint"
+    }
+  ]
+}

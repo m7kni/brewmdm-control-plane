@@ -1,0 +1,13 @@
+endpoint-stopped-reporting status
+
+endpoint-stopped-reporting summary
+
+Object: endpoint-stopped-reporting-object
+Occurred: 30 Aug 2026, 12:00 UTC
+
+Review endpoint-stopped-reporting: https://control.example.test/endpoint-stopped-reporting
+
+No state was changed by this notification.
+
+Sent by the BrewMDM control plane at https://control.example.test.
+

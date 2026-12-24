@@ -1,0 +1,24 @@
+---
+kind: explanation
+reader: operator
+---
+
+# Retention policy
+
+BrewMDM keeps one revisioned, effective retention window for each data class. The governance page is the stated policy and reads those PostgreSQL rows directly. The maintenance scheduler prunes from the same rows: each retention run binds the current policy revision when it is claimed and prunes every bounded class to that snapshot. `NULL` is an explicit unbounded window: it produces no age cutoff and the class is skipped.
+
+Defaults preserve the pre-existing behaviour. Raw inventory evidence is 30 days; command output and delivery attempts are 30 days; operations and both audit classes are 365 days; diagnostic endpoint logs are 7 days; transient authentication/device state is 1 day; normalized inventory history and command analytics are unbounded.
+
+The raw inventory evidence window also covers the status reports a device sends through declarative management. Once nothing reads a report older than the window, its contents are removed. A short fingerprint stays, so that the same report sent again is not treated as new. The latest full report a device has sent since it last enrolled or authenticated anew stays whole, and so does any report that a value still on show came from. A full report from before that is kept only while something still shows what it said.
+
+Migration waves are outside these windows. A closed wave keeps its serial numbers and notes until someone removes the rows from the wave; closing it deletes nothing.
+
+Each class has an immutable minimum and maximum. Audit events and audit endpoint logs have a 365-day floor enforced both by PostgreSQL and by the service catalogue. A change from unbounded to bounded, or from a longer window to a shorter one, is rejected unless the Owner or Admin making it explicitly confirms shortening and supplies a reason. Every accepted change atomically writes:
+
+- the new class windows and policy revision;
+- an append-only detailed change event with the previous and effective policies, the person who made it, the reason, and whether shortening was confirmed;
+- the existing `retention.policy.changed` global audit event.
+
+Changing policy deletes nothing at the moment of the change, and nothing is pruned during configuration, migration, deployment or preview. The next retention run binds the new revision, so shortening a window, or bounding an unbounded one, makes older rows eligible for deletion at that run. That is why a shortening needs explicit confirmation from an Owner or Admin, and a reason.
+
+Run cadence and batch size still come from the older runtime policy; only the windows come from the stated policy.

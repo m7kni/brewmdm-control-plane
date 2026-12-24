@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["vite/client", "node"],
+    "lib": ["ES2022", "ES2024.Promise", "DOM", "DOM.Iterable"]
+  },
+  "include": ["test"],
+  "exclude": []
+}

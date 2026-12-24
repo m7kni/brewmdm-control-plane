@@ -1,0 +1,253 @@
+{
+  "schemaVersion": "v1",
+  "version": "fixture-v1",
+  "generatedAt": "2026-08-28T00:00:00Z",
+  "homebrewSnapshot": {
+    "sourceURL": "https://formulae.brew.sh/api/formula.json",
+    "fetchedAt": "2026-08-28T00:00:00Z",
+    "tapGitHead": "fixture-homebrew-head",
+    "sha256": "8ed1c6e59bb0ced5cf857b99f29d364560961faf3cfdbc4caaf902fc44b7a99e"
+  },
+  "osvSnapshot": {
+    "sourceURL": "https://osv-vulnerabilities.storage.googleapis.com/OSS-Fuzz/all.zip",
+    "fetchedAt": "2026-08-28T00:00:00Z",
+    "generation": "fixture-osv-generation",
+    "sha256": "aa8d0010b12237854c38b2953ec6fdf38df1d3c05e476e317d431efe01feffd6"
+  },
+  "rows": [
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "curl"
+      },
+      "coordinate": {
+        "type": "package",
+        "ecosystem": "OSS-Fuzz",
+        "name": "curl"
+      },
+      "disposition": "pending",
+      "candidateStatus": "unique",
+      "evidence": [
+        {
+          "sourceField": "homebrew.alias",
+          "value": "curl-old"
+        },
+        {
+          "sourceField": "homebrew.homepage",
+          "rawURL": "https://github.com/curl/curl",
+          "normalizedRepository": "https://github.com/curl/curl"
+        },
+        {
+          "sourceField": "homebrew.urls.head.url",
+          "rawURL": "https://github.com/curl/curl.git",
+          "normalizedRepository": "https://github.com/curl/curl"
+        },
+        {
+          "sourceField": "homebrew.urls.stable.url",
+          "rawURL": "https://curl.se/download/curl-8.10.1.tar.gz"
+        },
+        {
+          "sourceField": "homebrew.versioned_formula",
+          "value": "curl@7"
+        },
+        {
+          "sourceField": "osv.reference.PACKAGE",
+          "rawURL": "https://github.com/curl/curl",
+          "normalizedRepository": "https://github.com/curl/curl",
+          "upstreamRecord": "OSV-FIXTURE-CURL"
+        }
+      ],
+      "reviewer": "",
+      "reviewedAt": null,
+      "rationale": "exact normalized repository match requires review"
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "libxml2"
+      },
+      "coordinate": {
+        "type": "package",
+        "ecosystem": "OSS-Fuzz",
+        "name": "libxml2"
+      },
+      "disposition": "pending",
+      "candidateStatus": "unique",
+      "evidence": [
+        {
+          "sourceField": "homebrew.homepage",
+          "rawURL": "https://github.com/GNOME/libxml2",
+          "normalizedRepository": "https://github.com/GNOME/libxml2"
+        },
+        {
+          "sourceField": "osv.reference.PACKAGE",
+          "rawURL": "https://github.com/GNOME/libxml2.git",
+          "normalizedRepository": "https://github.com/GNOME/libxml2",
+          "upstreamRecord": "OSV-FIXTURE-LIBXML2"
+        }
+      ],
+      "reviewer": "",
+      "reviewedAt": null,
+      "rationale": "exact normalized repository match requires review"
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "no-match"
+      },
+      "coordinate": {
+        "type": "package"
+      },
+      "disposition": "pending",
+      "candidateStatus": "no-candidate",
+      "evidence": [
+        {
+          "sourceField": "homebrew.homepage",
+          "rawURL": "https://example.com/no-match"
+        }
+      ],
+      "reviewer": "",
+      "reviewedAt": null,
+      "rationale": "no normalized upstream repository evidence"
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "openssl"
+      },
+      "coordinate": {
+        "type": "package",
+        "ecosystem": "OSS-Fuzz",
+        "name": "openssl"
+      },
+      "disposition": "pending",
+      "candidateStatus": "unique",
+      "evidence": [
+        {
+          "sourceField": "homebrew.homepage",
+          "rawURL": "https://github.com/openssl/openssl",
+          "normalizedRepository": "https://github.com/openssl/openssl"
+        },
+        {
+          "sourceField": "homebrew.oldname",
+          "value": "openssl@1.1"
+        },
+        {
+          "sourceField": "homebrew.versioned_formula",
+          "value": "openssl@3"
+        },
+        {
+          "sourceField": "osv.reference.PACKAGE",
+          "rawURL": "https://github.com/openssl/openssl",
+          "normalizedRepository": "https://github.com/openssl/openssl",
+          "upstreamRecord": "OSV-FIXTURE-OPENSSL"
+        }
+      ],
+      "reviewer": "",
+      "reviewedAt": null,
+      "rationale": "exact normalized repository match requires review"
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "openssl@3"
+      },
+      "coordinate": {
+        "type": "package",
+        "ecosystem": "OSS-Fuzz",
+        "name": "openssl"
+      },
+      "disposition": "pending",
+      "candidateStatus": "unique",
+      "evidence": [
+        {
+          "sourceField": "homebrew.homepage",
+          "rawURL": "https://github.com/openssl/openssl",
+          "normalizedRepository": "https://github.com/openssl/openssl"
+        },
+        {
+          "sourceField": "osv.reference.PACKAGE",
+          "rawURL": "https://github.com/openssl/openssl",
+          "normalizedRepository": "https://github.com/openssl/openssl",
+          "upstreamRecord": "OSV-FIXTURE-OPENSSL"
+        }
+      ],
+      "reviewer": "",
+      "reviewedAt": null,
+      "rationale": "exact normalized repository match requires review"
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "sqlite"
+      },
+      "coordinate": {
+        "type": "package",
+        "ecosystem": "OSS-Fuzz",
+        "name": "sqlite"
+      },
+      "disposition": "pending",
+      "candidateStatus": "unique",
+      "evidence": [
+        {
+          "sourceField": "homebrew.homepage",
+          "rawURL": "https://www.sqlite.org"
+        },
+        {
+          "sourceField": "homebrew.urls.head.url",
+          "rawURL": "https://github.com/sqlite/sqlite.git",
+          "normalizedRepository": "https://github.com/sqlite/sqlite"
+        },
+        {
+          "sourceField": "osv.reference.PACKAGE",
+          "rawURL": "https://github.com/sqlite/sqlite",
+          "normalizedRepository": "https://github.com/sqlite/sqlite",
+          "upstreamRecord": "OSV-FIXTURE-SQLITE"
+        }
+      ],
+      "reviewer": "",
+      "reviewedAt": null,
+      "rationale": "exact normalized repository match requires review"
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "xz"
+      },
+      "coordinate": {
+        "type": "package",
+        "ecosystem": "OSS-Fuzz",
+        "name": "xz"
+      },
+      "disposition": "pending",
+      "candidateStatus": "unique",
+      "evidence": [
+        {
+          "sourceField": "homebrew.homepage",
+          "rawURL": "https://tukaani.org/xz/"
+        },
+        {
+          "sourceField": "homebrew.urls.head.url",
+          "rawURL": "https://github.com/tukaani-project/xz.git",
+          "normalizedRepository": "https://github.com/tukaani-project/xz"
+        },
+        {
+          "sourceField": "osv.reference.PACKAGE",
+          "rawURL": "https://github.com/tukaani-project/xz",
+          "normalizedRepository": "https://github.com/tukaani-project/xz",
+          "upstreamRecord": "OSV-FIXTURE-XZ"
+        }
+      ],
+      "reviewer": "",
+      "reviewedAt": null,
+      "rationale": "exact normalized repository match requires review"
+    }
+  ]
+}

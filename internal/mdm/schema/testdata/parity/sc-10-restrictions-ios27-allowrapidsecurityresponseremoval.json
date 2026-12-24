@@ -1,0 +1,32 @@
+{
+  "id": "sc-10-restrictions-ios27-allowrapidsecurityresponseremoval",
+  "rows": [
+    "SC-10"
+  ],
+  "description": "Single removed key refused at iOS 27.0.",
+  "kind": "profile",
+  "target": {
+    "os": "iOS",
+    "osVersion": "27.0",
+    "channel": "device",
+    "enrollment": "supervised",
+    "scope": "system",
+    "platform": "ios",
+    "modelFamily": "iPhone",
+    "supervisionKnown": true,
+    "supervised": true,
+    "ade": false
+  },
+  "payloads": [
+    {
+      "type": "com.apple.applicationaccess",
+      "content": {
+        "allowRapidSecurityResponseRemoval": true
+      }
+    }
+  ],
+  "expect": "refuse",
+  "error": "invalid unsigned configuration profile: key allowRapidSecurityResponseRemoval of com.apple.applicationaccess is removed at the target OS version; use com.apple.configuration.softwareupdate.settings",
+  "schemaError": "com.apple.applicationaccess is removed on iOS 27.0",
+  "gap": "Tenant iOS restrictions carry keys removed at iOS 27; migration to the replacement declarations is needed before an iOS 27 target (BMC-0393)."
+}

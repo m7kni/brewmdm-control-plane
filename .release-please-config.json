@@ -1,0 +1,14 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "pull-request-footer": "Task: none, release-please release pull request",
+  "packages": {
+    ".": {
+      "release-type": "simple",
+      "package-name": "brewmdm-control-plane",
+      "include-component-in-tag": false,
+      "bump-minor-pre-major": true,
+      "bump-patch-for-minor-pre-major": true,
+      "initial-version": "0.1.0"
+    }
+  }
+}

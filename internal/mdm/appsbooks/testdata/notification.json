@@ -1,0 +1,1 @@
+{"notificationId":"fixture-notification-1","notificationType":"ASSET_MANAGEMENT","uId":"fixture-library","notification":{"eventId":"fixture-event-associate","type":"ASSOCIATE","result":"SUCCESS","assignments":[{"adamId":"123456","pricingParam":"STDQ","serialNumber":"fixture-serial-1"}]}}

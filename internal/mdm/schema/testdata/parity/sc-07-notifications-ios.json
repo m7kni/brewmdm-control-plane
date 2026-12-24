@@ -1,0 +1,43 @@
+{
+  "id": "sc-07-notifications-ios",
+  "rows": [
+    "SC-07"
+  ],
+  "description": "Per-app notification settings on a supervised iPhone.",
+  "kind": "profile",
+  "target": {
+    "os": "iOS",
+    "osVersion": "26.4",
+    "channel": "device",
+    "enrollment": "supervised",
+    "scope": "system",
+    "platform": "ios",
+    "modelFamily": "iPhone",
+    "supervisionKnown": true,
+    "supervised": true,
+    "ade": false
+  },
+  "payloads": [
+    {
+      "type": "com.apple.notificationsettings",
+      "content": {
+        "NotificationSettings": [
+          {
+            "AlertType": 0,
+            "BadgesEnabled": true,
+            "BundleIdentifier": "com.example.parity.application",
+            "CriticalAlertEnabled": false,
+            "GroupingType": 0,
+            "NotificationsEnabled": true,
+            "PreviewType": 0,
+            "ShowInCarPlay": true,
+            "ShowInLockScreen": true,
+            "ShowInNotificationCenter": true,
+            "SoundsEnabled": true
+          }
+        ]
+      }
+    }
+  ],
+  "expect": "accept"
+}

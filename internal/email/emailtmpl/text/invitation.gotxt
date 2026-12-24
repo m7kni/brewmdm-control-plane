@@ -1,0 +1,11 @@
+You have been invited to BrewMDM as {{.Role}}.
+
+Open {{.PublicOrigin}} and paste this one-time invitation:
+
+{{.Code}}
+
+It can be redeemed once and expires {{.ExpiresAbsolute}} ({{.ExpiresRelative}}).
+
+If you were not expecting this invitation, ignore it. An unredeemed code expires on its own and grants no access in the meantime. Do not forward this email — anyone holding the code can use it.
+
+Sent by the BrewMDM control plane at {{.PublicOrigin}}.

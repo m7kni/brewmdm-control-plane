@@ -1,0 +1,13 @@
+.commands-page__details {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+.commands-page__details dd {
+  overflow-wrap: anywhere;
+}
+
+.commands-page__details pre {
+  overflow: auto;
+}

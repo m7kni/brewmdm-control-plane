@@ -1,0 +1,38 @@
+{
+  "title": "BrewMDM control plane",
+  "description": "Starter panels and alerts for the documented default OTLP-to-Prometheus translation. brewmdm.http.server.requests ({request}) remains brewmdm_http_server_requests_total after dot-name/unit normalization; all three queries retain that series. These are source examples, not observations of live tenant settings.",
+  "variables": [
+    { "name": "environment", "label": "deployment_environment_name" }
+  ],
+  "panels": [
+    {
+      "title": "Requests per second by route",
+      "query": "sum by (http_route) (rate(brewmdm_http_server_requests_total{deployment_environment_name=\"$environment\"}[5m]))"
+    },
+    {
+      "title": "5xx response ratio",
+      "query": "sum(rate(brewmdm_http_server_requests_total{deployment_environment_name=\"$environment\",http_response_status_code=~\"5..\"}[5m])) / sum(rate(brewmdm_http_server_requests_total{deployment_environment_name=\"$environment\"}[5m]))"
+    },
+    {
+      "title": "5xx responses by route",
+      "query": "sum by (http_route) (increase(brewmdm_http_server_requests_total{deployment_environment_name=\"$environment\",http_response_status_code=~\"5..\"}[5m]))"
+    }
+  ],
+  "alerts": [
+    {
+      "name": "control-plane-5xx-ratio",
+      "condition": "5xx ratio > 0.01 and total requests >= 100 over 5m",
+      "severity": "page"
+    },
+    {
+      "name": "control-plane-route-5xx",
+      "condition": "5xx responses on one route >= 5 over 5m",
+      "severity": "warning"
+    },
+    {
+      "name": "control-plane-readiness",
+      "condition": "/healthz or /readyz/database fails continuously for 5m (30s probe interval)",
+      "severity": "page"
+    }
+  ]
+}

@@ -1,0 +1,110 @@
+{
+  "catalogue": {
+    "BuilderCatalogue": [
+      "format:string",
+      "appleRevision:string",
+      "types:[]schema.BuilderTypeSummary"
+    ],
+    "BuilderReplacement": [
+      "payloadType:string",
+      "key:string,omitempty"
+    ],
+    "BuilderSupport": [
+      "OS:string",
+      "Introduced:string,omitempty",
+      "Deprecated:string,omitempty",
+      "Removed:string,omitempty",
+      "DeviceChannel:*bool,omitempty",
+      "UserChannel:*bool,omitempty",
+      "UserEnrollmentMode:string,omitempty",
+      "AllowedEnrollments:[]string,omitempty",
+      "AllowedScopes:[]string,omitempty",
+      "Supervised:*bool,omitempty",
+      "RequiresADE:*bool,omitempty",
+      "SharedIPadMode:string,omitempty",
+      "SharedIPadDeviceChannel:*bool,omitempty",
+      "SharedIPadUserChannel:*bool,omitempty",
+      "SharedIPadAllowedScopes:*[]string,omitempty"
+    ],
+    "BuilderTypeSummary": [
+      "family:string",
+      "schema:string",
+      "payloadType:string",
+      "class:string",
+      "group:string",
+      "title:string",
+      "help:string",
+      "support:[]schema.BuilderSupport",
+      "replacement:*schema.BuilderReplacement,omitempty",
+      "fieldCount:int"
+    ]
+  },
+  "descriptor": {
+    "BuilderDescriptor": [
+      "format:string",
+      "appleRevision:string",
+      "type:schema.BuilderType"
+    ],
+    "BuilderField": [
+      "path:string",
+      "wireKey:string",
+      "title:string",
+      "help:string",
+      "valueType:string",
+      "required:bool",
+      "arrayItem:bool,omitempty",
+      "default:string,omitempty",
+      "range:[]string,omitempty",
+      "minimum:string,omitempty",
+      "maximum:string,omitempty",
+      "support:[]schema.BuilderSupport",
+      "replacement:*schema.BuilderReplacement,omitempty",
+      "recursesTo:string,omitempty"
+    ],
+    "BuilderReplacement": [
+      "payloadType:string",
+      "key:string,omitempty"
+    ],
+    "BuilderSupport": [
+      "OS:string",
+      "Introduced:string,omitempty",
+      "Deprecated:string,omitempty",
+      "Removed:string,omitempty",
+      "DeviceChannel:*bool,omitempty",
+      "UserChannel:*bool,omitempty",
+      "UserEnrollmentMode:string,omitempty",
+      "AllowedEnrollments:[]string,omitempty",
+      "AllowedScopes:[]string,omitempty",
+      "Supervised:*bool,omitempty",
+      "RequiresADE:*bool,omitempty",
+      "SharedIPadMode:string,omitempty",
+      "SharedIPadDeviceChannel:*bool,omitempty",
+      "SharedIPadUserChannel:*bool,omitempty",
+      "SharedIPadAllowedScopes:*[]string,omitempty"
+    ],
+    "BuilderType": [
+      "family:string",
+      "schema:string",
+      "payloadType:string",
+      "class:string",
+      "group:string",
+      "title:string",
+      "help:string",
+      "support:[]schema.BuilderSupport",
+      "replacement:*schema.BuilderReplacement,omitempty",
+      "fields:[]schema.BuilderField"
+    ]
+  },
+  "families": {
+    "declaration": {
+      "activation": true,
+      "asset": true,
+      "configuration": true,
+      "management": true
+    },
+    "profile": {
+      "profile": true
+    }
+  },
+  "format": "brewmdm.mdm-builder/v1"
+}

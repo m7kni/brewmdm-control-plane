@@ -1,0 +1,13 @@
+endpoint-retired status
+
+endpoint-retired summary
+
+Object: endpoint-retired-object
+Occurred: 30 Aug 2026, 12:00 UTC
+
+Review endpoint-retired: https://control.example.test/endpoint-retired
+
+No state was changed by this notification.
+
+Sent by the BrewMDM control plane at https://control.example.test.
+

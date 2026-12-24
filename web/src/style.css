@@ -1,0 +1,7 @@
+@import '@m7kni/ui/theme.css';
+/* The published theme declares its component sources and variable font faces. */
+@import './styles/motion.css';
+@import './styles/base.css';
+@import './styles/components.css';
+@import './styles/shell.css';
+@import './styles/console-compositions.css';

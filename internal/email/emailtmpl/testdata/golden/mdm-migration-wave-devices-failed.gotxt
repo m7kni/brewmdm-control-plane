@@ -1,0 +1,13 @@
+mdm-migration-wave-devices-failed status
+
+mdm-migration-wave-devices-failed summary
+
+Object: mdm-migration-wave-devices-failed-object
+Occurred: 30 Aug 2026, 12:00 UTC
+
+Review mdm-migration-wave-devices-failed: https://control.example.test/mdm-migration-wave-devices-failed
+
+No state was changed by this notification.
+
+Sent by the BrewMDM control plane at https://control.example.test.
+

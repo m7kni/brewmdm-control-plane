@@ -1,0 +1,5 @@
+internal/sbom/validation/vendor/** binary
+# The plain-text email renderer ends with a blank line, and the golden test compares every byte.
+internal/email/emailtmpl/testdata/golden/*.gotxt whitespace=-blank-at-eof
+# Built from the upstream feeds by just availability-index-refresh; the tests check it, not a reader.
+internal/availabilityindex/embedded/registry.v1 linguist-generated=true

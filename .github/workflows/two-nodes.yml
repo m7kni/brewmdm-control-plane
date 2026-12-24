@@ -1,0 +1,95 @@
+name: Two control plane nodes
+
+# Two nodes of the built image on one database, behind a front that spreads consecutive requests over
+# both (#4368): once on one pair of package directories, and once on a bucket with no directory in
+# common (#4371). The bucket server is a throwaway container on the job's own loopback interface.
+# A third run lets HAProxy choose the node, with its own health checks and retries (#4370).
+# The test kills the node that holds the maintenance lease part-way through, and its control run must
+# fail. It tests the loss of a node only: a deployment supplies its own highly available PostgreSQL.
+#
+# Not part of ci-success. It publishes no image and deploys nothing.
+
+on:
+  schedule:
+    # 04:23 UTC daily, after the nightly full suite has started its long shards.
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/two-nodes.yml'
+      - 'cmd/brewmdmd/binary_proof_database_test.go'
+      - 'cmd/brewmdmd/copy_packages.go'
+      - 'cmd/brewmdmd/node_*.go'
+      - 'cmd/brewmdmd/package_storage.go'
+      - 'cmd/brewmdmd/scheduled_runners.go'
+      - 'cmd/brewmdmd/two_node_*_test.go'
+      - 'internal/nodes/**'
+      - 'internal/packagebucket/**'
+      - 'internal/runtimesettings/package_storage.go'
+      - 'internal/storemarker/**'
+
+permissions: {}
+
+concurrency:
+  group: two-nodes-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  two-nodes:
+    name: Two nodes behind a round-robin front
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      IMAGE_TAG: brewmdm-control-plane:two-nodes-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - name: Check out source
+        timeout-minutes: 4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up the Go test environment
+        id: go-test-env
+        timeout-minutes: 8
+        uses: ./.github/actions/go-test-env
+        with:
+          cache-mode: plain
+      - name: Put the protocol checkout where the image recipe looks
+        run: ln -s "$GITHUB_WORKSPACE/.private-dependencies/protocol" "$(dirname "$GITHUB_WORKSPACE")/brewmdm-protocol"
+      - name: Build the image and prove two nodes
+        timeout-minutes: 45
+        env:
+          TESTCONTAINERS_SESSION_ID: ${{ steps.go-test-env.outputs.testcontainers-session-id }}
+        run: |
+          set -euo pipefail
+          just test-two-nodes "$IMAGE_TAG" </dev/null 2>&1 | tee "$RUNNER_TEMP/two-nodes.log"
+      - name: Record the evidence
+        if: ${{ !cancelled() }}
+        timeout-minutes: 1
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/two-nodes.log"
+          [ -f "$log" ] || exit 0
+          {
+            echo '### Two nodes behind a round-robin front'
+            echo
+            sed -n 's/^ *two_node_[a-z]*_test\.go:[0-9]*: evidence: /- /p' "$log"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Clean up Go test containers
+        if: ${{ always() && steps.go-test-env.outputs.testcontainers-session-id != '' }}
+        timeout-minutes: 1
+        uses: ./.github/actions/go-test-cleanup
+        with:
+          testcontainers-session-id: ${{ steps.go-test-env.outputs.testcontainers-session-id }}
+      # The Docker daemon may be shared. Remove only this job's volumes and image.
+      - name: Remove this job's volumes and image
+        if: ${{ always() && steps.go-test-env.outputs.testcontainers-session-id != '' }}
+        timeout-minutes: 2
+        env:
+          TESTCONTAINERS_SESSION_ID: ${{ steps.go-test-env.outputs.testcontainers-session-id }}
+        run: |
+          set -euo pipefail
+          mapfile -t volumes < <(docker volume ls --quiet --filter "label=org.testcontainers.sessionId=$TESTCONTAINERS_SESSION_ID")
+          if [ "${#volumes[@]}" -gt 0 ]; then docker volume rm -- "${volumes[@]}"; fi
+          docker image rm "$IMAGE_TAG" >/dev/null 2>&1 || true

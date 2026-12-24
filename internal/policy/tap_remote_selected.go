@@ -1,0 +1,56 @@
+package policy
+
+import (
+	"context"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/store/policydb"
+)
+
+// SelectedTapRemotes reports, for each device, the remote of each tap that the
+// policy now selected for it trusts, by canonical tap name. Only an Owner can
+// publish that policy or a Brewfile behind it. A device that follows no policy
+// has no entry. The statement count depends on the number of baselines followed,
+// not on the number of devices. It locks policy_state until tx ends, so the
+// caller takes its quota lock first and its target locks after.
+func SelectedTapRemotes(ctx context.Context, tx pgx.Tx, deviceIDs []uuid.UUID) (map[uuid.UUID]map[string]string, error) {
+	coordinates, err := LockSelectedCoordinatesMany(ctx, tx, deviceIDs)
+	if err != nil {
+		return nil, err
+	}
+	queries := policydb.New(tx)
+	byBaseline := make(map[int64]map[string]string)
+	result := make(map[uuid.UUID]map[string]string, len(coordinates))
+	for deviceID, selected := range coordinates {
+		remotes, read := byBaseline[selected.BaselineRevision]
+		if !read {
+			if remotes, err = baselineTapRemotes(ctx, tx, queries, selected.BaselineRevision); err != nil {
+				return nil, err
+			}
+			byBaseline[selected.BaselineRevision] = remotes
+		}
+		result[deviceID] = remotes
+	}
+	return result, nil
+}
+
+func baselineTapRemotes(ctx context.Context, tx pgx.Tx, queries *policydb.Queries, revision int64) (map[string]string, error) {
+	baseline, err := queries.GetCurrentPolicyBaseline(ctx, revision)
+	if err != nil {
+		return nil, ErrPolicyUnavailable
+	}
+	payload, _, err := projectEffectivePayloadV2(baseline, readerProjectionV1{})
+	if err != nil {
+		return nil, err
+	}
+	selection, err := resolveTapTrust(ctx, tx, queries, revision, payload)
+	if err != nil {
+		return nil, err
+	}
+	remotes := make(map[string]string, len(selection.entries))
+	for _, entry := range selection.entries {
+		remotes[entry.Identity] = entry.Remote
+	}
+	return remotes, nil
+}

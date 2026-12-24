@@ -1,0 +1,13 @@
+.audit-log-export {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.audit-log-export__scope {
+  align-self: center;
+  max-inline-size: 45ch;
+  overflow-wrap: anywhere;
+}

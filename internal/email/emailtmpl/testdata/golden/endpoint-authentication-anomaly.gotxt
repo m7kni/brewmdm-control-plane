@@ -1,0 +1,13 @@
+endpoint-authentication-anomaly status
+
+endpoint-authentication-anomaly summary
+
+Object: endpoint-authentication-anomaly-object
+Occurred: 30 Aug 2026, 12:00 UTC
+
+Review endpoint-authentication-anomaly: https://control.example.test/endpoint-authentication-anomaly
+
+No state was changed by this notification.
+
+Sent by the BrewMDM control plane at https://control.example.test.
+

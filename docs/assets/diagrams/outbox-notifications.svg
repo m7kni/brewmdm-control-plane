@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="520" viewBox="0 0 480 520" role="img" aria-labelledby="title description">
+<!-- Generated from source/ by brewmdm-docs scripts/render_diagram.py; do not edit.
+     Embedded font: subset of Space Grotesk, (c) 2020 The Space Grotesk Project
+     Authors, SIL Open Font License 1.1, https://openfontlicense.org -->
+<title id="title">Outbox and notifications</title>
+<desc id="description">A domain transaction writes its delivery intent to the outbox in the same commit. The drainer claims work with a lease and hands it to the dispatcher, which selects by topic. A fan-out intent selects the notification deliveries and enqueues one delivery intent for each back in the outbox. A delivery intent attempts the notification send.</desc>
+<style>@font-face{font-family:"Space Grotesk";font-weight:400 600;src:url(data:font/woff2;base64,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) format("woff2")}
+svg{--ground:#f2f7f7;--rule:#d0e2e2;--card:#fff;--ink:#102e2e;--soft:#405d5d;--line:#667f79;
+--main:#00645c;--teal:#003f40;--on:#fff;--onsoft:#d6efeb;--mint:#d3f3ec;--amber:#fff0d6;--amberline:#b4792b}
+@media (prefers-color-scheme:dark){svg{--ground:#07191c;--rule:#25484b;--card:#1b3439;--ink:#f6fcf3;
+--soft:#b4cdc8;--line:#7b9993;--main:#65e6cb;--teal:#8cebd2;--on:#003532;--onsoft:#003532;
+--mint:#143d3d;--amber:#462f16;--amberline:#ffbf47}}
+text{font-family:"Space Grotesk",system-ui,sans-serif;fill:var(--ink);text-anchor:middle}
+.t{font-size:15px;font-weight:600}.s{font-size:13px;font-weight:600}.d{font-size:13px;fill:var(--soft)}.l{font-size:13px}
+.f{font-size:13px;font-weight:600;text-anchor:start;fill:var(--soft)}
+.ground{fill:var(--ground);stroke:var(--rule)}
+.frame{fill:none;stroke:var(--line);stroke-width:1.5}
+.box{fill:var(--card);stroke:var(--line);stroke-width:1.25}
+.accent .box{fill:var(--mint);stroke:var(--main)}.core .box{fill:var(--teal);stroke:var(--teal)}
+.core .t,.core .s{fill:var(--on)}.core .d{fill:var(--onsoft)}
+.trust .box{fill:var(--amber);stroke:var(--amberline)}
+.store .box{stroke:var(--main);stroke-width:2.5}
+.start{fill:var(--ink)}.life{stroke:var(--line);stroke-dasharray:3 5}
+.e{fill:none;stroke:var(--line);stroke-width:1.75}.e.main{stroke:var(--main);stroke-width:2.5}
+.e.trust{stroke:var(--amberline)}.e.dashed{stroke-dasharray:6 5}
+.h{fill:none;stroke:var(--ground);stroke-width:7}
+.m{fill:var(--line)}.m.main{fill:var(--main)}.m.trust{fill:var(--amberline)}
+.mask{fill:var(--ground)}
+</style>
+<defs>
+<marker id="plain" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path class="m plain" d="M0 0 10 5 0 10z"/></marker>
+<marker id="main" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path class="m main" d="M0 0 10 5 0 10z"/></marker>
+<marker id="trust" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path class="m trust" d="M0 0 10 5 0 10z"/></marker>
+<marker id="dashed" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path class="m dashed" d="M0 0 10 5 0 10z"/></marker>
+</defs>
+<rect class="ground" x=".5" y=".5" width="479" height="519" rx="16"/>
+<path class="h" d="M240 66L240 122"/>
+<path class="e main" d="M240 66L240 122" marker-end="url(#main)"/>
+<path class="h" d="M240 168L240 208"/>
+<path class="e plain" d="M240 168L240 208" marker-end="url(#plain)"/>
+<path class="h" d="M240 268L240 308"/>
+<path class="e plain" d="M240 268L240 308" marker-end="url(#plain)"/>
+<path class="h" d="M160 368L159.992 440"/>
+<path class="e plain" d="M160 368L159.992 440" marker-end="url(#plain)"/>
+<path class="h" d="M320 368L319.996 440"/>
+<path class="e plain" d="M320 368L319.996 440" marker-end="url(#plain)"/>
+<path class="h" d="M44 470L30 470Q22 470 22 462L22 153Q22 145 30 145L140 145"/>
+<path class="e dashed" d="M44 470L30 470Q22 470 22 462L22 153Q22 145 30 145L140 145" marker-end="url(#dashed)"/>
+<g class="plain">
+<rect class="box" x="140" y="20" width="200" height="46" rx="12"/>
+<text class="t" x="240" y="48">Domain transaction</text>
+</g>
+<g class="store">
+<rect class="box" x="140" y="122" width="200" height="46" rx="12"/>
+<text class="t" x="240" y="150">Outbox</text>
+</g>
+<g class="core">
+<rect class="box" x="140" y="208" width="200" height="60" rx="12"/>
+<text class="t" x="240" y="235">Drainer</text>
+<text class="d" x="240" y="251">claims work with a lease</text>
+</g>
+<g class="core">
+<rect class="box" x="140" y="308" width="200" height="60" rx="12"/>
+<text class="t" x="240" y="335">Dispatcher</text>
+<text class="d" x="240" y="351">selects by topic</text>
+</g>
+<g class="accent">
+<rect class="box" x="44" y="440" width="180" height="60" rx="12"/>
+<text class="t" x="134" y="466">Select notification</text>
+<text class="t" x="134" y="484">deliveries</text>
+</g>
+<g class="accent">
+<rect class="box" x="262" y="440" width="180" height="60" rx="12"/>
+<text class="t" x="352" y="466">Attempt notification</text>
+<text class="t" x="352" y="484">send</text>
+</g>
+<rect class="mask" x="193.7" y="84" width="92.6" height="20" rx="4"/>
+<text class="l" x="240" y="98">Same commit</text>
+<rect class="mask" x="109.9" y="394" width="100.2" height="20" rx="4"/>
+<text class="l" x="160" y="408">Fan-out intent</text>
+<rect class="mask" x="269.6" y="394" width="100.8" height="20" rx="4"/>
+<text class="l" x="320" y="408">Delivery intent</text>
+<rect class="mask" x="7.8" y="282" width="116.3" height="36" rx="4"/>
+<text class="l" x="66" y="296">Enqueue delivery</text>
+<text class="l" x="66" y="312">intents</text>
+</svg>

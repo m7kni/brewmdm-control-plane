@@ -1,0 +1,17 @@
+{
+  "schemas": [
+    "urn:ietf:params:scim:schemas:core:2.0:User",
+    "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User"
+  ],
+  "userName": "person@example.test",
+  "name": {"givenName": "Test", "familyName": "Person"},
+  "emails": [{"primary": true, "value": "person@example.test", "type": "work"}],
+  "displayName": "Test Person",
+  "externalId": "entra-oidc-subject",
+  "active": true,
+  "addresses": null,
+  "phoneNumbers": null,
+  "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User": {
+    "employeeNumber": "employee-123"
+  }
+}

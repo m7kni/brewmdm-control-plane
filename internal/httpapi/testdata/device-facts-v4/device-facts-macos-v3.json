@@ -1,0 +1,60 @@
+{
+  "hashRevision": "brewmdm.device-facts/v3",
+  "platform": "macos",
+  "collectedAt": "2026-09-06T12:00:00Z",
+  "operatingSystem": {
+    "name": "macOS",
+    "version": "26.6.2",
+    "build": "25G84"
+  },
+  "hardware": {
+    "modelIdentifier": "VirtualMac2,1",
+    "marketingName": "Apple Virtual Machine 1",
+    "architecture": "arm64",
+    "chip": "Apple M4 Pro",
+    "physicalMemoryBytes": 8589934592,
+    "storageCapacityBytes": 107374182400,
+    "storageFreeBytes": 60000000000,
+    "serialNumber": "Z0EXAMPLE02"
+  },
+  "runtime": {
+    "uptimeSeconds": 3600,
+    "lastBootAt": "2026-09-06T11:00:00Z",
+    "locale": "en_GB",
+    "timeZone": "Europe/London"
+  },
+  "security": {
+    "systemIntegrityProtectionEnabled": true,
+    "fileVaultEnabled": false,
+    "gatekeeperEnabled": true,
+    "firewallEnabled": false,
+    "secureBoot": "full",
+    "xprotectVersion": "5301",
+    "daemonPrivacyGrants": {
+      "fullDiskAccess": "denied",
+      "appManagement": "undetermined"
+    }
+  },
+  "configurationProfiles": [
+    {
+      "identifier": "app.brewmdm.enrollment",
+      "uuid": "760d1191-0410-5e0b-8ab7-ca40b2961449",
+      "displayName": "BrewMDM Enrolment",
+      "organization": "BrewMDM",
+      "installedAt": "2026-09-05T23:39:48Z",
+      "scope": "device"
+    },
+    {
+      "identifier": "com.example.user-mail",
+      "uuid": "F69F3417-EF5D-49CE-A986-1F8FB12D8B19",
+      "displayName": null,
+      "organization": null,
+      "installedAt": null,
+      "scope": "user"
+    }
+  ],
+  "homebrewPrefixObservations": {
+    "optHomebrew": "present",
+    "usrLocal": "undetermined"
+  }
+}

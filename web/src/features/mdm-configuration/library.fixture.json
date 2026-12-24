@@ -1,0 +1,124 @@
+{
+  "status": "complete",
+  "readAt": "2026-10-18T07:14:00Z",
+  "items": [
+    {
+      "kind": "profile",
+      "id": "44444444-4444-4444-8444-444444444444",
+      "identifier": "com.example.pppc.screen-capture",
+      "name": "Screen capture",
+      "class": "profile",
+      "type": null,
+      "payloadTypes": ["com.apple.TCC.configuration-profile-policy"],
+      "revisionId": "44444444-4444-4444-8444-444444444444",
+      "revisionCount": 3,
+      "updatedAt": "2026-10-18T05:12:00Z",
+      "targets": {
+        "total": 54,
+        "ok": 53,
+        "warn": 0,
+        "fail": 1,
+        "withdrawing": 0,
+        "unactivated": 0
+      },
+      "layerAssignments": {
+        "groups": 1,
+        "devices": 0,
+        "groupNames": ["Design workstations"]
+      },
+      "worst": "FAIL"
+    },
+    {
+      "kind": "declaration",
+      "id": "11111111-1111-4111-8111-111111111111",
+      "identifier": "com.example.screenshare.host",
+      "name": null,
+      "class": "configuration",
+      "type": "com.apple.configuration.screensharing.host.settings",
+      "payloadTypes": [],
+      "revisionId": "0b8e44d1-0000-4000-8000-000000000003",
+      "revisionCount": 3,
+      "updatedAt": "2026-10-12T09:00:00Z",
+      "targets": {
+        "total": 2,
+        "ok": 1,
+        "warn": 1,
+        "fail": 0,
+        "withdrawing": 0,
+        "unactivated": 0
+      },
+      "layerAssignments": null,
+      "worst": "WARN"
+    },
+    {
+      "kind": "declaration",
+      "id": "22222222-2222-4222-8222-222222222222",
+      "identifier": "com.example.act.eng",
+      "name": null,
+      "class": "activation",
+      "type": "com.apple.activation.simple",
+      "payloadTypes": [],
+      "revisionId": "2fa9c6e7-0000-4000-8000-000000000001",
+      "revisionCount": 1,
+      "updatedAt": "2026-10-12T09:00:00Z",
+      "targets": {
+        "total": 2,
+        "ok": 2,
+        "warn": 0,
+        "fail": 0,
+        "withdrawing": 0,
+        "unactivated": 0
+      },
+      "layerAssignments": null,
+      "worst": "OK"
+    },
+    {
+      "kind": "declaration",
+      "id": "33333333-3333-4333-8333-333333333333",
+      "identifier": "com.example.passcode.eng",
+      "name": null,
+      "class": "configuration",
+      "type": "com.apple.configuration.passcode.settings",
+      "payloadTypes": [],
+      "revisionId": "8d14f2c6-0000-4000-8000-000000000001",
+      "revisionCount": 1,
+      "updatedAt": "2026-10-18T06:54:00Z",
+      "targets": {
+        "total": 0,
+        "ok": 0,
+        "warn": 0,
+        "fail": 0,
+        "withdrawing": 0,
+        "unactivated": 0
+      },
+      "layerAssignments": null,
+      "worst": "INFO"
+    },
+    {
+      "kind": "profile",
+      "id": "55555555-5555-4555-8555-555555555555",
+      "identifier": "com.example.vpn.legacy",
+      "name": "Legacy VPN",
+      "class": "profile",
+      "type": null,
+      "payloadTypes": ["com.apple.vpn.managed"],
+      "revisionId": "55555555-5555-4555-8555-555555555555",
+      "revisionCount": 2,
+      "updatedAt": "2026-10-02T09:00:00Z",
+      "targets": {
+        "total": 0,
+        "ok": 0,
+        "warn": 0,
+        "fail": 0,
+        "withdrawing": 0,
+        "unactivated": 0
+      },
+      "layerAssignments": {
+        "groups": 0,
+        "devices": 0,
+        "groupNames": []
+      },
+      "worst": "RETIRED"
+    }
+  ]
+}

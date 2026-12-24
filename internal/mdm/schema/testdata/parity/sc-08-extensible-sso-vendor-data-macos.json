@@ -1,0 +1,31 @@
+{
+  "id": "sc-08-extensible-sso-vendor-data-macos",
+  "rows": [
+    "SC-08"
+  ],
+  "description": "A vendor key inside the free-form ExtensionData dictionary.",
+  "kind": "profile",
+  "target": {
+    "os": "macOS",
+    "osVersion": "26.4",
+    "channel": "device",
+    "enrollment": "supervised",
+    "scope": "system",
+    "platform": "macos",
+    "modelFamily": "Mac",
+    "supervisionKnown": true,
+    "supervised": true,
+    "ade": false
+  },
+  "payloads": [
+    {
+      "type": "com.apple.extensiblesso",
+      "content": {
+        "ExtensionData": {
+          "ExampleVendorKey": "example-value"
+        }
+      }
+    }
+  ],
+  "expect": "accept"
+}

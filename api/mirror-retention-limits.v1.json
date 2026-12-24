@@ -1,0 +1,6 @@
+{
+  "formatVersion": 1,
+  "reportMaximumAgeSeconds": 300,
+  "rollbackWindowSeconds": 864000,
+  "maximumObjects": 4096
+}

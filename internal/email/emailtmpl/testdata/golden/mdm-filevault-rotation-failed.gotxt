@@ -1,0 +1,13 @@
+mdm-filevault-rotation-failed status
+
+mdm-filevault-rotation-failed summary
+
+Object: mdm-filevault-rotation-failed-object
+Occurred: 30 Aug 2026, 12:00 UTC
+
+Review mdm-filevault-rotation-failed: https://control.example.test/mdm-filevault-rotation-failed
+
+No state was changed by this notification.
+
+Sent by the BrewMDM control plane at https://control.example.test.
+

@@ -1,0 +1,16 @@
+# The schema set: the Go test packages `just test-go-scope` adds when a change touches a path under
+# db/schema/ or db/migrations/ (fragments, migration steps, snapshots, embed.go, schema.sha256), in
+# place of the whole Go race suite (owner decision 2026-11-26). It holds the migration proofs and
+# schema guards (internal/schema), the fingerprint walk and every one of its shard packages
+# (internal/schema/fingerprinttest/...), the migration checker, the schema and migration packages
+# themselves and the query registry. The whole suite still runs nightly and on demand (just test-go).
+#
+# One import path per line; a path ending in /... also selects every package below it, so a new
+# fingerprint shard is in the set without an edit here. test-go-scope fails closed to the whole suite
+# when an entry names no package of the module. TestSchemaSetCoversTheMigrationProofs keeps the
+# owner's named packages on the list.
+github.com/m7kni/brewmdm-control-plane/db/migrations
+github.com/m7kni/brewmdm-control-plane/db/schema
+github.com/m7kni/brewmdm-control-plane/internal/dbquery
+github.com/m7kni/brewmdm-control-plane/internal/schema/...
+github.com/m7kni/brewmdm-control-plane/tools/migrationcheck

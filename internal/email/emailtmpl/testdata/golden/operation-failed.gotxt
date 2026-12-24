@@ -1,0 +1,13 @@
+operation-failed status
+
+operation-failed summary
+
+Object: operation-failed-object
+Occurred: 30 Aug 2026, 12:00 UTC
+
+Review operation-failed: https://control.example.test/operation-failed
+
+No state was changed by this notification.
+
+Sent by the BrewMDM control plane at https://control.example.test.
+

@@ -1,0 +1,23 @@
+{
+  "from": "1.5.0",
+  "to": "1.5.5",
+  "added": [
+    "UpdateDelayDays",
+    "UpdateDelayMaxDays",
+    "UpdateDelayOverrides"
+  ],
+  "removed": [],
+  "changed": [],
+  "files": [
+    {
+      "path": "ProfileManifest/com.gilburns.patcher.plist",
+      "from": "f91ca28a4acd64bfdac9641c96471bd48a832ba1295330c80802db26c80f03b2",
+      "to": "16d8fca7a534b40355e8ac33b8c887a0f3014d3b6112e5f2f4d9e63a93f68ca0"
+    },
+    {
+      "path": "Shared/Preferences.swift",
+      "from": "c69ea44e2a8e3f62488a9815a6f44e572e9a160e0b09d12bfccd66d397535185",
+      "to": "890bd23a2bb48c81aac9ec3514030af77f1855036454d59de6586489c2c29f0d"
+    }
+  ]
+}

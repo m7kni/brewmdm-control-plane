@@ -1,0 +1,11 @@
+/* Keep long reported values from making the sticky name column cover the scroller. */
+.installed-applications__value {
+  display: block;
+  max-inline-size: 28ch;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.installed-applications__value.ui-machine-value {
+  max-inline-size: 36ch;
+}

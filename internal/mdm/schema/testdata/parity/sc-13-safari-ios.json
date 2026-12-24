@@ -1,0 +1,34 @@
+{
+  "id": "sc-13-safari-ios",
+  "rows": [
+    "SC-13"
+  ],
+  "description": "Safari settings declaration for a supervised iPhone.",
+  "kind": "declaration",
+  "target": {
+    "os": "iOS",
+    "osVersion": "26.4",
+    "channel": "device",
+    "enrollment": "supervised",
+    "scope": "system",
+    "platform": "ios",
+    "modelFamily": "iPhone",
+    "supervisionKnown": true,
+    "supervised": true,
+    "ade": false
+  },
+  "declaration": {
+    "class": "configuration",
+    "type": "com.apple.configuration.safari.settings",
+    "payload": {
+      "AcceptCookies": "Never",
+      "AllowDisablingFraudWarning": true,
+      "AllowHistoryClearing": true,
+      "AllowJavaScript": true,
+      "AllowPopups": true,
+      "AllowPrivateBrowsing": true,
+      "AllowSummary": true
+    }
+  },
+  "expect": "accept"
+}

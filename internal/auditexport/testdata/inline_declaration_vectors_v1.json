@@ -1,0 +1,84 @@
+{
+  "maxDecodedBytes": 1048576,
+  "maxDepth": 3,
+  "accept": [
+    {
+      "name": "standard padded",
+      "item": "eyJUeXBlIjoieHkifQ=="
+    },
+    {
+      "name": "standard unpadded",
+      "item": "eyJUeXBlIjoieHkifQ"
+    },
+    {
+      "name": "url alphabet padded",
+      "item": "eyJUeXBlIjoieCIsIklkZW50aWZpZXIiOiI_Pz4-fn4ifQ=="
+    },
+    {
+      "name": "url alphabet unpadded",
+      "item": "eyJUeXBlIjoieCIsIklkZW50aWZpZXIiOiI_Pz4-fn4ifQ"
+    },
+    {
+      "name": "standard alphabet with + and /",
+      "item": "eyJUeXBlIjoieCIsIklkZW50aWZpZXIiOiI/Pz4+fn4ifQ=="
+    },
+    {
+      "name": "whitespace inside",
+      "item": "eyJUeX\r\n \tBlIjoieHkifQ=="
+    }
+  ],
+  "refuse": [
+    {
+      "name": "mixed alphabets",
+      "item": "eyJhIjoiPz8_Pj4+In0="
+    },
+    {
+      "name": "extra padding",
+      "item": "eyJUeXBlIjoieHkifQ==="
+    },
+    {
+      "name": "short padding",
+      "item": "eyJUeXBlIjoieHkifQ="
+    },
+    {
+      "name": "padding in the middle",
+      "item": "eyJU=eXBlIjoieHkifQ=="
+    },
+    {
+      "name": "padding on an aligned item",
+      "item": "eyJUeXBlIjoieCJ9=="
+    },
+    {
+      "name": "five chars of a group",
+      "item": "eyJUeXBlIjoieHkifQA"
+    },
+    {
+      "name": "not base64",
+      "item": "###"
+    },
+    {
+      "name": "empty",
+      "item": ""
+    },
+    {
+      "name": "a JSON array",
+      "item": "WzFd"
+    },
+    {
+      "name": "a JSON scalar",
+      "item": "Ingi"
+    },
+    {
+      "name": "null",
+      "item": "bnVsbA=="
+    },
+    {
+      "name": "text after the object",
+      "item": "eyJhIjoxfSB7ImIiOjJ9"
+    },
+    {
+      "name": "plain JSON text",
+      "item": "{\"Type\":\"x\"}"
+    }
+  ]
+}

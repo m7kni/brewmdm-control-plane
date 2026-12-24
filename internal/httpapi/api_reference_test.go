@@ -1,0 +1,271 @@
+package httpapi
+
+import (
+	"encoding/json"
+	"flag"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+)
+
+var updateAPIReference = flag.Bool("update-api-reference", false, "rewrite docs/api/reference")
+
+const apiReferenceSmallArea = 6
+
+// TestAPIReferenceMatchesServedDocument keeps the published API reference equal
+// to the OpenAPI document the serving composition returns. Regenerate it with
+// `just gen-api-reference`.
+func TestAPIReferenceMatchesServedDocument(t *testing.T) {
+	t.Parallel()
+	response := httptest.NewRecorder()
+	composeFullManifestRouter(t, oidcOnlyManifestConfig(t)).ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/v1/openapi.json", nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("OpenAPI document: HTTP %d", response.Code)
+	}
+	var document map[string]any
+	if err := json.Unmarshal(response.Body.Bytes(), &document); err != nil {
+		t.Fatal(err)
+	}
+	files := renderAPIReference(document)
+
+	root := filepath.Join("..", "..", "docs", "api")
+	committed, err := filepath.Glob(filepath.Join(root, "reference", "*.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *updateAPIReference {
+		if err := os.MkdirAll(filepath.Join(root, "reference"), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		for _, path := range committed {
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for name, content := range files {
+			if err := os.WriteFile(filepath.Join(root, name), content, 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return
+	}
+	for _, path := range committed {
+		if _, ok := files["reference/"+filepath.Base(path)]; !ok {
+			t.Errorf("%s no longer has routes; run just gen-api-reference", path)
+		}
+	}
+	for name, content := range files {
+		got, err := os.ReadFile(filepath.Join(root, name)) // #nosec G304 -- names come from the renderer, under docs/api.
+		if err != nil || string(got) != string(content) {
+			t.Errorf("docs/api/%s does not match the served document; run just gen-api-reference", name)
+		}
+	}
+}
+
+type apiReferenceOperation struct {
+	method, path string
+	body         map[string]any
+}
+
+func renderAPIReference(document map[string]any) map[string][]byte {
+	files := map[string][]byte{}
+
+	areas := map[string][]apiReferenceOperation{}
+	for path, item := range apiReferenceMap(document["paths"]) {
+		for method, operation := range apiReferenceMap(item) {
+			switch method {
+			case "get", "post", "put", "patch", "delete":
+				area := apiReferenceArea(path)
+				areas[area] = append(areas[area], apiReferenceOperation{strings.ToUpper(method), path, apiReferenceMap(operation)})
+			}
+		}
+	}
+	for area, operations := range areas {
+		if len(operations) >= apiReferenceSmallArea || area == "other" || area == "mdm" {
+			continue
+		}
+		into := "other"
+		if strings.HasPrefix(area, "mdm-") {
+			into = "mdm"
+		}
+		areas[into] = append(areas[into], operations...)
+		delete(areas, area)
+	}
+	names := make([]string, 0, len(areas))
+	for name := range areas {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+
+	agent := apiReferenceMap(document["x-agent-credential-operations"])
+	var index strings.Builder
+	index.WriteString(apiReferenceIntroduction)
+	for _, name := range names {
+		operations := areas[name]
+		slices.SortFunc(operations, func(a, b apiReferenceOperation) int {
+			return strings.Compare(a.path+" "+a.method, b.path+" "+b.method)
+		})
+		fmt.Fprintf(&index, "| [%s](%s.md) | %d |\n", name, name, len(operations))
+
+		var page strings.Builder
+		fmt.Fprintf(&page, "---\nkind: reference\nreader: integrator\n---\n\n# API: %s\n\nGenerated from the served OpenAPI document. See the [API reference](index.md) for authentication.\n", name)
+		for _, operation := range operations {
+			renderAPIReferenceOperation(&page, document, agent, operation)
+		}
+		files["reference/"+name+".md"] = []byte(page.String())
+	}
+	files["reference/index.md"] = []byte(index.String())
+	return files
+}
+
+const apiReferenceIntroduction = `# API reference
+
+This reference is generated from the OpenAPI document the server publishes at
+` + "`/api/v1/openapi.json`" + `, with every optional feature mounted. Your server
+mounts only what it is configured for, so its own document is the authority.
+Schemas and numeric limits are in that document, not here.
+
+People call these routes through the console with a browser session. Scripts use
+an [agent credential](../../agent-credentials.md#agent-credentials) as
+` + "`Authorization: Bearer`" + `, with no cookie, ` + "`Origin`" + `, CSRF or Fetch Metadata
+headers. Each route that admits one names the capability it needs. The BrewMDM
+agent and Apple devices authenticate with their own device identity, not with
+these credentials.
+
+| Area | Operations |
+| --- | --- |
+`
+
+func renderAPIReferenceOperation(page *strings.Builder, document, agent map[string]any, operation apiReferenceOperation) {
+	fmt.Fprintf(page, "\n## `%s %s`\n", operation.method, operation.path)
+	for _, key := range []string{"summary", "description"} {
+		if text, ok := operation.body[key].(string); ok && text != "" {
+			fmt.Fprintf(page, "\n%s\n", apiReferenceText(text))
+		}
+	}
+	var facts []string
+	if capability, ok := agent[operation.method+" "+operation.path].(string); ok {
+		if capability == "" {
+			facts = append(facts, "Agent credential: any Owner credential.")
+		} else {
+			facts = append(facts, "Agent credential: `"+capability+"`.")
+		}
+	}
+	parameters, _ := operation.body["parameters"].([]any)
+	var described []string
+	for _, raw := range parameters {
+		parameter := apiReferenceResolve(document, apiReferenceMap(raw))
+		name, _ := parameter["name"].(string)
+		in, _ := parameter["in"].(string)
+		if name == "" {
+			continue
+		}
+		label := fmt.Sprintf("`%s` (%s", name, in)
+		if required, _ := parameter["required"].(bool); required {
+			label += ", required"
+		}
+		described = append(described, label+")")
+	}
+	if len(described) > 0 {
+		slices.Sort(described)
+		facts = append(facts, "Parameters: "+strings.Join(described, ", ")+".")
+	}
+	request := apiReferenceMap(operation.body["requestBody"])
+	content := apiReferenceMap(request["content"])
+	mediaTypes := make([]string, 0, len(content))
+	for mediaType := range content {
+		mediaTypes = append(mediaTypes, mediaType)
+	}
+	slices.Sort(mediaTypes)
+	for _, mediaType := range mediaTypes {
+		schema := apiReferenceResolve(document, apiReferenceMap(apiReferenceMap(content[mediaType])["schema"]))
+		facts = append(facts, "Request body: `"+mediaType+"`"+apiReferenceFields(schema)+".")
+	}
+	responses := apiReferenceMap(operation.body["responses"])
+	statuses := make([]string, 0, len(responses))
+	for status := range responses {
+		statuses = append(statuses, status)
+	}
+	slices.Sort(statuses)
+	described = described[:0]
+	for _, status := range statuses {
+		text, _ := apiReferenceMap(responses[status])["description"].(string)
+		described = append(described, strings.TrimSpace(status+" "+apiReferenceText(strings.TrimSuffix(text, "."))))
+	}
+	if len(described) > 0 {
+		facts = append(facts, "Responses: "+strings.Join(described, "; ")+".")
+	}
+	if len(facts) > 0 {
+		page.WriteString("\n")
+	}
+	for _, fact := range facts {
+		page.WriteString("- " + fact + "\n")
+	}
+}
+
+// apiReferenceFields lists the top-level fields of an object schema, required
+// ones first.
+func apiReferenceFields(schema map[string]any) string {
+	required := map[string]bool{}
+	names, _ := schema["required"].([]any)
+	for _, name := range names {
+		if text, ok := name.(string); ok {
+			required[text] = true
+		}
+	}
+	var first, rest []string
+	for name := range apiReferenceMap(schema["properties"]) {
+		if required[name] {
+			first = append(first, "`"+name+"` (required)")
+		} else {
+			rest = append(rest, "`"+name+"`")
+		}
+	}
+	slices.Sort(first)
+	slices.Sort(rest)
+	fields := append(first, rest...)
+	if len(fields) == 0 {
+		return ""
+	}
+	return " with " + strings.Join(fields, ", ")
+}
+
+func apiReferenceResolve(document, value map[string]any) map[string]any {
+	reference, ok := value["$ref"].(string)
+	if !ok {
+		return value
+	}
+	node := document
+	for _, part := range strings.Split(strings.TrimPrefix(reference, "#/"), "/") {
+		node = apiReferenceMap(node[part])
+	}
+	return node
+}
+
+func apiReferenceMap(value any) map[string]any {
+	node, _ := value.(map[string]any)
+	return node
+}
+
+func apiReferenceArea(path string) string {
+	parts := strings.Split(strings.Trim(path, "/"), "/")
+	switch {
+	case len(parts) >= 4 && parts[2] == "mdm" && !strings.HasPrefix(parts[3], "{"):
+		return "mdm-" + parts[3]
+	case len(parts) >= 3 && parts[0] == "api" && parts[1] == "v1":
+		return strings.TrimSuffix(parts[2], ".json")
+	case parts[0] == "agent" || parts[0] == "scim":
+		return parts[0]
+	default:
+		return "other"
+	}
+}
+
+func apiReferenceText(value string) string {
+	return strings.NewReplacer("<", "&lt;", ">", "&gt;", "|", "\\|", "\n", " ", "{", "&#123;", "}", "&#125;").Replace(strings.TrimSpace(value))
+}

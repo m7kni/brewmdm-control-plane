@@ -1,0 +1,42 @@
+name: Trigger documentation sync
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "docs/**"
+      - "docs.toml"
+  workflow_dispatch:
+
+concurrency:
+  group: docs-sync-${{ github.repository }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  trigger-sync:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Mint scoped docs-sync token
+        id: token
+        uses: rknightion/.github/.github/actions/broker-token@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0
+        with:
+          permission-set: brewmdm-docs-sync
+          role: brewmdm-docs-sync-control-plane
+          tailscale-client-id: ${{ secrets.TS_WIF_CLIENT_ID }}
+          tailscale-audience: ${{ secrets.TS_WIF_AUDIENCE }}
+          join-tailnet: "true"
+
+      - name: Trigger hub rebuild
+        uses: peter-evans/repository-dispatch@28959ce8df70de7be546dd1250a005dd32156697 # v4
+        with:
+          token: ${{ steps.token.outputs.token }}
+          repository: m7kni/brewmdm-docs
+          event-type: docs-update
+          client-payload: '{"repository": "brewmdm-control-plane"}'

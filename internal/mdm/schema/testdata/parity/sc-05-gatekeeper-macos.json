@@ -1,0 +1,31 @@
+{
+  "id": "sc-05-gatekeeper-macos",
+  "rows": [
+    "SC-05"
+  ],
+  "description": "Gatekeeper system policy.",
+  "kind": "profile",
+  "target": {
+    "os": "macOS",
+    "osVersion": "26.4",
+    "channel": "device",
+    "enrollment": "supervised",
+    "scope": "system",
+    "platform": "macos",
+    "modelFamily": "Mac",
+    "supervisionKnown": true,
+    "supervised": true,
+    "ade": false
+  },
+  "payloads": [
+    {
+      "type": "com.apple.systempolicy.control",
+      "content": {
+        "AllowIdentifiedDevelopers": true,
+        "EnableAssessment": true,
+        "EnableXProtectMalwareUpload": true
+      }
+    }
+  ],
+  "expect": "accept"
+}

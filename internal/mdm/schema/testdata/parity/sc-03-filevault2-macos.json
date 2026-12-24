@@ -1,0 +1,31 @@
+{
+  "id": "sc-03-filevault2-macos",
+  "rows": [
+    "SC-03"
+  ],
+  "description": "FileVault 2 enablement options except the ADE-only key.",
+  "kind": "profile",
+  "target": {
+    "os": "macOS",
+    "osVersion": "26.4",
+    "channel": "device",
+    "enrollment": "supervised",
+    "scope": "system",
+    "platform": "macos",
+    "modelFamily": "Mac",
+    "supervisionKnown": true,
+    "supervised": true,
+    "ade": false
+  },
+  "payloads": [
+    {
+      "type": "com.apple.MCX.FileVault2",
+      "content": {
+        "Defer": false,
+        "Enable": "On",
+        "UseRecoveryKey": true
+      }
+    }
+  ],
+  "expect": "accept"
+}

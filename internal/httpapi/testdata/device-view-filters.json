@@ -1,0 +1,11 @@
+{
+  "expectedRevision": 1,
+  "columns": "name,model",
+  "views": [
+    {
+      "name": "Filtered devices",
+      "query": "osVersion=26.1&supervised=false&enrolmentType=user-enrollment-device&user=Lab+user&group=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa&tag=pilot&warrantyEndsWithinDays=0&leaseEndsWithinDays=30&columns=name%2Cmodel",
+      "shared": false
+    }
+  ]
+}

@@ -1,0 +1,61 @@
+[
+  {
+    "name": "curl",
+    "full_name": "curl",
+    "aliases": ["curl-old"],
+    "versioned_formulae": ["curl@7"],
+    "homepage": "https://github.com/curl/curl",
+    "urls": {
+      "stable": {"url": "https://curl.se/download/curl-8.10.1.tar.gz"},
+      "head": {"url": "https://github.com/curl/curl.git"}
+    },
+    "tap_git_head": "fixture-homebrew-head"
+  },
+  {
+    "name": "libxml2",
+    "full_name": "libxml2",
+    "homepage": "https://github.com/GNOME/libxml2",
+    "urls": {"head": false},
+    "tap_git_head": "fixture-homebrew-head"
+  },
+  {
+    "name": "openssl",
+    "full_name": "openssl",
+    "oldnames": ["openssl@1.1"],
+    "versioned_formulae": ["openssl@3"],
+    "homepage": "https://github.com/openssl/openssl",
+    "tap_git_head": "fixture-homebrew-head"
+  },
+  {
+    "name": "openssl@3",
+    "full_name": "openssl@3",
+    "homepage": "https://github.com/openssl/openssl",
+    "tap_git_head": "fixture-homebrew-head"
+  },
+  {
+    "name": "sqlite",
+    "full_name": "sqlite",
+    "homepage": "https://www.sqlite.org",
+    "urls": {"head": {"url": "https://github.com/sqlite/sqlite.git"}},
+    "tap_git_head": "fixture-homebrew-head"
+  },
+  {
+    "name": "xz",
+    "full_name": "xz",
+    "homepage": "https://tukaani.org/xz/",
+    "urls": {"head": {"url": "https://github.com/tukaani-project/xz.git"}},
+    "tap_git_head": "fixture-homebrew-head"
+  },
+  {
+    "name": "no-match",
+    "full_name": "no-match",
+    "homepage": "https://example.com/no-match",
+    "tap_git_head": "fixture-homebrew-head"
+  },
+  {
+    "name": "custom-tool",
+    "tap": "acme/tools",
+    "homepage": "https://github.com/acme/custom-tool",
+    "tap_git_head": "fixture-homebrew-head"
+  }
+]

@@ -1,0 +1,76 @@
+{
+  "classGroups": {
+    "activation": "Activations",
+    "asset": "Assets",
+    "management": "Management",
+    "profile": "Payloads by domain"
+  },
+  "configurationGroups": {
+    "Accounts": [
+      "account.caldav",
+      "account.carddav",
+      "account.exchange",
+      "account.google",
+      "account.ldap",
+      "account.mail",
+      "account.settings",
+      "account.subscribed-calendar"
+    ],
+    "Network": [
+      "content-cache.settings",
+      "extensible-sso",
+      "network.dns-proxy",
+      "network.dns-settings",
+      "network.relay",
+      "network.vpn.always-on",
+      "network.vpn.ikev2",
+      "network.vpn.ipsec",
+      "network.vpn.vpn-plugin"
+    ],
+    "Security": [
+      "passcode.settings",
+      "security.certificate",
+      "security.identity",
+      "security.passkey.attestation",
+      "webcontent-filter.plugin"
+    ],
+    "Software update": [
+      "softwareupdate.enforcement.specific",
+      "softwareupdate.settings"
+    ],
+    "Services": [
+      "screensharing.connection",
+      "screensharing.connection.group",
+      "screensharing.host.settings",
+      "services.background-tasks",
+      "services.configuration-files"
+    ],
+    "Settings": [
+      "accessibility.settings",
+      "audio-accessory.settings",
+      "diskmanagement.settings",
+      "external-intelligence.settings",
+      "intelligence.settings",
+      "keyboard.settings",
+      "math.settings",
+      "migration-assistant.settings",
+      "safari.bookmarks",
+      "safari.extensions.settings",
+      "safari.settings",
+      "siri.settings"
+    ],
+    "Apps": [
+      "app.managed",
+      "app.settings",
+      "package"
+    ],
+    "Other": [
+      "battery.settings",
+      "legacy",
+      "legacy.interactive",
+      "management.status-subscriptions",
+      "management.test",
+      "watch.enrollment"
+    ]
+  }
+}

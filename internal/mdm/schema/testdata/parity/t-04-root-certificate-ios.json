@@ -1,0 +1,32 @@
+{
+  "id": "t-04-root-certificate-ios",
+  "rows": [
+    "T-04"
+  ],
+  "description": "Trusted root certificate profile on iOS.",
+  "kind": "profile",
+  "target": {
+    "os": "iOS",
+    "osVersion": "26.4",
+    "channel": "device",
+    "enrollment": "supervised",
+    "scope": "system",
+    "platform": "ios",
+    "modelFamily": "iPhone",
+    "supervisionKnown": true,
+    "supervised": true,
+    "ade": false
+  },
+  "payloads": [
+    {
+      "type": "com.apple.security.root",
+      "content": {
+        "PayloadCertificateFileName": "parity-root",
+        "PayloadContent": {
+          "$data": "ZXhhbXBsZS1wbGFjZWhvbGRlcg=="
+        }
+      }
+    }
+  ],
+  "expect": "accept"
+}

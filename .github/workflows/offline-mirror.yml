@@ -1,0 +1,48 @@
+name: Offline mirror proof
+
+# Imports a synthetic bundle and installs from it in a container with no network but loopback (#1083):
+# a cold install, a warm reinstall and a refusal when the bottle is withheld. The consumer is a test
+# fixture, not Homebrew or an enrolled Mac, so this does not stand for either.
+#
+# Not part of ci-success. It publishes no image and deploys nothing.
+
+on:
+  schedule:
+    # 05:11 UTC daily, after the other nightly workflows have started.
+    - cron: '11 5 * * *'
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/offline-mirror.yml'
+      - 'internal/mirrormaterializer/**'
+      - 'internal/mirrormaterialization/**'
+      - 'internal/homebrewapi/**'
+
+permissions: {}
+
+concurrency:
+  group: offline-mirror-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  offline-mirror:
+    name: Offline mirror install with no network
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Check out source
+        timeout-minutes: 4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up the Go test environment
+        timeout-minutes: 8
+        uses: ./.github/actions/go-test-env
+        with:
+          cache-mode: none
+      # The recipe removes its own container and image, and starts no testcontainers.
+      - name: Install from the imported bundle
+        timeout-minutes: 15
+        run: just test-offline-mirror </dev/null

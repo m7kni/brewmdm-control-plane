@@ -1,0 +1,65 @@
+{
+  "deadlines": [
+    {
+      "id": "macos-x86_64-tier-3",
+      "title": "macOS x86_64 moves to Tier 3",
+      "deadlineMonth": "2026-09",
+      "status": "supported",
+      "summary": "No CI or new bottles are expected after this published month.",
+      "affectedDevices": [],
+      "unknownDevices": [],
+      "affectedPackages": [],
+      "unknownPackages": [],
+      "truncated": false
+    },
+    {
+      "id": "macos-x86_64-removal",
+      "title": "macOS x86_64 support is removed",
+      "deadlineMonth": "2027-09",
+      "status": "supported",
+      "summary": "Intel support is expected to end after this published month.",
+      "affectedDevices": [],
+      "unknownDevices": [],
+      "affectedPackages": [],
+      "unknownPackages": [],
+      "truncated": false
+    },
+    {
+      "id": "unsigned-cask-removal",
+      "title": "Unsigned casks are due for removal",
+      "deadlineMonth": "2026-09",
+      "status": "unknown",
+      "summary": "The current inventory does not record cask signing or deprecated-behaviour evidence.",
+      "affectedDevices": [],
+      "unknownDevices": [],
+      "affectedPackages": [],
+      "unknownPackages": [],
+      "truncated": false
+    }
+  ],
+  "prefixDrift": {
+    "status": "supported",
+    "summary": "Affected devices currently report Homebrew installations in both /opt/homebrew and /usr/local. Devices without a current report that determines both prefixes are listed as unknown.",
+    "evaluatedAt": "2026-10-28T06:00:00Z",
+    "staleCutoff": "2026-10-21T06:00:00Z",
+    "policyRevision": 1,
+    "affectedDevices": [
+      {
+        "id": "11111111-1111-4111-8111-111111111111",
+        "name": "Lab Mac",
+        "observation": {
+          "observationId": "22222222-2222-4222-8222-222222222222",
+          "collectedAt": "2026-10-28T05:59:00Z",
+          "acceptedAt": "2026-10-28T06:00:00Z",
+          "freshness": "current",
+          "homebrewPrefixObservations": {
+            "optHomebrew": "present",
+            "usrLocal": "present"
+          }
+        }
+      }
+    ],
+    "unknownDevices": [],
+    "truncated": false
+  }
+}

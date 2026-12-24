@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="500" height="544" viewBox="0 0 500 544" role="img" aria-labelledby="title description">
+<!-- Generated from source/ by brewmdm-docs scripts/render_diagram.py; do not edit.
+     Embedded font: subset of Space Grotesk, (c) 2020 The Space Grotesk Project
+     Authors, SIL Open Font License 1.1, https://openfontlicense.org -->
+<title id="title">Apple MDM exchange</title>
+<desc id="description">After a command is queued and a wake is requested, the push dispatcher asks the Apple push service to wake the device, and the push reaches the device. Then, while the device exchanges commands, it sends a signed idle status or command result to the MDM connect handler. The handler asks the MDM queue to verify the enrolment, record the result and select the next command. The queue returns the next command or no work, and the handler answers the device with the command or an empty response.</desc>
+<style>@font-face{font-family:"Space Grotesk";font-weight:400 600;src:url(data:font/woff2;base64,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) format("woff2")}
+svg{--ground:#f2f7f7;--rule:#d0e2e2;--card:#fff;--ink:#102e2e;--soft:#405d5d;--line:#667f79;
+--main:#00645c;--teal:#003f40;--on:#fff;--onsoft:#d6efeb;--mint:#d3f3ec;--amber:#fff0d6;--amberline:#b4792b}
+@media (prefers-color-scheme:dark){svg{--ground:#07191c;--rule:#25484b;--card:#1b3439;--ink:#f6fcf3;
+--soft:#b4cdc8;--line:#7b9993;--main:#65e6cb;--teal:#8cebd2;--on:#003532;--onsoft:#003532;
+--mint:#143d3d;--amber:#462f16;--amberline:#ffbf47}}
+text{font-family:"Space Grotesk",system-ui,sans-serif;fill:var(--ink);text-anchor:middle}
+.t{font-size:15px;font-weight:600}.s{font-size:13px;font-weight:600}.d{font-size:13px;fill:var(--soft)}.l{font-size:13px}
+.f{font-size:13px;font-weight:600;text-anchor:start;fill:var(--soft)}
+.ground{fill:var(--ground);stroke:var(--rule)}
+.frame{fill:none;stroke:var(--line);stroke-width:1.5}
+.box{fill:var(--card);stroke:var(--line);stroke-width:1.25}
+.accent .box{fill:var(--mint);stroke:var(--main)}.core .box{fill:var(--teal);stroke:var(--teal)}
+.core .t,.core .s{fill:var(--on)}.core .d{fill:var(--onsoft)}
+.trust .box{fill:var(--amber);stroke:var(--amberline)}
+.store .box{stroke:var(--main);stroke-width:2.5}
+.start{fill:var(--ink)}.life{stroke:var(--line);stroke-dasharray:3 5}
+.e{fill:none;stroke:var(--line);stroke-width:1.75}.e.main{stroke:var(--main);stroke-width:2.5}
+.e.trust{stroke:var(--amberline)}.e.dashed{stroke-dasharray:6 5}
+.h{fill:none;stroke:var(--ground);stroke-width:7}
+.m{fill:var(--line)}.m.main{fill:var(--main)}.m.trust{fill:var(--amberline)}
+.mask{fill:var(--ground)}
+</style>
+<defs>
+<marker id="plain" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path class="m plain" d="M0 0 10 5 0 10z"/></marker>
+<marker id="main" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path class="m main" d="M0 0 10 5 0 10z"/></marker>
+<marker id="trust" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path class="m trust" d="M0 0 10 5 0 10z"/></marker>
+<marker id="dashed" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto-start-reverse"><path class="m dashed" d="M0 0 10 5 0 10z"/></marker>
+</defs>
+<rect class="ground" x=".5" y=".5" width="499" height="543" rx="16"/>
+<path class="life" d="M58 80V532"/>
+<path class="life" d="M154 80V532"/>
+<path class="life" d="M250 80V532"/>
+<path class="life" d="M346 80V532"/>
+<path class="life" d="M442 80V532"/>
+<g class="trust">
+<rect class="box" x="16" y="96" width="180" height="46" rx="12"/>
+<text class="d" x="106" y="115">Command queued and</text>
+<text class="d" x="106" y="131">wake requested</text>
+</g>
+<rect class="mask" x="159.3" y="152" width="85.4" height="36" rx="4"/>
+<text class="l" x="202" y="166">Request</text>
+<text class="l" x="202" y="182">device wake</text>
+<path class="e plain" d="M154 192L250 192" marker-end="url(#plain)"/>
+<rect class="mask" x="278.7" y="206" width="38.7" height="20" rx="4"/>
+<text class="l" x="298" y="220">Push</text>
+<path class="e dashed" d="M250 230L346 230" marker-end="url(#dashed)"/>
+<rect class="frame" x="10" y="246" width="480" height="268" rx="16"/>
+<rect class="mask" x="20" y="252" width="267.806" height="20"/>
+<text class="f" x="24" y="266">While the device exchanges commands</text>
+<rect class="mask" x="355.3" y="278" width="77.4" height="68" rx="4"/>
+<text class="l" x="394" y="292">Signed idle</text>
+<text class="l" x="394" y="308">status or</text>
+<text class="l" x="394" y="324">command</text>
+<text class="l" x="394" y="340">result</text>
+<path class="e plain" d="M346 350L442 350" marker-end="url(#plain)"/>
+<rect class="mask" x="97.9" y="364" width="304.3" height="20" rx="4"/>
+<text class="l" x="250" y="378">Verify enrolment, record result and select next</text>
+<path class="e plain" d="M442 388L58 388" marker-end="url(#plain)"/>
+<rect class="mask" x="163.8" y="402" width="172.4" height="20" rx="4"/>
+<text class="l" x="250" y="416">Next command or no work</text>
+<path class="e dashed" d="M58 426L442 426" marker-end="url(#dashed)"/>
+<rect class="mask" x="350.6" y="440" width="86.7" height="52" rx="4"/>
+<text class="l" x="394" y="454">Command or</text>
+<text class="l" x="394" y="470">empty</text>
+<text class="l" x="394" y="486">response</text>
+<path class="e dashed" d="M442 496L346 496" marker-end="url(#dashed)"/>
+<g class="store">
+<rect class="box" x="14" y="12" width="88" height="68" rx="12"/>
+<text class="s" x="58" y="42">MDM</text>
+<text class="s" x="58" y="58">queue</text>
+</g>
+<g class="core">
+<rect class="box" x="110" y="12" width="88" height="68" rx="12"/>
+<text class="s" x="154" y="42">Push</text>
+<text class="s" x="154" y="58">dispatcher</text>
+</g>
+<g class="plain">
+<rect class="box" x="206" y="12" width="88" height="68" rx="12"/>
+<text class="s" x="250" y="42">Apple push</text>
+<text class="s" x="250" y="58">service</text>
+</g>
+<g class="accent">
+<rect class="box" x="302" y="12" width="88" height="68" rx="12"/>
+<text class="s" x="346" y="50">Device</text>
+</g>
+<g class="core">
+<rect class="box" x="398" y="12" width="88" height="68" rx="12"/>
+<text class="s" x="442" y="34">MDM</text>
+<text class="s" x="442" y="50">connect</text>
+<text class="s" x="442" y="66">handler</text>
+</g>
+</svg>

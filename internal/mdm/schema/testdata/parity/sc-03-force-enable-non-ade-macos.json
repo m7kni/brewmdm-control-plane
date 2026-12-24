@@ -1,0 +1,32 @@
+{
+  "id": "sc-03-force-enable-non-ade-macos",
+  "rows": [
+    "SC-03"
+  ],
+  "description": "ForceEnableInSetupAssistant alone on a non-ADE Mac.",
+  "kind": "profile",
+  "target": {
+    "os": "macOS",
+    "osVersion": "26.4",
+    "channel": "device",
+    "enrollment": "supervised",
+    "scope": "system",
+    "platform": "macos",
+    "modelFamily": "Mac",
+    "supervisionKnown": true,
+    "supervised": true,
+    "ade": false
+  },
+  "payloads": [
+    {
+      "type": "com.apple.MCX.FileVault2",
+      "content": {
+        "ForceEnableInSetupAssistant": true
+      }
+    }
+  ],
+  "expect": "refuse",
+  "error": "invalid unsigned configuration profile",
+  "schemaError": "com.apple.MCX.FileVault2 requires Automated Device Enrollment (ADE)",
+  "gap": "ForceEnableInSetupAssistant is refused for a non-ADE Mac; ADE is fenced (BMC-0133)."
+}

@@ -1,0 +1,8 @@
+# Verbatim copyright lines from the licence texts in web/third-party/, which must
+# travel with the software. Each entry allows that whole line and nothing else.
+Copyright (c) Luke Edwards <luke.edwards05@gmail.com> (lukeed.com)
+Cookie-es copyright (c) Pooya Parsa <pooya@pi0.io>
+Copyright (c) 2012-2014 Roman Shtylman <shtylman@gmail.com>
+Copyright (c) 2015 Douglas Christopher Wilson <doug@somethingdoug.com>
+Copyright (c) 2015 Nathan Friedly <nathan@nfriedly.com> (http://nfriedly.com/)
+Copyright (c) 2025 Anton Korzunov <thekashey@gmail.com>

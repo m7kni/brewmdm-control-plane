@@ -1,0 +1,13 @@
+mdm-filevault-rotation-alarm status
+
+mdm-filevault-rotation-alarm summary
+
+Object: mdm-filevault-rotation-alarm-object
+Occurred: 30 Aug 2026, 12:00 UTC
+
+Review mdm-filevault-rotation-alarm: https://control.example.test/mdm-filevault-rotation-alarm
+
+No state was changed by this notification.
+
+Sent by the BrewMDM control plane at https://control.example.test.
+

@@ -1,0 +1,534 @@
+import { Buffer } from 'node:buffer'
+import library from '../src/features/mdm-configuration/library.fixture.json' with { type: 'json' }
+import cohortChoices from '../src/features/mdm-cohorts/choices.fixture.json' with { type: 'json' }
+import type { Page } from '@playwright/test'
+import { expect, test } from './fixtures/console-test'
+import roleCapabilities from './fixtures/role-capabilities.json' with { type: 'json' }
+import { consoleAnswer } from '../test/fixtures/console-walk-api.mjs'
+
+async function fixture(page: Page) {
+  await page.route('**/api/v1/**', (route) => {
+    const request = route.request()
+    if (request.method() !== 'GET') return route.fulfill({ status: 503 })
+    const url = new URL(request.url())
+    if (url.pathname === '/api/v1/session')
+      return route.fulfill({
+        headers: {
+          'Set-Cookie':
+            '__Host-brewmdm-csrf=synthetic; Path=/; Secure; SameSite=Strict',
+        },
+        json: {
+          authenticated: true,
+          userId: '33333333-3333-4333-8333-333333333333',
+          displayName: 'Owner',
+          role: 'owner',
+          ownerAuthority: true,
+          capabilities: roleCapabilities.owner,
+          scope: 'general',
+          idleExpiresAt: '2099-12-10T12:00:00Z',
+          absoluteExpiresAt: '2099-12-10T13:00:00Z',
+        },
+      })
+    const answer = consoleAnswer(url.pathname, url)
+    return answer === undefined
+      ? route.fulfill({ status: 503 })
+      : route.fulfill({ json: answer })
+  })
+}
+
+const editors = [
+  {
+    path: '/settings/notifications',
+    button: 'Create subscription',
+    field: '#notification-url',
+    value: 'https://example.test/notify',
+  },
+  {
+    path: '/settings/service-certificates',
+    button: 'Configure certificate',
+    field: '#service-certificate-slug',
+    value: 'example-ca',
+  },
+  {
+    path: '/settings/enrolment-identity-issuer',
+    button: 'Configure external CA',
+    field: '#enrolment-issuer-name',
+    value: 'Example CA',
+  },
+  {
+    path: '/settings/remediation',
+    button: 'Edit rate limit',
+    field: 'input[type=number]',
+    value: '45',
+  },
+]
+for (const editor of editors) {
+  test('protect the draft in ' + editor.button, async ({ page }) => {
+    await fixture(page)
+    await page.goto('/settings/all')
+    const enter = async () => {
+      await page
+        .locator('#console-content a[href="' + editor.path + '"]')
+        .first()
+        .click()
+      await expect(page).toHaveURL(editor.path)
+    }
+    await enter()
+    const open = page
+      .getByRole('button', { name: editor.button, exact: true })
+      .first()
+    const form = page.getByRole('dialog').first()
+    const field = form.locator(editor.field).first()
+    const question = page.getByRole('dialog', {
+      name: 'Discard unsaved changes?',
+    })
+    for (const action of ['Escape', 'outside', 'close', 'Back']) {
+      const leave = async () => {
+        if (action === 'Escape') await page.keyboard.press('Escape')
+        else if (action === 'outside')
+          await page
+            .locator('.ui-dialog-backdrop')
+            .first()
+            .click({ position: { x: 40, y: 280 } })
+        else if (action === 'close')
+          await form
+            .getByRole('button', { name: /^Close /u })
+            .first()
+            .click()
+        else await page.evaluate(() => history.back())
+      }
+      await open.click()
+      await expect(field).toBeVisible()
+      const initial = await field.inputValue()
+      await leave()
+      await expect(form).toHaveCount(0)
+      if (action === 'Back') {
+        await expect(page).toHaveURL('/settings/all')
+        await enter()
+      }
+      await open.click()
+      await expect(field).toHaveValue(initial)
+      await field.fill(editor.value)
+      await leave()
+      await expect(question).toBeVisible()
+      await question.getByRole('button', { name: 'Keep editing' }).click()
+      await expect(question).toHaveCount(0)
+      await expect(field).toHaveValue(editor.value)
+      await leave()
+      await question
+        .getByRole('button', {
+          name: action === 'Back' ? 'Discard and leave' : 'Discard',
+          exact: true,
+        })
+        .click()
+      await expect(form).toHaveCount(0)
+      if (action === 'Back') await expect(page).toHaveURL('/settings/all')
+    }
+  })
+}
+
+test('a discarded webhook key is empty on reopening and reverted fields close cleanly', async ({
+  page,
+}) => {
+  await fixture(page)
+  await page.goto('/settings/notifications')
+  const open = page.getByRole('button', { name: 'Create subscription' }).first()
+  await open.click()
+  const secret = page.locator('#notification-signing-key')
+  await secret.fill(crypto.randomUUID())
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(
+    page.getByRole('dialog', { name: 'Discard unsaved changes?' }),
+  ).toBeVisible()
+  await page.getByRole('button', { name: 'Discard', exact: true }).click()
+  await open.click()
+  await expect(secret).toBeEmpty()
+  await secret.fill(crypto.randomUUID())
+  await secret.fill('')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+})
+
+for (const [path, button] of [
+  ['/settings/secrets', 'Set secret'],
+  ['/compliance/macos-baseline', 'Set tenant bindings'],
+  ['/settings/enrolment-identity-issuer', 'Configure external CA'],
+]) {
+  test('discard clears the secret for ' + button, async ({ page }) => {
+    await fixture(page)
+    await page.goto(path)
+    const open = page.getByRole('button', { name: button, exact: true }).first()
+    await open.click()
+    const password = page
+      .getByRole('dialog')
+      .locator('input[type=password]')
+      .first()
+    await password.fill(crypto.randomUUID())
+    await page.keyboard.press('Escape')
+    const question = page.getByRole('dialog', {
+      name: 'Discard unsaved changes?',
+    })
+    await expect(question).toBeVisible()
+    await question.getByRole('button', { name: 'Discard', exact: true }).click()
+    await open.click()
+    await expect(password).toBeEmpty()
+  })
+}
+
+test('a saved ring limit closes without a discard prompt', async ({ page }) => {
+  await fixture(page)
+  const items: unknown[] = []
+  await page.route('**/api/v1/remediation', (route) => {
+    const url = new URL(route.request().url())
+    return route.fulfill({
+      json: { ...(consoleAnswer(url.pathname, url) as object), items },
+    })
+  })
+  await page.route('**/api/v1/remediation/rings/canary', (route) => {
+    const { enabled, waveLimit, rateWindowSeconds } = route
+      .request()
+      .postDataJSON()
+    items.push({
+      ring: 'canary',
+      enabled,
+      waveLimit,
+      rateWindowSeconds,
+      changedAt: '2026-12-01T10:00:00Z',
+      revision: 1,
+    })
+    return route.fulfill({ status: 204 })
+  })
+  await page.goto('/settings/remediation')
+  await page.getByRole('button', { name: 'Edit rate limit' }).first().click()
+  const dialog = page.getByRole('dialog', { name: 'Edit canary rate limit' })
+  await dialog.getByLabel('Maximum upgrades per window').fill('7')
+  await dialog.getByRole('button', { name: 'Save canary rate limit' }).click()
+  await expect(dialog).toContainText('Up to 7 upgrades')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+})
+
+for (const [path, button, field] of [
+  ['/software/requests', 'New software request', 'Package identity'],
+  ['/library/commands', 'Save a vetted command', 'Name'],
+]) {
+  test('discard really clears the ' + button + ' draft', async ({ page }) => {
+    await fixture(page)
+    await page.goto(path)
+    const open = page.getByRole('button', { name: button, exact: true })
+    await open.click()
+    const input = page
+      .getByRole('dialog', { name: button })
+      .getByLabel(field, { exact: true })
+    await input.fill('example')
+    await page.keyboard.press('Escape')
+    await page
+      .getByRole('dialog', { name: 'Discard unsaved changes?' })
+      .getByRole('button', { name: 'Discard', exact: true })
+      .click()
+    await open.click()
+    await expect(input).toBeEmpty()
+  })
+}
+
+test('a submitted software request closes without a discard prompt', async ({
+  page,
+}) => {
+  await fixture(page)
+  await page.route('**/api/v1/catalogue/requests', (route) => {
+    const request = route.request()
+    if (request.method() !== 'POST') return route.fallback()
+    return route.fulfill({
+      status: 201,
+      json: {
+        ...request.postDataJSON(),
+        requestId: crypto.randomUUID(),
+        globalPopularity: null,
+        creator: { kind: 'console-user', userId: crypto.randomUUID() },
+        state: 'pending',
+        createdAt: 1,
+        stateChangedAt: 1,
+        stateChangedByUserId: null,
+        rejectionReason: null,
+        proposedPolicyRevisionId: null,
+        activatedPolicyRevision: null,
+      },
+    })
+  })
+  await page.goto('/software/requests')
+  await page.getByRole('button', { name: 'New software request' }).click()
+  const dialog = page.getByRole('dialog', { name: 'New software request' })
+  await dialog.getByLabel('Package identity').fill('homebrew/core/tree')
+  await dialog.getByLabel('Reason').fill('Inspect builds')
+  await dialog.getByRole('button', { name: 'Submit request' }).click()
+  await expect(dialog).toContainText('Request submitted.')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+})
+
+test('adding a second report keeps the first selection and protects the schedule', async ({
+  page,
+}) => {
+  await fixture(page)
+  await page.route('**/api/v1/reports', (route) => {
+    const url = new URL(route.request().url())
+    return route.fulfill({
+      json: {
+        ...(consoleAnswer(url.pathname, url) as object),
+        types: ['software-inventory', 'operation-outcomes'],
+      },
+    })
+  })
+  await page.route('**/api/v1/report-schedules*', (route) =>
+    route.fulfill({ json: { available: true, items: [], nextCursor: null } }),
+  )
+  await page.route('**/api/v1/report-recipients*', (route) =>
+    route.fulfill({ json: { items: [], nextCursor: null } }),
+  )
+  await page.goto('/activity/reports')
+  await page.getByRole('button', { name: 'New digest schedule' }).click()
+  const types = page.locator('#report-schedule-types')
+  await expect(types).toHaveValues(['software-inventory'])
+  await types.selectOption(['software-inventory', 'operation-outcomes'])
+  await page.keyboard.press('Escape')
+  const question = page.getByRole('dialog', {
+    name: 'Discard unsaved changes?',
+  })
+  await expect(question).toBeVisible()
+  await question.getByRole('button', { name: 'Keep editing' }).click()
+  await expect(types).toHaveValues(['software-inventory', 'operation-outcomes'])
+  await types.selectOption('software-inventory')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+})
+
+test('closing a definition keeps its page-owned draft without offering to discard it', async ({
+  page,
+}) => {
+  await fixture(page)
+  await page.goto('/devices/attributes')
+  const open = page.getByRole('button', { name: 'Create definition' })
+  await open.click()
+  const name = page.locator('#custom-attribute-name')
+  await name.fill('Example')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await open.click()
+  await expect(name).toHaveValue('Example')
+})
+
+test('discarding an assignment edit restores the role in the proposal', async ({
+  page,
+}) => {
+  await fixture(page)
+  await page.goto('/devices/groups/assignments')
+  await page.getByRole('button', { name: 'Add workload' }).click()
+  await page.locator('#cohort-existing-assignment').selectOption({ index: 1 })
+  await page.getByRole('button', { name: 'Add to proposal' }).click()
+  const edit = page.getByRole('button', { name: /^Edit /u }).first()
+  await edit.click()
+  const role = page.getByLabel('Enrolment profile role', { exact: true })
+  await expect(role).toHaveValue('server')
+  await role.selectOption('laptop')
+  await page.keyboard.press('Escape')
+  await page
+    .getByRole('dialog', { name: 'Discard unsaved changes?' })
+    .getByRole('button', { name: 'Discard', exact: true })
+    .click()
+  await edit.click()
+  await expect(role).toHaveValue('server')
+  await role.selectOption('laptop')
+  await page.getByRole('button', { name: 'Done', exact: true }).click()
+  await edit.click()
+  await expect(role).toHaveValue('laptop')
+})
+
+async function discardDraft(page: Page) {
+  await page.keyboard.press('Escape')
+  const prompt = page.getByRole('dialog', { name: 'Discard unsaved changes?' })
+  await expect(prompt).toBeVisible()
+  await prompt.getByRole('button', { name: 'Discard', exact: true }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+}
+
+for (const [path, button, field] of [
+  ['/activity/commands', 'New Homebrew command', 'Group revision'],
+  ['/compliance/maintenance-windows', 'Create quiet hours', 'Name'],
+  ['/software/policy-terms', 'Edit version ceilings', 'Fleet version ceilings'],
+  [
+    '/devices/groups/11111111-1111-4111-8111-111111111111',
+    'Send companion message',
+    'Title',
+  ],
+]) {
+  test('discard resets ' + button, async ({ page }) => {
+    await fixture(page)
+    await page.goto(path)
+    const open = page.getByRole('button', { name: button, exact: true })
+    await open.click()
+    const input = page.getByRole('dialog').getByLabel(field, { exact: true })
+    const initial = await input.inputValue()
+    await input.fill('42')
+    await discardDraft(page)
+    await open.click()
+    await expect(input).toHaveValue(initial)
+  })
+}
+
+test('discard resets the export model', async ({ page }) => {
+  await fixture(page)
+  await page.goto('/activity/exports')
+  const open = page.getByRole('button', { name: 'Create export', exact: true })
+  await open.click()
+  const model = page.locator('#export-model')
+  await model.selectOption('installed-packages')
+  await discardDraft(page)
+  await open.click()
+  await expect(model).toHaveValue('devices')
+})
+
+test('discard resets a device attribute target', async ({ page }) => {
+  await fixture(page)
+  await page.route('**/api/v1/custom-attributes', (route) =>
+    route.fulfill({
+      json: {
+        definitions: {
+          revision: 1,
+          issuedAt: '2026-01-01T00:00:00Z',
+          definitions: [
+            {
+              definitionId: 'rack',
+              name: 'Rack',
+              valueType: 'string',
+              adminSet: true,
+            },
+          ],
+        },
+        values: [],
+      },
+    }),
+  )
+  await page.goto('/devices/attributes')
+  const open = page.getByRole('button', { name: 'Set or clear value' })
+  await open.click()
+  const target = page.locator('#admin-attribute-device')
+  await target.fill('example')
+  await discardDraft(page)
+  await open.click()
+  await expect(target).toBeEmpty()
+})
+
+test('discard resets selected script targets', async ({ page }) => {
+  await fixture(page)
+  await page.goto('/library/scripts/11111111-1111-4111-8111-111111111111')
+  const open = page.getByRole('button', { name: 'Run now', exact: true })
+  await open.click()
+  const target = page.getByRole('dialog').getByRole('checkbox').first()
+  await target.check()
+  await discardDraft(page)
+  await open.click()
+  await expect(target).not.toBeChecked()
+})
+
+for (const action of ['remove', 'filter'])
+  test('assignment protects a group edit after ' + action, async ({ page }) => {
+    await fixture(page)
+    const id = '33333333-3333-4333-8333-333333333333'
+    await page.route('**/api/v1/mdm/cohorts/sources', (route) => {
+      return route.fulfill({
+        json: {
+          ...cohortChoices,
+          groups: [{ id, name: 'Studio', memberCount: 1 }],
+          workloads: [{ ...cohortChoices.workloads[0], includeGroups: [id] }],
+        },
+      })
+    })
+    await page.goto('/devices/groups/assignments')
+    await page.getByRole('button', { name: 'Add workload' }).click()
+    await page.locator('#cohort-existing-assignment').selectOption({ index: 1 })
+    await page.getByRole('button', { name: 'Add to proposal' }).click()
+    const edit = page.getByRole('button', { name: /^Edit /u }).first()
+    await edit.click()
+    const remove = page.getByRole('button', { name: /Remove Studio/u })
+    if (action === 'remove') await remove.click()
+    else {
+      const selected = page
+        .getByRole('checkbox', { name: /Select Studio/u })
+        .first()
+      await selected.uncheck()
+      await page
+        .getByRole('dialog')
+        .getByRole('searchbox')
+        .first()
+        .fill('not here')
+      const role = page.getByLabel('Enrolment profile role', { exact: true })
+      await role.selectOption('laptop')
+      await role.selectOption('server')
+    }
+    await discardDraft(page)
+    await edit.click()
+    await expect(remove).toBeVisible()
+  })
+
+test('discard resets a replacement profile and its reinstall choice', async ({
+  page,
+}) => {
+  await fixture(page)
+  const item = { ...library.items[0], libraryRevision: 1 }
+  await page.route('**/api/v1/mdm/builder/library*', (route) =>
+    route.fulfill({ json: { ...library, items: [item] } }),
+  )
+  await page.goto('/library/configuration/profile/' + item.id)
+  const open = page.getByRole('button', { name: 'Replace', exact: true })
+  await open.click()
+  const form = page.getByRole('dialog', { name: 'Replace profile' })
+  const choice = form.getByRole('radio').first()
+  await choice.check()
+  await form.getByLabel('Profile file').setInputFiles({
+    name: 'example.mobileconfig',
+    mimeType: 'application/octet-stream',
+    buffer: Buffer.from('example'),
+  })
+  await discardDraft(page)
+  await open.click()
+  await expect(choice).not.toBeChecked()
+  await expect(
+    form.getByRole('button', { name: 'Replace profile', exact: true }),
+  ).toBeDisabled()
+})
+
+test('a subscription still protects a filtered group after the URL is reverted', async ({
+  page,
+}) => {
+  await fixture(page)
+  await page.goto('/settings/notifications')
+  await page.getByRole('button', { name: 'Create subscription' }).click()
+  const form = page.getByRole('dialog')
+  const selected = form.getByRole('checkbox', { name: /^Select /u }).first()
+  await selected.check()
+  await form.getByRole('searchbox').fill('no such group')
+  await expect(selected).toHaveCount(0)
+  const url = page.locator('#notification-url')
+  await url.fill('https://example.test')
+  await url.fill('')
+  await discardDraft(page)
+})
+
+test('removing the only added subscription group makes the form clean again', async ({
+  page,
+}) => {
+  await fixture(page)
+  await page.goto('/settings/notifications')
+  await page.getByRole('button', { name: 'Create subscription' }).click()
+  const form = page.getByRole('dialog')
+  await form
+    .getByRole('checkbox', { name: /^Select /u })
+    .first()
+    .check()
+  await form
+    .getByRole('button', { name: /^Remove /u })
+    .first()
+    .click()
+  await page.keyboard.press('Escape')
+  await expect(form).toHaveCount(0)
+})

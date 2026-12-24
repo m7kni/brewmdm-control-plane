@@ -1,0 +1,24 @@
+{
+  "items": [
+    {
+      "id": "10000000-0000-4000-8000-000000000001",
+      "source": "signed-package",
+      "itemId": "10000000-0000-4000-8000-000000000002",
+      "itemDisplayName": "Example Tool",
+      "offerId": "10000000-0000-4000-8000-000000000003",
+      "revisionId": "10000000-0000-4000-8000-000000000004",
+      "targetVersion": "1.2.3",
+      "deviceId": "10000000-0000-4000-8000-000000000005",
+      "enrolmentId": "10000000-0000-4000-8000-000000000006",
+      "localUid": 501,
+      "approval": "required",
+      "requestedAt": "2026-11-29T10:00:00Z",
+      "state": "confirmed",
+      "stateAt": "2026-11-29T10:05:00Z",
+      "reason": null,
+      "decidedByUserId": "10000000-0000-4000-8000-000000000007",
+      "deliveryId": "10000000-0000-4000-8000-000000000008"
+    }
+  ],
+  "nextCursor": null
+}

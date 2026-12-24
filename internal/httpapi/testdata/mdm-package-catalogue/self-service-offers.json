@@ -1,0 +1,18 @@
+{
+  "items": [
+    {
+      "id": "10000000-0000-4000-8000-000000000003",
+      "source": "signed-package",
+      "itemId": "10000000-0000-4000-8000-000000000002",
+      "groupId": "10000000-0000-4000-8000-000000000009",
+      "versionPolicy": "fixed",
+      "revisionId": "10000000-0000-4000-8000-000000000004",
+      "approval": "required",
+      "createdAt": "2026-11-29T09:00:00Z",
+      "createdByUserId": "10000000-0000-4000-8000-000000000007",
+      "withdrawnAt": null,
+      "withdrawnByUserId": null
+    }
+  ],
+  "truncated": false
+}

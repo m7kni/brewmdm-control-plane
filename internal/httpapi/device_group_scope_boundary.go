@@ -1,0 +1,145 @@
+package httpapi
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"math"
+	"net/http"
+
+	adminapi "github.com/m7kni/brewmdm-control-plane/api"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
+	"github.com/m7kni/brewmdm-protocol/go/browserauth"
+	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
+)
+
+// DeviceGroupScopeResolver reads a browser session's device-group scope
+// (#2927); auth.Store implements it. Passing no targets checks only whether
+// the session is restricted; passing one or more targets requires every target
+// to be inside the caller's scope for Admitted to be true.
+type DeviceGroupScopeResolver interface {
+	DeviceGroupScope(context.Context, []byte, ...devicescope.Target) (devicescope.Verdict, error)
+}
+
+var (
+	errOutsideDeviceGroupScope = errors.New("device is outside the device group scope")
+	errFleetWideUnderScope     = errors.New("fleet-wide objects need an unscoped role")
+	errOutOfScopeTarget        = errors.New("every target must be inside the device group scope")
+)
+
+func deviceGroupScopeBodyLimit() uint64 {
+	limit := max(
+		browserauth.BrowserAuthOuterIngressBytes,
+		protocol.OperationCommandIngressBytes,
+		protocol.CustomAttributesV1OuterIngressBytes,
+	)
+	if limits, err := adminapi.LimitsV1(); err == nil && limits.ResponseBytes > limit {
+		limit = limits.ResponseBytes
+	}
+	return limit
+}
+
+// deviceGroupScopeBoundary narrows a browser session whose role assignment is
+// scoped to device groups (#2927). It runs after routeAuthorityBoundary, whose
+// compiled entry and match it reads, and before any handler: a single-device
+// route for a device outside the scope answers as not found, a device list is
+// served marked as narrowed so its query filters to the scope, group-scoped
+// and bulk device actions pass only when every named target is proved inside
+// the scope (refusing fail-closed with forbidden otherwise), any other
+// governed route answers forbidden, and an unscoped session is never touched.
+// Bearer-only requests have no session cookies. A handler may still authorise
+// a cookie session when an Authorization header is present, so the same
+// session credentials must determine whether scope applies here.
+func deviceGroupScopeBoundary(resolver DeviceGroupScopeResolver) func(http.Handler) http.Handler {
+	bodyLimit := deviceGroupScopeBodyLimit()
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+			entry, ok := routeAuthorityFromContext(request.Context())
+			if !ok {
+				next.ServeHTTP(writer, request)
+				return
+			}
+			route := devicescope.Route{Key: entry.key, Governed: entry.kind == routeCapability || entry.kind == routeStructural}
+			if match, ok := routeMatchFromContext(request.Context()); ok {
+				route.Param = match.URLParam
+			}
+			plan := devicescope.PlanRoute(route)
+			if plan.Outcome == devicescope.Pass {
+				next.ServeHTTP(writer, request)
+				return
+			}
+			// Leave requests without a session pair to the route's authoriser.
+			sessionToken, _, ok := ownerEnrollmentCredentials(request)
+			if !ok {
+				next.ServeHTTP(writer, request)
+				return
+			}
+			if plan.Outcome == devicescope.CheckBody {
+				verdict, err := resolver.DeviceGroupScope(request.Context(), sessionToken)
+				if err != nil {
+					writeFailure(writer, FailureSet{Dependency: err})
+					return
+				}
+				if !verdict.Restricted {
+					next.ServeHTTP(writer, request)
+					return
+				}
+				if request.Body == nil || headerPresent(request, "Content-Encoding") || bodyLimit >= uint64(math.MaxInt64)-1 {
+					writeFailure(writer, FailureSet{Authorization: errOutOfScopeTarget})
+					return
+				}
+				originalBody := request.Body
+				raw, err := io.ReadAll(io.LimitReader(originalBody, int64(bodyLimit)+1)) // #nosec G115 -- checked below MaxInt64-1 above.
+				_ = originalBody.Close()
+				if err != nil || uint64(len(raw)) > bodyLimit {
+					writeFailure(writer, FailureSet{Authorization: errOutOfScopeTarget})
+					return
+				}
+				request.Body = io.NopCloser(bytes.NewReader(raw))
+				request.ContentLength = int64(len(raw))
+				targets, ok := devicescope.ExtractBodyTargets(route.Key, raw)
+				if !ok {
+					writeFailure(writer, FailureSet{Authorization: errOutOfScopeTarget})
+					return
+				}
+				targetVerdict, err := resolver.DeviceGroupScope(request.Context(), sessionToken, targets...)
+				if err != nil {
+					writeFailure(writer, FailureSet{Dependency: err})
+					return
+				}
+				if devicescope.DecideTargets(targets, targetVerdict) == devicescope.Pass {
+					next.ServeHTTP(writer, request)
+					return
+				}
+				writeFailure(writer, FailureSet{Authorization: errOutOfScopeTarget})
+				return
+			}
+			var verdict devicescope.Verdict
+			var err error
+			if plan.Target.Kind == devicescope.TargetNone {
+				verdict, err = resolver.DeviceGroupScope(request.Context(), sessionToken)
+			} else {
+				verdict, err = resolver.DeviceGroupScope(request.Context(), sessionToken, plan.Target)
+			}
+			if err != nil {
+				writeFailure(writer, FailureSet{Dependency: err})
+				return
+			}
+			switch devicescope.Decide(plan, verdict) {
+			case devicescope.Pass:
+				next.ServeHTTP(writer, request)
+			case devicescope.Narrow:
+				next.ServeHTTP(writer, request.WithContext(devicescope.WithNarrowed(request.Context())))
+			case devicescope.Hide:
+				writeFailure(writer, FailureSet{Resource: errOutsideDeviceGroupScope})
+			default:
+				if plan.Outcome == devicescope.CheckGroup {
+					writeFailure(writer, FailureSet{Authorization: errOutOfScopeTarget})
+					return
+				}
+				writeFailure(writer, FailureSet{Authorization: errFleetWideUnderScope})
+			}
+		})
+	}
+}

@@ -1,0 +1,342 @@
+import test from 'node:test'
+import { chromium, expect } from '@playwright/test'
+import { createServer } from 'vite'
+import { browserLaunchOptions } from '../../../e2e/fixtures/browser-network-isolation.ts'
+
+function setting(key, label, scope, group = 'push-certificate') {
+  return {
+    key,
+    label,
+    scope,
+    group,
+    groupLabel:
+      group === 'push-certificate' ? 'Push certificate' : 'Maintenance',
+    description: 'A synthetic runtime setting.',
+    effect: null,
+    kind: 'integer',
+    unit: 'seconds',
+    minimum: null,
+    maximum: null,
+    maxItems: null,
+    maxLength: null,
+    default: 604800,
+    value: 86400,
+    isDefault: false,
+    revision: 1,
+    updatedAt: null,
+    updatedBy: null,
+  }
+}
+
+const editable = setting(
+  'fixture.interval',
+  'Alpha fixture setting',
+  'Whole fleet',
+)
+const restricted = {
+  ...setting(
+    'mdm.push.signingEndpoint',
+    'Zulu fixture setting',
+    'Per certificate',
+  ),
+  kind: 'text',
+  unit: null,
+  default: '',
+  value: '',
+  isDefault: true,
+  revision: 0,
+}
+const settings = [
+  restricted,
+  editable,
+  setting('other.excluded', 'Unrelated setting', 'Whole fleet'),
+  setting(
+    'fixture.second',
+    'Second fixture setting',
+    'This server',
+    'database-maintenance',
+  ),
+  setting(
+    'fixture.first',
+    'First fixture setting',
+    'This server',
+    'database-maintenance',
+  ),
+]
+
+test(
+  'browser: Settings sorts filtered domain tables and keeps the editor and access after refresh',
+  { timeout: 60_000 },
+  async () => {
+    const server = await createServer({
+      server: { host: '127.0.0.1', port: 0, hmr: false },
+    })
+    let browser
+    try {
+      await server.listen()
+      const origin = `http://127.0.0.1:${server.httpServer.address().port}`
+      browser = await chromium.launch({
+        headless: true,
+        ...browserLaunchOptions(),
+      })
+      const context = await browser.newContext({ serviceWorkers: 'block' })
+      const page = await context.newPage()
+      page.setDefaultTimeout(7_500)
+      const repository = {
+        ...restricted,
+        key: 'fleet.git.repository',
+        group: 'configuration-git',
+        groupLabel: 'Configuration from Git',
+        label: 'Configuration repository',
+        value: 'example/config',
+        isDefault: false,
+        followsDefault: false,
+        revision: 1,
+      }
+      await context.route('**/*', (route) => {
+        const request = route.request()
+        const url = new URL(request.url())
+        if (url.origin !== origin) return route.abort()
+        if (!url.pathname.startsWith('/api/')) return route.continue()
+        if (
+          request.method() === 'PUT' &&
+          url.pathname === `/api/v1/settings/runtime/${repository.key}`
+        ) {
+          repository.value = request.postDataJSON().value
+          repository.revision++
+          return route.fulfill({ json: { setting: repository } })
+        }
+        if (request.method() === 'GET') {
+          if (url.pathname === '/api/v1/settings/git-proposal-token')
+            return route.fulfill({
+              json: {
+                revision: 1,
+                saved: true,
+                needsReplacement: repository.value !== 'example/config',
+              },
+            })
+          if (url.pathname === '/api/v1/session')
+            return route.fulfill({
+              headers: {
+                'Set-Cookie':
+                  '__Host-brewmdm-csrf=fixture; Path=/; Secure; SameSite=Strict',
+              },
+              json: {
+                authenticated: true,
+                userId: '11111111-1111-4111-8111-111111111111',
+                displayName: 'Fixture operator',
+                role: 'custom',
+                ownerAuthority: false,
+                capabilities: ['governance.read', 'governance.mutate'],
+                scope: 'general',
+                idleExpiresAt: '2099-01-01T12:00:00Z',
+                absoluteExpiresAt: '2099-01-01T13:00:00Z',
+              },
+            })
+          if (url.pathname === '/api/v1/settings/runtime')
+            return route.fulfill({
+              json: {
+                settings: [...settings, repository],
+                features: [],
+                writeAvailable: true,
+              },
+            })
+        }
+        return route.fulfill({ status: 404, json: { error: 'not-found' } })
+      })
+
+      await page.goto(`${origin}/settings`)
+      await page
+        .getByRole('link', { name: 'All settings', exact: true })
+        .click()
+      await expect(
+        page.getByRole('heading', { name: 'All settings' }),
+      ).toBeVisible()
+      const search = page.getByRole('searchbox', { name: 'Find a setting' })
+      for (const term of ['package assignment', 'App Store assignment']) {
+        await search.fill(term)
+        const proposal = page.getByRole('link', {
+          name: 'Configuration proposal token',
+          exact: true,
+        })
+        await expect(proposal).toHaveAttribute(
+          'href',
+          '/settings/features#git-proposal-token',
+        )
+        await expect(
+          page.getByRole('row').filter({ has: proposal }),
+        ).toContainText(
+          'pull requests for dynamic groups, package assignments and App Store assignments',
+        )
+      }
+      await search.fill('fixture setting')
+      const enrolment = page.getByRole('table', {
+        name: 'Enrolment and Apple setup settings',
+      })
+      const maintenance = page.getByRole('table', {
+        name: 'Maintenance and retention settings',
+      })
+      const enrolmentLinks = enrolment.getByRole('link')
+      const maintenanceLinks = maintenance.getByRole('link')
+      const sortBy = (table, name) =>
+        table
+          .getByRole('columnheader', { name, exact: true })
+          .getByRole('button')
+      await expect(enrolmentLinks).toHaveText([
+        restricted.label,
+        editable.label,
+      ])
+      await expect(maintenanceLinks).toHaveText([
+        'Second fixture setting',
+        'First fixture setting',
+      ])
+
+      await sortBy(enrolment, 'Setting').click()
+      await expect(enrolmentLinks).toHaveText([
+        editable.label,
+        restricted.label,
+      ])
+      await sortBy(enrolment, 'Covers').click()
+      await expect(enrolmentLinks).toHaveText([
+        restricted.label,
+        editable.label,
+      ])
+      await sortBy(enrolment, 'Access').click()
+      await expect(enrolmentLinks).toHaveText([
+        editable.label,
+        restricted.label,
+      ])
+      await sortBy(enrolment, 'Access').click()
+      await expect(enrolmentLinks).toHaveText([
+        restricted.label,
+        editable.label,
+      ])
+      await expect(maintenanceLinks).toHaveText([
+        'Second fixture setting',
+        'First fixture setting',
+      ])
+      await sortBy(maintenance, 'Setting').click()
+      await expect(maintenanceLinks).toHaveText([
+        'First fixture setting',
+        'Second fixture setting',
+      ])
+      await expect(enrolmentLinks).toHaveText([
+        restricted.label,
+        editable.label,
+      ])
+
+      await search.fill('no matching control')
+      await expect(
+        page.getByText('No matching setting', { exact: true }),
+      ).toBeVisible()
+      await search.fill('fixture setting')
+      await expect(maintenanceLinks).toHaveText([
+        'First fixture setting',
+        'Second fixture setting',
+      ])
+      await page.reload()
+      await expect(search).toHaveValue('fixture setting')
+      await expect(
+        enrolment.getByRole('columnheader', { name: 'Access' }),
+      ).toHaveAttribute('aria-sort', 'descending')
+      await expect(enrolmentLinks).toHaveText([
+        restricted.label,
+        editable.label,
+      ])
+      await expect(maintenanceLinks).toHaveText([
+        'First fixture setting',
+        'Second fixture setting',
+      ])
+      await expect(
+        enrolment.getByRole('row').filter({ hasText: restricted.label }),
+      ).toContainText('View only')
+      const editableRow = enrolment
+        .getByRole('row')
+        .filter({ hasText: editable.label })
+      await expect(editableRow).toContainText('Can change')
+      await expect(editableRow).toContainText('1 day')
+      await expect(editableRow).toContainText('Default: 7 days')
+      let webhookRevision = 0
+      await page.route('**/api/v1/settings/git-webhook', (route) => {
+        const request = route.request()
+        if (request.method() === 'PUT') {
+          if (request.postDataJSON().expectedRevision !== webhookRevision)
+            return route.fulfill({ status: 409 })
+          webhookRevision++
+          return route.fulfill({
+            json: {
+              revision: webhookRevision,
+              saved: true,
+              secret: 'synthetic-webhook-placeholder',
+            },
+          })
+        }
+        if (webhookRevision === 1) return route.fulfill({ status: 503 })
+        return route.fulfill({
+          json: { revision: webhookRevision, saved: webhookRevision > 0 },
+        })
+      })
+      await editableRow.getByRole('link', { name: editable.label }).click()
+      await expect(page).toHaveURL(
+        `${origin}/settings/features#setting-${editable.key}`,
+      )
+      await expect(
+        page.getByLabel(editable.label, { exact: true }),
+      ).toBeEditable()
+
+      await expect(
+        page.getByText('Anyone with this token can', { exact: false }),
+      ).toContainText(
+        'Anyone with this token can change repository files and open or merge pull requests where repository rules allow.',
+      )
+      await expect(
+        page.getByText('BrewMDM only creates a new branch', { exact: false }),
+      ).toContainText(
+        'BrewMDM only creates a new branch, commits the edit there and opens a pull request. It never writes to the saved branch or merges.',
+      )
+      const button = (name) => page.getByRole('button', { name, exact: true })
+      await button('Create webhook secret').click()
+      const partial = page.getByRole('heading', { name: 'Refresh is partial' })
+      await expect(partial).toBeVisible()
+      await expect(button('Copy secret')).toBeVisible()
+      await expect(button('Copy payload URL')).toBeVisible()
+      await expect(button('Create webhook secret')).toHaveCount(0)
+
+      // A second administrator replaced it before this read recovered.
+      webhookRevision++
+      await page
+        .getByRole('status')
+        .filter({ has: partial })
+        .getByRole('button', { name: 'Try again' })
+        .click()
+      await expect(partial).toHaveCount(0)
+      await expect(button('Replace secret')).toBeVisible()
+      await expect(button('Copy secret')).toHaveCount(0)
+
+      const tokenSaved = page.getByText(
+        'A token is saved. It cannot be shown again.',
+      )
+      await expect(tokenSaved).toBeVisible()
+      const row = page.locator(`[data-setting-key="${repository.key}"]`)
+      await row.getByLabel(repository.label).fill('example/another')
+      await expect(tokenSaved).toBeVisible()
+      await row.getByRole('button', { name: 'Save', exact: true }).click()
+      const replace = page.getByText(
+        'The repository has changed. Enter the proposal token again for this repository.',
+      )
+      await expect(replace).toBeVisible()
+      await expect(tokenSaved).toHaveCount(0)
+      await page.reload()
+      await expect(replace).toBeVisible()
+      await expect(
+        page.getByRole('button', { name: 'Remove proposal token' }),
+      ).toBeVisible()
+    } finally {
+      try {
+        await browser?.close()
+      } finally {
+        await server.close()
+      }
+    }
+  },
+)

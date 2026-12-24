@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 1,
+  "asOf": "2026-10-30T09:01:00Z",
+  "catalogue": {
+    "state": "current",
+    "fetchedAt": "2026-10-30T06:00:00Z",
+    "lastErrorCode": null
+  },
+  "roles": [
+    {
+      "role": "laptop",
+      "outcome": "committed",
+      "intent": {
+        "delayDays": 5,
+        "deadlineTime": "17:00:00",
+        "majorUpgrades": "include"
+      },
+      "resolution": {
+        "state": "resolved",
+        "reason": "deadline extension acknowledged",
+        "effective": {
+          "productVersion": "27.0.1",
+          "builds": ["26A434"],
+          "targetBuildVersion": "26A434",
+          "postingDate": "2026-09-28",
+          "anchorDate": "2026-10-29",
+          "delayDays": 5,
+          "releaseAgeDays": 32,
+          "deadline": "2026-11-03T17:00:00"
+        },
+        "candidate": {
+          "productVersion": "27.0.1",
+          "builds": ["26A434"],
+          "targetBuildVersion": "26A434",
+          "postingDate": "2026-09-28",
+          "anchorDate": "2026-10-29",
+          "delayDays": 5,
+          "releaseAgeDays": 32,
+          "deadline": "2026-11-03T17:00:00"
+        },
+        "hold": {
+          "version": "27.0.1",
+          "beforeDeadline": "2026-10-02T17:00:00",
+          "afterDeadline": "2026-11-03T17:00:00"
+        },
+        "acknowledged": {
+          "version": "27.0.1",
+          "beforeDeadline": "2026-10-02T17:00:00",
+          "afterDeadline": "2026-11-03T17:00:00"
+        }
+      },
+      "error": "",
+      "groups": [
+        {
+          "key": "27.0.1",
+          "hardware": ["J700AP"],
+          "deviceIds": ["44444444-4444-4444-8444-444444444444"],
+          "aheadDeviceIds": [],
+          "holdReason": "",
+          "provisional": false,
+          "resolution": {
+            "state": "resolved",
+            "reason": "deadline extension acknowledged",
+            "effective": {
+              "productVersion": "27.0.1",
+              "builds": ["26A434"],
+              "targetBuildVersion": "26A434",
+              "postingDate": "2026-09-28",
+              "anchorDate": "2026-10-29",
+              "delayDays": 5,
+              "releaseAgeDays": 32,
+              "deadline": "2026-11-03T17:00:00"
+            },
+            "candidate": {
+              "productVersion": "27.0.1",
+              "builds": ["26A434"],
+              "targetBuildVersion": "26A434",
+              "postingDate": "2026-09-28",
+              "anchorDate": "2026-10-29",
+              "delayDays": 5,
+              "releaseAgeDays": 32,
+              "deadline": "2026-11-03T17:00:00"
+            },
+            "hold": {
+              "version": "27.0.1",
+              "beforeDeadline": "2026-10-02T17:00:00",
+              "afterDeadline": "2026-11-03T17:00:00"
+            },
+            "acknowledged": {
+              "version": "27.0.1",
+              "beforeDeadline": "2026-10-02T17:00:00",
+              "afterDeadline": "2026-11-03T17:00:00"
+            }
+          }
+        }
+      ],
+      "heldDevices": []
+    }
+  ]
+}

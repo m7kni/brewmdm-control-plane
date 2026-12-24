@@ -1,0 +1,36 @@
+{
+  "id": "t-05-airprint-ios",
+  "rows": [
+    "T-05"
+  ],
+  "description": "AirPrint destination.",
+  "kind": "profile",
+  "target": {
+    "os": "iOS",
+    "osVersion": "26.4",
+    "channel": "device",
+    "enrollment": "supervised",
+    "scope": "system",
+    "platform": "ios",
+    "modelFamily": "iPhone",
+    "supervisionKnown": true,
+    "supervised": true,
+    "ade": false
+  },
+  "payloads": [
+    {
+      "type": "com.apple.airprint",
+      "content": {
+        "AirPrint": [
+          {
+            "IPAddress": "printer.example.test",
+            "ResourcePath": "ipp/print",
+            "ForceTLS": true,
+            "Port": 631
+          }
+        ]
+      }
+    }
+  ],
+  "expect": "accept"
+}

@@ -1,0 +1,138 @@
+{
+  "format": "brewmdm.sensitive-key-rules/v1",
+  "about": "Masking list, by key name and by payload path, never by value. A key is visible when its normalised name (lower case, underscores and hyphens removed) is in nonSecret, or is listed in nonSecretByKind under the JSON kind its value has (boolean, number, array or object, the kind the catalogue gives that name everywhere), so a string, an array or a dictionary under a boolean name, say in a free-form region, is masked. Otherwise it is masked when that name equals one of exact or contains one of fragments, or when the key's last camelCase or snake_case word, or its last two words joined, equals one of tailWords. Short words such as pin, psk and challenge only count at the end of a key, so pinIncluded, challengeId and BackupSkipSys stay visible. Separately, inlineDeclarations names the member of a payload type whose items are base64 declaration JSON: each item is decoded and masked with every rule here, and an item that does not decode to a JSON object, or is oversized, is masked whole. Separately, paths masks a member of a payload object by payload type and key, whatever its name: the certificate and key data fields. An object's payload type is its own PayloadType member; the surface also supplies the type of a flat top-level payload (the declaration type, the builder's selected type). PayloadContent is masked only inside a certificate payload, so a profile's payload array stays visible. A nested certificate payload whose PayloadType is missing or wrong is not path-masked (only its name-masked members are), since the rule keys on the type it declares. internal/auditexport embeds this file; the web builder mirrors it and a test holds the two equal.",
+  "fragments": [
+    "secret",
+    "token",
+    "password",
+    "credential",
+    "privatekey",
+    "ciphertext",
+    "wrappedvalue",
+    "authorization",
+    "cookie",
+    "passphrase",
+    "passwd",
+    "sharedkey"
+  ],
+  "tailWords": [
+    "pin",
+    "pincode",
+    "challenge",
+    "psk",
+    "wpapsk",
+    "ppk",
+    "pwd",
+    "apikey",
+    "accesskey"
+  ],
+  "exact": [
+    "identity",
+    "additionalhttpheaders"
+  ],
+  "nonSecret": [
+    "acceptcookies",
+    "authenticationcredentialsassetreference",
+    "authenticationtokenassetreference",
+    "credentialassetreference",
+    "credentialsassetreference",
+    "credentialusemode",
+    "newuserauthorizationmode",
+    "oauthtokenrequesturl",
+    "passwordcontentregex",
+    "passwordencryption",
+    "systemmodecredentialssource",
+    "tokenrequesturl",
+    "userauthorizationmode",
+    "xauthpasswordencryption"
+  ],
+  "nonSecretByKind": {
+    "boolean": [
+      "allowairprintcredentialsstorage",
+      "allowpassword",
+      "allowpasswordautofill",
+      "allowpasswordchange",
+      "allowpasswordproximityrequests",
+      "allowpasswordsharing",
+      "allowpasswordsync",
+      "allowwebloginpasswordsync",
+      "askforpassword",
+      "cachedaccounts.askforsecuretokenauthbypass",
+      "disableusingicloudpassword",
+      "dontallowpasswordresetui",
+      "enableauthorization",
+      "forceairplayincomingrequestspairingpassword",
+      "forceairplayoutgoingrequestspairingpassword",
+      "forceitunesstorepasswordentry",
+      "forcepin",
+      "monitorcredentialscache",
+      "onetimeuserpassword",
+      "outgoingpasswordsameasincomingpassword",
+      "overridepreviouspassword",
+      "promptforcredentials",
+      "promptusertoallowbootstraptokenforauthentication",
+      "synclocalpassword",
+      "systemmodeuseopendirectorycredentials"
+    ],
+    "number": [
+      "askforpassworddelay",
+      "safariacceptcookies",
+      "tokencard",
+      "tokenremovalaction"
+    ],
+    "array": [
+      "credentialbundleidacl",
+      "safaripasswordautofilldomains"
+    ],
+    "object": [
+      "accesskey",
+      "authorizationgroups",
+      "passwordcontentdescription",
+      "tokentousermapping"
+    ]
+  },
+  "paths": [
+    {
+      "payloadType": "com.apple.security.pkcs12",
+      "key": "PayloadContent",
+      "holds": "PKCS #12 identity: certificate and private key"
+    },
+    {
+      "payloadType": "com.apple.eas.account",
+      "key": "Certificate",
+      "holds": ".p12 identity for certificate authentication"
+    },
+    {
+      "payloadType": "com.apple.security.pkcs1",
+      "key": "PayloadContent",
+      "holds": "certificate data"
+    },
+    {
+      "payloadType": "com.apple.security.pem",
+      "key": "PayloadContent",
+      "holds": "certificate data"
+    },
+    {
+      "payloadType": "com.apple.security.root",
+      "key": "PayloadContent",
+      "holds": "certificate data"
+    },
+    {
+      "payloadType": "com.apple.MCX.FileVault2",
+      "key": "Certificate",
+      "holds": "DER certificate for the institutional recovery key"
+    },
+    {
+      "payloadType": "com.apple.systempolicy.rule",
+      "key": "LeafCertificate",
+      "holds": "leaf certificate data"
+    }
+  ],
+  "inlineDeclarations": [
+    {
+      "payloadType": "com.apple.declarations",
+      "key": "Declarations",
+      "holds": "inline declarations: base64 declaration JSON, one item each"
+    }
+  ]
+}

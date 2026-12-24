@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "tokenLifetimeSeconds": 3600,
+  "commandLifetimeSeconds": 2592000,
+  "clearWindowSeconds": 86400,
+  "attemptsPerGeneration": 3,
+  "retryAfterSeconds": 900,
+  "lapsedRetryAfterSeconds": 86400,
+  "appListRefreshSeconds": 300,
+  "trustRetryAfterSeconds": 86400,
+  "sweepEnrolments": 100,
+  "pageItems": 100
+}

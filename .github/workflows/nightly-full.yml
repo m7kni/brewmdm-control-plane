@@ -1,0 +1,207 @@
+name: Nightly full suite
+
+# The whole Go race suite, repository readers and a compiled console OIDC journey run once a night.
+# This workflow is not part of ci-success, builds and publishes no image and deploys nothing.
+#
+# A failed night creates the one open issue titled below, or rewrites that issue's body with the
+# newest run's link. It adds no comments, and a later green night does not close it: close it by
+# hand once the cause is fixed.
+
+on:
+  schedule:
+    # 02:37 UTC daily, an off-peak hour, away from the top of the hour.
+    - cron: '37 2 * * *'
+  workflow_dispatch:
+
+# No job here needs more than its own grant below.
+permissions: {}
+
+# Scheduled runs keep their own group. Manual runs queue by full ref without cancelling an active run.
+concurrency:
+  group: ${{ github.event_name == 'workflow_dispatch' && format('nightly-full-manual-{0}', github.ref) || 'nightly-full' }}
+  cancel-in-progress: false
+
+# pnpm/action-setup bootstraps via npm. Bound both clients, including frozen installs.
+env:
+  npm_config_fetch_timeout: '60000'
+  npm_config_fetch_retries: '2'
+  pnpm_config_fetch_timeout: '60000'
+  pnpm_config_fetch_retries: '2'
+  PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT: '60000'
+
+jobs:
+  go-race:
+    name: Nightly Go race tests (${{ matrix.shard }}/${{ strategy.job-total }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    permissions:
+      contents: read
+    env:
+      # As go-test-race in ci.yml: a small runner needs more than the 15 minute default.
+      GO_TEST_TIMEOUT: 30m
+    strategy:
+      fail-fast: false
+      matrix:
+        # The same shards as go-test-race in ci.yml (TestNightlyRunsTheFullSuites).
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    steps:
+      - name: Check out source
+        timeout-minutes: 4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Set up the Go test environment
+        id: go-test-env
+        timeout-minutes: 8
+        uses: ./.github/actions/go-test-env
+      - name: Test with race detector
+        env:
+          GATE_FAIL_FAST: "0"
+          BREWMDM_GO_QUARANTINE: "1"
+          SHARD_INDEX: ${{ matrix.shard }}
+          SHARD_COUNT: ${{ strategy.job-total }}
+          TESTCONTAINERS_SESSION_ID: ${{ steps.go-test-env.outputs.testcontainers-session-id }}
+        run: just test-go-shard "$SHARD_INDEX" "$SHARD_COUNT" </dev/null
+      - name: Clean up Go test containers
+        if: ${{ always() && steps.go-test-env.outputs.testcontainers-session-id != '' }}
+        timeout-minutes: 1
+        uses: ./.github/actions/go-test-cleanup
+        with:
+          testcontainers-session-id: ${{ steps.go-test-env.outputs.testcontainers-session-id }}
+
+  go-repo-readers:
+    name: Nightly Go race tests (repository readers)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Check out source
+        timeout-minutes: 4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # Full history: the published-revisions append-only test compares against main.
+          fetch-depth: 0
+      - name: Set up the Go test environment
+        id: go-test-env
+        timeout-minutes: 8
+        uses: ./.github/actions/go-test-env
+      - name: Test the repository-reading packages with the race detector
+        env:
+          GATE_TEST_P: "8"
+          TESTCONTAINERS_SESSION_ID: ${{ steps.go-test-env.outputs.testcontainers-session-id }}
+        run: just test-go-repo-readers </dev/null
+      - name: Run the ADE fixture suites
+        if: ${{ !cancelled() && steps.go-test-env.outcome == 'success' }}
+        env:
+          TESTCONTAINERS_SESSION_ID: ${{ steps.go-test-env.outputs.testcontainers-session-id }}
+        run: just test-go-ade-fixtures </dev/null
+      # Keep the existing readers and ADE suites first. Use their protocol checkout and test session.
+      - name: Set up pnpm
+        timeout-minutes: 1
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+      - name: Set up Node
+        timeout-minutes: 1
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.15.1
+          package-manager-cache: false
+          token: '' # Public Node download only; do not use the action's default token.
+      - name: Prove the compiled console sign-in and confirmation journey
+        timeout-minutes: 10
+        shell: bash
+        env:
+          TESTCONTAINERS_SESSION_ID: ${{ steps.go-test-env.outputs.testcontainers-session-id }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test -n "$TESTCONTAINERS_SESSION_ID"
+          export PLAYWRIGHT_BROWSERS_PATH="$RUNNER_TEMP/oidc-proof-chromium"
+          just build-web </dev/null
+          just _browser-install --with-deps </dev/null
+          internal/sbom/validation/provision-linux-tools.sh "$RUNNER_TEMP/sbom-validators" amd64 </dev/null
+          log="$(mktemp)"
+          trap 'rm -f "$log"' EXIT
+          GOFLAGS=-tags=http2legacy,console_bundle,oidc_binary_proof CGO_ENABLED=1 go test -race -timeout=8m -count=1 -v -run '^TestServingBinaryOIDCJourney$' ./cmd/brewmdmd </dev/null 2>&1 | tee "$log"
+          just --no-deps _require-pass "$log" TestServingBinaryOIDCJourney </dev/null
+          grep -Fq 'compiled console: sign-in, refusal, same-session confirmation and persisted admission verified' "$log"
+      # Each repository tests against its own copy of the list, so only a comparison sees them drift.
+      - name: Compare the agent request list with the Mac agent's copy
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: just check-agent-requests-copy </dev/null
+      - name: Clean up Go test containers
+        if: ${{ always() && steps.go-test-env.outputs.testcontainers-session-id != '' }}
+        timeout-minutes: 1
+        uses: ./.github/actions/go-test-cleanup
+        with:
+          testcontainers-session-id: ${{ steps.go-test-env.outputs.testcontainers-session-id }}
+
+  # Runs for a failed or cancelled leg (GitHub reports a job past its timeout as cancelled).
+  # The job-level ref filter ignores case. The shell checks the exact ref before accessing issues
+  # through the REST API. The step needs no checkout and interpolates no workflow expressions.
+  report-failure:
+    name: Report a failed nightly
+    needs: [go-race, go-repo-readers]
+    if: >-
+      ${{ always() && github.ref == 'refs/heads/main' && (
+      needs.go-race.result == 'failure' || needs.go-race.result == 'cancelled' ||
+      needs.go-repo-readers.result == 'failure' || needs.go-repo-readers.result == 'cancelled') }}
+    # Hold one lock across the issue lookup and write, regardless of trigger. Only the scheduled
+    # group and the manual main group (whose key also ignores case) can reach this job, with one
+    # active workflow each. Keep this lock separate from both groups.
+    concurrency:
+      group: nightly-full-report-failure
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Create or update the nightly failure issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ISSUE_TITLE: Nightly full suite failed
+          # The title this issue had while the workflow covered only the browser suite.
+          OLD_ISSUE_TITLE: Nightly console browser tests failed
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          COMMIT: ${{ github.sha }}
+          RACE_RESULT: ${{ needs.go-race.result }}
+          READERS_RESULT: ${{ needs.go-repo-readers.result }}
+        run: |
+          set -euo pipefail
+          if [ "${GITHUB_REF:-}" != 'refs/heads/main' ]; then
+            echo 'Skipping nightly failure reporting outside refs/heads/main.'
+            exit 0
+          fi
+          body="$(mktemp)"
+          {
+            echo "The nightly full suite failed or timed out."
+            echo
+            echo "- Run: ${RUN_URL} (attempt ${RUN_ATTEMPT})"
+            echo "- Commit: ${COMMIT}"
+            echo "- At: $(date -u '+%Y-%m-%d %H:%M UTC')"
+            echo "- Go race shards: ${RACE_RESULT}"
+            echo "- Go repository readers: ${READERS_RESULT}"
+            echo
+            echo "The next failing night rewrites this body with its own run. A green night does not close"
+            echo "this issue: close it once the cause is fixed."
+          } > "$body"
+          # List every open issue instead of searching: the search index lags a new issue, and a
+          # missed match would open a second one. The issues endpoint also returns pull requests.
+          number="$(gh api --paginate "repos/${GH_REPO}/issues?state=open&per_page=100" \
+            --jq '.[] | select(.pull_request == null) | "\(.number)\t\(.title)"' \
+            | awk -F'\t' -v a="$ISSUE_TITLE" -v b="$OLD_ISSUE_TITLE" '!found && ($2 == a || $2 == b) { print $1; found = 1 }')"
+          if [ -n "$number" ]; then
+            gh api --method PATCH "repos/${GH_REPO}/issues/${number}" --raw-field title="$ISSUE_TITLE" --field body=@"$body" --silent
+            echo "Updated issue #${number}"
+          else
+            gh api --method POST "repos/${GH_REPO}/issues" --raw-field title="$ISSUE_TITLE" --field body=@"$body" --raw-field 'labels[]=needs-triage' --silent
+            echo "Created the nightly failure issue"
+          fi

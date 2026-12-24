@@ -1,0 +1,1 @@
+{"formatVersion":1,"cmsBytes":262144,"payloadBytes":65536,"bodyBytes":524288,"certificateBytes":16384,"cmsDepth":4,"recipients":1,"candidateSeconds":900,"operationSeconds":300,"providerSeconds":30,"lockSeconds":5,"parallelJobs":1,"validationsPerMinute":5,"validationsPerHour":20,"validationsPerKey":8,"startsPerHour":5,"serverIdentifierBytes":255,"metadataBytes":1024}

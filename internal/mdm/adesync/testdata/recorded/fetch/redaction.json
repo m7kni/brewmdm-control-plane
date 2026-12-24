@@ -1,0 +1,15 @@
+{
+  "endpoint": "/server/devices",
+  "status": 200,
+  "replacements": [
+    {
+      "path": "/cursor",
+      "key": "cursor",
+      "placeholder": "PLACEHOLDER_CURSOR"
+    }
+  ],
+  "omitted_headers": [
+    "all request headers (names and values)",
+    "all response headers (names and values)"
+  ]
+}

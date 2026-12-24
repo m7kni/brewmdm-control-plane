@@ -1,0 +1,39 @@
+# Weekly GHCR retention. This repository publishes exactly two tags per image:
+# main-<sha7> (one per push to main, the tag a deploy pins) and main (the moving
+# pointer, never pruned). Only main-<sha7> ages out, 90 days after it was
+# published, so a rollback can pull any pin up to 90 days old. An environment pin
+# older than that window is deleted and cannot be pulled. The run also sweeps
+# orphaned cosign signatures and stale buildcache layers.
+#
+name: ghcr-cleanup
+
+on:
+  schedule:
+    - cron: "19 3 * * 1"
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: "Report what would be deleted without deleting it."
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  prune:
+    permissions:
+      contents: read
+      packages: write # delete package versions
+    uses: rknightion/.github/.github/workflows/ghcr-cleanup.yml@00c7da1ee27cfff6f8b8bf63bb4cec91a99414b1 # v1.63.0
+    with:
+      packages: "brewmdm-control-plane"
+      # Keep main-<sha7> edge images for 90 days (the shared default is 7 days).
+      edge-older-than: "90 days"
+      # Keep any digest carrying a release tag, even if it also carries an old edge tag.
+      # State the pattern here so a change to the shared default cannot expose a release.
+      protected-tags: '^(latest|main|v?[0-9.]+)$'
+      runs-on: ubuntu-24.04
+      harden: false
+      # Scheduled runs prune for real; a manual dispatch defaults to dry-run.
+      dry-run: ${{ github.event_name == 'workflow_dispatch' && inputs.dry-run || false }}

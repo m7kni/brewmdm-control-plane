@@ -1,0 +1,1877 @@
+{
+  "BMC-0135.09": {
+    "profile/com.apple.airplay": {
+      "payloadType": "com.apple.airplay",
+      "class": "profile",
+      "title": "AirPlay",
+      "fieldCount": 13,
+      "platforms": {
+        "iOS": {
+          "introduced": "7.0",
+          "supervised": false
+        },
+        "macOS": {
+          "introduced": "10.10",
+          "supervised": false
+        }
+      },
+      "iOSSupervisedKeys": [
+        "AllowList",
+        "AllowList.AllowListItem",
+        "AllowList.AllowListItem.DeviceID",
+        "AllowList.AllowListItem.DeviceName",
+        "Whitelist",
+        "Whitelist.AllowListItem",
+        "Whitelist.AllowListItem.DeviceID",
+        "Whitelist.AllowListItem.DeviceName"
+      ],
+      "deprecatedKeys": [
+        {
+          "path": "AllowList.AllowListItem.DeviceID",
+          "deprecated": {
+            "iOS": "18.0",
+            "macOS": "15.0"
+          }
+        },
+        {
+          "path": "Passwords.PasswordsItem.DeviceID",
+          "deprecated": {
+            "macOS": "15.0"
+          }
+        },
+        {
+          "path": "Whitelist",
+          "deprecated": {
+            "iOS": "14.5",
+            "macOS": "11.3"
+          }
+        },
+        {
+          "path": "Whitelist.AllowListItem",
+          "deprecated": {
+            "iOS": "14.5",
+            "macOS": "11.3"
+          }
+        },
+        {
+          "path": "Whitelist.AllowListItem.DeviceID",
+          "deprecated": {
+            "iOS": "18.0",
+            "macOS": "15.0"
+          }
+        },
+        {
+          "path": "Whitelist.AllowListItem.DeviceName",
+          "deprecated": {
+            "iOS": "14.5",
+            "macOS": "11.3"
+          }
+        }
+      ]
+    },
+    "profile/com.apple.airprint": {
+      "payloadType": "com.apple.airprint",
+      "class": "profile",
+      "title": "AirPrint",
+      "fieldCount": 6,
+      "platforms": {
+        "iOS": {
+          "introduced": "7.0",
+          "supervised": false
+        },
+        "macOS": {
+          "introduced": "10.10",
+          "supervised": false
+        }
+      },
+      "iOSSupervisedKeys": [],
+      "deprecatedKeys": []
+    },
+    "profile/com.apple.app.lock": {
+      "payloadType": "com.apple.app.lock",
+      "class": "profile",
+      "title": "App Lock",
+      "fieldCount": 22,
+      "platforms": {
+        "iOS": {
+          "introduced": "6.0",
+          "supervised": true
+        },
+        "macOS": {
+          "introduced": "n/a"
+        }
+      },
+      "iOSSupervisedKeys": [
+        "",
+        "App",
+        "App.Identifier",
+        "App.Options",
+        "App.Options.DisableAutoLock",
+        "App.Options.DisableDeviceRotation",
+        "App.Options.DisableRingerSwitch",
+        "App.Options.DisableSleepWakeButton",
+        "App.Options.DisableTouch",
+        "App.Options.DisableVolumeButtons",
+        "App.Options.EnableAssistiveTouch",
+        "App.Options.EnableInvertColors",
+        "App.Options.EnableMonoAudio",
+        "App.Options.EnableSpeakSelection",
+        "App.Options.EnableVoiceControl",
+        "App.Options.EnableVoiceOver",
+        "App.Options.EnableZoom",
+        "App.UserEnabledOptions",
+        "App.UserEnabledOptions.AssistiveTouch",
+        "App.UserEnabledOptions.InvertColors",
+        "App.UserEnabledOptions.VoiceControl",
+        "App.UserEnabledOptions.VoiceOver",
+        "App.UserEnabledOptions.Zoom"
+      ],
+      "deprecatedKeys": []
+    },
+    "profile/com.apple.applicationaccess": {
+      "payloadType": "com.apple.applicationaccess",
+      "class": "profile",
+      "title": "Restrictions",
+      "fieldCount": 220,
+      "platforms": {
+        "iOS": {
+          "introduced": "4.0",
+          "supervised": false
+        },
+        "macOS": {
+          "introduced": "10.7",
+          "supervised": false
+        }
+      },
+      "iOSSupervisedKeys": [
+        "allowAccountModification",
+        "allowAddingGameCenterFriends",
+        "allowAirDrop",
+        "allowAirPrint",
+        "allowAirPrintCredentialsStorage",
+        "allowAirPrintiBeaconDiscovery",
+        "allowAppCellularDataModification",
+        "allowAppClips",
+        "allowAppInstallation",
+        "allowAppRemoval",
+        "allowAppleIntelligenceReport",
+        "allowAppsToBeHidden",
+        "allowAppsToBeLocked",
+        "allowAssistantUserGeneratedContent",
+        "allowAutoCorrection",
+        "allowAutoDim",
+        "allowAutomaticAppDownloads",
+        "allowBluetoothModification",
+        "allowBookstore",
+        "allowCallRecording",
+        "allowCellularPlanModification",
+        "allowChat",
+        "allowCloudDocumentSync",
+        "allowCloudPrivateRelay",
+        "allowContinuousPathKeyboard",
+        "allowDefaultBrowserModification",
+        "allowDefaultCallingAppModification",
+        "allowDefaultMessagingAppModification",
+        "allowDefinitionLookup",
+        "allowDeviceNameModification",
+        "allowDiagnosticSubmissionModification",
+        "allowDictation",
+        "allowESIMModification",
+        "allowESIMOutgoingTransfers",
+        "allowEnablingRestrictions",
+        "allowEraseContentAndSettings",
+        "allowExplicitContent",
+        "allowFilesNetworkDriveAccess",
+        "allowFilesUSBDriveAccess",
+        "allowFindMyDevice",
+        "allowFindMyFriends",
+        "allowFindMyFriendsModification",
+        "allowFingerprintModification",
+        "allowGameCenter",
+        "allowGenmoji",
+        "allowHostPairing",
+        "allowImagePlayground",
+        "allowImageWand",
+        "allowKeyboardShortcuts",
+        "allowListedAppBundleIDs",
+        "allowListedAppBundleIDs.appAllowlistedBundleID",
+        "allowLiveVoicemail",
+        "allowMailPrivacyProtection",
+        "allowMailSmartReplies",
+        "allowMailSummary",
+        "allowMarketplaceAppInstallation",
+        "allowMultiplayerGaming",
+        "allowMusicService",
+        "allowNFC",
+        "allowNews",
+        "allowNotesTranscription",
+        "allowNotesTranscriptionSummary",
+        "allowNotificationsModification",
+        "allowPairedWatch",
+        "allowPasscodeModification",
+        "allowPasswordAutoFill",
+        "allowPasswordProximityRequests",
+        "allowPasswordSharing",
+        "allowPersonalHotspotModification",
+        "allowPersonalizedHandwritingResults",
+        "allowPodcasts",
+        "allowPredictiveKeyboard",
+        "allowProximitySetupToNewDevice",
+        "allowRCSMessaging",
+        "allowRadioService",
+        "allowSafari",
+        "allowSafariHistoryClearing",
+        "allowSafariPrivateBrowsing",
+        "allowSafariSummary",
+        "allowSatelliteConnection",
+        "allowSpellCheck",
+        "allowSystemAppRemoval",
+        "allowUIAppInstallation",
+        "allowUIConfigurationProfileInstallation",
+        "allowUSBRestrictedMode",
+        "allowUnpairedExternalBootToRecovery",
+        "allowVPNCreation",
+        "allowVideoConferencing",
+        "allowVideoConferencingRemoteControl",
+        "allowVisualIntelligenceSummary",
+        "allowWallpaperModification",
+        "allowWebDistributionAppInstallation",
+        "allowWritingTools",
+        "allowedCameraRestrictionBundleIDs",
+        "allowedCameraRestrictionBundleIDs.bundleIDException",
+        "allowedExternalIntelligenceWorkspaceIDs",
+        "allowedExternalIntelligenceWorkspaceIDs.allowedWorkspaceID",
+        "allowiPhoneMirroring",
+        "allowiPhoneWidgetsOnMac",
+        "allowiTunes",
+        "autonomousSingleAppModePermittedAppIDs",
+        "autonomousSingleAppModePermittedAppIDs.appAutonomousSingleAppModePermittedID",
+        "blacklistedAppBundleIDs",
+        "blacklistedAppBundleIDs.appBlacklistedBundleID",
+        "blockedAppBundleIDs",
+        "blockedAppBundleIDs.appBlockedBundleID",
+        "deniedICCIDsForRCS",
+        "deniedICCIDsForRCS.deniedICCIDForRCS",
+        "deniedICCIDsForiMessageFaceTime",
+        "deniedICCIDsForiMessageFaceTime.deniedICCIDForiMessageFaceTime",
+        "forceAirPrintTrustedTLSRequirement",
+        "forceAssistantProfanityFilter",
+        "forceAuthenticationBeforeAutoFill",
+        "forceAutomaticDateAndTime",
+        "forceClassroomAutomaticallyJoinClasses",
+        "forceClassroomRequestPermissionToLeaveClasses",
+        "forceClassroomUnpromptedAppAndDeviceLock",
+        "forceClassroomUnpromptedScreenObservation",
+        "forcePreserveESIMOnErase",
+        "forceWiFiPowerOn",
+        "forceWiFiToAllowedNetworksOnly",
+        "forceWiFiWhitelisting",
+        "safariAllowAutoFill",
+        "whitelistedAppBundleIDs",
+        "whitelistedAppBundleIDs.appWhitelistedBundleID"
+      ],
+      "deprecatedKeys": [
+        {
+          "path": "allowAppleIntelligenceReport",
+          "deprecated": {
+            "iOS": "26.4",
+            "macOS": "26.4"
+          },
+          "replacement": {
+            "payloadType": "com.apple.configuration.intelligence.settings"
+          }
+        },
+        {
+          "path": "allowAssistant",
+          "deprecated": {
+            "iOS": "26.4",
+            "macOS": "26.4"
+          },
+          "replacement": {
+            "payloadType": "com.apple.configuration.siri.settings"
+          }
+        },
+        {
+          "path": "allowAssistantUserGeneratedContent",
+          "deprecated": {
+            "iOS": "26.4"
+          },
+          "replacement": {
+            "payloadType": "com.apple.configuration.siri.settings"
+          }
+        },
+        {
+          "path": "allowAssistantWhileLocked",
+          "deprecated": {
+            "iOS": "26.4"
+          },
+          "replacement": {
+            "payloadType": "com.apple.configuration.siri.settings"
+          }
+        },
+        {
+          "path": "allowAutoCorrection",
+          "deprecated": {
+            "iOS": "26.4"
+          },
+          "replacement": {
+            "payloadType": "com.apple.configuration.keyboard.settings"
+          }
+        },
+        {
+          "path": "allowContinuousPathKeyboard",
+          "deprecated": {
+            "iOS": "26.4"
+          },
+          "replacement": {
+            "payloadType": "com.apple.configuration.keyboard.settings"
+          }
+        },
+        {
+          "path": "allowDefinitionLookup",
+          "deprecated": {
+            "iOS": "26.4",
+            "macOS": "26.4"
+          },
+          "replacement": {
+            "payloadType": "com.apple.configuration.keyboard.settings"
+          }
+        },
+        {
+          "path": "allowDictation",
+          "deprecated": {
+            "iOS": "26.4",
+            "macOS": "26.4"
+          },
+          "replacement": {
+            "payloadType": "com.apple.configuration.keyboard.settings"
+          }
+        },
+        {
+          "path": "allowExternalIntelligenceIntegrations",
+          "deprecated": {
+            "iOS": "26.4",
+            "macOS": "26.4"
+          },
+          "replacement": {
+            "payloadType": "com.apple.configuration.external-intelligence.settings"
+          }
+        },
+        {
+          "path": "allowExternalIntelligenceIntegrationsSignIn",
+          "deprecated": {
+            "iOS": "26.4",
+            "macOS": "26.4"
+          },
+          "replacement": {
+            "payloadType": "com.apple.configuration.external-intelligence.settings"
+          }
+        },
+        {
+          "path": "allowGenmoji",
+          "deprecated": {
+            "iOS": "26.4",
+            "macOS": "26.4"
+          },
+          "replacement": {
+            "payloadType": "com.apple.configuration.intelligence.settings"
+          }
+        },
+        {
+          "path": "allowImagePlayground",
+          "deprecated": {
+            "iOS": "26.4",
+            "macOS": "26.4"
+          },
+          "replacement": {
+            "payloadType": "com.apple.configuration.intelligence.settings"
+          }
+        },
+        {
+          "path": "allowImageWand",
+          "deprecated": {
+            "iOS": "26.4"
+          },
+          "replacement": {
+            "payloadType": "com.apple.configuration.intelligence.settings"
+          }
+        },
+        {
+          "path": "allowKeyboardShortcuts",
+          "deprecated": {
+            "iOS": "26.4"
+          },
+          "replacement": {
+            "payloadType": "com.apple.configuration.keyboard.settings"
+          }
+        },
+        {
+          "path": "allowListedAppBundleIDs",
+          "deprecated": {
+            "iOS": "27.0"
+          },
+          "replacement": {
+            "payloadType": "com.apple.configuration.app.settings"
+          }
+        },
+        {
+          "path": "allowListedAppBundleIDs.appAllowlistedBundleID",
+          "deprecated": {
+            "iOS": "27.0"
+          }
+        },
+        {
+          "path": "allowMailSmartReplies",
+          "deprecated": {
+            "iOS": "26.4",
+            "macOS": "26.4"
+          },
+          "replacement": {
+            "payloadType": "com.apple.configuration.intelligence.settings"
+          }
+        },
+        {
+          "path": "allowMailSummary",
+          "deprecated": {
+            "iOS": "26.4",
+            "macOS": "26.4"
+          },
+          "replacement": {
+            "payloadType": "com.apple.configuration.intelligence.settings"
+          }
+        },
+        {
+          "path": "allowNotesTranscription",
+          "deprecated": {
+            "iOS": "26.4",
+            "macOS": "26.4"
+          },
+          "replacement": {
+            "payloadType": "com.apple.configuration.intelligence.settings"
+          }
+        },
+        {
+          "path": "allowNotesTranscriptionSummary",
+          "deprecated": {
+            "iOS": "26.4",
+            "macOS": "26.4"
+          },
+          "replacement": {
+            "payloadType": "com.apple.configuration.intelligence.settings"
+          }
+        },
+        {
+          "path": "allowPersonalizedHandwritingResults",
+          "deprecated": {
+            "iOS": "26.4"
+          },
+          "replacement": {
+            "payloadType": "com.apple.configuration.intelligence.settings"
+          }
+        },
+        {
+          "path": "allowPhotoStream",
+          "deprecated": {
+            "iOS": "17.0"
+          }
+        },
+        {
+          "path": "allowPredictiveKeyboard",
+          "deprecated": {
+            "iOS": "26.4"
+          },
+          "replacement": {
+            "payloadType": "com.apple.configuration.keyboard.settings"
+          }
+        },
+        {
+          "path": "allowRapidSecurityResponseInstallation",
+          "deprecated": {
+            "iOS": "26.0",
+            "macOS": "26.0"
+          },
+          "replacement": {
+            "payloadType": "com.apple.configuration.softwareupdate.settings"
+          }
+        },
+        {
+          "path": "allowRapidSecurityResponseRemoval",
+          "deprecated": {
+            "iOS": "26.0",
+            "macOS": "26.0"
+          },
+          "replacement": {
+            "payloadType": "com.apple.configuration.softwareupdate.settings"
+          }
+        },
+        {
+          "path": "allowSafariSummary",
+          "deprecated": {
+            "iOS": "26.4",
+            "macOS": "26.4"
+          },
+          "replacement": {
+            "payloadType": "com.apple.configuration.intelligence.settings"
+          }
+        },
+        {
+          "path": "allowSiriAI",
+          "deprecated": {
+            "iOS": "27.0"
+          },
+          "replacement": {
+            "payloadType": "com.apple.configuration.siri.settings"
+          }
+        },
+        {
+          "path": "allowSpellCheck",
+          "deprecated": {
+            "iOS": "26.4"
+          },
+          "replacement": {
+            "payloadType": "com.apple.configuration.keyboard.settings"
+          }
+        },
+        {
+          "path": "allowVisualIntelligenceSummary",
+          "deprecated": {
+            "iOS": "26.4"
+          },
+          "replacement": {
+            "payloadType": "com.apple.configuration.intelligence.settings"
+          }
+        },
+        {
+          "path": "allowVoiceDialing",
+          "deprecated": {
+            "iOS": "17.0"
+          }
+        },
+        {
+          "path": "allowWritingTools",
+          "deprecated": {
+            "iOS": "26.4",
+            "macOS": "26.4"
+          },
+          "replacement": {
+            "payloadType": "com.apple.configuration.intelligence.settings"
+          }
+        },
+        {
+          "path": "allowedExternalIntelligenceWorkspaceIDs",
+          "deprecated": {
+            "iOS": "26.4",
+            "macOS": "26.4"
+          },
+          "replacement": {
+            "payloadType": "com.apple.configuration.external-intelligence.settings"
+          }
+        },
+        {
+          "path": "allowedExternalIntelligenceWorkspaceIDs.allowedWorkspaceID",
+          "deprecated": {
+            "iOS": "26.4",
+            "macOS": "26.4"
+          }
+        },
+        {
+          "path": "blacklistedAppBundleIDs",
+          "deprecated": {
+            "iOS": "15.0"
+          },
+          "replacement": {
+            "payloadType": "com.apple.configuration.app.settings"
+          }
+        },
+        {
+          "path": "blacklistedAppBundleIDs.appBlacklistedBundleID",
+          "deprecated": {
+            "iOS": "15.0"
+          }
+        },
+        {
+          "path": "blockedAppBundleIDs",
+          "deprecated": {
+            "iOS": "27.0"
+          },
+          "replacement": {
+            "payloadType": "com.apple.configuration.app.settings"
+          }
+        },
+        {
+          "path": "blockedAppBundleIDs.appBlockedBundleID",
+          "deprecated": {
+            "iOS": "27.0"
+          }
+        },
+        {
+          "path": "enforcedSoftwareUpdateDelay",
+          "deprecated": {
+            "iOS": "26.0",
+            "macOS": "26.0"
+          },
+          "replacement": {
+            "payloadType": "com.apple.configuration.softwareupdate.settings"
+          }
+        },
+        {
+          "path": "enforcedSoftwareUpdateMajorOSDeferredInstallDelay",
+          "deprecated": {
+            "macOS": "26.0"
+          },
+          "replacement": {
+            "payloadType": "com.apple.configuration.softwareupdate.settings"
+          }
+        },
+        {
+          "path": "enforcedSoftwareUpdateMinorOSDeferredInstallDelay",
+          "deprecated": {
+            "macOS": "26.0"
+          },
+          "replacement": {
+            "payloadType": "com.apple.configuration.softwareupdate.settings"
+          }
+        },
+        {
+          "path": "enforcedSoftwareUpdateNonOSDeferredInstallDelay",
+          "deprecated": {
+            "macOS": "26.0"
+          },
+          "replacement": {
+            "payloadType": "com.apple.configuration.softwareupdate.settings"
+          }
+        },
+        {
+          "path": "forceAssistantProfanityFilter",
+          "deprecated": {
+            "iOS": "26.4",
+            "macOS": "26.4"
+          },
+          "replacement": {
+            "payloadType": "com.apple.configuration.siri.settings"
+          }
+        },
+        {
+          "path": "forceDelayedAppSoftwareUpdates",
+          "deprecated": {
+            "macOS": "26.0"
+          }
+        },
+        {
+          "path": "forceDelayedMajorSoftwareUpdates",
+          "deprecated": {
+            "macOS": "26.0"
+          },
+          "replacement": {
+            "payloadType": "com.apple.configuration.softwareupdate.settings"
+          }
+        },
+        {
+          "path": "forceDelayedSoftwareUpdates",
+          "deprecated": {
+            "iOS": "26.0",
+            "macOS": "26.0"
+          },
+          "replacement": {
+            "payloadType": "com.apple.configuration.softwareupdate.settings"
+          }
+        },
+        {
+          "path": "forceITunesStorePasswordEntry",
+          "deprecated": {
+            "iOS": "17.0"
+          }
+        },
+        {
+          "path": "forceOnDeviceOnlyDictation",
+          "deprecated": {
+            "iOS": "26.4",
+            "macOS": "26.4"
+          },
+          "replacement": {
+            "payloadType": "com.apple.configuration.intelligence.settings"
+          }
+        },
+        {
+          "path": "forceOnDeviceOnlyTranslation",
+          "deprecated": {
+            "iOS": "26.4"
+          },
+          "replacement": {
+            "payloadType": "com.apple.configuration.intelligence.settings"
+          }
+        },
+        {
+          "path": "forceWiFiWhitelisting",
+          "deprecated": {
+            "iOS": "14.5"
+          }
+        },
+        {
+          "path": "whitelistedAppBundleIDs",
+          "deprecated": {
+            "iOS": "15.0"
+          },
+          "replacement": {
+            "payloadType": "com.apple.configuration.app.settings"
+          }
+        },
+        {
+          "path": "whitelistedAppBundleIDs.appWhitelistedBundleID",
+          "deprecated": {
+            "iOS": "15.0"
+          }
+        }
+      ]
+    },
+    "profile/com.apple.cellular": {
+      "payloadType": "com.apple.cellular",
+      "class": "profile",
+      "title": "Cellular",
+      "fieldCount": 19,
+      "platforms": {
+        "iOS": {
+          "introduced": "7.0",
+          "supervised": false
+        },
+        "macOS": {
+          "introduced": "n/a"
+        }
+      },
+      "iOSSupervisedKeys": [],
+      "deprecatedKeys": [
+        {
+          "path": "APNs.APNsItem.DefaultProtocolMask",
+          "deprecated": {
+            "iOS": "11.0"
+          }
+        }
+      ]
+    },
+    "profile/com.apple.dnsProxy.managed": {
+      "payloadType": "com.apple.dnsProxy.managed",
+      "class": "profile",
+      "title": "DNS Proxy",
+      "fieldCount": 6,
+      "platforms": {
+        "iOS": {
+          "introduced": "11.0",
+          "deprecated": "27.0",
+          "supervised": false
+        },
+        "macOS": {
+          "introduced": "10.15",
+          "deprecated": "27.0"
+        }
+      },
+      "iOSSupervisedKeys": [],
+      "deprecatedKeys": [
+        {
+          "path": "AppBundleIdentifier",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "DNSProxyUUID",
+          "deprecated": {
+            "iOS": "27.0"
+          }
+        },
+        {
+          "path": "ProviderBundleIdentifier",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "ProviderConfiguration",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "ProviderConfiguration.ANY",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "ProviderDesignatedRequirement",
+          "deprecated": {
+            "macOS": "27.0"
+          }
+        }
+      ]
+    },
+    "profile/com.apple.dnsSettings.managed": {
+      "payloadType": "com.apple.dnsSettings.managed",
+      "class": "profile",
+      "title": "DNS Settings",
+      "fieldCount": 27,
+      "platforms": {
+        "iOS": {
+          "introduced": "14.0",
+          "deprecated": "27.0",
+          "supervised": false
+        },
+        "macOS": {
+          "introduced": "11.0",
+          "deprecated": "27.0"
+        }
+      },
+      "iOSSupervisedKeys": [
+        "ProhibitDisablement"
+      ],
+      "deprecatedKeys": [
+        {
+          "path": "DNSSettings",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "DNSSettings.AllowFailover",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "DNSSettings.DNSProtocol",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "DNSSettings.PayloadCertificateUUID",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "DNSSettings.ServerAddresses",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "DNSSettings.ServerAddresses.ServerAddressesElement",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "DNSSettings.ServerName",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "DNSSettings.ServerURL",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "DNSSettings.SupplementalMatchDomains",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "DNSSettings.SupplementalMatchDomains.SupplementalMatchDomainsElement",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "OnDemandRules",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "OnDemandRules.OnDemandRulesElement",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "OnDemandRules.OnDemandRulesElement.Action",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "OnDemandRules.OnDemandRulesElement.ActionParameters",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "OnDemandRules.OnDemandRulesElement.ActionParameters.ActionParameter",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "OnDemandRules.OnDemandRulesElement.ActionParameters.ActionParameter.DomainAction",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "OnDemandRules.OnDemandRulesElement.ActionParameters.ActionParameter.Domains",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "OnDemandRules.OnDemandRulesElement.ActionParameters.ActionParameter.Domains.DomainsElement",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "OnDemandRules.OnDemandRulesElement.DNSDomainMatch",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "OnDemandRules.OnDemandRulesElement.DNSDomainMatch.DNSDomainMatchElement",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "OnDemandRules.OnDemandRulesElement.DNSServerAddressMatch",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "OnDemandRules.OnDemandRulesElement.DNSServerAddressMatch.DNSServerAddressMatchElement",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "OnDemandRules.OnDemandRulesElement.InterfaceTypeMatch",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "OnDemandRules.OnDemandRulesElement.SSIDMatch",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "OnDemandRules.OnDemandRulesElement.SSIDMatch.SSIDMatchElement",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "OnDemandRules.OnDemandRulesElement.URLStringProbe",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "ProhibitDisablement",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        }
+      ]
+    },
+    "profile/com.apple.domains": {
+      "payloadType": "com.apple.domains",
+      "class": "profile",
+      "title": "Domains",
+      "fieldCount": 10,
+      "platforms": {
+        "iOS": {
+          "introduced": "8.0",
+          "supervised": false
+        },
+        "macOS": {
+          "introduced": "10.10",
+          "supervised": false
+        }
+      },
+      "iOSSupervisedKeys": [
+        "CrossSiteTrackingPreventionRelaxedApps",
+        "CrossSiteTrackingPreventionRelaxedApps.CrossSiteTrackingPreventionRelaxedAppsItem",
+        "CrossSiteTrackingPreventionRelaxedDomains",
+        "CrossSiteTrackingPreventionRelaxedDomains.CrossSiteTrackingPreventionRelaxedDomainItem",
+        "SafariPasswordAutoFillDomains",
+        "SafariPasswordAutoFillDomains.SafariPasswordAutoFillDomainsItem"
+      ],
+      "deprecatedKeys": []
+    },
+    "profile/com.apple.font": {
+      "payloadType": "com.apple.font",
+      "class": "profile",
+      "title": "Font",
+      "fieldCount": 2,
+      "platforms": {
+        "iOS": {
+          "introduced": "7.0",
+          "supervised": false
+        },
+        "macOS": {
+          "introduced": "10.9",
+          "supervised": false
+        }
+      },
+      "iOSSupervisedKeys": [],
+      "deprecatedKeys": []
+    },
+    "profile/com.apple.homescreenlayout": {
+      "payloadType": "com.apple.homescreenlayout",
+      "class": "profile",
+      "title": "Home Screen Layout",
+      "fieldCount": 16,
+      "platforms": {
+        "iOS": {
+          "introduced": "9.3",
+          "supervised": true
+        },
+        "macOS": {
+          "introduced": "n/a"
+        }
+      },
+      "iOSSupervisedKeys": [
+        "",
+        "Dock",
+        "Dock.IconItem",
+        "Dock.IconItem.BundleID",
+        "Dock.IconItem.DisplayName",
+        "Dock.IconItem.Pages",
+        "Dock.IconItem.Pages.PagesItem",
+        "Dock.IconItem.Type",
+        "Dock.IconItem.URL",
+        "Pages",
+        "Pages.PagesItem",
+        "Pages.PagesItem.IconItem",
+        "Pages.PagesItem.IconItem.BundleID",
+        "Pages.PagesItem.IconItem.DisplayName",
+        "Pages.PagesItem.IconItem.Pages",
+        "Pages.PagesItem.IconItem.Type",
+        "Pages.PagesItem.IconItem.URL"
+      ],
+      "deprecatedKeys": []
+    },
+    "profile/com.apple.mobiledevice.passwordpolicy": {
+      "payloadType": "com.apple.mobiledevice.passwordpolicy",
+      "class": "profile",
+      "title": "Passcode",
+      "fieldCount": 16,
+      "platforms": {
+        "iOS": {
+          "introduced": "4.0",
+          "deprecated": "27.0",
+          "supervised": false
+        },
+        "macOS": {
+          "introduced": "10.7",
+          "deprecated": "27.0",
+          "supervised": false
+        }
+      },
+      "iOSSupervisedKeys": [],
+      "deprecatedKeys": [
+        {
+          "path": "allowSimple",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "changeAtNextAuth",
+          "deprecated": {
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "customRegex",
+          "deprecated": {
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "customRegex.passwordContentDescription",
+          "deprecated": {
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "customRegex.passwordContentDescription.ANY",
+          "deprecated": {
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "customRegex.passwordContentRegex",
+          "deprecated": {
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "forcePIN",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "maxFailedAttempts",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "maxGracePeriod",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "maxInactivity",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "maxPINAgeInDays",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "minComplexChars",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "minLength",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "minutesUntilFailedLoginReset",
+          "deprecated": {
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "pinHistory",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "requireAlphanumeric",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        }
+      ]
+    },
+    "profile/com.apple.notificationsettings": {
+      "payloadType": "com.apple.notificationsettings",
+      "class": "profile",
+      "title": "Notifications",
+      "fieldCount": 13,
+      "platforms": {
+        "iOS": {
+          "introduced": "9.3",
+          "supervised": true
+        },
+        "macOS": {
+          "introduced": "10.15",
+          "supervised": false
+        }
+      },
+      "iOSSupervisedKeys": [
+        "",
+        "NotificationSettings",
+        "NotificationSettings.NotificationSettingsItem",
+        "NotificationSettings.NotificationSettingsItem.AlertType",
+        "NotificationSettings.NotificationSettingsItem.BadgesEnabled",
+        "NotificationSettings.NotificationSettingsItem.BundleIdentifier",
+        "NotificationSettings.NotificationSettingsItem.CriticalAlertEnabled",
+        "NotificationSettings.NotificationSettingsItem.GroupingType",
+        "NotificationSettings.NotificationSettingsItem.NotificationsEnabled",
+        "NotificationSettings.NotificationSettingsItem.PreviewType",
+        "NotificationSettings.NotificationSettingsItem.ShowInCarPlay",
+        "NotificationSettings.NotificationSettingsItem.ShowInLockScreen",
+        "NotificationSettings.NotificationSettingsItem.ShowInNotificationCenter",
+        "NotificationSettings.NotificationSettingsItem.SoundsEnabled"
+      ],
+      "deprecatedKeys": []
+    },
+    "profile/com.apple.proxy.http.global": {
+      "payloadType": "com.apple.proxy.http.global",
+      "class": "profile",
+      "title": "Global HTTP Proxy",
+      "fieldCount": 8,
+      "platforms": {
+        "iOS": {
+          "introduced": "6.0",
+          "supervised": true
+        },
+        "macOS": {
+          "introduced": "10.9"
+        }
+      },
+      "iOSSupervisedKeys": [
+        "",
+        "ProxyCaptiveLoginAllowed",
+        "ProxyPACFallbackAllowed",
+        "ProxyPACURL",
+        "ProxyPassword",
+        "ProxyServer",
+        "ProxyServerPort",
+        "ProxyType",
+        "ProxyUsername"
+      ],
+      "deprecatedKeys": []
+    },
+    "profile/com.apple.relay.managed": {
+      "payloadType": "com.apple.relay.managed",
+      "class": "profile",
+      "title": "Relay",
+      "fieldCount": 20,
+      "platforms": {
+        "iOS": {
+          "introduced": "17.0",
+          "deprecated": "27.0",
+          "supervised": false
+        },
+        "macOS": {
+          "introduced": "14.0",
+          "deprecated": "27.0",
+          "supervised": false
+        }
+      },
+      "iOSSupervisedKeys": [],
+      "deprecatedKeys": [
+        {
+          "path": "AllowDNSFailover",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "ExcludedDomains",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "ExcludedDomains.ExcludedDomainsElement",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "ExcludedFQDNs",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "ExcludedFQDNs.ExcludedFQDNsElement",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "MatchDomains",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "MatchDomains.MatchDomainsElement",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "MatchFQDNs",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "MatchFQDNs.MatchFQDNsElement",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "RelayUUID",
+          "deprecated": {
+            "iOS": "27.0"
+          }
+        },
+        {
+          "path": "Relays",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "Relays.Relay",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "Relays.Relay.AdditionalHTTPHeaderFields",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "Relays.Relay.AdditionalHTTPHeaderFields.ANY",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "Relays.Relay.HTTP2RelayURL",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "Relays.Relay.HTTP3RelayURL",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "Relays.Relay.PayloadCertificateUUID",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "Relays.Relay.RawPublicKeys",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "Relays.Relay.RawPublicKeys.RawPublicKeysElement",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        },
+        {
+          "path": "UIToggleEnabled",
+          "deprecated": {
+            "iOS": "27.0",
+            "macOS": "27.0"
+          }
+        }
+      ]
+    },
+    "profile/com.apple.shareddeviceconfiguration": {
+      "payloadType": "com.apple.shareddeviceconfiguration",
+      "class": "profile",
+      "title": "Lock Screen Message",
+      "fieldCount": 3,
+      "platforms": {
+        "iOS": {
+          "introduced": "9.3",
+          "supervised": true
+        },
+        "macOS": {
+          "introduced": "n/a"
+        }
+      },
+      "iOSSupervisedKeys": [
+        "",
+        "AssetTagInformation",
+        "IfLostReturnToMessage",
+        "LockScreenFootnote"
+      ],
+      "deprecatedKeys": [
+        {
+          "path": "IfLostReturnToMessage",
+          "deprecated": {
+            "iOS": "9.3.1"
+          }
+        }
+      ]
+    },
+    "profile/com.apple.webClip.managed": {
+      "payloadType": "com.apple.webClip.managed",
+      "class": "profile",
+      "title": "Web Clip",
+      "fieldCount": 8,
+      "platforms": {
+        "iOS": {
+          "introduced": "4.0",
+          "supervised": false
+        },
+        "macOS": {
+          "introduced": "10.7",
+          "supervised": false
+        }
+      },
+      "iOSSupervisedKeys": [],
+      "deprecatedKeys": []
+    },
+    "profile/com.apple.webcontent-filter": {
+      "payloadType": "com.apple.webcontent-filter",
+      "class": "profile",
+      "title": "Web Content Filter",
+      "fieldCount": 45,
+      "platforms": {
+        "iOS": {
+          "introduced": "7.0",
+          "supervised": false
+        },
+        "macOS": {
+          "introduced": "10.15"
+        }
+      },
+      "iOSSupervisedKeys": [
+        "SafariHistoryRetentionEnabled"
+      ],
+      "deprecatedKeys": [
+        {
+          "path": "BlacklistedURLs",
+          "deprecated": {
+            "iOS": "14.5"
+          }
+        },
+        {
+          "path": "BlacklistedURLs.BlacklistedURLItems",
+          "deprecated": {
+            "iOS": "14.5"
+          }
+        },
+        {
+          "path": "WhitelistedBookmarks",
+          "deprecated": {
+            "iOS": "14.5"
+          }
+        },
+        {
+          "path": "WhitelistedBookmarks.WhitelistedBookmarksItem",
+          "deprecated": {
+            "iOS": "14.5"
+          }
+        },
+        {
+          "path": "WhitelistedBookmarks.WhitelistedBookmarksItem.Title",
+          "deprecated": {
+            "iOS": "14.5"
+          }
+        },
+        {
+          "path": "WhitelistedBookmarks.WhitelistedBookmarksItem.URL",
+          "deprecated": {
+            "iOS": "14.5"
+          }
+        }
+      ]
+    }
+  },
+  "BMC-0241": {
+    "declaration/accessibility.settings": {
+      "payloadType": "com.apple.configuration.accessibility.settings",
+      "class": "configuration",
+      "title": "Accessibility Settings",
+      "fieldCount": 2,
+      "platforms": {
+        "iOS": {
+          "introduced": "27.0"
+        },
+        "macOS": {
+          "introduced": "27.0"
+        }
+      },
+      "iOSSupervisedKeys": [
+        "",
+        "Vision",
+        "Vision.AllowLiveRecognition"
+      ],
+      "deprecatedKeys": []
+    },
+    "declaration/content-cache.settings": {
+      "payloadType": "com.apple.configuration.content-cache.settings",
+      "class": "configuration",
+      "title": "Content Caching",
+      "fieldCount": 46,
+      "platforms": {
+        "iOS": {
+          "introduced": "n/a"
+        },
+        "macOS": {
+          "introduced": "27.0"
+        }
+      },
+      "iOSSupervisedKeys": [],
+      "deprecatedKeys": []
+    },
+    "declaration/external-intelligence.settings": {
+      "payloadType": "com.apple.configuration.external-intelligence.settings",
+      "class": "configuration",
+      "title": "External Intelligence Settings",
+      "fieldCount": 4,
+      "platforms": {
+        "iOS": {
+          "introduced": "26.4"
+        },
+        "macOS": {
+          "introduced": "26.4"
+        }
+      },
+      "iOSSupervisedKeys": [
+        "",
+        "AllowSignIn",
+        "AllowedWorkspaceIDs",
+        "AllowedWorkspaceIDs.workspaceID",
+        "Enabled"
+      ],
+      "deprecatedKeys": []
+    },
+    "declaration/intelligence.settings": {
+      "payloadType": "com.apple.configuration.intelligence.settings",
+      "class": "configuration",
+      "title": "Intelligence Settings",
+      "fieldCount": 21,
+      "platforms": {
+        "iOS": {
+          "introduced": "26.4"
+        },
+        "macOS": {
+          "introduced": "26.4"
+        }
+      },
+      "iOSSupervisedKeys": [
+        "",
+        "AllowAppleIntelligenceReport",
+        "AllowGenmoji",
+        "AllowImagePlayground",
+        "AllowImageWand",
+        "AllowPersonalizedHandwritingResults",
+        "AllowVisualIntelligence",
+        "AllowVisualIntelligenceSummary",
+        "AllowWritingTools",
+        "Apps",
+        "Apps.Calendar",
+        "Apps.Calendar.AllowNaturalLanguageEditing",
+        "Apps.Mail",
+        "Apps.Mail.AllowSmartReplies",
+        "Apps.Mail.AllowSummary",
+        "Apps.Notes",
+        "Apps.Notes.AllowTranscription",
+        "Apps.Notes.AllowTranscriptionSummary",
+        "Apps.Safari",
+        "Apps.Safari.AllowSummary",
+        "ForceOnDeviceOnlyDictation",
+        "ForceOnDeviceOnlyTranslation"
+      ],
+      "deprecatedKeys": [
+        {
+          "path": "AllowVisualIntelligenceSummary",
+          "deprecated": {
+            "iOS": "27.0"
+          },
+          "replacement": {
+            "payloadType": "com.apple.configuration.intelligence.settings",
+            "key": "AllowVisualIntelligence"
+          }
+        }
+      ]
+    },
+    "declaration/keyboard.settings": {
+      "payloadType": "com.apple.configuration.keyboard.settings",
+      "class": "configuration",
+      "title": "Keyboard Settings",
+      "fieldCount": 8,
+      "platforms": {
+        "iOS": {
+          "introduced": "26.4"
+        },
+        "macOS": {
+          "introduced": "26.4"
+        }
+      },
+      "iOSSupervisedKeys": [
+        "",
+        "AllowAutoCorrection",
+        "AllowDefinitionLookup",
+        "AllowDictation",
+        "AllowMathKeyboardSuggestions",
+        "AllowPredictiveText",
+        "AllowSlideToType",
+        "AllowSpellCheck",
+        "AllowTextReplacement"
+      ],
+      "deprecatedKeys": []
+    },
+    "declaration/math.settings": {
+      "payloadType": "com.apple.configuration.math.settings",
+      "class": "configuration",
+      "title": "Math Settings",
+      "fieldCount": 15,
+      "platforms": {
+        "iOS": {
+          "introduced": "18.0"
+        },
+        "macOS": {
+          "introduced": "15.0"
+        }
+      },
+      "iOSSupervisedKeys": [
+        "",
+        "Calculator",
+        "Calculator.BasicMode",
+        "Calculator.BasicMode.AddSquareRoot",
+        "Calculator.InputModes",
+        "Calculator.InputModes.UnitConversion",
+        "Calculator.MathNotesMode",
+        "Calculator.MathNotesMode.Enabled",
+        "Calculator.ScientificMode",
+        "Calculator.ScientificMode.Enabled",
+        "SystemBehavior",
+        "SystemBehavior.KeyboardSuggestions",
+        "SystemBehavior.MathNotes"
+      ],
+      "deprecatedKeys": []
+    },
+    "declaration/migration-assistant.settings": {
+      "payloadType": "com.apple.configuration.migration-assistant.settings",
+      "class": "configuration",
+      "title": "Migration Assistant Settings",
+      "fieldCount": 8,
+      "platforms": {
+        "iOS": {
+          "introduced": "n/a"
+        },
+        "macOS": {
+          "introduced": "26.4"
+        }
+      },
+      "iOSSupervisedKeys": [],
+      "deprecatedKeys": []
+    },
+    "declaration/safari.bookmarks": {
+      "payloadType": "com.apple.configuration.safari.bookmarks",
+      "class": "configuration",
+      "title": "Safari:Bookmarks",
+      "fieldCount": 10,
+      "platforms": {
+        "iOS": {
+          "introduced": "26.0"
+        },
+        "macOS": {
+          "introduced": "26.0"
+        }
+      },
+      "iOSSupervisedKeys": [],
+      "deprecatedKeys": []
+    },
+    "declaration/safari.extensions.settings": {
+      "payloadType": "com.apple.configuration.safari.extensions.settings",
+      "class": "configuration",
+      "title": "Safari:Extension Settings",
+      "fieldCount": 8,
+      "platforms": {
+        "iOS": {
+          "introduced": "18.0"
+        },
+        "macOS": {
+          "introduced": "15.0"
+        }
+      },
+      "iOSSupervisedKeys": [
+        "",
+        "ManagedExtensions",
+        "ManagedExtensions.ANY",
+        "ManagedExtensions.ANY.AllowedDomains",
+        "ManagedExtensions.ANY.AllowedDomains.Domain",
+        "ManagedExtensions.ANY.DeniedDomains",
+        "ManagedExtensions.ANY.DeniedDomains.Domain",
+        "ManagedExtensions.ANY.PrivateBrowsing",
+        "ManagedExtensions.ANY.State"
+      ],
+      "deprecatedKeys": []
+    },
+    "declaration/safari.settings": {
+      "payloadType": "com.apple.configuration.safari.settings",
+      "class": "configuration",
+      "title": "Safari:Settings",
+      "fieldCount": 17,
+      "platforms": {
+        "iOS": {
+          "introduced": "26.0"
+        },
+        "macOS": {
+          "introduced": "26.0"
+        }
+      },
+      "iOSSupervisedKeys": [
+        "AcceptCookies",
+        "AllowDisablingFraudWarning",
+        "AllowHistoryClearing",
+        "AllowJavaScript",
+        "AllowPopups",
+        "AllowPrivateBrowsing",
+        "AllowSummary",
+        "Privacy",
+        "Privacy.PermissionDefaults",
+        "Privacy.PermissionDefaults.ANY",
+        "Privacy.PermissionDefaults.ANY.Camera",
+        "Privacy.PermissionDefaults.ANY.Microphone",
+        "Privacy.PermissionDefaults.ANY.OrganizationJustification"
+      ],
+      "deprecatedKeys": []
+    },
+    "declaration/screensharing.connection": {
+      "payloadType": "com.apple.configuration.screensharing.connection",
+      "class": "configuration",
+      "title": "Screen Sharing:Connection",
+      "fieldCount": 7,
+      "platforms": {
+        "iOS": {
+          "introduced": "n/a"
+        },
+        "macOS": {
+          "introduced": "14.0"
+        }
+      },
+      "iOSSupervisedKeys": [],
+      "deprecatedKeys": []
+    },
+    "declaration/screensharing.connection.group": {
+      "payloadType": "com.apple.configuration.screensharing.connection.group",
+      "class": "configuration",
+      "title": "Screen Sharing:Connection Group",
+      "fieldCount": 4,
+      "platforms": {
+        "iOS": {
+          "introduced": "n/a"
+        },
+        "macOS": {
+          "introduced": "14.0"
+        }
+      },
+      "iOSSupervisedKeys": [],
+      "deprecatedKeys": []
+    },
+    "declaration/screensharing.host.settings": {
+      "payloadType": "com.apple.configuration.screensharing.host.settings",
+      "class": "configuration",
+      "title": "Screen Sharing:Host Settings",
+      "fieldCount": 5,
+      "platforms": {
+        "iOS": {
+          "introduced": "n/a"
+        },
+        "macOS": {
+          "introduced": "14.0"
+        }
+      },
+      "iOSSupervisedKeys": [],
+      "deprecatedKeys": []
+    },
+    "declaration/siri.settings": {
+      "payloadType": "com.apple.configuration.siri.settings",
+      "class": "configuration",
+      "title": "Siri Settings",
+      "fieldCount": 6,
+      "platforms": {
+        "iOS": {
+          "introduced": "26.4"
+        },
+        "macOS": {
+          "introduced": "26.4"
+        }
+      },
+      "iOSSupervisedKeys": [
+        "",
+        "AllowSiriAI",
+        "AllowUserGeneratedContent",
+        "AllowWhileLocked",
+        "Enabled",
+        "ForceProfanityFilter",
+        "ForceReduceSensitiveContent"
+      ],
+      "deprecatedKeys": []
+    }
+  }
+}

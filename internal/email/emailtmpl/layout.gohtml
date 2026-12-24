@@ -1,0 +1,72 @@
+{{define "layout"}}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="x-apple-disable-message-reformatting">
+<meta name="color-scheme" content="light dark">
+<meta name="supported-color-schemes" content="light dark">
+<title>{{.Title}}</title>
+<!--[if mso]><style>body,table,td,a{font-family:Arial,Helvetica,sans-serif !important;}</style><![endif]-->
+<style>
+@media (max-width:620px){
+  .sheet{width:100% !important;}
+  .card-pad{padding:24px 20px !important;}
+  .gutter{padding-left:16px !important;padding-right:16px !important;}
+}
+@media (prefers-color-scheme:dark){
+  .bg{background-color:#100e0a !important;}
+  .card{background-color:#191713 !important;border-color:#312f2a !important;}
+  .inset{background-color:#0a0805 !important;border-color:#312f2a !important;}
+  .t-ink,.t-ink a{color:#e7e4dd !important;}
+  .t-body{color:#bab7b0 !important;}
+  .t-faint,.t-muted{color:#7c7a74 !important;}
+  .rule{border-top-color:#312f2a !important;}
+  .dot{color:#3eaf86 !important;}
+  .link{color:#3eaf86 !important;}
+  .pill-accent{background-color:#0a3123 !important;color:#3eaf86 !important;}
+  .pill-warn{background-color:#2d1f01 !important;color:#e0af3b !important;}
+  .pill-ember{background-color:#3a1412 !important;color:#f3625d !important;}
+  .pill-success{background-color:#0b2f18 !important;color:#3fb069 !important;}
+}
+</style>
+</head>
+<body class="bg" style="margin:0;padding:0;width:100%;background-color:#f9f6f2;">
+<span style="display:none !important;visibility:hidden;opacity:0;color:transparent;height:0;width:0;max-height:0;max-width:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;">{{.Preheader}}</span>
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" class="bg" style="width:100%;background-color:#f9f6f2;">
+<tr><td align="center" class="gutter" style="padding:32px 24px 48px;">
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="600" class="sheet" style="width:600px;max-width:600px;">
+
+<tr><td style="padding:0 4px 20px;font-family:Geist, -apple-system, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:18px;font-weight:700;line-height:24px;mso-line-height-rule:exactly;letter-spacing:-0.02em;color:#11161f;" class="t-ink">BrewMDM<span class="dot" style="color:#00764d;">.</span></td></tr>
+
+<tr><td class="card" bgcolor="#ffffff" style="background-color:#ffffff;border:1px solid #e0ded9;border-radius:12px;">
+<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="width:100%;"><tr><td class="card-pad" style="padding:32px;">
+{{with .Eyebrow}}<p style="margin:0 0 12px;font-family:Geist, -apple-system, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:10px;font-weight:600;line-height:14px;mso-line-height-rule:exactly;letter-spacing:0.1em;text-transform:uppercase;color:#00764d;" class="dot">{{.}}</p>{{end}}
+<h1 class="t-ink" style="margin:0 0 14px;font-family:Geist, -apple-system, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:22px;font-weight:600;line-height:30px;mso-line-height-rule:exactly;letter-spacing:-0.01em;color:#11161f;">{{.Title}}</h1>
+{{block "content" .}}{{end}}
+</td></tr></table>
+</td></tr>
+
+{{with .Contact}}{{if .Shown}}<tr><td style="padding:22px 4px 0;">
+{{with .Identity}}<p class="t-muted" style="margin:0 0 6px;font-family:Geist, -apple-system, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:13px;line-height:20px;mso-line-height-rule:exactly;color:#6c727b;">{{.}}</p>{{end}}
+{{with .Help}}<p class="t-muted" style="margin:0 0 6px;font-family:Geist, -apple-system, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:13px;line-height:20px;mso-line-height-rule:exactly;color:#6c727b;">{{.}}</p>{{end}}
+{{with .SupportEmail}}<p class="t-muted" style="margin:0 0 6px;font-family:Geist, -apple-system, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:13px;line-height:20px;mso-line-height-rule:exactly;color:#6c727b;">Email: <a href="mailto:{{.}}" class="link" style="color:#00764d;text-decoration:none;">{{.}}</a></p>{{end}}
+{{with .SupportPhone}}<p class="t-muted" style="margin:0 0 6px;font-family:Geist, -apple-system, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:13px;line-height:20px;mso-line-height-rule:exactly;color:#6c727b;">Phone: {{.}}</p>{{end}}
+{{with .SupportLink}}<p class="t-muted" style="margin:0 0 6px;font-family:Geist, -apple-system, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:13px;line-height:20px;mso-line-height-rule:exactly;color:#6c727b;">Help: <a href="{{.}}" class="link" style="color:#00764d;text-decoration:none;">{{.}}</a></p>{{end}}
+</td></tr>
+{{end}}{{end}}
+<tr><td style="padding:22px 4px 0;"><p class="t-muted" style="margin:0;font-family:Geist, -apple-system, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:12px;line-height:19px;mso-line-height-rule:exactly;color:#6c727b;">Sent by the BrewMDM control plane at <a href="{{.PublicOrigin}}" class="link" style="color:#00764d;text-decoration:none;">{{.PublicOrigin}}</a>. This is a transactional message about your account and cannot be unsubscribed from.</p></td></tr>
+
+</table>
+</td></tr>
+</table>
+</body>
+</html>
+{{end}}
+
+{{/* Shared fact table. Content templates call {{template "facts" .}} with a
+     .Facts field of []struct{ Label, Value string }. */}}
+{{define "facts"}}<table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="width:100%;margin:0 0 20px;border-collapse:collapse;">{{range $i, $f := .Facts}}<tr>
+<td width="150" class="t-faint" style="width:150px;padding:9px 12px 9px 0;{{if $i}}border-top:1px solid #e0ded9;{{end}}font-family:Geist, -apple-system, 'Segoe UI', 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:13px;line-height:18px;mso-line-height-rule:exactly;color:#595e66;vertical-align:top;">{{$f.Label}}</td>
+<td class="t-ink" style="padding:9px 0;{{if $i}}border-top:1px solid #e0ded9;{{end}}font-family:'JetBrains Mono', 'SFMono-Regular', Consolas, 'Courier New', monospace;font-size:13px;line-height:18px;mso-line-height-rule:exactly;color:#11161f;vertical-align:top;">{{$f.Value}}</td>
+</tr>{{end}}</table>{{end}}

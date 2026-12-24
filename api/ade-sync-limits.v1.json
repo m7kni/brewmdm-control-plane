@@ -1,0 +1,15 @@
+{
+  "formatVersion": 1,
+  "cadenceSeconds": 3600,
+  "minimumCadenceSeconds": 900,
+  "maximumCadenceSeconds": 3600,
+  "overdueGraceSeconds": 3600,
+  "fullFetchDays": 7,
+  "minimumFullFetchDays": 1,
+  "maximumFullFetchDays": 7,
+  "cursorMaxAgeDays": 7,
+  "manualCooldownSeconds": 900,
+  "pageRetryCount": 2,
+  "pageRetryBaseSeconds": 1,
+  "pageRetryMaximumSeconds": 60
+}

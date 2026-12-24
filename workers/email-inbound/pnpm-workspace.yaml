@@ -1,0 +1,13 @@
+minimumReleaseAge: 0
+
+overrides:
+  miniflare>sharp: 0.35.6
+  miniflare>undici: 8.14.1
+  '@cloudflare/vitest-plugin>zod': 4.6.7
+
+# pnpm blocks dependency lifecycle scripts unless allowed, and a blocked one
+# fails the install (ERR_PNPM_IGNORED_BUILDS). These two are the postinstall
+# binary checks npm ran for this project before.
+allowBuilds:
+  esbuild: true
+  workerd: true

@@ -1,0 +1,2 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict><key>Status</key><string>Error</string><key>Details</key><array><dict><key>FileVaultUnlock</key><dict><key>Password</key><string>secret-sample</string></dict><key>Keep</key><integer>7</integer></dict></array></dict></plist>

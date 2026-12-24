@@ -1,0 +1,31 @@
+{
+  "id": "11111111-1111-4111-8111-111111111111",
+  "name": "Lab Mac",
+  "placement": null,
+  "platform": "macos",
+  "authorityStatus": "active",
+  "liveness": "current",
+  "lastSeenAt": "2026-09-07T17:15:52.372072Z",
+  "createdAt": "2026-09-07T11:20:11.597455Z",
+  "revokedAt": null,
+  "retiredAt": null,
+  "retiredByOwnerUserId": null,
+  "enrollmentApprovalSource": "interactive",
+  "approvingOwnerUserId": "33333333-3333-4333-8333-333333333333",
+  "endpointUpdateVariant": "test",
+  "sourceVersions": null,
+  "updateRing": "broad",
+  "facts": {
+    "observationId": "ff85649c-b384-4ac7-80ef-2c695c50157d",
+    "collectedAt": "2026-09-07T11:41:46Z",
+    "acceptedAt": "2026-09-07T11:41:48.926455Z",
+    "status": "current",
+    "osVersion": "26.6.2",
+    "osBuild": "25G83",
+    "modelIdentifier": "VirtualMac2,1",
+    "marketingName": "Apple Virtual Machine 1",
+    "architecture": "arm64",
+    "serialNumber": "LAB-SERIAL"
+  },
+  "runtimeSurfaceStatus": null
+}

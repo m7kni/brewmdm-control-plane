@@ -1,0 +1,71 @@
+{
+  "title": "Query generation",
+  "description": "sqlc reads the query SQL and the canonical schema and writes the typed store packages. The query registry generator then reads those packages, and the SQL literals in handwritten Go code, and writes the generated query registry.",
+  "size": [480, 404],
+  "boxes": [
+    {
+      "id": "sql",
+      "kind": "plain",
+      "label": "Query SQL",
+      "detail": "db/queries",
+      "box": [20, 20, 210, 56]
+    },
+    {
+      "id": "schema",
+      "kind": "plain",
+      "label": "Canonical schema",
+      "detail": "db/schema",
+      "box": [250, 20, 210, 56]
+    },
+    {
+      "id": "sqlc",
+      "kind": "core",
+      "label": "sqlc",
+      "box": [135, 120, 210, 44]
+    },
+    {
+      "id": "store",
+      "kind": "store",
+      "label": "Typed store packages",
+      "detail": "internal/store",
+      "box": [20, 212, 210, 56]
+    },
+    {
+      "id": "hand",
+      "kind": "plain",
+      "label": "SQL literals in",
+      "detail": "handwritten Go code",
+      "box": [250, 212, 210, 56]
+    },
+    {
+      "id": "reg",
+      "kind": "accent",
+      "label": "Generated query registry",
+      "detail": "internal/dbquery",
+      "box": [115, 326, 250, 58]
+    }
+  ],
+  "arrows": [
+    {
+      "from": "sql.bottom",
+      "to": "sqlc.top@0.3"
+    },
+    {
+      "from": "schema.bottom",
+      "to": "sqlc.top@0.7"
+    },
+    {
+      "from": "sqlc.bottom@0.3",
+      "to": "store.top",
+      "kind": "main"
+    },
+    {
+      "from": "store.bottom",
+      "to": "reg.top@0.3"
+    },
+    {
+      "from": "hand.bottom",
+      "to": "reg.top@0.7"
+    }
+  ]
+}

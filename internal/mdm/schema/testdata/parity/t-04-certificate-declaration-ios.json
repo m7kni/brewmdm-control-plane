@@ -1,0 +1,28 @@
+{
+  "id": "t-04-certificate-declaration-ios",
+  "rows": [
+    "T-04"
+  ],
+  "description": "Certificate declaration referencing an asset.",
+  "kind": "declaration",
+  "target": {
+    "os": "iOS",
+    "osVersion": "26.4",
+    "channel": "device",
+    "enrollment": "supervised",
+    "scope": "system",
+    "platform": "ios",
+    "modelFamily": "iPhone",
+    "supervisionKnown": true,
+    "supervised": true,
+    "ade": false
+  },
+  "declaration": {
+    "class": "configuration",
+    "type": "com.apple.configuration.security.certificate",
+    "payload": {
+      "CredentialAssetReference": "com.example.parity.asset.root"
+    }
+  },
+  "expect": "accept"
+}

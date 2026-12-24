@@ -1,0 +1,3185 @@
+{
+  "approvedMappings": [
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "assimp"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "assimp",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "assimp@5"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "assimp",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "augeas"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "augeas",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "bitcoin"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "bitcoin-core",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "bloaty"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "bloaty",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "boost"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "boost",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "boost-mpi"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "boost",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "boost-python3"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "boost",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "boost@1.85"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "boost",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "botan"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "botan",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "c-ares"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "c-ares",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "c-blosc"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "c-blosc",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "c-blosc2"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "c-blosc2",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "cairo"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "cairo",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "capstone"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "capstone",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "checkstyle"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "checkstyle",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "clamav"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "clamav",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "coturn"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "coturn",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "croaring"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "croaring",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "cups"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "cups",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "curl"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "curl",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "dav1d"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "dav1d",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "draco"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "draco",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "duckdb"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "duckdb",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "dwarfutils"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "libdwarf",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "envoy"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "envoy",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "espeak-ng"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "espeak-ng",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "exiv2"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "exiv2",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "file-formula"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "file",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "flatbuffers"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "flatbuffers",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "flex"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "flex",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "fluent-bit"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "fluent-bit",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "flyway"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "flyway",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "freeradius-server"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "freeradius",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "freerdp"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "freerdp",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "fwupd"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "fwupd",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "glaze"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "glaze",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "gnu-getopt"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "util-linux",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "gpac"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "gpac",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "gpsd"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "gpsd",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "grokj2k"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "grok",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "grpc"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "grpc",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "gstreamer"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "gstreamer",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "h2o"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "h2o",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "h3"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "h3",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "harfbuzz"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "harfbuzz",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "htslib"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "htslib",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "httrack"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "httrack",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "hunspell"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "hunspell",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "icu4c@76"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "icu",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "icu4c@77"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "icu",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "icu4c@78"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "icu",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "icu4c@79"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "icu",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "igraph"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "igraph",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "immer"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "immer",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "inchi"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "inchi",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "irssi"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "irssi",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "janet"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "janet",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "jflex"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "jflex",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "jpeg-turbo"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "libjpeg-turbo",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "jq"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "jq",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "jsign"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "jsign",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "json-c"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "json-c",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "jsoncpp"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "jsoncpp",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "jsonnet"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "jsonnet",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "karchive"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "karchive",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "keystone"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "keystone",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "leptonica"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "leptonica",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "libass"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "libass",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "libavif"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "libavif",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "libbpf"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "libbpf",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "libcbor"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "libcbor",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "libcoap"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "libcoap",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "libexif"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "libexif",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "libgit2"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "libgit2",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "libgit2@1.7"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "libgit2",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "libgit2@1.8"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "libgit2",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "libheif"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "libheif",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "libheif-plugins"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "libheif",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "libical"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "libical",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "libidn2"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "libidn2",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "liblouis"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "liblouis",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "libmatio"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "matio",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "libpcap"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "libpcap",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "libphonenumber"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "libphonenumber",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "libplist"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "libplist",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "libpsl"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "libpsl",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "libsass"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "libsass",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "libselinux"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "selinux",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "libsepol"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "selinux",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "libspng"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "libspng",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "libssh"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "libssh",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "libssh2"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "libssh2",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "libtpms"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "libtpms",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "libucl"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "libucl",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "libultrahdr"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "libultrahdr",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "libusrsctp"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "usrsctp",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "libxls"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "libxls",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "libxml2"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "libxml2",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "libxmlsec1"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "xmlsec",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "libxslt"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "libxslt",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "libyaml"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "libyaml",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "lz4"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "lz4",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "md4c"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "md4c",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "mdbtools"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "mdbtools",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "miniz"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "miniz",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "mongoose"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "mongoose",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "mpv"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "mpv",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "mruby"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "mruby",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "muparser"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "muparser",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "mysql"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "mysql-server",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "mysql-client"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "mysql-server",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "mysql-client@8.0"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "mysql-server",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "mysql-client@8.4"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "mysql-server",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "mysql-client@9.7"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "mysql-server",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "mysql@8.0"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "mysql-server",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "mysql@8.4"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "mysql-server",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "mysql@9.7"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "mysql-server",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "nanopb"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "nanopb",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "ndpi"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "ndpi",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "net-snmp"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "net-snmp",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "ninja"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "ninja",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "nlohmann-json"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "json",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "ntopng"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "ntopng",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "oatpp"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "oatpp",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "oniguruma"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "oniguruma",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "open-babel"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "openbabel",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "open62541"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "open62541",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "opencv"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "opencv",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "opencv@4"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "opencv",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "openexr"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "openexr",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "openh264"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "openh264",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "openjpeg"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "openjpeg",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "openjph"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "openjph",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "opensc"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "opensc",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "openssl@3"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "openssl",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "openssl@3.0"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "openssl",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "openssl@3.6"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "openssl",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "openssl@4"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "openssl",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "pcapplusplus"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "pcapplusplus",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "pcl"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "pcl",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "pcre2"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "pcre2",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "php"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "php",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "pistache"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "pistache",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "pjproject"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "pjsip",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "poco"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "poco",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "poppler"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "poppler",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "poppler-qt5"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "poppler",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "poppler-qt6"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "poppler",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "portable-libyaml"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "libyaml",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "portable-openssl"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "openssl",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "qpdf"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "qpdf",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "qpid-proton"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "qpid-proton",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "radare2"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "radare2",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "rdkit"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "rdkit",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "rnp"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "rnp",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "ruby"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "ruby",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "s2geometry"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "s2geometry",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "sentencepiece"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "sentencepiece",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "shaderc"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "shaderc",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "simdjson"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "simdjson",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "simdutf"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "simdutf",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "sleuthkit"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "sleuthkit",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "spirv-tools"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "spirv-tools",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "srtp"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "libsrtp",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "strongswan"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "strongswan",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "swift-protobuf"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "swift-protobuf",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "systemd"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "systemd",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "tarantool"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "tarantool",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "tesseract"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "tesseract-ocr",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "thrift"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "thrift-java",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "tidy-html5"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "tidy-html5",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "tmux"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "tmux",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "trafficserver"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "trafficserver",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "unbound"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "unbound",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "unicorn"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "unicorn",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "upx"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "upx",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "util-linux"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "util-linux",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "vips"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "libvips",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "wabt"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "wabt",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "wasm3"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "wasm3",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "wasmedge"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "wasmedge",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "wasmtime"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "wasmtime",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "wavpack"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "wavpack",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "wget2"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "wget2",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "wireshark"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "wireshark",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "wolfmqtt"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "wolfmqtt",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "yara"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "yara",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "zeromq"
+      },
+      "matchSourceFields": [
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "libzmq",
+        "type": "package"
+      }
+    },
+    {
+      "formula": {
+        "kind": "formula",
+        "tap": "homebrew/core",
+        "token": "zxc"
+      },
+      "matchSourceFields": [
+        "homebrew.homepage",
+        "homebrew.urls.head.url",
+        "homebrew.urls.stable.url",
+        "osv.affected.ranges.repo"
+      ],
+      "package": {
+        "ecosystem": "OSS-Fuzz",
+        "name": "zxc",
+        "type": "package"
+      }
+    }
+  ],
+  "catalogueVersion": "2026-11-30.1",
+  "format": "approved-advisory-projection-v1",
+  "provenance": {
+    "candidateGzipSha256": "de5643a5f4fb860254f8b0eae682e089a2209a2d78755435085f611af731e946",
+    "frozenCommit": "ef795f3736ee5372f19e7b264ecaac876b58858a",
+    "homebrew": {
+      "fetchedAt": "2026-11-30T16:30:11Z",
+      "sha256": "cc4cbf3e4d5d37d2f93d0e1812c358170b946b61ed4349fad6db7d7c79142447",
+      "tapGitHead": "68f5217f39c4151608ef0510fb7a04e99d739f70"
+    },
+    "osv": {
+      "fetchedAt": "2026-11-30T16:30:12Z",
+      "generation": "1796049187215907",
+      "sha256": "99cecc74373f24b9a47adf4e00c08fbc2d26e0e143340bc393a90ebcf8c3117d"
+    },
+    "reviewedCatalogueSha256": "9202f45baabcef2a83447112118f17a14345526b959b446f1f4d81370446a648"
+  }
+}

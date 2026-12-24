@@ -1,0 +1,13 @@
+mdm-push-token-dead status
+
+mdm-push-token-dead summary
+
+Object: mdm-push-token-dead-object
+Occurred: 30 Aug 2026, 12:00 UTC
+
+Review mdm-push-token-dead: https://control.example.test/mdm-push-token-dead
+
+No state was changed by this notification.
+
+Sent by the BrewMDM control plane at https://control.example.test.
+

@@ -1,0 +1,609 @@
+{
+  "schemaVersion": 1,
+  "asOf": "2026-10-30T12:00:00Z",
+  "complete": true,
+  "nextCursor": null,
+  "counts": {
+    "compliant": 1,
+    "nonCompliant": 3,
+    "stale": 1,
+    "unknown": 1,
+    "evaluationError": 0
+  },
+  "policies": [
+    {
+      "id": "macos",
+      "platform": "macos",
+      "version": 2,
+      "rules": [
+        {
+          "id": "system-integrity-protection",
+          "fact": "system-integrity-protection-enabled",
+          "expect": "true",
+          "collected": true,
+          "switchedOff": false
+        },
+        {
+          "id": "storage-encryption",
+          "fact": "filevault-enabled",
+          "expect": "true",
+          "collected": true,
+          "switchedOff": false
+        },
+        {
+          "id": "firewall",
+          "fact": "firewall-enabled",
+          "expect": "true",
+          "collected": true,
+          "switchedOff": false
+        },
+        {
+          "id": "gatekeeper-app-source",
+          "fact": "gatekeeper-app-source-restricted",
+          "expect": "true",
+          "collected": false,
+          "switchedOff": false
+        },
+        {
+          "id": "password-required",
+          "fact": "password-required",
+          "expect": "true",
+          "collected": false,
+          "switchedOff": false
+        },
+        {
+          "id": "password-expiration",
+          "fact": "password-expiration-enforced",
+          "expect": "true",
+          "collected": false,
+          "switchedOff": true
+        },
+        {
+          "id": "os-current",
+          "fact": "os-version-current",
+          "expect": "true",
+          "collected": true,
+          "switchedOff": false
+        },
+        {
+          "id": "agent-reporting",
+          "fact": "agent-reporting-within-bound",
+          "expect": "true",
+          "collected": true,
+          "switchedOff": false
+        },
+        {
+          "id": "homebrew-policy-conformance",
+          "fact": "homebrew-policy-applied",
+          "expect": "true",
+          "collected": true,
+          "switchedOff": false
+        }
+      ]
+    },
+    {
+      "id": "ios",
+      "platform": "ios",
+      "version": 1,
+      "rules": [
+        {
+          "id": "passcode-required",
+          "fact": "passcode-present",
+          "expect": "true",
+          "collected": true,
+          "switchedOff": false
+        },
+        {
+          "id": "passcode-compliance",
+          "fact": "passcode-compliant",
+          "expect": "true",
+          "collected": true,
+          "switchedOff": false
+        },
+        {
+          "id": "jailbreak-blocked",
+          "fact": "device-not-jailbroken",
+          "expect": "true",
+          "collected": false,
+          "switchedOff": false
+        },
+        {
+          "id": "os-current",
+          "fact": "os-version-current",
+          "expect": "true",
+          "collected": true,
+          "switchedOff": false
+        }
+      ]
+    }
+  ],
+  "checkPolicies": [],
+  "iosUpdateDelay": {
+    "delayDays": null,
+    "changedBy": null,
+    "changedAt": null,
+    "maximumDays": 90
+  },
+  "macosUpdateDelay": {
+    "delayDays": 14,
+    "changedBy": "11111111-1111-4111-8111-111111111111",
+    "changedAt": "2026-10-29T09:00:00Z",
+    "maximumDays": 90
+  },
+  "cohortExceptions": [
+    {
+      "id": "99999999-9999-4999-8999-999999999991",
+      "groupId": "77777777-7777-4777-8777-777777777771",
+      "groupName": "Servers",
+      "groupRevision": 3,
+      "groupChanged": false,
+      "policyId": "macos",
+      "ruleId": "storage-encryption",
+      "grantedBy": "55555555-5555-4555-8555-555555555555",
+      "grantedAt": "2026-10-30T09:00:00Z",
+      "expiresAt": "2026-12-31T23:59:59Z",
+      "revokedBy": null,
+      "revokedAt": null,
+      "state": "active"
+    }
+  ],
+  "devices": [
+    {
+      "enrolmentId": "11111111-1111-4111-8111-111111111111",
+      "deviceId": "55555555-5555-4555-8555-555555555555",
+      "platform": "macos",
+      "modelFamily": "Mac",
+      "osVersion": "27.0",
+      "verdict": {
+        "state": "compliant",
+        "reason": "excepted",
+        "policyId": "macos",
+        "lastSeenAt": "2026-10-30T11:00:00Z",
+        "rules": [
+          {
+            "ruleId": "system-integrity-protection",
+            "state": "compliant",
+            "reason": "satisfied",
+            "evidence": [
+              {
+                "source": "mdm-security-info",
+                "observedAt": "2026-10-30T11:00:00Z",
+                "observed": true
+              }
+            ]
+          },
+          {
+            "ruleId": "storage-encryption",
+            "state": "compliant",
+            "reason": "satisfied",
+            "evidence": [
+              {
+                "source": "mdm-security-info",
+                "observedAt": "2026-10-30T11:00:00Z",
+                "observed": true
+              }
+            ]
+          },
+          {
+            "ruleId": "firewall",
+            "state": "compliant",
+            "reason": "satisfied",
+            "evidence": [
+              {
+                "source": "mdm-security-info",
+                "observedAt": "2026-10-30T11:00:00Z",
+                "observed": true
+              }
+            ]
+          },
+          {
+            "ruleId": "gatekeeper-app-source",
+            "state": "unsupported",
+            "reason": "fact-not-collected",
+            "evidence": []
+          },
+          {
+            "ruleId": "password-required",
+            "state": "unsupported",
+            "reason": "fact-not-collected",
+            "evidence": []
+          },
+          {
+            "ruleId": "password-expiration",
+            "state": "switched-off",
+            "reason": "switched-off",
+            "evidence": []
+          },
+          {
+            "ruleId": "os-current",
+            "state": "compliant",
+            "reason": "satisfied",
+            "evidence": [
+              {
+                "source": "mdm-os-observation",
+                "observedAt": "2026-10-30T11:00:00Z",
+                "observed": true
+              }
+            ]
+          },
+          {
+            "ruleId": "agent-reporting",
+            "state": "excepted",
+            "reason": "excepted",
+            "evidence": [],
+            "exception": 0
+          },
+          {
+            "ruleId": "homebrew-policy-conformance",
+            "state": "excepted",
+            "reason": "excepted",
+            "evidence": [],
+            "exception": 1
+          }
+        ],
+        "appliedPolicies": []
+      }
+    },
+    {
+      "enrolmentId": "22222222-2222-4222-8222-222222222222",
+      "deviceId": null,
+      "platform": "macos",
+      "modelFamily": "Mac",
+      "osVersion": "27.0",
+      "verdict": {
+        "state": "non-compliant",
+        "reason": "value-mismatch",
+        "policyId": "macos",
+        "lastSeenAt": "2026-10-30T11:00:00Z",
+        "rules": [
+          {
+            "ruleId": "system-integrity-protection",
+            "state": "compliant",
+            "reason": "satisfied",
+            "evidence": [
+              {
+                "source": "mdm-security-info",
+                "observedAt": "2026-10-30T10:00:00Z",
+                "observed": true
+              }
+            ]
+          },
+          {
+            "ruleId": "storage-encryption",
+            "state": "non-compliant",
+            "reason": "value-mismatch",
+            "evidence": [
+              {
+                "source": "mdm-security-info",
+                "observedAt": "2026-10-30T10:00:00Z",
+                "observed": false
+              }
+            ]
+          },
+          {
+            "ruleId": "firewall",
+            "state": "compliant",
+            "reason": "satisfied",
+            "evidence": [
+              {
+                "source": "mdm-security-info",
+                "observedAt": "2026-10-30T10:00:00Z",
+                "observed": true
+              }
+            ]
+          },
+          {
+            "ruleId": "gatekeeper-app-source",
+            "state": "unsupported",
+            "reason": "fact-not-collected",
+            "evidence": []
+          },
+          {
+            "ruleId": "password-required",
+            "state": "unsupported",
+            "reason": "fact-not-collected",
+            "evidence": []
+          },
+          {
+            "ruleId": "password-expiration",
+            "state": "switched-off",
+            "reason": "switched-off",
+            "evidence": []
+          },
+          {
+            "ruleId": "os-current",
+            "state": "non-compliant",
+            "reason": "value-mismatch",
+            "evidence": [
+              {
+                "source": "mdm-os-observation",
+                "observedAt": "2026-10-30T10:00:00Z",
+                "observed": false
+              }
+            ]
+          }
+        ],
+        "appliedPolicies": []
+      }
+    },
+    {
+      "enrolmentId": "33333333-3333-4333-8333-333333333333",
+      "deviceId": null,
+      "platform": "macos",
+      "modelFamily": "Mac",
+      "osVersion": "27.0",
+      "verdict": {
+        "state": "stale",
+        "reason": "fact-stale",
+        "policyId": "macos",
+        "lastSeenAt": "2026-10-30T11:00:00Z",
+        "rules": [
+          {
+            "ruleId": "system-integrity-protection",
+            "state": "stale",
+            "reason": "fact-stale",
+            "evidence": [
+              {
+                "source": "mdm-security-info",
+                "observedAt": "2026-10-29T06:00:00Z",
+                "observed": true
+              }
+            ]
+          },
+          {
+            "ruleId": "storage-encryption",
+            "state": "stale",
+            "reason": "fact-stale",
+            "evidence": [
+              {
+                "source": "mdm-security-info",
+                "observedAt": "2026-10-29T06:00:00Z",
+                "observed": true
+              }
+            ]
+          },
+          {
+            "ruleId": "firewall",
+            "state": "stale",
+            "reason": "fact-stale",
+            "evidence": [
+              {
+                "source": "mdm-security-info",
+                "observedAt": "2026-10-29T06:00:00Z",
+                "observed": true
+              }
+            ]
+          },
+          {
+            "ruleId": "gatekeeper-app-source",
+            "state": "unsupported",
+            "reason": "fact-not-collected",
+            "evidence": []
+          },
+          {
+            "ruleId": "password-required",
+            "state": "unsupported",
+            "reason": "fact-not-collected",
+            "evidence": []
+          },
+          {
+            "ruleId": "password-expiration",
+            "state": "switched-off",
+            "reason": "switched-off",
+            "evidence": []
+          },
+          {
+            "ruleId": "os-current",
+            "state": "stale",
+            "reason": "fact-stale",
+            "evidence": [
+              {
+                "source": "mdm-os-observation",
+                "observedAt": "2026-10-29T06:00:00Z",
+                "observed": true
+              }
+            ]
+          }
+        ],
+        "appliedPolicies": []
+      }
+    },
+    {
+      "enrolmentId": "66666666-6666-4666-8666-666666666666",
+      "deviceId": null,
+      "platform": "macos",
+      "modelFamily": "Mac",
+      "osVersion": "27.0",
+      "verdict": {
+        "state": "non-compliant",
+        "reason": "device-offline",
+        "policyId": "macos",
+        "lastSeenAt": "2026-10-22T12:00:00Z",
+        "rules": [
+          {
+            "ruleId": "system-integrity-protection",
+            "state": "compliant",
+            "reason": "satisfied",
+            "evidence": [
+              {
+                "source": "mdm-security-info",
+                "observedAt": "2026-10-30T11:00:00Z",
+                "observed": true
+              }
+            ]
+          },
+          {
+            "ruleId": "storage-encryption",
+            "state": "compliant",
+            "reason": "satisfied",
+            "evidence": [
+              {
+                "source": "mdm-security-info",
+                "observedAt": "2026-10-30T11:00:00Z",
+                "observed": true
+              }
+            ]
+          },
+          {
+            "ruleId": "firewall",
+            "state": "compliant",
+            "reason": "satisfied",
+            "evidence": [
+              {
+                "source": "mdm-security-info",
+                "observedAt": "2026-10-30T11:00:00Z",
+                "observed": true
+              }
+            ]
+          },
+          {
+            "ruleId": "gatekeeper-app-source",
+            "state": "unsupported",
+            "reason": "fact-not-collected",
+            "evidence": []
+          },
+          {
+            "ruleId": "password-required",
+            "state": "unsupported",
+            "reason": "fact-not-collected",
+            "evidence": []
+          },
+          {
+            "ruleId": "password-expiration",
+            "state": "switched-off",
+            "reason": "switched-off",
+            "evidence": []
+          },
+          {
+            "ruleId": "os-current",
+            "state": "unknown",
+            "reason": "reference-missing",
+            "evidence": []
+          }
+        ],
+        "appliedPolicies": []
+      }
+    },
+    {
+      "enrolmentId": "77777777-7777-4777-8777-777777777771",
+      "deviceId": null,
+      "platform": "ios",
+      "modelFamily": "iPhone",
+      "osVersion": "27.0",
+      "verdict": {
+        "state": "non-compliant",
+        "reason": "value-mismatch",
+        "policyId": "ios",
+        "lastSeenAt": "2026-10-30T11:00:00Z",
+        "rules": [
+          {
+            "ruleId": "passcode-required",
+            "state": "compliant",
+            "reason": "satisfied",
+            "evidence": [
+              {
+                "source": "ddm-status",
+                "observedAt": "2026-10-30T11:00:00Z",
+                "observed": true
+              }
+            ]
+          },
+          {
+            "ruleId": "passcode-compliance",
+            "state": "non-compliant",
+            "reason": "value-mismatch",
+            "evidence": [
+              {
+                "source": "ddm-status",
+                "observedAt": "2026-10-30T11:00:00Z",
+                "observed": false
+              }
+            ]
+          },
+          {
+            "ruleId": "jailbreak-blocked",
+            "state": "unsupported",
+            "reason": "fact-not-collected",
+            "evidence": []
+          },
+          {
+            "ruleId": "os-current",
+            "state": "unknown",
+            "reason": "reference-missing",
+            "evidence": []
+          }
+        ],
+        "appliedPolicies": []
+      }
+    },
+    {
+      "enrolmentId": "88888888-8888-4888-8888-888888888881",
+      "deviceId": null,
+      "platform": "ios",
+      "modelFamily": "iPad",
+      "osVersion": "27.0",
+      "verdict": {
+        "state": "unknown",
+        "reason": "reference-missing",
+        "policyId": "ios",
+        "lastSeenAt": "2026-10-30T11:00:00Z",
+        "rules": [
+          {
+            "ruleId": "passcode-required",
+            "state": "compliant",
+            "reason": "satisfied",
+            "evidence": [
+              {
+                "source": "ddm-status",
+                "observedAt": "2026-10-30T11:00:00Z",
+                "observed": true
+              }
+            ]
+          },
+          {
+            "ruleId": "passcode-compliance",
+            "state": "compliant",
+            "reason": "satisfied",
+            "evidence": [
+              {
+                "source": "ddm-status",
+                "observedAt": "2026-10-30T11:00:00Z",
+                "observed": true
+              }
+            ]
+          },
+          {
+            "ruleId": "jailbreak-blocked",
+            "state": "unsupported",
+            "reason": "fact-not-collected",
+            "evidence": []
+          },
+          {
+            "ruleId": "os-current",
+            "state": "unknown",
+            "reason": "reference-missing",
+            "evidence": []
+          }
+        ],
+        "appliedPolicies": []
+      }
+    }
+  ],
+  "exceptions": [
+    {
+      "id": "44444444-4444-4444-8444-444444444441",
+      "expiresAt": "2026-12-01T23:59:59Z",
+      "scope": "device",
+      "groupId": null
+    },
+    {
+      "id": "44444444-4444-4444-8444-444444444442",
+      "expiresAt": "2026-12-01T23:59:59Z",
+      "scope": "device",
+      "groupId": null
+    }
+  ],
+  "factMaxAgeSeconds": 86400,
+  "offlineNonCompliantSeconds": 604800,
+  "exceptionMaximumSeconds": 7776000
+}

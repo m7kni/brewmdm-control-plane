@@ -1,0 +1,7 @@
+{{define "contact-text"}}{{with .Contact}}{{if .Shown}}
+{{with .Identity}}{{.}}
+{{end}}{{with .Help}}{{.}}
+{{end}}{{with .SupportEmail}}Email: {{.}}
+{{end}}{{with .SupportPhone}}Phone: {{.}}
+{{end}}{{with .SupportLink}}Help: {{.}}
+{{end}}{{end}}{{end}}{{end}}

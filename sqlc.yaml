@@ -1,0 +1,314 @@
+version: "2"
+sql:
+  - engine: postgresql
+    schema: db/schema
+    queries: db/queries/system
+    gen:
+      go:
+        package: systemdb
+        out: internal/store/systemdb
+        sql_package: pgx/v5
+        emit_interface: true
+        emit_empty_slices: true
+        emit_sql_as_comment: true
+        omit_unused_structs: true
+  - engine: postgresql
+    schema: db/schema
+    queries: db/queries/crypto
+    gen:
+      go:
+        package: cryptodb
+        out: internal/store/cryptodb
+        sql_package: pgx/v5
+        emit_interface: true
+        emit_empty_slices: true
+        emit_sql_as_comment: true
+        omit_unused_structs: true
+  - engine: postgresql
+    schema: db/schema
+    queries: db/queries/auth
+    gen:
+      go:
+        package: authdb
+        out: internal/store/authdb
+        sql_package: pgx/v5
+        emit_interface: true
+        emit_empty_slices: true
+        emit_sql_as_comment: true
+        omit_unused_structs: true
+  - engine: postgresql
+    schema: db/schema
+    queries: db/queries/audit
+    gen:
+      go:
+        package: auditdb
+        out: internal/store/auditdb
+        sql_package: pgx/v5
+        emit_interface: true
+        emit_empty_slices: true
+        emit_sql_as_comment: true
+        omit_unused_structs: true
+  - engine: postgresql
+    schema: db/schema
+    queries: db/queries/outbox
+    gen:
+      go:
+        package: outboxdb
+        out: internal/store/outboxdb
+        sql_package: pgx/v5
+        emit_interface: true
+        emit_empty_slices: true
+        emit_sql_as_comment: true
+        omit_unused_structs: true
+  - engine: postgresql
+    schema: db/schema
+    queries: db/queries/endpoint
+    gen:
+      go:
+        package: endpointdb
+        out: internal/store/endpointdb
+        sql_package: pgx/v5
+        emit_interface: true
+        emit_empty_slices: true
+        emit_sql_as_comment: true
+        omit_unused_structs: true
+  - engine: postgresql
+    schema: db/schema
+    queries: db/queries/device
+    gen:
+      go:
+        package: devicedb
+        out: internal/store/devicedb
+        sql_package: pgx/v5
+        emit_interface: true
+        emit_empty_slices: true
+        emit_sql_as_comment: true
+        omit_unused_structs: true
+  - engine: postgresql
+    schema: db/schema
+    queries: db/queries/inventory
+    gen:
+      go:
+        package: inventorydb
+        out: internal/store/inventorydb
+        sql_package: pgx/v5
+        emit_interface: true
+        emit_empty_slices: true
+        emit_sql_as_comment: true
+        omit_unused_structs: true
+  - engine: postgresql
+    schema: db/schema
+    queries: db/queries/policy
+    gen:
+      go:
+        package: policydb
+        out: internal/store/policydb
+        sql_package: pgx/v5
+        emit_interface: true
+        emit_empty_slices: true
+        emit_sql_as_comment: true
+        omit_unused_structs: true
+  - engine: postgresql
+    schema: db/schema
+    queries: db/queries/compliance
+    gen:
+      go:
+        package: compliancedb
+        out: internal/store/compliancedb
+        sql_package: pgx/v5
+        emit_interface: true
+        emit_empty_slices: true
+        emit_sql_as_comment: true
+        omit_unused_structs: true
+  - engine: postgresql
+    schema: db/schema
+    queries: db/queries/oidc
+    gen:
+      go:
+        package: oidcdb
+        out: internal/store/oidcdb
+        sql_package: pgx/v5
+        emit_interface: true
+        emit_empty_slices: true
+        emit_sql_as_comment: true
+        omit_unused_structs: true
+  - engine: postgresql
+    schema: db/schema
+    queries: db/queries/quota
+    gen:
+      go:
+        package: quotadb
+        out: internal/store/quotadb
+        sql_package: pgx/v5
+        emit_interface: true
+        emit_empty_slices: true
+        emit_sql_as_comment: true
+        omit_unused_structs: true
+  - engine: postgresql
+    schema: db/schema
+    queries: db/queries/retention
+    gen:
+      go:
+        package: retentiondb
+        out: internal/store/retentiondb
+        sql_package: pgx/v5
+        emit_interface: true
+        emit_empty_slices: true
+        emit_sql_as_comment: true
+        omit_unused_structs: true
+  - engine: postgresql
+    schema: db/schema
+    queries: db/queries/operations.sql
+    gen:
+      go:
+        package: operationsdb
+        out: internal/store/operationsdb
+        sql_package: pgx/v5
+        emit_interface: true
+        emit_empty_slices: true
+        emit_sql_as_comment: true
+        omit_unused_structs: true
+  - engine: postgresql
+    schema: db/schema
+    queries: db/queries/devicemeta
+    gen:
+      go:
+        package: devicemetadb
+        out: internal/store/devicemetadb
+        sql_package: pgx/v5
+        emit_interface: true
+        emit_empty_slices: true
+        emit_sql_as_comment: true
+        omit_unused_structs: true
+  - engine: postgresql
+    schema: db/schema
+    queries: db/queries/groups
+    gen:
+      go:
+        package: groupsdb
+        out: internal/store/groupsdb
+        sql_package: pgx/v5
+        emit_interface: true
+        emit_empty_slices: true
+        emit_sql_as_comment: true
+        omit_unused_structs: true
+  - engine: postgresql
+    schema: db/schema
+    queries: db/queries/schedules
+    gen:
+      go:
+        package: scheduledb
+        out: internal/store/scheduledb
+        sql_package: pgx/v5
+        emit_interface: true
+        emit_empty_slices: true
+        emit_sql_as_comment: true
+        omit_unused_structs: true
+  - engine: postgresql
+    schema: db/schema
+    queries: db/queries/catalogue
+    gen:
+      go:
+        package: cataloguedb
+        out: internal/store/cataloguedb
+        sql_package: pgx/v5
+        emit_interface: true
+        emit_empty_slices: true
+        emit_sql_as_comment: true
+        omit_unused_structs: true
+  - engine: postgresql
+    schema: db/schema
+    queries: db/queries/maintenance
+    gen:
+      go:
+        package: maintenancedb
+        out: internal/store/maintenancedb
+        sql_package: pgx/v5
+        emit_interface: true
+        emit_empty_slices: true
+        emit_sql_as_comment: true
+        omit_unused_structs: true
+  - engine: postgresql
+    schema: db/schema
+    queries: db/queries/diagnostics
+    gen:
+      go:
+        package: diagnosticsdb
+        out: internal/store/diagnosticsdb
+        sql_package: pgx/v5
+        emit_interface: true
+        emit_empty_slices: true
+        emit_sql_as_comment: true
+        omit_unused_structs: true
+  - engine: postgresql
+    schema: db/schema
+    queries: db/queries/endpointlogstream
+    gen:
+      go:
+        package: endpointlogstreamdb
+        out: internal/store/endpointlogstreamdb
+        sql_package: pgx/v5
+        emit_interface: true
+        emit_empty_slices: true
+        emit_sql_as_comment: true
+        omit_unused_structs: true
+  - engine: postgresql
+    schema: db/schema
+    queries: db/queries/sbom
+    gen:
+      go:
+        package: sbomdb
+        out: internal/store/sbomdb
+        sql_package: pgx/v5
+        emit_interface: true
+        emit_empty_slices: true
+        emit_sql_as_comment: true
+        omit_unused_structs: true
+  - engine: postgresql
+    schema: db/schema
+    queries: db/queries/mirrorassignment
+    gen:
+      go:
+        package: mirrorassignmentdb
+        out: internal/store/mirrorassignmentdb
+        sql_package: pgx/v5
+        emit_interface: true
+        emit_empty_slices: true
+        emit_sql_as_comment: true
+        omit_unused_structs: true
+  - engine: postgresql
+    schema: db/schema
+    queries: db/queries/mdm
+    gen:
+      go:
+        package: mdmdb
+        out: internal/store/mdmdb
+        sql_package: pgx/v5
+        emit_interface: true
+        emit_empty_slices: true
+        emit_sql_as_comment: true
+        omit_unused_structs: true
+  - engine: postgresql
+    schema: db/schema
+    queries: db/queries/filevault
+    gen:
+      go:
+        package: filevaultdb
+        out: internal/store/filevaultdb
+        sql_package: pgx/v5
+        emit_interface: true
+        emit_empty_slices: true
+        emit_sql_as_comment: true
+        omit_unused_structs: true
+  - engine: postgresql
+    schema: db/schema
+    queries: db/queries/mdmbaseline
+    gen:
+      go:
+        package: mdmbaselinedb
+        out: internal/store/mdmbaselinedb
+        sql_package: pgx/v5
+        emit_interface: true
+        emit_empty_slices: true
+        emit_sql_as_comment: true
+        omit_unused_structs: true

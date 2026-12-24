@@ -1,0 +1,21 @@
+{
+  "bodyBytes": 1048576,
+  "cmsBytes": 1048576,
+  "derDepth": 24,
+  "derElements": 8192,
+  "certificates": 8,
+  "certificateBytes": 16384,
+  "chainDepth": 8,
+  "signedAttributes": 16,
+  "plistBytes": 65536,
+  "xmlDepth": 16,
+  "xmlTokens": 4096,
+  "dictionaryKeys": 128,
+  "keyBytes": 128,
+  "serialBytes": 127,
+  "udidBytes": 255,
+  "productBytes": 127,
+  "versionBytes": 127,
+  "osVersionBytes": 127,
+  "unknownScalarBytes": 4096
+}

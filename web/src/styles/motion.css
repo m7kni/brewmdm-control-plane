@@ -1,0 +1,33 @@
+:root {
+  --ease-standard: var(--ease-glide);
+  /* Retain the console's press token while keeping controls at their full size. */
+  --press-scale: 1;
+}
+
+@keyframes m7-fade-in-up {
+  from {
+    transform: translateY(var(--space-2));
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+@keyframes m7-slide-in-right {
+  from {
+    transform: translateX(1rem);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

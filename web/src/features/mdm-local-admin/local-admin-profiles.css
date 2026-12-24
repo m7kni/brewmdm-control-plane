@@ -1,0 +1,11 @@
+/* Keep the policy summary and row action together at desktop widths. */
+@media (min-width: 40rem) {
+  .local-admin-profiles
+    :is([data-slot='table-head'], [data-slot='table-cell']) {
+    padding-inline: var(--space-2);
+  }
+
+  .local-admin-profiles [data-slot='table-head'] {
+    white-space: normal;
+  }
+}

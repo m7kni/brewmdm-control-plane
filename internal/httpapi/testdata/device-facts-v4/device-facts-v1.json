@@ -1,0 +1,29 @@
+{
+  "hashRevision": "brewmdm.device-facts/v1",
+  "collectedAt": "2026-08-11T12:00:00Z",
+  "operatingSystem": { "name": "macOS", "version": "15.6", "build": "24G84" },
+  "hardware": {
+    "modelIdentifier": "Mac16,1",
+    "marketingName": "MacBook Pro",
+    "architecture": "arm64",
+    "chip": "Apple M4 Pro",
+    "physicalMemoryBytes": 25769803776,
+    "storageCapacityBytes": 1000204886016,
+    "storageFreeBytes": 500000000000,
+    "serialNumber": "C02EXAMPLE01"
+  },
+  "runtime": {
+    "uptimeSeconds": 86400,
+    "lastBootAt": "2026-08-10T12:00:00Z",
+    "locale": "en_GB",
+    "timeZone": "Europe/London"
+  },
+  "security": {
+    "systemIntegrityProtectionEnabled": true,
+    "fileVaultEnabled": true,
+    "gatekeeperEnabled": true,
+    "firewallEnabled": true,
+    "secureBoot": "full",
+    "xprotectVersion": "5301"
+  }
+}

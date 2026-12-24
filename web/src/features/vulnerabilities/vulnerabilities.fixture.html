@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Retained package findings fixture</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module">
+      import { createElement } from 'react'
+      import { createRoot } from 'react-dom/client'
+      import { MemoryRouter } from 'react-router'
+      import { applyAppearance } from '../../app/Navigation'
+      import { CapabilityProvider } from '../../auth/CapabilityContext'
+      import { VulnerabilitiesPage } from './VulnerabilitiesPage'
+      import '../../style.css'
+
+      const theme = new URLSearchParams(window.location.search).get('theme')
+      applyAppearance(
+        theme === 'dark' ? 'dark' : 'light',
+        document.documentElement,
+        false,
+      )
+      createRoot(document.getElementById('root')).render(
+        createElement(
+          MemoryRouter,
+          { initialEntries: ['/software/vulnerabilities'] },
+          createElement(
+            CapabilityProvider,
+            {
+              role: 'auditor',
+              ownerAuthority: false,
+              sessionIdentity: {},
+              capabilities: ['vulnerabilities.read', 'fleet.read'],
+            },
+            createElement(VulnerabilitiesPage),
+          ),
+        ),
+      )
+    </script>
+  </body>
+</html>

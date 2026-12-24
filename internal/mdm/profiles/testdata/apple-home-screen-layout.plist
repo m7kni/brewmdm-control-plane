@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+Copyright © 2022-2026 Apple Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the
+"Software"), to deal in the Software without restriction, including
+without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to
+permit persons to whom the Software is furnished to do so, subject to
+the following conditions:
+
+The above copyright notice and this permission notice shall be included
+in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT,
+TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
+SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+-->
+<plist version="1.0">
+<dict>
+    <key>PayloadContent</key>
+    <array>
+        <dict>
+            <key>Dock</key>
+            <array>
+                <dict>
+                    <key>Type</key>
+                    <string>Application</string>
+                    <key>BundleID</key>
+                    <string>com.apple.mobilesafari</string>
+                </dict>
+                <dict>
+                    <key>Type</key>
+                    <string>Application</string>
+                    <key>BundleID</key>
+                    <string>com.apple.Preferences</string>
+                </dict>
+                <dict>
+                    <key>Type</key>
+                    <string>Folder</string>
+                    <key>DisplayName</key>
+                    <string>Example</string>
+                    <key>Pages</key>
+                    <array>
+                        <array>
+                            <dict>
+                                <key>Type</key>
+                                <string>WebClip</string>
+                                <key>DisplayName</key>
+                                <string>Example</string>
+                                <key>URL</key>
+                                <string>example.invalid</string>
+                            </dict>
+                        </array>
+                        <array>
+                            <dict>
+                                <key>Type</key>
+                                <string>Application</string>
+                                <key>BundleID</key>
+                                <string>com.apple.News</string>
+                            </dict>
+                        </array>
+                    </array>
+                </dict>
+            </array>
+            <key>Pages</key>
+            <array>
+                <array>
+                    <dict>
+                        <key>Type</key>
+                        <string>Application</string>
+                        <key>BundleID</key>
+                        <string>com.apple.MobileSMS</string>
+                    </dict>
+                    <dict>
+                        <key>Type</key>
+                        <string>Application</string>
+                        <key>BundleID</key>
+                        <string>com.apple.camera</string>
+                    </dict>
+                    <dict>
+                        <key>Type</key>
+                        <string>Folder</string>
+                        <key>DisplayName</key>
+                        <string>Display Name exampler</string>
+                        <key>Pages</key>
+                        <array>
+                            <array>
+                                <dict>
+                                    <key>Type</key>
+                                    <string>Application</string>
+                                    <key>BundleID</key>
+                                    <string>com.apple.podcasts</string>
+                                </dict>
+                            </array>
+                        </array>
+                    </dict>
+                    <dict>
+                        <key>Type</key>
+                        <string>WebClip</string>
+                        <key>URL</key>
+                        <string>https://example.invalid</string>
+                        <key>DisplayName</key>
+                        <string>Custom Home Screen Layout</string>
+                    </dict>
+                    <dict>
+                        <key>Type</key>
+                        <string>Application</string>
+                        <key>BundleID</key>
+                        <string>com.apple.AppStore</string>
+                    </dict>
+                </array>
+                <array>
+                    <dict>
+                        <key>Type</key>
+                        <string>Folder</string>
+                        <key>DisplayName</key>
+                        <string>Important Folder</string>
+                    </dict>
+                    <dict>
+                        <key>Type</key>
+                        <string>Application</string>
+                        <key>BundleID</key>
+                        <string>com.apple.Bridge</string>
+                    </dict>
+                </array>
+            </array>
+            <key>PayloadIdentifier</key>
+            <string>com.example.myhomescreenlayoutpayload</string>
+            <key>PayloadType</key>
+            <string>com.apple.homescreenlayout</string>
+            <key>PayloadUUID</key>
+            <string>f0b2d13e-a985-4264-9901-707feabddfcd</string>
+            <key>PayloadVersion</key>
+            <integer>1</integer>
+        </dict>
+    </array>
+    <key>PayloadDisplayName</key>
+    <string>Home Screen Layout</string>
+    <key>PayloadIdentifier</key>
+    <string>com.example.myprofile</string>
+    <key>PayloadType</key>
+    <string>Configuration</string>
+    <key>PayloadUUID</key>
+    <string>24c41ae0-f8a9-4d9f-a007-d67b0dc15af4</string>
+    <key>PayloadVersion</key>
+    <integer>1</integer>
+</dict>
+</plist>

@@ -1,0 +1,41 @@
+{
+  "id": "sc-14-softwareupdate-ios",
+  "rows": [
+    "SC-14"
+  ],
+  "description": "Software update settings declaration for a supervised iPhone.",
+  "kind": "declaration",
+  "target": {
+    "os": "iOS",
+    "osVersion": "26.4",
+    "channel": "device",
+    "enrollment": "supervised",
+    "scope": "system",
+    "platform": "ios",
+    "modelFamily": "iPhone",
+    "supervisionKnown": true,
+    "supervised": true,
+    "ade": false
+  },
+  "declaration": {
+    "class": "configuration",
+    "type": "com.apple.configuration.softwareupdate.settings",
+    "payload": {
+      "AutomaticActions": {
+        "Download": "Allowed",
+        "InstallOSUpdates": "Allowed",
+        "InstallSecurityUpdate": "Allowed"
+      },
+      "Beta": {
+        "ProgramEnrollment": "Allowed"
+      },
+      "Notifications": true,
+      "RapidSecurityResponse": {
+        "Enable": true,
+        "EnableRollback": true
+      },
+      "RecommendedCadence": "All"
+    }
+  },
+  "expect": "accept"
+}

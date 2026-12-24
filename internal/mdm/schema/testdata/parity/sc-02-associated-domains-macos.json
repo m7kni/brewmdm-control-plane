@@ -1,0 +1,37 @@
+{
+  "id": "sc-02-associated-domains-macos",
+  "rows": [
+    "SC-02"
+  ],
+  "description": "Associated domains with placeholder application identifier and domains.",
+  "kind": "profile",
+  "target": {
+    "os": "macOS",
+    "osVersion": "26.4",
+    "channel": "device",
+    "enrollment": "supervised",
+    "scope": "system",
+    "platform": "macos",
+    "modelFamily": "Mac",
+    "supervisionKnown": true,
+    "supervised": true,
+    "ade": false
+  },
+  "payloads": [
+    {
+      "type": "com.apple.associated-domains",
+      "content": {
+        "Configuration": [
+          {
+            "ApplicationIdentifier": "example-applicationidentifier",
+            "AssociatedDomains": [
+              "example-associateddomain"
+            ],
+            "EnableDirectDownloads": false
+          }
+        ]
+      }
+    }
+  ],
+  "expect": "accept"
+}

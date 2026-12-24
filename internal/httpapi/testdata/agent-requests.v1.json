@@ -1,0 +1,785 @@
+{
+  "about": [
+    "Every request that the BrewMDM agents send to the control plane.",
+    "The tests of the agent and of the control plane read this list: each agent request must be here, and the server must accept each one.",
+    "The control plane holds a copy. Change the list here first, then copy the file.",
+    "path has the server's names for its parameters. auth names the credential: none, claim or session. host is console when only the console origin answers.",
+    "lastRelease marks a request that no later agent sends. Keep it until no Mac runs that release.",
+    "body is an example of what the Mac agent makes, and the server accepts it. The agent's own clients make it again in the agent's tests. It is sent compressed when contentEncoding is gzip.",
+    "bodyNote says why no client in those tests makes the body, which part of it the test makes, or when the agent sends it.",
+    "success has every status that the agent takes as success."
+  ],
+  "requests": [
+    {
+      "name": "claim-interactive",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/agent/v1/enrollment/claims",
+      "auth": "none",
+      "host": "console",
+      "contentType": "application/json",
+      "body": "{\"endpointUpdateVariant\":\"production\",\"messageType\":\"interactive-claim-initiation\",\"proposedDeviceName\":\"Test Mac\",\"proposedPlacement\":null,\"protocolVersion\":2,\"publicKey\":\"BGsX0fLhLEJH-Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU\"}",
+      "success": [201]
+    },
+    {
+      "name": "claim-preauthorised",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/agent/v1/enrollment/claims",
+      "auth": "none",
+      "contentType": "application/json",
+      "body": "{\"endpointUpdateVariant\":\"production\",\"hardwareUuid\":\"60000000-0000-4000-8000-000000000001\",\"messageType\":\"preauthorized-claim-initiation\",\"preAuthorization\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"proposedDeviceName\":\"Test Mac\",\"protocolVersion\":2,\"publicKey\":\"BGsX0fLhLEJH-Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU\",\"serialNumber\":\"SYNTHETIC01\"}",
+      "success": [200, 201]
+    },
+    {
+      "name": "claim-preauthorised-without-identity",
+      "agents": ["linux"],
+      "method": "POST",
+      "path": "/agent/v1/enrollment/claims",
+      "auth": "none",
+      "contentType": "application/json",
+      "body": "{\"messageType\":\"preauthorized-claim-initiation\",\"protocolVersion\":2,\"proposedDeviceName\":\"Test Mac\",\"publicKey\":\"BGsX0fLhLEJH-Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU\",\"endpointUpdateVariant\":\"test\",\"preAuthorization\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}",
+      "success": [200, 201]
+    },
+    {
+      "name": "reader-selection",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/agent/v1/enrollment/reader-selection",
+      "auth": "claim",
+      "host": "console",
+      "contentType": "application/json",
+      "body": "{}",
+      "success": [200, 204]
+    },
+    {
+      "name": "claim-challenge",
+      "agents": ["linux", "macos"],
+      "method": "POST",
+      "path": "/agent/v1/enrollment/challenges",
+      "auth": "claim",
+      "contentType": "application/json",
+      "body": "{\"homebrewPrefix\":\"/opt/homebrew\",\"platform\":\"macos\"}",
+      "success": [200]
+    },
+    {
+      "name": "claim-proof",
+      "agents": ["linux", "macos"],
+      "method": "POST",
+      "path": "/agent/v1/enrollment/complete",
+      "auth": "claim",
+      "contentType": "application/json",
+      "body": "{\"bodyDigest\":\"AR9EppX72SlMro2hZJHsl8Qm2KV023rW1DMA31mDyYc\",\"challenge\":\"AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM\",\"challengeId\":\"50000000-0000-4000-8000-000000000001\",\"deviceId\":\"30000000-0000-4000-8000-000000000001\",\"keyId\":\"40000000-0000-4000-8000-000000000001\",\"messageType\":\"proof-submission\",\"protocolVersion\":2,\"signature\":\"DzI5E_00AFjK1oMCWGD1p-imlgqX7anIWMOSopPiU8RbCjOamx4qq98VHv8hAEQlBDtudGkl70pbyUpQ5wvsEw\"}",
+      "success": [204]
+    },
+    {
+      "name": "claim-complete",
+      "agents": ["linux", "macos"],
+      "method": "POST",
+      "path": "/agent/v1/enrollment/complete",
+      "auth": "claim",
+      "idempotencyKey": true,
+      "contentType": "application/json",
+      "body": "{\"bodyDigest\":\"q8uxBQpT0EYXq4NsnTLuJzGlWEp6sBLfD0yf3xu2VL8\",\"challenge\":\"AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM\",\"challengeId\":\"50000000-0000-4000-8000-000000000001\",\"deviceAuthorityVersion\":3,\"deviceId\":\"30000000-0000-4000-8000-000000000001\",\"expectedPolicyKeyEpoch\":7,\"homebrewPrefix\":\"/opt/homebrew\",\"keyId\":\"40000000-0000-4000-8000-000000000001\",\"messageType\":\"enrollment-commitment-submission\",\"platform\":\"macos\",\"protocolVersion\":1,\"signature\":\"gLk86BNnFwPKpA093_gB3BqnL-QpFv_5whrEkw2rOENfKX4jnOqjDhYJKOQwGECxXOKnFeMHmWQ61pcCR5SKJA\"}",
+      "success": [200]
+    },
+    {
+      "name": "session-challenge",
+      "agents": ["linux", "macos"],
+      "method": "POST",
+      "path": "/agent/v1/authentication/challenges",
+      "auth": "none",
+      "contentType": "application/json",
+      "body": "{\"deviceId\":\"30000000-0000-4000-8000-000000000001\",\"keyId\":\"40000000-0000-4000-8000-000000000001\",\"readerCapabilities\":[\"local-homebrew-writes-reader/v1\",\"managed-scripts-reader/v3\",\"managed-tap-trust-reader/v3\",\"upgrade-safety-reader/v1\",\"version-ceilings-enforcement/v1\",\"version-locking-projection-reader/v1\",\"version-locking-visibility/v1\"],\"schemaId\":\"urn:brewmdm:protocol:reader-capability-candidate:v10\"}",
+      "success": [200]
+    },
+    {
+      "name": "session",
+      "agents": ["linux", "macos"],
+      "method": "POST",
+      "path": "/agent/v1/authentication/session",
+      "auth": "none",
+      "idempotencyKey": true,
+      "contentType": "application/json",
+      "body": "{\"bodyDigest\":\"DrM2ZooK7ID_ItRoSnLhNZKh-HgQEBBQe7M0X4tbolY\",\"challenge\":\"AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM\",\"challengeId\":\"50000000-0000-4000-8000-000000000001\",\"deviceId\":\"30000000-0000-4000-8000-000000000001\",\"keyId\":\"40000000-0000-4000-8000-000000000001\",\"messageType\":\"proof-submission\",\"protocolVersion\":2,\"signature\":\"tJZBNvlQXpuj5WZA9tF8JASmPVnHPDfgBHZJ4SQyyokunCSWupVI6UYxgbT9aUze5NwEyvZrl8XrzIcHk6biSA\"}",
+      "success": [200]
+    },
+    {
+      "name": "homebrew-inventory",
+      "agents": ["linux", "macos"],
+      "method": "POST",
+      "path": "/agent/v1/inventory/homebrew/snapshots",
+      "auth": "session",
+      "contentType": "application/json",
+      "body": "{\"agentVersion\":\"1.0.0\",\"collectedAt\":\"2026-08-11T22:00:00.000Z\",\"content\":{\"catalogueMetadata\":[{\"availability\":{\"architecture\":\"arm64\",\"bottleTag\":null,\"platform\":\"macos\",\"status\":\"no-bottle\"},\"availableVersion\":\"1.2.3\",\"description\":null,\"displayName\":\"wget\",\"homepage\":null,\"identity\":\"homebrew/core/wget\",\"kind\":\"formula\"}],\"hashRevision\":\"brewmdm.homebrew-inventory-content/v2.2\",\"installed\":{\"casks\":[{\"autoUpdates\":true,\"identity\":{\"kind\":\"cask\",\"tap\":\"homebrew/cask\",\"token\":\"example\"},\"installedVersion\":\"1.0\",\"outdated\":false,\"pinned\":false,\"pinnedVersion\":null}],\"formulae\":[{\"identity\":{\"kind\":\"formula\",\"tap\":\"homebrew/core\",\"token\":\"ripgrep\"},\"installed\":[{\"installedOnRequest\":true,\"version\":\"1.0.0\"}],\"kegOnly\":false,\"license\":\"MIT\",\"licenseTruncated\":false,\"linkedVersion\":\"1.0.0\",\"outdated\":true,\"pinned\":false}],\"hashRevision\":\"brewmdm.homebrew-inventory-content/v1.2\",\"sourceFormat\":\"homebrew-info-json-v2\"},\"outdated\":{\"casks\":[],\"formulae\":[{\"currentVersion\":\"1.1.0\",\"identity\":{\"kind\":\"formula\",\"tap\":\"homebrew/core\",\"token\":\"ripgrep\"},\"installedVersions\":[\"1.0.0\"],\"pinned\":false,\"pinnedVersion\":null}],\"sourceFormat\":\"homebrew-outdated-json-v2\"}},\"contentHash\":\"saxZ8qVblgEt_OCRIMBVEqKvJ9NOpnzHVjE0Oqx9rXM\",\"endpointUpdateVariant\":\"production\",\"sourceVersions\":{\"homebrewVersion\":\"6.0.18\",\"workbrewVersion\":null}}",
+      "success": [200]
+    },
+    {
+      "name": "device-facts",
+      "agents": ["linux", "macos"],
+      "method": "POST",
+      "path": "/agent/v1/device-facts",
+      "auth": "session",
+      "contentType": "application/json",
+      "body": "{\"collectedAt\":\"2030-01-02T12:00:00Z\",\"commandLineTools\":{\"path\":\"/Library/Developer/CommandLineTools\",\"state\":\"installed\",\"version\":\"27.0.0.0.1.1000000000\"},\"hardware\":{\"architecture\":\"arm64\",\"chip\":\"Apple M1 (Virtual)\",\"marketingName\":null,\"modelIdentifier\":\"VirtualMac2,1\",\"physicalMemoryBytes\":8589934592,\"serialNumber\":null,\"storageCapacityBytes\":68719476736,\"storageFreeBytes\":null},\"hashRevision\":\"brewmdm.device-facts/v4\",\"operatingSystem\":{\"build\":\"26A100\",\"name\":\"macOS\",\"version\":\"27.0.0\"},\"platform\":\"macos\",\"runtime\":{\"lastBootAt\":\"2030-01-02T11:00:00Z\",\"locale\":\"en_GB\",\"timeZone\":\"Europe/London\",\"uptimeSeconds\":3600},\"security\":{\"daemonPrivacyGrants\":{\"appManagement\":\"undetermined\",\"fullDiskAccess\":\"granted\"},\"fileVaultEnabled\":false,\"firewallEnabled\":null,\"gatekeeperEnabled\":true,\"secureBoot\":\"full\",\"systemIntegrityProtectionEnabled\":true,\"xprotectVersion\":\"5300\"}}",
+      "success": [200]
+    },
+    {
+      "name": "dependency-edges",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/api/v1/agent/dependency-edges",
+      "auth": "session",
+      "contentType": "application/json",
+      "body": "{\"collectedAt\":\"2026-08-11T22:00:00Z\",\"hashRevision\":\"brewmdm.homebrew-dependency-edges/v1\",\"packages\":[{\"declaredDependencies\":[{\"tap\":\"homebrew/core\",\"token\":\"openssl@3\"}],\"identity\":{\"tap\":\"homebrew/core\",\"token\":\"wget\"},\"installedDependencies\":[{\"tap\":\"homebrew/core\",\"token\":\"openssl@3\"}]}]}",
+      "success": [200]
+    },
+    {
+      "name": "custom-attribute-definitions",
+      "agents": ["macos"],
+      "method": "GET",
+      "path": "/api/v1/agent/custom-attributes",
+      "auth": "session",
+      "success": [200]
+    },
+    {
+      "name": "custom-attribute-definitions-json",
+      "agents": ["macos"],
+      "method": "GET",
+      "path": "/api/v1/agent/custom-attributes",
+      "auth": "session",
+      "contentType": "application/json",
+      "lastRelease": "0.3.61",
+      "success": [200]
+    },
+    {
+      "name": "custom-attribute-values",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/api/v1/agent/custom-attributes",
+      "auth": "session",
+      "contentType": "application/json",
+      "body": "{\"hashRevision\":\"brewmdm.custom-attribute-values/v1\",\"collectedAt\":\"2026-08-11T12:01:00Z\",\"values\":[{\"definitionId\":\"018f3f66-2bd9-7b70-8000-000000000001\",\"valueType\":\"string\",\"value\":\"studio-a\"}]}",
+      "success": [200]
+    },
+    {
+      "name": "runtime-surface-status",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/agent/v1/runtime-surface-status",
+      "auth": "session",
+      "contentType": "application/json",
+      "body": "{\"schemaId\":\"urn:brewmdm:protocol:runtime-surface-status:v1\",\"protocolVersion\":1,\"state\":\"surfaces-ready\",\"reportedAtUnixMilliseconds\":1735689600000}",
+      "success": [200]
+    },
+    {
+      "name": "tap-trust-report",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/agent/v1/tap-trust-application-reports",
+      "auth": "session",
+      "contentType": "application/json",
+      "body": "{\"appliedTaps\":[{\"remote\":\"https://git.example/example/tools.git\",\"repairKey\":\"AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI\"}],\"deviceId\":\"30000000-0000-4000-8000-000000000001\",\"instanceId\":\"20000000-0000-4000-8000-000000000001\",\"observedAt\":1800000001,\"policyIdentity\":{\"authenticatedEnvelopeDigest\":\"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE\",\"effectiveRevision\":9},\"protocolVersion\":2,\"schemaId\":\"urn:brewmdm:protocol:tap-trust-application-report:v2\",\"state\":\"verified\"}",
+      "success": [200]
+    },
+    {
+      "name": "setup-progress",
+      "agents": ["macos"],
+      "method": "GET",
+      "path": "/agent/v1/setup-progress",
+      "auth": "session",
+      "success": [200]
+    },
+    {
+      "name": "app-reporting-scope",
+      "agents": ["macos"],
+      "method": "GET",
+      "path": "/agent/v1/app-reporting/scope",
+      "query": "after=11111111-1111-4111-8111-111111111111",
+      "auth": "session",
+      "success": [200]
+    },
+    {
+      "name": "pending-app-receipt",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/agent/v1/app-reporting/pending-app",
+      "auth": "session",
+      "contentType": "application/json",
+      "body": "{\"bundleIdentifier\":\"example.invalid.SampleApp\",\"evidence\":{\"observedAt\":1797140120,\"result\":\"observed\",\"runningState\":\"running\"},\"protocolVersion\":1,\"sampledAt\":1797140120,\"schemaId\":\"urn:brewmdm:protocol:pending-app-receipt:v1\",\"scopeId\":\"11111111-1111-4111-8111-111111111111\"}",
+      "success": [204]
+    },
+    {
+      "name": "patcher-progress-receipt",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/agent/v1/app-reporting/patcher-progress",
+      "auth": "session",
+      "contentType": "application/json",
+      "body": "{\"bundleIdentifier\":\"example.invalid.SampleApp\",\"evidence\":{\"observedAt\":1797140118,\"result\":\"observed\",\"stage\":\"detected\"},\"expectedPatcherRelease\":\"1.2.3-rc+sample\",\"installedSignature\":{\"result\":\"signed\",\"teamIdentifier\":\"ABCDE12345\"},\"protocolVersion\":2,\"sampledAt\":1797140120,\"schemaId\":\"urn:brewmdm:protocol:patcher-progress-receipt:v2\",\"scopeId\":\"30000000-0000-4000-8000-000000000001\"}",
+      "success": [204]
+    },
+    {
+      "name": "patcher-progress-v1",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/agent/v1/app-reporting/patcher-progress",
+      "auth": "session",
+      "contentType": "application/json",
+      "body": "{\"bundleIdentifier\":\"example.invalid.SampleApp\",\"evidence\":{\"observedAt\":1797140118,\"result\":\"observed\",\"stage\":\"detected\"},\"expectedPatcherRelease\":\"1.2.3-rc+sample\",\"protocolVersion\":1,\"sampledAt\":1797140120,\"schemaId\":\"urn:brewmdm:protocol:patcher-progress-receipt:v1\",\"scopeId\":\"30000000-0000-4000-8000-000000000001\"}",
+      "bodyNote": "The agent sends this only when the server answers 400 to the newer form.",
+      "success": [204]
+    },
+    {
+      "name": "definition-file-scope",
+      "agents": ["macos"],
+      "method": "GET",
+      "path": "/agent/v1/app-reporting/definition-files/scope",
+      "query": "after=11111111-1111-4111-8111-111111111111",
+      "auth": "session",
+      "success": [200]
+    },
+    {
+      "name": "definition-file-receipt",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/agent/v1/app-reporting/definition-files",
+      "auth": "session",
+      "contentType": "application/json",
+      "body": "{\"attemptId\":\"30000000-0000-4000-8000-000000000001\",\"files\":[{\"path\":\"fragments/functions.sh\",\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"size\":42}],\"observedAt\":1797140120,\"protocolVersion\":1,\"schemaId\":\"urn:brewmdm:protocol:definition-file-receipt:v1\",\"scopeId\":\"11111111-1111-4111-8111-111111111111\"}",
+      "success": [204]
+    },
+    {
+      "name": "log-stream-configuration",
+      "agents": ["macos"],
+      "method": "GET",
+      "path": "/agent/v1/endpoint-log-stream/configuration",
+      "auth": "session",
+      "success": [200]
+    },
+    {
+      "name": "log-batch",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/agent/v1/endpoint-log-stream/batches",
+      "auth": "session",
+      "contentType": "application/json",
+      "contentEncoding": "gzip",
+      "body": "{\"batchId\":\"aa9f20f0-4651-48b1-b8b7-73b71a8cfc08\",\"firstSequence\":\"3\",\"lastSequence\":\"3\",\"lossIntervals\":[{\"firstSequence\":\"1\",\"lastSequence\":\"2\",\"reason\":\"buffer-pressure\",\"severity\":\"debug\"}],\"lossLedgerSha256\":\"_1QhhN_OBD-c7h1Sl3dEHWkGugYW4OOfRu1NU2fmBjo\",\"protocolVersion\":1,\"recordCount\":\"1\",\"resourceLogs\":[{\"resource\":{\"attributes\":[{\"key\":\"service.name\",\"value\":{\"stringValue\":\"brewmdm.endpoint\"}},{\"key\":\"service.namespace\",\"value\":{\"stringValue\":\"app.brewmdm\"}},{\"key\":\"telemetry.sdk.name\",\"value\":{\"stringValue\":\"brewmdm\"}},{\"key\":\"telemetry.sdk.language\",\"value\":{\"stringValue\":\"swift\"}}]},\"scopeLogs\":[{\"logRecords\":[{\"attributes\":[{\"key\":\"brewmdm.component\",\"value\":{\"stringValue\":\"daemon\"}},{\"key\":\"brewmdm.event\",\"value\":{\"stringValue\":\"daemon-started\"}},{\"key\":\"brewmdm.disposition\",\"value\":{\"stringValue\":\"available\"}}],\"severityNumber\":9,\"severityText\":\"INFO\",\"timeUnixNano\":\"1786704000123456789\"}],\"scope\":{}}]}],\"schemaId\":\"urn:brewmdm:protocol:endpoint-log-batch:v1\",\"signature\":{\"algorithm\":\"p256-sha256-p1363\",\"domain\":\"brewmdm endpoint-log-batch v1\",\"purpose\":\"endpoint-log-batch-v1\",\"value\":\"L2YidPyRPejsUS0hv3n93ZrKB-Gpn-uXNyQ2jqxs0_wraofN1bN-zYivjMxkVSkdbMG6n2_QEWIlgJN-ABNqOQ\"},\"uncompressedPayloadSha256\":\"ZivdF_O3TU_e6n0DYP0bzumvW1ALV09woYzZGgZAYCw\"}",
+      "success": [200]
+    },
+    {
+      "name": "policy-root",
+      "agents": ["macos"],
+      "method": "GET",
+      "path": "/agent/v1/policy/root",
+      "auth": "none",
+      "success": [200]
+    },
+    {
+      "name": "policy-trust-bootstrap",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/agent/v1/policy/trust-bootstrap",
+      "auth": "session",
+      "success": [200]
+    },
+    {
+      "name": "policy-effective",
+      "agents": ["macos"],
+      "method": "GET",
+      "path": "/agent/v1/policy/effective",
+      "auth": "session",
+      "success": [200]
+    },
+    {
+      "name": "policy-acknowledgement",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/agent/v1/policy/application-acknowledgements",
+      "auth": "session",
+      "contentType": "application/json",
+      "body": "{\"acknowledgementId\":\"11111111-1111-4111-8111-111111111111\",\"effectiveRevision\":42,\"occurredAt\":\"2026-08-12T10:15:30.123Z\",\"outcome\":\"applied\",\"protocolVersion\":1,\"schemaId\":\"urn:brewmdm:protocol:policy-application-acknowledgement:v1\"}",
+      "success": [200]
+    },
+    {
+      "name": "containment-report",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/agent/v1/policy/homebrew/containment-reports",
+      "auth": "session",
+      "contentType": "application/json",
+      "body": "{\"authenticatedEnvelopeDigest\":\"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE\",\"effectiveRevision\":9,\"executionId\":\"11111111-1111-4111-8111-111111111111\",\"operation\":\"install\",\"outcome\":\"containment-breach\",\"planDigest\":\"AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI\",\"postStateDigest\":\"BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ\",\"preStateDigest\":\"AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM\",\"protocolVersion\":1,\"schemaId\":\"urn:brewmdm:protocol:homebrew-containment-report:v1\",\"target\":{\"identity\":\"homebrew/core/curl\",\"kind\":\"formula\"},\"unexpectedChanges\":[{\"admission\":\"admitted\",\"change\":\"added\",\"reference\":{\"identity\":\"homebrew/cask/firefox\",\"kind\":\"cask\"}},{\"admission\":\"denied\",\"change\":\"changed\",\"reference\":{\"identity\":\"homebrew/core/curl\",\"kind\":\"formula\"}}]}",
+      "success": [200]
+    },
+    {
+      "name": "version-lock-receipt",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/agent/v1/version-lock/application-receipts",
+      "auth": "session",
+      "contentType": "application/json",
+      "body": "{\"deviceAuthorityVersion\":7,\"deviceId\":\"30000000-0000-4000-8000-000000000001\",\"deviceKeyFingerprint\":\"aYvqY9xEo0RmP_FCmuoQhC3ye2uZHvJYZrLGwCzcxb4\",\"deviceKeyId\":\"018f3f66-2bd9-7b70-8000-000000000001\",\"effectiveRevision\":80,\"instanceId\":\"20000000-0000-4000-8000-000000000001\",\"manifestDigest\":\"abababababababababababababababababababababababababababababababab\",\"occurredAt\":\"2026-08-12T10:15:30.123Z\",\"outcome\":\"applied\",\"protocolVersion\":1,\"receiptId\":\"11111111-1111-4111-8111-111111111111\",\"schemaId\":\"urn:brewmdm:protocol:version-lock-application-receipt:v1\",\"signature\":{\"algorithm\":\"p256-sha256-p1363\",\"domain\":\"brewmdm version-lock-application-receipt v1\",\"purpose\":\"version-lock-application-receipt-v1\",\"value\":\"oKwESHDrSa6Uu-gLvVPsbDXKI3cyUQunKU8aMlw0OcFGfO-jza2LehvjPGF4QNM9vMS8RxnfJNIoNAlRUSC91w\"}}",
+      "success": [200]
+    },
+    {
+      "name": "script-readiness",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/agent/v1/scripts/results",
+      "auth": "session",
+      "contentType": "application/json",
+      "body": "{\"scriptReadiness\":{\"instanceId\":\"11111111-1111-4111-8111-111111111111\",\"deviceId\":\"22222222-2222-4222-8222-222222222222\",\"bindingGeneration\":\"33333333-3333-4333-8333-333333333333\",\"operation\":\"inspect\"}}",
+      "success": [200]
+    },
+    {
+      "name": "script-result",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/agent/v1/scripts/results",
+      "auth": "session",
+      "contentType": "application/json",
+      "body": "{\"deviceId\":\"30000000-0000-4000-8000-000000000002\",\"durationMilliseconds\":25,\"effectiveRevision\":20,\"instanceId\":\"30000000-0000-4000-8000-000000000001\",\"outcome\":{\"exitCode\":0,\"kind\":\"exited\"},\"purpose\":\"admin\",\"runId\":\"11111111-1111-4111-8111-111111111111\",\"schemaId\":\"urn:brewmdm:protocol:managed-script-result:v1\",\"scriptId\":\"10000000-0000-4000-8000-000000000001\",\"scriptRevision\":7,\"startedAt\":1800000001,\"stderr\":{\"maskedText\":\"password=[MASKED]\",\"truncated\":true},\"stdout\":{\"maskedText\":\"fixture\\n\",\"truncated\":false}}",
+      "success": [200]
+    },
+    {
+      "name": "script-work",
+      "agents": ["macos"],
+      "method": "GET",
+      "path": "/agent/v1/scripts/work",
+      "query": "after=0",
+      "auth": "session",
+      "success": [200, 204]
+    },
+    {
+      "name": "script-run",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/agent/v1/scripts/runs",
+      "auth": "session",
+      "contentType": "application/json",
+      "body": "{\"deviceKeySha256\":\"ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA\",\"entryId\":\"11111111-1111-4111-8111-111111111111\",\"exitCode\":0,\"finishedAt\":1798000002000,\"instanceId\":\"10000000-0000-4000-8000-000000000001\",\"issuedAt\":1798000000000,\"mayStillBeRunning\":false,\"outcome\":\"exited\",\"purpose\":\"library\",\"revision\":3,\"runAs\":\"root\",\"runId\":\"11111111-1111-4111-8111-111111111111\",\"schemaVersion\":1,\"scriptId\":\"11111111-1111-4111-8111-111111111111\",\"startedAt\":1798000001000,\"stderr\":\"\",\"stderrTruncated\":false,\"stdout\":\"London\",\"stdoutTruncated\":false,\"trigger\":\"assignment\"}",
+      "bodyNote": "The script runner writes this file and the daemon sends it unchanged. The test gives the values to the encoder that the runner uses.",
+      "success": [200]
+    },
+    {
+      "name": "script-runner-status",
+      "agents": ["macos"],
+      "method": "PUT",
+      "path": "/agent/v1/scripts/status",
+      "auth": "session",
+      "contentType": "application/json",
+      "body": "{\"droppedResults\":0,\"issuedAtFloor\":1798000000000,\"keyEpoch\":0,\"keyFingerprint\":\"ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICA\",\"lastRefusal\":\"older-than-accepted\",\"pinned\":false,\"runnerVersion\":\"1.2.3\",\"schemaVersion\":1,\"trustState\":\"ready\",\"waiting\":[{\"entryId\":\"11111111-1111-4111-8111-111111111111\",\"reason\":\"clock-behind\"}]}",
+      "bodyNote": "The script runner writes this file and the daemon sends it unchanged. The test gives the values to the encoder that the runner uses.",
+      "success": [204]
+    },
+    {
+      "name": "command-analytics",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/agent/v1/command-analytics",
+      "auth": "session",
+      "contentType": "application/json",
+      "body": "{\"counters\":[{\"argumentShape\":\"single-package\",\"invocationCount\":1,\"lastRunAt\":\"2026-08-10T09:20:00Z\",\"subcommand\":\"install\"}],\"hashRevision\":\"brewmdm.brew-command-telemetry/v1\",\"truncated\":false,\"windowEndedAt\":\"2026-08-10T09:30:00Z\",\"windowStartedAt\":\"2026-08-10T09:10:00Z\"}",
+      "success": [204]
+    },
+    {
+      "name": "command-analytics-user-origin",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/agent/v1/command-analytics/user-origin",
+      "auth": "session",
+      "contentType": "application/json",
+      "body": "{\"counters\":[{\"argumentShape\":\"single-package\",\"invocationCount\":1,\"lastRunAt\":\"2026-08-10T09:20:00Z\",\"subcommand\":\"install\"}],\"hashRevision\":\"brewmdm.brew-command-telemetry/v1\",\"truncated\":false,\"windowEndedAt\":\"2026-08-10T09:30:00Z\",\"windowStartedAt\":\"2026-08-10T09:10:00Z\"}",
+      "success": [204]
+    },
+    {
+      "name": "command-analytics-user-origin-status",
+      "agents": ["macos"],
+      "method": "PUT",
+      "path": "/agent/v1/command-analytics/user-origin/status",
+      "auth": "session",
+      "contentType": "application/json",
+      "body": "{\"status\":\"available\"}",
+      "success": [204]
+    },
+    {
+      "name": "catalogue-query",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/agent/v1/catalogue/query",
+      "auth": "session",
+      "contentType": "application/json",
+      "body": "{\"schemaVersion\":1,\"localUser\":{\"kind\":\"local-macos-user\",\"uid\":501,\"auditSessionId\":7}}",
+      "success": [200]
+    },
+    {
+      "name": "catalogue-request",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/agent/v1/catalogue/requests",
+      "auth": "session",
+      "idempotencyKey": true,
+      "contentType": "application/json",
+      "body": "{\"schemaVersion\":1,\"package\":{\"kind\":\"formula\",\"identity\":\"homebrew/core/ripgrep\"},\"justification\":\"Example\",\"localUser\":{\"kind\":\"local-macos-user\",\"uid\":501,\"auditSessionId\":7}}",
+      "success": [201]
+    },
+    {
+      "name": "catalogue-self-install",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/agent/v1/catalogue/self-installs",
+      "auth": "session",
+      "idempotencyKey": true,
+      "contentType": "application/json",
+      "body": "{\"schemaVersion\":1,\"package\":{\"kind\":\"formula\",\"identity\":\"homebrew/core/ripgrep\"},\"localUser\":{\"kind\":\"local-macos-user\",\"uid\":501,\"auditSessionId\":7}}",
+      "success": [201]
+    },
+    {
+      "name": "managed-items-query",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/agent/v1/catalogue/managed-items/query",
+      "auth": "session",
+      "contentType": "application/json",
+      "body": "{\"schemaVersion\":3,\"localUser\":{\"kind\":\"local-macos-user\",\"uid\":501,\"auditSessionId\":7}}",
+      "success": [200]
+    },
+    {
+      "name": "managed-items-query-packages",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/agent/v1/catalogue/managed-items/query",
+      "auth": "session",
+      "contentType": "application/json",
+      "body": "{\"schemaVersion\":2,\"localUser\":{\"kind\":\"local-macos-user\",\"uid\":501,\"auditSessionId\":7}}",
+      "success": [200]
+    },
+    {
+      "name": "managed-items-request",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/agent/v1/catalogue/managed-items/requests",
+      "auth": "session",
+      "idempotencyKey": true,
+      "contentType": "application/json",
+      "body": "{\"schemaVersion\":1,\"source\":\"signed-package\",\"itemId\":\"11111111-1111-4111-8111-111111111111\",\"offerId\":\"22222222-2222-4222-8222-222222222222\",\"revisionId\":\"33333333-3333-4333-8333-333333333333\",\"localUser\":{\"kind\":\"local-macos-user\",\"uid\":501,\"auditSessionId\":7}}",
+      "success": [200, 201]
+    },
+    {
+      "name": "managed-items-store-request",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/agent/v1/catalogue/managed-items/requests",
+      "auth": "session",
+      "idempotencyKey": true,
+      "contentType": "application/json",
+      "body": "{\"schemaVersion\":3,\"source\":\"licensed-store\",\"itemId\":\"11111111-1111-4111-8111-111111111111\",\"offerId\":\"22222222-2222-4222-8222-222222222222\",\"localUser\":{\"kind\":\"local-macos-user\",\"uid\":501,\"auditSessionId\":7}}",
+      "success": [200, 201]
+    },
+    {
+      "name": "pending-native-updates",
+      "agents": ["macos"],
+      "method": "GET",
+      "path": "/agent/v1/notices/pending-native-updates",
+      "auth": "session",
+      "success": [200]
+    },
+    {
+      "name": "notices-query",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/agent/v1/notices/query",
+      "auth": "session",
+      "contentType": "application/json",
+      "body": "{\"schemaVersion\":1,\"localUser\":{\"kind\":\"local-macos-user\",\"uid\":501,\"auditSessionId\":7}}",
+      "success": [200]
+    },
+    {
+      "name": "notices-receipt",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/agent/v1/notices/receipts",
+      "auth": "session",
+      "contentType": "application/json",
+      "body": "{\"schemaVersion\":1,\"messageId\":\"11111111-1111-4111-8111-111111111111\",\"event\":\"acknowledged\",\"localUser\":{\"kind\":\"local-macos-user\",\"uid\":501,\"auditSessionId\":7}}",
+      "success": [200]
+    },
+    {
+      "name": "operation-poll",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/agent/v1/operations/poll",
+      "auth": "session",
+      "success": [200, 204]
+    },
+    {
+      "name": "operation-stream",
+      "agents": ["macos"],
+      "method": "GET",
+      "path": "/agent/v1/operations/stream",
+      "auth": "session",
+      "success": [101]
+    },
+    {
+      "name": "operation-acknowledgement",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/agent/v1/operations/{operationId}/acknowledgements",
+      "auth": "session",
+      "contentType": "application/json",
+      "body": "{\"acknowledgedAt\":1700000012,\"deliveryAttemptId\":\"22222222-2222-4222-8222-222222222222\",\"journalDigest\":\"39XnCYMfSgjyvK8D-wkUSATPP7_ntyPcdG8f4nQBk48\",\"offerDigest\":\"OOuDgdEEHNHBfDbya5b5OmleDM8MqV7qgUMWmQOeB6k\",\"operationId\":\"11111111-1111-4111-8111-111111111111\",\"protocolVersion\":1,\"schemaId\":\"urn:brewmdm:protocol:operation-acknowledgement-request:v1\"}",
+      "success": [200]
+    },
+    {
+      "name": "operation-start",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/agent/v1/operations/{operationId}/starts",
+      "auth": "session",
+      "contentType": "application/json",
+      "body": "{\"deliveryAttemptId\":\"22222222-2222-4222-8222-222222222222\",\"journalDigest\":\"39XnCYMfSgjyvK8D-wkUSATPP7_ntyPcdG8f4nQBk48\",\"offerDigest\":\"OOuDgdEEHNHBfDbya5b5OmleDM8MqV7qgUMWmQOeB6k\",\"operationId\":\"11111111-1111-4111-8111-111111111111\",\"policyIdentity\":{\"authenticatedEnvelopeDigest\":\"MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA\",\"effectiveRevision\":1},\"preStateDigest\":\"PQ1dH2yuxX-NnnvmaUiuHOHE9qViJkYiUMUSj_k-Ppo\",\"protocolVersion\":1,\"requestedAt\":1700000012,\"schemaId\":\"urn:brewmdm:protocol:operation-start-request:v1\"}",
+      "success": [200]
+    },
+    {
+      "name": "operation-output-chunk",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/agent/v1/operations/{operationId}/output-chunks",
+      "auth": "session",
+      "contentType": "application/json",
+      "body": "{\"deliveryAttemptId\":\"22222222-2222-4222-8222-222222222222\",\"offerDigest\":\"OOuDgdEEHNHBfDbya5b5OmleDM8MqV7qgUMWmQOeB6k\",\"operationId\":\"11111111-1111-4111-8111-111111111111\",\"ordinal\":0,\"payload\":\"eyJwcm90b2NvbFZlcnNpb24iOjEsInNjaGVtYUlkIjoidXJuOmJyZXdtZG06cHJvdG9jb2w6b3BlcmF0aW9uLW91dHB1dC1zdW1tYXJ5OnYxIiwic3RkZXJyQ2F0ZWdvcmllcyI6W10sInN0ZG91dENhdGVnb3JpZXMiOlsicHJvZ3Jlc3MtaW5zdGFsbCJdLCJ0ZXJtaW5hdGlvbiI6InN1Y2NlZWRlZCJ9\",\"payloadDigest\":\"1y89SUvPpgdualIHz8iLsqI3LobFQ6u23rQ35tk6WA4\",\"protocolVersion\":1,\"schemaId\":\"urn:brewmdm:protocol:operation-output-chunk:v1\"}",
+      "success": [200]
+    },
+    {
+      "name": "operation-result",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/agent/v1/operations/{operationId}/results",
+      "auth": "session",
+      "contentType": "application/json",
+      "body": "{\"completedAt\":1700000012,\"containmentReportDigest\":\"AQ9DU3iLUY-hql7HuSMfNFAdq7_Om8BlDgyD66aWAMQ\",\"deliveryAttemptId\":\"22222222-2222-4222-8222-222222222222\",\"journalDigest\":\"OihamfOu1Qe2LJ8Zee2F0BMzTT5k94JFSy4lghhOnX4\",\"offerDigest\":\"OOuDgdEEHNHBfDbya5b5OmleDM8MqV7qgUMWmQOeB6k\",\"operationId\":\"11111111-1111-4111-8111-111111111111\",\"outputManifest\":{\"aggregateDigest\":\"1y89SUvPpgdualIHz8iLsqI3LobFQ6u23rQ35tk6WA4\",\"chunkDigests\":[\"1y89SUvPpgdualIHz8iLsqI3LobFQ6u23rQ35tk6WA4\"],\"disposition\":\"captured\",\"protocolVersion\":1,\"redactedBytes\":171,\"schemaId\":\"urn:brewmdm:protocol:operation-output-manifest:v1\",\"truncated\":false},\"postStateDigest\":\"YGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGA\",\"protocolVersion\":1,\"schemaId\":\"urn:brewmdm:protocol:operation-result:v1\"}",
+      "success": [200]
+    },
+    {
+      "name": "operation-failure",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/agent/v1/operations/{operationId}/failures",
+      "auth": "session",
+      "contentType": "application/json",
+      "body": "{\"deliveryAttemptId\":\"22222222-2222-4222-8222-222222222222\",\"failedAt\":1700000012,\"failureReason\":\"policy-changed\",\"journalDigest\":\"4IneXMFrkNVtojnNJ_XzGcbOQLSR0JeA4AtQbWuQYoo\",\"offerDigest\":\"OOuDgdEEHNHBfDbya5b5OmleDM8MqV7qgUMWmQOeB6k\",\"operationId\":\"11111111-1111-4111-8111-111111111111\",\"protocolVersion\":1,\"schemaId\":\"urn:brewmdm:protocol:operation-failure-request:v1\",\"stage\":\"prelaunch\"}",
+      "success": [200]
+    },
+    {
+      "name": "command-offer",
+      "agents": ["macos"],
+      "method": "GET",
+      "path": "/api/v1/agent/commands",
+      "auth": "session",
+      "success": [200, 204]
+    },
+    {
+      "name": "command-result",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/api/v1/agent/commands",
+      "auth": "session",
+      "contentType": "application/json",
+      "body": "{\"completedAt\":1700000012,\"deliveryAttemptId\":\"22222222-2222-4222-8222-222222222222\",\"exitStatus\":0,\"journalDigest\":\"Kl22emSiBPG_oTioLacRXzccCttKKb9MQeS31wjW9cA\",\"offerDigest\":\"8u5ua-Fd5O4UrbidfaN5DHkKmmkkRMjIhnFpgl_dWmM\",\"operationId\":\"11111111-1111-4111-8111-111111111111\",\"outputManifest\":{\"aggregateDigest\":\"Nl1JrnWX2rU8lKFj1bZBGCrQ8RVzo5v8M38ecaplz3g\",\"chunkDigests\":[\"Nl1JrnWX2rU8lKFj1bZBGCrQ8RVzo5v8M38ecaplz3g\"],\"disposition\":\"captured\",\"protocolVersion\":1,\"redactedBytes\":167,\"schemaId\":\"urn:brewmdm:protocol:operation-output-manifest:v1\",\"truncated\":false},\"protocolVersion\":1,\"schemaId\":\"urn:brewmdm:protocol:command-result:v1\"}",
+      "success": [200]
+    },
+    {
+      "name": "command-output-chunk",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/api/v1/agent/commands",
+      "auth": "session",
+      "contentType": "application/json",
+      "body": "{\"deliveryAttemptId\":\"22222222-2222-4222-8222-222222222222\",\"offerDigest\":\"8u5ua-Fd5O4UrbidfaN5DHkKmmkkRMjIhnFpgl_dWmM\",\"operationId\":\"11111111-1111-4111-8111-111111111111\",\"ordinal\":0,\"payload\":\"eyJwcm90b2NvbFZlcnNpb24iOjEsInNjaGVtYUlkIjoidXJuOmJyZXdtZG06cHJvdG9jb2w6b3BlcmF0aW9uLW91dHB1dC1zdW1tYXJ5OnYxIiwic3RkZXJyQ2F0ZWdvcmllcyI6W10sInN0ZG91dENhdGVnb3JpZXMiOlsidW5yZWNvZ25pc2VkIl0sInRlcm1pbmF0aW9uIjoic3VjY2VlZGVkIn0\",\"payloadDigest\":\"Nl1JrnWX2rU8lKFj1bZBGCrQ8RVzo5v8M38ecaplz3g\",\"protocolVersion\":1,\"schemaId\":\"urn:brewmdm:protocol:operation-output-chunk:v1\"}",
+      "success": [200]
+    },
+    {
+      "name": "command-failure",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/api/v1/agent/commands",
+      "auth": "session",
+      "contentType": "application/json",
+      "body": "{\"deliveryAttemptId\":\"22222222-2222-4222-8222-222222222222\",\"failedAt\":1700000012,\"failureReason\":\"report-construction-or-reservation-unavailable\",\"journalDigest\":\"iWXfEakDbfj2FVOzBbKrsZuXVVwwW7AguaptEmGTXkw\",\"offerDigest\":\"8u5ua-Fd5O4UrbidfaN5DHkKmmkkRMjIhnFpgl_dWmM\",\"operationId\":\"11111111-1111-4111-8111-111111111111\",\"protocolVersion\":1,\"schemaId\":\"urn:brewmdm:protocol:operation-failure-request:v1\",\"stage\":\"post-start\"}",
+      "success": [200]
+    },
+    {
+      "name": "endpoint-secret-delivery",
+      "agents": ["macos"],
+      "method": "GET",
+      "path": "/api/v1/agent/endpoint-secrets",
+      "query": "operationId=11111111-1111-4111-8111-111111111111&deliveryAttemptId=22222222-2222-4222-8222-222222222222&offerDigest=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "auth": "session",
+      "success": [200, 204]
+    },
+    {
+      "name": "endpoint-secret-receipt",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/api/v1/agent/endpoint-secrets",
+      "auth": "session",
+      "contentType": "application/json",
+      "body": "{\"acceptedAt\":1700000000,\"bindings\":[{\"environmentVariableName\":\"BREWMDM_TEST_MARKER\",\"revisionId\":\"55555555-5555-4555-8555-555555555555\",\"secretId\":\"44444444-4444-4444-8444-444444444444\"}],\"deliveryAttemptId\":\"22222222-2222-4222-8222-222222222222\",\"deliveryId\":\"11111111-1111-4111-8111-111111111111\",\"offerDigest\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"operationId\":\"11111111-1111-4111-8111-111111111111\",\"protocolVersion\":1,\"schemaId\":\"urn:brewmdm:protocol:endpoint-secret-receipt:v1\"}",
+      "bodyNote": "The daemon encodes this value inside a type that holds the device's key. The test takes the value from the agent's own code and encodes it in the same way.",
+      "success": [200]
+    },
+    {
+      "name": "candidate-licence-evidence",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/api/v1/agent/install-candidate-licence-evidence",
+      "auth": "session",
+      "contentType": "application/json",
+      "body": "{\"candidate\":{\"identity\":\"homebrew/core/example-formula\",\"kind\":\"formula\"},\"closureComplete\":true,\"collectedAt\":\"2026-08-11T22:00:00.000Z\",\"observationId\":\"11111111-1111-4111-8111-111111111111\",\"packages\":[{\"closureDepth\":0,\"direct\":true,\"licenceExpression\":\"MIT\",\"package\":{\"identity\":\"homebrew/core/example-formula\",\"kind\":\"formula\"}}],\"protocolVersion\":1,\"schemaId\":\"urn:brewmdm:protocol:install-candidate-licence-evidence:v1\"}",
+      "bodyNote": "The daemon encodes this value inside a type that holds the device's key. The test takes the value from the agent's own code and encodes it in the same way.",
+      "success": [200]
+    },
+    {
+      "name": "mirror-assignment",
+      "agents": ["macos"],
+      "method": "GET",
+      "path": "/agent/v1/homebrew-mirror-assignment/effective",
+      "auth": "session",
+      "success": [200, 204]
+    },
+    {
+      "name": "mirror-assignment-report",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/agent/v1/homebrew-mirror-assignment/effective",
+      "auth": "session",
+      "contentType": "application/json",
+      "body": "{\"assignmentDigest\":\"YCoVa-2LTbw9H93MLiN06-2roe7XxBPLxxKDKU-AIZs\",\"assignmentId\":\"018f3f66-2bd9-7b70-8000-000000000101\",\"assignmentRevision\":42,\"deviceId\":\"10112233-4455-6778-899a-bbccddeeff00\",\"effectiveState\":\"selected\",\"instanceId\":\"00112233-4455-6677-8899-aabbccddeeff\",\"materialisationPlanDigest\":\"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE\",\"materialisationPlanId\":\"018f3f66-2bd9-7b70-8000-000000000201\",\"protocolVersion\":1,\"reportId\":\"018f3f66-2bd9-7b70-8000-000000000301\",\"schemaId\":\"urn:brewmdm:protocol:homebrew-mirror-effective-report:v1\",\"transitionedAt\":\"2026-08-11T22:00:00Z\"}",
+      "success": [204]
+    },
+    {
+      "name": "mirror-assignment-receipt",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/agent/v1/homebrew-mirror-assignment/receipts",
+      "auth": "session",
+      "contentType": "application/json",
+      "body": "{\"assignmentDigest\":\"YCoVa-2LTbw9H93MLiN06-2roe7XxBPLxxKDKU-AIZs\",\"assignmentId\":\"018f3f66-2bd9-7b70-8000-000000000101\",\"assignmentRevision\":42,\"deviceId\":\"10112233-4455-6778-899a-bbccddeeff00\",\"instanceId\":\"00112233-4455-6677-8899-aabbccddeeff\",\"materialisationPlanDigest\":\"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE\",\"materialisationPlanId\":\"018f3f66-2bd9-7b70-8000-000000000201\",\"protocolVersion\":1,\"receiptId\":\"018f3f66-2bd9-7b70-8000-000000000301\",\"retainedAt\":\"2026-08-11T22:00:00Z\",\"schemaId\":\"urn:brewmdm:protocol:homebrew-mirror-assignment-receipt:v1\"}",
+      "success": [204]
+    },
+    {
+      "name": "mirror-artefact-offer",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/agent/v1/homebrew-mirror-artefact-offers",
+      "auth": "session",
+      "contentType": "application/json",
+      "body": "{\"bottleTag\":\"arm64_tahoe\",\"deliveryAttemptId\":\"018f3f66-2bd9-7b70-8000-000000000502\",\"offerDigest\":\"AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwM\",\"operationId\":\"018f3f66-2bd9-7b70-8000-000000000501\",\"protocolVersion\":1,\"schemaId\":\"urn:brewmdm:protocol:homebrew-mirror-artefact-offer-request:v1\"}",
+      "success": [200]
+    },
+    {
+      "name": "mirror-artefact-admission",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/agent/v1/homebrew-mirror-artefact-admission-grants",
+      "auth": "session",
+      "contentType": "application/json",
+      "body": "{\"schemaId\":\"urn:brewmdm:protocol:homebrew-mirror-artefact-admission:v1\",\"protocolVersion\":1,\"operationId\":\"018f3f66-2bd9-7b70-8000-000000000501\",\"deliveryAttemptId\":\"018f3f66-2bd9-7b70-8000-000000000502\",\"offerDigest\":\"Yq7eWLp1SAU4zy7d0PF7dwRjNRSc99V_9-V8OoPvl6o\",\"materialisationJobId\":\"018f3f66-2bd9-7b70-8000-000000000601\",\"materialisationJobDigest\":\"E2Stb-2Wax_Bns6u3iRSNwatmKOUH0DAgE1pbFUEzrY\",\"assignmentId\":\"018f3f66-2bd9-7b70-8000-000000000101\",\"assignmentRevision\":42,\"assignmentDigest\":\"e2baRlDYVfAiHXty7zd1GeQP4iRoNGr8ARalOGp_1Tg\",\"materialisationPlanId\":\"018f3f66-2bd9-7b70-8000-000000000201\",\"materialisationPlanDigest\":\"uQgbRg2H75v55-0A0c8Rj9N4FhVAYQ2EqWPyZ0lQF7M\",\"formulaName\":\"homebrew/core/wget\",\"bottleTag\":\"arm64_tahoe\",\"artefactSha256\":\"5438435829e5a1a620bc7daa006f6edc0c14ac4088d7bc8c3bc73027096a0963\",\"mirrorUrl\":\"https://10.20.30.40/homebrew/v2/homebrew/core/wget/blobs/sha256:5438435829e5a1a620bc7daa006f6edc0c14ac4088d7bc8c3bc73027096a0963\"}",
+      "bodyNote": "The agent returns the bytes of the server's own offer unchanged, so no client makes them.",
+      "success": [200]
+    },
+    {
+      "name": "upgrade-safety-status",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/agent/v1/upgrade-safety/status",
+      "auth": "session",
+      "contentType": "application/json",
+      "body": "{\"deadlineAt\":null,\"deadlineDisposition\":\"not-reached\",\"deferralCount\":0,\"deferralId\":\"11111111-1111-4111-8111-111111111111\",\"deliveryAttemptId\":\"22222222-2222-4222-8222-222222222222\",\"deviceId\":\"10112233-4455-6778-899a-bbccddeeff00\",\"instanceId\":\"00112233-4455-6677-8899-aabbccddeeff\",\"nextEvaluationAt\":null,\"notificationGraceStartedAt\":null,\"observedAt\":1787820000,\"observedBlockingProcessCount\":null,\"observedBlockingProcesses\":null,\"offerDigest\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"operationId\":\"11111111-1111-4111-8111-111111111111\",\"operationStartReceiptAcceptedAt\":null,\"package\":{\"identity\":\"homebrew/cask/example\",\"kind\":\"cask\"},\"policyIdentity\":{\"authenticatedEnvelopeDigest\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\",\"effectiveRevision\":7},\"previousStatusDigest\":null,\"protocolVersion\":1,\"schemaId\":\"urn:brewmdm:protocol:upgrade-safety-status:v1\",\"sequence\":0,\"state\":\"evaluating\",\"statusDigest\":\"bQ582kIIElWd5LQlvp3fjUVmlI4kleDRPmlFnkPGr00\",\"targetVersion\":\"2.0\",\"upgradeRequirementId\":\"66666666-6666-4666-8666-666666666666\"}",
+      "success": [200]
+    },
+    {
+      "name": "diagnostics-configuration",
+      "agents": ["macos"],
+      "method": "GET",
+      "path": "/agent/v1/diagnostics/configuration",
+      "auth": "session",
+      "success": [200]
+    },
+    {
+      "name": "brew-configuration",
+      "agents": ["macos"],
+      "method": "GET",
+      "path": "/agent/v1/brew-configuration/effective",
+      "auth": "session",
+      "success": [200]
+    },
+    {
+      "name": "brew-configuration-acknowledgement",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/agent/v1/brew-configuration/acknowledgements",
+      "auth": "session",
+      "contentType": "application/json",
+      "body": "{\"revision\":0,\"digest\":\"42fe3c30e203f28fbeed5652fd53e93782bffe31cb2442f5bd042ef1939a4c79\"}",
+      "success": [204]
+    },
+    {
+      "name": "brew-configuration-report",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/agent/v1/brew-configuration/effective",
+      "auth": "session",
+      "contentType": "application/json",
+      "body": "{\"hashRevision\":\"brewmdm.brew-configuration/v1\",\"revision\":0,\"issuedAt\":\"1970-01-01T00:00:00Z\",\"settings\":[]}",
+      "success": [204]
+    },
+    {
+      "name": "agent-update-resolve",
+      "agents": ["macos"],
+      "method": "GET",
+      "path": "/agent/v1/endpoint-update/resolve",
+      "auth": "session",
+      "success": [200]
+    },
+    {
+      "name": "agent-update-package",
+      "agents": ["macos"],
+      "method": "GET",
+      "path": "/agent/v1/endpoint-update/packages/{manifestId}",
+      "auth": "session",
+      "success": [200]
+    },
+    {
+      "name": "agent-update-stage",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/agent/v1/endpoint-update/stages",
+      "auth": "session",
+      "contentType": "application/json",
+      "body": "{\"manifestId\":\"0a0b0c0d-0e0f-4011-8012-131415161718\"}",
+      "success": [204]
+    },
+    {
+      "name": "agent-update-refusal",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/agent/v1/endpoint-update/refusals",
+      "auth": "session",
+      "contentType": "application/json",
+      "body": "{\"cause\":\"signature-mismatch\",\"manifestId\":\"0a0b0c0d-0e0f-4011-8012-131415161718\",\"stage\":\"admission\"}",
+      "success": [204]
+    },
+    {
+      "name": "agent-update-outcome",
+      "agents": ["macos"],
+      "method": "POST",
+      "path": "/agent/v1/endpoint-update/outcomes",
+      "auth": "session",
+      "contentType": "application/json",
+      "body": "{\"failure\":null,\"manifestId\":\"0a0b0c0d-0e0f-4011-8012-131415161718\",\"outcome\":\"applied\"}",
+      "success": [204]
+    }
+  ]
+}

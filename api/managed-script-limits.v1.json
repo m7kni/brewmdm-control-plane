@@ -1,0 +1,25 @@
+{
+  "formatVersion": 1,
+  "requestBytes": 786432,
+  "nameBytes": 128,
+  "descriptionBytes": 1024,
+  "parameters": 32,
+  "parameterNameBytes": 64,
+  "parameterValueBytes": 1024,
+  "retryCountMaximum": 5,
+  "assignmentGroups": 32,
+  "runNowDevices": 100,
+  "runNowWindowSeconds": 86400,
+  "pageSize": 100,
+  "protocol": {
+    "bodyBytes": 65536,
+    "timeoutMillisecondsMaximum": 3600000,
+    "outputBytesPerStreamMaximum": 16384,
+    "intervalSecondsMinimum": 300,
+    "intervalSecondsMaximum": 31536000,
+    "resultIngressBytes": 262144,
+    "durationMillisecondsMaximum": 600000,
+    "exitCodeMaximum": 255,
+    "signalMaximum": 127
+  }
+}

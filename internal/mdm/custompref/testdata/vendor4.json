@@ -1,0 +1,13 @@
+{
+  "profileIdentifier": "com.example.fixture.vendor4",
+  "displayName": "Vendor 4 placeholder",
+  "domain": "com.example.vendor4",
+  "values": {
+    "stringKey1": "false",
+    "stringKey2": "true",
+    "stringKey3": "24",
+    "stringKey4": "{\"servers\":{\"one\":\"https://example.invalid/mcp\"}}",
+    "stringKey5": "line one\nline two\ttabbed",
+    "stringKey6": "ünïcode ✓ & <markup> \"quoted\""
+  }
+}

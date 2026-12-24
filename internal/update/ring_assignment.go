@@ -1,0 +1,64 @@
+package update
+
+import (
+	"context"
+	"errors"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/audit"
+	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/store"
+)
+
+func (service *Service) AssignRing(ctx context.Context, session auth.Session, deviceID string, ring Ring) error {
+	device, ok := parseUUID(deviceID)
+	if service == nil || service.pool == nil || service.appender == nil || ctx == nil || !ok || !knownRing(ring) {
+		return ErrInvalidInput
+	}
+	err := store.WithTx(ctx, service.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		now, err := databaseNow(ctx, tx)
+		if err != nil {
+			return err
+		}
+		actor, err := authorizeFresh(ctx, tx, session, now, authz.FleetRingManage)
+		if err != nil {
+			return err
+		}
+		var current string
+		err = tx.QueryRow(ctx, `SELECT update_ring FROM managed_endpoints WHERE id = $1 AND status = 'active' FOR UPDATE`, device).Scan(&current)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrConflict
+		}
+		if err != nil {
+			return ErrUnavailable
+		}
+		if current == string(ring) {
+			return nil
+		}
+		if tag, err := tx.Exec(ctx, `UPDATE managed_endpoints SET update_ring = $2 WHERE id = $1 AND status = 'active'`, device, ring); err != nil || tag.RowsAffected() != 1 {
+			return ErrUnavailable
+		}
+		entry, err := audit.NewDeviceUpdateRingAssigned(actor.String(), device.String(), string(ring), now)
+		if err != nil || service.appender.Append(ctx, tx, entry) != nil {
+			return ErrUnavailable
+		}
+		if auth.RecordAgentResource(ctx, tx, device.String()) != nil {
+			return ErrUnavailable
+		}
+		return nil
+	})
+	if err == nil {
+		return nil
+	}
+	return mapStoreError(err)
+}
+
+func knownRing(ring Ring) bool {
+	switch ring {
+	case RingCanary, RingEarly, RingBroad:
+		return true
+	default:
+		return false
+	}
+}

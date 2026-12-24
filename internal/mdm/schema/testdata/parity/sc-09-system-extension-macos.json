@@ -1,0 +1,30 @@
+{
+  "id": "sc-09-system-extension-macos",
+  "rows": [
+    "SC-09"
+  ],
+  "description": "System extension policy: team identifiers and override setting.",
+  "kind": "profile",
+  "target": {
+    "os": "macOS",
+    "osVersion": "26.4",
+    "channel": "device",
+    "enrollment": "supervised",
+    "scope": "system",
+    "platform": "macos",
+    "modelFamily": "Mac",
+    "supervisionKnown": true,
+    "supervised": true,
+    "ade": false
+  },
+  "payloads": [
+    {
+      "type": "com.apple.system-extension-policy",
+      "content": {
+        "AllowUserOverrides": true,
+        "AllowedTeamIdentifiers": []
+      }
+    }
+  ],
+  "expect": "accept"
+}
