@@ -6,7 +6,8 @@ design_status: approved
 
 # Roles and scoped access
 
-**Design record, approved, nothing built yet.** For the current behaviour, see
+**Design record, approved, mostly not built yet.** One part is in use: queued one-off MDM
+commands follow the requester's current access. For the current behaviour, see
 [Console identity and access](../../guide/identity/console-access.md).
 
 [Custom roles and sensitive-value access auditing](earlier-design.md)

@@ -2,7 +2,7 @@
 
 The [public edition](roles-and-scoped-access/earlier-design.md) summarises this earlier design record.
 [Roles and scoped access](roles-and-scoped-access/design.md) takes precedence wherever the
-two designs differ. Its changes are approved and have yet to be built. For current behaviour,
+two designs differ. Its changes are approved and mostly not built yet. For current behaviour,
 see [Console identity and access](../guide/identity/console-access.md).
 
 ## Delegated administration
