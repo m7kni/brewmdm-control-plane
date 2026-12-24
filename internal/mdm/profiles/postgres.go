@@ -900,9 +900,6 @@ func fromPGUUID(value pgtype.UUID) uuid.UUID {
 	}
 	return uuid.UUID(value.Bytes)
 }
-func toPGTime(value time.Time) pgtype.Timestamptz {
-	return pgtype.Timestamptz{Time: value.UTC(), Valid: true}
-}
 
 func classifyProfileError(err error) error {
 	var constraint *pgconn.PgError

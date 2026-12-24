@@ -93,8 +93,10 @@ func TestTransientRetentionKeepsOldSessionsWithOtherAuthorityReferences(t *testi
 
 	claimSession := seedRetentionDeviceSession(ctx, t, harness, "8 days")
 	claimReceipt := seedRetentionClaimConsumptionReceipt(ctx, t, harness, claimSession)
+	claimSessionReceipt := seedRetentionAuthorityReceipt(ctx, t, harness, claimSession, "device-session")
 	rotationSession := seedRetentionDeviceSession(ctx, t, harness, "8 days")
 	rotationID := seedRetentionRotationReference(ctx, t, harness, rotationSession)
+	rotationSessionReceipt := seedRetentionAuthorityReceipt(ctx, t, harness, rotationSession, "device-session")
 	bootstrapSession := seedRetentionDeviceSession(ctx, t, harness, "8 days")
 	seedRetentionBootstrapEntitlement(ctx, t, harness, bootstrapSession)
 
@@ -105,6 +107,7 @@ func TestTransientRetentionKeepsOldSessionsWithOtherAuthorityReferences(t *testi
 		t.Fatalf("transient Run(): %v", err)
 	}
 	assertRetentionRows(ctx, t, harness, claimSession, claimReceipt, 1, 1)
+	assertRetentionRows(ctx, t, harness, claimSession, claimSessionReceipt, 1, 1)
 	var claims, rotations, entitlements int
 	if err := harness.ApplicationPool().QueryRow(ctx, `
 		SELECT
@@ -117,7 +120,7 @@ func TestTransientRetentionKeepsOldSessionsWithOtherAuthorityReferences(t *testi
 	if claims != 1 || rotations != 1 || entitlements != 1 {
 		t.Fatalf("protected references claim=%d rotation=%d entitlement=%d, want all retained", claims, rotations, entitlements)
 	}
-	assertRetentionRows(ctx, t, harness, rotationSession, nil, 1, -1)
+	assertRetentionRows(ctx, t, harness, rotationSession, rotationSessionReceipt, 1, 1)
 	assertRetentionRows(ctx, t, harness, bootstrapSession, nil, 1, -1)
 }
 

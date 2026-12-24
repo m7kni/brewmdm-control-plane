@@ -141,7 +141,8 @@ func attemptOutcome(status appinstall.DeliveryStatus, terminal *time.Time) (stri
 	switch {
 	case status.Acknowledgement.State == "refused" || status.Queued.Command == "failed":
 		return "refused", &at
-	case status.Queued.Command == "parked" || status.Queued.Command == "unknown" || status.Queued.Command == "cancelled":
+	case status.Queued.Command == "parked" || status.Queued.Command == "unknown" ||
+		status.Queued.Command == "cancelled" || status.Queued.Command == "requester-ended":
 		return "lost", &at
 	}
 	return "in-progress", nil
