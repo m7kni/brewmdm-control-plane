@@ -469,7 +469,7 @@ func (s *Service) Enqueue(ctx context.Context, session auth.Session, enrolment u
 	if err != nil {
 		return Receipt{}, err
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at,requested_by_user_id,request_authority) VALUES($1,$2,$3,$4,$5,$6,CASE WHEN $7 THEN $8::text ELSE 'native_owner' END)`, commandID, commandUUID.String(), r.Command, raw, now.Add(mdmcommand.DefaultCommandTTL), actor, useCapability && session.AgentGrant == nil, authz.MDMRemoteOperations); err != nil {
+	if _, err = tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at,requested_by_user_id,request_authority,agent_use_id) VALUES($1,$2,$3,$4,$5,$6,CASE WHEN $7 THEN $8::text ELSE 'native_owner' END,$9)`, commandID, commandUUID.String(), r.Command, raw, now.Add(mdmcommand.DefaultCommandTTL), actor, useCapability && session.AgentGrant == nil, authz.MDMRemoteOperations, session.AgentUseID()); err != nil {
 		return Receipt{}, err
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO mdm_enrolment_queue(id,enrolment_id,command_id,queue_position,state) SELECT $1,$2,$3,COALESCE(MAX(queue_position),0)+1,'queued' FROM mdm_enrolment_queue WHERE enrolment_id=$2`, uuid.New(), enrolment, commandID); err != nil {

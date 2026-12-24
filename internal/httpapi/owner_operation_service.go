@@ -233,7 +233,7 @@ func (service *CommandOwnerOperationService) List(ctx context.Context, session a
 		value := *result.NextOperationID
 		next = &value
 	}
-	return OwnerOperationList{SchemaVersion: int(protocol.OperationCommandFormatVersion), Items: items, NextCursor: next}, nil
+	return OwnerOperationList{ClosedTaps: result.ClosedTaps, SchemaVersion: int(protocol.OperationCommandFormatVersion), Items: items, NextCursor: next}, nil
 }
 
 func (service *CommandOwnerOperationService) Read(ctx context.Context, session auth.Session, operationID string, targets OwnerOperationTargetListFilter) (OwnerOperationDetail, error) {

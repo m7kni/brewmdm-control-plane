@@ -1,37 +1,14 @@
 package declarative
 
 import (
-	"encoding/base64"
-	"encoding/json"
-	"errors"
-	"fmt"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
-
-	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
+	mdmcommand "github.com/m7kni/brewmdm-control-plane/internal/mdm/command"
 )
 
 func declarativeManagementCommand(commandUUID, declarationsToken string, timestamp time.Time) ([]byte, error) {
-	_, err := canonicalid.Read(commandUUID)
-	if err != nil || !validOperatorToken(declarationsToken) || timestamp.IsZero() {
-		return nil, errors.New("declarative management command inputs are invalid")
-	}
-	inner, err := json.Marshal(struct {
-		SyncTokens struct {
-			DeclarationsToken string `json:"DeclarationsToken"`
-			Timestamp         string `json:"Timestamp"`
-		} `json:"SyncTokens"`
-	}{SyncTokens: struct {
-		DeclarationsToken string `json:"DeclarationsToken"`
-		Timestamp         string `json:"Timestamp"`
-	}{DeclarationsToken: declarationsToken, Timestamp: timestamp.UTC().Format(time.RFC3339)}})
-	if err != nil {
-		return nil, fmt.Errorf("encode declarative management sync tokens: %w", err)
-	}
-	encoded := base64.StdEncoding.EncodeToString(inner)
-	return []byte(`<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CommandUUID</key><string>` + commandUUID + `</string><key>Command</key><dict><key>RequestType</key><string>DeclarativeManagement</string><key>Data</key><data>` + encoded + `</data></dict></dict></plist>`), nil
+	return mdmcommand.DeclarativeManagementCommand(commandUUID, declarationsToken, timestamp)
 }
 
 // DeclarativeManagementCommand builds the generated-legal explicit sync used
@@ -52,9 +29,4 @@ func declarativeManagementCommandPayload(command uuid.UUID, declarationsToken st
 	return payload
 }
 
-func validOperatorToken(value string) bool {
-	if len(value) != 64 {
-		return false
-	}
-	return strings.Trim(value, "0123456789abcdef") == ""
-}
+func validOperatorToken(value string) bool { return mdmcommand.ValidDeclarationsToken(value) }

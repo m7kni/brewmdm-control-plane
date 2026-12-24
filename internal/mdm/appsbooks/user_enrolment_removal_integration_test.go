@@ -18,6 +18,14 @@ import (
 // app, and is then sent RemoveApplication. A licence change still in progress for
 // the person holds the removal back, as one for a serial number does (#4395).
 func TestRemoveWhenUnassignedOnUserEnrolment(t *testing.T) {
+	testRemoveWhenUnassigned(t, false)
+}
+
+func TestLateManagementCheckAfterRequesterClosure(t *testing.T) {
+	testRemoveWhenUnassigned(t, true)
+}
+
+func testRemoveWhenUnassigned(t *testing.T, lateDirect bool) {
 	f := newCatalogueStoreFixture(t)
 	f.freshen(t)
 	const managementApp, account = "app.example.management", "person@example.test"
@@ -77,11 +85,18 @@ VALUES('mdm.managementApp.bundleId',to_jsonb($1::text),1,$2,$3,clock_timestamp()
 		send(enrolment, command.Result{Status: "Acknowledged", CommandUUID: sent.Command.UUID})
 	}
 	// removed plays the device: it reports the app managed and is told to remove it.
-	removed := func(enrolment uuid.UUID) {
+	removed := func(enrolment uuid.UUID, late bool) {
 		t.Helper()
 		probe := send(enrolment, command.Result{Status: "Idle"})
 		if probe.Command == nil || probe.Command.RequestType != "ManagedApplicationList" {
 			t.Fatalf("no management check was sent to the personal iPhone: %+v", probe.Command)
+		}
+		if late {
+			exec(`UPDATE users SET state='disabled',disabled_at=now() WHERE id=$1`, f.session.UserID)
+			if again := send(enrolment, command.Result{Status: "Idle"}); again.Command != nil {
+				t.Fatal("repeated a closed check")
+			}
+			exec(`UPDATE users SET state='active',disabled_at=NULL WHERE id=$1`, f.session.UserID)
 		}
 		var channel string
 		if err := f.h.MigrationPool().QueryRow(f.ctx, `SELECT device_channel_id FROM mdm_enrolments WHERE id=$1`, enrolment).Scan(&channel); err != nil {
@@ -132,7 +147,7 @@ VALUES('mdm.managementApp.bundleId',to_jsonb($1::text),1,$2,$3,clock_timestamp()
 		if err != nil || result.Receipt == nil || result.Receipt.ChecksQueued != 1 {
 			t.Fatalf("removal confirmation: %+v %v", result.Receipt, err)
 		}
-		removed(phone)
+		removed(phone, lateDirect)
 	})
 
 	t.Run("group assignment", func(t *testing.T) {
@@ -147,6 +162,6 @@ VALUES('mdm.managementApp.bundleId',to_jsonb($1::text),1,$2,$3,clock_timestamp()
 		assign([]string{group.String()}, []string{group.String()})
 		install(phone)
 		assign(nil, nil)
-		removed(phone)
+		removed(phone, false)
 	})
 }

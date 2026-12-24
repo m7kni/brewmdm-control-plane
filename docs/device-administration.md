@@ -78,6 +78,22 @@ earlier devices.
 - `POST /api/v1/directory-users/search` finds users by part of a name, or by a whole directory ID. The name goes in the
   body, so it is in no URL. `GET /api/v1/directory-users/{directoryUserId}` reads one user and their devices.
 
+## Who can send a device command
+
+Before each MDM send, including a repeat, BrewMDM checks that the requester still has an active
+account, the required permission and access to the device. If an agent credential made the request,
+it must still be active and have the required scopes. These checks follow the account if you link
+it to a different sign-in provider. An agent operation, read-only command or tap keeps its current
+lease and needs a fresh check for the next attempt.
+
+When access ends, the server closes the request and records the reason in the audit log.
+Restoring access leaves it closed. This also applies to turning off Lost Mode, unlocking a user
+account and removing an app after a direct unassignment. Another person with the required access
+can submit a fresh request. **Operations** shows recent tap closures and the affected devices.
+
+A device may report a result after closure. BrewMDM records the reply and acts on the first
+final result, including any returned recovery key. The command stays closed.
+
 ## Managed scripts
 
 **Library**, then **Scripts** holds scripts that run on Macs, as root or as the signed-in user. Each saved change is a new

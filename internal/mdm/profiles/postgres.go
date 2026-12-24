@@ -675,8 +675,8 @@ WHERE receipt.idempotency_digest = $1`, idempotencyDigest[:])
 		if err != nil {
 			return classifyProfileError(err)
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at,requested_by_user_id,request_authority)
- VALUES($1,$2,'RemoveProfile',$3,$4,$5,'native_owner')`, commandID, commandUUID, payload, now.Add(mdmcommand.DefaultCommandTTL), userID); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at,requested_by_user_id,request_authority,agent_use_id)
+ VALUES($1,$2,'RemoveProfile',$3,$4,$5,'native_owner',$6)`, commandID, commandUUID, payload, now.Add(mdmcommand.DefaultCommandTTL), userID, session.AgentUseID()); err != nil {
 			return classifyProfileError(err)
 		}
 		if err := queries.EnqueueMDMCommandForEnrolment(ctx, mdmdb.EnqueueMDMCommandForEnrolmentParams{QueueID: toPGUUID(queueID), EnrolmentID: toPGUUID(enrolment), CommandID: toPGUUID(commandID), QueuePosition: int64(position)}); err != nil {

@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
+	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	mdmcommand "github.com/m7kni/brewmdm-control-plane/internal/mdm/command"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/userenrollment"
@@ -225,7 +226,7 @@ func enqueuePlaceholder(ctx context.Context, tx pgx.Tx, enrolment, commandID, co
 	} else if err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at,requested_by_user_id,request_authority) VALUES($1,$2,$3,$4,$5,$6,CASE WHEN $6::uuid IS NOT NULL THEN $7::text END)`, commandID, commandUUID.String(), requestType, []byte("BREWMDM-SEALED:"+requestType), now.Add(mdmcommand.DefaultCommandTTL), actor, PasswordCapability); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at,requested_by_user_id,request_authority,agent_use_id) VALUES($1,$2,$3,$4,$5,$6,CASE WHEN $6::uuid IS NOT NULL THEN $7::text END,CASE WHEN $6::uuid IS NOT NULL THEN $8::uuid END)`, commandID, commandUUID.String(), requestType, []byte("BREWMDM-SEALED:"+requestType), now.Add(mdmcommand.DefaultCommandTTL), actor, PasswordCapability, auth.AdmittedUse(ctx)); err != nil {
 		return err
 	}
 	_, err := tx.Exec(ctx, `INSERT INTO mdm_enrolment_queue(id,enrolment_id,command_id,queue_position,state) SELECT $1,$2,$3,COALESCE(MAX(queue_position),0)+1,'queued' FROM mdm_enrolment_queue WHERE enrolment_id=$2`, uuid.New(), enrolment, commandID)

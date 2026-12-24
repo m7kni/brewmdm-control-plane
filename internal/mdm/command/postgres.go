@@ -111,9 +111,11 @@ const connectRecordInterval = time.Hour
 
 // Poll and wake decisions share one live queue order. The arguments are the
 // enrolment, decision time, priority request types and ordinary hold cutoff.
-const liveQueueCandidatesSQL = `FROM mdm_enrolment_queue AS q
-		JOIN mdm_commands AS c ON c.id = q.command_id
-		WHERE q.enrolment_id = $1 AND q.state IN ('queued', 'in_flight') AND c.expires_at > $2`
+const liveQueueTablesSQL = `FROM mdm_enrolment_queue AS q
+		JOIN mdm_commands AS c ON c.id = q.command_id`
+const liveQueueFilterSQL = ` WHERE q.enrolment_id = $1 AND q.state IN ('queued', 'in_flight') AND c.expires_at > $2`
+
+const liveQueueCandidatesSQL = liveQueueTablesSQL + liveQueueFilterSQL
 
 const liveQueuePrioritySQL = `
 		ORDER BY (q.state = 'in_flight') DESC, (
@@ -140,11 +142,16 @@ const liveQueuePrioritySQL = `
 
 const liveQueueHeadSQL = `SELECT q.id, q.state, q.created_at ` + liveQueueCandidatesSQL + liveQueuePrioritySQL
 
+// Earlier MDM writers already stored the admitted use for some commands.
+// Its issuer must still be an Owner. Missing use evidence grants nothing.
 const lockNextCommandSQL = `SELECT q.id,q.enrolment_id,q.state,q.attempts,c.id,c.command_uuid,c.request_type,c.raw_payload,c.expires_at,
- c.request_authority,c.agent_use_id IS NOT NULL,
- c.requested_by_user_id IS NULL OR device_scope_admits_enrolment(c.requested_by_user_id,q.enrolment_id),
- (SELECT ` + auth.DeliveryPrincipalSQL + ` FROM (SELECT c.requested_by_user_id AS user_id) requester) ` +
-	liveQueueCandidatesSQL + ` AND q.id <> ALL($5::uuid[])` + liveQueuePrioritySQL + ` FOR UPDATE OF q`
+ COALESCE(c.request_authority,CASE WHEN c.agent_use_id IS NOT NULL THEN 'native_owner' END),
+ c.agent_use_id IS NOT NULL, requester.user_id IS NULL OR device_scope_admits_enrolment(requester.user_id,q.enrolment_id),
+ ` + auth.DeliveryPrincipalSQL + " " + liveQueueTablesSQL + `
+ CROSS JOIN LATERAL (SELECT COALESCE(c.requested_by_user_id,
+     (SELECT actor_user_id FROM api_token_audit_events WHERE id=c.agent_use_id AND operation='use')) AS user_id,
+     c.agent_use_id, COALESCE(c.request_authority IN ('secret-owner','device-secrets.reveal'),false) AS secrets) requester ` +
+	liveQueueFilterSQL + ` AND q.id <> ALL($5::uuid[])` + liveQueuePrioritySQL + ` FOR UPDATE OF q`
 
 func lockNextCommand(ctx context.Context, tx pgx.Tx, enrolment uuid.UUID, now time.Time, held []uuid.UUID, access *deliveryAccess) (next mdmdb.LockNextMDMCommandForEnrolmentRow, err error) {
 	err = tx.QueryRow(ctx, lockNextCommandSQL, enrolment, now, priorityRequestTypes, ordinaryHoldCutoff(now), held).Scan(
@@ -551,15 +558,25 @@ func (queue *PostgresQueue) reportAndNextOnce(ctx context.Context, enrolmentID u
 		if lookupErr != nil {
 			return Reply{}, lookupErr
 		}
-		if row.State == string(StateCancelled) {
-			// A deferred command can still receive a replay after it was cancelled.
-			// Do not let it replace the result evidence or change the wake queue.
-			if err := commit(); err != nil {
+		// Closing the queue stops sends. A device can still report the
+		// outcome of an earlier send. Apply the first terminal answer once,
+		// under the queue lock. Further replies contribute history only.
+		closed := row.State == string(StateCancelled)
+		lateOutcome := false
+		if closed {
+			var sent, answered bool
+			err := tx.QueryRow(ctx, `SELECT q.closed_reason IS NOT DISTINCT FROM 'requester-ended' AND q.attempts>0,
+             EXISTS (SELECT FROM mdm_command_results r WHERE r.queue_id=q.id AND r.status IN ('Acknowledged','Error','CommandFormatError'))
+             FROM mdm_enrolment_queue q WHERE q.id=$1`, row.QueueID).Scan(&sent, &answered)
+			if err != nil {
 				return Reply{}, err
 			}
-			return Reply{EndSession: true, Body: []byte{}}, nil
+			if !sent {
+				return Reply{EndSession: true, Body: []byte{}}, commit()
+			}
+			lateOutcome = !answered && isTerminal(result.Status)
 		}
-		liveInFlight := row.State == string(StateInFlight) && row.ExpiresAt.Valid && row.ExpiresAt.Time.After(now)
+		liveInFlight := lateOutcome || (row.State == string(StateInFlight) && row.ExpiresAt.Valid && row.ExpiresAt.Time.After(now))
 		original := result.Raw
 		rtsTarget, err := returnToServiceTarget(ctx, tx, row.CommandID, row.RequestType)
 		if err != nil {
@@ -630,6 +647,9 @@ func (queue *PostgresQueue) reportAndNextOnce(ctx context.Context, enrolmentID u
 		defer secrets.Clear()
 		if queue.fileVaultIngestor != nil {
 			witnessState := row.State
+			if lateOutcome {
+				witnessState = string(StateInFlight)
+			}
 			if !liveInFlight && witnessState == string(StateInFlight) {
 				witnessState = string(StateParked)
 			}
@@ -736,6 +756,9 @@ func (queue *PostgresQueue) reportAndNextOnce(ctx context.Context, enrolmentID u
 		if _, err := queries.InsertMDMCommandResultHistory(ctx, mdmdb.InsertMDMCommandResultHistoryParams{ID: toPGUUID(uuid.New()), QueueID: row.QueueID, Status: result.Status, RawPayload: append([]byte(nil), result.Raw...), ReceivedAt: toPGTime(now)}); err != nil {
 			return Reply{}, err
 		}
+		if closed && !lateOutcome {
+			return Reply{EndSession: true, Body: []byte{}}, commit()
+		}
 		// The history above keeps the first answer of each status. The current
 		// result stays the one that settled the command: readers take it together
 		// with the queue state.
@@ -789,7 +812,7 @@ func (queue *PostgresQueue) reportAndNextOnce(ctx context.Context, enrolmentID u
 		if hostedInstall || rtsTarget.Valid || libraryConfig {
 			modeReply = original // inspect the error code in memory only
 		}
-		if lostModeRefusal(result.Status, modeReply) {
+		if !closed && lostModeRefusal(result.Status, modeReply) {
 			// 12078: the device is in Lost Mode. Park with an alarm instead of
 			// failing, so nothing retries it into a refusal storm.
 			if err := parkLostModeRefusal(ctx, tx, row.QueueID, now); err != nil {
@@ -804,9 +827,9 @@ func (queue *PostgresQueue) reportAndNextOnce(ctx context.Context, enrolmentID u
 			if err != nil {
 				return Reply{}, err
 			}
-			// Only the transition into the terminal state records an event, so a
-			// repeated answer or a late one that differs adds no second event.
-			if marked == 1 {
+			// Only the first terminal result drives follow-up work. A closed
+			// queue entry keeps its state even when the device reports success.
+			if marked == 1 || lateOutcome {
 				if liveInFlight && !row.UserChannelID.Valid && row.RequestType == managedAppList && result.Status == "Acknowledged" {
 					if err := queue.settleAppRemovalCheck(ctx, tx, enrolmentID, fromPGUUID(row.QueueID), result, publication); err != nil {
 						return Reply{}, err
@@ -895,12 +918,17 @@ selectNext:
 			}
 			continue
 		}
-		// NotNow returns a command to queued. An in-flight command already
-		// belongs to the device and must still accept its original result.
-		if next.State == string(StateQueued) && !access.allowed() {
+		// Every send needs current access, including Idle repeats
+		// and retries after NotNow. Closing frees the in-flight slot.
+		if !access.allowed() {
 			id := fromPGUUID(next.QueueID)
 			if _, err := tx.Exec(ctx, `UPDATE mdm_enrolment_queue SET state='cancelled',closed_reason='requester-ended',updated_at=$2 WHERE id=$1`, id, now); err != nil {
 				return Reply{}, err
+			}
+			if next.RequestType == "DeclarativeManagement" {
+				if err := replaceClosedSync(ctx, tx, queries, next.EnrolmentID, next.QueueID); err != nil {
+					return Reply{}, err
+				}
 			}
 			entry, err := audit.NewOperationTargetTerminal(audit.Server(), id.String(), enrolmentID.String(), audit.OperationTargetAuthorityRevoked, audit.OperationTerminalAuthorityRevoked, now)
 			if err != nil {

@@ -85,7 +85,7 @@ func (service *Store) CreateRevalidated(ctx context.Context, input CreateInput, 
 	if service == nil || service.pool == nil || service.appender == nil || ctx == nil || resolver == nil {
 		return CreateResult{}, ErrInvalid
 	}
-	materialize := MaterializeInput{
+	materialize := MaterializeInput{Agent: input.Agent,
 		CreatorUserID: input.OwnerUserID, IdempotencyDigest: input.IdempotencyDigest,
 		RequestFingerprint: input.RequestFingerprint, Operation: input.Operation, Target: input.Target,
 		CaskUpgradePolicy: input.CaskUpgradePolicy, TargetEndpointIDs: input.TargetEndpointIDs,
@@ -164,7 +164,7 @@ func (service *Store) CreateRevalidated(ctx context.Context, input CreateInput, 
 }
 
 func (service *Store) create(ctx context.Context, input CreateInput, resolver TargetSelectionResolver) (CreateResult, error) {
-	materialize := MaterializeInput{
+	materialize := MaterializeInput{Agent: input.Agent,
 		CreatorUserID: input.OwnerUserID, IdempotencyDigest: input.IdempotencyDigest,
 		RequestFingerprint: input.RequestFingerprint, Operation: input.Operation,
 		Target: input.Target, CaskUpgradePolicy: input.CaskUpgradePolicy, TargetEndpointIDs: input.TargetEndpointIDs,
@@ -527,7 +527,7 @@ func (service *Store) persistPreparedMaterialization(ctx context.Context, tx pgx
 			return CreateResult{}, ErrUnavailable
 		}
 	}
-	if err := insertCreationTargets(ctx, tx, operationID, locked, now, needsSoftware); err != nil {
+	if err := insertCreationTargets(ctx, tx, operationID, locked, now, needsSoftware, auth.DeliveryUse(input.Agent)); err != nil {
 		return CreateResult{}, err
 	}
 	entry, err := audit.NewOperationCreated(creatorID.String(), operationID.String(), now)
@@ -542,7 +542,7 @@ func (service *Store) persistPreparedMaterialization(ctx context.Context, tx pgx
 	return CreateResult{Request: request, Targets: entries, ExpiresAt: expiresAt.UTC(), Group: cloneGroupProvenance(input.GroupProvenance)}, nil
 }
 
-func insertCreationTargets(ctx context.Context, tx pgx.Tx, operationID uuid.UUID, locked []creationTarget, now time.Time, needsSoftware bool) error {
+func insertCreationTargets(ctx context.Context, tx pgx.Tx, operationID uuid.UUID, locked []creationTarget, now time.Time, needsSoftware bool, use uuid.NullUUID) error {
 	endpoints, keys := make([]uuid.UUID, len(locked)), make([]uuid.UUID, len(locked))
 	fingerprints, digests := make([][]byte, len(locked)), make([][]byte, len(locked))
 	versions, revisions := make([]int64, len(locked)), make([]int64, len(locked))
@@ -553,12 +553,12 @@ func insertCreationTargets(ctx context.Context, tx pgx.Tx, operationID uuid.UUID
 	}
 	inserted, err := tx.Exec(ctx, `INSERT INTO operation_targets (
 			operation_id, endpoint_id, active_key_id, active_key_fingerprint, authority_version,
-			policy_effective_revision, policy_envelope_digest, state, next_eligible_at, created_at,requires_software_manage
+			policy_effective_revision, policy_envelope_digest, state, next_eligible_at, created_at,requires_software_manage,agent_use_id
 		) SELECT $1, target.endpoint_id, target.key_id, target.fingerprint, target.authority_version,
-			target.policy_revision, target.policy_digest, 'queued', $8, $8,$9
+			target.policy_revision, target.policy_digest, 'queued', $8, $8,$9,$10
 		FROM unnest($2::uuid[],$3::uuid[],$4::bytea[],$5::bigint[],$6::bigint[],$7::bytea[])
 			AS target(endpoint_id,key_id,fingerprint,authority_version,policy_revision,policy_digest)`,
-		operationID, endpoints, keys, fingerprints, versions, revisions, digests, now, needsSoftware)
+		operationID, endpoints, keys, fingerprints, versions, revisions, digests, now, needsSoftware, use)
 	if err != nil || inserted.RowsAffected() != int64(len(locked)) {
 		return ErrUnavailable
 	}

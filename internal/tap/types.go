@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/command"
 	policyservice "github.com/m7kni/brewmdm-control-plane/internal/policy"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/targetplatform"
@@ -147,15 +148,17 @@ func (store *Store) NextOffer(ctx context.Context, binding DeviceBinding) (proto
 		var operationID uuid.UUID
 		var requestDigest, requestJSON []byte
 		var principal *auth.DeliveryPrincipal
-		var inScope, needsSoftware bool
+		var inScope bool
+		var needsSoftware *bool
+		var tapName, remote string
 		err = tx.QueryRow(ctx, `SELECT target.operation_id,target.active_key_id,target.active_key_fingerprint,target.authority_version,target.policy_effective_revision,target.policy_envelope_digest,target.state,target.current_delivery_attempt_id,operation.request_digest,operation.request_json,
- coalesce(operation.requires_software_manage,true),device_scope_admits_endpoint(requester.user_id,target.endpoint_id),`+auth.DeliveryPrincipalSQL+`
+ operation.requires_software_manage,operation.tap_name,operation.git_remote_url,device_scope_admits_endpoint(requester.user_id,target.endpoint_id),`+auth.DeliveryPrincipalSQL+`
 			FROM tap_operation_targets target JOIN tap_operations operation ON operation.id=target.operation_id
-			CROSS JOIN LATERAL (SELECT operation.created_by_user_id AS user_id) requester
+			CROSS JOIN LATERAL (SELECT operation.created_by_user_id AS user_id,operation.agent_use_id,false AS secrets) requester
  WHERE target.endpoint_id=$1 AND target.closed_reason IS NULL AND target.state IN ('offered','queued')
 			ORDER BY (target.state='offered') DESC,target.operation_id LIMIT 1 FOR UPDATE OF target`, endpointID).Scan(
 			&operationID, &activeKeyID, &keyFingerprint, &authorityVersion,
-			&policyRevision, &policyDigest, &state, &currentAttempt, &requestDigest, &requestJSON, &needsSoftware, &inScope, &principal)
+			&policyRevision, &policyDigest, &state, &currentAttempt, &requestDigest, &requestJSON, &needsSoftware, &tapName, &remote, &inScope, &principal)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -197,19 +200,31 @@ func (store *Store) NextOffer(ctx context.Context, binding DeviceBinding) (proto
 					return ErrConflict
 				}
 				noOffer = true
+				currentAttempt = nil
+			} else {
+				stored, err := protocol.DecodeTapOperationOfferV1(offerJSON)
+				if err != nil || stored.TargetBinding != targetBinding || stored.PolicyIdentity != policyIdentity {
+					return ErrUnavailable
+				}
+				offer = stored
 				return nil
 			}
-			stored, err := protocol.DecodeTapOperationOfferV1(offerJSON)
-			if err != nil || stored.TargetBinding != targetBinding || stored.PolicyIdentity != policyIdentity {
-				return ErrUnavailable
-			}
-			offer = stored
-			return nil
 		}
 		if currentAttempt != nil {
 			return ErrUnavailable
 		}
-		if !inScope || !principal.Has(authz.OperationsCreate) || (needsSoftware && !principal.Has(authz.SoftwareManage)) {
+		allowed := inScope && principal.Has(authz.OperationsCreate)
+		if allowed && !principal.Has(authz.SoftwareManage) {
+			if needsSoftware != nil {
+				allowed = !*needsSoftware
+			} else {
+				allowed, err = command.TapSetUp(ctx, tx, tapName, remote, []uuid.UUID{endpointID}, operationID)
+				if err != nil {
+					return storeFault(err)
+				}
+			}
+		}
+		if !allowed {
 			if _, err := tx.Exec(ctx, `UPDATE tap_operation_targets SET closed_reason='requester-ended' WHERE operation_id=$1 AND endpoint_id=$2`, operationID, endpointID); err != nil {
 				return storeFault(err)
 			}
@@ -217,6 +232,9 @@ func (store *Store) NextOffer(ctx context.Context, binding DeviceBinding) (proto
 				return ErrUnavailable
 			}
 			noOffer = true
+			return nil
+		}
+		if noOffer {
 			return nil
 		}
 		request, err := protocol.DecodeTapOperationRequestV1(requestJSON)

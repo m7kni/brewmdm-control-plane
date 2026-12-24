@@ -20,7 +20,7 @@ func (a deliveryAccess) allowed() bool {
 		return false
 	}
 	switch *a.authority {
-	case "native_owner":
+	case "native_owner", "secret-owner":
 		return authz.IsStructuralOwner(a.person.Role)
 	case "remove-management":
 		return authz.CanEraseDeviceData(a.person.Role) && a.person.Has(authz.DeviceDestructive)

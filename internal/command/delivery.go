@@ -125,7 +125,7 @@ func (service *Store) NextOffer(ctx context.Context, binding DeviceBinding) (pro
  device_scope_admits_endpoint(requester.user_id,target.endpoint_id), ` + auth.DeliveryPrincipalSQL + `
 		FROM operation_targets AS target
 		JOIN operations AS operation ON operation.id=target.operation_id
- CROSS JOIN LATERAL (SELECT operation.creator_user_id AS user_id) requester
+ CROSS JOIN LATERAL (SELECT operation.creator_user_id AS user_id,target.agent_use_id,false AS secrets) requester
 		LEFT JOIN operation_campaign_children AS campaign_child ON campaign_child.operation_id=target.operation_id
 		LEFT JOIN operation_campaigns AS campaign ON campaign.id=campaign_child.campaign_id
 		WHERE target.endpoint_id=$1 AND target.state IN ('offered','acknowledged','queued')
@@ -198,21 +198,27 @@ func (service *Store) NextOffer(ctx context.Context, binding DeviceBinding) (pro
 			}
 			resume := target.state == TargetOffered || target.state == TargetAcknowledged
 			var attempt lockedAttemptState
+			var expiredLease bool
 			if resume {
 				attempt, err = lockAttempt(ctx, tx, target.operationID, endpointID, target.currentAttemptID)
 				if err != nil {
 					return err
 				}
-				if (attempt.state != "offered" && attempt.state != "acknowledged") || !attempt.leaseExpiresAt.After(now) {
-					if err := reclaimLockedLease(ctx, service, tx, target, attempt, now); err != nil {
-						return err
-					}
+				expiredLease = !attempt.leaseExpiresAt.After(now) || (attempt.state != "offered" && attempt.state != "acknowledged")
+			}
+			if expiredLease {
+				if err := reclaimLockedLease(ctx, service, tx, target, attempt, now); err != nil {
+					return err
+				}
+				if attempt.attemptNumber >= int64(protocol.OperationTransportMaximumDeliveryAttempts) {
 					continue
 				}
+				target.currentAttemptID = uuid.Nil
+				target.state = TargetQueued
 			}
 			// A live lease already belongs to the device. A new attempt,
 			// including one after a lost lease, needs a current decision.
-			if !resume && personal {
+			if (!resume || expiredLease) && personal {
 				allowed := inScope && principal.Has(authz.OperationsCreate)
 				if allowed && target.commandKind == "homebrew-install" && !principal.Has(authz.SoftwareManage) {
 					if needsSoftware == nil {
@@ -232,6 +238,9 @@ func (service *Store) NextOffer(ctx context.Context, binding DeviceBinding) (pro
 					}
 					continue
 				}
+			}
+			if expiredLease {
+				continue
 			}
 			if linux {
 				wait, err := target.linuxOfferBlocked(ctx, tx, previousBlock)

@@ -206,6 +206,11 @@ func TestMDMSettingsCommandsSignedDelivery(t *testing.T) {
 			t.Fatalf("queued-intent receipt=%s err=%v", queued.Body.String(), err)
 		}
 		commandID := receipt.CommandUUID.String()
+		var recorded bool
+		digest := profileRemovalHTTPDigest("brewmdm.session-token/v1", token)
+		if err := pool.QueryRow(ctx, `SELECT requested_by_user_id=(SELECT user_id FROM sessions WHERE token_digest=$2) AND request_authority='mdm.remote-operations' FROM mdm_commands WHERE command_uuid=$1`, commandID, digest[:]).Scan(&recorded); err != nil || !recorded {
+			t.Fatalf("settings requester: %t %v", recorded, err)
+		}
 		assertState := func(wantState, wantResult string) {
 			t.Helper()
 			var state, result string

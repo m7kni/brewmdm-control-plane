@@ -373,7 +373,7 @@ func (s *Store) createCommand(ctx context.Context, session auth.Session, subcomm
 		if e != nil {
 			return ErrUnavailable
 		}
-		if _, e = tx.Exec(ctx, `INSERT INTO command_invocations(id,actor_user_id,subcommand,target_snapshot_json,request_digest,request_json,created_at)VALUES($1,$2,$3,$4,$5,$6,$7)`, result.ID, user, string(subcommand), snapshotRaw, requestDigest[:], requestRaw, now); e != nil {
+		if _, e = tx.Exec(ctx, `INSERT INTO command_invocations(id,actor_user_id,subcommand,target_snapshot_json,request_digest,request_json,created_at,agent_use_id)VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, result.ID, user, string(subcommand), snapshotRaw, requestDigest[:], requestRaw, now, session.AgentUseID()); e != nil {
 			return storeFault(e)
 		}
 		if _, e = tx.Exec(ctx, `INSERT INTO command_targets(invocation_id,endpoint_id,state) SELECT $1,unnest($2::uuid[]),'queued'`, result.ID, ids); e != nil {
@@ -551,7 +551,7 @@ func (s *Store) NextCommandOffer(ctx context.Context, endpointID string) (protoc
  invocation.request_digest,target.current_delivery_attempt_id,coalesce(run.trigger,''),
  device_scope_admits_endpoint(requester.user_id,target.endpoint_id),`+auth.DeliveryPrincipalSQL+`
  FROM command_targets target JOIN command_invocations invocation ON invocation.id=target.invocation_id
- CROSS JOIN LATERAL (SELECT invocation.actor_user_id AS user_id) requester
+ CROSS JOIN LATERAL (SELECT invocation.actor_user_id AS user_id,invocation.agent_use_id,false AS secrets) requester
  LEFT JOIN vetted_command_runs run ON run.command_invocation_id=invocation.id
  WHERE target.endpoint_id=$1 AND target.state IN ('queued','offered')
  ORDER BY invocation.created_at LIMIT 1 FOR UPDATE OF target`, endpoint).Scan(&invocation, &requestRaw, &snapshotRaw, &requestDigest, &current, &trigger, &inScope, &principal)

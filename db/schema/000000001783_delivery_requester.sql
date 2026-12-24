@@ -32,7 +32,16 @@ GRANT UPDATE (closed_reason) ON public.command_targets TO brewmdm_app;
 ALTER TABLE public.tap_operations ADD COLUMN requires_software_manage boolean;
 ALTER TABLE public.tap_operation_targets ADD COLUMN closed_reason text,
     ADD CONSTRAINT tap_target_closed_reason CHECK (
-        closed_reason IS NULL OR (closed_reason = 'requester-ended' AND state = 'queued')
+        closed_reason IS NULL OR closed_reason = 'requester-ended'
     ) NOT VALID;
 GRANT UPDATE (closed_reason) ON public.tap_operation_targets TO brewmdm_app;
 ALTER TABLE public.operation_targets ADD COLUMN requires_software_manage boolean;
+
+-- Bind delivery to the admitted credential use, as for MDM and script work.
+ALTER TABLE public.command_invocations ADD COLUMN agent_use_id uuid REFERENCES public.api_token_audit_events(id);
+ALTER TABLE public.operation_targets ADD COLUMN agent_use_id uuid REFERENCES public.api_token_audit_events(id);
+ALTER TABLE public.tap_operations ADD COLUMN agent_use_id uuid REFERENCES public.api_token_audit_events(id);
+
+-- The first notice of an irreversible enable still belongs to the server
+-- if the person's command closes before the device learns about it.
+ALTER TABLE public.mdm_automatic_declarative_sync_coverage ADD COLUMN first_enable boolean;

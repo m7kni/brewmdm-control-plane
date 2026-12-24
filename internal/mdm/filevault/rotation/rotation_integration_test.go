@@ -433,7 +433,7 @@ func TestOwnerRotationEscrowsNewKeyAndKeepsBothKeysOutOfEveryDurableCopy(t *test
 	var raw []byte
 	var source string
 	var requestedBy uuid.UUID
-	if err = x.h.ApplicationPool().QueryRow(x.ctx, `SELECT c.raw_payload,r.requested_source,r.requested_by FROM mdm_commands c JOIN mdm_filevault_rotations r ON r.command_id=c.id WHERE c.command_uuid=$1 AND r.id=$2 AND r.state='queued'`, receipt.CommandUUID.String(), receipt.RotationID).Scan(&raw, &source, &requestedBy); err != nil {
+	if err = x.h.ApplicationPool().QueryRow(x.ctx, `SELECT c.raw_payload,r.requested_source,r.requested_by FROM mdm_commands c JOIN mdm_filevault_rotations r ON r.command_id=c.id WHERE c.command_uuid=$1 AND r.id=$2 AND r.state='queued' AND c.requested_by_user_id=r.requested_by AND c.request_authority='secret-owner'`, receipt.CommandUUID.String(), receipt.RotationID).Scan(&raw, &source, &requestedBy); err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(raw, rotation.Placeholder) || source != "owner" || requestedBy != owner {
@@ -1067,4 +1067,30 @@ func (b *lockedBuffer) Bytes() []byte {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return append([]byte(nil), b.buf.Bytes()...)
+}
+
+func TestClosedRotationAcceptsOneLateEscrow(t *testing.T) {
+	x := newHarness(t)
+	x.enrol(8191)
+	x.escrowed()
+	original := x.currentGeneration()
+	owner, session := x.session("owner", 0)
+	receipt, err := x.request(owner, session, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first := x.deliver(x.queue); first.Command == nil || first.Command.UUID != receipt.CommandUUID.String() {
+		t.Fatal("rotation was not offered")
+	}
+	x.exec(`UPDATE users SET state='disabled',disabled_at=now() WHERE id=$1`, owner)
+	if again := x.deliver(x.queue); again.Command != nil {
+		t.Fatal("rotation sent again")
+	}
+	for range 2 {
+		x.answer(receipt.CommandUUID.String(), "Acknowledged", map[string]any{"RotateResult": map[string]any{"EncryptedNewRecoveryKey": syntheticCMS(t, x.cert, []byte(newPRK))}})
+	}
+	var count int
+	if err := x.h.ApplicationPool().QueryRow(x.ctx, `SELECT count(*) FROM mdm_filevault_prk_escrow WHERE device_channel_id=$1 AND state='rotation_candidate' AND source='rotate_result' AND prk_generation=$2`, x.device, original+1).Scan(&count); err != nil || count != 1 || x.rotationState(receipt.RotationID) != "awaiting_confirmation" {
+		t.Fatalf("candidates=%d state=%s err=%v", count, x.rotationState(receipt.RotationID), err)
+	}
 }

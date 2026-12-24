@@ -6,11 +6,12 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
 )
 
 func TestPackageDeliveryFollowsRequesterAccess(t *testing.T) {
-	for _, change := range []string{"disabled", "role", "scope"} {
+	for _, change := range []string{"disabled", "role", "scope", "software", "lease"} {
 		t.Run(change, func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
@@ -37,11 +38,24 @@ func TestPackageDeliveryFollowsRequesterAccess(t *testing.T) {
 				exec(`INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,now())`, actor, admin)
 				exec(`INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, actor, group)
 			}
-			created, err := s.Create(ctx, operationCreateInput(actor, session, []string{endpoint.endpointID}, change))
+			input := operationCreateInput(actor, session, []string{endpoint.endpointID}, change)
+			if change == "software" {
+				input.Target.Identity = "owner/tools/sl"
+			}
+			created, err := s.Create(ctx, input)
 			if err != nil {
 				t.Fatal(err)
 			}
 			switch change {
+			case "lease":
+				offer, err := s.NextOffer(ctx, binding)
+				if err != nil {
+					t.Fatal(err)
+				}
+				exec(`UPDATE operation_delivery_attempts SET offered_at=now()-interval '3 minutes',lease_expires_at=now()-interval '1 second' WHERE id=$1`, offer.DeliveryAttemptID)
+				exec(`UPDATE users SET role='auditor' WHERE id=$1`, actor)
+			case "software":
+				exec(`UPDATE users SET role='operator' WHERE id=$1`, actor)
 			case "disabled":
 				exec(`UPDATE users SET state='disabled',disabled_at=now() WHERE id=$1`, actor)
 			case "role":
@@ -148,5 +162,43 @@ func TestRemediationUsesAutomaticAuthority(t *testing.T) {
 	}
 	if offer, err := s.NextOffer(ctx, binding); err != nil || offer.OperationID != created.Request.OperationID {
 		t.Fatalf("automatic delivery: %v", err)
+	}
+}
+
+func TestCommandDeliveryChecksDeviceScope(t *testing.T) {
+	ctx := t.Context()
+	f := startWedge(ctx, t)
+	f.queue(ctx, t)
+	f.exec(ctx, t, `UPDATE users SET role='operator' WHERE id=$1`, f.owner)
+	f.exec(ctx, t, `WITH setter AS (INSERT INTO users(role,state) VALUES('owner','active') RETURNING id) INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) SELECT $1,id,now() FROM setter`, f.owner)
+	if _, err := f.service.NextCommandOffer(ctx, f.endpoint); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("outside device scope: %v", err)
+	}
+}
+
+func TestReadOnlyDeliveryCredential(t *testing.T) {
+	ctx := t.Context()
+	f := startWedge(ctx, t)
+	seedOperationEffectivePolicy(ctx, t, f.harness, f.endpoint, 1)
+	token, use := uuid.New(), uuid.New()
+	f.exec(ctx, t, `INSERT INTO api_tokens(id,name,token_digest,created_by_user_id,created_at,expires_at)
+ VALUES($1,'read commands',sha256('fixture'),$2,now(),now()+interval '1 hour')`, token, f.owner)
+	f.exec(ctx, t, `INSERT INTO api_token_scopes(token_id,scope) VALUES($1,'agent:operations')`, token)
+	f.exec(ctx, t, `INSERT INTO api_token_audit_events(id,operation,actor_kind,actor_user_id,actor_token_id,subject_token_id,scopes,request_operation,occurred_at)
+ VALUES($1,'use','api-token',$2,$3,$3,ARRAY['agent:operations'],'POST /api/v1/commands',now())`, use, f.owner, token)
+	actor := auth.Session{UserID: f.owner, AgentGrant: &auth.AgentGrant{TokenID: token, UseID: use, Capability: authz.CommandsRun}}
+	id, err := f.service.CreateCommand(auth.WithAdmittedAgent(ctx, actor), actor, CommandList, nil, []string{f.endpoint})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := f.poll(ctx, t)
+	f.lapse(ctx, t, first)
+	f.exec(ctx, t, `UPDATE api_tokens SET created_at=now()-interval '2 hours',expires_at=now()-interval '1 hour' WHERE id=$1`, token)
+	if _, err := f.service.NextCommandOffer(ctx, f.endpoint); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("expired credential: %v", err)
+	}
+	var closed bool
+	if err := f.harness.AdminPool().QueryRow(ctx, `SELECT i.agent_use_id=$1 AND t.closed_reason='requester-ended' FROM command_targets t JOIN command_invocations i ON t.invocation_id=i.id WHERE i.id=$2`, use, id.ID).Scan(&closed); err != nil || !closed {
+		t.Fatalf("read credential closure: %v %v", closed, err)
 	}
 }

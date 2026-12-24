@@ -190,8 +190,8 @@ func (store *Store) create(ctx context.Context, input CreateInput, resolver Targ
 		if _, err := protocol.DecodeTapOperationRequestV1(requestJSON); err != nil {
 			return ErrUnavailable
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO tap_operations(id,tap_name,git_remote_url,connection_trust,credential_handoff,target_snapshot_digest,target_snapshot_json,request_digest,request_json,created_by_user_id,created_at,requires_software_manage)
-			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, operationID, input.TapName, remote, ConnectionTrust, CredentialHandoff, snapshotDigest[:], snapshotJSON, requestDigest[:], requestJSON, ownerID, now, needsSoftware); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO tap_operations(id,tap_name,git_remote_url,connection_trust,credential_handoff,target_snapshot_digest,target_snapshot_json,request_digest,request_json,created_by_user_id,created_at,requires_software_manage,agent_use_id)
+			VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`, operationID, input.TapName, remote, ConnectionTrust, CredentialHandoff, snapshotDigest[:], snapshotJSON, requestDigest[:], requestJSON, ownerID, now, needsSoftware, auth.DeliveryUse(input.Agent)); err != nil {
 			return ErrUnavailable
 		}
 		if err := insertTargets(ctx, tx, operationID, locked, now); err != nil {

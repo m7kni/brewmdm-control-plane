@@ -17,3 +17,15 @@ func TestDeliveryAuthorityAcceptsOnlyCommandRights(t *testing.T) {
 		}
 	}
 }
+
+func TestDelegatedDeliveryRequiresCurrentIssuer(t *testing.T) {
+	right := string(authz.MDMRemoteOperations)
+	access := deliveryAccess{authority: &right, inScope: true, person: &auth.DeliveryPrincipal{User: uuid.New(), Role: authz.Admin}}
+	if !access.allowed() {
+		t.Fatal("admin cannot request a remote command")
+	}
+	access.delegated = true
+	if access.allowed() {
+		t.Fatal("delegated access survived loss of issuer authority")
+	}
+}

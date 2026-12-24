@@ -69,6 +69,7 @@ import type {
   OperationDetailV1,
   CaskUpgradePolicy,
   OperationKind,
+  ClosedTap,
   OperationListFilters,
   OperationListSort,
   OperationSummaryV1,
@@ -1670,4 +1671,25 @@ function targetStateTone(
     return 'danger'
   if (state === 'cancelled' || state === 'expired') return 'warn'
   return 'info'
+}
+
+export function ClosedTaps({
+  items,
+}: {
+  readonly items: readonly ClosedTap[]
+}) {
+  if (items.length === 0) return null
+  return (
+    <section>
+      <h3>Recently closed taps</h3>
+      <ul>
+        {items.map((tap) => (
+          <li key={tap.operationId + tap.endpointId}>
+            {tap.tapName} on {tap.endpointId}.{' '}
+            {terminalDispositionPresentation(tap.reason)}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
 }

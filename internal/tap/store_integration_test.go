@@ -16,6 +16,9 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
+	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/command"
 	"github.com/m7kni/brewmdm-control-plane/internal/groups"
 	appschema "github.com/m7kni/brewmdm-control-plane/internal/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
@@ -812,5 +815,93 @@ func TestTapRetryFollowsRequesterAccess(t *testing.T) {
 	}
 	if _, err := s.NextOffer(ctx, binding); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("closed request came back: %v", err)
+	}
+}
+
+func TestTapDeliveryAccessAtLeaseExpiry(t *testing.T) {
+	for _, change := range []string{"software", "scope", "legacyKnown", "legacyNew"} {
+		t.Run(change, func(t *testing.T) {
+			ctx := t.Context()
+			h := startTapSchema(t)
+			s, binding, offer := prepareTapOffer(ctx, t, h)
+			exec := func(sql string, args ...any) {
+				t.Helper()
+				if _, err := h.AdminPool().Exec(ctx, sql, args...); err != nil {
+					t.Fatal(err)
+				}
+			}
+			exec(`UPDATE users SET role='operator' WHERE id=(SELECT created_by_user_id FROM tap_operations WHERE id=$1)`, offer.OperationID)
+			switch change {
+			case "scope":
+				exec(`UPDATE users SET role='admin' WHERE id=(SELECT created_by_user_id FROM tap_operations WHERE id=$1)`, offer.OperationID)
+				exec(`WITH setter AS (INSERT INTO users(role,state) VALUES('owner','active') RETURNING id) INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) SELECT created_by_user_id,(SELECT id FROM setter),now() FROM tap_operations WHERE id=$1`, offer.OperationID)
+			case "legacyKnown", "legacyNew":
+				exec(`UPDATE tap_operations SET requires_software_manage=NULL WHERE id=$1`, offer.OperationID)
+				if change == "legacyKnown" {
+					exec(`INSERT INTO tap_operations(id,tap_name,git_remote_url,connection_trust,credential_handoff,target_snapshot_digest,target_snapshot_json,request_digest,request_json,created_by_user_id,created_at)
+ SELECT gen_random_uuid(),tap_name,git_remote_url,connection_trust,credential_handoff,target_snapshot_digest,target_snapshot_json,sha256(request_digest),request_json,created_by_user_id,created_at-interval '1 minute' FROM tap_operations WHERE id=$1`, offer.OperationID)
+				}
+			}
+			exec(`UPDATE tap_operation_delivery_attempts SET offered_at=now()-interval '3 minutes',lease_expires_at=now()-interval '1 second' WHERE id=$1`, offer.DeliveryAttemptID)
+			if _, err := s.NextOffer(ctx, binding); !errors.Is(err, ErrNotFound) {
+				t.Fatalf("expired: %v", err)
+			}
+			if change == "legacyKnown" {
+				if _, err := s.NextOffer(ctx, binding); err != nil {
+					t.Fatalf("retry known source: %v", err)
+				}
+				return
+			}
+			var closed bool
+			if err := h.AdminPool().QueryRow(ctx, `SELECT closed_reason IS NOT DISTINCT FROM 'requester-ended' FROM tap_operation_targets WHERE operation_id=$1`, offer.OperationID).Scan(&closed); err != nil || !closed {
+				t.Fatalf("closure at expiry: %t %v", closed, err)
+			}
+			// A previous server can still advance its own attempt during handover.
+			exec(`UPDATE tap_operation_targets SET state='offered',current_delivery_attempt_id=$2 WHERE operation_id=$1`, offer.OperationID, offer.DeliveryAttemptID)
+		})
+	}
+}
+
+func TestTapDeliveryCredentialAndOperationsList(t *testing.T) {
+	ctx := t.Context()
+	h := startTapSchema(t)
+	user, sid := seedTapOwner(ctx, t, h)
+	endpoint, key, device := seedTapEndpoint(ctx, t, h, user)
+	seedTapPolicy(ctx, t, h, endpoint, user)
+	token, use := uuid.New(), uuid.New()
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := h.AdminPool().Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO api_tokens(id,name,token_digest,created_by_user_id,created_at,expires_at)
+ VALUES($1,'taps',sha256('fixture'),$2,now(),now()+interval '1 hour')`, token, user)
+	exec(`INSERT INTO api_token_scopes(token_id,scope) VALUES($1,'agent:operations')`, token)
+	exec(`INSERT INTO api_token_audit_events(id,operation,actor_kind,actor_user_id,actor_token_id,subject_token_id,scopes,request_operation,occurred_at)
+ VALUES($1,'use','api-token',$2,$3,$3,ARRAY['agent:operations'],'POST /api/v1/tap-operations',now())`, use, user, token)
+	actor := auth.Session{UserID: user, AgentGrant: &auth.AgentGrant{TokenID: token, UseID: use, Capability: authz.OperationsCreate}}
+	recorder, err := NewPostgresAuditRecorder(audit.NewPostgresAppender())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := NewStore(h.ApplicationPool(), recorder, 16)
+	if _, err := s.Create(auth.WithAdmittedAgent(ctx, actor), CreateInput{OwnerUserID: user, Agent: &actor, IdempotencyDigest: testDigest("tap-create"), RequestFingerprint: testDigest("tap-request"), TapName: "owner/tools", GitRemoteURL: "https://git.example.com/owner/tools.git", TargetEndpointIDs: []string{endpoint}}); err != nil {
+		t.Fatal(err)
+	}
+	exec(`DELETE FROM api_token_scopes WHERE token_id=$1`, token)
+	if _, err := s.NextOffer(ctx, DeviceBinding{EndpointID: endpoint, KeyID: key, SessionID: device}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing scope: %v", err)
+	}
+	list := command.NewStore(h.ApplicationPool())
+	query := command.ListInput{OwnerUserID: user, SessionID: sid, PageItems: 10}
+	page, err := list.List(ctx, query)
+	if err != nil || len(page.ClosedTaps) != 1 || page.ClosedTaps[0].Reason != "requester-ended" || page.ClosedTaps[0].EndpointID != endpoint || page.ClosedTaps[0].TapName != "owner/tools" {
+		t.Fatalf("tap closures=%v err=%v", page.ClosedTaps, err)
+	}
+	exec(`UPDATE users SET role='admin' WHERE id=$1`, user)
+	exec(`WITH setter AS (INSERT INTO users(role,state) VALUES('owner','active') RETURNING id) INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) SELECT $1,id,now() FROM setter`, user)
+	if page, err := list.List(ctx, query); err != nil || len(page.ClosedTaps) != 0 {
+		t.Fatalf("scope changed: closures=%v err=%v", page.ClosedTaps, err)
 	}
 }

@@ -310,6 +310,22 @@ func (service *Store) List(ctx context.Context, input ListInput) (ListResult, er
 				return ErrInvalid
 			}
 		}
+		// Recent tap closures are a separate first-page notice. They do
+		// not consume package rows or move the package cursor.
+		if input.BeforeOperationID == "" && input.Filter.State == "" && input.Filter.Search == "" && input.Filter.From == nil && input.Filter.To == nil {
+			taps, err := tx.Query(ctx, `SELECT o.id::text,t.endpoint_id::text,o.tap_name,t.closed_reason
+ FROM tap_operation_targets t JOIN tap_operations o ON o.id=t.operation_id
+ WHERE t.closed_reason='requester-ended' AND device_scope_admits_endpoint($1,t.endpoint_id)
+ AND ($2::text='' OR t.endpoint_id=NULLIF($2,'')::uuid)
+ ORDER BY o.created_at DESC,t.operation_id,t.endpoint_id LIMIT $3`, actor.UserID, input.Filter.EndpointID, input.PageItems)
+			if err != nil {
+				return ErrUnavailable
+			}
+			result.ClosedTaps, err = pgx.CollectRows(taps, pgx.RowToStructByPos[ClosedTap])
+			if err != nil {
+				return ErrUnavailable
+			}
+		}
 		rows, err := listOperationRows(ctx, queries, filter, query, cursor, int32(input.PageItems+1)) // #nosec G115 -- validOperationReadInput bounds PageItems below MaxInt32.
 		if err != nil {
 			return ErrUnavailable

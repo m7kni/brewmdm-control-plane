@@ -263,7 +263,7 @@ func TestRecoveryLockCustodyLifecycleKeepsPasswordsOutOfEveryDurableCopy(t *test
 	}
 	record(receipt)
 	var raw []byte
-	if err = x.app.QueryRow(ctx, `SELECT raw_payload FROM mdm_commands WHERE command_uuid=$1`, receipt.CommandUUID.String()).Scan(&raw); err != nil || string(raw) != "BREWMDM-SEALED:SetRecoveryLock" {
+	if err = x.app.QueryRow(ctx, `SELECT raw_payload FROM mdm_commands WHERE command_uuid=$1 AND requested_by_user_id=$2 AND request_authority='secret-owner'`, receipt.CommandUUID.String(), owner.UserID).Scan(&raw); err != nil || string(raw) != "BREWMDM-SEALED:SetRecoveryLock" {
 		t.Fatalf("queued body %q err=%v, want the sealed placeholder", raw, err)
 	}
 	if got := x.readiness(t, owner, enrolment); got.RecoveryLock.Credential != recoverylock.CredentialPending || got.RecoveryLock.Ready {

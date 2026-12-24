@@ -570,14 +570,14 @@ func (service *OperatorService) Enable(ctx context.Context, session auth.Session
 			return OperatorResult{}, ErrOperatorUnavailable
 		}
 		commandID, queueID := uuid.New(), uuid.New()
-		if _, err := tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at,requested_by_user_id,request_authority)
- VALUES($1,$2,'DeclarativeManagement',$3,$4,$5,$6)`, commandID, commandUUID.String(), rawPayload, requestedAt.Add(mdmcommand.DefaultCommandTTL), actor, authz.OperationsCreate); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at,requested_by_user_id,request_authority,agent_use_id)
+ VALUES($1,$2,'DeclarativeManagement',$3,$4,$5,$6,$7)`, commandID, commandUUID.String(), rawPayload, requestedAt.Add(mdmcommand.DefaultCommandTTL), actor, authz.OperationsCreate, session.AgentUseID()); err != nil {
 			return OperatorResult{}, classifyOperatorMutation(err)
 		}
 		if err := queries.EnqueueMDMCommandForEnrolment(ctx, mdmdb.EnqueueMDMCommandForEnrolmentParams{QueueID: pgUUID(queueID), EnrolmentID: pgUUID(enrolment), CommandID: pgUUID(commandID), QueuePosition: int64(position)}); err != nil {
 			return OperatorResult{}, classifyOperatorMutation(err)
 		}
-		if err := recordOperatorSyncCoverage(ctx, queries, pgUUID(enrolment), pgUUID(queueID), manifest.DeclarationsToken); err != nil {
+		if err := recordOperatorSyncCoverage(ctx, queries, pgUUID(enrolment), pgUUID(queueID), manifest.DeclarationsToken, newlyEnabled); err != nil {
 			return OperatorResult{}, classifyOperatorMutation(err)
 		}
 		// Settle after the explicit command has its original queue position.
@@ -614,7 +614,7 @@ func (service *OperatorService) Enable(ctx context.Context, session auth.Session
 
 // recordOperatorSyncCoverage runs with the target and queue locked. An
 // explicit command can cover debt without becoming eligible for replacement.
-func recordOperatorSyncCoverage(ctx context.Context, queries *mdmdb.Queries, enrolmentID, queueID pgtype.UUID, token string) error {
+func recordOperatorSyncCoverage(ctx context.Context, queries *mdmdb.Queries, enrolmentID, queueID pgtype.UUID, token string, firstEnable bool) error {
 	pending, err := queries.GetMDMAutomaticDeclarativeSync(ctx, enrolmentID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
@@ -623,103 +623,12 @@ func recordOperatorSyncCoverage(ctx context.Context, queries *mdmdb.Queries, enr
 		return err
 	}
 	return queries.RecordMDMAutomaticDeclarativeSyncCoverage(ctx, mdmdb.RecordMDMAutomaticDeclarativeSyncCoverageParams{
-		EnrolmentID: enrolmentID, AuthenticationGeneration: pending.AuthenticationGeneration, QueueID: queueID, DeclarationsToken: token, IsAutomatic: false,
+		EnrolmentID: enrolmentID, AuthenticationGeneration: pending.AuthenticationGeneration, QueueID: queueID, DeclarationsToken: token, IsAutomatic: false, FirstEnable: firstEnable,
 	})
 }
 
-// queueManifestSync services automatic sync debt after the final manifest is
-// stored. Coverage does not give settlement ownership of the command.
 func queueManifestSync(ctx context.Context, queries *mdmdb.Queries, enrolmentID pgtype.UUID, oweSync bool) error {
-	if _, err := queries.LockMDMEnrolmentQueuePosition(ctx, enrolmentID); errors.Is(err, pgx.ErrNoRows) {
-		return nil
-	} else if err != nil {
-		return err
-	}
-	pending, err := queries.GetMDMAutomaticDeclarativeSync(ctx, enrolmentID)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if !oweSync && (!pending.QueueID.Valid || pending.Observed) {
-		return nil
-	}
-	target, err := validationtarget.Read(ctx, queries, fromPGUUIDValue(enrolmentID))
-	if err != nil {
-		return err
-	}
-	if mdmschema.Validate(mdmschema.FamilyCommand, "DeclarativeManagement", target) != nil || mdmschema.ValidateKey(mdmschema.FamilyCommand, "DeclarativeManagement", "Data", target) != nil {
-		return nil
-	}
-	manifest, err := queries.GetMDMEnrolmentDeclarationManifest(ctx, enrolmentID)
-	if err != nil {
-		return err
-	}
-	// An ACK covers the token we sent, not a later manifest that the same
-	// generation has not been told about. Keep the old command as evidence.
-	if !oweSync && pending.QueueState == "acknowledged" && pending.DeclarationsToken == manifest.DeclarationsToken {
-		// Close this duty now, rather than reviving it when a later, unrelated
-		// evaluation changes the token without asking to send a sync.
-		return queries.ObserveMDMAutomaticDeclarativeSync(ctx, enrolmentID)
-	}
-	var coverage pgtype.UUID
-	if pending.AuthenticationGeneration.Valid {
-		var trackedQueueID pgtype.UUID
-		if !oweSync {
-			trackedQueueID = pending.QueueID // Follow an already adopted command after delivery.
-		}
-		coverage, err = queries.FindMDMAutomaticDeclarativeSyncCoverage(ctx, mdmdb.FindMDMAutomaticDeclarativeSyncCoverageParams{
-			EnrolmentID: enrolmentID, AuthenticationGeneration: pending.AuthenticationGeneration, DeclarationsToken: manifest.DeclarationsToken, TrackedQueueID: trackedQueueID,
-		})
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return err
-		}
-	}
-	if !coverage.Valid && !oweSync && pending.Unexpired && pending.DeclarationsToken == manifest.DeclarationsToken &&
-		(pending.QueueState == "parked" || pending.QueueState == "failed") {
-		return nil // Let the current command lifetime bound sweep retries.
-	}
-	if coverage.Valid && coverage == pending.QueueID && !pending.Observed {
-		return nil
-	}
-	if pending.QueueID.Valid && pending.QueueID != coverage && pending.QueueState == "queued" {
-		if err := queries.RemoveUnsentMDMAutomaticDeclarativeSync(ctx, mdmdb.RemoveUnsentMDMAutomaticDeclarativeSyncParams{EnrolmentID: enrolmentID, AuthenticationGeneration: pending.AuthenticationGeneration}); err != nil {
-			return err
-		}
-	}
-	if coverage.Valid {
-		// This may be an earlier token's still-retryable NotNow command. Move
-		// the debt pointer back without rewriting its command or result history.
-		return queries.RecordMDMAutomaticDeclarativeSync(ctx, mdmdb.RecordMDMAutomaticDeclarativeSyncParams{EnrolmentID: enrolmentID, AuthenticationGeneration: pending.AuthenticationGeneration, QueueID: coverage, DeclarationsToken: manifest.DeclarationsToken})
-	}
-	now := time.Now().UTC()
-	commandUUID := uuid.New()
-	rawPayload, err := declarativeManagementCommand(commandUUID.String(), manifest.DeclarationsToken, now)
-	if err != nil {
-		return err
-	}
-	position, err := queries.NextMDMQueuePosition(ctx, enrolmentID)
-	if err != nil {
-		return err
-	}
-	commandID := pgUUID(uuid.New())
-	if err := queries.EnqueueMDMCommand(ctx, mdmdb.EnqueueMDMCommandParams{CommandID: commandID, CommandUuid: commandUUID.String(), RequestType: "DeclarativeManagement", RawPayload: rawPayload, ExpiresAt: operatorPGTime(now.Add(mdmcommand.DefaultCommandTTL))}); err != nil {
-		return err
-	}
-	queueID := pgUUID(uuid.New())
-	if err := queries.EnqueueMDMCommandForEnrolment(ctx, mdmdb.EnqueueMDMCommandForEnrolmentParams{QueueID: queueID, EnrolmentID: enrolmentID, CommandID: commandID, QueuePosition: int64(position)}); err != nil {
-		return err
-	}
-	if !pending.AuthenticationGeneration.Valid {
-		return nil
-	}
-	if err := queries.RecordMDMAutomaticDeclarativeSyncCoverage(ctx, mdmdb.RecordMDMAutomaticDeclarativeSyncCoverageParams{
-		EnrolmentID: enrolmentID, AuthenticationGeneration: pending.AuthenticationGeneration, QueueID: queueID, DeclarationsToken: manifest.DeclarationsToken, IsAutomatic: true,
-	}); err != nil {
-		return err
-	}
-	return queries.RecordMDMAutomaticDeclarativeSync(ctx, mdmdb.RecordMDMAutomaticDeclarativeSyncParams{EnrolmentID: enrolmentID, AuthenticationGeneration: pending.AuthenticationGeneration, QueueID: queueID, DeclarationsToken: manifest.DeclarationsToken})
+	return mdmcommand.QueueManifestSync(ctx, queries, enrolmentID, oweSync)
 }
 
 // QueueOwedSyncTx asks an active enrolment to synchronise when its current
@@ -839,14 +748,14 @@ func (service *OperatorService) runSync(ctx context.Context, actor, sessionID, e
 			return ErrOperatorUnavailable
 		}
 		commandID, queueID := uuid.New(), uuid.New()
-		if _, err := tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at,requested_by_user_id,request_authority)
- VALUES($1,$2,'DeclarativeManagement',$3,$4,$5,$6)`, commandID, commandUUID.String(), rawPayload, requestedAt.Add(mdmcommand.DefaultCommandTTL), actor, authz.MDMRemoteOperations); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at,requested_by_user_id,request_authority,agent_use_id)
+ VALUES($1,$2,'DeclarativeManagement',$3,$4,$5,$6,$7)`, commandID, commandUUID.String(), rawPayload, requestedAt.Add(mdmcommand.DefaultCommandTTL), actor, authz.MDMRemoteOperations, auth.AdmittedUse(ctx)); err != nil {
 			return classifyOperatorMutation(err)
 		}
 		if err := queries.EnqueueMDMCommandForEnrolment(ctx, mdmdb.EnqueueMDMCommandForEnrolmentParams{QueueID: pgUUID(queueID), EnrolmentID: pgUUID(enrolment), CommandID: pgUUID(commandID), QueuePosition: int64(position)}); err != nil {
 			return classifyOperatorMutation(err)
 		}
-		if err := recordOperatorSyncCoverage(ctx, queries, pgUUID(enrolment), pgUUID(queueID), manifest.DeclarationsToken); err != nil {
+		if err := recordOperatorSyncCoverage(ctx, queries, pgUUID(enrolment), pgUUID(queueID), manifest.DeclarationsToken, false); err != nil {
 			return classifyOperatorMutation(err)
 		}
 		entry, err := audit.NewMDMDeclarativeSyncRequested(actor.String(), enrolment.String(), commandUUID.String(), manifest.DeclarationsToken, requestedAt)

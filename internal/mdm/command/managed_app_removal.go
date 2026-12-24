@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/customattribute"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
@@ -473,7 +474,7 @@ func QueueManagedAppRemoval(ctx context.Context, tx pgx.Tx, scope *mdm.TargetMut
 		if actor == uuid.Nil {
 			return uuid.Nil, ErrManagedAppRemovalIneligible
 		}
-		owner = appRequester{user: &actor, right: "assignment-removal"}
+		owner = appRequester{user: &actor, right: "assignment-removal", use: auth.AdmittedUse(ctx)}
 	}
 	commandID, queueID, err := enqueueAppRemovalCommand(ctx, tx, enrolment, at.Add(DefaultCommandTTL), managedAppList, managedAppQuery(target, bundle), owner)
 	if err != nil {
@@ -572,8 +573,8 @@ func queueAppRemovalSet(ctx context.Context, tx pgx.Tx, scope *mdm.TargetMutatio
 		payloads, positions = append(payloads, raw), append(positions, last[exit.Enrolment])
 		members, bundles, generations = append(members, exit.Enrolment), append(bundles, exit.Bundle), append(generations, target.generation)
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at,requested_by_user_id,request_authority)
- SELECT command.id,command.wire::text,$4::text,command.payload,$5::timestamptz,$6,CASE WHEN $6::uuid IS NOT NULL THEN $7::text END FROM unnest($1::uuid[],$2::uuid[],$3::bytea[]) AS command(id,wire,payload)`, commands, wires, payloads, managedAppList, at.Add(DefaultCommandTTL), actor, authz.DeviceDestructive); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at,requested_by_user_id,request_authority,agent_use_id)
+ SELECT command.id,command.wire::text,$4::text,command.payload,$5::timestamptz,$6,CASE WHEN $6::uuid IS NOT NULL THEN $7::text END, CASE WHEN $6::uuid IS NOT NULL THEN $8::uuid END FROM unnest($1::uuid[],$2::uuid[],$3::bytea[]) AS command(id,wire,payload)`, commands, wires, payloads, managedAppList, at.Add(DefaultCommandTTL), actor, authz.DeviceDestructive, auth.AdmittedUse(ctx)); err != nil {
 		return nil, err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO mdm_enrolment_queue(id,enrolment_id,command_id,queue_position,state)
@@ -612,6 +613,7 @@ func appRemovalPayload(request string, payload map[string]any) (uuid.UUID, []byt
 type appRequester struct {
 	user  *uuid.UUID
 	right string
+	use   uuid.NullUUID
 }
 
 func enqueueAppRemovalCommand(ctx context.Context, tx pgx.Tx, enrolment uuid.UUID, expires time.Time, request string, payload map[string]any, owner appRequester) (uuid.UUID, uuid.UUID, error) {
@@ -625,8 +627,8 @@ func enqueueAppRemovalCommand(ctx context.Context, tx pgx.Tx, enrolment uuid.UUI
 	if err != nil {
 		return uuid.Nil, uuid.Nil, err
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at,requested_by_user_id,request_authority)
- VALUES($1,$2,$3,$4,$5,$6,CASE WHEN $6::uuid IS NOT NULL THEN $7::text END)`, id, wireID.String(), request, raw, expires, owner.user, owner.right); err != nil {
+	if _, err = tx.Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at,requested_by_user_id,request_authority,agent_use_id)
+ VALUES($1,$2,$3,$4,$5,$6,CASE WHEN $6::uuid IS NOT NULL THEN $7::text END,$8)`, id, wireID.String(), request, raw, expires, owner.user, owner.right, owner.use); err != nil {
 		return uuid.Nil, uuid.Nil, err
 	}
 	err = queries.EnqueueMDMCommandForEnrolment(ctx, mdmdb.EnqueueMDMCommandForEnrolmentParams{QueueID: toPGUUID(queueID), EnrolmentID: toPGUUID(enrolment), CommandID: toPGUUID(id), QueuePosition: int64(position)})
@@ -639,9 +641,9 @@ func (queue *PostgresQueue) settleAppRemovalCheck(ctx context.Context, tx pgx.Tx
 	var expires time.Time
 	var automatic, dynamic bool
 	var owner appRequester
-	err := tx.QueryRow(ctx, `SELECT a.bundle_identifier,a.authentication_generation,c.expires_at,a.request_id::text=c.command_uuid,a.dynamic_group_id IS NOT NULL,c.requested_by_user_id,coalesce(c.request_authority,'')
+	err := tx.QueryRow(ctx, `SELECT a.bundle_identifier,a.authentication_generation,c.expires_at,a.request_id::text=c.command_uuid,a.dynamic_group_id IS NOT NULL,c.requested_by_user_id,coalesce(c.request_authority,''),c.agent_use_id
  FROM mdm_managed_app_removal_checks a JOIN mdm_enrolment_queue q ON q.id=a.queue_id
- JOIN mdm_commands c ON c.id=q.command_id WHERE q.id=$1 AND q.enrolment_id=$2`, checkID, enrolment).Scan(&bundle, &generation, &expires, &automatic, &dynamic, &owner.user, &owner.right)
+ JOIN mdm_commands c ON c.id=q.command_id WHERE q.id=$1 AND q.enrolment_id=$2`, checkID, enrolment).Scan(&bundle, &generation, &expires, &automatic, &dynamic, &owner.user, &owner.right, &owner.use)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil // An ordinary inventory request, not an uninstall.
 	}

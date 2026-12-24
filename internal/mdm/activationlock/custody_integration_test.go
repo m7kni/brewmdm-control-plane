@@ -440,7 +440,7 @@ func TestPolicyRequiresEscrowBeforeAllowingUserActivationLock(t *testing.T) {
 		t.Fatalf("allow=%+v err=%v", allow, err)
 	}
 	var wire []byte
-	if err = f.h.MigrationPool().QueryRow(ctx, `SELECT raw_payload FROM mdm_commands WHERE command_uuid=$1`, allow.CommandUUID.String()).Scan(&wire); err != nil {
+	if err = f.h.MigrationPool().QueryRow(ctx, `SELECT raw_payload FROM mdm_commands WHERE command_uuid=$1 AND requested_by_user_id=$2 AND request_authority='secret-owner'`, allow.CommandUUID.String(), f.owner.UserID).Scan(&wire); err != nil {
 		t.Fatal(err)
 	}
 	var payload struct {

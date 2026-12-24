@@ -53,7 +53,7 @@ func RequireInstallAuthority(ctx context.Context, tx pgx.Tx, agent *auth.Session
 // already. It reports whether that right was required. The caller has
 // already checked operations.create.
 func RequireTapAuthority(ctx context.Context, tx pgx.Tx, agent *auth.Session, owner, session uuid.UUID, now time.Time, name, remote string, endpoints []uuid.UUID) (bool, error) {
-	setUp, err := tapSetUp(ctx, tx, name, remote, endpoints)
+	setUp, err := TapSetUp(ctx, tx, name, remote, endpoints, uuid.Nil)
 	if err != nil || setUp {
 		return false, err
 	}
@@ -103,19 +103,20 @@ AND NOT EXISTS(SELECT 1 FROM tap_operation_targets target JOIN tap_operations op
 	}
 	// GitHub serves one repository with and without the suffix.
 	for _, candidate := range []string{remote, remote + ".git"} {
-		if setUp, err := tapSetUp(ctx, tx, identity, candidate, missing); err != nil || setUp {
+		if setUp, err := TapSetUp(ctx, tx, identity, candidate, missing, uuid.Nil); err != nil || setUp {
 			return false, err
 		}
 	}
 	return true, nil
 }
 
-// tapSetUp reports whether a tap is already set up with exactly this remote for
+// TapSetUp reports whether a tap is already set up with exactly this remote for
 // every endpoint. A tap is its name and its remote together, so a known name
 // with another remote is a new tap. One is set up when it is a tap Homebrew
 // itself provides, when the newest tap operation for its name used this remote,
 // or when the policy selected for each endpoint trusts it with this remote.
-func tapSetUp(ctx context.Context, tx pgx.Tx, name, remote string, endpoints []uuid.UUID) (bool, error) {
+// Exclude the operation being checked so it cannot authorise itself.
+func TapSetUp(ctx context.Context, tx pgx.Tx, name, remote string, endpoints []uuid.UUID, exclude uuid.UUID) (bool, error) {
 	identity, ok := taptrust.CanonicalIdentity(name)
 	if !ok || len(endpoints) == 0 {
 		return false, nil
@@ -124,8 +125,8 @@ func tapSetUp(ctx context.Context, tx pgx.Tx, name, remote string, endpoints []u
 		return true, nil
 	}
 	var newest string
-	err := tx.QueryRow(ctx, `SELECT git_remote_url FROM tap_operations WHERE lower(tap_name)=ANY($1::text[])
-ORDER BY created_at DESC,id DESC LIMIT 1`, tapNames(identity)).Scan(&newest)
+	err := tx.QueryRow(ctx, `SELECT git_remote_url FROM tap_operations WHERE lower(tap_name)=ANY($1::text[]) AND id<>$2
+ORDER BY created_at DESC,id DESC LIMIT 1`, tapNames(identity), exclude).Scan(&newest)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return false, err
 	}
