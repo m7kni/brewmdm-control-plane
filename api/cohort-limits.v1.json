@@ -13,5 +13,7 @@
   "reasonUtf8Bytes": 4096,
   "operationTimeoutSeconds": 30,
   "lockTimeoutMilliseconds": 2000,
-  "cleanupItems": 1000
+  "cleanupItems": 1000,
+  "groupLayerPriorityMinimum": -2147483648,
+  "groupLayerPriorityMaximum": 2147483647
 }

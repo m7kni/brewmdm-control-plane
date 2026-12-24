@@ -23,8 +23,10 @@ type Progress =
 // selector in its own right and needs no membership read.
 export function ProfileImportTarget({
   disabled,
+  onTargets,
   onChange,
 }: {
+  readonly onTargets: (targets: ImportTargets) => void
   readonly disabled: boolean
   readonly onChange: (target: ResolvedImportTarget) => void
 }) {
@@ -37,7 +39,10 @@ export function ProfileImportTarget({
     let live = true
     loadImportTargets(owner, groups)
       .then((value) => {
-        if (live) setTargets(value)
+        if (live) {
+          setTargets(value)
+          onTargets(value)
+        }
       })
       .catch(() => {
         if (live) setLoadFailed(true)
@@ -45,7 +50,7 @@ export function ProfileImportTarget({
     return () => {
       live = false
     }
-  }, [])
+  }, [onTargets])
 
   const choose = (key: string) => {
     const mine = ++request.current

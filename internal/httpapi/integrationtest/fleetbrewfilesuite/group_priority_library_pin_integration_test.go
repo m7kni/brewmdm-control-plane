@@ -3,6 +3,7 @@ package fleetbrewfilesuite
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -93,6 +94,16 @@ func TestBearerGroupPriorityReadAndCheckedLibraryPin(t *testing.T) {
 	// The write without a revision stays unconditional.
 	expectCheckedHTTP(t, setPriority(`{"priority":25}`, "checked-priority-plain-01"), http.StatusOK, `"priority":25,"priorityRevision":3`)
 	wantPriority(25, 3)
+
+	expectCheckedHTTP(t, setPriority(fmt.Sprintf(`{"priority":%d}`, math.MinInt32), "priority-minimum-fixture"), http.StatusOK, "")
+	wantPriority(math.MinInt32, 4)
+	expectCheckedHTTP(t, setPriority(fmt.Sprintf(`{"priority":%d}`, math.MaxInt32), "priority-maximum-fixture"), http.StatusOK, "")
+	wantPriority(math.MaxInt32, 5)
+	before = kit.snapshot("mdm_layer_group_priorities", "mdm_layer_group_priority_revisions", "mdm_layer_triggers")
+	for _, outside := range []int64{math.MinInt32 - 1, math.MaxInt32 + 1} {
+		expectCheckedHTTP(t, setPriority(fmt.Sprintf(`{"priority":%d}`, outside), "priority-outside-fixture"), http.StatusUnprocessableEntity, "invalid-layer-request")
+	}
+	kit.unchanged(before)
 
 	profile, newer := seedCheckedLibraryPair(t, kit)
 	copyID := uuid.New()

@@ -142,6 +142,13 @@ func canonicalLayerPrioritySpec(v any) (layerPrioritySpec, error) {
 	if _, err := object(v, []string{"name", "group", "priority"}); err != nil || decodeValue(v, &spec) != nil || display(spec.Name, "") != nil || !spec.Group.valid() {
 		return layerPrioritySpec{}, invalid()
 	}
+	limits, err := adminapi.CohortLimitsV1()
+	if err != nil {
+		return layerPrioritySpec{}, failure("unavailable")
+	}
+	if !limits.AllowsGroupLayerPriority(int(spec.Priority)) {
+		return layerPrioritySpec{}, invalid()
+	}
 	return spec, nil
 }
 
