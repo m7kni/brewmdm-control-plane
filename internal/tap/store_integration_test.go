@@ -819,7 +819,7 @@ func TestTapRetryFollowsRequesterAccess(t *testing.T) {
 }
 
 func TestTapDeliveryAccessAtLeaseExpiry(t *testing.T) {
-	for _, change := range []string{"software", "scope", "legacyKnown", "legacyNew"} {
+	for _, change := range []string{"software", "scope", "legacyKnown", "legacyNew", "legacyUnsent"} {
 		t.Run(change, func(t *testing.T) {
 			ctx := t.Context()
 			h := startTapSchema(t)
@@ -835,11 +835,19 @@ func TestTapDeliveryAccessAtLeaseExpiry(t *testing.T) {
 			case "scope":
 				exec(`UPDATE users SET role='admin' WHERE id=(SELECT created_by_user_id FROM tap_operations WHERE id=$1)`, offer.OperationID)
 				exec(`WITH setter AS (INSERT INTO users(role,state) VALUES('owner','active') RETURNING id) INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) SELECT created_by_user_id,(SELECT id FROM setter),now() FROM tap_operations WHERE id=$1`, offer.OperationID)
-			case "legacyKnown", "legacyNew":
+			case "legacyKnown", "legacyNew", "legacyUnsent":
 				exec(`UPDATE tap_operations SET requires_software_manage=NULL WHERE id=$1`, offer.OperationID)
-				if change == "legacyKnown" {
+				if change == "legacyKnown" || change == "legacyUnsent" {
+					prior := uuid.New()
 					exec(`INSERT INTO tap_operations(id,tap_name,git_remote_url,connection_trust,credential_handoff,target_snapshot_digest,target_snapshot_json,request_digest,request_json,created_by_user_id,created_at)
- SELECT gen_random_uuid(),tap_name,git_remote_url,connection_trust,credential_handoff,target_snapshot_digest,target_snapshot_json,sha256(request_digest),request_json,created_by_user_id,created_at-interval '1 minute' FROM tap_operations WHERE id=$1`, offer.OperationID)
+ SELECT $2,tap_name,git_remote_url,connection_trust,credential_handoff,target_snapshot_digest,target_snapshot_json,sha256(request_digest),request_json,created_by_user_id,created_at-interval '1 minute' FROM tap_operations WHERE id=$1`, offer.OperationID, prior)
+					exec(`INSERT INTO tap_operation_targets(operation_id,endpoint_id,active_key_id,active_key_fingerprint,authority_version,policy_effective_revision,policy_envelope_digest,state,created_at)
+ SELECT $2,endpoint_id,active_key_id,active_key_fingerprint,authority_version,policy_effective_revision,policy_envelope_digest,'queued',created_at-interval '1 minute' FROM tap_operation_targets WHERE operation_id=$1`, offer.OperationID, prior)
+					if change == "legacyKnown" {
+						exec(`INSERT INTO tap_operation_delivery_attempts(id,operation_id,endpoint_id,offer_digest,offer_json,state,offered_at,lease_expires_at)
+ SELECT gen_random_uuid(),$2,endpoint_id,offer_digest,offer_json,'lease-lost',offered_at-interval '6 minutes',offered_at-interval '4 minutes' FROM tap_operation_delivery_attempts WHERE operation_id=$1`, offer.OperationID, prior)
+					}
+
 				}
 			}
 			exec(`UPDATE tap_operation_delivery_attempts SET offered_at=now()-interval '3 minutes',lease_expires_at=now()-interval '1 second' WHERE id=$1`, offer.DeliveryAttemptID)
@@ -853,11 +861,14 @@ func TestTapDeliveryAccessAtLeaseExpiry(t *testing.T) {
 				return
 			}
 			var closed bool
-			if err := h.AdminPool().QueryRow(ctx, `SELECT closed_reason IS NOT DISTINCT FROM 'requester-ended' FROM tap_operation_targets WHERE operation_id=$1`, offer.OperationID).Scan(&closed); err != nil || !closed {
+			if err := h.AdminPool().QueryRow(ctx, `SELECT state='failed' AND terminal_at IS NOT NULL AND closed_reason IS NOT DISTINCT FROM 'requester-ended' FROM tap_operation_targets WHERE operation_id=$1`, offer.OperationID).Scan(&closed); err != nil || !closed {
 				t.Fatalf("closure at expiry: %t %v", closed, err)
 			}
-			// A previous server can still advance its own attempt during handover.
-			exec(`UPDATE tap_operation_targets SET state='offered',current_delivery_attempt_id=$2 WHERE operation_id=$1`, offer.OperationID, offer.DeliveryAttemptID)
+			// The previous version selects only queued or offered work.
+			var selectable bool
+			if err := h.AdminPool().QueryRow(ctx, `SELECT EXISTS(SELECT FROM tap_operation_targets WHERE operation_id=$1 AND state IN ('queued','offered'))`, offer.OperationID).Scan(&selectable); err != nil || selectable {
+				t.Fatalf("older writer can select a closed tap: %v", err)
+			}
 		})
 	}
 }
@@ -892,6 +903,10 @@ func TestTapDeliveryCredentialAndOperationsList(t *testing.T) {
 	exec(`DELETE FROM api_token_scopes WHERE token_id=$1`, token)
 	if _, err := s.NextOffer(ctx, DeviceBinding{EndpointID: endpoint, KeyID: key, SessionID: device}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("missing scope: %v", err)
+	}
+	var terminal bool
+	if err := h.AdminPool().QueryRow(ctx, `SELECT state='failed' AND current_delivery_attempt_id IS NULL AND terminal_at IS NOT NULL FROM tap_operation_targets WHERE endpoint_id=$1`, endpoint).Scan(&terminal); err != nil || !terminal {
+		t.Fatalf("unsent closure terminal: %t %v", terminal, err)
 	}
 	list := command.NewStore(h.ApplicationPool())
 	query := command.ListInput{OwnerUserID: user, SessionID: sid, PageItems: 10}

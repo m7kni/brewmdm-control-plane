@@ -324,3 +324,18 @@ func TestIndependentSyncDebtForSameToken(t *testing.T) {
 		}
 	}
 }
+
+func TestOperatorSyncRecordsAdmittedUse(t *testing.T) {
+	f, svc := prepareOperatorSyncFixture(t, false)
+	ctx, actor, use := newOperatorAgentGrant(t, f).admit(t, "POST /api/v1/mdm/enrolments/{enrolmentId}/declarative-sync")
+	actor.AgentGrant.Capability = authz.MDMRemoteOperations
+	result, err := svc.Sync(ctx, actor, f.enrolmentA.String(), "delegated-sync-use")
+	if err != nil {
+		t.Fatal(err)
+	}
+	response := assertSyncResponse(t, f, result, currentSyncToken(t, f))
+	var recorded uuid.UUID
+	if err := f.harness.ApplicationPool().QueryRow(ctx, `SELECT agent_use_id FROM mdm_commands WHERE command_uuid=$1`, response.CommandUUID).Scan(&recorded); err != nil || recorded != use {
+		t.Fatalf("sync use: %v", err)
+	}
+}

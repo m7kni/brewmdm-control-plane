@@ -19,7 +19,7 @@ import (
 func TestIdleRepeatChecksPersonalCommand(t *testing.T) {
 	x := newHarness(t)
 	q := mdmcommand.NewPostgresQueue(x.app).WithSecretMaterialiser(x.materialiser(t))
-	for _, kind := range []string{destructive.CommandDeviceLock, destructive.CommandEraseDevice} {
+	for _, kind := range []string{destructive.CommandDeviceLock, destructive.CommandEraseDevice, destructive.CommandClearPasscode} {
 		t.Run(kind, func(t *testing.T) {
 			actor := x.session(t, "admin")
 			id, _ := x.enrol(t, iPhone)
@@ -160,5 +160,73 @@ func TestIdleRepeatChecksDeliveryCredentialScope(t *testing.T) {
 	x.exec(t, `DELETE FROM api_token_scopes WHERE token_id=$1 AND scope='agent:operations'`, token)
 	if again := x.deliver(t, q, id); again.Command != nil {
 		t.Fatal("earlier grant repeated without its scope")
+	}
+}
+
+func TestLateAnswerRequiresSentRequesterClosure(t *testing.T) {
+	x := newHarness(t)
+	q := mdmcommand.NewPostgresQueue(x.app)
+	for _, sent := range []bool{true, false} {
+		id, _ := x.enrol(t, mac)
+		wire := uuid.NewString()
+		if err := q.Enqueue(t.Context(), mdmcommand.QueueCommand{EnrolmentID: id, UUID: wire, RequestType: "SecurityInfo", Raw: []byte("<plist/>"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+			t.Fatal(err)
+		}
+		if sent && x.deliver(t, q, id).Command == nil {
+			t.Fatal("first")
+		}
+		x.exec(t, `UPDATE mdm_enrolment_queue SET state='cancelled',closed_reason=CASE WHEN $2 THEN NULL ELSE 'requester-ended' END WHERE enrolment_id=$1`, id, sent)
+		if _, err := q.ReportAndNext(t.Context(), id, mdmcommand.Result{Status: "Acknowledged", CommandUUID: wire, Raw: ackPlist(t, wire)}); err != nil {
+			t.Fatal(err)
+		}
+		var n int
+		if err := x.app.QueryRow(t.Context(), `SELECT count(*) FROM mdm_command_result_history r JOIN mdm_enrolment_queue q ON q.id=r.queue_id WHERE q.enrolment_id=$1`, id).Scan(&n); err != nil || n != 0 {
+			t.Fatalf("sent=%t unexpected history count=%d err=%v", sent, n, err)
+		}
+	}
+}
+
+// ClearPasscode consumes a copy of the channel's TokenUpdate escrow.
+func TestClosedPasscodeCommandPreservesUnlockEscrow(t *testing.T) {
+	for _, expiry := range []bool{false, true} {
+		x := newHarness(t)
+		q := mdmcommand.NewPostgresQueue(x.app).WithSecretMaterialiser(x.materialiser(t))
+		owner, other := x.session(t, "owner"), x.session(t, "owner")
+		id, device := x.enrol(t, iPhone)
+		ctx := t.Context()
+		r, err := x.service.Enqueue(ctx, owner, id, request(destructive.CommandClearPasscode, id), key())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if x.deliver(t, q, id).Command == nil {
+			t.Fatal("no first offer")
+		}
+		x.exec(t, `UPDATE users SET state='disabled',disabled_at=now() WHERE id=$1`, owner.UserID)
+		if x.deliver(t, q, id).Command != nil {
+			t.Fatal("repeat")
+		}
+		if _, err = q.ParkExpired(ctx); err != nil {
+			t.Fatal(err)
+		}
+		next, err := x.service.Enqueue(ctx, other, id, request(destructive.CommandClearPasscode, id), key())
+		if err != nil {
+			t.Fatal(err)
+		}
+		wire := r.CommandUUID.String()
+		if expiry {
+			x.exec(t, `UPDATE mdm_commands SET expires_at=now()-interval '1 minute' WHERE command_uuid=$1`, wire)
+			if _, err = q.ParkExpired(ctx); err != nil {
+				t.Fatal(err)
+			}
+		} else if _, err = q.ReportAndNext(ctx, id, mdmcommand.Result{Status: "Acknowledged", CommandUUID: wire, Raw: ackPlist(t, wire)}); err != nil {
+			t.Fatal(err)
+		}
+		if reply := x.deliver(t, q, id); reply.Command == nil || reply.Command.UUID != next.CommandUUID.String() {
+			t.Fatal("cannot use token for second request")
+		}
+		var held bool
+		if err = x.app.QueryRow(ctx, `SELECT EXISTS(SELECT FROM mdm_device_escrow WHERE device_channel_id=$1 AND token_kind='unlock')`, device).Scan(&held); err != nil || !held {
+			t.Fatalf("escrow: %t %v", held, err)
+		}
 	}
 }

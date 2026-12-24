@@ -8,6 +8,9 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/audit"
+	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/command"
 	"github.com/micromdm/plist"
@@ -143,9 +146,28 @@ VALUES('mdm.managementApp.bundleId',to_jsonb($1::text),1,$2,$3,clock_timestamp()
 		if err != nil || review.Preview == nil || review.Preview.EnrolmentID != phone || review.Preview.BundleIdentifier != managementApp {
 			t.Fatalf("removal preview: %+v %v", review.Preview, err)
 		}
-		result, err := edit(DeviceAssignmentEdit{Confirmation: review.Preview.Confirmation})
+		actor := f.session.UserID
+
+		token, use := uuid.New(), uuid.New()
+		exec(`INSERT INTO api_tokens(id,name,token_digest,created_by_user_id,created_at,expires_at) VALUES($1,'custody request',sha256(uuid_send($1)),$2,now(),now()+interval '1 hour')`, token, actor)
+		exec(`INSERT INTO api_token_scopes(token_id,scope) VALUES($1,'agent:operations'),($1,'agent:device-secrets')`, token)
+		exec(`INSERT INTO api_token_audit_events(id,operation,actor_kind,actor_user_id,actor_token_id,subject_token_id,scopes,request_operation,occurred_at)
+ VALUES($1,'use','api-token',$2,$3,$3,ARRAY['agent:operations'],'POST /test',now())`, use, actor, token)
+		delegated := auth.Session{UserID: actor, AgentGrant: &auth.AgentGrant{TokenID: token, UseID: use, Capability: authz.OperationsCreate}}
+		ctx := audit.WithAgentUse(auth.WithAdmittedAgent(t.Context(), delegated), use)
+
+		if !lateDirect {
+			ctx, delegated = f.ctx, f.session
+		}
+		result, err := f.service.EditDeviceAssignment(ctx, delegated, f.uid, asset, phone, DeviceAssignmentEdit{Confirmation: review.Preview.Confirmation})
 		if err != nil || result.Receipt == nil || result.Receipt.ChecksQueued != 1 {
 			t.Fatalf("removal confirmation: %+v %v", result.Receipt, err)
+		}
+		if lateDirect {
+			var seen bool
+			if err := f.h.ApplicationPool().QueryRow(ctx, `SELECT EXISTS(SELECT FROM mdm_commands c JOIN mdm_enrolment_queue q ON c.id=q.command_id WHERE q.enrolment_id=$1 AND c.request_type='ManagedApplicationList' AND c.agent_use_id=$2)`, phone, use).Scan(&seen); err != nil || !seen {
+				t.Fatalf("management check credential: %t %v", seen, err)
+			}
 		}
 		removed(phone, lateDirect)
 	})

@@ -1008,3 +1008,70 @@ func TestRecoveryLockRefusesTheUserChannelEnrolmentID(t *testing.T) {
 		t.Fatalf("user-channel refusals effects %v -> %v", before, after)
 	}
 }
+
+func TestClosedRecoveryChangeWaitsForDevice(t *testing.T) {
+	for _, expiry := range []bool{false, true} {
+		x := newHarness(t)
+		owner, other := x.session(t, "owner"), x.session(t, "owner")
+		id, _ := x.enrol(t, appleSiliconMac)
+		set := func(who auth.Session) (recoverylock.Receipt, error) {
+			return x.service.RequestChange(t.Context(), who, id, change(recoverylock.OperationSet), key())
+		}
+		r, err := set(owner)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if x.deliver(t, id).Command == nil {
+			t.Fatal("no set")
+		}
+		x.exec(t, `UPDATE users SET state='disabled',disabled_at=now() WHERE id=$1`, owner.UserID)
+		if x.deliver(t, id).Command != nil {
+			t.Fatal("repeat")
+		}
+		if _, err := x.queue.ParkExpired(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		// RequestChange runs custody settlement before deciding on a second change.
+		if _, err := set(other); !errors.Is(err, recoverylock.ErrConflict) {
+			t.Fatalf("second change: %v", err)
+		}
+		if expiry {
+			x.exec(t, `UPDATE mdm_commands SET expires_at=clock_timestamp()-interval '1 minute' WHERE command_uuid=$1`, r.CommandUUID.String())
+			if got := x.readiness(t, other, id).RecoveryLock; got.Ready || got.Credential != recoverylock.CredentialUncertain {
+				t.Fatalf("expired: %+v", got)
+			}
+			continue
+		}
+		next := x.answer(t, id, r.CommandUUID.String(), "Acknowledged", nil)
+		if next.Command == nil || next.Command.RequestType != "VerifyRecoveryLock" {
+			t.Fatal("missing verification")
+		}
+		x.answer(t, id, next.Command.UUID, "Acknowledged", map[string]any{"PasswordVerified": true})
+		if got := x.state(t, r.CredentialID); got != recoverylock.StateCurrent {
+			t.Fatalf("late: %s", got)
+		}
+	}
+}
+
+func TestRecoveryChangeRecordsAdmittedUse(t *testing.T) {
+	x := newHarness(t)
+	actor := x.session(t, "owner").UserID
+	id, _ := x.enrol(t, appleSiliconMac)
+
+	token, use := uuid.New(), uuid.New()
+	x.exec(t, `INSERT INTO api_tokens(id,name,token_digest,created_by_user_id,created_at,expires_at) VALUES($1,'custody request',sha256(uuid_send($1)),$2,now(),now()+interval '1 hour')`, token, actor)
+	x.exec(t, `INSERT INTO api_token_scopes(token_id,scope) VALUES($1,'agent:operations'),($1,'agent:device-secrets')`, token)
+	x.exec(t, `INSERT INTO api_token_audit_events(id,operation,actor_kind,actor_user_id,actor_token_id,subject_token_id,scopes,request_operation,occurred_at)
+ VALUES($1,'use','api-token',$2,$3,$3,ARRAY['agent:operations'],'POST /test',now())`, use, actor, token)
+	delegated := auth.Session{UserID: actor, AgentGrant: &auth.AgentGrant{TokenID: token, UseID: use}}
+	ctx := audit.WithAgentUse(auth.WithAdmittedAgent(t.Context(), delegated), use)
+
+	r, err := x.service.RequestChange(ctx, delegated, id, change(recoverylock.OperationSet), key())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var recorded uuid.UUID
+	if err := x.app.QueryRow(ctx, `SELECT agent_use_id FROM mdm_commands WHERE command_uuid=$1`, r.CommandUUID.String()).Scan(&recorded); err != nil || recorded != use {
+		t.Fatalf("recorded credential: %v", err)
+	}
+}

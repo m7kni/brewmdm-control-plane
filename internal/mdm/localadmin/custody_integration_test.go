@@ -881,3 +881,43 @@ func TestADEPrimaryAccountWithAndWithoutManagedAdministrator(t *testing.T) {
 		}
 	}
 }
+
+func TestClosedAdminChangeWaitsForDevice(t *testing.T) {
+	for _, expiry := range []bool{false, true} {
+		x := newHarness(t)
+		owner, other := x.session(t, "owner"), x.session(t, "owner")
+		id, _ := x.created(t, owner)
+		x.reportAccounts(t, id, "fleetadmin")
+		rotate := func(who auth.Session) (localadmin.Receipt, error) {
+			return x.service.RequestRotation(t.Context(), who, id, "local-admin-"+uuid.NewString())
+		}
+		r, err := rotate(owner)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if x.deliver(t, id).Command == nil {
+			t.Fatal("no rotation")
+		}
+		x.exec(t, `UPDATE users SET state='disabled',disabled_at=now() WHERE id=$1`, owner.UserID)
+		if x.deliver(t, id).Command != nil {
+			t.Fatal("repeat")
+		}
+		if _, err := x.service.SweepRotations(t.Context(), time.Now().UTC()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := rotate(other); err == nil {
+			t.Fatal("second rotation accepted")
+		}
+		if expiry {
+			x.exec(t, `UPDATE mdm_commands SET expires_at=clock_timestamp()-interval '1 minute' WHERE command_uuid=$1`, r.CommandUUID.String())
+			if c, ok := credentialState(x.status(t, other, id), r.CredentialID); !ok || c.State != localadmin.StateUncertain {
+				t.Fatalf("expired: %s", c.State)
+			}
+			continue
+		}
+		x.answer(t, id, r.CommandUUID.String(), "Acknowledged")
+		if c, ok := credentialState(x.status(t, other, id), r.CredentialID); !ok || c.State != localadmin.StateCurrent {
+			t.Fatalf("late: %s", c.State)
+		}
+	}
+}

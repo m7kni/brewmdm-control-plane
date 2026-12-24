@@ -1094,3 +1094,73 @@ func TestClosedRotationAcceptsOneLateEscrow(t *testing.T) {
 		t.Fatalf("candidates=%d state=%s err=%v", count, x.rotationState(receipt.RotationID), err)
 	}
 }
+
+func TestClosedRotationStaysBoundThroughSweep(t *testing.T) {
+	for _, expiry := range []bool{false, true} {
+		x := newHarness(t)
+		x.enrol(8191)
+		x.escrowed()
+		owner, session := x.session("owner", 0)
+		receipt, err := x.request(owner, session, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if first := x.deliver(x.queue); first.Command == nil {
+			t.Fatal("no rotation")
+		}
+		x.exec(`UPDATE users SET state='disabled',disabled_at=now() WHERE id=$1`, owner)
+		if x.deliver(x.queue).Command != nil {
+			t.Fatal("repeat")
+		}
+		sweep := func() {
+			t.Helper()
+			if _, err := rotation.Sweep(x.ctx, x.h.ApplicationPool(), 16); err != nil {
+				t.Fatal(err)
+			}
+		}
+		sweep()
+		if v := x.verdict(); v.Recoverable || v.State != "rotation_unknown_outcome" {
+			t.Errorf("closed verdict %s recoverable=%t", v.State, v.Recoverable)
+		}
+		other, sid := x.session("owner", 0)
+		if _, err := x.request(other, sid, true); !errors.Is(err, rotation.ErrConflict) {
+			t.Fatalf("other rotation: %v", err)
+		}
+		if expiry {
+			x.exec(`UPDATE mdm_commands SET expires_at=clock_timestamp()-interval '1 minute' WHERE command_uuid=$1`, receipt.CommandUUID.String())
+			sweep()
+			if got := x.rotationState(receipt.RotationID); got != "unknown_outcome" {
+				t.Fatalf("expired: %s", got)
+			}
+		}
+		x.answer(receipt.CommandUUID.String(), "Acknowledged", map[string]any{"RotateResult": map[string]any{"EncryptedNewRecoveryKey": syntheticCMS(t, x.cert, []byte(newPRK))}})
+		if got := x.rotationState(receipt.RotationID); got != "awaiting_confirmation" {
+			t.Fatalf("late: %s", got)
+		}
+	}
+}
+
+func TestRotationRecordsAdmittedUse(t *testing.T) {
+	x := newHarness(t)
+	x.enrol(8191)
+	x.escrowed()
+	owner, _ := x.session("owner", 0)
+	actor := owner.String()
+
+	token, use := uuid.New(), uuid.New()
+	x.exec(`INSERT INTO api_tokens(id,name,token_digest,created_by_user_id,created_at,expires_at) VALUES($1,'custody request',sha256(uuid_send($1)),$2,now(),now()+interval '1 hour')`, token, actor)
+	x.exec(`INSERT INTO api_token_scopes(token_id,scope) VALUES($1,'agent:operations'),($1,'agent:device-secrets')`, token)
+	x.exec(`INSERT INTO api_token_audit_events(id,operation,actor_kind,actor_user_id,actor_token_id,subject_token_id,scopes,request_operation,occurred_at)
+ VALUES($1,'use','api-token',$2,$3,$3,ARRAY['agent:operations'],'POST /test',now())`, use, actor, token)
+	delegated := auth.Session{UserID: actor, AgentGrant: &auth.AgentGrant{TokenID: token, UseID: use}}
+	ctx := audit.WithAgentUse(auth.WithAdmittedAgent(t.Context(), delegated), use)
+
+	r, err := rotation.Request(ctx, x.h.ApplicationPool(), true, x.device, owner, uuid.Nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var recorded uuid.UUID
+	if err := x.h.ApplicationPool().QueryRow(ctx, `SELECT agent_use_id FROM mdm_commands WHERE command_uuid=$1`, r.CommandUUID.String()).Scan(&recorded); err != nil || recorded != use {
+		t.Fatalf("recorded credential: %v", err)
+	}
+}

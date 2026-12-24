@@ -314,3 +314,23 @@ func seedProfileQueue(ctx context.Context, t *testing.T, h *testdb.Harness, lega
 	}
 	return enrolment, id
 }
+
+func TestClosedReturnToServiceReleasesHandoff(t *testing.T) {
+	ctx := t.Context()
+	h := startCommandSchema(t)
+	enrolment, wire := seedQueuedRTSErase(ctx, t, h)
+	if _, err := h.MigrationPool().Exec(ctx, `UPDATE mdm_commands c SET requested_by_user_id=h.approved_by,request_authority='native_owner' FROM mdm_rts_successor_handoffs h WHERE h.command_id=c.id AND c.command_uuid=$1`, wire); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.MigrationPool().Exec(ctx, `UPDATE users SET state='disabled',disabled_at=now() WHERE id IN (SELECT approved_by FROM mdm_rts_successor_handoffs)`); err != nil {
+		t.Fatal(err)
+	}
+	q := NewPostgresQueue(h.ApplicationPool())
+	if r, err := q.ReportAndNext(ctx, enrolment, Result{Status: "Idle"}); err != nil || r.Command != nil {
+		t.Fatalf("closed erase: %v", err)
+	}
+	var released bool
+	if err := h.ApplicationPool().QueryRow(ctx, `SELECT h.state='revoked' AND h.terminal_at IS NOT NULL AND q.closed_reason='requester-ended' FROM mdm_rts_successor_handoffs h JOIN mdm_enrolment_queue q USING(command_id) WHERE q.enrolment_id=$1`, enrolment).Scan(&released); err != nil || !released {
+		t.Fatalf("handoff released=%t: %v", released, err)
+	}
+}
