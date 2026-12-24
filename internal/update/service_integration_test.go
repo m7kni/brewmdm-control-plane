@@ -1161,3 +1161,20 @@ func TestServiceStopsAssigningAfterATerminalOutcome(t *testing.T) {
 		})
 	}
 }
+
+func TestAccessGroupRing(t *testing.T) {
+	h := startEndpointUpdateServiceSchema(t)
+	ctx := t.Context()
+	owner := seedUpdateHumanSession(ctx, t, h, authz.Owner)
+	admin := seedUpdateHumanSession(ctx, t, h, authz.Admin)
+	device := seedUpdateDevice(ctx, t, h)
+	s := NewService(h.ApplicationPool(), &updateAuditAppender{delegate: audit.NewPostgresAppender()}, acceptUpdateManifest, acceptUpdateRollback)
+	root := testdb.DeviceAccessGroup(t, h, owner.UserID, admin.UserID, device.id)
+	testdb.SetAccessRule(t, h, owner.UserID, root, `{"predicate":{"fact":"ring","op":"equals","value":"broad"}}`)
+	if err := s.AssignRing(ctx, admin, device.id, RingEarly); !errors.Is(err, ErrForbidden) {
+		t.Errorf("assign ring = %v, want forbidden", err)
+	}
+	if err := s.AssignRing(ctx, owner, device.id, RingEarly); err != nil {
+		t.Fatalf("fleet-wide assignment: %v", err)
+	}
+}

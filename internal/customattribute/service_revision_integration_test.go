@@ -252,3 +252,27 @@ func TestConcurrentPublishesFromOneRevisionCommitExactlyOne(t *testing.T) {
 		t.Fatalf("state after race: %d sets, revision %d; want 2 and 2", sets, revision)
 	}
 }
+
+func TestAccessGroupAdminValues(t *testing.T) {
+	ctx := t.Context()
+	h, s, owner := startRevisionHarness(t)
+	actor := seedSession(ctx, t, h, "admin")
+	device := seedDevice(ctx, t, h, owner)
+	f := definition("Cost")
+	f.AdminSet = true
+	if _, err := s.Create(ctx, owner, 0, []Definition{f}); err != nil {
+		t.Fatal(err)
+	}
+	group := testdb.DeviceAccessGroup(t, h, owner.UserID, actor.UserID, device)
+	testdb.SetAccessRule(t, h, owner.UserID, group, `{"predicate":{"fact":"custom_attribute.`+f.DefinitionID+`","op":"equals","value":"Office"}}`)
+	change := AdminValueChange{SubjectKind: "endpoint", DeviceID: device, DefinitionID: f.DefinitionID, Value: []byte(`"Office"`)}
+	if err := s.SetAdminValue(ctx, actor, change); !errors.Is(err, ErrForbidden) {
+		t.Errorf("set = %v, want forbidden", err)
+	}
+	if err := s.ImportAdminValues(ctx, actor, "subjectKind,deviceId,definitionId,operation,value\nendpoint,"+device+","+f.DefinitionID+",set,Elsewhere\n"); !errors.Is(err, ErrForbidden) {
+		t.Errorf("import = %v, want forbidden", err)
+	}
+	if err := s.SetAdminValue(ctx, owner, change); err != nil {
+		t.Fatal(err)
+	}
+}
