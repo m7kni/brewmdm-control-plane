@@ -21,7 +21,7 @@
   },
   "dependencies": {
     "@m7kni/tokens": "3.0.2",
-    "@m7kni/ui": "3.0.3",
+    "@m7kni/ui": "3.1.1",
     "@phosphor-icons/react": "2.1.10",
     "react": "19.3.1",
     "react-dom": "19.3.1",

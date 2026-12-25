@@ -189,8 +189,8 @@ importers:
         specifier: 3.0.2
         version: 3.0.2
       '@m7kni/ui':
-        specifier: 3.0.3
-        version: 3.0.3(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 3.1.1
+        version: 3.1.1(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@phosphor-icons/react':
         specifier: 2.1.10
         version: 2.1.10(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -312,8 +312,8 @@ packages:
   '@m7kni/tokens@3.0.2':
     resolution: {integrity: sha512-5fG8PFH75jZ8y1Aa5VzbMJoriTeD8FKMzMijrLtubmlfR/Mw6BolTVel9hSPkaIW/I8CM0NvOcW4gJg54iiEiQ==}
 
-  '@m7kni/ui@3.0.3':
-    resolution: {integrity: sha512-wF+zA+xpVeGfyrlAjm4tFVIuRS62IVyTsLNDxxiQ4g+W+ksl8wEQFp9MJD9aC9rGPwkrAIWKtUEaQ0Vo5ShYYA==}
+  '@m7kni/ui@3.1.1':
+    resolution: {integrity: sha512-1/Tza11mbQjmV+KWahB54exUfCyrcWXuxpAGGpTGpV4O2kUbbjk5noLmJU3NSNoKKqL4mX8oyqqW/MmVuZb/ug==}
     peerDependencies:
       react: ^19.0.0
       react-dom: ^19.0.0
@@ -1413,7 +1413,7 @@ snapshots:
 
   '@m7kni/tokens@3.0.2': {}
 
-  '@m7kni/ui@3.0.3(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@m7kni/ui@3.1.1(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       '@base-ui/react': 1.10.0(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@phosphor-icons/react': 2.1.10(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
