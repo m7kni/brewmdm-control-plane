@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { MemoryRouter } from 'react-router'
 import { createServer } from 'vite'
 
 const server = await createServer({
@@ -8,6 +10,10 @@ const server = await createServer({
   server: { middlewareMode: true },
 })
 test.after(() => server.close())
+
+const { CapabilityProvider } = await server.ssrLoadModule(
+  '/src/auth/CapabilityContext.tsx',
+)
 
 const {
   createDeviceLogStreamClient,
@@ -246,25 +252,35 @@ test('DeviceDetailTabContents hides the stream panel without diagnostics.manage 
     compliance: { status: 'not-evaluated' },
   }
 
-  const withoutManage = renderToStaticMarkup(
-    DeviceDetailTabContents({
-      workspace,
-      selectedTab: 'attributes',
-      hasCapability: (capability) => capability === 'endpoint.update.read',
-      onRefresh: async () => {},
-    }),
-  )
+  const renderWithCapabilities = (capabilities) =>
+    renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(
+          CapabilityProvider,
+          {
+            role: 'custom',
+            ownerAuthority: false,
+            deviceDataErasureAuthority: false,
+            sessionIdentity: {},
+            capabilities,
+          },
+          createElement(DeviceDetailTabContents, {
+            workspace,
+            selectedTab: 'attributes',
+            hasCapability: (capability) => capabilities.includes(capability),
+            onRefresh: async () => {},
+          }),
+        ),
+      ),
+    )
+
+  const withoutManage = renderWithCapabilities(['endpoint.update.read'])
   assert.doesNotMatch(withoutManage, /Device log stream/)
   assert.match(withoutManage, /Effective log levels/)
 
-  const withManageOnly = renderToStaticMarkup(
-    DeviceDetailTabContents({
-      workspace,
-      selectedTab: 'attributes',
-      hasCapability: (capability) => capability === 'diagnostics.manage',
-      onRefresh: async () => {},
-    }),
-  )
+  const withManageOnly = renderWithCapabilities(['diagnostics.manage'])
   assert.match(withManageOnly, /Device log stream/)
   assert.doesNotMatch(withManageOnly, /Effective log levels/)
 })

@@ -114,6 +114,8 @@ async function openAttributes(t, capabilities, handlers = {}) {
         body: method === 'PUT' ? request.postDataJSON() : null,
       })
       if (method === 'GET') {
+        const override = handlers.onGet?.(streamRequests.length, configuration)
+        if (override !== undefined) return override(route)
         return route.fulfill({ json: { configuration } })
       }
       if (method === 'PUT') {
@@ -216,14 +218,23 @@ test(
 )
 
 test(
-  'session with diagnostics.manage configures stream state, handles 409 conflicts, and does not poll',
+  'session with diagnostics.manage configures stream state, handles 409 conflicts, serializes refreshes with writes, and does not poll',
   timeout,
   async (t) => {
     let forceConflict = false
+    let holdNextGet = false
+    let pendingGet = null
     const { page, main, streamRequests, recordQueries } = await openAttributes(
       t,
       ['fleet.read', 'diagnostics.manage'],
       {
+        onGet() {
+          if (!holdNextGet) return undefined
+          holdNextGet = false
+          return (route) => {
+            pendingGet = route
+          }
+        },
         onPut() {
           if (!forceConflict) return undefined
           forceConflict = false
@@ -305,6 +316,30 @@ test(
       .click()
     await expect(summary).toContainText('6')
     assert.equal(streamRequests[5].body.expectedRevision, 5)
+
+    holdNextGet = true
+    await main
+      .getByRole('button', { name: 'Refresh stream state', exact: true })
+      .click()
+    await expect.poll(() => pendingGet !== null).toBe(true)
+    await main
+      .getByRole('button', { name: 'Turn off stream', exact: true })
+      .click()
+    await expect(summary).toContainText('Disabled')
+    await expect(summary).toContainText('7')
+    await pendingGet.fulfill({
+      json: {
+        configuration: {
+          state: 'enabled',
+          revision: 6,
+          issuedAt: '2099-01-02T00:00:00Z',
+          expiresAt: '2099-01-02T04:00:00Z',
+        },
+      },
+    })
+    await page.waitForTimeout(100)
+    await expect(summary).toContainText('Disabled')
+    await expect(summary).toContainText('7')
     assert.deepEqual(recordQueries, [])
   },
 )

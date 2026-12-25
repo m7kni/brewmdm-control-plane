@@ -6,7 +6,7 @@ import {
   NativeSelect,
   NativeSelectOption,
 } from '@m7kni/ui'
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
   Button,
   DataEmptyState,
@@ -54,7 +54,10 @@ const streamDurationOptions: readonly {
   { value: '3600', label: '1 hour' },
   { value: '14400', label: '4 hours' },
   { value: '43200', label: '12 hours' },
-  { value: '86400', label: '24 hours' },
+  {
+    value: String(endpointLogStreamMaximumLifetimeSeconds),
+    label: '24 hours',
+  },
 ]
 
 type QueryRangePreset = '1h' | '24h' | '7d' | 'custom'
@@ -139,14 +142,20 @@ export function DeviceLogStreamPanel({
   readonly api?: DeviceLogStreamClient
   readonly now?: () => number
 }) {
-  const [configuration, setConfiguration] =
-    useState<DeviceLogStreamConfiguration | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [loadFailure, setLoadFailure] = useState<ConsoleAPIError | undefined>()
-  const [loadMessage, setLoadMessage] = useState('')
+  const [configState, setConfigState] = useState<{
+    readonly deviceId: string
+    readonly configuration: DeviceLogStreamConfiguration
+  } | null>(null)
+  const [refreshing, setRefreshing] = useState(false)
+  const [loadErrorState, setLoadErrorState] = useState<{
+    readonly deviceId: string
+    readonly failure: ConsoleAPIError | undefined
+    readonly message: string
+  } | null>(null)
   const [configBusy, setConfigBusy] = useState(false)
   const [expiresInSeconds, setExpiresInSeconds] = useState('3600')
-  const [configFeedback, setConfigFeedback] = useState<{
+  const [configFeedbackState, setConfigFeedbackState] = useState<{
+    readonly deviceId: string
     readonly kind: 'status' | 'alert'
     readonly text: string
   } | null>(null)
@@ -163,91 +172,149 @@ export function DeviceLogStreamPanel({
   const [dispositionFilter, setDispositionFilter] = useState('')
   const [queryBusy, setQueryBusy] = useState(false)
   const [queryValidationError, setQueryValidationError] = useState('')
-  const [queryError, setQueryError] = useState<ConsoleAPIError | undefined>()
-  const [queryResult, setQueryResult] =
-    useState<DeviceLogStreamQueryResult | null>(null)
-  const [lastQueriedExactCause, setLastQueriedExactCause] = useState(false)
+  const [queryState, setQueryState] = useState<{
+    readonly deviceId: string
+    readonly result: DeviceLogStreamQueryResult | null
+    readonly error: ConsoleAPIError | undefined
+    readonly exactCause: boolean
+  }>({
+    deviceId,
+    result: null,
+    error: undefined,
+    exactCause: false,
+  })
 
+  const activeScope = useRef({ active: true })
   const configGeneration = useRef(0)
+  const writeInFlight = useRef(false)
   const queryGeneration = useRef(0)
 
-  const loadConfiguration = useCallback(async () => {
-    const generation = ++configGeneration.current
-    setLoading(true)
-    setLoadFailure(undefined)
-    setLoadMessage('')
-    try {
-      const next = await api.getConfiguration(deviceId)
-      if (generation !== configGeneration.current) return
-      setConfiguration(next)
-    } catch (error) {
-      if (generation !== configGeneration.current) return
-      const failure = asConsoleError(error)
-      setLoadFailure(failure)
-      setLoadMessage(
-        failure?.cause.kind === 'http-status' && failure.cause.status === 403
-          ? 'Reading the device log stream requires the diagnostics.manage capability.'
-          : 'The rest of this device view is unchanged.',
-      )
-    } finally {
-      if (generation === configGeneration.current) setLoading(false)
-    }
-  }, [api, deviceId])
+  const configuration =
+    configState?.deviceId === deviceId ? configState.configuration : null
+  const loadError =
+    loadErrorState?.deviceId === deviceId ? loadErrorState : null
+  const configFeedback =
+    configFeedbackState?.deviceId === deviceId ? configFeedbackState : null
+  const queryResult =
+    queryState.deviceId === deviceId ? queryState.result : null
+  const queryError =
+    queryState.deviceId === deviceId ? queryState.error : undefined
+  const lastQueriedExactCause =
+    queryState.deviceId === deviceId ? queryState.exactCause : false
+
+  const [refreshNonce, setRefreshNonce] = useState(0)
 
   useEffect(() => {
-    setConfiguration(null)
-    setConfigFeedback(null)
-    setQueryResult(null)
-    setQueryError(undefined)
-    setQueryValidationError('')
-    void loadConfiguration()
+    const scope = { active: true }
+    activeScope.current = scope
+    if (writeInFlight.current)
+      return () => {
+        scope.active = false
+      }
+    const generation = ++configGeneration.current
+    void (async () => {
+      try {
+        const next = await api.getConfiguration(deviceId)
+        if (
+          !scope.active ||
+          generation !== configGeneration.current ||
+          writeInFlight.current
+        )
+          return
+        setConfigState({ deviceId, configuration: next })
+        setLoadErrorState(null)
+      } catch (error) {
+        if (
+          !scope.active ||
+          generation !== configGeneration.current ||
+          writeInFlight.current
+        )
+          return
+        const failure = asConsoleError(error)
+        setLoadErrorState({
+          deviceId,
+          failure,
+          message:
+            failure?.cause.kind === 'http-status' &&
+            failure.cause.status === 403
+              ? 'Reading the device log stream requires the diagnostics.manage capability.'
+              : 'The rest of this device view is unchanged.',
+        })
+      } finally {
+        if (scope.active && generation === configGeneration.current) {
+          setRefreshing(false)
+        }
+      }
+    })()
     return () => {
-      configGeneration.current++
-      queryGeneration.current++
+      scope.active = false
     }
-  }, [loadConfiguration])
+  }, [api, deviceId, refreshNonce])
+
+  function refreshConfiguration() {
+    if (writeInFlight.current) return
+    setRefreshing(true)
+    setLoadErrorState(null)
+    setRefreshNonce((current) => current + 1)
+  }
 
   async function updateConfiguration(
     nextState: 'enabled' | 'disabled',
     lifetimeSeconds: number,
   ) {
-    if (configuration === null) return
+    if (configuration === null || writeInFlight.current) return
+    const scope = activeScope.current
+    const priorState = configuration.state
+    const expectedRevision = configuration.revision
+    writeInFlight.current = true
+    const generation = ++configGeneration.current
+    setRefreshing(false)
     setConfigBusy(true)
-    setConfigFeedback(null)
+    setConfigFeedbackState(null)
     try {
       const updated = await api.setConfiguration(deviceId, {
         state: nextState,
         expiresInSeconds: lifetimeSeconds,
-        expectedRevision: configuration.revision,
+        expectedRevision,
       })
-      setConfiguration(updated)
-      setConfigFeedback({
+      if (!scope.active || generation !== configGeneration.current) return
+      setConfigState({ deviceId, configuration: updated })
+      setLoadErrorState(null)
+      setConfigFeedbackState({
+        deviceId,
         kind: 'status',
         text:
           nextState === 'enabled'
-            ? configuration.state === 'enabled'
+            ? priorState === 'enabled'
               ? 'Device log stream duration updated.'
               : 'Device log stream turned on.'
             : 'Device log stream turned off.',
       })
     } catch (error) {
+      if (!scope.active || generation !== configGeneration.current) return
       if (isRevisionConflict(error)) {
         try {
           const current = await api.getConfiguration(deviceId)
-          setConfiguration(current)
-          setConfigFeedback({
+          if (!scope.active || generation !== configGeneration.current) return
+          setConfigState({ deviceId, configuration: current })
+          setLoadErrorState(null)
+          setConfigFeedbackState({
+            deviceId,
             kind: 'alert',
             text: 'Revision conflict: the stream configuration changed before your update was saved. The current state has been read again.',
           })
         } catch {
-          setConfigFeedback({
+          if (!scope.active || generation !== configGeneration.current) return
+          setConfigFeedbackState({
+            deviceId,
             kind: 'alert',
             text: 'Revision conflict: the stream configuration changed before your update was saved, and the current state could not be read again. Refresh stream state and try again.',
           })
         }
       } else {
         const failure = asConsoleError(error)
-        setConfigFeedback({
+        setConfigFeedbackState({
+          deviceId,
           kind: 'alert',
           text:
             failure === undefined
@@ -256,7 +323,10 @@ export function DeviceLogStreamPanel({
         })
       }
     } finally {
-      setConfigBusy(false)
+      writeInFlight.current = false
+      if (scope.active && generation === configGeneration.current) {
+        setConfigBusy(false)
+      }
     }
   }
 
@@ -268,7 +338,8 @@ export function DeviceLogStreamPanel({
       duration < 1 ||
       duration > endpointLogStreamMaximumLifetimeSeconds
     ) {
-      setConfigFeedback({
+      setConfigFeedbackState({
+        deviceId,
         kind: 'alert',
         text: 'Choose a stream duration between 1 second and 24 hours.',
       })
@@ -327,10 +398,16 @@ export function DeviceLogStreamPanel({
     const window = resolveQueryWindow()
     if (window === null) return
 
+    const scope = activeScope.current
     const generation = ++queryGeneration.current
     const exactCause = isExactResolveCause(causeFilter)
     setQueryBusy(true)
-    setQueryError(undefined)
+    setQueryState((current) => ({
+      deviceId,
+      result: current.deviceId === deviceId ? current.result : null,
+      error: undefined,
+      exactCause,
+    }))
     try {
       const result = await api.queryRecords(deviceId, {
         from: window.from,
@@ -341,15 +418,20 @@ export function DeviceLogStreamPanel({
         ...(causeFilter ? { cause: causeFilter } : {}),
         ...(dispositionFilter ? { disposition: dispositionFilter } : {}),
       })
-      if (generation !== queryGeneration.current) return
-      setLastQueriedExactCause(exactCause)
-      setQueryResult(result)
+      if (!scope.active || generation !== queryGeneration.current) return
+      setQueryState({ deviceId, result, error: undefined, exactCause })
     } catch (error) {
-      if (generation !== queryGeneration.current) return
-      setLastQueriedExactCause(exactCause)
-      setQueryError(asConsoleError(error) ?? ConsoleAPIError.invalidResponse())
+      if (!scope.active || generation !== queryGeneration.current) return
+      setQueryState((current) => ({
+        deviceId,
+        result: current.deviceId === deviceId ? current.result : null,
+        error: asConsoleError(error) ?? ConsoleAPIError.invalidResponse(),
+        exactCause,
+      }))
     } finally {
-      if (generation === queryGeneration.current) setQueryBusy(false)
+      if (scope.active && generation === queryGeneration.current) {
+        setQueryBusy(false)
+      }
     }
   }
 
@@ -366,7 +448,7 @@ export function DeviceLogStreamPanel({
     setDispositionFilter('')
   }
 
-  if (loading && configuration === null) {
+  if (configuration === null && loadError === null) {
     return (
       <Panel>
         <header className="ui-panel__header">
@@ -387,14 +469,16 @@ export function DeviceLogStreamPanel({
     return (
       <DataErrorState
         subject="device log stream configuration"
-        failure={loadFailure}
+        failure={loadError?.failure}
         capability="diagnostics.manage"
-        unchanged={loadMessage}
+        unchanged={
+          loadError?.message ?? 'The rest of this device view is unchanged.'
+        }
         action={
           <Button
             variant="outline"
             size="sm"
-            onClick={() => void loadConfiguration()}
+            onClick={() => refreshConfiguration()}
           >
             Try again
           </Button>
@@ -430,8 +514,8 @@ export function DeviceLogStreamPanel({
         <Button
           variant="secondary"
           size="sm"
-          disabled={loading || configBusy}
-          onClick={() => void loadConfiguration()}
+          disabled={refreshing || configBusy}
+          onClick={() => refreshConfiguration()}
         >
           Refresh stream state
         </Button>

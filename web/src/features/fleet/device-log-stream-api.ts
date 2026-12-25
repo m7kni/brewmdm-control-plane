@@ -1,11 +1,16 @@
+import endpointLogStreamLimits from '../../../../api/endpoint-log-stream-limits.v1.json' with { type: 'json' }
 import { ConsoleAPIError } from '../../lib/console-api-error'
 import { readCSRFCookie } from '../../lib/csrf-cookie'
 import { reportUnauthenticated } from '../../lib/session-signal'
 
-export const endpointLogStreamMaximumLifetimeSeconds = 86_400
-export const endpointLogStreamMaximumQueryWindowSeconds = 604_800
-export const endpointLogStreamMaximumRecords = 1_000
-export const endpointLogStreamDisableLifetimeSeconds = 86_400
+export const endpointLogStreamMaximumLifetimeSeconds =
+  endpointLogStreamLimits.configurationMaximumLifetimeSeconds
+export const endpointLogStreamMaximumQueryWindowSeconds =
+  endpointLogStreamLimits.queryMaximumWindowSeconds
+export const endpointLogStreamMaximumRecords =
+  endpointLogStreamLimits.queryMaximumRecords
+export const endpointLogStreamDisableLifetimeSeconds =
+  endpointLogStreamLimits.configurationMaximumLifetimeSeconds
 
 export const endpointLogComponents = [
   'daemon',

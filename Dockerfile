@@ -12,6 +12,7 @@ COPY web/ ./
 COPY api/cohort-limits.v1.json /src/api/cohort-limits.v1.json
 COPY api/admin-api-limits.v1.json /src/api/admin-api-limits.v1.json
 COPY api/operation-limits.v1.json /src/api/operation-limits.v1.json
+COPY api/endpoint-log-stream-limits.v1.json /src/api/endpoint-log-stream-limits.v1.json
 COPY api/posture-limits.v1.json /src/api/posture-limits.v1.json
 COPY api/fleet-config-limits.v1.json /src/api/fleet-config-limits.v1.json
 COPY api/mdm-settings-limits.v1.json /src/api/mdm-settings-limits.v1.json

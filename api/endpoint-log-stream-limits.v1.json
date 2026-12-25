@@ -1,0 +1,6 @@
+{
+  "formatVersion": 1,
+  "configurationMaximumLifetimeSeconds": 86400,
+  "queryMaximumWindowSeconds": 604800,
+  "queryMaximumRecords": 1000
+}
