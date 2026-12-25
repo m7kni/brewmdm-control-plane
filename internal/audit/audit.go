@@ -755,10 +755,6 @@ func NewExportDownloaded(actorUserID, exportID string) (Entry, error) {
 	return authEvent(ExportDownloaded, actorUserID, exportID)
 }
 
-func NewSensitiveValueRead(actorUserID, subjectID string) (Entry, error) {
-	return NewEndpointSecretMetadataDetail(actorUserID, subjectID)
-}
-
 func NewOnboardingDismissed(actorUserID string) (Entry, error) {
 	return authEvent(OnboardingDismissed, actorUserID, actorUserID)
 }

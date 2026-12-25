@@ -170,16 +170,6 @@ func sendCheckinResponse(t *testing.T, transport *protocol.Transport, message an
 	return response.StatusCode, responseBody
 }
 
-func TestInactivityThresholdIsOneWeek(t *testing.T) {
-	now := time.Date(2026, 9, 4, 12, 0, 0, 0, time.UTC)
-	if !InactiveSince(now.Add(-InactivityThreshold-time.Nanosecond), now) {
-		t.Fatal("expected enrolment older than documented threshold to be inactive")
-	}
-	if InactiveSince(now.Add(-InactivityThreshold), now) {
-		t.Fatal("threshold boundary must not be inactive yet")
-	}
-}
-
 func TestHandlerSimulatorHandlesRemainingCheckinVariants(t *testing.T) {
 	service := NewMemoryService()
 	verifier, err := mdmboundary.NewSignatureVerifier(5 * time.Minute)

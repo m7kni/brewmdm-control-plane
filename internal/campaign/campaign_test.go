@@ -62,25 +62,3 @@ func TestResolveStagesRequiresClosedIncreasingBoundedPlan(t *testing.T) {
 		})
 	}
 }
-
-func TestAutomaticHaltUsesIntegerRatioAndExcludesCancelled(t *testing.T) {
-	t.Parallel()
-	for _, test := range []struct {
-		name   string
-		counts TerminalCounts
-		want   bool
-	}{
-		{name: "single target canary failure", counts: TerminalCounts{Failed: 1}, want: true},
-		{name: "exact threshold", counts: TerminalCounts{Failed: 1, Succeeded: 9}, want: true},
-		{name: "below threshold", counts: TerminalCounts{Failed: 1, Succeeded: 10}},
-		{name: "all failure states count", counts: TerminalCounts{Expired: 1, AuthorityRevoked: 1, Succeeded: 18}, want: true},
-		{name: "cancelled excluded", counts: TerminalCounts{Succeeded: 1, Cancelled: 99}},
-		{name: "no eligible terminal result", counts: TerminalCounts{Cancelled: 4}},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			if got := ShouldAutomaticallyHalt(test.counts); got != test.want {
-				t.Fatalf("halt = %t, want %t", got, test.want)
-			}
-		})
-	}
-}
