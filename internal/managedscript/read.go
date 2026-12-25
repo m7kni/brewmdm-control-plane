@@ -49,9 +49,9 @@ const runHistory = `SELECT run_id, device_id, script_id, script_revision, trigge
 	FROM managed_script_runs UNION ALL ` + libraryAttempts + ` UNION ALL ` + workRuns
 
 const summarySelect = `SELECT s.id, s.name, s.description, s.latest_revision, r.interpreter, r.execution_context, s.created_at, s.archived_at,
-	(SELECT count(*) FROM managed_script_assignments a WHERE a.script_id=s.id AND a.removed_at IS NULL),
-	(SELECT count(*) FROM (` + runHistory + `) x WHERE x.script_id=s.id),
-	(SELECT count(*) FROM (` + runHistory + `) x WHERE x.script_id=s.id AND x.failed),
+	(SELECT count(*) FROM managed_script_assignments a WHERE a.script_id=s.id AND a.removed_at IS NULL) AS assignments,
+	(SELECT count(*) FROM (` + runHistory + `) x WHERE x.script_id=s.id) AS runs,
+	(SELECT count(*) FROM (` + runHistory + `) x WHERE x.script_id=s.id AND x.failed) AS failed_runs,
 	EXISTS(SELECT 1 FROM managed_script_assignments a WHERE a.script_id=s.id AND a.removed_at IS NULL AND a.approved_revision=s.latest_revision) AS latest_revision_approved
 	FROM managed_scripts s JOIN managed_script_revisions r ON r.script_id=s.id AND r.revision=s.latest_revision`
 
