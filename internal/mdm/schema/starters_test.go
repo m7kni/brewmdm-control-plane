@@ -53,7 +53,7 @@ func TestMacStartersValidateAgainstCatalogueAndCarryNoOrganisationData(t *testin
 		catalogueByKey[entry.Family+"\x00"+entry.Schema] = entry
 	}
 
-	macTarget := Target{OS: "macOS", OSVersion: "27.0", Channel: "device", Enrollment: "device", Scope: "system"}
+	macTarget := Target{OS: "macOS", OSVersion: "27.0", Platform: "macos", ModelFamily: "Mac", Channel: "device", Enrollment: "supervised", Scope: "system", SupervisionKnown: true, Supervised: true}
 
 	byID := map[string]macStarterDefinition{}
 	for _, starter := range starters {

@@ -565,10 +565,20 @@ window.fetch = async (input, init) => {
         {
           OS: 'macOS',
           Introduced: '10.13',
+          Deprecated: '',
+          Removed: '',
           DeviceChannel: true,
           UserChannel: false,
           UserEnrollmentMode: 'forbidden',
+          AllowedEnrollments: null,
+          AllowedScopes: null,
+          AccessRight: '',
+          Supervised: null,
           RequiresADE: false,
+          SharedIPadMode: '',
+          SharedIPadDeviceChannel: null,
+          SharedIPadUserChannel: null,
+          SharedIPadAllowedScopes: null,
         },
       ]
       return Response.json({
@@ -1346,7 +1356,7 @@ const root = createRoot(document.getElementById('root')!)
 function render(identity: object) {
   root.render(
     <CapabilityProvider
-      role={startersScenario ? 'owner' : 'custom'}
+      role="custom"
       ownerAuthority={startersScenario}
       capabilities={
         fixtureMode === 'block-app' ||

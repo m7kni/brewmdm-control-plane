@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -1011,6 +1012,7 @@ function BuilderWorkspace({
   const [type, setType] = useState<BuilderType | null>(null)
   const [pppc, setPPPC] = useState(false)
   const [fileVault, setFileVault] = useState(false)
+  const [editorSaved, setEditorSaved] = useState(false)
   const [payload, setPayload] = useState<Record<string, unknown>>({})
   const [loaded, setLoaded] = useState<Record<string, unknown>>({})
   const [identifier, setIdentifier] = useState('')
@@ -1291,6 +1293,11 @@ function BuilderWorkspace({
     return () => controller.abort()
   }, [duplicateId])
 
+  const handleEditorSaved = useCallback(() => {
+    flushSync(() => setEditorSaved(true))
+    navigate('/library')
+  }, [navigate])
+
   const dataAsset = type?.payloadType === dataAssetType
   const publicAsset = dataAsset && isPublicDataAsset(payload)
   const incompletePublicAsset = publicAsset && !publicDataAssetReady(payload)
@@ -1310,7 +1317,7 @@ function BuilderWorkspace({
     step !== 'pick' &&
     type !== null &&
     !pppc &&
-    !fileVault &&
+    !editorSaved &&
     !busy &&
     (stagedRelay !== null || payloadDirty)
   useUnsavedChanges(
@@ -1381,6 +1388,7 @@ function BuilderWorkspace({
         setRelayDraft(null)
         setTargetDraft(emptyTargetDraft)
         setSaved(null)
+        setEditorSaved(false)
         setIdentifier('')
         setDisplayName(options?.displayName ?? '')
         setType(full)
@@ -1962,7 +1970,7 @@ function BuilderWorkspace({
     return (
       <PPPCStep
         onBack={() => setStep('pick')}
-        onSaved={() => navigate('/library')}
+        onSaved={handleEditorSaved}
         failure={failure}
         setFailure={setFailure}
       />
@@ -1972,7 +1980,7 @@ function BuilderWorkspace({
     return (
       <FileVaultStep
         onBack={() => setStep('pick')}
-        onSaved={() => navigate('/library')}
+        onSaved={handleEditorSaved}
         failure={failure}
         setFailure={setFailure}
       />
@@ -2687,6 +2695,12 @@ function PPPCStep({
   readonly failure: SaveFailure | null
   readonly setFailure: (failure: SaveFailure | null) => void
 }) {
+  const handleSaved = useCallback(async () => onSaved(), [onSaved])
+  const handleError = useCallback(
+    (message: string) =>
+      setFailure(message === '' ? null : { kind: 'refused', message }),
+    [setFailure],
+  )
   return (
     <DeviceEditorStep
       title="New privacy preferences profile"
@@ -2703,10 +2717,8 @@ function PPPCStep({
           enrolmentId={enrolmentId}
           disabled={busy}
           onBusyChange={setBusy}
-          onSaved={async () => onSaved()}
-          onError={(message) =>
-            setFailure(message === '' ? null : { kind: 'refused', message })
-          }
+          onSaved={handleSaved}
+          onError={handleError}
         />
       )}
     </DeviceEditorStep>
@@ -2724,6 +2736,12 @@ function FileVaultStep({
   readonly failure: SaveFailure | null
   readonly setFailure: (failure: SaveFailure | null) => void
 }) {
+  const handleSaved = useCallback(async () => onSaved(), [onSaved])
+  const handleError = useCallback(
+    (message: string) =>
+      setFailure(message === '' ? null : { kind: 'refused', message }),
+    [setFailure],
+  )
   return (
     <DeviceEditorStep
       title="New FileVault profile"
@@ -2747,10 +2765,8 @@ function FileVaultStep({
           enrolmentId={enrolmentId}
           disabled={busy}
           onBusyChange={setBusy}
-          onSaved={async () => onSaved()}
-          onError={(message) =>
-            setFailure(message === '' ? null : { kind: 'refused', message })
-          }
+          onSaved={handleSaved}
+          onError={handleError}
         />
       )}
     </DeviceEditorStep>
