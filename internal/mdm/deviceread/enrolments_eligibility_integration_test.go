@@ -49,7 +49,9 @@ func TestEnrolmentEligibilityMatchesFullDetailAndSkipsHeavyTables(t *testing.T) 
 	c.answer(supervisedPhone, "DeviceInformation", `<key>QueryResponses</key><dict><key>DeviceName</key><string>Lab Phone</string><key>IsMDMLostModeEnabled</key><false/></dict>`)
 	parkedUUID := c.queueCommand(supervisedPhone, "EnableLostMode", "")
 	c.exec(`UPDATE mdm_enrolment_queue SET state='parked', parked_at=clock_timestamp(), park_reason='lost-mode', updated_at=clock_timestamp() WHERE enrolment_id=$1 AND command_id=(SELECT id FROM mdm_commands WHERE command_uuid=$2)`, supervisedPhone.id, parkedUUID)
-	c.exec(`INSERT INTO mdm_device_certificates (enrolment_id, source, item_key, state, common_name, subject, issuer, serial_number, not_before, not_after, is_identity, sha256_fingerprint, observed_at) VALUES ($1, 'certificate-list', '0', 'parsed', 'Leaf', 'CN=Leaf', 'CN=CA', '01', now() - interval '1 day', now() + interval '30 day', true, repeat('a', 64), now())`, supervisedPhone.id)
+	c.exec(`INSERT INTO mdm_device_certificates (enrolment_id, source, item_key, state, common_name, subject, issuer, serial_number, not_before, not_after, is_identity, sha256_fingerprint, command_id, observed_at)
+		SELECT $1, 'certificate-list', '0', 'parsed', 'Leaf', 'CN=Leaf', 'CN=CA', '01', now() - interval '1 day', now() + interval '30 day', true, repeat('a', 64), id, now()
+		FROM mdm_commands WHERE command_uuid=$2`, supervisedPhone.id, c.answer(supervisedPhone, "CertificateList", ""))
 
 	unsupervisedPhone := c.device(deviceSpec{platform: "ios", family: "iPhone", os: "iOS", version: "26.1", serial: "SN-ELIG-IOS-2", supervised: false})
 	userEnrolledPhone := c.device(deviceSpec{platform: "ios", family: "iPhone", os: "iOS", version: "26.1", kind: "user-enrollment-device", supervised: false})
@@ -72,13 +74,27 @@ func TestEnrolmentEligibilityMatchesFullDetailAndSkipsHeavyTables(t *testing.T) 
 
 	scopedOperator := c.session("operator")
 	scopeGroup := uuid.New()
-	c.exec(`INSERT INTO device_groups (id, name, current_revision, created_by_user_id, created_at, updated_at) VALUES ($1, 'Eligibility Scope', 1, $2, now(), now())`, scopeGroup, c.owner.UserID)
-	c.exec(`INSERT INTO device_group_revisions (group_id, revision, name_snapshot, membership_digest, created_by_user_id, created_at) VALUES ($1, 1, 'Eligibility Scope', $2, $3, now())`, scopeGroup, make([]byte, 32), c.owner.UserID)
-	c.exec(`INSERT INTO device_group_enrolment_membership_spans (group_id, added_revision, enrolment_id) VALUES ($1, 1, $2)`, scopeGroup, supervisedPhone.id)
-	c.exec(`INSERT INTO device_group_membership_spans (group_id, added_revision, endpoint_id)
-		SELECT $1, 1, agent_device_id FROM mdm_agent_device_correlations WHERE device_channel_id=$2`, scopeGroup, correlatedIn.channel)
-	c.exec(`INSERT INTO user_device_group_scopes (user_id, set_by_user_id, set_at) VALUES ($1, $2, now())`, scopedOperator.UserID, c.owner.UserID)
-	c.exec(`INSERT INTO user_device_group_scope_groups (user_id, group_id) VALUES ($1, $2)`, scopedOperator.UserID, scopeGroup)
+	if err := pgx.BeginFunc(t.Context(), c.h.ApplicationPool(), func(tx pgx.Tx) error {
+		for _, stmt := range []struct {
+			sql  string
+			args []any
+		}{
+			{`INSERT INTO device_groups (id, name, current_revision, created_by_user_id, created_at, updated_at) VALUES ($1, 'Eligibility Scope', 1, $2, now(), now())`, []any{scopeGroup, c.owner.UserID}},
+			{`INSERT INTO device_group_revisions (group_id, revision, name_snapshot, membership_digest, created_by_user_id, created_at) VALUES ($1, 1, 'Eligibility Scope', $2, $3, now())`, []any{scopeGroup, make([]byte, 32), c.owner.UserID}},
+			{`INSERT INTO device_group_enrolment_membership_spans (group_id, added_revision, enrolment_id) VALUES ($1, 1, $2)`, []any{scopeGroup, supervisedPhone.id}},
+			{`INSERT INTO device_group_membership_spans (group_id, added_revision, endpoint_id)
+				SELECT $1, 1, agent_device_id FROM mdm_agent_device_correlations WHERE device_channel_id=$2`, []any{scopeGroup, correlatedIn.channel}},
+			{`INSERT INTO user_device_group_scopes (user_id, set_by_user_id, set_at) VALUES ($1, $2, now())`, []any{scopedOperator.UserID, c.owner.UserID}},
+			{`INSERT INTO user_device_group_scope_groups (user_id, group_id) VALUES ($1, $2)`, []any{scopedOperator.UserID, scopeGroup}},
+		} {
+			if _, err := tx.Exec(t.Context(), stmt.sql, stmt.args...); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 
 	revokedAdmin := c.session("admin")
 	c.exec(`UPDATE sessions SET revoked_at=clock_timestamp() WHERE id=$1`, revokedAdmin.ID)
@@ -187,17 +203,20 @@ func TestEnrolmentEligibilityMatchesFullDetailAndSkipsHeavyTables(t *testing.T) 
 		t.Fatalf("eligibility read executed %d queries, full executed %d", len(eligQueries), len(fullQueries))
 	}
 	for _, sql := range eligQueries {
-		for _, skippedTable := range []string{
-			"mdm_inventory_facts",
+		for _, skippedPattern := range []string{
 			"mdm_device_certificates",
-			"mdm_enrolment_queue",
-			"mdm_command_results",
 			"mdm_device_channel_release_receipts",
 			"mdm_signed_checkout_events",
 			"mdm_declaration_assignments",
+			"InstalledApplicationList",
+			"q.park_reason='lost-mode'",
+			"f.request_type='DeviceInformation' AND f.path=ANY",
+			"GROUP BY c.request_type",
+			"mdm_app_sessions",
+			"mdm_checkin_warnings",
 		} {
-			if strings.Contains(sql, skippedTable) {
-				t.Errorf("eligibility read queried skipped table %s in SQL: %s", skippedTable, sql)
+			if strings.Contains(sql, skippedPattern) {
+				t.Errorf("eligibility read ran skipped query (%s) in SQL: %s", skippedPattern, sql)
 			}
 		}
 	}

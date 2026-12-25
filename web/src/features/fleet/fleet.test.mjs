@@ -10903,7 +10903,7 @@ test('FleetPage bulk MDM review requests ?view=eligibility through scopedReadAPI
   const harness = createDeviceFactsHookHarness(bulk.type)
   clickLabel(
     harness.render(bulk.props),
-    'Review all 1 devices in the current filter result',
+    'Review 1 device in the current filter result',
   )
   clickLabel(harness.render(bulk.props), 'Restart')
   await settleRead()
