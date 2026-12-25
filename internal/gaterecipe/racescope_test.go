@@ -102,6 +102,7 @@ if [ "$1" = test ]; then
         # A process stays up until its peer has started, or for 5 s when nothing runs beside it.
         echo start >> "$STUB_EVENTS"
         for ((attempt=0; attempt<50 && $(grep -c start "$STUB_EVENTS") < STUB_PEERS; attempt++)); do sleep 0.1; done
+        if [ -n "${STUB_SCHEMA_SLEEP:-}" ]; then sleep "$STUB_SCHEMA_SLEEP"; fi
         echo end >> "$STUB_EVENTS"
         case "${STUB_FAIL_RUN:-} $*" in "1 "*" -run "*) exit 1 ;; esac
     esac
@@ -117,7 +118,7 @@ func runRepoReaders(t *testing.T, listed []string, env ...string) (string, []str
 	}
 	log := filepath.Join(stubDir, "tests.log")
 	cmd := exec.Command("just", "--justfile", filepath.Join(repoRoot, "justfile"), "--working-directory", repoRoot, "--no-deps", "test-go-repo-readers") // #nosec G204 -- fixed program and arguments.
-	cmd.Env = append(recipeEnv("PATH=", "STUB_", "GATE_TEST_P="), "PATH="+stubDir+string(os.PathListSeparator)+os.Getenv("PATH"), "STUB_LOG="+log, "STUB_EVENTS="+filepath.Join(stubDir, "events"), "STUB_PEERS=1", "STUB_LIST="+strings.Join(listed, " "))
+	cmd.Env = append(recipeEnv("PATH=", "STUB_", "GATE_TEST_P=", "GATE_SCHEMA_P="), "PATH="+stubDir+string(os.PathListSeparator)+os.Getenv("PATH"), "STUB_LOG="+log, "STUB_EVENTS="+filepath.Join(stubDir, "events"), "STUB_PEERS=1", "STUB_LIST="+strings.Join(listed, " "))
 	cmd.Env = append(cmd.Env, env...)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
@@ -189,6 +190,49 @@ func TestRepoReadersRunTheSchemaProcessesSideBySide(t *testing.T) {
 	}
 	if started != schemaParts(t) || most != 2 {
 		t.Errorf("%d schema processes started, at most %d at once; want %d, two at once", started, most, schemaParts(t))
+	}
+}
+
+// GATE_SCHEMA_P caps internal/schema process concurrency independently of GATE_TEST_P so the
+// nightly job can run two ordinary reader packages at once while keeping schema parts serial.
+func TestRepoReadersCanCapSchemaConcurrencySeparately(t *testing.T) {
+	t.Parallel()
+	events := filepath.Join(t.TempDir(), "events")
+	packages := repoReaders(t)
+	output, calls, err := runRepoReaders(t, packages, "GATE_TEST_P=2", "GATE_SCHEMA_P=1", "STUB_EVENTS="+events, "STUB_SCHEMA_SLEEP=0.25")
+	if err != nil {
+		t.Fatalf("recipe failed: %v\n%s", err, output)
+	}
+	var ordinary, schema []string
+	for _, call := range calls {
+		if c, ok := strings.CutPrefix(call, "CGO_ENABLED=1 test "+schemaPkg+" -race -timeout=30m -p 2 "); ok {
+			schema = append(schema, "test "+schemaPkg+" -race -timeout=30m -p 4 "+c)
+		} else if c, ok := strings.CutPrefix(call, "CGO_ENABLED=1 test -race -timeout=30m -p 2 "); ok {
+			ordinary = append(ordinary, strings.Fields(c)...)
+		} else {
+			t.Fatalf("unexpected repository-reader invocation: %q", call)
+		}
+	}
+	completeSchemaSelectors(t, schema, "30m")
+	if !equalSets(append(ordinary, schemaPkg), packages) {
+		t.Errorf("packages = %v plus the schema shards; want exactly %v", ordinary, packages)
+	}
+	raw, err := os.ReadFile(events) // #nosec G304 -- stub-owned test temp file.
+	if err != nil {
+		t.Fatal(err)
+	}
+	active, most, started := 0, 0, 0
+	for _, event := range strings.Fields(string(raw)) {
+		if event == "start" {
+			started++
+			active++
+		} else {
+			active--
+		}
+		most = max(most, active)
+	}
+	if started != schemaParts(t) || most != 1 {
+		t.Errorf("%d schema processes started, at most %d at once; want %d, one at a time", started, most, schemaParts(t))
 	}
 }
 
