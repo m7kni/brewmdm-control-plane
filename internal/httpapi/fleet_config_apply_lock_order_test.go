@@ -128,7 +128,7 @@ func TestFleetApplyTwoOwnerScopedActivationHasNoLockInversion(t *testing.T) {
 	request := fleetconfig.ApplyRequest{Bundle: bundle, PlanDigest: plan.PlanDigest, BundleDigest: plan.BundleDigest, SourceRevision: plan.SourceRevision, ExpiresAt: plan.ExpiresAt}
 	// Pause after activation has its domain locks, before signed scoped publication.
 	barrier := newApplyQueryBarrier(func(query string) bool {
-		return strings.Contains(query, "FROM policy_state") && strings.Contains(query, "FOR UPDATE")
+		return strings.Contains(query, "brewmdm.policy_state/v1") || (strings.Contains(query, "FROM policy_state") && strings.Contains(query, "FOR UPDATE"))
 	}, false)
 	pool := tracedApplyPool(t, f, barrier)
 	console := tracedBrewfileService(t, pool)

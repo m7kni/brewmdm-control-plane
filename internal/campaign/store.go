@@ -233,8 +233,7 @@ func (store *Store) Promote(ctx context.Context, input MutationInput) (View, err
 		if err := store.commands.LockMaterializationInTx(ctx, tx); err != nil {
 			return classifyCommandError(err)
 		}
-		var policySingleton bool
-		if err := tx.QueryRow(ctx, `SELECT singleton FROM policy_state WHERE singleton FOR UPDATE`).Scan(&policySingleton); err != nil || !policySingleton {
+		if _, err := policyservice.LockStateForUpdate(ctx, tx); err != nil {
 			return ErrUnavailable
 		}
 		targets, err := lockCampaignTargetEndpoints(ctx, tx, campaignID)
@@ -569,8 +568,7 @@ func (store *Store) create(ctx context.Context, input CreateInput, resolver Targ
 		// take FOR KEY SHARE on every target, as in promotion and operation
 		// creation. Taking it later, when the first stage materialises, deadlocks
 		// with a policy fetch that holds it and locks a target endpoint (#1417).
-		var policySingleton bool
-		if err := tx.QueryRow(ctx, `SELECT singleton FROM policy_state WHERE singleton FOR UPDATE`).Scan(&policySingleton); err != nil || !policySingleton {
+		if _, err := policyservice.LockStateForUpdate(ctx, tx); err != nil {
 			return ErrUnavailable
 		}
 		// This covers every stage: a promotion adds no target.

@@ -12,7 +12,6 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/deviceauthority"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
-	"github.com/m7kni/brewmdm-control-plane/internal/store/policydb"
 	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
 )
 
@@ -58,9 +57,10 @@ func (service *Service) AcceptTapTrustReport(ctx context.Context, token endpoint
 }
 
 func acceptTapTrustReport(ctx context.Context, tx pgx.Tx, token endpoint.SessionTokenDigest, claimed protocol.TapTrustApplicationReportV2, raw []byte) (TapTrustReportReceipt, error) {
-	// Policy fetch takes the same two locks in the same order, so the head
-	// cannot move between these checks and the write.
-	if _, err := policydb.New(tx).LockPolicyState(ctx); err != nil {
+	// Policy fetch takes the same two locks in the same order: shared
+	// policy_state against writers, then the endpoint row to order work for one
+	// device so its head cannot move between these checks and the write.
+	if _, err := LockStateForShare(ctx, tx); err != nil {
 		return TapTrustReportReceipt{}, ErrPolicyUnavailable
 	}
 	session, err := lockPolicyDeviceSession(ctx, tx, token)

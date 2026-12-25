@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	dbschema "github.com/m7kni/brewmdm-control-plane/db/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/command"
+	policyservice "github.com/m7kni/brewmdm-control-plane/internal/policy"
 	appschema "github.com/m7kni/brewmdm-control-plane/internal/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/retentiondb"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
@@ -464,9 +465,8 @@ func TestCampaignPromotionLocksMaterializationQuotaBeforePolicyState(t *testing.
 		promotionResult <- promoteErr
 	}()
 	waitForDatabaseLock(ctx, t, harness, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
-	var policySingleton bool
-	if err := blocker.QueryRow(ctx, `SELECT singleton FROM policy_state WHERE singleton FOR UPDATE`).Scan(&policySingleton); err != nil || !policySingleton {
-		t.Fatalf("lock policy state while promotion waits on quota = %v, singleton %t", err, policySingleton)
+	if _, err := policyservice.LockStateForUpdate(ctx, blocker); err != nil {
+		t.Fatalf("lock policy state while promotion waits on quota = %v", err)
 	}
 	if err := blocker.Commit(ctx); err != nil {
 		t.Fatal(err)
@@ -508,9 +508,8 @@ func TestCampaignCreationLocksMaterializationQuotaBeforeEndpointSnapshot(t *test
 		creationResult <- createErr
 	}()
 	waitForDatabaseLock(ctx, t, harness, "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
-	var policySingleton bool
-	if err := blocker.QueryRow(ctx, `SELECT singleton FROM policy_state WHERE singleton FOR UPDATE`).Scan(&policySingleton); err != nil || !policySingleton {
-		t.Fatalf("lock policy state while campaign creation waits on quota = %v, singleton %t", err, policySingleton)
+	if _, err := policyservice.LockStateForUpdate(ctx, blocker); err != nil {
+		t.Fatalf("lock policy state while campaign creation waits on quota = %v", err)
 	}
 	var lockedEndpoint uuid.UUID
 	if err := blocker.QueryRow(ctx, `SELECT id FROM managed_endpoints WHERE id=$1 FOR UPDATE`, endpointID).Scan(&lockedEndpoint); err != nil {

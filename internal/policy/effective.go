@@ -56,7 +56,7 @@ func (service *Service) EffectiveForDelivery(ctx context.Context, sessionToken e
 		if err != nil {
 			return err
 		}
-		state, err := queries.LockPolicyState(ctx)
+		state, err := LockStateForShare(ctx, tx)
 		if err != nil || state.CurrentBaselineRevision < 0 || state.ActiveSigningEpoch < 0 {
 			return store.QueryFailure(err, ErrPolicyUnavailable)
 		}
@@ -193,7 +193,7 @@ func LockSelectedCoordinates(ctx context.Context, tx pgx.Tx, deviceID uuid.UUID)
 		return SelectedCoordinates{}, ErrPolicyUnavailable
 	}
 	queries := policydb.New(tx)
-	state, err := queries.LockPolicyState(ctx)
+	state, err := LockStateForUpdate(ctx, tx)
 	if err != nil || state.CurrentBaselineRevision < 0 || state.ActiveSigningEpoch <= 0 {
 		return SelectedCoordinates{}, ErrPolicyUnavailable
 	}
@@ -224,7 +224,7 @@ func LockSelectedCoordinatesMany(ctx context.Context, tx pgx.Tx, deviceIDs []uui
 	if ctx == nil || tx == nil || len(deviceIDs) == 0 {
 		return nil, ErrPolicyUnavailable
 	}
-	state, err := policydb.New(tx).LockPolicyState(ctx)
+	state, err := LockStateForUpdate(ctx, tx)
 	if err != nil || state.CurrentBaselineRevision < 0 || state.ActiveSigningEpoch <= 0 {
 		return nil, ErrPolicyUnavailable
 	}

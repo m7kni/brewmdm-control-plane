@@ -134,10 +134,13 @@ func (service *Store) CreateRevalidated(ctx context.Context, input CreateInput, 
 		if err := service.LockMaterializationInTx(ctx, tx); err != nil {
 			return err
 		}
-		var coordinates RevalidationCoordinates
-		if err := tx.QueryRow(ctx, `SELECT current_baseline_revision,active_signing_epoch
-			FROM policy_state WHERE singleton FOR UPDATE`).Scan(&coordinates.BaselineRevision, &coordinates.SigningEpoch); err != nil || coordinates.BaselineRevision <= 0 || coordinates.SigningEpoch <= 0 {
+		state, err := policyservice.LockStateForUpdate(ctx, tx)
+		if err != nil || state.CurrentBaselineRevision <= 0 || state.ActiveSigningEpoch <= 0 {
 			return ErrUnavailable
+		}
+		coordinates := RevalidationCoordinates{
+			BaselineRevision: state.CurrentBaselineRevision,
+			SigningEpoch:     state.ActiveSigningEpoch,
 		}
 		if err := requireNoLinuxTarget(ctx, tx, targetIDs); err != nil {
 			return err

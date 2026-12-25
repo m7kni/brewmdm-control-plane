@@ -16,6 +16,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/deviceauthority"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
+	"github.com/m7kni/brewmdm-control-plane/internal/policy"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-protocol/go/protocol"
 )
@@ -92,7 +93,7 @@ func (s *Service) withDevice(ctx context.Context, token endpoint.SessionTokenDig
 	}
 	err := store.WithTx(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		var mac device
-		if locked, err := tx.Exec(ctx, `SELECT FROM policy_state WHERE singleton FOR SHARE`); err != nil || locked.RowsAffected() != 1 {
+		if _, err := policy.LockStateForShare(ctx, tx); err != nil {
 			return ErrUnavailable
 		}
 		session, err := deviceauthority.ResolveActiveSession(ctx, tx, token)

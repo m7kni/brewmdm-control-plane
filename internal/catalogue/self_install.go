@@ -398,6 +398,9 @@ func (service *PostgresAgentStore) CreateRequest(ctx context.Context, token endp
 // device rows first and policy_state later (in loadActiveCataloguePolicy)
 // deadlocks with a fetch for the same device (#1417).
 func resolveAgentSession(ctx context.Context, tx pgx.Tx, token endpoint.SessionTokenDigest) (device.Session, error) {
+	if err := policyservice.EnterPolicyStateWrite(ctx, tx); err != nil {
+		return device.Session{}, err
+	}
 	var policySingleton bool
 	if err := tx.QueryRow(ctx, `SELECT singleton FROM policy_state WHERE singleton FOR UPDATE`).Scan(&policySingleton); err != nil {
 		return device.Session{}, err

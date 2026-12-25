@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/codeownership"
+	"github.com/m7kni/brewmdm-control-plane/internal/policy"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -95,8 +96,7 @@ func (s *Service) AdoptLegacyPublication(ctx context.Context, session auth.Sessi
 		}
 		// Serialize accepted authority against both fleet and scoped compilers. All
 		// those callers take Brewfile locks before policy_state, in this same order.
-		var locked bool
-		if err := tx.QueryRow(ctx, `SELECT singleton FROM policy_state WHERE singleton=true FOR UPDATE`).Scan(&locked); err != nil {
+		if _, err := policy.LockStateForUpdate(ctx, tx); err != nil {
 			return ErrUnavailable
 		}
 		review, err := legacyPublicationReviewTx(ctx, tx, id)

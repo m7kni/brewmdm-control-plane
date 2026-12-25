@@ -45,7 +45,7 @@ func (service *Service) ActivateScoped(ctx context.Context, scoped ScopedActivat
 // authority in the same transaction before calling it.
 func (service *Service) publishScopedTx(ctx context.Context, tx pgx.Tx, queries *policydb.Queries, instanceID uuid.UUID, now time.Time, ownerUserID, apiTokenID uuid.UUID, idempotencyDigest, requestFingerprint []byte, selector Selector, input AuthoringInput) (ActivationReceipt, error) {
 	var result ActivationReceipt
-	state, err := queries.LockPolicyState(ctx)
+	state, err := LockStateForUpdate(ctx, tx)
 	if err != nil || state.ActiveSigningEpoch < 0 {
 		return ActivationReceipt{}, publishFailure(err)
 	}

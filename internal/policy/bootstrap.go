@@ -40,7 +40,7 @@ func (service *Service) Bootstrap(ctx context.Context, sessionToken endpoint.Ses
 		if err != nil {
 			return err
 		}
-		state, err := queries.LockPolicyState(ctx)
+		state, err := LockStateForShare(ctx, tx)
 		if err != nil || state.CurrentBaselineRevision < 0 || state.ActiveSigningEpoch < 0 {
 			return ErrPolicyUnavailable
 		}
