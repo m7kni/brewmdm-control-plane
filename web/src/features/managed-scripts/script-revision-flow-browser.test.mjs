@@ -281,8 +281,15 @@ test(
 
     // AC3: compare revision 2 with revision 1, showing changed settings and lines.
     await page.getByRole('button', { name: 'Compare with r1' }).click()
-    await expect(page.getByText('Interpreter')).toBeVisible()
-    await expect(page.getByText('1 m 30 s')).toBeVisible()
+    const settingsDiff = page.getByRole('table', {
+      name: 'Changed settings from r1 to r2',
+    })
+    await expect(
+      settingsDiff.getByRole('cell', { name: 'Interpreter' }),
+    ).toBeVisible()
+    await expect(
+      settingsDiff.getByRole('cell', { name: '1 m 30 s' }),
+    ).toBeVisible()
     await expect(page.getByText('- echo step 2')).toBeVisible()
     await expect(page.getByText('+ echo step 2 changed')).toBeVisible()
     await page.getByRole('button', { name: 'Show full revision' }).click()
