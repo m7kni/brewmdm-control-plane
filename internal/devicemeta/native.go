@@ -56,7 +56,7 @@ func (service *Service) ReadNativeMetadata(ctx context.Context, session auth.Ses
 			return err
 		}
 		target := uuid.MustParse(id)
-		if err := requireNativeMetadataScope(ctx, tx, session, target); err != nil {
+		if err := requireNativeMetadataScope(ctx, tx, session, target, authz.FleetMetadataRead, "devicemeta.native.read"); err != nil {
 			return err
 		}
 		var exists bool
@@ -204,19 +204,19 @@ ON CONFLICT(enrolment_id) DO UPDATE SET
 	return nil
 }
 
-func requireNativeMetadataScope(ctx context.Context, tx pgx.Tx, session auth.Session, target uuid.UUID) error {
+func requireNativeMetadataScope(ctx context.Context, tx pgx.Tx, session auth.Session, target uuid.UUID, capability authz.Capability, opKey string) error {
 	now, err := store.DatabaseNow(ctx, tx)
 	if err != nil {
 		return ErrUnavailable
 	}
-	actor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.FleetMetadataManage, auth.LockNone)
+	actor, err := auth.ResolveActorForSession(ctx, tx, session, now, capability, auth.LockNone)
 	if errors.Is(err, auth.ErrSessionUnavailable) {
 		return ErrForbidden
 	}
 	if err != nil {
 		return ErrUnavailable
 	}
-	decision, err := auth.Decide(ctx, tx, actor, auth.CapabilityOperation("devicemeta.native.mutate", authz.FleetMetadataManage),
+	decision, err := auth.Decide(ctx, tx, actor, auth.CapabilityOperation(opKey, capability),
 		devicescope.Target{Kind: devicescope.TargetEnrolment, ID: target})
 	if err != nil {
 		return ErrUnavailable
@@ -263,7 +263,7 @@ func (service *Service) mutateNative(ctx context.Context, session auth.Session, 
 		if err := lockMutationReceipt(ctx, tx, digest[:]); err != nil {
 			return err
 		}
-		if err := requireNativeMetadataScope(ctx, tx, session, target); err != nil {
+		if err := requireNativeMetadataScope(ctx, tx, session, target, authz.FleetMetadataManage, "devicemeta.native.mutate"); err != nil {
 			return err
 		}
 		generation, err := deviceassignment.NativeGenerationTx(ctx, tx, target)

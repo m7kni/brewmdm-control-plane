@@ -1,7 +1,6 @@
 package schema_test
 
 import (
-	"slices"
 	"testing"
 	"time"
 
@@ -34,51 +33,55 @@ func TestAccessFoundationAuditConstraintsAndViews(t *testing.T) {
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	now := time.Now().UTC()
+
 	// 1. Valid access.plan.confirmed event succeeds via audit.PostgresAppender.
-	confirmedEntry, err := audit.NewAccessPlanConfirmed(ownerID)
+	confirmedEntry, err := audit.NewAccessPlanConfirmed(ownerID, now)
 	if err != nil {
 		t.Fatalf("NewAccessPlanConfirmed: %v", err)
 	}
 	if err := appender.Append(ctx, tx, confirmedEntry); err != nil {
-		t.Fatalf("AppendTx access.plan.confirmed: %v", err)
+		t.Fatalf("Append access.plan.confirmed: %v", err)
 	}
 
 	// 2. Valid access.release.gains event succeeds via audit.PostgresAppender.
 	gainsEntry, err := audit.NewAccessReleaseGains("09", []audit.AccessReleaseGain{
-		{UserID: operatorID.String(), AddedRoles: []string{"operator"}, AddedCapabilities: []string{"fleet.read"}},
-	})
+		{UserID: operatorID, AddedRoles: []string{"operator"}, AddedCapabilities: []string{"fleet.read"}},
+	}, now)
 	if err != nil {
 		t.Fatalf("NewAccessReleaseGains: %v", err)
 	}
 	if err := appender.Append(ctx, tx, gainsEntry); err != nil {
-		t.Fatalf("AppendTx access.release.gains: %v", err)
+		t.Fatalf("Append access.release.gains: %v", err)
 	}
 
 	// 3. Valid access.delivery.decision events (personal + system) succeed.
 	targetID, subjectID, assignmentID := uuid.New(), uuid.New(), uuid.New()
-	personalDecision, err := audit.NewAccessDeliveryDecision(audit.AccessDeliveryDecisionInput{
-		SubjectID:  subjectID,
-		ActorID:    uuid.NullUUID{UUID: operatorID, Valid: true},
-		TargetID:   targetID.String(),
+	personalDecision, err := audit.NewAccessDeliveryDecision(audit.AccessDeliveryDecisionFact{
+		RequestID:  subjectID,
+		Actor:      uuid.NullUUID{UUID: operatorID, Valid: true},
+		Target:     targetID,
 		Assignment: uuid.NullUUID{UUID: assignmentID, Valid: true},
-		Reason:     audit.AccessDeliveryDecisionAllowed,
+		Reason:     audit.AccessDeliveryAllowed,
+		At:         now,
 	})
 	if err != nil {
 		t.Fatalf("NewAccessDeliveryDecision personal: %v", err)
 	}
 	if err := appender.Append(ctx, tx, personalDecision); err != nil {
-		t.Fatalf("AppendTx personal access.delivery.decision: %v", err)
+		t.Fatalf("Append personal access.delivery.decision: %v", err)
 	}
-	systemDecision, err := audit.NewAccessDeliveryDecision(audit.AccessDeliveryDecisionInput{
-		SubjectID: uuid.New(),
-		TargetID:  targetID.String(),
-		Reason:    audit.AccessDeliveryDecisionExpired,
+	systemDecision, err := audit.NewAccessDeliveryDecision(audit.AccessDeliveryDecisionFact{
+		RequestID: uuid.New(),
+		Target:    targetID,
+		Reason:    audit.AccessDeliveryExpired,
+		At:        now,
 	})
 	if err != nil {
 		t.Fatalf("NewAccessDeliveryDecision system: %v", err)
 	}
 	if err := appender.Append(ctx, tx, systemDecision); err != nil {
-		t.Fatalf("AppendTx system access.delivery.decision: %v", err)
+		t.Fatalf("Append system access.delivery.decision: %v", err)
 	}
 
 	// 4. Malformed audit rows violate access_decision_shape CHECK.
@@ -108,7 +111,6 @@ func TestAccessFoundationAuditConstraintsAndViews(t *testing.T) {
 	// 5. Verified vs suggested correlation links through access_enrolment on current schema.
 	endpointID, groupID := uuid.New(), uuid.New()
 	verifiedEnrolment, suggestedEnrolment := uuid.New(), uuid.New()
-	now := time.Now().UTC()
 	for _, stmt := range []struct {
 		sql  string
 		args []any
@@ -142,7 +144,7 @@ func TestAccessFoundationAuditConstraintsAndViews(t *testing.T) {
 	// MDMCommandsCancel, nor DiagnosticsManage are added before issue 03).
 	grantable := authz.Grantable()
 	for _, excluded := range []authz.Capability{authz.DeviceSecretsReveal, authz.MDMCommandsCancel, authz.DiagnosticsManage} {
-		if slices.Contains(grantable, excluded) {
+		if grantable.Has(excluded) {
 			t.Fatalf("authz.Grantable() must not yet include %q in Release A", excluded)
 		}
 	}

@@ -333,7 +333,7 @@ func (s *CatalogueService) ReadRemoval(ctx context.Context, session auth.Session
 		return nil, ErrAssignmentForbidden
 	}
 	var outcomes []RemovalOutcome
-	err = store.WithTx(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+	err := store.WithTx(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 		now, err := store.DatabaseNow(ctx, tx)
 		if err != nil {
 			return err

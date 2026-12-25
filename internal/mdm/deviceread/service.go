@@ -225,7 +225,7 @@ func (service *Service) DeviceWithActions(ctx context.Context, session auth.Sess
 		var collectedAt, acceptedAt time.Time
 		var facts *devicefactsrecord.Common
 		var platform *string
-		err := tx.QueryRow(ctx, `
+		err = tx.QueryRow(ctx, `
 			SELECT observation.id, observation.collected_at, observation.accepted_at, observation.facts, endpoint.platform
 			FROM device_fact_heads AS head
 			JOIN device_fact_observations AS observation ON observation.id = head.observation_id
