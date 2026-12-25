@@ -112,12 +112,18 @@ exit 0
 
 func runRepoReaders(t *testing.T, listed []string, env ...string) (string, []string, error) {
 	t.Helper()
+	return runRepoReadersArgs(t, listed, nil, env...)
+}
+
+func runRepoReadersArgs(t *testing.T, listed, args []string, env ...string) (string, []string, error) {
+	t.Helper()
 	stubDir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(stubDir, "go"), []byte(stubReadersGo), 0o700); err != nil { // #nosec G306 -- an executable stub in a test temp dir.
 		t.Fatal(err)
 	}
 	log := filepath.Join(stubDir, "tests.log")
-	cmd := exec.Command("just", "--justfile", filepath.Join(repoRoot, "justfile"), "--working-directory", repoRoot, "--no-deps", "test-go-repo-readers") // #nosec G204 -- fixed program and arguments.
+	cmdArgs := append([]string{"--justfile", filepath.Join(repoRoot, "justfile"), "--working-directory", repoRoot, "--no-deps", "test-go-repo-readers"}, args...)
+	cmd := exec.Command("just", cmdArgs...) // #nosec G204 -- fixed program and arguments.
 	cmd.Env = append(recipeEnv("PATH=", "STUB_", "GATE_TEST_P=", "GATE_SCHEMA_P="), "PATH="+stubDir+string(os.PathListSeparator)+os.Getenv("PATH"), "STUB_LOG="+log, "STUB_EVENTS="+filepath.Join(stubDir, "events"), "STUB_PEERS=1", "STUB_LIST="+strings.Join(listed, " "))
 	cmd.Env = append(cmd.Env, env...)
 	var out bytes.Buffer
@@ -297,6 +303,74 @@ func TestRepoReadersListNamesRealTestPackages(t *testing.T) {
 
 // The workflow must fail closed: the shards run unless the fast job's scope said targeted, on any
 // event, even when that job failed; the repository readers now run in the nightly.
+// The split nightly scopes (ordinary, httpapi, and sharded schema) must together cover every
+// package in race-repo-readers.txt and every schema part once, with zero overlap.
+func TestRepoReadersSplitScopesCoverEveryListedPackage(t *testing.T) {
+	t.Parallel()
+	packages := repoReaders(t)
+	if len(packages) == 0 {
+		t.Fatal("race-repo-readers.txt lists no package")
+	}
+
+	outOrd, callsOrd, err := runRepoReadersArgs(t, packages, []string{"ordinary"}, "GATE_TEST_P=2")
+	if err != nil {
+		t.Fatalf("ordinary scope failed: %v\n%s", err, outOrd)
+	}
+	if len(callsOrd) != 1 {
+		t.Fatalf("ordinary scope ran %d go invocations, want 1: %v", len(callsOrd), callsOrd)
+	}
+	ordSuffix, ok := strings.CutPrefix(callsOrd[0], "CGO_ENABLED=1 test -race -timeout=30m -p 2 ")
+	if !ok {
+		t.Fatalf("ordinary invocation = %q, want -race -timeout=30m -p 2", callsOrd[0])
+	}
+	ordinary := strings.Fields(ordSuffix)
+
+	outHTTP, callsHTTP, err := runRepoReadersArgs(t, packages, []string{"httpapi"}, "GATE_TEST_P=1")
+	if err != nil {
+		t.Fatalf("httpapi scope failed: %v\n%s", err, outHTTP)
+	}
+	if len(callsHTTP) != 1 || callsHTTP[0] != "CGO_ENABLED=1 test -race -timeout=30m -p 1 "+httpapiPkg {
+		t.Fatalf("httpapi invocations = %v, want single isolated %s run with -p 1", callsHTTP, httpapiPkg)
+	}
+
+	const schemaShards = 4
+	var schemaCalls []string
+	maxPerShard := (schemaParts(t) + schemaShards - 1) / schemaShards
+	for idx := 1; idx <= schemaShards; idx++ {
+		shardArg := string(rune('0'+idx)) + "/4"
+		events := filepath.Join(t.TempDir(), "events")
+		outSchema, callsSchema, err := runRepoReadersArgs(t, packages, []string{"schema", shardArg}, "GATE_SCHEMA_P=1", "STUB_EVENTS="+events, "STUB_SCHEMA_SLEEP=0.1")
+		if err != nil {
+			t.Fatalf("schema shard %s failed: %v\n%s", shardArg, err, outSchema)
+		}
+		if len(callsSchema) == 0 || len(callsSchema) > maxPerShard {
+			t.Fatalf("schema shard %s ran %d parts, want 1..%d: %v", shardArg, len(callsSchema), maxPerShard, callsSchema)
+		}
+		for _, call := range callsSchema {
+			c, ok := strings.CutPrefix(call, "CGO_ENABLED=1 test "+schemaPkg+" ")
+			if !ok {
+				t.Fatalf("schema shard %s ran non-schema invocation: %q", shardArg, call)
+			}
+			schemaCalls = append(schemaCalls, "test "+schemaPkg+" "+c)
+		}
+	}
+	completeSchemaSelectors(t, schemaCalls, "30m")
+
+	allCovered := append(append(ordinary, httpapiPkg), schemaPkg)
+	if len(duplicates(allCovered)) > 0 {
+		t.Errorf("duplicate packages across split scopes: %v", duplicates(allCovered))
+	}
+	if !equalSets(allCovered, packages) {
+		t.Errorf("split scopes cover %v, want exactly %v", allCovered, packages)
+	}
+
+	for _, bad := range [][]string{{"unknown"}, {"ordinary", "1/2"}, {"schema", "5/4"}} {
+		if _, calls, err := runRepoReadersArgs(t, packages, bad); err == nil || len(calls) != 0 {
+			t.Errorf("args %v: err=%v, calls=%v; want failure before running go test", bad, err, calls)
+		}
+	}
+}
+
 func TestCIRunsEveryRaceShardUnlessTheScopeIsTargeted(t *testing.T) {
 	t.Parallel()
 	data, err := os.ReadFile(filepath.Join(repoRoot, ".github/workflows/ci.yml")) // #nosec G304 -- fixed repository path.
@@ -327,7 +401,6 @@ func TestCIRunsEveryRaceShardUnlessTheScopeIsTargeted(t *testing.T) {
 	if _, ok := workflow.Jobs["go-test-race-readers"]; ok {
 		t.Error("ci.yml still has go-test-race-readers: the fast set selects the readers and the nightly runs them all")
 	}
-	ran := false
 	var nightly struct {
 		Jobs map[string]struct {
 			Steps []struct{ Run string }
@@ -340,12 +413,21 @@ func TestCIRunsEveryRaceShardUnlessTheScopeIsTargeted(t *testing.T) {
 	if err := yaml.Unmarshal(raw, &nightly); err != nil {
 		t.Fatalf("parse nightly: %v", err)
 	}
-	for _, step := range nightly.Jobs["go-repo-readers"].Steps {
-		if strings.Join(strings.Fields(step.Run), " ") == "just test-go-repo-readers </dev/null" {
-			ran = true
+	hasRun := func(jobID, want string) bool {
+		for _, step := range nightly.Jobs[jobID].Steps {
+			if strings.Join(strings.Fields(step.Run), " ") == want {
+				return true
+			}
 		}
+		return false
 	}
-	if !ran {
-		t.Error("the nightly's go-repo-readers job must run just test-go-repo-readers")
+	if !hasRun("go-repo-readers", "just test-go-repo-readers ordinary </dev/null") {
+		t.Error("the nightly's go-repo-readers job must run just test-go-repo-readers ordinary")
+	}
+	if !hasRun("go-httpapi", "just test-go-repo-readers httpapi </dev/null") {
+		t.Error("the nightly's go-httpapi job must run just test-go-repo-readers httpapi")
+	}
+	if !hasRun("go-schema", `just test-go-repo-readers schema "$SHARD_INDEX/$SHARD_COUNT" </dev/null`) {
+		t.Error("the nightly's go-schema job must run just test-go-repo-readers schema")
 	}
 }

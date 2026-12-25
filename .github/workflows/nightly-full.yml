@@ -73,7 +73,7 @@ jobs:
   go-repo-readers:
     name: Nightly Go race tests (repository readers)
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
@@ -90,13 +90,11 @@ jobs:
         uses: ./.github/actions/go-test-env
       - name: Test the repository-reading packages with the race detector
         env:
-          # Cap ordinary reader packages at 2 and run internal/schema parts one at a time
-          # (each schema part already runs parallel DDL tests in its own Postgres container;
-          # 3 containers at once oversubscribed ubuntu-24.04 and tripped 30s/120s deadlines).
+          # Cap ordinary reader packages (excluding internal/httpapi and internal/schema, which
+          # run on dedicated runners) at 2 concurrent Postgres containers on ubuntu-24.04.
           GATE_TEST_P: "2"
-          GATE_SCHEMA_P: "1"
           TESTCONTAINERS_SESSION_ID: ${{ steps.go-test-env.outputs.testcontainers-session-id }}
-        run: just test-go-repo-readers </dev/null
+        run: just test-go-repo-readers ordinary </dev/null
       - name: Run the ADE fixture suites
         if: ${{ !cancelled() && steps.go-test-env.outcome == 'success' }}
         env:
@@ -145,16 +143,86 @@ jobs:
         with:
           testcontainers-session-id: ${{ steps.go-test-env.outputs.testcontainers-session-id }}
 
+  go-httpapi:
+    name: Nightly Go race tests (httpapi)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Check out source
+        timeout-minutes: 4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Set up the Go test environment
+        id: go-test-env
+        timeout-minutes: 8
+        uses: ./.github/actions/go-test-env
+      - name: Test internal/httpapi with the race detector
+        env:
+          # Isolate internal/httpapi on its own runner with GATE_TEST_P=1 so whole-fleet
+          # tests have zero peer-package CPU contention.
+          GATE_TEST_P: "1"
+          TESTCONTAINERS_SESSION_ID: ${{ steps.go-test-env.outputs.testcontainers-session-id }}
+        run: just test-go-repo-readers httpapi </dev/null
+      - name: Clean up Go test containers
+        if: ${{ always() && steps.go-test-env.outputs.testcontainers-session-id != '' }}
+        timeout-minutes: 1
+        uses: ./.github/actions/go-test-cleanup
+        with:
+          testcontainers-session-id: ${{ steps.go-test-env.outputs.testcontainers-session-id }}
+
+  go-schema:
+    name: Nightly Go race tests (schema ${{ matrix.shard }}/${{ strategy.job-total }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - name: Check out source
+        timeout-minutes: 4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Set up the Go test environment
+        id: go-test-env
+        timeout-minutes: 8
+        uses: ./.github/actions/go-test-env
+      - name: Test internal/schema parts with the race detector
+        env:
+          # Run each runner's assigned schema parts one at a time (each part already runs parallel
+          # DDL tests in its own Postgres container; stacking containers oversubscribes 4 vCPUs).
+          GATE_SCHEMA_P: "1"
+          SHARD_INDEX: ${{ matrix.shard }}
+          SHARD_COUNT: ${{ strategy.job-total }}
+          TESTCONTAINERS_SESSION_ID: ${{ steps.go-test-env.outputs.testcontainers-session-id }}
+        run: just test-go-repo-readers schema "$SHARD_INDEX/$SHARD_COUNT" </dev/null
+      - name: Clean up Go test containers
+        if: ${{ always() && steps.go-test-env.outputs.testcontainers-session-id != '' }}
+        timeout-minutes: 1
+        uses: ./.github/actions/go-test-cleanup
+        with:
+          testcontainers-session-id: ${{ steps.go-test-env.outputs.testcontainers-session-id }}
+
   # Runs for a failed or cancelled leg (GitHub reports a job past its timeout as cancelled).
   # The job-level ref filter ignores case. The shell checks the exact ref before accessing issues
   # through the REST API. The step needs no checkout and interpolates no workflow expressions.
   report-failure:
     name: Report a failed nightly
-    needs: [go-race, go-repo-readers]
+    needs: [go-race, go-repo-readers, go-httpapi, go-schema]
     if: >-
       ${{ always() && github.ref == 'refs/heads/main' && (
       needs.go-race.result == 'failure' || needs.go-race.result == 'cancelled' ||
-      needs.go-repo-readers.result == 'failure' || needs.go-repo-readers.result == 'cancelled') }}
+      needs.go-repo-readers.result == 'failure' || needs.go-repo-readers.result == 'cancelled' ||
+      needs.go-httpapi.result == 'failure' || needs.go-httpapi.result == 'cancelled' ||
+      needs.go-schema.result == 'failure' || needs.go-schema.result == 'cancelled') }}
     # Hold one lock across the issue lookup and write, regardless of trigger. Only the scheduled
     # group and the manual main group (whose key also ignores case) can reach this job, with one
     # active workflow each. Keep this lock separate from both groups.
@@ -178,6 +246,8 @@ jobs:
           COMMIT: ${{ github.sha }}
           RACE_RESULT: ${{ needs.go-race.result }}
           READERS_RESULT: ${{ needs.go-repo-readers.result }}
+          HTTPAPI_RESULT: ${{ needs.go-httpapi.result }}
+          SCHEMA_RESULT: ${{ needs.go-schema.result }}
         run: |
           set -euo pipefail
           if [ "${GITHUB_REF:-}" != 'refs/heads/main' ]; then
@@ -193,6 +263,8 @@ jobs:
             echo "- At: $(date -u '+%Y-%m-%d %H:%M UTC')"
             echo "- Go race shards: ${RACE_RESULT}"
             echo "- Go repository readers: ${READERS_RESULT}"
+            echo "- Go repository readers (httpapi): ${HTTPAPI_RESULT}"
+            echo "- Go repository readers (schema): ${SCHEMA_RESULT}"
             echo
             echo "The next failing night rewrites this body with its own run. A green night does not close"
             echo "this issue: close it once the cause is fixed."
