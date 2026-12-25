@@ -18,6 +18,8 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
+	"github.com/m7kni/brewmdm-control-plane/internal/deviceauthority"
+	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/policydb"
 )
@@ -510,21 +512,27 @@ func (transaction *postgresTransaction) AuthorizeAgent(ctx context.Context, toke
 	if transaction == nil || transaction.tx == nil || len(token) != 32 {
 		return AgentAuthority{}, ErrUnauthorized
 	}
-	var instanceID, endpointID, keyID uuid.UUID
+	// Resolve without locking, then lock endpoint, key and session in that
+	// order (matching policy fetch and every other device path) and check
+	// expiry against post-lock database time (#232 AC4, #126).
+	session, err := deviceauthority.ResolveActiveSession(ctx, transaction.tx, endpoint.SessionTokenDigest(token))
+	if errors.Is(err, deviceauthority.ErrUnauthorized) {
+		return AgentAuthority{}, ErrUnauthorized
+	}
+	if err != nil {
+		return AgentAuthority{}, fmt.Errorf("authorize mirror artefact agent: %w: %w", err, ErrUnavailable)
+	}
+	endpointID, err := canonicalid.Read(session.DeviceID)
+	if err != nil {
+		return AgentAuthority{}, ErrUnauthorized
+	}
+	var instanceID uuid.UUID
 	var authorityVersion int64
-	var idleExpiresAt, absoluteExpiresAt time.Time
-	err := transaction.tx.QueryRow(ctx, `
-		SELECT instance_record.instance_id, session_record.device_id, session_record.key_id, endpoint_record.authority_version,
-			session_record.idle_expires_at, session_record.absolute_expires_at
-		FROM device_sessions AS session_record
-		JOIN managed_endpoints AS endpoint_record ON endpoint_record.id = session_record.device_id
-		JOIN device_keys AS key_record ON key_record.id = session_record.key_id AND key_record.device_id = session_record.device_id
+	err = transaction.tx.QueryRow(ctx, `
+		SELECT instance_record.instance_id, endpoint_record.authority_version
+		FROM managed_endpoints AS endpoint_record
 		JOIN brewmdm_instance_identity AS instance_record ON instance_record.singleton
-		WHERE session_record.token_digest = $1
-		  AND session_record.status = 'active'
-		  AND endpoint_record.status = 'active'
-		  AND key_record.status = 'active'
-		FOR UPDATE OF session_record, endpoint_record, key_record`, token).Scan(&instanceID, &endpointID, &keyID, &authorityVersion, &idleExpiresAt, &absoluteExpiresAt)
+		WHERE endpoint_record.id = $1 AND endpoint_record.status = 'active'`, endpointID).Scan(&instanceID, &authorityVersion)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return AgentAuthority{}, ErrUnauthorized
 	}
@@ -534,21 +542,10 @@ func (transaction *postgresTransaction) AuthorizeAgent(ctx context.Context, toke
 	if authorityVersion < 1 {
 		return AgentAuthority{}, ErrUnauthorized
 	}
-	// A clock comparison in the locking WHERE clause runs before the lock wait:
-	// PostgreSQL re-evaluates it only when the holder updated the row. Compare
-	// the locked expiries with database time sampled after the lock (#232 AC4).
-	now, err := store.DatabaseNow(ctx, transaction.tx)
-	if err != nil {
-		return AgentAuthority{}, ErrUnavailable
-	}
-	authority := AgentAuthority{
-		InstanceID: instanceID.String(), EndpointID: endpointID.String(), KeyID: keyID.String(), AuthorityVersion: uint64(authorityVersion), // #nosec G115 -- the scanned authority version is positive above.
-		SessionIdleExpiresAt: idleExpiresAt.UTC(), SessionAbsoluteExpiresAt: absoluteExpiresAt.UTC(),
-	}
-	if !authority.SessionLiveAt(now) {
-		return AgentAuthority{}, ErrUnauthorized
-	}
-	return authority, nil
+	return AgentAuthority{
+		InstanceID: instanceID.String(), EndpointID: session.DeviceID, KeyID: session.KeyID, AuthorityVersion: uint64(authorityVersion), // #nosec G115 -- the scanned authority version is positive above.
+		SessionIdleExpiresAt: session.IdleExpiresAt, SessionAbsoluteExpiresAt: session.AbsoluteExpiry,
+	}, nil
 }
 
 func (transaction *postgresTransaction) AdmissibleOperation(ctx context.Context, endpointID string, request AdmissionRequest) (OperationAdmission, error) {
