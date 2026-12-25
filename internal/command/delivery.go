@@ -57,65 +57,68 @@ func (service *Store) NextOffer(ctx context.Context, binding DeviceBinding) (pro
 	if err != nil {
 		return protocol.OperationOfferV1{}, ErrUnauthorized
 	}
-	var result protocol.OperationOfferV1
-	var committedError error
-	err = store.WithTx(ctx, service.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
-		// Match Start and policy activation: lock policy before the endpoint.
-		// Only one transaction holds that lock at a time, so a poll with nothing
-		// waiting goes without it, and then never offers: work that arrives
-		// during that poll is for the next one.
-		waiting, plannedLinux, err := workWaiting(ctx, tx, endpointID)
-		if err != nil {
-			return ErrUnavailable
-		}
-		var candidates []uuid.UUID
-		if waiting && plannedLinux {
-			candidates, err = linuxOfferCandidates(ctx, tx, endpointID, keyID)
+	for {
+		var result protocol.OperationOfferV1
+		var committedError error
+		var retryNextTx bool
+		err = store.WithTx(ctx, service.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+			result, committedError, retryNextTx = protocol.OperationOfferV1{}, nil, false
+			// Match Start and policy activation: lock policy before the endpoint.
+			// Only one transaction holds that lock at a time, so a poll with nothing
+			// waiting goes without it, and then never offers: work that arrives
+			// during that poll is for the next one.
+			waiting, plannedLinux, err := workWaiting(ctx, tx, endpointID)
 			if err != nil {
 				return ErrUnavailable
 			}
-			waiting = len(candidates) != 0
-		}
-		// A mutation must not be offered when policy selection failed.
-		var selectedBaseline int64
-		if waiting {
-			if selected, err := policyservice.LockSelectedCoordinates(ctx, tx, endpointID); err == nil {
-				selectedBaseline = selected.BaselineRevision
+			var candidates []uuid.UUID
+			if waiting && plannedLinux {
+				candidates, err = linuxOfferCandidates(ctx, tx, endpointID, keyID)
+				if err != nil {
+					return ErrUnavailable
+				}
+				waiting = len(candidates) != 0
 			}
-		}
-		now, err := store.DatabaseNow(ctx, tx)
-		nowUnix := now.Unix()
-		if err != nil || nowUnix < 0 {
-			return ErrUnavailable
-		}
-		var endpointStatus string
-		var endpointVersion int64
-		var linux bool
-		if err := tx.QueryRow(ctx, `SELECT status, authority_version, COALESCE(platform='linux',false) FROM managed_endpoints WHERE id=$1 FOR UPDATE`, endpointID).Scan(&endpointStatus, &endpointVersion, &linux); errors.Is(err, pgx.ErrNoRows) {
-			return ErrUnauthorized
-		} else if err != nil {
-			return ErrUnavailable
-		}
-		if endpointStatus != "active" {
-			return ErrUnauthorized
-		}
-		if err := lockDeviceAuthority(ctx, tx, endpointID, keyID, sessionID, now); err != nil {
-			return err
-		}
-		if !waiting || linux != plannedLinux {
-			committedError = ErrNotFound
-			return nil
-		}
-		for {
-			var previousBlock string
-			var personal, inScope bool
-			var needsSoftware *bool
-			var principal *auth.DeliveryPrincipal
-			target := lockedTargetState{linux: linux}
-			var current *uuid.UUID
-			var campaignID *uuid.UUID
-			var campaignStage *int64
-			const selectTarget = `SELECT target.operation_id, target.endpoint_id, target.active_key_id,target.active_key_fingerprint,
+			// A mutation must not be offered when policy selection failed.
+			var selectedBaseline int64
+			if waiting {
+				if selected, err := policyservice.LockSelectedCoordinates(ctx, tx, endpointID); err == nil {
+					selectedBaseline = selected.BaselineRevision
+				}
+			}
+			now, err := store.DatabaseNow(ctx, tx)
+			nowUnix := now.Unix()
+			if err != nil || nowUnix < 0 {
+				return ErrUnavailable
+			}
+			var endpointStatus string
+			var endpointVersion int64
+			var linux bool
+			if err := tx.QueryRow(ctx, `SELECT status, authority_version, COALESCE(platform='linux',false) FROM managed_endpoints WHERE id=$1 FOR UPDATE`, endpointID).Scan(&endpointStatus, &endpointVersion, &linux); errors.Is(err, pgx.ErrNoRows) {
+				return ErrUnauthorized
+			} else if err != nil {
+				return ErrUnavailable
+			}
+			if endpointStatus != "active" {
+				return ErrUnauthorized
+			}
+			if err := lockDeviceAuthority(ctx, tx, endpointID, keyID, sessionID, now); err != nil {
+				return err
+			}
+			if !waiting || linux != plannedLinux {
+				committedError = ErrNotFound
+				return nil
+			}
+			for {
+				var previousBlock string
+				var personal, inScope bool
+				var needsSoftware *bool
+				var principal *auth.DeliveryPrincipal
+				target := lockedTargetState{linux: linux}
+				var current *uuid.UUID
+				var campaignID *uuid.UUID
+				var campaignStage *int64
+				const selectTarget = `SELECT target.operation_id, target.endpoint_id, target.active_key_id,target.active_key_fingerprint,
 			target.authority_version, target.policy_effective_revision, target.policy_envelope_digest,
 			target.state, target.current_delivery_attempt_id, operation.expires_at,
 			operation.request_digest, operation.command_kind, operation.package_kind, operation.package_identity, operation.cask_upgrade_policy,
@@ -134,234 +137,265 @@ func (service *Store) NextOffer(ctx context.Context, binding DeviceBinding) (pro
 		       OR campaign_child.operation_id IS NULL
 		       OR (campaign.state='active' AND campaign.current_stage=campaign_child.stage_number))
 		`
-			const priority = ` ORDER BY (target.state IN ('offered','acknowledged')) DESC, target.next_eligible_at, target.operation_id
+				const priority = ` ORDER BY (target.state IN ('offered','acknowledged')) DESC, target.next_eligible_at, target.operation_id
 		LIMIT 1 FOR UPDATE OF target`
-			var row pgx.Row
-			if linux {
-				row = tx.QueryRow(ctx, selectTarget+` AND target.operation_id=ANY($3::uuid[])`+priority, endpointID, now, candidates)
-			} else {
-				row = tx.QueryRow(ctx, selectTarget+priority, endpointID, now)
-			}
-			err = row.Scan(
-				&target.operationID, &target.endpointID, &target.activeKeyID, &target.activeKeyFingerprint, &target.authorityVersion,
-				&target.policyRevision, &target.policyDigest, &target.state, &current, &target.expiresAt,
-				&target.requestDigest, &target.commandKind, &target.packageKind, &target.packageID, &target.caskUpgradePolicy,
-				&campaignID, &campaignStage, &previousBlock, &needsSoftware, &personal, &inScope, &principal)
-			if errors.Is(err, pgx.ErrNoRows) {
-				committedError = ErrNotFound
-				return nil
-			}
-			if err != nil {
-				return ErrUnavailable
-			}
-			if linux {
-				candidates = slices.DeleteFunc(candidates, func(id uuid.UUID) bool { return id == target.operationID })
-			}
-			if current != nil {
-				target.currentAttemptID = *current
-			}
-			if endpointStatus != "active" || endpointVersion != target.authorityVersion || target.activeKeyID != keyID {
-				if err := terminalizeLockedTarget(ctx, service, tx, target, now, "authority-revoked"); err != nil {
-					return err
+				var row pgx.Row
+				if linux {
+					row = tx.QueryRow(ctx, selectTarget+` AND target.operation_id=ANY($3::uuid[])`+priority, endpointID, now, candidates)
+				} else {
+					row = tx.QueryRow(ctx, selectTarget+priority, endpointID, now)
 				}
-				committedError = ErrUnauthorized
-				return nil
-			}
-			if err := lockDeviceKey(ctx, tx, endpointID, keyID); err != nil {
-				if !errors.Is(err, ErrUnauthorized) {
-					return err
+				err = row.Scan(
+					&target.operationID, &target.endpointID, &target.activeKeyID, &target.activeKeyFingerprint, &target.authorityVersion,
+					&target.policyRevision, &target.policyDigest, &target.state, &current, &target.expiresAt,
+					&target.requestDigest, &target.commandKind, &target.packageKind, &target.packageID, &target.caskUpgradePolicy,
+					&campaignID, &campaignStage, &previousBlock, &needsSoftware, &personal, &inScope, &principal)
+				if errors.Is(err, pgx.ErrNoRows) {
+					committedError = ErrNotFound
+					return nil
 				}
-				if terminalErr := terminalizeLockedTarget(ctx, service, tx, target, now, "authority-revoked"); terminalErr != nil {
-					return terminalErr
-				}
-				committedError = ErrUnauthorized
-				return nil
-			}
-			if err := lockDeviceSession(ctx, tx, endpointID, keyID, sessionID, now); err != nil {
-				if !errors.Is(err, ErrUnauthorized) {
-					return err
-				}
-				committedError = err
-				return nil
-			}
-			if err := target.requireExecutor(ctx, tx, sessionID); errors.Is(err, ErrUnauthorized) {
-				committedError = ErrNotFound
-				return nil
-			} else if err != nil {
-				return err
-			}
-			if !target.expiresAt.After(now) {
-				if err := expireLockedTarget(ctx, service, tx, target, now); err != nil {
-					return err
-				}
-				continue
-			}
-			resume := target.state == TargetOffered || target.state == TargetAcknowledged
-			var attempt lockedAttemptState
-			var expiredLease bool
-			if resume {
-				attempt, err = lockAttempt(ctx, tx, target.operationID, endpointID, target.currentAttemptID)
 				if err != nil {
-					return err
+					return ErrUnavailable
 				}
-				expiredLease = !attempt.leaseExpiresAt.After(now) || (attempt.state != "offered" && attempt.state != "acknowledged")
-			}
-			if expiredLease {
-				if err := reclaimLockedLease(ctx, service, tx, target, attempt, now); err != nil {
-					return err
+				if linux {
+					candidates = slices.DeleteFunc(candidates, func(id uuid.UUID) bool { return id == target.operationID })
 				}
-				if attempt.attemptNumber >= int64(protocol.OperationTransportMaximumDeliveryAttempts) {
-					continue
+				if current != nil {
+					target.currentAttemptID = *current
 				}
-				target.currentAttemptID = uuid.Nil
-				target.state = TargetQueued
-			}
-			// A live lease already belongs to the device. A new attempt,
-			// including one after a lost lease, needs a current decision.
-			if (!resume || expiredLease) && personal {
-				allowed := inScope && principal.Has(authz.OperationsCreate)
-				if allowed && target.commandKind == "homebrew-install" && !principal.Has(authz.SoftwareManage) {
-					if needsSoftware == nil {
-						// An older writer recorded the person but not the extra right.
-						adds, err := InstallAddsTap(ctx, tx, protocol.HomebrewPolicyOperationV1Install, protocol.HomebrewPackageReferenceV1{Identity: target.packageID}, []uuid.UUID{endpointID})
-						if err != nil {
-							return ErrUnavailable
-						}
-						allowed = !adds
-					} else {
-						allowed = !*needsSoftware
-					}
-				}
-				if !allowed {
-					if err := terminalizeLockedTarget(ctx, service, tx, target, now, "requester-ended"); err != nil {
+				if endpointStatus != "active" || endpointVersion != target.authorityVersion || target.activeKeyID != keyID {
+					if err := terminalizeLockedTarget(ctx, service, tx, target, now, "authority-revoked"); err != nil {
 						return err
 					}
-					continue
+					committedError = ErrUnauthorized
+					return nil
 				}
-			}
-			if expiredLease {
-				continue
-			}
-			if linux {
-				wait, err := target.linuxOfferBlocked(ctx, tx, previousBlock)
-				if err != nil {
+				if err := lockDeviceKey(ctx, tx, endpointID, keyID); err != nil {
+					if !errors.Is(err, ErrUnauthorized) {
+						return err
+					}
+					if terminalErr := terminalizeLockedTarget(ctx, service, tx, target, now, "authority-revoked"); terminalErr != nil {
+						return terminalErr
+					}
+					committedError = ErrUnauthorized
+					return nil
+				}
+				if err := lockDeviceSession(ctx, tx, endpointID, keyID, sessionID, now); err != nil {
+					if !errors.Is(err, ErrUnauthorized) {
+						return err
+					}
+					committedError = err
+					return nil
+				}
+				if err := target.requireExecutor(ctx, tx, sessionID); errors.Is(err, ErrUnauthorized) {
+					committedError = ErrNotFound
+					return nil
+				} else if err != nil {
 					return err
 				}
-				if wait {
+				if !target.expiresAt.After(now) {
+					if err := expireLockedTarget(ctx, service, tx, target, now); err != nil {
+						return err
+					}
+					if campaignID != nil {
+						// Ending a campaign target locks its campaign row via
+						// trigger; commit to release it before polling another
+						// campaign (#126).
+						retryNextTx = true
+						return nil
+					}
 					continue
 				}
-			}
-			if resume {
+				resume := target.state == TargetOffered || target.state == TargetAcknowledged
+				var attempt lockedAttemptState
+				var expiredLease bool
+				if resume {
+					attempt, err = lockAttempt(ctx, tx, target.operationID, endpointID, target.currentAttemptID)
+					if err != nil {
+						return err
+					}
+					expiredLease = !attempt.leaseExpiresAt.After(now) || (attempt.state != "offered" && attempt.state != "acknowledged")
+				}
+				if expiredLease {
+					if err := reclaimLockedLease(ctx, service, tx, target, attempt, now); err != nil {
+						return err
+					}
+					if attempt.attemptNumber >= int64(protocol.OperationTransportMaximumDeliveryAttempts) {
+						if campaignID != nil {
+							retryNextTx = true
+							return nil
+						}
+						continue
+					}
+					target.currentAttemptID = uuid.Nil
+					target.state = TargetQueued
+				}
+				// A live lease already belongs to the device. A new attempt,
+				// including one after a lost lease, needs a current decision.
+				if (!resume || expiredLease) && personal {
+					allowed := inScope && principal.Has(authz.OperationsCreate)
+					if allowed && target.commandKind == "homebrew-install" && !principal.Has(authz.SoftwareManage) {
+						if needsSoftware == nil {
+							// An older writer recorded the person but not the extra right.
+							adds, err := InstallAddsTap(ctx, tx, protocol.HomebrewPolicyOperationV1Install, protocol.HomebrewPackageReferenceV1{Identity: target.packageID}, []uuid.UUID{endpointID})
+							if err != nil {
+								return ErrUnavailable
+							}
+							allowed = !adds
+						} else {
+							allowed = !*needsSoftware
+						}
+					}
+					if !allowed {
+						if err := terminalizeLockedTarget(ctx, service, tx, target, now, "requester-ended"); err != nil {
+							return err
+						}
+						if campaignID != nil {
+							retryNextTx = true
+							return nil
+						}
+						continue
+					}
+				}
+				if expiredLease {
+					continue
+				}
+				if linux {
+					wait, err := target.linuxOfferBlocked(ctx, tx, previousBlock)
+					if err != nil {
+						return err
+					}
+					if wait {
+						continue
+					}
+				}
+				if resume {
+					admitted, err := service.admitOfferVersionCeilings(ctx, tx, target, selectedBaseline, now)
+					if err != nil {
+						return err
+					}
+					if !admitted {
+						if campaignID != nil {
+							retryNextTx = true
+							return nil
+						}
+						continue
+					}
+					offer, err := protocol.DecodeOperationOfferV1(attempt.offerJSON)
+					if err != nil {
+						return ErrUnavailable
+					}
+					result = offer
+					return nil
+				}
+				var attempts int64
+				if err := tx.QueryRow(ctx, `SELECT count(*) FROM operation_delivery_attempts WHERE operation_id=$1 AND endpoint_id=$2`, target.operationID, endpointID).Scan(&attempts); err != nil {
+					return ErrUnavailable
+				}
+				if attempts < 0 {
+					return ErrUnavailable
+				}
+				if uint64(attempts) >= protocol.OperationTransportMaximumDeliveryAttempts {
+					if err := deadLetterLockedTarget(ctx, service, tx, target, now); err != nil {
+						return err
+					}
+					if campaignID != nil {
+						retryNextTx = true
+						return nil
+					}
+					continue
+				}
+				if campaignID != nil {
+					if campaignStage == nil || *campaignStage <= 0 {
+						return ErrUnavailable
+					}
+					var campaignState string
+					var currentStage int64
+					if err := tx.QueryRow(ctx, `SELECT state,current_stage FROM operation_campaigns
+					WHERE id=$1 FOR UPDATE`, *campaignID).Scan(&campaignState, &currentStage); err != nil {
+						return ErrUnavailable
+					}
+					if campaignState != "active" || currentStage != *campaignStage {
+						committedError = ErrNotFound
+						return nil
+					}
+				}
+				if target.authorityVersion <= 0 || target.policyRevision <= 0 {
+					return ErrUnavailable
+				}
 				admitted, err := service.admitOfferVersionCeilings(ctx, tx, target, selectedBaseline, now)
 				if err != nil {
 					return err
 				}
 				if !admitted {
+					if campaignID != nil {
+						retryNextTx = true
+						return nil
+					}
 					continue
 				}
-				offer, err := protocol.DecodeOperationOfferV1(attempt.offerJSON)
+				attemptID := uuid.New()
+				leaseExpires := now.Add(time.Duration(protocol.OperationTransportOfferLeaseSeconds) * time.Second)
+				leaseExpiresUnix := leaseExpires.Unix()
+				if leaseExpiresUnix < 0 {
+					return ErrUnavailable
+				}
+				operation, targetRef, caskUpgradePolicy, ok := protocolOperation(target.commandKind, target.packageKind, target.packageID, target.caskUpgradePolicy)
+				if !ok {
+					return ErrUnavailable
+				}
+				draft := protocol.OperationOfferDraftV1{
+					OperationID: target.operationID.String(), DeliveryAttemptID: attemptID.String(),
+					RequestDigest: encodeDigest(target.requestDigest),
+					TargetBinding: protocol.TargetBindingV1{EndpointID: endpointID.String(), DeviceKeyID: keyID.String(), DeviceKeyFingerprint: encodeDigest(target.activeKeyFingerprint), AuthorityVersion: uint64(target.authorityVersion)},
+					Operation:     operation, Target: targetRef, CaskUpgradePolicy: caskUpgradePolicy,
+					PolicyIdentity: protocol.PolicyIdentityV1{EffectiveRevision: uint64(target.policyRevision), AuthenticatedEnvelopeDigest: encodeDigest(target.policyDigest)},
+					OfferedAt:      uint64(nowUnix), LeaseExpiresAt: uint64(leaseExpiresUnix),
+				}
+				if draft.TargetBinding.DeviceKeyFingerprint == "" {
+					return ErrUnavailable
+				}
+				offer, err := protocol.BuildOperationOfferV1(draft)
 				if err != nil {
 					return ErrUnavailable
+				}
+				digest, err := decodeDigest(offer.OfferDigest)
+				if err != nil {
+					return ErrUnavailable
+				}
+				offerJSON, err := json.Marshal(offer)
+				if err != nil || !protocol.VerifyOperationOfferDigestV1(offer) {
+					return ErrUnavailable
+				}
+				if _, err := tx.Exec(ctx, `INSERT INTO operation_delivery_attempts
+			(id,operation_id,endpoint_id,attempt_number,offer_digest,offer_json,state,offered_at,lease_expires_at)
+			VALUES ($1,$2,$3,$4,$5,$6,'offered',$7,$8)`, attemptID, target.operationID, endpointID,
+					attempts+1, digest, offerJSON, now, leaseExpires); err != nil {
+					return storeFault(err)
+				}
+				command, err := tx.Exec(ctx, `UPDATE operation_targets SET state='offered',current_delivery_attempt_id=$3
+			WHERE operation_id=$1 AND endpoint_id=$2 AND state='queued' AND current_delivery_attempt_id IS NULL`, target.operationID, endpointID, attemptID)
+				if err != nil {
+					return storeFault(err)
+				}
+				if command.RowsAffected() != 1 {
+					return ErrConflict
 				}
 				result = offer
 				return nil
 			}
-			var attempts int64
-			if err := tx.QueryRow(ctx, `SELECT count(*) FROM operation_delivery_attempts WHERE operation_id=$1 AND endpoint_id=$2`, target.operationID, endpointID).Scan(&attempts); err != nil {
-				return ErrUnavailable
-			}
-			if attempts < 0 {
-				return ErrUnavailable
-			}
-			if uint64(attempts) >= protocol.OperationTransportMaximumDeliveryAttempts {
-				if err := deadLetterLockedTarget(ctx, service, tx, target, now); err != nil {
-					return err
-				}
-				continue
-			}
-			if campaignID != nil {
-				if campaignStage == nil || *campaignStage <= 0 {
-					return ErrUnavailable
-				}
-				var campaignState string
-				var currentStage int64
-				if err := tx.QueryRow(ctx, `SELECT state,current_stage FROM operation_campaigns
-					WHERE id=$1 FOR UPDATE`, *campaignID).Scan(&campaignState, &currentStage); err != nil {
-					return ErrUnavailable
-				}
-				if campaignState != "active" || currentStage != *campaignStage {
-					committedError = ErrNotFound
-					return nil
-				}
-			}
-			if target.authorityVersion <= 0 || target.policyRevision <= 0 {
-				return ErrUnavailable
-			}
-			admitted, err := service.admitOfferVersionCeilings(ctx, tx, target, selectedBaseline, now)
-			if err != nil {
-				return err
-			}
-			if !admitted {
-				continue
-			}
-			attemptID := uuid.New()
-			leaseExpires := now.Add(time.Duration(protocol.OperationTransportOfferLeaseSeconds) * time.Second)
-			leaseExpiresUnix := leaseExpires.Unix()
-			if leaseExpiresUnix < 0 {
-				return ErrUnavailable
-			}
-			operation, targetRef, caskUpgradePolicy, ok := protocolOperation(target.commandKind, target.packageKind, target.packageID, target.caskUpgradePolicy)
-			if !ok {
-				return ErrUnavailable
-			}
-			draft := protocol.OperationOfferDraftV1{
-				OperationID: target.operationID.String(), DeliveryAttemptID: attemptID.String(),
-				RequestDigest: encodeDigest(target.requestDigest),
-				TargetBinding: protocol.TargetBindingV1{EndpointID: endpointID.String(), DeviceKeyID: keyID.String(), DeviceKeyFingerprint: encodeDigest(target.activeKeyFingerprint), AuthorityVersion: uint64(target.authorityVersion)},
-				Operation:     operation, Target: targetRef, CaskUpgradePolicy: caskUpgradePolicy,
-				PolicyIdentity: protocol.PolicyIdentityV1{EffectiveRevision: uint64(target.policyRevision), AuthenticatedEnvelopeDigest: encodeDigest(target.policyDigest)},
-				OfferedAt:      uint64(nowUnix), LeaseExpiresAt: uint64(leaseExpiresUnix),
-			}
-			if draft.TargetBinding.DeviceKeyFingerprint == "" {
-				return ErrUnavailable
-			}
-			offer, err := protocol.BuildOperationOfferV1(draft)
-			if err != nil {
-				return ErrUnavailable
-			}
-			digest, err := decodeDigest(offer.OfferDigest)
-			if err != nil {
-				return ErrUnavailable
-			}
-			offerJSON, err := json.Marshal(offer)
-			if err != nil || !protocol.VerifyOperationOfferDigestV1(offer) {
-				return ErrUnavailable
-			}
-			if _, err := tx.Exec(ctx, `INSERT INTO operation_delivery_attempts
-			(id,operation_id,endpoint_id,attempt_number,offer_digest,offer_json,state,offered_at,lease_expires_at)
-			VALUES ($1,$2,$3,$4,$5,$6,'offered',$7,$8)`, attemptID, target.operationID, endpointID,
-				attempts+1, digest, offerJSON, now, leaseExpires); err != nil {
-				return storeFault(err)
-			}
-			command, err := tx.Exec(ctx, `UPDATE operation_targets SET state='offered',current_delivery_attempt_id=$3
-			WHERE operation_id=$1 AND endpoint_id=$2 AND state='queued' AND current_delivery_attempt_id IS NULL`, target.operationID, endpointID, attemptID)
-			if err != nil {
-				return storeFault(err)
-			}
-			if command.RowsAffected() != 1 {
-				return ErrConflict
-			}
-			result = offer
-			return nil
+		})
+		if err != nil {
+			return protocol.OperationOfferV1{}, err
 		}
-	})
-	if err != nil {
-		return protocol.OperationOfferV1{}, err
+		if retryNextTx {
+			continue
+		}
+		if committedError != nil {
+			return protocol.OperationOfferV1{}, committedError
+		}
+		return result, nil
 	}
-	if committedError != nil {
-		return protocol.OperationOfferV1{}, committedError
-	}
-	return result, nil
 }
 
 // workWaiting reports, without a lock, whether NextOffer has a target to act on.

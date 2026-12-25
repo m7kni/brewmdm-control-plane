@@ -64,6 +64,9 @@ func (s *Store) Acknowledge(ctx context.Context, binding DeviceBinding, in proto
 		if e != nil || now.Unix() < 0 {
 			return ErrUnavailable
 		}
+		if e = lockDeviceAuthority(ctx, tx, ep, key, sid, now); e != nil {
+			return e
+		}
 		var targetState, attemptState string
 		var active uuid.UUID
 		var current *uuid.UUID
@@ -76,9 +79,6 @@ func (s *Store) Acknowledge(ctx context.Context, binding DeviceBinding, in proto
 		}
 		if active != key {
 			return ErrUnauthorized
-		}
-		if e = lockDeviceAuthority(ctx, tx, ep, key, sid, now); e != nil {
-			return e
 		}
 		if current == nil || *current != attempt {
 			return ErrUnauthorized
@@ -158,12 +158,15 @@ func (s *Store) Start(ctx context.Context, b DeviceBinding, in protocol.Operatio
 		if e != nil || now.Unix() < 0 {
 			return ErrUnavailable
 		}
-		// policy_state comes before the target, device key, session and endpoint
-		// rows, as in the policy fetch, operation start and tap creation; taking
-		// it after them deadlocks with a fetch for the same device (#1417).
+		// Lock policy_state, then endpoint, device key, session and target,
+		// matching policy fetch, operation start and tap creation so Start
+		// cannot invert against a fetch for the same device (#1417, #126).
 		var policySingleton bool
 		if e = tx.QueryRow(ctx, `SELECT singleton FROM policy_state WHERE singleton FOR UPDATE`).Scan(&policySingleton); e != nil || !policySingleton {
 			return ErrUnavailable
+		}
+		if e = lockDeviceAuthority(ctx, tx, ep, key, sid, now); e != nil {
+			return e
 		}
 		var ts, as string
 		var active uuid.UUID
@@ -180,9 +183,6 @@ func (s *Store) Start(ctx context.Context, b DeviceBinding, in protocol.Operatio
 		}
 		if active != key {
 			return ErrUnauthorized
-		}
-		if e = lockDeviceAuthority(ctx, tx, ep, key, sid, now); e != nil {
-			return e
 		}
 		if current == nil || *current != attempt {
 			return ErrUnauthorized
@@ -279,6 +279,9 @@ func (s *Store) AcceptFailure(ctx context.Context, b DeviceBinding, in protocol.
 		if e != nil || now.Unix() < 0 {
 			return ErrUnavailable
 		}
+		if e = lockDeviceAuthority(ctx, tx, ep, key, sid, now); e != nil {
+			return e
+		}
 		var ts, as string
 		var active uuid.UUID
 		var current *uuid.UUID
@@ -291,9 +294,6 @@ func (s *Store) AcceptFailure(ctx context.Context, b DeviceBinding, in protocol.
 		}
 		if active != key {
 			return ErrUnauthorized
-		}
-		if e = lockDeviceAuthority(ctx, tx, ep, key, sid, now); e != nil {
-			return e
 		}
 		if current == nil || *current != attempt {
 			return ErrUnauthorized

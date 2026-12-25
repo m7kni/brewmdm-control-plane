@@ -140,6 +140,9 @@ func (store *Store) NextOffer(ctx context.Context, binding DeviceBinding) (proto
 		if err != nil || now.Unix() < 0 {
 			return ErrUnavailable
 		}
+		if err := lockDeviceAuthority(ctx, tx, endpointID, keyID, sessionID, now); err != nil {
+			return err
+		}
 		var activeKeyID uuid.UUID
 		var keyFingerprint, policyDigest []byte
 		var authorityVersion, policyRevision int64
@@ -167,9 +170,6 @@ func (store *Store) NextOffer(ctx context.Context, binding DeviceBinding) (proto
 		}
 		targetBinding := protocol.TargetBindingV1{EndpointID: endpointID.String(), DeviceKeyID: keyID.String(), DeviceKeyFingerprint: encodeDigest(keyFingerprint), AuthorityVersion: uint64(authorityVersion)} // #nosec G115 -- checked positive above.
 		policyIdentity := protocol.PolicyIdentityV1{EffectiveRevision: uint64(policyRevision), AuthenticatedEnvelopeDigest: encodeDigest(policyDigest)}                                                         // #nosec G115 -- checked positive above.
-		if err := lockDeviceAuthority(ctx, tx, endpointID, keyID, sessionID, now); err != nil {
-			return err
-		}
 		if state == "offered" {
 			if currentAttempt == nil {
 				return ErrUnavailable
