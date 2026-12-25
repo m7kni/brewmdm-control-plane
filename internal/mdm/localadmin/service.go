@@ -381,8 +381,9 @@ type Receipt struct {
 // browser session must still be fresh, including after transaction locks and on
 // receipt replay. The server generates and seals the new password before the
 // transaction opens; the account is named by the GUID the device itself
-// reported for the managed short name. A rotation that is refused or never
-// answered leaves the version it replaces current and revealable. A repeated
+// reported for the managed short name. A refused rotation leaves the version
+// it replaces current and revealable; an unanswered sent rotation leaves both
+// versions uncertain and revealable. A repeated
 // Idempotency-Key returns the original receipt; the same key with a different
 // request conflicts.
 func (s *Service) RequestRotation(ctx context.Context, session auth.Session, enrolment uuid.UUID, key string) (Receipt, error) {
@@ -722,14 +723,19 @@ func (v version) disclosureState(versions []version) string {
 	if !v.fresh() {
 		return state
 	}
-	if v.requesterClosed && (state == StatePending) {
+	if v.requesterClosed && state == StatePending {
 		return StateUncertain
 	}
 	if state == StateCurrent {
 		for _, other := range versions {
-			if other.fresh() && other.requesterClosed && !other.requestedAt.Before(v.requestedAt) {
-				switch other.effective() {
-				case StatePending, StateUncertain:
+			if !other.fresh() || other.requestedAt.Before(v.requestedAt) {
+				continue
+			}
+			switch other.effective() {
+			case StateUncertain:
+				return StateUncertain
+			case StatePending:
+				if other.requesterClosed {
 					return StateUncertain
 				}
 			}
