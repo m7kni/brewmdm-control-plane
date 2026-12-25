@@ -135,13 +135,30 @@ func TestFileVaultExclusionCanonicalUserEnrollmentFence(t *testing.T) {
 			}
 			called := false
 			authoring := NewAuthoring(h.ApplicationPool(), validator, nil)
-			_, err = authoring.ExcludeFileVault(ctx, owner, enrolment.String(), "com.example.canonical-exclusion", "Canonical exclusion", "canonical-exclusion-"+uuid.NewString(), "", func(pgx.Tx, profiles.Delivery, bool) error {
+			const excludeKey = "canonical-exclusion-key-"
+			key := excludeKey + mode
+			delivery, err := authoring.ExcludeFileVault(ctx, owner, enrolment.String(), "com.example.canonical-exclusion", "Canonical exclusion", key, "", func(pgx.Tx, profiles.Delivery, bool) error {
 				called = true
 				return nil
 			})
 			if mode == "device" {
 				if err != nil || !called {
 					t.Fatalf("permitted supervised Mac exclusion: callback=%v err=%v", called, err)
+				}
+				var auditCount int
+				if err := h.ApplicationPool().QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE event_type='mdm.profile.assignment-changed' AND actor_user_id=$1 AND subject_id=$2 AND data->>'state'='claim' AND (data->>'revision')::int=1`, owner.UserID, delivery.LayerAssignmentID).Scan(&auditCount); err != nil || auditCount != 1 {
+					t.Fatalf("FileVault exclusion assignment audit count=%d err=%v, want 1", auditCount, err)
+				}
+				var replayed bool
+				replay, err := authoring.ExcludeFileVault(ctx, owner, enrolment.String(), "com.example.canonical-exclusion", "Canonical exclusion", key, "", func(_ pgx.Tx, _ profiles.Delivery, r bool) error {
+					replayed = r
+					return nil
+				})
+				if err != nil || !replayed || replay.LayerAssignmentID != delivery.LayerAssignmentID || replay.LayerRevision != delivery.LayerRevision {
+					t.Fatalf("FileVault exclusion replay=(%#v, replayed=%t, err=%v), want %#v", replay, replayed, err, delivery)
+				}
+				if err := h.ApplicationPool().QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE event_type='mdm.profile.assignment-changed' AND subject_id=$1`, delivery.LayerAssignmentID).Scan(&auditCount); err != nil || auditCount != 1 {
+					t.Fatalf("FileVault exclusion replay audit count=%d err=%v, want 1", auditCount, err)
 				}
 				return
 			}

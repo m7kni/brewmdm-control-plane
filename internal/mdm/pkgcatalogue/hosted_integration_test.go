@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -27,6 +28,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/inventory"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue/flatpkg/flatpkgtest"
+	"github.com/m7kni/brewmdm-control-plane/internal/obs"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 	"github.com/micromdm/plist"
@@ -905,5 +907,27 @@ func TestEnableHostedDeliveryRefusesAnIncompleteComposition(t *testing.T) {
 	}
 	if _, err := bare.HostedManifest(f.ctx, uuid.New(), deliveryurl.Access{}); !errors.Is(err, pkgcatalogue.ErrNotFound) {
 		t.Errorf("a manifest without hosted delivery = %v, want ErrNotFound", err)
+	}
+}
+
+func TestVerifyHostedRefusalsAreExpectedRollbacks(t *testing.T) {
+	t.Parallel()
+	f, _ := newHostedFixture(t)
+	e, _ := f.queuedInstall(t)
+	_, manifestURL := f.sent(t, e)
+	packageURL, _ := f.fetched(t, manifestURL, f.first)
+	id, manifestAccess := hostedParts(t, manifestURL, "manifest.plist")
+	_, packageAccess := hostedParts(t, packageURL, "package.pkg")
+
+	var logs bytes.Buffer
+	ctx := obs.WithLogger(f.ctx, slog.New(slog.NewJSONHandler(&logs, nil)))
+	if _, err := f.service.HostedManifest(ctx, uuid.New(), manifestAccess); !errors.Is(err, pkgcatalogue.ErrNotFound) {
+		t.Fatalf("unknown delivery = %v, want ErrNotFound", err)
+	}
+	if _, err := f.service.HostedManifest(ctx, id, packageAccess); !errors.Is(err, pkgcatalogue.ErrNotFound) {
+		t.Fatalf("refused signature = %v, want ErrNotFound", err)
+	}
+	if strings.Contains(logs.String(), string(obs.EventTransactionFailed)) || logs.Len() != 0 {
+		t.Fatalf("expected rollback logged store failure: %s", logs.String())
 	}
 }

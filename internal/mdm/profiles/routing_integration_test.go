@@ -1366,3 +1366,96 @@ func TestProfileRepeatedReplacementObservesActualDeclarationVersion(t *testing.T
 		t.Fatal("withdrawal observed a superseded desired version instead of the actual declaration version")
 	}
 }
+
+func TestProfileWithdrawalSyncRefreshHonoursRequesterEndedCancellation(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name         string
+		closedReason string
+		wantRefresh  bool
+	}{
+		{name: "ordinary cancellation blocks refresh", closedReason: "cancelled", wantRefresh: false},
+		{name: "requester-ended cancellation permits refresh", closedReason: "requester-ended", wantRefresh: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			harness := startProfileSchema(t)
+			ctx := context.Background()
+			session := seedProfileOwner(ctx, t, harness)
+			enrolment := seedProfileDeliveryTarget(ctx, t, harness)
+			if _, err := harness.ApplicationPool().Exec(ctx, `UPDATE mdm_devices SET os_version='15.0' WHERE device_channel_id=(SELECT device_channel_id FROM mdm_enrolments WHERE id=$1)`, enrolment); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := harness.ApplicationPool().Exec(ctx, `UPDATE mdm_enrolments SET supervised=true,ddm_client_capabilities=$2 WHERE id=$1`, enrolment, []byte(`{"supported-payloads":{"declarations":{"activations":["com.apple.activation.simple"],"configurations":["com.apple.configuration.legacy"]}}}`)); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO mdm_enrolment_declarative_state(enrolment_id,enabled_by) VALUES($1,'test')`, enrolment); err != nil {
+				t.Fatal(err)
+			}
+			store := NewPostgresStore(harness.ApplicationPool(), audit.NewPostgresAppender(), RoutingConfig{DeclarativeEnabled: true, ProfileHostReady: true, ProfileOrigin: "https://mdm-assets.brewmdm.uk"})
+			service, err := NewService(store, fixtureValidator(t))
+			if err != nil {
+				t.Fatal(err)
+			}
+			seedProfileCapabilityReport(ctx, t, harness, enrolment)
+			first, err := service.Upload(ctx, session, enrolment.String(), []byte(validProfileXML()), "withdrawal-refresh-first")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := service.Remove(ctx, session, enrolment.String(), first.ProfileIdentifier, "withdrawal-refresh-remove"); err != nil {
+				t.Fatal(err)
+			}
+			queue := mdmcommand.NewPostgresQueue(harness.ApplicationPool(), store.ObserveCommandResult).WithProfilePollGuard(store.GuardQueuedCommands)
+			pre, err := queue.ReportAndNext(ctx, enrolment, mdmcommand.Result{Status: "Idle"})
+			if err != nil || pre.Command == nil || pre.Command.RequestType != "ProfileList" {
+				t.Fatalf("pre=%#v err=%v", pre, err)
+			}
+			raw, _ := plist.Marshal(map[string]any{"ProfileList": []any{map[string]any{"PayloadIdentifier": first.ProfileIdentifier, "PayloadUUID": first.ProfileUUID, "Source": declarativeProfileSource}}})
+			sync, err := queue.ReportAndNext(ctx, enrolment, mdmcommand.Result{Status: "Acknowledged", CommandUUID: pre.Command.UUID, Raw: raw})
+			if err != nil || sync.Command == nil || sync.Command.RequestType != "DeclarativeManagement" {
+				t.Fatalf("sync=%#v err=%v", sync, err)
+			}
+
+			var syncQueueBefore uuid.UUID
+			var genBefore int64
+			if err := harness.ApplicationPool().QueryRow(ctx, `SELECT sync_queue_id, withdrawal_manifest_generation FROM mdm_profile_route_actions WHERE assignment_id=$1 AND action='withdrawal_sync' AND state='pending'`, first.AssignmentID).Scan(&syncQueueBefore, &genBefore); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := harness.ApplicationPool().Exec(ctx, `UPDATE mdm_enrolment_queue SET state='cancelled', closed_reason=$2 WHERE id=$1`, syncQueueBefore, tc.closedReason); err != nil {
+				t.Fatal(err)
+			}
+			otherXML := strings.NewReplacer(
+				"com.example.profile", "com.example.other",
+				"com.example.payload", "com.example.other.payload",
+				"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+				"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+			).Replace(validProfileXML())
+			if _, err := service.Upload(ctx, session, enrolment.String(), []byte(otherXML), "withdrawal-refresh-other"); err != nil {
+				t.Fatal(err)
+			}
+			if err := store.Reconcile(ctx); err != nil {
+				t.Fatal(err)
+			}
+
+			var syncQueueAfter uuid.UUID
+			var genAfter, manifestGen int64
+			var queueState string
+			if err := harness.ApplicationPool().QueryRow(ctx, `SELECT action.sync_queue_id, action.withdrawal_manifest_generation, manifest.manifest_generation, q.state
+FROM mdm_profile_route_actions action
+JOIN mdm_enrolment_declaration_manifests manifest ON manifest.enrolment_id=$2
+JOIN mdm_enrolment_queue q ON q.id=action.sync_queue_id
+WHERE action.assignment_id=$1 AND action.action='withdrawal_sync' AND action.state='pending'`, first.AssignmentID, enrolment).Scan(&syncQueueAfter, &genAfter, &manifestGen, &queueState); err != nil {
+				t.Fatal(err)
+			}
+			if manifestGen <= genBefore {
+				t.Fatalf("manifest generation did not advance: before=%d after=%d", genBefore, manifestGen)
+			}
+			if tc.wantRefresh {
+				if syncQueueAfter == syncQueueBefore || genAfter != manifestGen || queueState != "queued" {
+					t.Fatalf("requester-ended withdrawal sync was not refreshed: queue %s->%s gen %d->%d (manifest %d) state=%q", syncQueueBefore, syncQueueAfter, genBefore, genAfter, manifestGen, queueState)
+				}
+			} else if syncQueueAfter != syncQueueBefore || genAfter != genBefore {
+				t.Fatalf("non-requester-ended cancelled withdrawal sync unexpectedly refreshed: queue %s->%s gen %d->%d", syncQueueBefore, syncQueueAfter, genBefore, genAfter)
+			}
+		})
+	}
+}
