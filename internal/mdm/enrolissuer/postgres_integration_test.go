@@ -472,9 +472,11 @@ func TestIssuerChangesNeedOwnerAuthority(t *testing.T) {
 	t.Parallel()
 	f := newDatabaseFixture(t)
 	issuer := f.activate(t)
-	if _, err := f.service.SaveDraft(f.ctx, f.owner, f.input()); err != nil {
+	draft, err := f.service.SaveDraft(f.ctx, f.owner, f.input())
+	if err != nil {
 		t.Fatal(err)
 	}
+	draftID := uuid.MustParse(draft.ID)
 	changes := map[string]func(context.Context, auth.Session) error{
 		"save": func(ctx context.Context, session auth.Session) error {
 			_, err := f.service.SaveDraft(ctx, session, f.input())
@@ -482,6 +484,10 @@ func TestIssuerChangesNeedOwnerAuthority(t *testing.T) {
 		},
 		"activate": func(ctx context.Context, session auth.Session) error {
 			_, _, err := f.service.Activate(ctx, session)
+			return err
+		},
+		"discard": func(ctx context.Context, session auth.Session) error {
+			_, err := f.service.DiscardDraft(ctx, session, draftID)
 			return err
 		},
 		"deactivate": func(ctx context.Context, session auth.Session) error {
@@ -549,6 +555,34 @@ func TestIssuerLifecycleIsStoredAndAudited(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Discarding a draft removes only that draft, writes its audit event, and
+	// leaves the active issuer untouched; discarding nothing or a replaced draft
+	// is refused without touching the active issuer or newer draft.
+	if _, err := f.service.DiscardDraft(f.ctx, f.owner, uuid.New()); !errors.Is(err, ErrConflict) {
+		t.Fatalf("discarding a mismatched draft = %v", err)
+	}
+	if _, err := f.service.DiscardDraft(f.ctx, f.owner, uuid.MustParse(discarded.ID)); err != nil {
+		t.Fatalf("discarding the saved draft = %v", err)
+	}
+	f.requireFact(t, uuid.MustParse(discarded.ID), "mdm.enrolment-issuer.discarded", map[string]any{"issuerId": discarded.ID, "urlHost": host, "trustAnchorSha256": anchor})
+	for _, fact := range f.facts(t, uuid.MustParse(discarded.ID)) {
+		if fact.event == "mdm.enrolment-issuer.discarded" {
+			if _, hasPrevious := fact.data["previousIssuerId"]; hasPrevious {
+				t.Fatalf("discarded fact carried previousIssuerId: %+v", fact.data)
+			}
+		}
+	}
+	if _, err := f.service.DiscardDraft(f.ctx, f.owner, uuid.MustParse(discarded.ID)); !errors.Is(err, ErrConflict) {
+		t.Fatalf("discarding when no draft exists = %v", err)
+	}
+	if status, err := f.service.Status(f.ctx, f.owner); err != nil || status.Draft != nil || status.Active == nil || status.Active.ID != first.String() {
+		t.Fatalf("status after discard = %+v, %v", status, err)
+	}
+
+	discarded, err = f.service.SaveDraft(f.ctx, f.owner, f.input())
+	if err != nil {
+		t.Fatal(err)
+	}
 	// A blank challenge keeps the stored one, and a save replaces the draft.
 	kept := f.input()
 	kept.Challenge, kept.DisplayName = "", "Replacement device CA"
@@ -558,6 +592,9 @@ func TestIssuerLifecycleIsStoredAndAudited(t *testing.T) {
 	}
 	if f.scalar(t, `SELECT count(*) FROM mdm_enrolment_issuers`) != 2 {
 		t.Fatal("the replaced draft is still stored")
+	}
+	if _, err := f.service.DiscardDraft(f.ctx, f.owner, uuid.MustParse(discarded.ID)); !errors.Is(err, ErrConflict) {
+		t.Fatalf("discarding a replaced draft = %v", err)
 	}
 	if _, _, err := f.store.Activate(f.ctx, f.owner, uuid.MustParse(discarded.ID)); !errors.Is(err, ErrConflict) {
 		t.Fatalf("activating a replaced draft = %v", err)

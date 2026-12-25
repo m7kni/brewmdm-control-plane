@@ -248,6 +248,7 @@ POST /api/v1/mdm/enrolments/{enrolmentId}/operator-metadata/details status:422
 
 # Only checking a specific issuer or retrieving its chain needs an existing issuer.
 DELETE /api/v1/mdm/enrolment-issuer/external/activation status:404
+DELETE /api/v1/mdm/enrolment-issuer/external/drafts/{draftId} status:404
 GET /api/v1/mdm/enrolment-issuer status:404
 GET /api/v1/mdm/enrolment-issuer/external/revocations-due status:404
 POST /api/v1/mdm/enrolment-issuer/external/activation status:404

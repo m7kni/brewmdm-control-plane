@@ -32,15 +32,16 @@ const (
 )
 
 type enrolmentIssuerFake struct {
-	err    error
-	calls  []string
-	saved  []enrolissuer.Input
-	result string
-	view   enrolissuer.View
-	status enrolissuer.Status
-	chain  []byte
-	due    enrolissuer.RevocationPage
-	after  string
+	err       error
+	calls     []string
+	saved     []enrolissuer.Input
+	discarded []uuid.UUID
+	result    string
+	view      enrolissuer.View
+	status    enrolissuer.Status
+	chain     []byte
+	due       enrolissuer.RevocationPage
+	after     string
 }
 
 func (f *enrolmentIssuerFake) Status(context.Context, auth.Session) (enrolissuer.Status, error) {
@@ -61,6 +62,11 @@ func (f *enrolmentIssuerFake) Test(context.Context, auth.Session) (string, error
 func (f *enrolmentIssuerFake) Activate(context.Context, auth.Session) (string, enrolissuer.View, error) {
 	f.calls = append(f.calls, "activate")
 	return f.result, f.view, f.err
+}
+
+func (f *enrolmentIssuerFake) DiscardDraft(_ context.Context, _ auth.Session, draft uuid.UUID) (enrolissuer.View, error) {
+	f.calls, f.discarded = append(f.calls, "discard"), append(f.discarded, draft)
+	return f.view, f.err
 }
 
 func (f *enrolmentIssuerFake) Deactivate(context.Context, auth.Session) (enrolissuer.View, error) {
@@ -391,12 +397,20 @@ func TestOwnerEnrolmentIssuerTestActivationAndChain(t *testing.T) {
 		t.Fatalf("deactivation = %d %s", response.Code, response.Body.String())
 	}
 
+	const draftID = "22222222-2222-4222-8222-222222222222"
+	discard := enrolmentIssuerBase + "/external/drafts/" + draftID
+	response = serveBaseline(router, serviceCertificateRequest(http.MethodDelete, discard, ``))
+	if response.Code != http.StatusNoContent || response.Body.Len() != 0 || response.Header().Get("Cache-Control") != "no-store" ||
+		len(fake.discarded) != 1 || fake.discarded[0] != uuid.MustParse(draftID) {
+		t.Fatalf("discard = %d %v %q %+v", response.Code, response.Header(), response.Body.String(), fake.discarded)
+	}
+
 	response = serveBaseline(router, baselineGet(chain))
 	if response.Code != http.StatusOK || response.Body.String() != "synthetic chain text\n" || response.Header().Get("Content-Type") != "application/x-pem-file" ||
 		response.Header().Get("Cache-Control") != "no-store" || response.Header().Get("X-Content-Type-Options") != "nosniff" {
 		t.Fatalf("chain = %d %v %s", response.Code, response.Header(), response.Body.String())
 	}
-	if want := []string{"test", "activate", "activate", "deactivate", "chain"}; strings.Join(fake.calls, ",") != strings.Join(want, ",") {
+	if want := []string{"test", "activate", "activate", "deactivate", "discard", "chain"}; strings.Join(fake.calls, ",") != strings.Join(want, ",") {
 		t.Fatalf("calls = %v", fake.calls)
 	}
 
@@ -409,6 +423,12 @@ func TestOwnerEnrolmentIssuerTestActivationAndChain(t *testing.T) {
 		"activation with an array":  serviceCertificateRequest(http.MethodPost, activation, `[]`),
 		"deactivation with a body":  serviceCertificateRequest(http.MethodDelete, activation, `{}`),
 		"deactivation with a query": serviceCertificateRequest(http.MethodDelete, activation+"?force=1", ``),
+		"discard with non-uuid":     serviceCertificateRequest(http.MethodDelete, enrolmentIssuerBase+"/external/drafts/not-a-uuid", ``),
+		"discard with uppercase":    serviceCertificateRequest(http.MethodDelete, enrolmentIssuerBase+"/external/drafts/"+strings.ToUpper(draftID), ``),
+		"discard with a body":       serviceCertificateRequest(http.MethodDelete, discard, `{}`),
+		"discard with a query":      serviceCertificateRequest(http.MethodDelete, discard+"?force=1", ``),
+		"discard with a key":        serviceCertificateRequest(http.MethodDelete, discard, ``, func(r *http.Request) { r.Header.Set("Idempotency-Key", "0123456789abcdef0123") }),
+		"discard from other origin": serviceCertificateRequest(http.MethodDelete, discard, ``, func(r *http.Request) { r.Header.Set("Origin", "https://evil.test") }),
 		"chain with a query":        baselineGet(chain + "?format=der"),
 		"test from another origin":  serviceCertificateRequest(http.MethodPost, test, `{}`, func(r *http.Request) { r.Header.Set("Origin", "https://evil.test") }),
 		"activation with a key":     serviceCertificateRequest(http.MethodPost, activation, `{}`, func(r *http.Request) { r.Header.Set("Idempotency-Key", "0123456789abcdef0123") }),
@@ -426,6 +446,7 @@ func TestOwnerEnrolmentIssuerTestActivationAndChain(t *testing.T) {
 			"test":         serviceCertificateRequest(http.MethodPost, test, `{}`),
 			"activation":   serviceCertificateRequest(http.MethodPost, activation, `{}`),
 			"deactivation": serviceCertificateRequest(http.MethodDelete, activation, ``),
+			"discard":      serviceCertificateRequest(http.MethodDelete, discard, ``),
 			"chain":        baselineGet(chain),
 		} {
 			if response := serveBaseline(router, request); response.Code != status {
@@ -447,6 +468,7 @@ func TestOwnerEnrolmentIssuerRoutesNeedASession(t *testing.T) {
 		"test":         serviceCertificateRequest(http.MethodPost, enrolmentIssuerBase+"/external/test", `{}`),
 		"activation":   serviceCertificateRequest(http.MethodPost, enrolmentIssuerBase+"/external/activation", `{}`),
 		"deactivation": serviceCertificateRequest(http.MethodDelete, enrolmentIssuerBase+"/external/activation", ``),
+		"discard":      serviceCertificateRequest(http.MethodDelete, enrolmentIssuerBase+"/external/drafts/22222222-2222-4222-8222-222222222222", ``),
 		"chain":        baselineGet(enrolmentIssuerBase + "/external/chain"),
 	} {
 		response := serveBaseline(router, request)
@@ -496,7 +518,8 @@ func TestOwnerEnrolmentIssuerRoutesAreDocumentedWithWriteOnlySecrets(t *testing.
 	}
 	for _, route := range [][2]string{
 		{enrolmentIssuerBase, "get"}, {enrolmentIssuerBase + "/external", "put"}, {enrolmentIssuerBase + "/external/test", "post"},
-		{enrolmentIssuerBase + "/external/activation", "post"}, {enrolmentIssuerBase + "/external/activation", "delete"}, {enrolmentIssuerBase + "/external/chain", "get"},
+		{enrolmentIssuerBase + "/external/activation", "post"}, {enrolmentIssuerBase + "/external/activation", "delete"},
+		{enrolmentIssuerBase + "/external/drafts/{draftId}", "delete"}, {enrolmentIssuerBase + "/external/chain", "get"},
 	} {
 		if document.Paths[route[0]][route[1]] == nil {
 			t.Errorf("%s %s undocumented", route[1], route[0])
