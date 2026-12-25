@@ -34,9 +34,9 @@ jobs:
       runs-on: ubuntu-24.04
       harden: false
 
-  # zizmor fails a pull request on any finding and annotates it, without a
-  # SARIF upload, so the job needs no write permission. It runs here through the
-  # hub's metadata workflow with that one check on; ac-evidence stays above.
+  # The hub's metadata workflow runs the privacy sweep and zizmor, failing a
+  # pull request on any finding and annotating zizmor results without a SARIF
+  # upload so the job needs only read permissions; ac-evidence stays above.
   zizmor:
     permissions:
       contents: read
@@ -45,7 +45,7 @@ jobs:
     uses: rknightion/.github/.github/workflows/pr-metadata.yml@296391240ac63a6a9b2d9a1682ff0fe0d96e04f6 # v1.65.0
     with:
       runs-on: ubuntu-24.04
-      check-privacy: false
+      check-privacy: true
       check-actionlint: false
       check-zizmor: true
 

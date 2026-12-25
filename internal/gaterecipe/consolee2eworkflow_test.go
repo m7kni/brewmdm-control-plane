@@ -27,6 +27,7 @@ type workflowJob struct {
 	If             string
 	Needs          any
 	Uses           string
+	With           map[string]any
 	TimeoutMinutes int `yaml:"timeout-minutes"`
 	Permissions    map[string]string
 	Strategy       struct {
