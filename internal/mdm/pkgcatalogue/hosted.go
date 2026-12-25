@@ -302,13 +302,10 @@ func (s *Service) verifyHosted(ctx context.Context, resource deliveryurl.Resourc
 			hosted, err = s.loadHosted(ctx, tx, id)
 		}
 		if err != nil {
-			if errors.Is(err, ErrNotFound) {
-				return storepkg.ExpectedRollback(ErrNotFound)
-			}
 			return err
 		}
 		if err := s.hosted.Verify(ctx, tx, hosted.binding(resource), access, hosted.now); errors.Is(err, deliveryurl.ErrRefused) {
-			return storepkg.ExpectedRollback(ErrNotFound)
+			return ErrNotFound
 		} else if err != nil {
 			return err
 		}

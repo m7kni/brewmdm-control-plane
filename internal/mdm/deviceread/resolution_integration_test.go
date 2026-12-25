@@ -330,7 +330,7 @@ func TestCorrelationBrowserResolutionHonoursGroupLease(t *testing.T) {
 	if err := secrettarget.LockGroupWriter(ctx, writer); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := service.ResolveCorrelation(ctx, admin, channel, &agent, "lease-held-key"); !errors.Is(err, ErrUnavailable) {
+	if _, err := service.ResolveCorrelation(ctx, admin, channel, &agent, "correlation-lease-held-key"); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("ResolveCorrelation while LockGroupWriter held = %v, want ErrUnavailable", err)
 	}
 	var correlations int
@@ -341,7 +341,7 @@ func TestCorrelationBrowserResolutionHonoursGroupLease(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	bound, err := service.ResolveCorrelation(ctx, admin, channel, &agent, "lease-released-key")
+	bound, err := service.ResolveCorrelation(ctx, admin, channel, &agent, "correlation-lease-released-key")
 	if err != nil || bound.Status != "verified" {
 		t.Fatalf("ResolveCorrelation after lease released = (%#v, %v), want verified", bound, err)
 	}

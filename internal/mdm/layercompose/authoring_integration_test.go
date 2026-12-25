@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/profiles"
@@ -137,31 +138,37 @@ func TestFileVaultExclusionCanonicalUserEnrollmentFence(t *testing.T) {
 			authoring := NewAuthoring(h.ApplicationPool(), validator, nil)
 			const excludeKey = "canonical-exclusion-key-"
 			key := excludeKey + mode
-			delivery, err := authoring.ExcludeFileVault(ctx, owner, enrolment.String(), "com.example.canonical-exclusion", "Canonical exclusion", key, "", func(pgx.Tx, profiles.Delivery, bool) error {
-				called = true
-				return nil
-			})
 			if mode == "device" {
-				if err != nil || !called {
-					t.Fatalf("permitted supervised Mac exclusion: callback=%v err=%v", called, err)
+				service, err := profiles.NewService(profiles.NewPostgresStore(h.ApplicationPool(), audit.NewPostgresAppender()), validator)
+				if err != nil {
+					t.Fatal(err)
+				}
+				service.SetLayerAdapter(authoring)
+				req := profiles.FileVaultEditorSaveRequest{
+					EnrolmentID: enrolment.String(), DisplayName: "Canonical exclusion",
+					ProfileIdentifier: "com.example.canonical-exclusion", Payload: []byte(`{"mode":"exclude","location":"IT"}`),
+				}
+				saved, err := service.SaveFileVaultEditor(ctx, owner, req, key)
+				if err != nil {
+					t.Fatalf("permitted supervised Mac exclusion: %v", err)
 				}
 				var auditCount int
-				if err := h.ApplicationPool().QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE event_type='mdm.profile.assignment-changed' AND actor_user_id=$1 AND subject_id=$2 AND data->>'state'='claim' AND (data->>'revision')::int=1`, owner.UserID, delivery.LayerAssignmentID).Scan(&auditCount); err != nil || auditCount != 1 {
+				if err := h.ApplicationPool().QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE event_type='mdm.profile.assignment-changed' AND actor_user_id=$1 AND subject_id=$2 AND data->>'state'='claim' AND (data->>'revision')::int=1`, owner.UserID, saved.Assignment.LayerAssignmentID).Scan(&auditCount); err != nil || auditCount != 1 {
 					t.Fatalf("FileVault exclusion assignment audit count=%d err=%v, want 1", auditCount, err)
 				}
-				var replayed bool
-				replay, err := authoring.ExcludeFileVault(ctx, owner, enrolment.String(), "com.example.canonical-exclusion", "Canonical exclusion", key, "", func(_ pgx.Tx, _ profiles.Delivery, r bool) error {
-					replayed = r
-					return nil
-				})
-				if err != nil || !replayed || replay.LayerAssignmentID != delivery.LayerAssignmentID || replay.LayerRevision != delivery.LayerRevision {
-					t.Fatalf("FileVault exclusion replay=(%#v, replayed=%t, err=%v), want %#v", replay, replayed, err, delivery)
+				replay, err := service.SaveFileVaultEditor(ctx, owner, req, key)
+				if err != nil || replay.Assignment.LayerAssignmentID != saved.Assignment.LayerAssignmentID || replay.Assignment.LayerRevision != saved.Assignment.LayerRevision || replay.Document.ID != saved.Document.ID {
+					t.Fatalf("FileVault exclusion replay=(%#v, err=%v), want %#v", replay, err, saved)
 				}
-				if err := h.ApplicationPool().QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE event_type='mdm.profile.assignment-changed' AND subject_id=$1`, delivery.LayerAssignmentID).Scan(&auditCount); err != nil || auditCount != 1 {
+				if err := h.ApplicationPool().QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE event_type='mdm.profile.assignment-changed' AND subject_id=$1`, saved.Assignment.LayerAssignmentID).Scan(&auditCount); err != nil || auditCount != 1 {
 					t.Fatalf("FileVault exclusion replay audit count=%d err=%v, want 1", auditCount, err)
 				}
 				return
 			}
+			_, err = authoring.ExcludeFileVault(ctx, owner, enrolment.String(), "com.example.canonical-exclusion", "Canonical exclusion", key, "", func(pgx.Tx, profiles.Delivery, bool) error {
+				called = true
+				return nil
+			})
 			if !errors.Is(err, profiles.ErrForbidden) || called {
 				t.Errorf("UE-device exclusion: callback=%v err=%v; want forbidden without callback", called, err)
 			}

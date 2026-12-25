@@ -1371,11 +1371,11 @@ func TestProfileWithdrawalSyncRefreshHonoursRequesterEndedCancellation(t *testin
 	t.Parallel()
 	for _, tc := range []struct {
 		name         string
-		closedReason string
+		closedReason *string
 		wantRefresh  bool
 	}{
-		{name: "ordinary cancellation blocks refresh", closedReason: "cancelled", wantRefresh: false},
-		{name: "requester-ended cancellation permits refresh", closedReason: "requester-ended", wantRefresh: true},
+		{name: "ordinary cancellation blocks refresh", closedReason: nil, wantRefresh: false},
+		{name: "requester-ended cancellation permits refresh", closedReason: ptrString("requester-ended"), wantRefresh: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			harness := startProfileSchema(t)
@@ -1423,13 +1423,12 @@ func TestProfileWithdrawalSyncRefreshHonoursRequesterEndedCancellation(t *testin
 			if _, err := harness.ApplicationPool().Exec(ctx, `UPDATE mdm_enrolment_queue SET state='cancelled', closed_reason=$2 WHERE id=$1`, syncQueueBefore, tc.closedReason); err != nil {
 				t.Fatal(err)
 			}
-			otherXML := strings.NewReplacer(
-				"com.example.profile", "com.example.other",
-				"com.example.payload", "com.example.other.payload",
-				"aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
-				"bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
-			).Replace(validProfileXML())
-			if _, err := service.Upload(ctx, session, enrolment.String(), []byte(otherXML), "withdrawal-refresh-other"); err != nil {
+			engine := declarative.NewPostgresEngine(harness.ApplicationPool(), false)
+			if _, err := engine.Save(ctx, declarative.SaveRequest{
+				DeclarationClass: "activation", DeclarationType: "com.apple.activation.simple",
+				Identifier: "com.example.unrelated-activation", Payload: []byte(`{"StandardConfigurations":[]}`),
+				EnrolmentIDs: []uuid.UUID{enrolment},
+			}); err != nil {
 				t.Fatal(err)
 			}
 			if err := store.Reconcile(ctx); err != nil {
@@ -1459,3 +1458,5 @@ WHERE action.assignment_id=$1 AND action.action='withdrawal_sync' AND action.sta
 		})
 	}
 }
+
+func ptrString(s string) *string { return &s }
