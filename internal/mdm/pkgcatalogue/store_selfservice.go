@@ -104,19 +104,20 @@ func (s *Service) SubmitStoreRequest(ctx context.Context, token endpoint.Session
 // the console shows it. It has no approval: making the app optional for the
 // group is the approval.
 type StoreSelfServiceRequest struct {
-	ID              string    `json:"id"`
-	Source          string    `json:"source"`
-	ItemID          string    `json:"itemId"`
-	ItemDisplayName string    `json:"itemDisplayName"`
-	AppStoreID      string    `json:"appStoreId"`
-	OfferID         string    `json:"offerId"`
-	DeviceID        string    `json:"deviceId"`
-	EnrolmentID     string    `json:"enrolmentId"`
-	LocalUID        uint64    `json:"localUid"`
-	RequestedAt     time.Time `json:"requestedAt"`
-	State           string    `json:"state"`
-	StateAt         time.Time `json:"stateAt"`
-	Reason          *string   `json:"reason"`
+	ID                string    `json:"id"`
+	Source            string    `json:"source"`
+	ItemID            string    `json:"itemId"`
+	ItemDisplayName   string    `json:"itemDisplayName"`
+	AppStoreID        string    `json:"appStoreId"`
+	OfferID           string    `json:"offerId"`
+	DeviceID          string    `json:"deviceId"`
+	DeviceDisplayName *string   `json:"deviceDisplayName"`
+	EnrolmentID       string    `json:"enrolmentId"`
+	LocalUID          uint64    `json:"localUid"`
+	RequestedAt       time.Time `json:"requestedAt"`
+	State             string    `json:"state"`
+	StateAt           time.Time `json:"stateAt"`
+	Reason            *string   `json:"reason"`
 }
 
 // StoreSelfServiceRequests is one page of requests. NextCursor continues the list.
@@ -136,19 +137,26 @@ func (s *Service) ReadStoreRequests(ctx context.Context, session auth.Session, s
 	if err != nil {
 		return StoreSelfServiceRequests{}, err
 	}
+	if scope.State != "" {
+		return StoreSelfServiceRequests{}, ErrInvalid
+	}
+	search, err := validateRequestSearch(scope.Search)
+	if err != nil {
+		return StoreSelfServiceRequests{}, err
+	}
 	pageItems, err := pageBound()
 	if err != nil {
 		return StoreSelfServiceRequests{}, err
 	}
 	// Every request is before this place: requested_at is always finite.
-	place := appsbooks.StoreRequestPlace{At: pgtype.Timestamptz{InfinityModifier: pgtype.Infinity, Valid: true}, ID: uuid.Max}
+	place := appsbooks.StoreRequestPlace{At: pgtype.Timestamptz{InfinityModifier: pgtype.Infinity, Valid: true}, ID: uuid.Max, Search: search}
 	place.Device, place.Enrolment = scope.args()
 	if cursor != "" {
 		listed, at, id, err := parseRequestCursor(cursor)
 		if err != nil {
 			return StoreSelfServiceRequests{}, err
 		}
-		if listed.Pending {
+		if listed.Pending || listed.State != "" || listed.Search != search {
 			return StoreSelfServiceRequests{}, ErrInvalid
 		}
 		place.At, place.ID = pgtype.Timestamptz{Time: at, Valid: true}, id
@@ -165,15 +173,24 @@ func (s *Service) ReadStoreRequests(ctx context.Context, session auth.Session, s
 		if len(found) > pageItems {
 			found = found[:pageItems]
 			end := found[pageItems-1]
-			next, err := requestPlace{RequestedAt: end.RequestedAt.UTC().Format(time.RFC3339Nano), ID: end.ID.String()}.cursor()
+			next, err := requestPlace{RequestedAt: end.RequestedAt.UTC().Format(time.RFC3339Nano), ID: end.ID.String(), Search: search}.cursor()
 			if err != nil {
 				return err
 			}
 			out.NextCursor = &next
 		}
+		enrolmentIDs := make([]string, len(found))
+		for i, r := range found {
+			enrolmentIDs[i] = r.Enrolment.String()
+		}
+		names, err := readEnrolmentDisplayNames(ctx, tx, enrolmentIDs)
+		if err != nil {
+			return err
+		}
 		for _, r := range found {
+			enrolment := r.Enrolment.String()
 			out.Items = append(out.Items, StoreSelfServiceRequest{ID: r.ID.String(), Source: SelfServiceSourceLicensedStore, ItemID: r.ItemID.String(), ItemDisplayName: r.DisplayName,
-				AppStoreID: r.AppStoreID, OfferID: r.OfferID.String(), DeviceID: r.Device.String(), EnrolmentID: r.Enrolment.String(), LocalUID: r.LocalUID,
+				AppStoreID: r.AppStoreID, OfferID: r.OfferID.String(), DeviceID: r.Device.String(), DeviceDisplayName: names[enrolment], EnrolmentID: enrolment, LocalUID: r.LocalUID,
 				RequestedAt: r.RequestedAt.UTC(), State: r.State, StateAt: r.StateAt.UTC(), Reason: r.Reason})
 		}
 		return nil

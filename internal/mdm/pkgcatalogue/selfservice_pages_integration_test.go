@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/inventory"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue"
 	catalogueprotocol "github.com/m7kni/brewmdm-protocol/go/catalogue"
 )
@@ -496,4 +497,191 @@ func encodeJSON(t *testing.T, value any) string {
 		t.Fatal(err)
 	}
 	return string(raw)
+}
+
+// Paging with a state filter or search returns every matching managed app
+// request once, without duplicates or skipped rows across cursors, and
+// resolves Mac display names from inventory.ReadEnrolmentDisplay.
+func TestSelfServiceRequestsPagedFilterAndSearchReturnEveryMatchOnce(t *testing.T) {
+	t.Parallel()
+	f := newSelfServiceFixture(t)
+	limits, err := adminapi.LimitsV1()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pageItems := int(limits.PageItems) // #nosec G115 -- a small published bound.
+	studio, logic, unnamed := f.mac(t, 8191), f.mac(t, 8191), f.mac(t, 8191)
+	nameQuery, err := inventory.NewService(f.h.ApplicationPool()).Enqueue(f.ctx, f.owner, studio.String(), "DeviceInformation")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.answer(t, studio, nameQuery.CommandUUID, map[string]any{"QueryResponses": map[string]any{"DeviceName": "Studio %_ Mac", "ProductName": "MacBookPro18,1", "OSVersion": "26.0", "IsSupervised": true}})
+	_, studioDevice := f.agentMac(t, studio)
+	_, logicDevice := f.agentMac(t, logic)
+	_, unnamedDevice := f.agentMac(t, unnamed)
+	if _, err := f.h.MigrationPool().Exec(f.ctx, `INSERT INTO device_logical_names(device_id,logical_name,updated_by_user_id) VALUES($1,'Logic Lab Mac',$2)`, logicDevice, f.owner.UserID); err != nil {
+		t.Fatal(err)
+	}
+
+	group := f.groupOf(t, studio, logic, unnamed)
+	studioOffer := f.offer(t, group, pkgcatalogue.ApprovalRequired)
+
+	// Create a second catalogue item and offer so app name search separates the two items.
+	otherItem, err := f.service.CreateItem(f.ctx, f.owner, pkgcatalogue.ItemInput{
+		DisplayName:      "Special %_ Tool",
+		InstallerID:      "test.special.installer",
+		TeamID:           "TEAM123456",
+		BundleIdentifier: "test.special.bundle",
+		VersionField:     "CFBundleShortVersionString",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	otherRev := uuid.New()
+	if _, err := f.h.MigrationPool().Exec(f.ctx, `INSERT INTO mdm_package_catalogue_revisions (id, item_id, revision_number, package_sha256, package_size, installer_version, target_version,
+ signer_team_id, signer_common_name, signer_leaf_sha256, toc_checksum, verification_policy_version, verifier_version,
+ verified_at, admitted_by_user_id, admitted_at, approved_by_user_id, approved_at, source_url)
+SELECT $1, $2, 1, package_sha256, package_size, installer_version, target_version,
+ signer_team_id, signer_common_name, signer_leaf_sha256, toc_checksum, verification_policy_version, verifier_version,
+ verified_at, admitted_by_user_id, admitted_at, approved_by_user_id, approved_at, 'https://packages.example.test/special-1.2.3.pkg'
+FROM mdm_package_catalogue_revisions WHERE id = $3`, otherRev, uuid.MustParse(otherItem.ID), f.first.ID); err != nil {
+		t.Fatal(err)
+	}
+	otherOffer, _, err := f.service.SetSelfServiceOffer(f.ctx, f.owner, uuid.MustParse(otherItem.ID), pkgcatalogue.OfferInput{
+		GroupID: group.String(), VersionPolicy: pkgcatalogue.PolicyFixed, RevisionID: otherRev.String(), Approval: pkgcatalogue.ApprovalRequired,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	seedFor := func(itemID, offerID, revID string, dev, enrol uuid.UUID, n int, at time.Time, rejected bool) []string {
+		t.Helper()
+		rows, err := f.h.MigrationPool().Query(f.ctx, `INSERT INTO mdm_self_service_requests(id,source,item_id,offer_id,revision_id,target_version,device_id,enrolment_id,
+ requester_local_uid,requester_audit_session_id,approval,requested_at,decision,decided_by_user_id,decided_at,rejection_reason)
+SELECT gen_random_uuid(),'signed-package',$1,$2,$3,'1.2.3',$4,$5,'required',501,100017,q.at,
+ CASE WHEN $7 THEN 'rejected' END,CASE WHEN $7 THEN $8::uuid END,CASE WHEN $7 THEN q.at END,CASE WHEN $7 THEN 'no' END
+FROM (SELECT $6::timestamptz + (i/5) * interval '1 microsecond' AS at FROM generate_series(1,$9::int) AS i) q RETURNING id::text`,
+			itemID, offerID, revID, dev, enrol, at, rejected, f.owner.UserID, n)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		var ids []string
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				t.Fatal(err)
+			}
+			ids = append(ids, id)
+		}
+		if err := rows.Err(); err != nil || len(ids) != n {
+			t.Fatalf("seeded %d/%d: %v", len(ids), n, err)
+		}
+		return ids
+	}
+
+	base := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
+	studioPending := seedFor(f.item.String(), studioOffer.ID, f.first.ID, studioDevice, studio, pageItems+15, base, false)
+	studioRejected := seedFor(f.item.String(), studioOffer.ID, f.first.ID, studioDevice, studio, pageItems+10, base.Add(time.Minute), true)
+	logicPending := seedFor(f.item.String(), studioOffer.ID, f.first.ID, logicDevice, logic, 12, base.Add(2*time.Minute), false)
+	unnamedSpecialPending := seedFor(otherItem.ID, otherOffer.ID, otherRev.String(), unnamedDevice, unnamed, pageItems+5, base.Add(3*time.Minute), false)
+	unnamedSpecialRejected := seedFor(otherItem.ID, otherOffer.ID, otherRev.String(), unnamedDevice, unnamed, pageItems+7, base.Add(4*time.Minute), true)
+
+	collectAll := func(scope pkgcatalogue.SelfServiceRequestScope) []pkgcatalogue.SelfServiceRequest {
+		t.Helper()
+		var all []pkgcatalogue.SelfServiceRequest
+		seen := map[string]int{}
+		cursor := ""
+		for range 20 {
+			page, err := f.service.ReadSelfServiceRequests(f.ctx, f.auditor, scope, cursor)
+			if err != nil {
+				t.Fatalf("scope %+v cursor %q: %v", scope, cursor, err)
+			}
+			for _, item := range page.Items {
+				seen[item.ID]++
+				if seen[item.ID] > 1 {
+					t.Fatalf("duplicate request %s across pages for %+v", item.ID, scope)
+				}
+				all = append(all, item)
+			}
+			if page.NextCursor == nil {
+				return all
+			}
+			cursor = *page.NextCursor
+		}
+		t.Fatalf("pagination did not end for %+v", scope)
+		return nil
+	}
+
+	assertExactSet := func(name string, got []pkgcatalogue.SelfServiceRequest, wantIDs []string) {
+		t.Helper()
+		gotIDs := requestIDs(got)
+		slices.Sort(gotIDs)
+		sortedWant := slices.Clone(wantIDs)
+		slices.Sort(sortedWant)
+		if !slices.Equal(gotIDs, sortedWant) {
+			t.Fatalf("%s: got %d IDs, want %d", name, len(gotIDs), len(sortedWant))
+		}
+	}
+
+	// 1. State filter: awaiting-approval vs other across pages.
+	pendingAll := collectAll(pkgcatalogue.SelfServiceRequestScope{State: pkgcatalogue.RequestStateFilterAwaitingApproval})
+	assertExactSet("awaiting-approval", pendingAll, slices.Concat(studioPending, logicPending, unnamedSpecialPending))
+	for _, item := range pendingAll {
+		if item.State != pkgcatalogue.RequestAwaitingApproval {
+			t.Fatalf("awaiting-approval filter returned state %q", item.State)
+		}
+	}
+	otherAll := collectAll(pkgcatalogue.SelfServiceRequestScope{State: pkgcatalogue.RequestStateFilterOther})
+	assertExactSet("other", otherAll, slices.Concat(studioRejected, unnamedSpecialRejected))
+	for _, item := range otherAll {
+		if item.State == pkgcatalogue.RequestAwaitingApproval {
+			t.Fatalf("other filter returned awaiting-approval row")
+		}
+	}
+
+	// 2. Search by Mac DeviceName (with literal %_) across pages, plus combined with State.
+	studioAll := collectAll(pkgcatalogue.SelfServiceRequestScope{Search: "  %_ mac "})
+	assertExactSet("search studio", studioAll, slices.Concat(studioPending, studioRejected))
+	for _, item := range studioAll {
+		if item.DeviceDisplayName == nil || *item.DeviceDisplayName != "Studio %_ Mac" {
+			t.Fatalf("studio DeviceDisplayName = %v", item.DeviceDisplayName)
+		}
+	}
+	studioPendingOnly := collectAll(pkgcatalogue.SelfServiceRequestScope{Search: "%_ mac", State: pkgcatalogue.RequestStateFilterAwaitingApproval})
+	assertExactSet("search studio awaiting-approval", studioPendingOnly, studioPending)
+
+	// 3. Search by Mac LogicalName.
+	logicAll := collectAll(pkgcatalogue.SelfServiceRequestScope{Search: "logic lab"})
+	assertExactSet("search logical", logicAll, logicPending)
+	if *logicAll[0].DeviceDisplayName != "Logic Lab Mac" {
+		t.Fatalf("logic DeviceDisplayName = %v", logicAll[0].DeviceDisplayName)
+	}
+
+	// 4. Search by app name (with literal %_) across pages, verifying unknown Mac display name is nil.
+	specialAll := collectAll(pkgcatalogue.SelfServiceRequestScope{Search: "special %_"})
+	assertExactSet("search app", specialAll, slices.Concat(unnamedSpecialPending, unnamedSpecialRejected))
+	for _, item := range specialAll {
+		if item.DeviceDisplayName != nil {
+			t.Fatalf("unnamed Mac DeviceDisplayName = %v, want nil", item.DeviceDisplayName)
+		}
+	}
+
+	// 5. Cursors cannot cross between different filters or searches, and invalid state is refused.
+	firstPending, err := f.service.ReadSelfServiceRequests(f.ctx, f.auditor, pkgcatalogue.SelfServiceRequestScope{State: pkgcatalogue.RequestStateFilterAwaitingApproval}, "")
+	if err != nil || firstPending.NextCursor == nil {
+		t.Fatalf("firstPending = %+v, %v", firstPending, err)
+	}
+	for _, badScope := range []pkgcatalogue.SelfServiceRequestScope{
+		{State: pkgcatalogue.RequestStateFilterOther},
+		{},
+		{State: pkgcatalogue.RequestStateFilterAwaitingApproval, Search: "special"},
+	} {
+		if _, err := f.service.ReadSelfServiceRequests(f.ctx, f.auditor, badScope, *firstPending.NextCursor); !errors.Is(err, pkgcatalogue.ErrInvalid) {
+			t.Errorf("cursor crossed to %+v = %v, want ErrInvalid", badScope, err)
+		}
+	}
+	if _, err := f.service.ReadSelfServiceRequests(f.ctx, f.auditor, pkgcatalogue.SelfServiceRequestScope{State: "queued"}, ""); !errors.Is(err, pkgcatalogue.ErrInvalid) {
+		t.Fatalf("invalid state = %v, want ErrInvalid", err)
+	}
 }

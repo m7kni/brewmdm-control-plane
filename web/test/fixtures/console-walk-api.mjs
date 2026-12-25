@@ -364,9 +364,21 @@ export function consoleAnswer(path, url) {
     return ownerReadResponseFixtures.getRetentionPreview
 
   if (path === '/api/v1/mdm/self-service/requests')
-    return managedRequestsFixture
+    return {
+      ...managedRequestsFixture,
+      items: managedRequestsFixture.items.map((item) => ({
+        ...item,
+        deviceId: device.id,
+      })),
+    }
   if (path === '/api/v1/mdm/self-service/store-requests')
-    return storeRequestsFixture
+    return {
+      ...storeRequestsFixture,
+      items: storeRequestsFixture.items.map((item) => ({
+        ...item,
+        deviceId: device.id,
+      })),
+    }
 
   if (path === '/api/v1/directory-users/search')
     return { items: [directoryUser], nextCursor: null }

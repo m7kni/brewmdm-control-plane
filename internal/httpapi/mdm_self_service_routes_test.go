@@ -5,6 +5,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
@@ -60,6 +61,10 @@ func TestMDMSelfServiceRequestsTakeOneCursor(t *testing.T) {
 		{"?deviceId=" + mac.String() + "&enrolmentId=" + mac.String(), nil, http.StatusBadRequest, "", pkgcatalogue.SelfServiceRequestScope{}},
 		{"?deviceId=" + mac.String() + "&deviceId=" + mac.String(), nil, http.StatusBadRequest, "", pkgcatalogue.SelfServiceRequestScope{}},
 		{"?&", nil, http.StatusBadRequest, "", pkgcatalogue.SelfServiceRequestScope{}},
+		{"?search=Studio+Mac", nil, http.StatusOK, "", pkgcatalogue.SelfServiceRequestScope{Search: "Studio Mac"}},
+		{"?search=%20Studio%20", nil, http.StatusOK, "", pkgcatalogue.SelfServiceRequestScope{Search: "Studio"}},
+		{"?search=", nil, http.StatusBadRequest, "", pkgcatalogue.SelfServiceRequestScope{}},
+		{"?search=%20%20", nil, http.StatusBadRequest, "", pkgcatalogue.SelfServiceRequestScope{}},
 	} {
 		for _, path := range []string{mdmSelfServiceRequestsPath, mdmStoreRequestsPath} {
 			service := &selfServiceRequestsService{err: tc.err}
@@ -76,6 +81,40 @@ func TestMDMSelfServiceRequestsTakeOneCursor(t *testing.T) {
 			if response.Code != tc.wantStatus || (len(service.cursors) == 1) != reached || (reached && (service.cursors[0] != tc.wantCursor || service.scopes[0] != tc.wantScope)) {
 				t.Errorf("%s%q = %d %s with cursors %q and scopes %v; want %d reaching the service %v", path, tc.query, response.Code, response.Body, service.cursors, service.scopes, tc.wantStatus, reached)
 			}
+		}
+	}
+}
+
+func TestMDMSelfServiceManagedRequestsStateFilterRoute(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		path       string
+		query      string
+		wantStatus int
+		wantScope  pkgcatalogue.SelfServiceRequestScope
+	}{
+		{mdmSelfServiceRequestsPath, "?state=awaiting-approval", http.StatusOK, pkgcatalogue.SelfServiceRequestScope{State: pkgcatalogue.RequestStateFilterAwaitingApproval}},
+		{mdmSelfServiceRequestsPath, "?state=other&search=Mac&cursor=abc", http.StatusOK, pkgcatalogue.SelfServiceRequestScope{State: pkgcatalogue.RequestStateFilterOther, Search: "Mac"}},
+		{mdmSelfServiceRequestsPath, "?state=queued", http.StatusBadRequest, pkgcatalogue.SelfServiceRequestScope{}},
+		{mdmSelfServiceRequestsPath, "?state=", http.StatusBadRequest, pkgcatalogue.SelfServiceRequestScope{}},
+		{mdmStoreRequestsPath, "?state=awaiting-approval", http.StatusBadRequest, pkgcatalogue.SelfServiceRequestScope{}},
+		{mdmStoreRequestsPath, "?state=other", http.StatusBadRequest, pkgcatalogue.SelfServiceRequestScope{}},
+	} {
+		service := &selfServiceRequestsService{}
+		router := chi.NewRouter()
+		if err := MountMDMPackageCatalogueRoutes(router, MDMPackageCatalogueRoutesConfig{Sessions: &catalogueRouteSessions{}, Service: service, ExpectedOrigin: ownerEnrollmentTestOrigin}); err != nil {
+			t.Fatal(err)
+		}
+		request := ownerEnrollmentRequest(http.MethodGet, tc.path+tc.query, "", bytes.Repeat([]byte{1}, 32), bytes.Repeat([]byte{2}, 32))
+		request.Header.Del("Content-Type")
+		request.Header.Del("Idempotency-Key")
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		if response.Code != tc.wantStatus {
+			t.Errorf("%s%s = %d %s, want %d", tc.path, tc.query, response.Code, response.Body, tc.wantStatus)
+		}
+		if tc.wantStatus == http.StatusOK && (len(service.scopes) != 1 || service.scopes[0] != tc.wantScope) {
+			t.Errorf("%s%s scopes = %+v, want %+v", tc.path, tc.query, service.scopes, tc.wantScope)
 		}
 	}
 }
@@ -104,5 +143,22 @@ func TestMDMSelfServiceRequestsOpenAPIPublishesTheCursor(t *testing.T) {
 	}
 	if page["properties"].(map[string]any)["items"].(map[string]any)["maxItems"] != limits.PageItems {
 		t.Fatalf("items = %v", page["properties"])
+	}
+	var managedNames []string
+	for _, parameter := range get["parameters"].([]map[string]any) {
+		managedNames = append(managedNames, parameter["name"].(string))
+	}
+	storeGet := document["paths"].(map[string]any)[mdmStoreRequestsPath].(map[string]any)["get"].(map[string]any)
+	var storeNames []string
+	for _, parameter := range storeGet["parameters"].([]map[string]any) {
+		storeNames = append(storeNames, parameter["name"].(string))
+	}
+	for _, want := range []string{"search", "state"} {
+		if !slices.Contains(managedNames, want) {
+			t.Fatalf("managed parameters = %v, missing %s", managedNames, want)
+		}
+	}
+	if !slices.Contains(storeNames, "search") || slices.Contains(storeNames, "state") {
+		t.Fatalf("store parameters = %v", storeNames)
 	}
 }

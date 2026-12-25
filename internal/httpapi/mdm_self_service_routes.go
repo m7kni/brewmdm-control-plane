@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -37,6 +39,8 @@ const (
 	mdmSelfServiceRejectionPath  = mdmSelfServiceRequestsPath + "/{requestId}/rejection"
 	selfServiceDeviceQuery       = "deviceId"
 	selfServiceEnrolmentQuery    = "enrolmentId"
+	selfServiceSearchQuery       = "search"
+	selfServiceStateQuery        = "state"
 	systemViewEnrolmentQuery     = "systemViewEnrolmentId"
 )
 
@@ -160,7 +164,7 @@ func (routes mdmSelfServiceRoutes) withdrawOffer(writer http.ResponseWriter, req
 }
 
 func (routes mdmSelfServiceRoutes) requests(writer http.ResponseWriter, request *http.Request) {
-	scope, cursor, ok := routes.requestList(writer, request)
+	scope, cursor, ok := routes.requestList(writer, request, true)
 	if !ok {
 		return
 	}
@@ -179,7 +183,7 @@ func (routes mdmSelfServiceRoutes) requests(writer http.ResponseWriter, request 
 // storeRequests lists the requests for licensed App Store apps (#4321). They
 // need no decision, so there is no route that makes one.
 func (routes mdmSelfServiceRoutes) storeRequests(writer http.ResponseWriter, request *http.Request) {
-	scope, cursor, ok := routes.requestList(writer, request)
+	scope, cursor, ok := routes.requestList(writer, request, false)
 	if !ok {
 		return
 	}
@@ -195,9 +199,14 @@ func (routes mdmSelfServiceRoutes) storeRequests(writer http.ResponseWriter, req
 	writeNoStoreJSON(writer, http.StatusOK, result)
 }
 
-// requestList reads the query of a requests list: one cursor and one Mac.
-func (routes mdmSelfServiceRoutes) requestList(writer http.ResponseWriter, request *http.Request) (scope pkgcatalogue.SelfServiceRequestScope, cursor string, ok bool) {
-	if !routes.validRead(request, "cursor", selfServiceDeviceQuery, selfServiceEnrolmentQuery) {
+// requestList reads the query of a requests list: cursor, Mac scope, search,
+// and (for managed packages) awaiting-approval vs other state filter.
+func (routes mdmSelfServiceRoutes) requestList(writer http.ResponseWriter, request *http.Request, allowState bool) (scope pkgcatalogue.SelfServiceRequestScope, cursor string, ok bool) {
+	allowed := []string{"cursor", selfServiceDeviceQuery, selfServiceEnrolmentQuery, selfServiceSearchQuery}
+	if allowState {
+		allowed = append(allowed, selfServiceStateQuery)
+	}
+	if !routes.validRead(request, allowed...) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return scope, "", false
 	}
@@ -222,6 +231,22 @@ func (routes mdmSelfServiceRoutes) requestList(writer http.ResponseWriter, reque
 			return scope, "", false
 		}
 		*target = id
+	}
+	if query.Has(selfServiceSearchQuery) {
+		search := query.Get(selfServiceSearchQuery)
+		if strings.TrimSpace(search) == "" || !utf8.ValidString(search) {
+			writeFailure(writer, FailureSet{Schema: errInvalidRequest, Parameter: selfServiceSearchQuery})
+			return scope, "", false
+		}
+		scope.Search = strings.TrimSpace(search)
+	}
+	if allowState && query.Has(selfServiceStateQuery) {
+		state := query.Get(selfServiceStateQuery)
+		if state != pkgcatalogue.RequestStateFilterAwaitingApproval && state != pkgcatalogue.RequestStateFilterOther {
+			writeFailure(writer, FailureSet{Schema: errInvalidRequest, Parameter: selfServiceStateQuery})
+			return scope, "", false
+		}
+		scope.State = state
 	}
 	return scope, cursor, true
 }

@@ -121,3 +121,187 @@ test(
     assert.deepEqual(unexpected, [])
   },
 )
+
+test(
+  'fleet-wide self-service request tables show linked Mac names with identifier fallback and filter server-side',
+  { timeout: 60000 },
+  async (t) => {
+    const server = await createServer({
+      server: { host: '127.0.0.1', port: 0, ws: false },
+    })
+    t.after(() => server.close())
+    await server.listen()
+    const browser = await chromium.launch(browserLaunchOptions())
+    t.after(() => browser.close())
+    const origin = `http://127.0.0.1:${server.httpServer.address().port}`
+    const page = await browser.newPage({ serviceWorkers: 'block' })
+
+    const managedPath = '/api/v1/mdm/self-service/requests'
+    const storePath = '/api/v1/mdm/self-service/store-requests'
+    const managedCalls = []
+    const storeCalls = []
+
+    const namedDevice = '10000000-0000-4000-8000-000000000005'
+    const unnamedDevice = '20000000-0000-4000-8000-000000000005'
+
+    await page.route('**/*', (route) => {
+      const url = new URL(route.request().url())
+      if (url.origin !== origin) return route.abort()
+      if (!url.pathname.startsWith('/api/')) return route.continue()
+      if (url.pathname === '/api/v1/session')
+        return route.fulfill({
+          headers: {
+            'Set-Cookie':
+              '__Host-brewmdm-csrf=synthetic; Path=/; Secure; SameSite=Strict',
+          },
+          json: {
+            authenticated: true,
+            userId: '11111111-1111-4111-8111-111111111111',
+            displayName: 'Fixture reader',
+            role: 'custom',
+            ownerAuthority: false,
+            scope: 'general',
+            capabilities: ['fleet.read'],
+            idleExpiresAt: '2099-12-10T12:00:00Z',
+            absoluteExpiresAt: '2099-12-10T12:00:00Z',
+          },
+        })
+
+      if (url.pathname === managedPath) {
+        managedCalls.push(url.searchParams.toString())
+        const base = consoleAnswer(url.pathname, url).items[0]
+        const search = (url.searchParams.get('search') ?? '').toLowerCase()
+        const state = url.searchParams.get('state') ?? ''
+        const cursor = url.searchParams.get('cursor') ?? ''
+        const all = [
+          {
+            ...base,
+            id: '10000000-0000-4000-8000-0000000000a1',
+            itemDisplayName: 'Design Studio',
+            deviceId: namedDevice,
+            deviceDisplayName: 'Studio Mac',
+            state: 'awaiting-approval',
+            deliveryId: null,
+            decidedByUserId: null,
+          },
+          {
+            ...base,
+            id: '10000000-0000-4000-8000-0000000000a2',
+            itemDisplayName: 'Terminal Tool',
+            deviceId: unnamedDevice,
+            deviceDisplayName: null,
+            state: 'confirmed',
+          },
+        ].filter((row) => {
+          if (
+            state === 'awaiting-approval' &&
+            row.state !== 'awaiting-approval'
+          )
+            return false
+          if (state === 'other' && row.state === 'awaiting-approval')
+            return false
+          if (
+            search &&
+            !row.itemDisplayName.toLowerCase().includes(search) &&
+            !(row.deviceDisplayName ?? '').toLowerCase().includes(search)
+          )
+            return false
+          return true
+        })
+        if (search === '' && state === '' && cursor === '')
+          return route.fulfill({
+            json: { items: [all[0]], nextCursor: 'next-1' },
+          })
+        if (search === '' && state === '' && cursor === 'next-1')
+          return route.fulfill({ json: { items: [all[1]], nextCursor: null } })
+        return route.fulfill({ json: { items: all, nextCursor: null } })
+      }
+      if (url.pathname === storePath) {
+        storeCalls.push(url.searchParams.toString())
+        const base = consoleAnswer(url.pathname, url).items[0]
+        const search = (url.searchParams.get('search') ?? '').toLowerCase()
+        const all = [
+          {
+            ...base,
+            id: '10000000-0000-4000-8000-0000000000b1',
+            itemDisplayName: 'Vector App',
+            deviceId: namedDevice,
+            deviceDisplayName: 'Studio Mac',
+          },
+          {
+            ...base,
+            id: '10000000-0000-4000-8000-0000000000b2',
+            itemDisplayName: 'Notes App',
+            deviceId: unnamedDevice,
+            deviceDisplayName: null,
+          },
+        ].filter(
+          (row) =>
+            !search ||
+            row.itemDisplayName.toLowerCase().includes(search) ||
+            (row.deviceDisplayName ?? '').toLowerCase().includes(search),
+        )
+        return route.fulfill({ json: { items: all, nextCursor: null } })
+      }
+      const json = consoleAnswer(url.pathname, url)
+      return json === undefined
+        ? route.fulfill({ status: 404, json: {} })
+        : route.fulfill({ json })
+    })
+
+    page.setDefaultTimeout(10000)
+    await page.goto(origin + '/software/requests')
+
+    const managedTable = page.getByRole('table', {
+      name: 'Managed app requests',
+    })
+    await expect(
+      managedTable.getByRole('link', { name: 'Studio Mac' }),
+    ).toHaveAttribute('href', `/devices/${namedDevice}`)
+
+    await page
+      .getByRole('button', { name: 'Load more managed app requests' })
+      .click()
+    await expect(
+      managedTable.getByRole('link', { name: unnamedDevice }),
+    ).toHaveAttribute('href', `/devices/${unnamedDevice}`)
+
+    const storeTable = page.getByRole('table', { name: 'App Store requests' })
+    await expect(
+      storeTable.getByRole('link', { name: 'Studio Mac' }),
+    ).toHaveAttribute('href', `/devices/${namedDevice}`)
+    await expect(
+      storeTable.getByRole('link', { name: unnamedDevice }),
+    ).toHaveAttribute('href', `/devices/${unnamedDevice}`)
+
+    const managedFilters = page.getByRole('region', {
+      name: 'Managed app request filters',
+    })
+    await managedFilters
+      .getByLabel('Request state')
+      .selectOption('awaiting-approval')
+    await expect(managedTable).toContainText('Design Studio')
+    await expect(managedTable).not.toContainText('Terminal Tool')
+
+    await managedFilters.getByLabel('Request state').selectOption('other')
+    await expect(managedTable).toContainText('Terminal Tool')
+    await expect(managedTable).not.toContainText('Design Studio')
+
+    await managedFilters.getByLabel('Request state').selectOption('')
+    await managedFilters.getByLabel('Search requests').fill('Studio Mac')
+    await expect(managedTable).toContainText('Design Studio')
+    await expect(managedTable).not.toContainText('Terminal Tool')
+
+    const storeFilters = page.getByRole('region', {
+      name: 'App Store request filters',
+    })
+    await storeFilters.getByLabel('Search requests').fill('Notes')
+    await expect(storeTable).toContainText('Notes App')
+    await expect(storeTable).not.toContainText('Vector App')
+
+    assert.ok(managedCalls.includes('state=awaiting-approval'))
+    assert.ok(managedCalls.includes('state=other'))
+    assert.ok(managedCalls.includes('search=Studio+Mac'))
+    assert.ok(storeCalls.includes('search=Notes'))
+  },
+)

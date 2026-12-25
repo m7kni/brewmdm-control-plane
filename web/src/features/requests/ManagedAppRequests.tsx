@@ -1,5 +1,6 @@
 import { useLivePage } from '../../lib/use-live-page'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router'
 import { createOwnerApiClient } from '../../admin-api'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import {
@@ -8,16 +9,23 @@ import {
   DataErrorState,
   DataLoadingState,
   Field,
+  FilterBar,
+  type FilterBarChip,
+  IdentifierCopy,
+  NativeSelect,
   Panel,
   Table,
   Timestamp,
 } from '../../components'
+import { consoleHref } from '../../lib/console-links'
 import { AccessMessage } from '../access/access-presentation'
 import { correlationAuthorLabel } from '../mdm-package-catalogue/correlation-author'
 import type {
   SelfServiceAPI,
   SelfServiceRequest,
+  SelfServiceRequestFilter,
   SelfServiceRequestPage,
+  SelfServiceRequestStateFilter,
 } from '../mdm-package-catalogue/self-service-api'
 import {
   appendSelfServiceRequests,
@@ -81,18 +89,48 @@ export function ManagedAppRequests({
   const [refreshFailed, setRefreshFailed] = useState(false)
   const [moreFailed, setMoreFailed] = useState(false)
   const [message, setMessage] = useState<DecisionNotice | null>(null)
+  const searchId = useId()
+  const stateId = useId()
+  const [searchDraft, setSearchDraft] = useState('')
+  const [search, setSearch] = useState('')
+  const [stateFilter, setStateFilter] = useState<
+    SelfServiceRequestStateFilter | undefined
+  >(undefined)
   const active = useRef(true)
   // Every page the reader has opened is read again, so a decision on a later page
   // leaves them where they were. A read begun before the latest one is dropped.
   const opened = useRef(1)
   const generation = useRef(0)
+  useEffect(() => {
+    const trimmed = searchDraft.trim()
+    if (trimmed === search) return
+    const timer = window.setTimeout(() => {
+      opened.current = 1
+      setSearch(trimmed)
+    }, 250)
+    return () => window.clearTimeout(timer)
+  }, [searchDraft, search])
+  const requestFilter: SelfServiceRequestFilter | undefined = useMemo(
+    () =>
+      search === '' && stateFilter === undefined
+        ? undefined
+        : {
+            ...(search === '' ? {} : { search }),
+            ...(stateFilter === undefined ? {} : { state: stateFilter }),
+          },
+    [search, stateFilter],
+  )
+  const filterScope = useMemo(
+    () => JSON.stringify(requestFilter ?? null),
+    [requestFilter],
+  )
   const {
     status: liveStatus,
     received,
     invalidate,
   } = useLivePage(
     mayRead && !busy && typeof page !== 'string',
-    (options) => api.readRequests(undefined, undefined, options),
+    (options) => api.readRequests(undefined, undefined, options, requestFilter),
     (value) => {
       setPage(value)
       setMessage((current) => reconcileNotice(current, value))
@@ -102,13 +140,19 @@ export function ManagedAppRequests({
       setMessage(null)
       setPage('failed')
     },
+    filterScope,
   )
   const load = useCallback(async () => {
     invalidate()
     const mine = ++generation.current
     const current = () => active.current && generation.current === mine
     try {
-      let value = await api.readRequests()
+      let value = await api.readRequests(
+        undefined,
+        undefined,
+        undefined,
+        requestFilter,
+      )
       for (
         let read = 1;
         read < opened.current && value.nextCursor !== null && current();
@@ -116,7 +160,12 @@ export function ManagedAppRequests({
       )
         value = appendSelfServiceRequests(
           value,
-          await api.readRequests(value.nextCursor),
+          await api.readRequests(
+            value.nextCursor,
+            undefined,
+            undefined,
+            requestFilter,
+          ),
         )
       if (!current()) return
       received(opened.current > 1)
@@ -132,7 +181,7 @@ export function ManagedAppRequests({
       setRefreshFailed(true)
       setMoreFailed(false)
     }
-  }, [api, received, invalidate])
+  }, [api, received, invalidate, requestFilter])
   const loadMore = async () => {
     if (
       busy ||
@@ -148,7 +197,12 @@ export function ManagedAppRequests({
     try {
       const next = appendSelfServiceRequests(
         page,
-        await api.readRequests(page.nextCursor),
+        await api.readRequests(
+          page.nextCursor,
+          undefined,
+          undefined,
+          requestFilter,
+        ),
       )
       if (!active.current || generation.current !== mine) return
       opened.current++
@@ -209,6 +263,39 @@ export function ManagedAppRequests({
       setBusy(false)
     }
   }
+  const activeFilters: FilterBarChip[] = [
+    ...(search === ''
+      ? []
+      : [
+          {
+            key: 'search',
+            label: `Search: ${search}`,
+            onRemove: () => {
+              opened.current = 1
+              setSearchDraft('')
+              setSearch('')
+            },
+          },
+        ]),
+    ...(stateFilter === undefined
+      ? []
+      : [
+          {
+            key: 'state',
+            label: `State: ${stateFilter === 'awaiting-approval' ? 'Awaiting approval' : 'Not awaiting approval'}`,
+            onRemove: () => {
+              opened.current = 1
+              setStateFilter(undefined)
+            },
+          },
+        ]),
+  ]
+  const clearFilters = () => {
+    opened.current = 1
+    setSearchDraft('')
+    setSearch('')
+    setStateFilter(undefined)
+  }
   return (
     <Panel>
       <header className="ui-panel__header">
@@ -223,6 +310,36 @@ export function ManagedAppRequests({
         install is not confirmation. Only a later inventory report from that Mac
         listing the expected app and version confirms the install.
       </p>
+      <FilterBar
+        label="Managed app request filters"
+        activeFilters={activeFilters}
+        onClear={clearFilters}
+      >
+        <Field id={searchId} label="Search requests">
+          <input
+            value={searchDraft}
+            onChange={(event) => setSearchDraft(event.target.value)}
+            placeholder="App or Mac name"
+          />
+        </Field>
+        <Field id={stateId} label="Request state">
+          <NativeSelect
+            value={stateFilter ?? ''}
+            onChange={(event) => {
+              opened.current = 1
+              setStateFilter(
+                event.target.value === ''
+                  ? undefined
+                  : (event.target.value as SelfServiceRequestStateFilter),
+              )
+            }}
+          >
+            <option value="">All requests</option>
+            <option value="awaiting-approval">Awaiting approval</option>
+            <option value="other">Not awaiting approval</option>
+          </NativeSelect>
+        </Field>
+      </FilterBar>
       {refreshFailed && typeof page !== 'string' ? (
         <DataErrorState
           subject="The latest managed app request states"
@@ -255,7 +372,11 @@ export function ManagedAppRequests({
           caption="Managed app requests"
           rows={page.items}
           rowKey={(row) => row.id}
-          empty="No Mac has asked for a managed app."
+          empty={
+            requestFilter === undefined
+              ? 'No Mac has asked for a managed app.'
+              : 'No managed app request matches these filters.'
+          }
           columns={[
             {
               key: 'itemDisplayName',
@@ -278,8 +399,17 @@ export function ManagedAppRequests({
               header: 'Device and user',
               render: (row: SelfServiceRequest) => (
                 <>
-                  <span className="ui-machine-value">{row.deviceId}</span> (user{' '}
-                  {row.localUid})
+                  <Link
+                    to={consoleHref('fleet-device', { deviceId: row.deviceId })}
+                  >
+                    {row.deviceDisplayName ?? row.deviceId}
+                  </Link>{' '}
+                  (user {row.localUid})
+                  {row.deviceDisplayName === null ? null : (
+                    <p>
+                      <IdentifierCopy value={row.deviceId} label="device ID" />
+                    </p>
+                  )}
                 </>
               ),
             },
