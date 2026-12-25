@@ -11,3 +11,20 @@
     overflow-wrap: normal;
   }
 }
+
+.apps-catalogue__config-views {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.apps-catalogue__config-views [aria-current='true'] {
+  background: var(--color-bg-selected);
+}
+
+.apps-catalogue__config-heading {
+  margin: 0;
+  font-size: var(--font-size-md);
+  font-weight: var(--font-weight-semibold);
+}
