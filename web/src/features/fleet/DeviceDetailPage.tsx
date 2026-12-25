@@ -63,6 +63,7 @@ import { DeviceAttributeObservations } from './DeviceAttributeObservations'
 import { DeviceAttachmentsPanel } from './device-attachments-panel'
 import { DeviceMetadataPanel } from './device-metadata-panel'
 import { DiagnosticsLevelsPanel } from './diagnostics-levels-panel'
+import { DeviceLogStreamPanel } from './device-log-stream-panel'
 import {
   authClient,
   deviceProvenanceMessage,
@@ -1008,13 +1009,33 @@ export function DeviceDetailTabContents({
             />
           ) : null}
         </RecordTabGroup>
-        {!linux && hasCapability('endpoint.update.read') ? (
-          <RecordTabGroup id="logs" title="Log levels">
-            <DiagnosticsLevelsPanel
-              deviceId={workspace.device.id}
-              api={ownerApi}
-              mayManage={hasCapability('diagnostics.manage')}
-            />
+        {!linux &&
+        (hasCapability('endpoint.update.read') ||
+          hasCapability('diagnostics.manage')) ? (
+          <RecordTabGroup
+            id="logs"
+            title={
+              hasCapability('endpoint.update.read') &&
+              hasCapability('diagnostics.manage')
+                ? 'Log levels and stream'
+                : hasCapability('diagnostics.manage')
+                  ? 'Log stream'
+                  : 'Log levels'
+            }
+          >
+            {hasCapability('endpoint.update.read') ? (
+              <DiagnosticsLevelsPanel
+                deviceId={workspace.device.id}
+                api={ownerApi}
+                mayManage={hasCapability('diagnostics.manage')}
+              />
+            ) : null}
+            {hasCapability('diagnostics.manage') ? (
+              <DeviceLogStreamPanel
+                key={`log-stream-${workspace.device.id}`}
+                deviceId={workspace.device.id}
+              />
+            ) : null}
           </RecordTabGroup>
         ) : null}
       </RecordTabGroups>
