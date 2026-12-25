@@ -79,6 +79,16 @@ const stateLabels: Readonly<Record<api.ResolutionState, string>> = {
   unresolved: 'Unresolved',
 }
 
+const deadlineTimePattern = /^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/u
+const deadlineMinutePattern = /^([01]\d|2[0-3]):[0-5]\d$/u
+
+export function normaliseDeadlineTime(value: string): string | null {
+  const trimmed = value.trim()
+  if (deadlineTimePattern.test(trimmed)) return trimmed
+  if (deadlineMinutePattern.test(trimmed)) return `${trimmed}:00`
+  return null
+}
+
 function draftOf(cohort: api.Cohort): Draft {
   return {
     delayDays: cohort.intent === null ? '' : String(cohort.intent.delayDays),
@@ -918,7 +928,8 @@ export function MDMUpdateLatestPage() {
           const saved = draftOf(cohort)
           return (
             draft.delayDays !== saved.delayDays ||
-            draft.deadlineTime !== saved.deadlineTime ||
+            (normaliseDeadlineTime(draft.deadlineTime) ??
+              draft.deadlineTime) !== saved.deadlineTime ||
             draft.majorUpgrades !== saved.majorUpgrades ||
             draft.groupPriority !== saved.groupPriority
           )
@@ -1016,10 +1027,14 @@ export function MDMUpdateLatestPage() {
       })
       return
     }
-    if (!/^([01]\d|2[0-3]):[0-5]\d:[0-5]\d$/u.test(draft.deadlineTime)) {
+    const deadlineTime = normaliseDeadlineTime(draft.deadlineTime)
+    if (deadlineTime === null) {
       setNotice({
         tone: 'error',
-        text: 'Enter the device-local deadline time as hh:mm:ss.',
+        text:
+          draft.deadlineTime.trim() === ''
+            ? 'Choose a device-local deadline time. No default is applied.'
+            : 'Enter a valid device-local deadline time (HH:MM or hh:mm:ss).',
       })
       return
     }
@@ -1045,7 +1060,7 @@ export function MDMUpdateLatestPage() {
         cohort.role,
         {
           delayDays: days,
-          deadlineTime: draft.deadlineTime,
+          deadlineTime,
           majorUpgrades: draft.majorUpgrades,
         },
         cohort.intentRevision,
@@ -1260,7 +1275,7 @@ export function MDMUpdateLatestPage() {
             className="update-latest__link"
             to="/devices/groups/assignments"
           >
-            Cohorts
+            Group assignments
           </Link>
           . iPhone and iPad need a supervised device enrolment, iOS or iPadOS 17
           or later, declarative management and a compatible release in Apple’s
@@ -1405,6 +1420,7 @@ export function MDMUpdateLatestPage() {
         >
           {noticeLine}
           <CohortDetail
+            key={selectedCohort.role}
             cohort={selectedCohort}
             names={
               selectedCohort.role === 'ios'
@@ -1471,7 +1487,7 @@ export function MDMUpdateLatestPage() {
             blastRadius={
               confirmedHold === null
                 ? ''
-                : `Moves the accepted deadline for ${familyLabel(confirming ?? 'laptop')} ${confirmedHold.version} from ${confirmedHold.beforeDeadline} to ${confirmedHold.afterDeadline} (device-local). Devices change only when the target is published through Cohorts.`
+                : `Moves the accepted deadline for ${familyLabel(confirming ?? 'laptop')} ${confirmedHold.version} from ${confirmedHold.beforeDeadline} to ${confirmedHold.afterDeadline} (device-local). ${confirming === 'ios' ? 'Devices change only when the target is published from this panel.' : 'Devices change only when the target is published through Group assignments.'}`
             }
             impact={{
               kind: 'fleet-change',
@@ -1538,9 +1554,20 @@ function CohortDetail(props: {
   readonly onReviewPublication: ((key: string) => void) | undefined
 }) {
   const { cohort, view, draft, busy } = props
+  const [submitAttempted, setSubmitAttempted] = useState(false)
   const label = api.scopeLabel(cohort.role, cohort.groupName)
   const preview = cohort.preview
   const reasonTooLong = reasonBytes(props.reason) > view.reasonUtf8Bytes
+  const macTargetResolved =
+    cohort.role !== 'ios' &&
+    (cohort.accepted !== null || cohort.storedGroups.length > 0)
+  const deadlineTimeError =
+    draft.deadlineTime !== '' &&
+    normaliseDeadlineTime(draft.deadlineTime) === null
+      ? 'Enter a valid device-local deadline time (HH:MM or hh:mm:ss).'
+      : submitAttempted && draft.deadlineTime.trim() === ''
+        ? 'Choose a device-local deadline time. No default is applied.'
+        : undefined
   return (
     <div>
       {cohort.error !== '' ? <p role="alert">{cohort.error}</p> : null}
@@ -1656,6 +1683,19 @@ function CohortDetail(props: {
           />
         </div>
       ) : null}
+      {macTargetResolved ? (
+        <p>
+          Next step: resolving stores the target here without sending it to
+          devices. Publish this target from{' '}
+          <Link
+            className="update-latest__link"
+            to="/devices/groups/assignments"
+          >
+            Group assignments
+          </Link>
+          .
+        </p>
+      ) : null}
       {cohort.heldDevices.length > 0 ? (
         <div role="group" aria-label={`${label} devices without a target`}>
           <p>
@@ -1677,7 +1717,14 @@ function CohortDetail(props: {
         </p>
       )}
       {props.mayWrite ? (
-        <form aria-label={`${label} intent`} onSubmit={props.onSave}>
+        <form
+          aria-label={`${label} intent`}
+          noValidate
+          onSubmit={(event) => {
+            setSubmitAttempted(true)
+            props.onSave(event)
+          }}
+        >
           {draft.groupPriority !== undefined ? (
             <Field
               id={`update-latest-priority-${cohort.role}`}
@@ -1713,11 +1760,12 @@ function CohortDetail(props: {
           <Field
             id={`update-latest-time-${cohort.role}`}
             label={`${label} deadline time`}
-            hint="Device-local hh:mm:ss. No default is applied."
+            hint="Device-local time (sent as hh:mm:ss). No default is applied."
+            error={deadlineTimeError}
           >
             <input
+              type="time"
               value={draft.deadlineTime}
-              placeholder="17:00:00"
               disabled={busy}
               onChange={(event) =>
                 props.onDraft({ ...draft, deadlineTime: event.target.value })
