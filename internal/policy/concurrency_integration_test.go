@@ -497,7 +497,9 @@ func TestKeyRotationCountsConcurrentEnrolment(t *testing.T) {
 	defer func() {
 		pauseEnrol.open()
 		if !drainedEnrol {
-			<-enrolDone
+			if err := <-enrolDone; err != nil {
+				t.Logf("cleanup concurrent enrolment: %v", err)
+			}
 		}
 	}()
 
@@ -518,7 +520,9 @@ func TestKeyRotationCountsConcurrentEnrolment(t *testing.T) {
 	defer func() {
 		pauseEnrol.open()
 		if !drainedChange {
-			<-changeDone
+			if err := <-changeDone; err != nil {
+				t.Logf("cleanup key rotation: %v", err)
+			}
 		}
 	}()
 
