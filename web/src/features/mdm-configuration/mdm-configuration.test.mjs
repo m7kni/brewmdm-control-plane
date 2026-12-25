@@ -2052,3 +2052,58 @@ test(
     })
   },
 )
+
+test(
+  'resolving a FileVault escrow anomaly stays on the builder and preserves the unsaved draft',
+  { timeout: 60_000 },
+  async () => {
+    await withTargetBuilder('?starters-anomaly', async (page) => {
+      const evidence = page.locator('html')
+      await page
+        .getByRole('region', { name: 'Starting points' })
+        .getByRole('button', { name: 'FileVault', exact: true })
+        .click()
+      await page.locator('#filevault-enrolment').selectOption(targetID(1))
+      await page
+        .locator('#filevault-profile-id')
+        .fill('com.example.starter-filevault-anomaly')
+      await page
+        .getByRole('button', { name: 'Resolve anomaly', exact: true })
+        .click()
+      await page
+        .getByRole('button', { name: 'Confirm resolution', exact: true })
+        .click()
+      await expect(evidence).toHaveAttribute('data-anomaly-resolves', '1')
+      await expect(evidence).toHaveAttribute('data-file-vault-writes', '0')
+      await expect(
+        page.getByText(/Anomaly resolved\. Custody status was recomputed/u),
+      ).toBeVisible()
+      await expect(page.locator('#filevault-profile-id')).toHaveValue(
+        'com.example.starter-filevault-anomaly',
+      )
+      await expect(evidence).toHaveAttribute(
+        'data-router-url',
+        '/library/configuration/new',
+      )
+
+      // Leaving before saving still prompts via UnsavedChangesGuard.
+      await page.getByRole('link', { name: 'Back to library' }).click()
+      const dialog = page.getByRole('dialog', {
+        name: 'Discard unsaved changes?',
+      })
+      await expect(dialog).toBeVisible()
+      await dialog.getByRole('button', { name: 'Keep editing' }).click()
+      await expect(dialog).toHaveCount(0)
+      await expect(page.locator('#filevault-profile-id')).toHaveValue(
+        'com.example.starter-filevault-anomaly',
+      )
+
+      // Saving the FileVault policy itself clears the guard and navigates.
+      await page
+        .getByRole('button', { name: 'Save FileVault policy', exact: true })
+        .click()
+      await expect(evidence).toHaveAttribute('data-file-vault-writes', '1')
+      await expect(evidence).toHaveAttribute('data-router-url', '/library')
+    })
+  },
+)

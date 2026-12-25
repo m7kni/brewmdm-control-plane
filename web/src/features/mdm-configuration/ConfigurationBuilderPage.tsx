@@ -2737,6 +2737,7 @@ function FileVaultStep({
   readonly setFailure: (failure: SaveFailure | null) => void
 }) {
   const handleSaved = useCallback(async () => onSaved(), [onSaved])
+  const handleAnomalyResolved = useCallback(async () => {}, [])
   const handleError = useCallback(
     (message: string) =>
       setFailure(message === '' ? null : { kind: 'refused', message }),
@@ -2766,6 +2767,7 @@ function FileVaultStep({
           disabled={busy}
           onBusyChange={setBusy}
           onSaved={handleSaved}
+          onAnomalyResolved={handleAnomalyResolved}
           onError={handleError}
         />
       )}

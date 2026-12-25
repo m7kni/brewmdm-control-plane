@@ -1,5 +1,6 @@
 import { createRoot } from 'react-dom/client'
-import { createMemoryRouter, RouterProvider } from 'react-router'
+import { createMemoryRouter, Link, Outlet, RouterProvider } from 'react-router'
+import { UnsavedChangesGuard } from '../../components/unsaved-changes-guard'
 import { InstalledApplications } from '../mdm-enrolments/installed-applications'
 import { CapabilityProvider } from '../../auth/CapabilityContext'
 import { createAuthClient } from '../../auth-client'
@@ -138,7 +139,9 @@ const libraryPath = '/library?search=Fixture+profile'
 const editPath = `/library/configuration/declaration/${source}/edit`
 const sessionIdentity = {}
 const allDevicesScenario = fixtureMode === 'all-devices'
-const startersScenario = fixtureMode === 'starters'
+const startersAnomalyScenario = fixtureMode === 'starters-anomaly'
+const startersScenario = fixtureMode === 'starters' || startersAnomalyScenario
+let anomalyResolved = false
 const directProfileRetry = fixtureMode === 'direct-profile-retry'
 const profileRevisions =
   fixtureMode === 'profile-revisions' || directProfileRetry
@@ -156,6 +159,7 @@ if (startersScenario) {
   retryEvidence.declarationWrites = '0'
   retryEvidence.profileWrites = '0'
   retryEvidence.fileVaultWrites = '0'
+  if (startersAnomalyScenario) retryEvidence.anomalyResolves = '0'
 }
 const starterMacSupport = [
   {
@@ -656,9 +660,17 @@ window.fetch = async (input, init) => {
       if (!startersScenario) break
       return Response.json({
         deviceChannelId: 'channel-1',
-        heldCount: 0,
-        anomalyAuditIds: [],
+        heldCount: startersAnomalyScenario && !anomalyResolved ? 2 : 0,
+        anomalyAuditIds:
+          startersAnomalyScenario && !anomalyResolved ? [id(70)] : [],
       })
+    case `/api/v1/mdm/filevault/devices/channel-1/anomalies/${id(70)}/resolve`:
+      if (!startersAnomalyScenario || init?.method !== 'POST') break
+      anomalyResolved = true
+      retryEvidence.anomalyResolves = String(
+        Number(retryEvidence.anomalyResolves ?? 0) + 1,
+      )
+      return Response.json({ heldCount: 0, openCount: 0, shredded: 2 })
     case '/api/v1/mdm/profile-editors/filevault': {
       if (!startersScenario || init?.method !== 'POST') break
       const req = JSON.parse(String(init.body)) as {
@@ -1293,43 +1305,59 @@ const { ConfigurationBuilderPage, ConfigurationEditPage } =
   await import('./ConfigurationBuilderPage')
 const { ConfigurationDetailPage } = await import('./ConfigurationDetailPage')
 const { ConfigurationLibraryPage } = await import('./ConfigurationLibraryPage')
+const childRoutes = [
+  { path: '/library', Component: ConfigurationLibraryPage },
+  {
+    path: '/devices/enrolments/:enrolmentId',
+    Component: () => (
+      <InstalledApplications
+        {...blockDevice}
+        personallyOwned={false}
+        applications={{
+          status: 'observed',
+          observedAt: date,
+          observedCount: 1,
+          items: [
+            { Identifier: 'com.example.synthetic', Name: 'Synthetic app' },
+          ],
+        }}
+      />
+    ),
+  },
+  { path: newPath, Component: ConfigurationBuilderPage },
+  {
+    path: '/library/configuration/import',
+    lazy: async () => ({
+      Component: (await import('../mdm-profiles/MDMProfilesPage'))
+        .MDMProfilesPage,
+    }),
+  },
+  {
+    path: '/library/configuration/:family/:configurationId',
+    Component: ConfigurationDetailPage,
+  },
+  {
+    path: '/library/configuration/:family/:configurationId/edit',
+    Component: ConfigurationEditPage,
+  },
+]
 const router = createMemoryRouter(
-  [
-    { path: '/library', Component: ConfigurationLibraryPage },
-    {
-      path: '/devices/enrolments/:enrolmentId',
-      Component: () => (
-        <InstalledApplications
-          {...blockDevice}
-          personallyOwned={false}
-          applications={{
-            status: 'observed',
-            observedAt: date,
-            observedCount: 1,
-            items: [
-              { Identifier: 'com.example.synthetic', Name: 'Synthetic app' },
-            ],
-          }}
-        />
-      ),
-    },
-    { path: newPath, Component: ConfigurationBuilderPage },
-    {
-      path: '/library/configuration/import',
-      lazy: async () => ({
-        Component: (await import('../mdm-profiles/MDMProfilesPage'))
-          .MDMProfilesPage,
-      }),
-    },
-    {
-      path: '/library/configuration/:family/:configurationId',
-      Component: ConfigurationDetailPage,
-    },
-    {
-      path: '/library/configuration/:family/:configurationId/edit',
-      Component: ConfigurationEditPage,
-    },
-  ],
+  startersAnomalyScenario
+    ? [
+        {
+          Component: () => (
+            <>
+              <nav aria-label="Fixture">
+                <Link to="/library">Back to library</Link>
+              </nav>
+              <Outlet />
+              <UnsavedChangesGuard />
+            </>
+          ),
+          children: childRoutes,
+        },
+      ]
+    : childRoutes,
   {
     initialEntries: [
       fixtureMode === 'block-app-fleet'
@@ -1348,9 +1376,16 @@ const router = createMemoryRouter(
 )
 
 // The memory router changes routes without changing the fixture document URL.
-router.subscribe(({ location: { pathname, search, hash } }) => {
-  document.documentElement.dataset.routerUrl = pathname + search + hash
-})
+const syncRouterUrl = (location: {
+  readonly pathname: string
+  readonly search: string
+  readonly hash: string
+}) => {
+  document.documentElement.dataset.routerUrl =
+    location.pathname + location.search + location.hash
+}
+syncRouterUrl(router.state.location)
+router.subscribe(({ location }) => syncRouterUrl(location))
 
 const root = createRoot(document.getElementById('root')!)
 function render(identity: object) {
