@@ -225,12 +225,9 @@ SOFTWARE.
 @m7kni/ui (MIT)
 ==============================================================================
 
---- tools/notices/texts/design-system.txt ---
+--- LICENSE ---
 
 MIT License
-
-The source repository of @m7kni/tokens and @m7kni/ui declares the MIT licence in
-each package manifest.
 
 Copyright (c) 2026 The BrewMDM authors
 
