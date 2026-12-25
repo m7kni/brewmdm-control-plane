@@ -274,7 +274,9 @@ test(
     await page.goto(
       `${origin}/test/fixtures/script-runs.fixture.html?kind=device&role=auditor`,
     )
-    await expect(page.getByText(/scripts\.run/u).first()).toBeVisible()
+    await expect(
+      page.getByRole('button', { name: 'View output' }),
+    ).toBeVisible()
     await expect(page.getByRole('button', { name: 'Run again' })).toHaveCount(0)
   },
 )

@@ -157,10 +157,7 @@ export function buildRetryOperationRequest(
   operation: HomebrewOperationV1,
   targetEndpointIds: readonly string[],
 ): ExplicitOperationCreationRequestV1 {
-  if (
-    operation.target.kind === 'cask' &&
-    operation.kind === 'homebrew-upgrade'
-  ) {
+  if ('caskUpgradePolicy' in operation) {
     return {
       schemaVersion: 1,
       operation: {

@@ -232,7 +232,9 @@ test(
         })
         await expect(dialog).toContainText('3 devices (2 failed, 1 expired)')
         await expect(dialog).toContainText('include-self-updating')
-        await dialog.getByRole('button', { name: 'Retry operation' }).click()
+        await dialog
+          .getByRole('button', { name: 'Retry operation', exact: true })
+          .click()
 
         await expect(page).toHaveURL(
           `${origin}/activity/operations/${retriedAllOperationId}`,
@@ -326,12 +328,16 @@ test(
           name: 'Retry operation on device',
         })
         await expect(dialog).toContainText(devFailed1)
-        await dialog.getByRole('button', { name: 'Retry operation' }).click()
+        await dialog
+          .getByRole('button', { name: 'Retry operation', exact: true })
+          .click()
 
         await expect(dialog.getByRole('alert')).toContainText(
           /version ceiling/i,
         )
-        await dialog.getByRole('button', { name: 'Retry operation' }).click()
+        await dialog
+          .getByRole('button', { name: 'Retry operation', exact: true })
+          .click()
 
         await expect(page).toHaveURL(
           `${origin}/activity/operations/${retriedOneOperationId}`,

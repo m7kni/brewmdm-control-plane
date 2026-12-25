@@ -75,22 +75,23 @@ function OpenRunScriptNowDialog({
   const selectId = useId()
   const canManage = useCapability('scripts.manage')
   const [scripts, setScripts] = useState<readonly ManagedScriptSummary[]>([])
-  const [loading, setLoading] = useState(fixedScript === undefined)
-  const [loadError, setLoadError] = useState('')
+  const [loading, setLoading] = useState(
+    fixedScript === undefined && client.list !== undefined,
+  )
+  const [loadError, setLoadError] = useState(
+    fixedScript === undefined && client.list === undefined
+      ? 'Scripts could not be loaded.'
+      : '',
+  )
   const [selectedId, setSelectedId] = useState(fixedScript?.id ?? '')
   const [busy, setBusy] = useState(false)
   const [submitError, setSubmitError] = useState('')
 
   useEffect(() => {
-    if (fixedScript !== undefined) return
-    if (client.list === undefined) {
-      setLoadError('Scripts could not be loaded.')
-      setLoading(false)
-      return
-    }
+    const listScripts = client.list
+    if (fixedScript !== undefined || listScripts === undefined) return
     const controller = new AbortController()
-    void client
-      .list(controller.signal)
+    void listScripts(controller.signal)
       .then((result) => {
         if (controller.signal.aborted) return
         const available = result.items.filter((item) =>

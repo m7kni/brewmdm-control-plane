@@ -698,8 +698,7 @@ export function OperationDetailPage({
         impact={{
           kind: 'fleet-change',
           description:
-            loadedOperation.operation.kind === 'homebrew-upgrade' &&
-            loadedOperation.operation.target.kind === 'cask'
+            'caskUpgradePolicy' in loadedOperation.operation
               ? `Creates a new operation with the same command, package, and cask upgrade policy (${loadedOperation.operation.caskUpgradePolicy}).`
               : 'Creates a new operation with the same command and package for only the chosen devices.',
         }}
