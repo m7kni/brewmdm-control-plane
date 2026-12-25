@@ -29,6 +29,9 @@ const { DeviceScriptRunsSection, RunScriptOnDeviceAction } =
   await server.ssrLoadModule(
     '/src/features/managed-scripts/DeviceScriptRunsSection.tsx',
   )
+const { RunScriptNowDialog } = await server.ssrLoadModule(
+  '/src/features/managed-scripts/RunScriptNowDialog.tsx',
+)
 const { CapabilityProvider } = await server.ssrLoadModule(
   '/src/auth/CapabilityContext.tsx',
 )
@@ -603,4 +606,84 @@ test('ManagedScriptsPage enforces capability and RunScriptOnDeviceAction starts 
   assert.match(runsMarkup, /Managed scripts/u)
   assert.match(runsMarkup, /Failures only/u)
   assert.match(runsMarkup, /Run script now/u)
+})
+
+test('RunScriptNowDialog names the current revision for a rerun and enforces approval and archive refusals', () => {
+  const fixedScript = {
+    id: '11111111-1111-4111-8111-111111111111',
+    name: 'Disk check',
+    latestRevision: 4,
+    interpreter: 'zsh',
+    executionContext: 'root',
+    latestRevisionApproved: true,
+    archivedAt: null,
+  }
+  const renderDialog = (capabilities, scriptOverrides = {}, extra = {}) =>
+    renderToStaticMarkup(
+      createElement(
+        CapabilityProvider,
+        {
+          role: capabilities.includes('scripts.manage') ? 'admin' : 'operator',
+          ownerAuthority: false,
+          sessionIdentity: {},
+          capabilities,
+        },
+        createElement(RunScriptNowDialog, {
+          open: true,
+          devices: [
+            {
+              id: '22222222-2222-4222-8222-222222222222',
+              name: 'Studio Mac',
+            },
+          ],
+          fixedScript: { ...fixedScript, ...scriptOverrides },
+          client: {
+            runNow: async () => {
+              throw new Error('unexpected')
+            },
+          },
+          onClose: () => {},
+          onQueued: () => {},
+          ...extra,
+        }),
+      ),
+    )
+
+  const approvedMarkup = renderDialog(
+    ['scripts.run'],
+    {},
+    { sourceRevision: 2 },
+  )
+  assert.match(
+    approvedMarkup,
+    /Run &quot;Disk check&quot; \(r4\) on Studio Mac\?/u,
+  )
+  assert.match(approvedMarkup, /Script \(r4\)/u)
+  assert.match(approvedMarkup, /Queues a request to run revision r4/u)
+  assert.match(
+    approvedMarkup,
+    /The failed run used r2; this queues the current revision r4\./u,
+  )
+  assert.doesNotMatch(approvedMarkup, /disabled=""[^>]*>Run now</u)
+
+  const unapprovedOperator = renderDialog(['scripts.run'], {
+    latestRevisionApproved: false,
+  })
+  assert.match(
+    unapprovedOperator,
+    /Revision r4 is not approved, so you cannot run it yet/u,
+  )
+  assert.match(unapprovedOperator, /disabled=""[^>]*>Run now</u)
+
+  const unapprovedManager = renderDialog(['scripts.run', 'scripts.manage'], {
+    latestRevisionApproved: false,
+  })
+  assert.doesNotMatch(unapprovedManager, /is not approved/u)
+  assert.doesNotMatch(unapprovedManager, /disabled=""[^>]*>Run now</u)
+
+  const archived = renderDialog(['scripts.run', 'scripts.manage'], {
+    archivedAt: '2026-12-20T10:00:00Z',
+  })
+  assert.match(archived, /archived and can no longer be run/u)
+  assert.match(archived, /disabled=""[^>]*>Run now</u)
 })

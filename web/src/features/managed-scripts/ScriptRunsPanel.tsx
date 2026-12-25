@@ -1,5 +1,15 @@
-import { useId, useMemo, useState, type ReactNode } from 'react'
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import { Link } from 'react-router'
+import { CapabilityContext } from '../../auth/CapabilityContext'
 import {
   Badge,
   Button,
@@ -14,8 +24,13 @@ import {
   Timestamp,
   type TableColumn,
 } from '../../components'
+import {
+  ConsoleAPIError,
+  consoleAPIErrorMessage,
+} from '../../lib/console-api-error'
 import { useConsoleQuery } from '../../lib/use-console-query'
 import {
+  canRunNowAs,
   createManagedScriptsApiClient,
   formatDurationMilliseconds,
   managedScriptLimits,
@@ -27,9 +42,11 @@ import {
   type ClosedScriptRequest,
   type ManagedScriptRun,
   type ManagedScriptRunPage,
+  type ManagedScriptRunRequest,
   type ManagedScriptWaitingRun,
   type ManagedScriptsApiClient,
 } from './managed-scripts-api'
+import { RunScriptNowDialog, type FixedRunScript } from './RunScriptNowDialog'
 import { StreamBlock } from './StreamBlock'
 
 const defaultClient = createManagedScriptsApiClient()
@@ -190,10 +207,17 @@ type ScriptRunsPanelProps = {
   readonly scope:
     | { readonly kind: 'script'; readonly scriptId: string }
     | { readonly kind: 'device'; readonly deviceId: string }
-  readonly client?: Pick<ManagedScriptsApiClient, 'scriptRuns' | 'deviceRuns'>
+  readonly client?: Pick<ManagedScriptsApiClient, 'scriptRuns' | 'deviceRuns'> &
+    Partial<Pick<ManagedScriptsApiClient, 'get' | 'list' | 'runNow'>>
+  readonly script?: FixedRunScript & { readonly archivedAt?: string | null }
+  readonly canRun?: boolean
   readonly heading?: string
   readonly actions?: ReactNode
   readonly refreshToken?: number
+  readonly onQueued?: (
+    message: string,
+    requests: readonly ManagedScriptRunRequest[],
+  ) => void
 }
 
 type RunBoundary = {
@@ -211,12 +235,23 @@ export function ScriptRunsPanel(props: ScriptRunsPanelProps) {
 function ScopedScriptRunsPanel({
   scope,
   client = defaultClient,
+  script,
+  canRun = true,
   heading = 'Script runs',
   actions,
   refreshToken = 0,
+  onQueued,
 }: ScriptRunsPanelProps) {
   const headingId = useId()
   const filterId = useId()
+  const capabilities = useContext(CapabilityContext)
+  const hasScriptsRun = capabilities?.hasCapability('scripts.run') ?? true
+  const canManage = capabilities?.hasCapability('scripts.manage') ?? false
+  const canRerunRow =
+    canRun &&
+    hasScriptsRun &&
+    (script === undefined ||
+      ((script.archivedAt ?? null) === null && canRunNowAs(script, canManage)))
   const [failedOnly, setFailedOnly] = useState(false)
   const [history, setHistory] = useState<{
     refreshToken: number
@@ -226,6 +261,25 @@ function ScopedScriptRunsPanel({
     queryKey: string
     run: ManagedScriptRun
   } | null>(null)
+  const [rerunState, setRerunState] = useState<{
+    readonly run: ManagedScriptRun
+    readonly script: FixedRunScript
+  } | null>(null)
+  const [loadingRunKey, setLoadingRunKey] = useState<string | null>(null)
+  const [rerunError, setRerunError] = useState('')
+  const [rerunNotice, setRerunNotice] = useState<{
+    readonly message: string
+    readonly href: string
+    readonly linkLabel: string
+  } | null>(null)
+  const rerunRequestRef = useRef(0)
+
+  useEffect(() => {
+    const requestCounter = rerunRequestRef
+    return () => {
+      requestCounter.current += 1
+    }
+  }, [])
 
   const limit = managedScriptLimits.pageSize
   const boundaries =
@@ -255,6 +309,50 @@ function ScopedScriptRunsPanel({
     count: (page) => page.items.length,
     missing: 'The latest script runs on this page',
   })
+
+  const openRerun = useCallback(
+    async (run: ManagedScriptRun) => {
+      if (!canRerunRow || loadingRunKey !== null) return
+      setRerunError('')
+      setRerunNotice(null)
+      if (script !== undefined && script.id === run.scriptId) {
+        setRerunState({ run, script })
+        return
+      }
+      const requestId = ++rerunRequestRef.current
+      const rowKey = `${run.deviceId}:${run.runId}`
+      setLoadingRunKey(rowKey)
+      try {
+        let resolved:
+          (FixedRunScript & { readonly archivedAt?: string | null }) | undefined
+        if (client.get !== undefined) {
+          resolved = await client.get(run.scriptId)
+        } else if (client.list !== undefined) {
+          const listed = await client.list()
+          resolved = listed.items.find((item) => item.id === run.scriptId)
+        } else {
+          resolved = await defaultClient.get(run.scriptId)
+        }
+        if (requestId !== rerunRequestRef.current) return
+        if (resolved === undefined) {
+          setRerunError('This script is no longer available.')
+          return
+        }
+        setRerunState({ run, script: resolved })
+      } catch (error: unknown) {
+        if (requestId !== rerunRequestRef.current) return
+        setRerunError(
+          error instanceof ConsoleAPIError
+            ? consoleAPIErrorMessage(error, 'read')
+            : 'Script details could not be loaded.',
+        )
+      } finally {
+        if (requestId === rerunRequestRef.current) setLoadingRunKey(null)
+      }
+    },
+    [canRerunRow, client, loadingRunKey, script],
+  )
+
   const last =
     state.status === 'ready' &&
     !state.refreshing &&
@@ -326,20 +424,41 @@ function ScopedScriptRunsPanel({
       },
       {
         key: 'runId',
-        header: 'Output',
+        header: 'Actions',
         hideable: false,
-        render: (run) => (
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => setSelection({ queryKey, run })}
-          >
-            View output
-          </Button>
-        ),
+        render: (run) => {
+          const rowKey = `${run.deviceId}:${run.runId}`
+          return (
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: 'var(--space-2)',
+              }}
+            >
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setSelection({ queryKey, run })}
+              >
+                View output
+              </Button>
+              {canRerunRow && run.failed ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={loadingRunKey !== null}
+                  onClick={() => void openRerun(run)}
+                >
+                  {loadingRunKey === rowKey ? 'Loading…' : 'Run again'}
+                </Button>
+              ) : null}
+            </div>
+          )
+        },
       },
     ]
-  }, [queryKey, scope.kind])
+  }, [canRerunRow, loadingRunKey, openRerun, queryKey, scope.kind])
 
   return (
     <Panel>
@@ -405,6 +524,19 @@ function ScopedScriptRunsPanel({
             <span>Failures only</span>
           </label>
         </FilterBar>
+
+        {rerunNotice === null ? null : (
+          <p role="status" aria-live="polite" className="ui-text-secondary">
+            {rerunNotice.message}{' '}
+            <Link to={rerunNotice.href}>{rerunNotice.linkLabel}</Link>
+          </p>
+        )}
+
+        {rerunError === '' ? null : (
+          <p className="ui-text-danger" role="alert">
+            {rerunError}
+          </p>
+        )}
 
         {'data' in state ? (
           <>
@@ -609,6 +741,43 @@ function ScopedScriptRunsPanel({
             </div>
           )}
         </Dialog>
+
+        <RunScriptNowDialog
+          open={rerunState !== null}
+          devices={
+            rerunState === null
+              ? []
+              : [
+                  {
+                    id: rerunState.run.deviceId,
+                    name: rerunState.run.deviceName || rerunState.run.deviceId,
+                  },
+                ]
+          }
+          fixedScript={rerunState?.script}
+          sourceRevision={rerunState?.run.scriptRevision}
+          client={{
+            list: client.list ?? defaultClient.list,
+            runNow: client.runNow ?? defaultClient.runNow,
+          }}
+          onClose={() => setRerunState(null)}
+          onQueued={(message, details) => {
+            if (rerunState !== null) {
+              const { run, script: queuedScript } = rerunState
+              const href =
+                scope.kind === 'device'
+                  ? `/library/scripts/${encodeURIComponent(queuedScript.id)}`
+                  : `/devices/${encodeURIComponent(run.deviceId)}`
+              const linkLabel =
+                scope.kind === 'device'
+                  ? `Open ${queuedScript.name}`
+                  : `Open ${run.deviceName || run.deviceId}`
+              setRerunNotice({ message, href, linkLabel })
+              onQueued?.(message, details?.requests ?? [])
+            }
+            void reload()
+          }}
+        />
       </section>
     </Panel>
   )

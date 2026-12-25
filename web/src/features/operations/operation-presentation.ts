@@ -3,10 +3,13 @@ import {
   ConsoleAPIError,
   consoleAPIErrorMessage,
 } from '../../lib/console-api-error'
+import { allLeftOutText } from '../../lib/left-out-macs'
 import type {
   CampaignCreationRequestV1,
-  OperationCreationRequestV1,
   CaskUpgradePolicy,
+  ExplicitOperationCreationRequestV1,
+  HomebrewOperationV1,
+  OperationCreationRequestV1,
   OperationDetailV1,
   OperationKind,
   OperationOutputCategoryV1,
@@ -14,7 +17,10 @@ import type {
   OperationOutputSummaryV1,
   OperationOutputTerminationV1,
   OperationSummaryV1,
+  OperationTargetCountsV1,
+  OperationTargetState,
   OperationTargetV1,
+  OperationsApiClient,
   PackageKind,
   TerminalDisposition,
 } from './operations-api'
@@ -99,6 +105,146 @@ export function canCancelOperationSummary(
     operation.campaign === undefined &&
     operation.state === 'active' &&
     operation.targetCounts.running === 0
+  )
+}
+
+export class OperationRetryError extends Error {}
+
+export function isFinishedOperation(
+  operation: Pick<OperationSummaryV1, 'state'>,
+): boolean {
+  return operation.state === 'terminal' || operation.state === 'cancelled'
+}
+
+export function canRetryOperation(
+  operation: Pick<OperationSummaryV1, 'state' | 'targetCounts'>,
+): boolean {
+  return (
+    isFinishedOperation(operation) &&
+    operation.targetCounts.failed + operation.targetCounts.expired > 0
+  )
+}
+
+export function canRetryOperationTarget(
+  operation: Pick<OperationSummaryV1, 'state'>,
+  target: Pick<OperationTargetV1, 'state'>,
+): boolean {
+  return (
+    isFinishedOperation(operation) &&
+    (target.state === 'failed' || target.state === 'expired')
+  )
+}
+
+export function retryOperationActionLabel(
+  counts: Pick<OperationTargetCountsV1, 'failed' | 'expired'>,
+): string {
+  if (counts.failed > 0 && counts.expired > 0)
+    return 'Retry failed and expired targets'
+  if (counts.expired > 0) return 'Retry expired targets'
+  return 'Retry failed targets'
+}
+
+export function retryOperationBreakdown(
+  counts: Pick<OperationTargetCountsV1, 'failed' | 'expired'>,
+): string {
+  const parts: string[] = []
+  if (counts.failed > 0) parts.push(`${counts.failed} failed`)
+  if (counts.expired > 0) parts.push(`${counts.expired} expired`)
+  return parts.join(', ')
+}
+
+export function buildRetryOperationRequest(
+  operation: HomebrewOperationV1,
+  targetEndpointIds: readonly string[],
+): ExplicitOperationCreationRequestV1 {
+  if (
+    operation.target.kind === 'cask' &&
+    operation.kind === 'homebrew-upgrade'
+  ) {
+    return {
+      schemaVersion: 1,
+      operation: {
+        kind: 'homebrew-upgrade',
+        target: { kind: 'cask', identity: operation.target.identity },
+        caskUpgradePolicy: operation.caskUpgradePolicy,
+      },
+      targetEndpointIds,
+    }
+  }
+  if (operation.target.kind === 'cask') {
+    return {
+      schemaVersion: 1,
+      operation: {
+        kind: 'homebrew-uninstall',
+        target: { kind: 'cask', identity: operation.target.identity },
+      },
+      targetEndpointIds,
+    }
+  }
+  return {
+    schemaVersion: 1,
+    operation: {
+      kind: operation.kind,
+      target: { kind: 'formula', identity: operation.target.identity },
+    },
+    targetEndpointIds,
+  }
+}
+
+export async function collectRetryableOperationTargets(
+  api: Pick<OperationsApiClient, 'getOperation'>,
+  operation: Pick<OperationSummaryV1, 'operationId' | 'state' | 'targetCounts'>,
+): Promise<readonly string[]> {
+  if (!canRetryOperation(operation)) return []
+  const states: OperationTargetState[] = []
+  if (operation.targetCounts.failed > 0) states.push('failed')
+  if (operation.targetCounts.expired > 0) states.push('expired')
+
+  const seen = new Set<string>()
+  const endpointIds: string[] = []
+
+  for (const state of states) {
+    let cursor: string | undefined
+    const seenCursors = new Set<string>()
+    for (;;) {
+      const detail = await api.getOperation(operation.operationId, {
+        state,
+        sort: 'endpointId',
+        direction: 'asc',
+        ...(cursor === undefined ? {} : { cursor }),
+      })
+      for (const target of detail.targets) {
+        if (target.state !== 'failed' && target.state !== 'expired') continue
+        if (seen.has(target.endpointId)) continue
+        seen.add(target.endpointId)
+        endpointIds.push(target.endpointId)
+        if (endpointIds.length > singleOperationDeviceLimit) {
+          throw new OperationRetryError(
+            `At most ${singleOperationDeviceLimit} devices can be retried in one operation.`,
+          )
+        }
+      }
+      if (detail.nextCursor === null) break
+      if (detail.nextCursor === cursor || seenCursors.has(detail.nextCursor)) {
+        throw ConsoleAPIError.invalidResponse()
+      }
+      seenCursors.add(detail.nextCursor)
+      cursor = detail.nextCursor
+    }
+  }
+
+  return endpointIds
+}
+
+export function operationRetryErrorMessage(
+  error: unknown,
+  operation: HomebrewOperationV1,
+): string {
+  if (error instanceof OperationRetryError) return error.message
+  return (
+    allLeftOutText(error) ??
+    newTapRefusal(error, operation.kind, operation.target.identity) ??
+    operationErrorMessage(error, 'create')
   )
 }
 
