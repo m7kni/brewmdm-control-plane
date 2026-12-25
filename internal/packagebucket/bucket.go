@@ -5,12 +5,17 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
+	"crypto/tls"
 	"encoding/hex"
 	"errors"
 	"io"
+	"net"
+	"net/http"
+	"net/netip"
 	"path"
 	"regexp"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -18,6 +23,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/smithy-go"
 	"github.com/google/uuid"
+	"github.com/m7kni/brewmdm-control-plane/internal/obs"
 	"github.com/m7kni/brewmdm-control-plane/internal/storemarker"
 	"golang.org/x/sync/singleflight"
 )
@@ -53,9 +59,51 @@ type Bucket struct {
 	partBytes    int64
 }
 
+var errDisallowedAddress = errors.New("package bucket address is not allowed")
+
+// controlDialAddress checks the resolved address before connect, so hostnames
+// resolving to disallowed ranges are refused alongside literal addresses.
+func controlDialAddress(_, address string, _ syscall.RawConn) error {
+	target, err := netip.ParseAddrPort(address)
+	if err != nil || disallowedAddress(target.Addr()) {
+		return errDisallowedAddress
+	}
+	return nil
+}
+
+func newHTTPTransport() *http.Transport {
+	dialer := &net.Dialer{
+		Timeout:   30 * time.Second,
+		KeepAlive: 30 * time.Second,
+		Control:   controlDialAddress,
+	}
+	return &http.Transport{
+		Proxy:                 nil,
+		DialContext:           dialer.DialContext,
+		ForceAttemptHTTP2:     true,
+		MaxIdleConns:          100,
+		MaxIdleConnsPerHost:   10,
+		IdleConnTimeout:       90 * time.Second,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ResponseHeaderTimeout: 30 * time.Second,
+		ExpectContinueTimeout: time.Second,
+		TLSClientConfig:       &tls.Config{MinVersion: tls.VersionTLS12},
+	}
+}
+
+func newHTTPClient() *http.Client {
+	return &http.Client{
+		Transport: obs.OutboundTransport(newHTTPTransport()),
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+}
+
 // Open prepares a connection. It contacts nothing, and takes no setting or
-// credential from the environment, a shared configuration file or the host. The
-// server's ordinary outbound proxy still applies.
+// credential from the environment, a shared configuration file or the host. It
+// connects directly without an outbound proxy, follows no redirects, and
+// refuses disallowed address ranges when dialling.
 func Open(connection Connection) (*Bucket, error) {
 	if !connection.Valid() {
 		return nil, ErrInvalid
@@ -64,6 +112,7 @@ func Open(connection Connection) (*Bucket, error) {
 	client := s3.New(s3.Options{
 		BaseEndpoint: aws.String(connection.Endpoint),
 		Region:       connection.Region,
+		HTTPClient:   newHTTPClient(),
 		// Every S3-compatible server accepts the bucket in the path; many have
 		// no host name for each bucket.
 		UsePathStyle: true,

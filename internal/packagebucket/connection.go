@@ -6,7 +6,7 @@ package packagebucket
 
 import (
 	"log/slog"
-	"net"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"strings"
@@ -44,19 +44,42 @@ func (connection Connection) Valid() bool {
 		accessKeyPattern.MatchString(connection.AccessKeyID) && secretKeyPattern.MatchString(connection.SecretAccessKey)
 }
 
-// validEndpoint accepts an HTTPS origin, public or private. Plain HTTP is only
-// for a server on the node's own loopback interface.
+var thisNetwork = netip.MustParsePrefix("0.0.0.0/8")
+
+// disallowedAddress reports addresses a bucket connection may not target:
+// invalid, unspecified, this-network, link-local and multicast ranges. Private
+// and loopback ranges remain allowed for self-hosted storage.
+func disallowedAddress(address netip.Addr) bool {
+	if !address.IsValid() {
+		return true
+	}
+	address = address.Unmap()
+	return address.IsUnspecified() ||
+		address.IsLinkLocalUnicast() ||
+		address.IsLinkLocalMulticast() ||
+		address.IsInterfaceLocalMulticast() ||
+		address.IsMulticast() ||
+		thisNetwork.Contains(address)
+}
+
+// validEndpoint accepts an HTTPS origin, public or private, excluding
+// disallowed address literals. Plain HTTP is only for a server on the node's
+// own loopback interface.
 func validEndpoint(value string) bool {
 	endpoint, err := url.Parse(value)
 	if err != nil || len(value) > 255 || endpoint.Host == "" || endpoint.Hostname() == "" || endpoint.Scheme+"://"+endpoint.Host != value {
 		return false
 	}
+	host := endpoint.Hostname()
 	switch endpoint.Scheme {
 	case "https":
+		if address, err := netip.ParseAddr(host); err == nil {
+			return address.Zone() == "" && !disallowedAddress(address)
+		}
 		return true
 	case "http":
-		address := net.ParseIP(endpoint.Hostname())
-		return address != nil && address.IsLoopback()
+		address, err := netip.ParseAddr(host)
+		return err == nil && address.Zone() == "" && address.Unmap().IsLoopback()
 	default:
 		return false
 	}
