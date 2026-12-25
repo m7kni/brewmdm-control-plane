@@ -305,3 +305,140 @@ test(
     assert.ok(storeCalls.includes('search=Notes'))
   },
 )
+
+test(
+  'changing filters while an approval is in flight refreshes with the current filter',
+  { timeout: 60000 },
+  async (t) => {
+    const server = await createServer({
+      server: { host: '127.0.0.1', port: 0, ws: false },
+    })
+    t.after(() => server.close())
+    await server.listen()
+    const browser = await chromium.launch(browserLaunchOptions())
+    t.after(() => browser.close())
+    const origin = `http://127.0.0.1:${server.httpServer.address().port}`
+    const page = await browser.newPage({ serviceWorkers: 'block' })
+
+    const managedPath = '/api/v1/mdm/self-service/requests'
+    const base = consoleAnswer(managedPath, new URL(origin + managedPath))
+      .items[0]
+    const pendingRow = {
+      ...base,
+      id: '10000000-0000-4000-8000-0000000000b1',
+      itemDisplayName: 'Design Studio',
+      deviceDisplayName: 'Studio Mac',
+      state: 'awaiting-approval',
+      deliveryId: null,
+      decidedByUserId: null,
+    }
+    const otherRow = {
+      ...base,
+      id: '10000000-0000-4000-8000-0000000000b2',
+      itemDisplayName: 'Terminal Tool',
+      deviceDisplayName: 'Build Mac',
+      state: 'confirmed',
+    }
+    let approved = false
+    const approvalGate = Promise.withResolvers()
+    const managedQueriesAfterApproval = []
+
+    await page.route('**/*', async (route) => {
+      const url = new URL(route.request().url())
+      if (url.origin !== origin) return route.abort()
+      if (!url.pathname.startsWith('/api/')) return route.continue()
+      if (url.pathname === '/api/v1/session')
+        return route.fulfill({
+          headers: {
+            'Set-Cookie':
+              '__Host-brewmdm-csrf=synthetic; Path=/; Secure; SameSite=Strict',
+          },
+          json: {
+            authenticated: true,
+            userId: '11111111-1111-4111-8111-111111111111',
+            displayName: 'Fixture operator',
+            role: 'operator',
+            ownerAuthority: false,
+            scope: 'general',
+            capabilities: grants.operator,
+            idleExpiresAt: '2099-12-10T12:00:00Z',
+            absoluteExpiresAt: '2099-12-10T12:00:00Z',
+          },
+        })
+      if (url.pathname === `${managedPath}/${pendingRow.id}/approval`) {
+        await approvalGate.promise
+        approved = true
+        return route.fulfill({
+          json: {
+            ...pendingRow,
+            state: 'queued',
+            decidedByUserId: base.decidedByUserId,
+            deliveryId: base.deliveryId,
+          },
+        })
+      }
+      if (url.pathname === managedPath) {
+        if (approved)
+          managedQueriesAfterApproval.push(url.searchParams.toString())
+        const state = url.searchParams.get('state') ?? ''
+        const items =
+          state === 'other'
+            ? approved
+              ? [
+                  {
+                    ...pendingRow,
+                    state: 'queued',
+                    decidedByUserId: base.decidedByUserId,
+                    deliveryId: base.deliveryId,
+                  },
+                  otherRow,
+                ]
+              : [otherRow]
+            : state === 'awaiting-approval'
+              ? approved
+                ? []
+                : [pendingRow]
+              : [
+                  approved
+                    ? {
+                        ...pendingRow,
+                        state: 'queued',
+                        decidedByUserId: base.decidedByUserId,
+                        deliveryId: base.deliveryId,
+                      }
+                    : pendingRow,
+                  otherRow,
+                ]
+        return route.fulfill({ json: { items, nextCursor: null } })
+      }
+      const json = consoleAnswer(url.pathname, url)
+      return json === undefined
+        ? route.fulfill({ status: 404, json: {} })
+        : route.fulfill({ json })
+    })
+
+    page.setDefaultTimeout(10000)
+    await page.goto(origin + '/software/requests')
+
+    const table = page.getByRole('table', { name: 'Managed app requests' })
+    await expect(table).toContainText('Design Studio')
+
+    const approvalSent = page.waitForRequest(
+      `${origin}${managedPath}/${pendingRow.id}/approval`,
+    )
+    await table.getByRole('button', { name: 'Approve' }).click()
+    await approvalSent
+
+    const filters = page.getByRole('region', {
+      name: 'Managed app request filters',
+    })
+    await filters.getByLabel('Request state').selectOption('other')
+    await expect(table).toContainText('Terminal Tool')
+    await expect(table).not.toContainText('Design Studio')
+
+    approvalGate.resolve()
+    await expect(table).toContainText('Terminal Tool')
+    await expect(table).toContainText('Design Studio')
+    assert.deepEqual(managedQueriesAfterApproval, ['state=other'])
+  },
+)

@@ -1,4 +1,5 @@
 import { useLivePage } from '../../lib/use-live-page'
+import { NativeSelect } from '@m7kni/ui'
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { createOwnerApiClient } from '../../admin-api'
@@ -12,7 +13,6 @@ import {
   FilterBar,
   type FilterBarChip,
   IdentifierCopy,
-  NativeSelect,
   Panel,
   Table,
   Timestamp,
@@ -182,6 +182,10 @@ export function ManagedAppRequests({
       setMoreFailed(false)
     }
   }, [api, received, invalidate, requestFilter])
+  const loadRef = useRef(load)
+  useEffect(() => {
+    loadRef.current = load
+  }, [load])
   const loadMore = async () => {
     if (
       busy ||
@@ -234,6 +238,7 @@ export function ManagedAppRequests({
     setBusy(true)
     try {
       const decided = await work()
+      if (!active.current) return
       // The decision returns the complete request. Keep it if the following
       // list read fails, without replacing a row that has already advanced.
       setPage((current) =>
@@ -251,16 +256,17 @@ export function ManagedAppRequests({
       setRejecting(null)
       setMessage({ text: done(decided), failed: false, decision: decided })
     } catch (error) {
-      setMessage({
-        text: selfServiceFailure(
-          error,
-          rejecting === null ? 'approve' : 'reject',
-        ),
-        failed: true,
-      })
+      if (active.current)
+        setMessage({
+          text: selfServiceFailure(
+            error,
+            rejecting === null ? 'approve' : 'reject',
+          ),
+          failed: true,
+        })
     } finally {
-      await load()
-      setBusy(false)
+      await loadRef.current()
+      if (active.current) setBusy(false)
     }
   }
   const activeFilters: FilterBarChip[] = [

@@ -16,6 +16,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/inventory"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue/flatpkg/flatpkgtest"
 	catalogueprotocol "github.com/m7kni/brewmdm-protocol/go/catalogue"
 )
 
@@ -527,15 +528,15 @@ func TestSelfServiceRequestsPagedFilterAndSearchReturnEveryMatchOnce(t *testing.
 	studioOffer := f.offer(t, group, pkgcatalogue.ApprovalRequired)
 
 	// Create a second catalogue item and offer so app name search separates the two items.
-	otherItem, err := f.service.CreateItem(f.ctx, f.owner, pkgcatalogue.ItemInput{
-		DisplayName:      "Special %_ Tool",
-		InstallerID:      "test.special.installer",
-		TeamID:           "TEAM123456",
-		BundleIdentifier: "test.special.bundle",
-		VersionField:     "CFBundleShortVersionString",
+	otherItem, created, err := f.service.CreateItem(f.ctx, f.owner, pkgcatalogue.ItemInput{
+		DisplayName:            "Special %_ Tool",
+		InstallerIdentifier:    "test.special.installer",
+		PublisherTeamID:        flatpkgtest.DefaultTeam,
+		TargetBundleIdentifier: "test.special.bundle",
+		TargetVersionField:     "CFBundleShortVersionString",
 	})
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || !created {
+		t.Fatalf("create item = %v created=%t", err, created)
 	}
 	otherRev := uuid.New()
 	if _, err := f.h.MigrationPool().Exec(f.ctx, `INSERT INTO mdm_package_catalogue_revisions (id, item_id, revision_number, package_sha256, package_size, installer_version, target_version,
@@ -558,7 +559,7 @@ FROM mdm_package_catalogue_revisions WHERE id = $3`, otherRev, uuid.MustParse(ot
 		t.Helper()
 		rows, err := f.h.MigrationPool().Query(f.ctx, `INSERT INTO mdm_self_service_requests(id,source,item_id,offer_id,revision_id,target_version,device_id,enrolment_id,
  requester_local_uid,requester_audit_session_id,approval,requested_at,decision,decided_by_user_id,decided_at,rejection_reason)
-SELECT gen_random_uuid(),'signed-package',$1,$2,$3,'1.2.3',$4,$5,'required',501,100017,q.at,
+SELECT gen_random_uuid(),'signed-package',$1,$2,$3,'1.2.3',$4,$5,501,100017,'required',q.at,
  CASE WHEN $7 THEN 'rejected' END,CASE WHEN $7 THEN $8::uuid END,CASE WHEN $7 THEN q.at END,CASE WHEN $7 THEN 'no' END
 FROM (SELECT $6::timestamptz + (i/5) * interval '1 microsecond' AS at FROM generate_series(1,$9::int) AS i) q RETURNING id::text`,
 			itemID, offerID, revID, dev, enrol, at, rejected, f.owner.UserID, n)
