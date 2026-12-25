@@ -553,25 +553,31 @@ func combineOperationFor(ctx context.Context, capability authz.Capability, fresh
 func decidePrincipalCapability(ctx context.Context, tx pgx.Tx, principal Principal, tokenUse uuid.NullUUID, capability authz.Capability, fresh bool) (bool, error) {
 	actor := Actor{Principal: principal, TokenUse: tokenUse}
 	op, targets, hasOp := combineOperationFor(ctx, capability, fresh)
-	if hasOp {
-		if len(targets) == 0 && devicescope.Narrowed(ctx) {
-			_, err := QualifyForList(ctx, tx, actor, op)
-			if errors.Is(err, ErrSessionUnavailable) {
-				return false, nil
-			}
-			return err == nil, err
-		}
-		decision, err := Decide(ctx, tx, actor, op, targets...)
-		if err != nil {
-			return false, err
-		}
-		return decision.Result == Permit, nil
-	}
-	_, err := QualifyForList(ctx, tx, actor, op)
+	qualified, err := QualifyForList(ctx, tx, actor, op)
 	if errors.Is(err, ErrSessionUnavailable) {
 		return false, nil
 	}
-	return err == nil, err
+	if err != nil {
+		return false, err
+	}
+	if !hasOp || (len(targets) == 0 && devicescope.Narrowed(ctx)) {
+		return true, nil
+	}
+	restricted, err := AccessRestricted(ctx, tx, actor, qualified)
+	if err != nil {
+		return false, err
+	}
+	if !restricted {
+		// A fleet-wide complete assignment covers every device and group in
+		// the fleet; let the handler return 404 when a named target does not
+		// exist rather than refusing with 403 at the capability check.
+		return true, nil
+	}
+	decision, err := Decide(ctx, tx, actor, op, targets...)
+	if err != nil {
+		return false, err
+	}
+	return decision.Result == Permit, nil
 }
 
 // HasCompleteCapability reports whether at least one assignment on p holds all

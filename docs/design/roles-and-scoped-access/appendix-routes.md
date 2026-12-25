@@ -136,7 +136,7 @@ be replaced. The role table above describes the intended result after those chan
 | `device.revoke` | `POST /device-retirements` |
 | `diagnostics.manage` | `DELETE /device-groups/{groupId}/diagnostics-levels`, `DELETE /devices/{deviceId}/diagnostics-levels`, `DELETE /diagnostics-levels`, `GET /devices/{deviceId}/endpoint-log-stream`, `GET /devices/{deviceId}/endpoint-log-stream/records`, `PUT /device-groups/{groupId}/diagnostics-levels` |
 | `diagnostics.manage` | `PUT /devices/{deviceId}/diagnostics-levels`, `PUT /devices/{deviceId}/endpoint-log-stream`, `PUT /diagnostics-levels` |
-| `endpoint-secrets.manage` | `DELETE /endpoint-secrets/{secretId}`, `DELETE /mdm/enrolment-issuer/external/activation`, `GET /endpoint-secrets`, `GET /endpoint-secrets/{secretId}`, `GET /mdm/baseline/bindings`, `GET /mdm/enrolment-issuer` |
+| `endpoint-secrets.manage` | `DELETE /endpoint-secrets/{secretId}`, `DELETE /mdm/enrolment-issuer/external/activation`, `DELETE /mdm/enrolment-issuer/external/drafts/{draftId}`, `GET /endpoint-secrets`, `GET /endpoint-secrets/{secretId}`, `GET /mdm/baseline/bindings`, `GET /mdm/enrolment-issuer` |
 | `endpoint-secrets.manage` | `GET /mdm/enrolment-issuer/external/chain`, `GET /mdm/enrolment-issuer/external/revocations-due`, `GET /mdm/service-ca`, `GET /mdm/service-certificates`, `POST /endpoint-secrets`, `POST /endpoint-secrets/{secretId}/rotate` |
 | `endpoint-secrets.manage` | `POST /mdm/enrolment-issuer/external/activation`, `POST /mdm/enrolment-issuer/external/test`, `POST /mdm/service-ca/issuing-requests`, `PUT /mdm/baseline/bindings`, `PUT /mdm/enrolment-issuer/external`, `PUT /mdm/service-ca/issuing-certificate` |
 | `endpoint-secrets.manage` | `PUT /mdm/service-certificates/{slug}` |
