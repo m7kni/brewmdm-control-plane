@@ -152,6 +152,8 @@ test('each action calls its own route, and a blank challenge is left out', async
         return init.method === 'DELETE'
           ? Response.json({ ...active, state: 'retired' })
           : Response.json({ result: 'ok', issuer: active })
+      if (path.includes('/external/drafts/'))
+        return new Response(null, { status: 204 })
       return Response.json(issuer)
     },
     async (calls) => {
@@ -160,6 +162,7 @@ test('each action calls its own route, and a blank challenge is left out', async
       assert.equal(await api.testIssuer(), 'dns')
       assert.equal(await api.activateIssuer(), 'ok')
       await api.deactivateIssuer()
+      await api.discardIssuerDraft(issuer.id)
       assert.deepEqual(
         calls.map(({ path, init }) => [init.method, path]),
         [
@@ -168,6 +171,7 @@ test('each action calls its own route, and a blank challenge is left out', async
           ['POST', `${root}/external/test`],
           ['POST', `${root}/external/activation`],
           ['DELETE', `${root}/external/activation`],
+          ['DELETE', `${root}/external/drafts/${issuer.id}`],
         ],
       )
       assert.deepEqual(JSON.parse(calls[0].init.body), {
@@ -178,6 +182,8 @@ test('each action calls its own route, and a blank challenge is left out', async
       assert.equal(JSON.parse(calls[1].init.body).challenge, canary)
       assert.equal(JSON.parse(calls[1].init.body).caIdentifier, 'mdm')
       assert.equal(calls[4].init.body, undefined)
+      assert.equal(calls[5].init.body, undefined)
+      await assert.rejects(() => api.discardIssuerDraft('not-a-uuid'))
     },
   )
 })
@@ -216,7 +222,12 @@ test('the page offers only what the stored state allows', () => {
   assert.match(described, /c{64}/u)
 
   const drafted = render(api.parseIssuerStatus(status({ draft: issuer })))
-  for (const label of ['Activate', 'Test connection', 'Download chain'])
+  for (const label of [
+    'Activate',
+    'Test connection',
+    'Download chain',
+    'Discard draft',
+  ])
     assert.match(drafted, new RegExp(`>${label}</button>`, 'u'))
   assert.doesNotMatch(drafted, /Switch back/u)
   assert.match(drafted, /Nothing uses this CA yet/u)
@@ -239,6 +250,7 @@ test('the page offers only what the stored state allows', () => {
   assert.match(live, /did not answer in time/u)
   assert.match(live, />Switch back to built-in CA<\/button>/u)
   assert.doesNotMatch(live, />Activate<\/button>/u)
+  assert.doesNotMatch(live, />Discard draft<\/button>/u)
 })
 
 test('a chain inside the expiry warning says when it ends and what to do', () => {
@@ -327,12 +339,73 @@ test('the page lists each certificate to revoke with its serial number and reaso
   assert.doesNotMatch(only, /(?:First|Previous|Next) page/u)
   assert.match(only, />Copy serial</u)
   assert.match(only, />Copy SHA-256</u)
+  assert.match(only, />Download all pages \(CSV\)</u)
+  assert.match(only, /fetches every page from the server/u)
   assert.match(list({ items: [due] }, false), />Previous page</u)
   assert.match(list({ items: [due], next: '17.ab' }), />Next page</u)
   assert.match(list({ items: [] }, false), />First page</u)
   assert.match(list({ items: [] }), /No certificate needs revoking/u)
   for (const reason of api.revocationReasons)
     assert.ok(page.revocationText[reason].length > 0, reason)
+})
+
+test('revocation CSV export collects every cursor page and neutralises spreadsheet formulae', async () => {
+  const pageTwoItem = {
+    ...due,
+    certificateSha256: 'e'.repeat(64),
+    serialNumber: '0bee',
+    issuer: { id: active.id, displayName: ' =SUM(1,2)' },
+  }
+  const pageThreeItem = {
+    ...due,
+    certificateSha256: 'f'.repeat(64),
+    serialNumber: '0cff',
+    issuer: { id: active.id, displayName: '@HYPERLINK("https://evil.test")' },
+  }
+  const pages = new Map([
+    [null, { items: [due], next: 'c1' }],
+    ['c1', { items: [pageTwoItem], next: 'c2' }],
+    ['c2', { items: [pageThreeItem] }],
+  ])
+  const visited = []
+  const all = await page.loadAllRevocationsDue(async (after) => {
+    visited.push(after)
+    return pages.get(after)
+  })
+  assert.deepEqual(visited, [null, 'c1', 'c2'])
+  assert.equal(all.length, 3)
+
+  const formulaRows = [
+    '=CMD("calc")',
+    '+1+1',
+    '-2+3',
+    '@SUM(A1:A2)',
+    '\t=1',
+    ' ＝1',
+    '\ufeff=1',
+  ].map((displayName, index) => ({
+    ...due,
+    certificateSha256: String(index).repeat(64),
+    issuer: { id: active.id, displayName },
+  }))
+  const csv = page.revocationsDueCSV([...all, ...formulaRows])
+  assert.ok(
+    csv.startsWith('"Serial number","CA","Expires","Reason","SHA-256"\r\n'),
+  )
+  assert.ok(csv.includes('"0aff","Corporate device CA"'), csv)
+  assert.ok(csv.includes('"0bee","\' =SUM(1,2)"'), csv)
+  assert.ok(csv.includes('"0cff","\'@HYPERLINK(""https://evil.test"")"'), csv)
+  for (const raw of [
+    '=CMD(""calc"")',
+    '+1+1',
+    '-2+3',
+    '@SUM(A1:A2)',
+    '\t=1',
+    ' ＝1',
+    '\ufeff=1',
+  ]) {
+    assert.ok(csv.includes(`"'${raw}"`), `missing neutralised ${raw} in ${csv}`)
+  }
 })
 
 test('each confirmation says what happens to new and enrolled devices', () => {
@@ -342,6 +415,7 @@ test('each confirmation says what happens to new and enrolled devices', () => {
   assert.match(page.activationText, /add this chain to it first/u)
   assert.match(page.deactivationText, /built-in CA again/u)
   assert.match(page.deactivationText, /move at their next renewal/u)
+  assert.match(page.discardDraftText, /active CA does not change/u)
 })
 
 test('an unsupported key identifies the certificate on the chain field', async () => {

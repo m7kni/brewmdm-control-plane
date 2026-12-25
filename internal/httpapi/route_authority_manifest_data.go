@@ -406,6 +406,7 @@ var routeAuthorityManifest = map[string]routeAuthority{
 	"POST /api/v1/mdm/enrolment-issuer/external/test":                                                     needs(authz.EndpointSecretsManage),     // changes nothing: reads the CA's capabilities and certificates
 	"POST /api/v1/mdm/enrolment-issuer/external/activation":                                               ownerOnly(authz.EndpointSecretsManage), // fresh endpoint-secrets.manage plus a fresh native Owner session (step-up: changes who signs enrolment identities)
 	"DELETE /api/v1/mdm/enrolment-issuer/external/activation":                                             ownerOnly(authz.EndpointSecretsManage), // fresh endpoint-secrets.manage plus a fresh native Owner session (step-up: changes who signs enrolment identities)
+	"DELETE /api/v1/mdm/enrolment-issuer/external/drafts/{draftId}":                                       ownerOnly(authz.EndpointSecretsManage), // fresh endpoint-secrets.manage plus a fresh native Owner session (step-up: discards the saved draft)
 	"GET /api/v1/mdm/enrolment-issuer/external/chain":                                                     needs(authz.EndpointSecretsManage),
 	"GET /api/v1/mdm/enrolment-issuer/external/revocations-due":                                           needs(authz.EndpointSecretsManage),
 	"GET /api/v1/mdm/builder/types":                                                                       needs(authz.FleetRead),
