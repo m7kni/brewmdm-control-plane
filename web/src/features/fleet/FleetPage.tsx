@@ -21,6 +21,8 @@ import {
   type DeviceSummary,
   type FleetCheckInWindow,
   type LivenessEvaluation,
+  type MDMFleetEnrolmentDetail,
+  type MDMFleetEnrolmentEligibility,
   type OwnerApiClient,
 } from '../../admin-api'
 import { useCapabilities } from '../../auth/CapabilityContext'
@@ -1287,22 +1289,48 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
     'ADE records',
     sortCanAdvance && includesADE ? agentPageLimit : undefined,
   )
-  const scopedReadAPI = useMemo(
-    (): OwnerApiClient => ({
+  const scopedReadAPI = useMemo((): OwnerApiClient => {
+    function getMDMEnrolment(
+      id: string,
+      options: ConsoleReadOptions & {
+        readonly view: 'eligibility'
+        readonly signal?: AbortSignal
+      },
+    ): Promise<MDMFleetEnrolmentEligibility>
+    function getMDMEnrolment(
+      id: string,
+      options?: ConsoleReadOptions & {
+        readonly returnToServiceChoices?: true
+        readonly signal?: AbortSignal
+      },
+    ): Promise<MDMFleetEnrolmentDetail>
+    function getMDMEnrolment(
+      id: string,
+      options?: ConsoleReadOptions & {
+        readonly view?: 'eligibility'
+        readonly returnToServiceChoices?: true
+        readonly signal?: AbortSignal
+      },
+    ): Promise<MDMFleetEnrolmentDetail | MDMFleetEnrolmentEligibility> {
+      return readFleetEvidence(() =>
+        options?.view === 'eligibility'
+          ? ownerApi.getMDMEnrolment(id, options)
+          : ownerApi.getMDMEnrolment(id, options),
+      )
+    }
+    return {
       ...ownerApi,
       getDevice: (id) => readFleetEvidence(() => ownerApi.getDevice(id)),
       getDeviceMDM: (id) => readFleetEvidence(() => ownerApi.getDeviceMDM(id)),
-      getMDMEnrolment: (id) =>
-        readFleetEvidence(() => ownerApi.getMDMEnrolment(id)),
+      getMDMEnrolment,
       getMDMCommandHistory: (id, query) =>
         readFleetEvidence(() => ownerApi.getMDMCommandHistory(id, query)),
       listDevices: (query) =>
         readFleetEvidence(() => ownerApi.listDevices(query)),
       getMDMDeclarationDrift: (cursor) =>
         readFleetEvidence(() => ownerApi.getMDMDeclarationDrift(cursor)),
-    }),
-    [readFleetEvidence],
-  )
+    }
+  }, [readFleetEvidence])
   // Only a rule that uses an enrolment link or a verdict can change which
   // rows survive the filter. A compliance sort also needs the whole index.
   const needsFleetPosture =
