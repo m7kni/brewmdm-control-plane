@@ -3388,3 +3388,129 @@ test('TargetsStep gates blocked-preview Owner override on ownerAuthority', async
   assert.match(owner, /id="override-reason"/)
   assert.match(owner, /Publish to 1, leave 1 out/)
 })
+
+test('Mac starting points validate against the catalogue and carry no organisation data', async () => {
+  const { macStarters } = await server.ssrLoadModule(
+    '/src/features/mdm-configuration/starters.ts',
+  )
+  assert.deepEqual(
+    macStarters.map((s) => s.id),
+    ['filevault', 'firewall', 'gatekeeper', 'passcode'],
+  )
+  for (const starter of macStarters) {
+    const entry = catalogue.types.find(
+      (t) => t.family === starter.family && t.schema === starter.schema,
+    )
+    assert.ok(entry, `missing catalogue entry for ${starter.id}`)
+    assert.equal(entry.payloadType, starter.payloadType)
+    assert.ok(
+      entry.support.some(
+        (row) => row.OS === 'macOS' && row.Introduced !== 'n/a',
+      ),
+      `${starter.id} supports macOS`,
+    )
+    const rootFields = new Map(
+      entry.fields
+        .filter(
+          (f) => f.path === f.wireKey && !f.arrayItem && f.wireKey !== 'ANY',
+        )
+        .map((f) => [f.wireKey, f]),
+    )
+    for (const field of rootFields.values()) {
+      if (field.required) {
+        assert.ok(
+          Object.hasOwn(starter.payload, field.wireKey),
+          `${starter.id} omits required ${field.wireKey}`,
+        )
+      }
+    }
+    for (const [key, value] of Object.entries(starter.payload)) {
+      const field = rootFields.get(key)
+      assert.ok(field, `${starter.id} uses unknown key ${key}`)
+      if (field.valueType === 'boolean') assert.equal(typeof value, 'boolean')
+      else if (field.valueType === 'integer') {
+        assert.ok(Number.isSafeInteger(value))
+        if (field.minimum !== undefined)
+          assert.ok(value >= Number(field.minimum))
+        if (field.maximum !== undefined)
+          assert.ok(value <= Number(field.maximum))
+      } else if (field.valueType === 'string') {
+        assert.equal(typeof value, 'string')
+      }
+      if (field.range !== undefined) {
+        assert.ok(field.range.includes(String(value)))
+      }
+    }
+    const serialized = JSON.stringify(starter)
+    assert.doesNotMatch(serialized, /@|https?:\/\/|example\.|com\.example/iu)
+  }
+  const byId = Object.fromEntries(macStarters.map((s) => [s.id, s]))
+  assert.deepEqual(byId.filevault.payload, {
+    Enable: 'On',
+    Defer: true,
+    UseRecoveryKey: true,
+  })
+  assert.equal(
+    Object.hasOwn(byId.filevault.payload, 'ForceEnableInSetupAssistant'),
+    false,
+  )
+  assert.deepEqual(byId.firewall.payload, {
+    EnableFirewall: true,
+    EnableStealthMode: false,
+    BlockAllIncoming: false,
+  })
+  assert.deepEqual(byId.gatekeeper.payload, {
+    EnableAssessment: true,
+    AllowIdentifiedDevelopers: true,
+  })
+  assert.deepEqual(byId.passcode.payload, {
+    RequirePasscode: true,
+    MinimumLength: 8,
+    MaximumInactivityInMinutes: 15,
+  })
+})
+
+test('Picker offers all four starting points when empty search and routes FileVault and tasks cleanly', async () => {
+  const { Picker } = await server.ssrLoadModule(
+    '/src/features/mdm-configuration/ConfigurationBuilderPage.tsx',
+  )
+  const { typeMatchesTaskSearch } = await server.ssrLoadModule(
+    '/src/features/mdm-configuration/task-picker.ts',
+  )
+  const blank = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(Picker, {
+        types: catalogue.types,
+        view: { query: '', family: 'tasks' },
+        onViewChange: assert.fail,
+        onPick: assert.fail,
+        onPPPC: assert.fail,
+      }),
+    ),
+  )
+  assert.match(blank, /Starting points/u)
+  for (const title of ['FileVault', 'Firewall', 'Gatekeeper', 'Passcode']) {
+    assert.match(blank, new RegExp(`<button[^>]*>${title}</button>`, 'u'))
+  }
+  const searched = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(Picker, {
+        types: catalogue.types,
+        view: { query: 'gatekeeper', family: 'tasks' },
+        onViewChange: assert.fail,
+        onPick: assert.fail,
+        onPPPC: assert.fail,
+      }),
+    ),
+  )
+  assert.doesNotMatch(searched, /id="builder-starters"/u)
+  assert.match(searched, /com\.apple\.systempolicy\.control/u)
+  const firewall = catalogue.types.find(
+    (t) => t.payloadType === 'com.apple.security.firewall',
+  )
+  assert.equal(typeMatchesTaskSearch(firewall, 'firewall stealth'), true)
+})

@@ -138,6 +138,7 @@ const libraryPath = '/library?search=Fixture+profile'
 const editPath = `/library/configuration/declaration/${source}/edit`
 const sessionIdentity = {}
 const allDevicesScenario = fixtureMode === 'all-devices'
+const startersScenario = fixtureMode === 'starters'
 const directProfileRetry = fixtureMode === 'direct-profile-retry'
 const profileRevisions =
   fixtureMode === 'profile-revisions' || directProfileRetry
@@ -151,6 +152,84 @@ let publicationAttempts = 0
 const directTargets: unknown[] = []
 const retryEvidence = document.documentElement.dataset
 if (previewRetry || groupOnly) retryEvidence.publicationAttempts = '0'
+if (startersScenario) {
+  retryEvidence.declarationWrites = '0'
+  retryEvidence.profileWrites = '0'
+  retryEvidence.fileVaultWrites = '0'
+}
+const starterMacSupport = [
+  {
+    OS: 'macOS',
+    Introduced: '13.0',
+    DeviceChannel: true,
+    UserChannel: false,
+    UserEnrollmentMode: 'forbidden',
+    RequiresADE: false,
+  },
+]
+const starterTypes = [
+  {
+    family: 'profile',
+    class: 'profile',
+    schema: 'com.apple.MCX.FileVault2',
+    payloadType: 'com.apple.MCX.FileVault2',
+    title: 'FDE FileVault',
+    help: '',
+    support: starterMacSupport,
+    fieldCount: 3,
+  },
+  {
+    family: 'profile',
+    class: 'profile',
+    schema: 'com.apple.security.firewall',
+    payloadType: 'com.apple.security.firewall',
+    title: 'Firewall',
+    help: '',
+    support: starterMacSupport,
+    fieldCount: 3,
+  },
+  {
+    family: 'profile',
+    class: 'profile',
+    schema: 'com.apple.systempolicy.control',
+    payloadType: 'com.apple.systempolicy.control',
+    title: 'System Policy Control',
+    help: '',
+    support: starterMacSupport,
+    fieldCount: 2,
+  },
+  {
+    family: 'declaration',
+    class: 'configuration',
+    schema: 'passcode.settings',
+    payloadType: 'com.apple.configuration.passcode.settings',
+    title: 'Passcode:Settings',
+    help: '',
+    support: [
+      {
+        OS: 'macOS',
+        Introduced: '13.0',
+        AllowedEnrollments: ['supervised', 'local'],
+        AllowedScopes: ['system', 'user'],
+      },
+    ],
+    fieldCount: 6,
+  },
+]
+const starterField = (
+  wireKey: string,
+  valueType: string,
+  extra: Record<string, unknown> = {},
+) => ({
+  path: wireKey,
+  wireKey,
+  title: wireKey,
+  help: '',
+  valueType,
+  required: false,
+  support: starterMacSupport,
+  ...extra,
+})
 const withdrawalFixture = fixtureMode.startsWith('withdraw')
 const deadlineScenario = fixtureMode === 'withdraw-deadline'
 const withdrawalKind = deadlineScenario ? 'declaration' : 'profile'
@@ -401,7 +480,225 @@ window.fetch = async (input, init) => {
         ],
       })
     case '/api/v1/mdm/builder/types':
-      return Response.json({ ...envelope, types: [profile, declaration] })
+      return Response.json({
+        ...envelope,
+        types: startersScenario
+          ? [...starterTypes, profile, declaration]
+          : [profile, declaration],
+      })
+    case '/api/v1/mdm/builder/types/profile/com.apple.MCX.FileVault2':
+      if (!startersScenario) break
+      return Response.json({
+        ...envelope,
+        type: {
+          ...starterTypes[0]!,
+          fields: [
+            starterField('Enable', 'string', {
+              required: true,
+              range: ['On', 'Off'],
+            }),
+            starterField('Defer', 'boolean', { default: 'false' }),
+            starterField('UseRecoveryKey', 'boolean', { default: 'true' }),
+          ],
+        },
+      })
+    case '/api/v1/mdm/builder/types/profile/com.apple.security.firewall':
+      if (!startersScenario) break
+      return Response.json({
+        ...envelope,
+        type: {
+          ...starterTypes[1]!,
+          fields: [
+            starterField('EnableFirewall', 'boolean', { required: true }),
+            starterField('EnableStealthMode', 'boolean'),
+            starterField('BlockAllIncoming', 'boolean'),
+          ],
+        },
+      })
+    case '/api/v1/mdm/builder/types/profile/com.apple.systempolicy.control':
+      if (!startersScenario) break
+      return Response.json({
+        ...envelope,
+        type: {
+          ...starterTypes[2]!,
+          fields: [
+            starterField('EnableAssessment', 'boolean'),
+            starterField('AllowIdentifiedDevelopers', 'boolean'),
+          ],
+        },
+      })
+    case '/api/v1/mdm/builder/types/declaration/passcode.settings':
+      if (!startersScenario) break
+      return Response.json({
+        ...envelope,
+        type: {
+          ...starterTypes[3]!,
+          fields: [
+            starterField('RequirePasscode', 'boolean', { default: 'false' }),
+            starterField('MinimumLength', 'integer', {
+              default: '0',
+              minimum: '0',
+              maximum: '16',
+            }),
+            starterField('MaximumInactivityInMinutes', 'integer', {
+              minimum: '0',
+              maximum: '15',
+            }),
+            starterField('RequireComplexPasscode', 'boolean', {
+              default: 'false',
+            }),
+            starterField('MaximumPasscodeAgeInDays', 'integer', {
+              minimum: '0',
+              maximum: '730',
+            }),
+            starterField('MaximumFailedAttempts', 'integer', {
+              default: '11',
+              minimum: '2',
+              maximum: '11',
+            }),
+          ],
+        },
+      })
+    case '/api/v1/mdm/profile-editors/filevault/schema': {
+      if (!startersScenario) break
+      const support = [
+        {
+          OS: 'macOS',
+          Introduced: '10.13',
+          DeviceChannel: true,
+          UserChannel: false,
+          UserEnrollmentMode: 'forbidden',
+          RequiresADE: false,
+        },
+      ]
+      return Response.json({
+        appleRevision: 'a'.repeat(40),
+        target: {
+          OS: 'macOS',
+          OSVersion: '27.0',
+          Channel: 'device',
+          Enrollment: 'device',
+          Scope: 'system',
+        },
+        payloadTypes: [
+          'com.apple.security.pkcs1',
+          'com.apple.security.FDERecoveryKeyEscrow',
+          'com.apple.MCX.FileVault2',
+        ],
+        mode: ['enforce', 'escrow_only', 'exclude'],
+        fields: [
+          {
+            inputKey: 'location',
+            payloadType: 'com.apple.security.FDERecoveryKeyEscrow',
+            path: 'Location',
+            wireKey: 'Location',
+            title: 'Location',
+            help: 'Escrow location description.',
+            valueType: 'string',
+            required: true,
+            support,
+            available: true,
+          },
+          {
+            inputKey: 'deferForceAtUserLoginMaxBypassAttempts',
+            payloadType: 'com.apple.MCX.FileVault2',
+            path: 'DeferForceAtUserLoginMaxBypassAttempts',
+            wireKey: 'DeferForceAtUserLoginMaxBypassAttempts',
+            title: 'DeferForceAtUserLoginMaxBypassAttempts',
+            help: 'Maximum login bypass attempts.',
+            valueType: 'integer',
+            required: false,
+            minimum: '-1',
+            maximum: '9999',
+            support,
+            available: true,
+          },
+          {
+            inputKey: 'deferDontAskAtUserLogout',
+            payloadType: 'com.apple.MCX.FileVault2',
+            path: 'DeferDontAskAtUserLogout',
+            wireKey: 'DeferDontAskAtUserLogout',
+            title: 'DeferDontAskAtUserLogout',
+            help: 'Do not prompt at logout.',
+            valueType: 'boolean',
+            required: false,
+            default: 'false',
+            support,
+            available: true,
+          },
+          {
+            inputKey: 'showRecoveryKey',
+            payloadType: 'com.apple.MCX.FileVault2',
+            path: 'ShowRecoveryKey',
+            wireKey: 'ShowRecoveryKey',
+            title: 'ShowRecoveryKey',
+            help: 'Show personal recovery key.',
+            valueType: 'boolean',
+            required: false,
+            default: 'true',
+            support,
+            available: true,
+          },
+        ],
+      })
+    }
+    case `/api/v1/mdm/filevault/enrolments/${id(1)}/anomalies`:
+      if (!startersScenario) break
+      return Response.json({
+        deviceChannelId: 'channel-1',
+        heldCount: 0,
+        anomalyAuditIds: [],
+      })
+    case '/api/v1/mdm/profile-editors/filevault': {
+      if (!startersScenario || init?.method !== 'POST') break
+      const req = JSON.parse(String(init.body)) as {
+        enrolmentId: string
+        displayName: string
+        profileIdentifier: string
+        payload: Record<string, unknown>
+      }
+      retryEvidence.fileVaultWrites = String(
+        Number(retryEvidence.fileVaultWrites ?? 0) + 1,
+      )
+      retryEvidence.lastFileVault = String(init.body)
+      const docId = id(60)
+      return Response.json(
+        {
+          document: {
+            id: docId,
+            revisionId: id(61),
+            profileId: id(62),
+            enrolmentId: req.enrolmentId,
+            displayName: req.displayName,
+            profileIdentifier: req.profileIdentifier,
+            profileUuid: id(63),
+            escrowUuid: id(64),
+            certificateUuid: id(65),
+            enableUuid: id(66),
+            escrowEpoch: 1,
+            payload: req.payload,
+            rotationIntervalMonths: null,
+          },
+          assignment: {
+            id: id(67),
+            profileId: id(62),
+            profileIdentifier: req.profileIdentifier,
+            profileUuid: id(63),
+            displayName: req.displayName,
+            payloadTypes: [
+              'com.apple.security.pkcs1',
+              'com.apple.security.FDERecoveryKeyEscrow',
+              'com.apple.MCX.FileVault2',
+            ],
+            commandUuid: null,
+            source: 'editor_filevault',
+            requestedAt: date,
+            documentId: docId,
+          },
+        },
+        { status: 202 },
+      )
+    }
     case '/api/v1/mdm/builder/types/profile/loginwindow':
       return Response.json({ ...envelope, type: { ...profile, fields: [] } })
     case '/api/v1/mdm/builder/types/declaration/safari.settings':
@@ -691,6 +988,49 @@ window.fetch = async (input, init) => {
       return Response.json(receipt, { status: 201 })
     }
     case '/api/v1/mdm/profiles':
+      if (startersScenario && init?.method === 'POST') {
+        const body = JSON.parse(String(init.body)) as {
+          enrolmentId?: string
+          profile: string
+        }
+        const contents = atob(body.profile)
+        if (contents.includes('com.apple.MCX.FileVault2'))
+          return Response.json(
+            {
+              error: 'invalid-request',
+              cause: 'invalid-profile',
+              parameter: 'payloadType',
+              payloadType: 'com.apple.MCX.FileVault2',
+            },
+            { status: 400 },
+          )
+        const match =
+          /<key>PayloadIdentifier<\/key><string>([^<]+)<\/string>/u.exec(
+            contents,
+          )
+        const profileIdentifier = match?.[1] ?? identifier
+        retryEvidence.profileWrites = String(
+          Number(retryEvidence.profileWrites ?? 0) + 1,
+        )
+        retryEvidence.lastProfile = JSON.stringify({
+          enrolmentId: body.enrolmentId ?? null,
+          contents,
+        })
+        return Response.json(
+          {
+            id: id(8),
+            profileId: source,
+            profileIdentifier,
+            profileUuid: revision,
+            displayName: 'Starter profile',
+            commandUuid: null,
+            source: 'raw_upload',
+            requestedAt: date,
+            payloadTypes: [],
+          },
+          { status: 202 },
+        )
+      }
       if (groupOnly && init?.method === 'POST') {
         const body = JSON.parse(String(init.body))
         retryEvidence.profileWrites = String(
@@ -824,6 +1164,27 @@ window.fetch = async (input, init) => {
         nextCursor: null,
       })
     case '/api/v1/mdm/declarations':
+      if (startersScenario && init?.method === 'POST') {
+        const body = JSON.parse(String(init.body)) as {
+          type: string
+          identifier: string
+          payload: string
+          enrolmentIds: readonly string[]
+        }
+        retryEvidence.declarationWrites = String(
+          Number(retryEvidence.declarationWrites ?? 0) + 1,
+        )
+        retryEvidence.lastDeclaration = JSON.stringify({
+          type: body.type,
+          identifier: body.identifier,
+          payload: JSON.parse(atob(body.payload)),
+          enrolmentIds: body.enrolmentIds,
+        })
+        return Response.json(
+          { declarationId: source, state: 'saved' },
+          { status: 201 },
+        )
+      }
       if (init?.method === 'POST' && blockMode) {
         const body = JSON.parse(String(init.body))
         const evidence = document.documentElement.dataset
@@ -985,8 +1346,8 @@ const root = createRoot(document.getElementById('root')!)
 function render(identity: object) {
   root.render(
     <CapabilityProvider
-      role="custom"
-      ownerAuthority={false}
+      role={startersScenario ? 'owner' : 'custom'}
+      ownerAuthority={startersScenario}
       capabilities={
         fixtureMode === 'block-app' ||
         fixtureMode === 'block-app-fleet' ||
@@ -1003,6 +1364,7 @@ function render(identity: object) {
                 'software.manage',
               ]
             : allDevicesScenario ||
+                startersScenario ||
                 (withdrawalFixture && fixtureMode !== 'withdraw-reader')
               ? ['fleet.read', 'operations.read', 'operations.create']
               : ['fleet.read', 'operations.read']
