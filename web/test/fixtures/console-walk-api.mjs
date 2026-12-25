@@ -380,6 +380,7 @@ export function consoleAnswer(path, url) {
   if (/^\/api\/v1\/mdm\/enrolments\/[^/]+\/app-auto-patch$/.test(path))
     return {
       enrolmentId: path.split('/')[5],
+      deviceName: '',
       state: 'unassigned',
       contentSha256: '',
       rolloutState: '',

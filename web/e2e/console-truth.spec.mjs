@@ -177,6 +177,7 @@ test('App Auto-Patch rollout names both refused steps and the Mac error', async 
           assignments: [],
           macs: ['definitions', 'installer'].map((step, i) => ({
             enrolmentId: `44444444-4444-4444-8444-44444444444${i}`,
+            deviceName: '',
             state: 'assigned',
             contentSha256: 'd'.repeat(64),
             rolloutState: 'eligible',

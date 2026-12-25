@@ -8,6 +8,7 @@ import {
   Panel,
   Table,
 } from '../../components'
+import { CopyIdentifier } from '../operations/operations-surface-utils'
 import {
   appAutoPatchSettingsText,
   PatcherRefusal,
@@ -181,7 +182,7 @@ export function AppAutoPatchAssignments({
                         a.name || a.targetId
                       ) : (
                         <Link to={`/devices/enrolments/${a.targetId}`}>
-                          {a.targetId}
+                          {a.name || a.targetId}
                         </Link>
                       ),
                   },
@@ -207,7 +208,7 @@ export function AppAutoPatchAssignments({
                         {a.effect === 'include'
                           ? `${appAutoPatchSettingsText(a.settings)} `
                           : null}
-                        <code>{a.contentSha256 || 'None'}</code>
+                        {renderDigest(a.contentSha256)}
                       </>
                     ),
                   },
@@ -247,7 +248,7 @@ export function AppAutoPatchAssignments({
                     header: 'Mac enrolment',
                     render: (m) => (
                       <Link to={`/devices/enrolments/${m.enrolmentId}`}>
-                        {m.enrolmentId}
+                        {m.deviceName || m.enrolmentId}
                       </Link>
                     ),
                   },
@@ -274,7 +275,7 @@ export function AppAutoPatchAssignments({
                   {
                     key: 'contentSha256',
                     header: 'Effective content',
-                    render: (m) => <code>{m.contentSha256 || 'None'}</code>,
+                    render: (m) => renderDigest(m.contentSha256),
                   },
                 ]}
               />
@@ -303,6 +304,16 @@ export function AppAutoPatchAssignments({
         }}
       />
     </Panel>
+  )
+}
+
+function renderDigest(digest: string) {
+  return digest ? (
+    <CopyIdentifier label="content digest" value={digest}>
+      {digest.slice(0, 12)}
+    </CopyIdentifier>
+  ) : (
+    <code>None</code>
   )
 }
 

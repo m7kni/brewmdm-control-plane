@@ -543,6 +543,7 @@ test('the App Auto-Patch settings are sent, echoed and recorded as they were cho
 test('a Mac shows App Auto-Patch without making up what it has not reported', async () => {
   const mac = {
     enrolmentId: '44444444-4444-4444-8444-444444444444',
+    deviceName: 'Fixture Mac',
     state: 'assigned',
     contentSha256: 'd'.repeat(64),
     rolloutState: 'eligible',
@@ -573,6 +574,7 @@ test('a Mac shows App Auto-Patch without making up what it has not reported', as
   )
   for (const broken of [
     { ...mac, enrolmentId: '77777777-7777-4777-8777-777777777777' },
+    { ...mac, deviceName: undefined },
     { ...mac, titles: undefined },
     { ...mac, titles: [{ ...mac.titles[0], state: 'released' }] },
     { ...mac, titles: [{ ...mac.titles[0], publisherChange: undefined }] },
@@ -774,6 +776,7 @@ test('assignments keep the rollout decision apart from the desired scope', async
     macs: [
       {
         enrolmentId: '44444444-4444-4444-8444-444444444444',
+        deviceName: 'Fixture Mac',
         state: 'assigned',
         contentSha256: 'd'.repeat(64),
         rolloutState: 'held',
@@ -790,6 +793,7 @@ test('assignments keep the rollout decision apart from the desired scope', async
   }
   assert.deepEqual(await client(200, snapshot).api.assignments(), snapshot)
   for (const mac of [
+    { ...snapshot.macs[0], deviceName: undefined },
     { ...snapshot.macs[0], rolloutState: 'installed' },
     { ...snapshot.macs[0], observedInstallation: undefined },
     { ...snapshot.macs[0], patcherLeftBehind: undefined },
