@@ -18,6 +18,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
+	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -74,6 +75,9 @@ func (service *Service) ListAttachments(ctx context.Context, session auth.Sessio
 		if err := service.authorizeRead(ctx, tx, session, authz.FleetMetadataRead); err != nil {
 			return err
 		}
+		if err := requireEndpointScope(ctx, tx, session, deviceID, "devicemeta.attachments.list", authz.FleetMetadataRead); err != nil {
+			return err
+		}
 		if err := requireDevice(ctx, tx, deviceID, false); err != nil {
 			return err
 		}
@@ -112,6 +116,9 @@ func (service *Service) ReadAttachment(ctx context.Context, session auth.Session
 	result := AttachmentContent{Attachment: Attachment{ID: attachmentID, DeviceID: deviceID}}
 	err := service.readSnapshot(ctx, session, func(tx pgx.Tx) error {
 		if err := service.authorizeRead(ctx, tx, session, authz.FleetMetadataRead); err != nil {
+			return err
+		}
+		if err := requireEndpointScope(ctx, tx, session, deviceID, "devicemeta.attachments.read", authz.FleetMetadataRead); err != nil {
 			return err
 		}
 		if err := requireDevice(ctx, tx, deviceID, false); err != nil {
@@ -164,7 +171,13 @@ func (service *Service) AddAttachment(ctx context.Context, session auth.Session,
 	var created Attachment
 
 	err := storepkg.WithTx(ctx, service.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		if err := secrettarget.LockGroupDelivery(ctx, tx); err != nil {
+			return ErrUnavailable
+		}
 		if _, err := service.authorizeMutation(ctx, tx, session, authz.FleetMetadataManage); err != nil {
+			return err
+		}
+		if err := requireEndpointScope(ctx, tx, session, deviceID, "devicemeta.attachments.add", authz.FleetMetadataManage); err != nil {
 			return err
 		}
 		if err := requireDevice(ctx, tx, deviceID, true); err != nil {
@@ -173,6 +186,9 @@ func (service *Service) AddAttachment(ctx context.Context, session auth.Session,
 		// Locking the device row can wait; prove authority again before writing.
 		now, err := service.authorizeMutation(ctx, tx, session, authz.FleetMetadataManage)
 		if err != nil {
+			return err
+		}
+		if err := requireEndpointScope(ctx, tx, session, deviceID, "devicemeta.attachments.add", authz.FleetMetadataManage); err != nil {
 			return err
 		}
 		var count int64
@@ -223,7 +239,13 @@ func (service *Service) RemoveAttachment(ctx context.Context, session auth.Sessi
 		return ErrInvalidInput
 	}
 	err = storepkg.WithTx(ctx, service.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		if err := secrettarget.LockGroupDelivery(ctx, tx); err != nil {
+			return ErrUnavailable
+		}
 		if _, err := service.authorizeMutation(ctx, tx, session, authz.FleetMetadataManage); err != nil {
+			return err
+		}
+		if err := requireEndpointScope(ctx, tx, session, deviceID, "devicemeta.attachments.remove", authz.FleetMetadataManage); err != nil {
 			return err
 		}
 		if err := requireDevice(ctx, tx, deviceID, true); err != nil {
@@ -231,6 +253,9 @@ func (service *Service) RemoveAttachment(ctx context.Context, session auth.Sessi
 		}
 		now, err := service.authorizeMutation(ctx, tx, session, authz.FleetMetadataManage)
 		if err != nil {
+			return err
+		}
+		if err := requireEndpointScope(ctx, tx, session, deviceID, "devicemeta.attachments.remove", authz.FleetMetadataManage); err != nil {
 			return err
 		}
 		var byteSize int64

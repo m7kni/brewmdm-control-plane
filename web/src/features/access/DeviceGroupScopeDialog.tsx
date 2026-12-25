@@ -90,6 +90,14 @@ function DeviceGroupScopeEditor({
     user.displayName ?? user.ssoProfile?.name ?? user.email ?? 'this person'
   const selectionError = deviceGroupScopeSelectionError(mode, selectedIds)
   const changed = deviceGroupScopeChanged(user, mode, selectedIds)
+  const deviceReportedGroups =
+    mode === 'groups'
+      ? groups.filter(
+          (group) =>
+            selectedIds.includes(group.id) &&
+            group.deviceReportedMembership === true,
+        )
+      : []
   const canSave =
     !submitting &&
     changed &&
@@ -193,6 +201,14 @@ function DeviceGroupScopeEditor({
               disabled={submitting}
             />
           )
+        ) : null}
+        {deviceReportedGroups.length > 0 ? (
+          <p className={accessCopyClassName} role="note">
+            Warning:{' '}
+            {deviceReportedGroups.map((group) => group.name).join(', ')}{' '}
+            {deviceReportedGroups.length === 1 ? 'uses' : 'use'} device-reported
+            facts for membership. A device can change its own reported facts.
+          </p>
         ) : null}
         {selectionError !== null ? (
           <p className={accessCopyClassName}>{selectionError}</p>

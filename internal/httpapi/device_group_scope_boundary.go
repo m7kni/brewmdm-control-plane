@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"math"
 	"net/http"
+	"slices"
+	"strings"
 
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
@@ -29,6 +32,35 @@ var (
 	errFleetWideUnderScope     = errors.New("fleet-wide objects need an unscoped role")
 	errOutOfScopeTarget        = errors.New("every target must be inside the device group scope")
 )
+
+const maximumReportedOutOfScopeTargets = 16
+
+type outOfScopeTargetsError struct {
+	cause string
+}
+
+func (e *outOfScopeTargetsError) Error() string { return e.cause }
+
+func newOutOfScopeTargetsError(failed []devicescope.Target) error {
+	if len(failed) == 0 {
+		return errOutOfScopeTarget
+	}
+	ids := make([]string, 0, len(failed))
+	for _, target := range failed {
+		ids = append(ids, target.ID.String())
+	}
+	slices.Sort(ids)
+	ids = slices.Compact(ids)
+	if len(ids) > maximumReportedOutOfScopeTargets {
+		extra := len(ids) - maximumReportedOutOfScopeTargets
+		return &outOfScopeTargetsError{
+			cause: fmt.Sprintf("Targets outside the permitted device scope: %s (+%d more).", strings.Join(ids[:maximumReportedOutOfScopeTargets], ", "), extra),
+		}
+	}
+	return &outOfScopeTargetsError{
+		cause: fmt.Sprintf("Targets outside the permitted device scope: %s.", strings.Join(ids, ", ")),
+	}
+}
 
 func deviceGroupScopeBodyLimit() uint64 {
 	limit := max(
@@ -125,6 +157,10 @@ func deviceGroupScopeBoundary(resolver DeviceGroupScopeResolver) func(http.Handl
 						request = request.WithContext(auth.WithOperation(request.Context(), entry.operation, targets...))
 					}
 					next.ServeHTTP(writer, request)
+					return
+				}
+				if targetVerdict.Forbidden && len(targetVerdict.FailedTargets) > 0 {
+					writeFailure(writer, FailureSet{Authorization: newOutOfScopeTargetsError(targetVerdict.FailedTargets)})
 					return
 				}
 				writeFailure(writer, FailureSet{Authorization: errOutOfScopeTarget})

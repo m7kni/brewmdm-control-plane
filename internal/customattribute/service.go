@@ -18,6 +18,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/targetplatform"
@@ -379,17 +380,58 @@ func (s *Service) list(ctx context.Context, session auth.Session, deviceID *uuid
 	if s == nil || s.pool == nil || ctx == nil {
 		return Definitions{}, nil, ErrInvalidInput
 	}
+	if deviceID != nil {
+		var result Definitions
+		var values []Value
+		err := store.WithTx(ctx, s.pool, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+			now := s.now().UTC()
+			if _, err := current(ctx, tx, session, authz.CustomAttributesRead, now); err != nil {
+				return err
+			}
+			actor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.CustomAttributesRead, auth.LockNone)
+			if err != nil {
+				if errors.Is(err, auth.ErrSessionUnavailable) {
+					return ErrForbidden
+				}
+				return ErrUnavailable
+			}
+			decision, err := auth.Decide(ctx, tx, actor, auth.OperationFor("custom-attributes.device.read", authz.CustomAttributesRead),
+				devicescope.Target{Kind: devicescope.TargetEndpoint, ID: *deviceID})
+			if err != nil {
+				return ErrUnavailable
+			}
+			if decision.Result != auth.Permit {
+				return ErrForbidden
+			}
+			var listErr error
+			result, values, listErr = s.readList(ctx, tx, session, deviceID)
+			return listErr
+		})
+		if err != nil {
+			return Definitions{}, nil, err
+		}
+		return result, values, nil
+	}
 	if err := s.authorize(ctx, session, authz.CustomAttributesRead); err != nil {
 		return Definitions{}, nil, err
 	}
-	facts, err := secrettarget.AccessFacts(ctx, s.pool, session.UserID)
+	return s.readList(ctx, s.pool, session, nil)
+}
+
+type customAttributeQuerier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+func (s *Service) readList(ctx context.Context, q customAttributeQuerier, session auth.Session, deviceID *uuid.UUID) (Definitions, []Value, error) {
+	facts, err := secrettarget.AccessFacts(ctx, q, session.UserID)
 	if err != nil {
 		return Definitions{}, nil, ErrUnavailable
 	}
 	var result Definitions
 	var raw []byte
 	var adminIDs []string
-	if err := s.pool.QueryRow(ctx, latestDefinitions).Scan(&raw, &adminIDs); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+	if err := q.QueryRow(ctx, latestDefinitions).Scan(&raw, &adminIDs); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return Definitions{}, nil, ErrUnavailable
 	}
 	if len(raw) != 0 {
@@ -422,7 +464,7 @@ func (s *Service) list(ctx context.Context, session auth.Session, deviceID *uuid
 	// Keep historical agent values visible, but a newer report that omits a
 	// value does not confirm it. Stored script observations keep their own
 	// freshness; they do not depend on the standalone agent report.
-	rows, err := s.pool.Query(ctx, `SELECT v.device_id,v.definition_id,v.value_type,v.value,v.collected_at,v.source,
+	rows, err := q.Query(ctx, `SELECT v.device_id,v.definition_id,v.value_type,v.value,v.collected_at,v.source,
 		v.stale OR (v.source='agent' AND (COALESCE(latest.active OR date_trunc('second',v.collected_at)<=latest.created_at,false)
 			OR r.collected_at IS DISTINCT FROM v.collected_at OR v.collected_at>v.accepted_at OR r.collected_at>r.accepted_at)),
 		COALESCE(v.script_revision,0),v.last_attempt_at,COALESCE(v.last_error,'')

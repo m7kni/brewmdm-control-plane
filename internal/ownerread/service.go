@@ -657,6 +657,8 @@ func (service *Service) ListDevicesQuery(ctx context.Context, session auth.Sessi
 			       JOIN device_group_memberships AS filter_member
 			         ON filter_member.group_id = filter_group.id AND filter_member.revision = filter_group.current_revision
 			       WHERE filter_group.id = $27
+			         AND (EXISTS (SELECT 1 FROM access_scope WHERE fleet)
+			              OR EXISTS (SELECT 1 FROM access_scope WHERE group_id = filter_group.id))
 			  )))
 			  `+detailFilterSQL+`
 			  AND (NOT $15::boolean OR EXISTS (
@@ -1030,6 +1032,15 @@ func (service *Service) Device(ctx context.Context, session auth.Session, device
 		if decision.Result != auth.Permit {
 			return ErrForbidden
 		}
+		canReadRing := capabilities.Has(authz.FleetRingRead)
+		if canReadRing {
+			ringDecision, err := auth.Decide(ctx, tx, actor, auth.OperationFor("ownerread.device.ring", authz.FleetRead, authz.FleetRingRead),
+				devicescope.Target{Kind: devicescope.TargetEndpoint, ID: id})
+			if err != nil {
+				return ErrUnavailable
+			}
+			canReadRing = ringDecision.Result == auth.Permit
+		}
 		evaluationState, err := livenessEvaluation(ctx, tx, LivenessEvaluation{}, "")
 		if err != nil {
 			return err
@@ -1055,7 +1066,7 @@ func (service *Service) Device(ctx context.Context, session auth.Session, device
 			FROM managed_endpoints AS endpoint
 			LEFT JOIN device_fact_heads AS fact_head ON fact_head.device_id = endpoint.id
 			LEFT JOIN device_fact_observations AS fact_observation ON fact_observation.id = fact_head.observation_id
-			WHERE endpoint.id = $1`, id, capabilities.Has(authz.FleetRingRead), evaluation.StaleCutoff)
+			WHERE endpoint.id = $1`, id, canReadRing, evaluation.StaleCutoff)
 		item, err := scanDeviceWithRing(row)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
@@ -1132,6 +1143,9 @@ func (service *Service) InventoryHistory(ctx context.Context, session auth.Sessi
 	}
 	result := InventoryHistoryPage{DeviceID: id.String()}
 	err = service.withAuthorized(ctx, session, authz.FleetRead, func(tx pgx.Tx) error {
+		if err := requireDeviceScope(ctx, tx, session, id, "ownerread.inventory-history"); err != nil {
+			return err
+		}
 		if err := assertDevice(ctx, tx, id); err != nil {
 			return err
 		}
@@ -1201,6 +1215,9 @@ func (service *Service) InventoryHistoryQuery(ctx context.Context, session auth.
 	}
 	result := InventoryHistoryPage{DeviceID: id.String()}
 	err = service.withAuthorized(ctx, session, authz.FleetRead, func(tx pgx.Tx) error {
+		if err := requireDeviceScope(ctx, tx, session, id, "ownerread.inventory-history"); err != nil {
+			return err
+		}
 		if err := assertDevice(ctx, tx, id); err != nil {
 			return err
 		}
@@ -1276,6 +1293,9 @@ func (service *Service) InventoryHistoryDiff(ctx context.Context, session auth.S
 	}
 	result := InventoryHistoryDiff{DeviceID: device.String(), FromObservationID: from.String(), ToObservationID: to.String(), ChangesComplete: true, Changes: []InventoryPackageChange{}}
 	err = service.withAuthorized(ctx, session, authz.FleetRead, func(tx pgx.Tx) error {
+		if err := requireDeviceScope(ctx, tx, session, device, "ownerread.inventory-history-diff"); err != nil {
+			return err
+		}
 		if err := assertDevice(ctx, tx, device); err != nil {
 			return err
 		}
@@ -1385,6 +1405,9 @@ func (service *Service) InventoryHistoryDiffQuery(ctx context.Context, session a
 	}
 	result := InventoryHistoryDiff{DeviceID: device.String(), FromObservationID: from.String(), ToObservationID: to.String(), ChangesComplete: true, Changes: []InventoryPackageChange{}}
 	err = service.withAuthorized(ctx, session, authz.FleetRead, func(tx pgx.Tx) error {
+		if err := requireDeviceScope(ctx, tx, session, device, "ownerread.inventory-history-diff"); err != nil {
+			return err
+		}
 		if err := assertDevice(ctx, tx, device); err != nil {
 			return err
 		}
@@ -1739,6 +1762,9 @@ func (service *Service) ComplianceHistory(ctx context.Context, session auth.Sess
 	}
 	result := ComplianceHistoryPage{DeviceID: id.String()}
 	err = service.withAuthorized(ctx, session, authz.FleetRead, func(tx pgx.Tx) error {
+		if err := requireDeviceScope(ctx, tx, session, id, "ownerread.compliance-history"); err != nil {
+			return err
+		}
 		if err := assertDevice(ctx, tx, id); err != nil {
 			return err
 		}
@@ -1796,6 +1822,9 @@ func (service *Service) ComplianceHistoryQuery(ctx context.Context, session auth
 	}
 	result := ComplianceHistoryPage{DeviceID: id.String()}
 	err = service.withAuthorized(ctx, session, authz.FleetRead, func(tx pgx.Tx) error {
+		if err := requireDeviceScope(ctx, tx, session, id, "ownerread.compliance-history"); err != nil {
+			return err
+		}
 		if err := assertDevice(ctx, tx, id); err != nil {
 			return err
 		}
@@ -1874,6 +1903,9 @@ func (service *Service) Timeline(ctx context.Context, session auth.Session, devi
 	}
 	result := TimelinePage{DeviceID: id.String()}
 	err = service.withAuthorized(ctx, session, authz.FleetRead, func(tx pgx.Tx) error {
+		if err := requireDeviceScope(ctx, tx, session, id, "ownerread.timeline"); err != nil {
+			return err
+		}
 		if err := assertDevice(ctx, tx, id); err != nil {
 			return err
 		}
@@ -1934,6 +1966,9 @@ func (service *Service) TimelineQuery(ctx context.Context, session auth.Session,
 	}
 	result := TimelinePage{DeviceID: id.String()}
 	err = service.withAuthorized(ctx, session, authz.FleetRead, func(tx pgx.Tx) error {
+		if err := requireDeviceScope(ctx, tx, session, id, "ownerread.timeline"); err != nil {
+			return err
+		}
 		if err := assertDevice(ctx, tx, id); err != nil {
 			return err
 		}
@@ -1995,6 +2030,9 @@ func (service *Service) Inventory(ctx context.Context, session auth.Session, dev
 	}
 	var result InventoryPage
 	err = service.withAuthorized(ctx, session, authz.FleetRead, func(tx pgx.Tx) error {
+		if err := requireDeviceScope(ctx, tx, session, id, "ownerread.inventory"); err != nil {
+			return err
+		}
 		var catalogueMetadataRaw []byte
 		if err := tx.QueryRow(ctx, `
 			SELECT device_id, collected_at, accepted_at, catalogue_metadata
@@ -2067,6 +2105,9 @@ func (service *Service) InventoryQuery(ctx context.Context, session auth.Session
 	}
 	result := InventoryPage{}
 	err = service.withAuthorized(ctx, session, authz.FleetRead, func(tx pgx.Tx) error {
+		if err := requireDeviceScope(ctx, tx, session, id, "ownerread.inventory"); err != nil {
+			return err
+		}
 		var catalogueMetadataRaw []byte
 		var headObservationID string
 		if err := tx.QueryRow(ctx, `SELECT device_id, observation_id, collected_at, accepted_at, catalogue_metadata FROM device_homebrew_inventory_heads WHERE device_id = $1`, id).Scan(&result.DeviceID, &headObservationID, &result.CollectedAt, &result.AcceptedAt, &catalogueMetadataRaw); err != nil {
@@ -3477,6 +3518,29 @@ func assertDevice(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
 	}
 	if err != nil || !canonicalUUIDText(found) {
 		return ErrUnavailable
+	}
+	return nil
+}
+
+func requireDeviceScope(ctx context.Context, tx pgx.Tx, session auth.Session, id uuid.UUID, opKey string) error {
+	now, err := store.DatabaseNow(ctx, tx)
+	if err != nil {
+		return ErrUnavailable
+	}
+	actor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.FleetRead, auth.LockNone)
+	if err != nil {
+		return readAuthorityError(err)
+	}
+	decision, err := auth.Decide(ctx, tx, actor, auth.OperationFor(opKey, authz.FleetRead),
+		devicescope.Target{Kind: devicescope.TargetEndpoint, ID: id})
+	if err != nil {
+		return ErrUnavailable
+	}
+	if decision.Result == auth.Invisible {
+		return ErrNotFound
+	}
+	if decision.Result != auth.Permit {
+		return ErrForbidden
 	}
 	return nil
 }

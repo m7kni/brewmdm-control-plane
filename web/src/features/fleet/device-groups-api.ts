@@ -19,6 +19,7 @@ export type DeviceGroup = {
   readonly currentRevision: number
   readonly memberCount: number
   readonly endpointCount: number
+  readonly deviceReportedMembership?: boolean
   readonly createdAt: string
   readonly updatedAt: string
 }
@@ -550,19 +551,89 @@ function isUUID(value: unknown): value is string {
 function isTime(value: unknown): value is string {
   return typeof value === 'string' && Number.isFinite(Date.parse(value))
 }
+const serverAuthoredRuleFacts = new Set([
+  'platform',
+  'ring',
+  'liveness',
+  'last_seen_age',
+  'enrolment_age',
+  'custodian',
+  'asset_tag',
+  'department',
+  'location',
+  'notes',
+  'operator.tags',
+  'operator.purchase_date',
+  'operator.supplier',
+  'operator.order_number',
+  'operator.warranty_end',
+  'operator.lease_end',
+  'operator.price',
+  'external_group',
+  'device_group',
+  'assigned_directory_group',
+  'assigned_directory_department',
+  'assigned_directory_title',
+  'enrolment_type',
+  'ade_enrolled',
+  'agent_present',
+])
+
+export function factUsesDeviceReportedData(
+  fact: string,
+  options?: readonly DynamicPredicateOption[],
+): boolean {
+  if (serverAuthoredRuleFacts.has(fact)) return false
+  if (fact.startsWith('custom_attribute.')) {
+    const option = options?.find((item) => item.fact === fact)
+    if (option?.source === 'The value an admin set for this device.')
+      return false
+  }
+  return true
+}
+
+export function ruleUsesDeviceReportedFacts(
+  rule: DynamicRule,
+  options?: readonly DynamicPredicateOption[],
+  groups?: readonly DeviceGroup[],
+): boolean {
+  if ('predicate' in rule) {
+    if (rule.predicate.fact === 'device_group') {
+      const target = groups?.find((group) => group.id === rule.predicate.value)
+      return target?.deviceReportedMembership === true
+    }
+    return factUsesDeviceReportedData(rule.predicate.fact, options)
+  }
+  if ('not' in rule) {
+    return ruleUsesDeviceReportedFacts(rule.not, options, groups)
+  }
+  if ('all' in rule) {
+    return rule.all.some((child) =>
+      ruleUsesDeviceReportedFacts(child, options, groups),
+    )
+  }
+  return rule.any.some((child) =>
+    ruleUsesDeviceReportedFacts(child, options, groups),
+  )
+}
+
 function parseGroup(value: unknown): DeviceGroup {
-  const record = exact(value, [
-    'ownership',
-    'id',
-    'name',
-    'description',
-    'kind',
-    'currentRevision',
-    'memberCount',
-    'endpointCount',
-    'createdAt',
-    'updatedAt',
-  ])
+  const record = exact(
+    value,
+    [
+      'ownership',
+      'id',
+      'name',
+      'description',
+      'kind',
+      'currentRevision',
+      'memberCount',
+      'endpointCount',
+      'createdAt',
+      'updatedAt',
+    ],
+    ['deviceReportedMembership'],
+  )
   if (
     !isUUID(record.id) ||
     typeof record.name !== 'string' ||
@@ -575,6 +646,10 @@ function parseGroup(value: unknown): DeviceGroup {
     !Number.isSafeInteger(record.endpointCount) ||
     (record.endpointCount as number) < 0 ||
     (record.endpointCount as number) > (record.memberCount as number) ||
+    !(
+      record.deviceReportedMembership === undefined ||
+      typeof record.deviceReportedMembership === 'boolean'
+    ) ||
     !isTime(record.createdAt) ||
     !isTime(record.updatedAt)
   )

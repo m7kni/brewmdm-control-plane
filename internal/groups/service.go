@@ -20,6 +20,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/codeownership"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/appsbooks"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/cataloguewake"
@@ -320,20 +321,39 @@ func (service *Service) List(ctx context.Context, input ListInput) (Page, error)
 		if err := requireRead(ctx, tx, actor, now); err != nil {
 			return err
 		}
-		statement := `SELECT ` + groupSummaryColumns + `
+		accessActor, err := auth.ResolveActorForSession(ctx, tx, actor, now, authz.DeviceGroupsRead, auth.LockNone)
+		if err != nil {
+			if errors.Is(err, auth.ErrSessionUnavailable) {
+				return ErrForbidden
+			}
+			return ErrUnavailable
+		}
+		qualified, err := auth.QualifyForList(ctx, tx, accessActor, auth.OperationFor("groups.list", authz.DeviceGroupsRead))
+		if err != nil {
+			return ErrForbidden
+		}
+		statement := `WITH access_scope AS MATERIALIZED (
+				SELECT fleet, group_id FROM public.access_rows($3::uuid, $4::uuid[], false, NULL::uuid[])
+			)
+			SELECT ` + groupSummaryColumns + `
 			FROM device_groups g
 			WHERE position(lower($1) in lower(g.name)) > 0
+			  AND (EXISTS (SELECT 1 FROM access_scope WHERE fleet) OR EXISTS (SELECT 1 FROM access_scope sc WHERE sc.group_id = g.id))
 			ORDER BY lower(g.name),g.id
 			LIMIT $2`
-		arguments := []any{input.Search, service.limits.PageItems + 1}
+		arguments := []any{input.Search, service.limits.PageItems + 1, accessActor.Principal.UserID, qualified}
 		if cursor.Name != "" {
-			statement = `SELECT ` + groupSummaryColumns + `
+			statement = `WITH access_scope AS MATERIALIZED (
+					SELECT fleet, group_id FROM public.access_rows($5::uuid, $6::uuid[], false, NULL::uuid[])
+				)
+				SELECT ` + groupSummaryColumns + `
 				FROM device_groups g
 				WHERE position(lower($1) in lower(g.name)) > 0
+				  AND (EXISTS (SELECT 1 FROM access_scope WHERE fleet) OR EXISTS (SELECT 1 FROM access_scope sc WHERE sc.group_id = g.id))
 				  AND (lower(g.name),g.id) > ($2,$3::uuid)
 				ORDER BY lower(g.name),g.id
 				LIMIT $4`
-			arguments = []any{input.Search, cursor.Name, cursor.ID, service.limits.PageItems + 1}
+			arguments = []any{input.Search, cursor.Name, cursor.ID, service.limits.PageItems + 1, accessActor.Principal.UserID, qualified}
 		}
 		rows, err := tx.Query(ctx, statement, arguments...)
 		if err != nil {
@@ -360,6 +380,9 @@ func (service *Service) List(ctx context.Context, input ListInput) (Page, error)
 			result.Items = result.Items[:service.limits.PageItems]
 			result.NextCursor = &next
 		}
+		if err := attachDeviceReportedMembership(ctx, tx, result.Items); err != nil {
+			return err
+		}
 		return attachGroupOwnership(ctx, tx, result.Items)
 	})
 	if err != nil {
@@ -385,6 +408,24 @@ func (service *Service) Read(ctx context.Context, userIDString, sessionIDString,
 		}
 		if err := requireRead(ctx, tx, actor, now); err != nil {
 			return err
+		}
+		accessActor, err := auth.ResolveActorForSession(ctx, tx, actor, now, authz.DeviceGroupsRead, auth.LockNone)
+		if err != nil {
+			if errors.Is(err, auth.ErrSessionUnavailable) {
+				return ErrForbidden
+			}
+			return ErrUnavailable
+		}
+		decision, err := auth.Decide(ctx, tx, accessActor, auth.OperationFor("groups.read", authz.DeviceGroupsRead),
+			devicescope.Target{Kind: devicescope.TargetGroup, ID: groupID})
+		if err != nil {
+			return ErrUnavailable
+		}
+		if decision.Result == auth.Invisible {
+			return ErrNotFound
+		}
+		if decision.Result != auth.Permit {
+			return ErrForbidden
 		}
 		var current int64
 		if err := tx.QueryRow(ctx, `SELECT current_revision FROM device_groups WHERE id=$1`, groupID).Scan(&current); errors.Is(err, pgx.ErrNoRows) {
@@ -497,6 +538,8 @@ func (service *Service) ReadRevision(ctx context.Context, userIDString, sessionI
 		if err != nil {
 			return ErrUnavailable
 		}
+		var accessActor auth.Actor
+		var op auth.Operation
 		if actor.AgentGrant != nil && actor.AgentGrant.Capability == authz.CommandsRun {
 			if err := auth.RequireAgentGrant(ctx, tx, actor, authz.CommandsRun, false, authz.DeviceGroupsRead); err != nil {
 				if errors.Is(err, auth.ErrSessionUnavailable) {
@@ -504,8 +547,31 @@ func (service *Service) ReadRevision(ctx context.Context, userIDString, sessionI
 				}
 				return ErrUnavailable
 			}
-		} else if err := requireRead(ctx, tx, actor, now); err != nil {
-			return err
+			accessActor, err = auth.ResolveActorForSession(ctx, tx, actor, now, authz.CommandsRun, auth.LockNone)
+			op = auth.OperationFor("groups.read-revision", authz.CommandsRun, authz.DeviceGroupsRead)
+		} else {
+			if err := requireRead(ctx, tx, actor, now); err != nil {
+				return err
+			}
+			accessActor, err = auth.ResolveActorForSession(ctx, tx, actor, now, authz.DeviceGroupsRead, auth.LockNone)
+			op = auth.OperationFor("groups.read-revision", authz.DeviceGroupsRead)
+		}
+		if err != nil {
+			if errors.Is(err, auth.ErrSessionUnavailable) {
+				return ErrForbidden
+			}
+			return ErrUnavailable
+		}
+		decision, err := auth.Decide(ctx, tx, accessActor, op,
+			devicescope.Target{Kind: devicescope.TargetGroupRevision, ID: groupID, Revision: revision})
+		if err != nil {
+			return ErrUnavailable
+		}
+		if decision.Result == auth.Invisible {
+			return ErrNotFound
+		}
+		if decision.Result != auth.Permit {
+			return ErrForbidden
 		}
 		result, err = loadRevision(ctx, tx, groupID, int64(revision)) // #nosec G115 -- revision is rejected above MaxInt64.
 		return err
@@ -814,6 +880,9 @@ func loadMutationResult(ctx context.Context, tx pgx.Tx, groupID uuid.UUID, revis
 		return MutationResult{}, err
 	}
 	items := []Group{group}
+	if err := attachDeviceReportedMembership(ctx, tx, items); err != nil {
+		return MutationResult{}, err
+	}
 	if err := attachGroupOwnership(ctx, tx, items); err != nil {
 		return MutationResult{}, err
 	}
@@ -886,7 +955,25 @@ func MemberCountsTx(ctx context.Context, tx pgx.Tx, actor auth.Session, now time
 		}
 		return nil, ErrUnavailable
 	}
-	rows, err := tx.Query(ctx, `SELECT g.id, `+groupEndpointCount+` + `+groupMDMCount+` FROM device_groups g WHERE g.id=ANY($1::uuid[])`, ids)
+	accessActor, err := auth.ResolveActorForSession(ctx, tx, actor, now, primary, auth.LockNone)
+	if err != nil {
+		if errors.Is(err, auth.ErrSessionUnavailable) {
+			return nil, ErrForbidden
+		}
+		return nil, ErrUnavailable
+	}
+	qualified, err := auth.QualifyForList(ctx, tx, accessActor, auth.OperationFor("groups.member-counts", primary, authz.DeviceGroupsRead))
+	if err != nil {
+		return nil, ErrForbidden
+	}
+	rows, err := tx.Query(ctx, `WITH access_scope AS MATERIALIZED (
+		SELECT fleet, group_id FROM public.access_rows($2::uuid, $3::uuid[], false, NULL::uuid[])
+	)
+	SELECT g.id, `+groupEndpointCount+` + `+groupMDMCount+`
+	FROM device_groups g
+	WHERE g.id=ANY($1::uuid[])
+	  AND (EXISTS (SELECT 1 FROM access_scope WHERE fleet) OR EXISTS (SELECT 1 FROM access_scope sc WHERE sc.group_id = g.id))`,
+		ids, accessActor.Principal.UserID, qualified)
 	if err != nil {
 		return nil, ErrUnavailable
 	}

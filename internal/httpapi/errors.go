@@ -79,6 +79,7 @@ func ResolveFailure(set FailureSet) PublicFailure {
 	var tapTerm *policy.TapTrustTermRefusal
 	var issuerInput *enrolissuer.InvalidError
 	var packageConflict *pkgcatalogue.ConflictError
+	var outOfScopeTargets *outOfScopeTargetsError
 	switch {
 	case errors.Is(set.Schema, errScriptBodyMark):
 		return PublicFailure{Class: FailureSchema, Status: http.StatusBadRequest, PublicCode: "invalid-request", Cause: "The script starts with a byte order mark (U+FEFF). Remove it, then save the script again.", Parameter: safeFailureParameter(set.Parameter)}
@@ -90,6 +91,8 @@ func ResolveFailure(set FailureSet) PublicFailure {
 		return PublicFailure{Class: FailureSchema, Status: http.StatusBadRequest, PublicCode: "invalid-request", Cause: "The request could not be validated.", Parameter: safeFailureParameter(set.Parameter)}
 	case set.Authentication != nil:
 		return PublicFailure{Class: FailureAuthentication, Status: http.StatusUnauthorized, PublicCode: "unauthorized", Cause: "Authentication is required."}
+	case errors.As(set.Authorization, &outOfScopeTargets):
+		return PublicFailure{Class: FailureAuthorization, Status: http.StatusForbidden, PublicCode: "forbidden", Cause: outOfScopeTargets.cause}
 	case set.Authorization != nil:
 		return PublicFailure{Class: FailureAuthorization, Status: http.StatusForbidden, PublicCode: "forbidden", Cause: "This session is not permitted to perform this action."}
 	case set.Resource != nil:

@@ -37,8 +37,13 @@ func TestScopedPersonReachesOnlyInScopeDevicesAndTheDeviceLists(t *testing.T) {
 		{"upper-case device id is hidden", Route{"GET /api/v1/devices/{deviceId}", true, params(map[string]string{"deviceId": "6F9619FF-8B86-4D01-B42D-00C04FC964FF"})}, true, Hide},
 		{"device list is narrowed", Route{"GET /api/v1/devices", true, nil}, false, Narrow},
 		{"enrolment list is narrowed", Route{"GET /api/v1/mdm/enrolments", true, nil}, false, Narrow},
+		{"group selector list is narrowed", Route{"GET /api/v1/device-groups", true, nil}, false, Narrow},
 		{"fleet-wide read is refused", Route{"GET /api/v1/policy", true, nil}, true, Refuse},
-		{"fleet-wide group is refused", Route{"GET /api/v1/device-groups/{groupId}", true, params(map[string]string{"groupId": device})}, true, Refuse},
+		{"permitted group summary passes", Route{"GET /api/v1/device-groups/{groupId}", true, params(map[string]string{"groupId": device})}, true, Pass},
+		{"out-of-scope group summary is hidden", Route{"GET /api/v1/device-groups/{groupId}", true, params(map[string]string{"groupId": device})}, false, Hide},
+		{"permitted group revision passes", Route{"GET /api/v1/device-groups/{groupId}/revisions/{revision}", true, params(map[string]string{"groupId": device, "revision": "2"})}, true, Pass},
+		{"out-of-scope group revision is hidden", Route{"GET /api/v1/device-groups/{groupId}/revisions/{revision}", true, params(map[string]string{"groupId": device, "revision": "2"})}, false, Hide},
+		{"malformed group revision is hidden", Route{"GET /api/v1/device-groups/{groupId}/revisions/{revision}", true, params(map[string]string{"groupId": device, "revision": "0"})}, true, Hide},
 		{"bulk retirement is refused", Route{"POST /api/v1/device-retirements", true, nil}, true, Refuse},
 		{"ungoverned session route passes", Route{"GET /api/v1/auth/session", false, nil}, false, Pass},
 	} {
@@ -124,7 +129,9 @@ func TestScopedGroupActionsCheckPathGroupAndKeepMembershipFleetWide(t *testing.T
 		})
 	}
 	for _, fleetWide := range []string{
-		"GET /api/v1/device-groups/{groupId}",
+		"GET /api/v1/device-groups/{groupId}/rule",
+		"POST /api/v1/device-groups",
+		"POST /api/v1/device-groups/{groupId}/revisions",
 		"PATCH /api/v1/device-groups/{groupId}",
 		"DELETE /api/v1/device-groups/{groupId}",
 		"PUT /api/v1/device-groups/{groupId}/members",
@@ -185,6 +192,12 @@ func TestExtractBodyTargetsAndDecideTargets(t *testing.T) {
 			routeKey: "POST /api/v1/operations",
 			body:     `{"command":"brew_upgrade","targetGroup":{"groupId":"` + groupID + `","revision":4}}`,
 			want:     []Target{{Kind: TargetGroupRevision, ID: group, Revision: 4}},
+		},
+		{
+			name:     "operations group revision with exclusions",
+			routeKey: "POST /api/v1/operations",
+			body:     `{"command":"brew_upgrade","targetGroup":{"groupId":"` + groupID + `","revision":4},"excludedGroupIds":["` + otherDevice + `"]}`,
+			want:     []Target{{Kind: TargetGroupRevision, ID: group, Revision: 4}, {Kind: TargetGroup, ID: second}},
 		},
 		{
 			name:     "operation campaigns group revision",

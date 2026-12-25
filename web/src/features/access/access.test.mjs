@@ -2888,4 +2888,37 @@ test('UsersPanel shows device-group scope and gates authoring on deviceGroupScop
   assert.match(dialog, /Selected device groups/u)
   assert.match(dialog, /previously assigned to this scope has been deleted/u)
   assert.match(dialog, /Save scope/u)
+  assert.doesNotMatch(dialog, /device-reported facts/u)
+
+  const reportedDialog = renderToStaticMarkup(
+    createElement(DeviceGroupScopeDialog, {
+      user: {
+        ...listedPerson(),
+        displayName: 'Fixture person',
+        deviceGroupScope: [{ id: groupA, name: 'Reported Macs' }],
+        deviceGroupScopeEditable: true,
+      },
+      groups: [
+        {
+          ownership: null,
+          id: groupA,
+          name: 'Reported Macs',
+          description: null,
+          kind: 'dynamic',
+          currentRevision: 2,
+          memberCount: 4,
+          endpointCount: 4,
+          deviceReportedMembership: true,
+          createdAt: '2026-08-20T08:00:00Z',
+          updatedAt: '2026-08-20T08:00:00Z',
+        },
+      ],
+      onClose: () => undefined,
+      onSave: async () => undefined,
+    }),
+  )
+  assert.match(
+    reportedDialog,
+    /Warning: Reported Macs uses device-reported facts for membership/u,
+  )
 })

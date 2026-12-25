@@ -60,16 +60,17 @@ type ReviseInput struct {
 }
 
 type Group struct {
-	Ownership       *codeownership.Metadata `json:"ownership"`
-	ID              string                  `json:"id"`
-	Name            string                  `json:"name"`
-	Description     *string                 `json:"description"`
-	Kind            string                  `json:"kind"`
-	CurrentRevision uint64                  `json:"currentRevision"`
-	MemberCount     uint64                  `json:"memberCount"`
-	EndpointCount   uint64                  `json:"endpointCount"`
-	CreatedAt       time.Time               `json:"createdAt"`
-	UpdatedAt       time.Time               `json:"updatedAt"`
+	Ownership                *codeownership.Metadata `json:"ownership"`
+	ID                       string                  `json:"id"`
+	Name                     string                  `json:"name"`
+	Description              *string                 `json:"description"`
+	Kind                     string                  `json:"kind"`
+	CurrentRevision          uint64                  `json:"currentRevision"`
+	MemberCount              uint64                  `json:"memberCount"`
+	EndpointCount            uint64                  `json:"endpointCount"`
+	DeviceReportedMembership bool                    `json:"deviceReportedMembership,omitempty"`
+	CreatedAt                time.Time               `json:"createdAt"`
+	UpdatedAt                time.Time               `json:"updatedAt"`
 }
 
 type Revision struct {

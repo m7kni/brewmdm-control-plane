@@ -126,6 +126,9 @@ func (service *Service) ListCustodians(ctx context.Context, session auth.Session
 		if err := service.authorizeRead(ctx, tx, session, authz.FleetMetadataRead); err != nil {
 			return err
 		}
+		if err := requireEndpointScope(ctx, tx, session, deviceID, "devicemeta.custodians.list", authz.FleetMetadataRead); err != nil {
+			return err
+		}
 		if err := requireDevice(ctx, tx, deviceID, false); err != nil {
 			return err
 		}
@@ -183,6 +186,9 @@ func (service *Service) ListNotes(ctx context.Context, session auth.Session, dev
 	result := NotePage{DeviceID: deviceID, Items: []DeviceNote{}}
 	err = service.readSnapshot(ctx, session, func(tx pgx.Tx) error {
 		if err := service.authorizeRead(ctx, tx, session, authz.FleetMetadataRead); err != nil {
+			return err
+		}
+		if err := requireEndpointScope(ctx, tx, session, deviceID, "devicemeta.notes.list", authz.FleetMetadataRead); err != nil {
 			return err
 		}
 		if err := requireDevice(ctx, tx, deviceID, false); err != nil {
@@ -380,6 +386,9 @@ func (service *Service) mutate(ctx context.Context, session auth.Session, reques
 		}
 		now, err := service.authorizeMutation(ctx, tx, session, capability)
 		if err != nil {
+			return err
+		}
+		if err := requireEndpointScope(ctx, tx, session, request.deviceID, "devicemeta."+request.action, capability); err != nil {
 			return err
 		}
 		if err := lockMutationReceipt(ctx, tx, idempotency[:]); err != nil {

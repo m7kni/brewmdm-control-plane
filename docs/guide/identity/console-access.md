@@ -43,6 +43,26 @@ For directory-managed people, fix the group membership or mapping instead. The
 server can recompute a directory user's role on later synchronisation, so a
 manual assignment is not a lasting override.
 
+## Device-group scope
+
+An Owner or Admin can limit a person's role to one or more device groups.
+Current published group membership decides every device list, count, filter,
+search result, attachment, detail view and action. History follows the device
+when it moves between groups, and pagination cursors recheck current membership
+on every page.
+
+Group selectors and group summaries show only permitted groups and their current
+members. Creating, changing or deleting group rules and rosters stays
+fleet-wide. Deleting every group assigned to a scoped person leaves an empty
+scope with no devices until an Owner or Admin assigns another group or restores
+fleet-wide access. Unverified MDM-to-agent links never widen access.
+
+Dynamic groups whose rules depend on device-reported facts, directly or through
+another group, display a warning in the group rule editor and in the scope
+dialog because a device can change what it reports. Editing any fact, link,
+rule or group that decides access requires fleet-wide access, while fleet-wide
+administrators keep unrestricted editing.
+
 ## SCIM provisions people and groups
 
 The directory uses its own SCIM bearer credential, not an agent credential or

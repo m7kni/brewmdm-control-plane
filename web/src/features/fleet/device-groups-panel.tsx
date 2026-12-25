@@ -55,6 +55,7 @@ import {
   dynamicRuleMaximumDepth,
   dynamicRuleMaximumTerms,
   parseDynamicRule,
+  ruleUsesDeviceReportedFacts,
   type DeviceGroup,
   type DeviceGroupsAPI,
   type DynamicPredicate,
@@ -803,6 +804,17 @@ export function DeviceGroupsPanel({
                   dynamicOptions.length === 0
                 }
               />
+              {ruleUsesDeviceReportedFacts(
+                dynamicRule,
+                dynamicOptions,
+                items,
+              ) ? (
+                <p role="note">
+                  Warning: this rule uses device-reported facts. A device can
+                  change its own reported facts, so use this group for access
+                  scope only when that matches your trust model.
+                </p>
+              ) : null}
               {dynamicRuleEditable &&
               dynamicOptions.length > 0 &&
               editableDynamicRule(dynamicRule, dynamicOptions) === null ? (
