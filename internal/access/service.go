@@ -252,6 +252,9 @@ func (service *Service) apply(ctx context.Context, tx pgx.Tx, actorID, subjectID
 		if result.RowsAffected() != 1 {
 			return nil, ErrConflict
 		}
+		if err := clearStaleUpgradePlanIfNoLimitedPeople(ctx, tx); err != nil {
+			return nil, ErrUnavailable
+		}
 		if err := apitoken.RevokeDisallowedMintedTokensInTx(ctx, tx, actorID, subjectID, now); err != nil {
 			return nil, ErrUnavailable
 		}

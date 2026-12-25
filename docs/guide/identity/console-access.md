@@ -99,6 +99,34 @@ dialog because a device can change what it reports. Editing any fact, link,
 rule or group that decides access requires fleet-wide access, while fleet-wide
 administrators keep unrestricted editing.
 
+## Prepare scoped access before upgrading
+
+Before upgrading to multi-role storage, an Owner can open **People and roles >
+Upgrade access** while the installation is running. Reading the page changes
+nothing. It lists every group-limited person, empty or dormant device-group
+limits, directory accounts whose stored role has no matching winning mapping,
+and every directory group mapping that needs a scope decision.
+
+Limited Admins must be resolved explicitly before confirming: grant fleet-wide
+Admin or replace the role while keeping their current device-group limit. For a
+locally managed limited Admin, the page offers the ready-made **Limited
+administrator** custom role with the 37 eligible capabilities from the
+pre-upgrade Admin role and lists every dropped capability by name before saving.
+Limited administrator drops access and governance changes, fleet configuration
+planning, export and application, enrolment link management, remote MDM
+operations, script management and software management. Some of these already
+required fleet-wide access. Directory replacements with Operator or Auditor can
+lose more; check the comparison for each person. A directory-controlled Admin
+cannot take a local replacement: update their directory group mapping in
+**Settings > Authentication** or grant fleet-wide Admin instead.
+
+Directory mappings keep Admin, Operator and Auditor precedence between roles
+and union scopes across equal-role winning mappings. If a mapping mixes
+unrestricted and limited members, or limited members whose scopes cannot be
+reproduced by union, split the directory group first. Confirming saves one
+conversion plan and records `access.plan.confirmed` without changing live
+roles, scopes or pending decisions.
+
 ## SCIM provisions people and groups
 
 The directory uses its own SCIM bearer credential, not an agent credential or

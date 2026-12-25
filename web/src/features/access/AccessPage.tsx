@@ -62,6 +62,7 @@ import { AdmissionPanel } from './AdmissionPanel'
 import { AssignUserPanel } from './AssignUserPanel'
 import { SCIMPanel } from './SCIMPanel'
 import { CustomRolesPanel } from './CustomRolesPanel'
+import { UpgradeAccessPanel } from './UpgradeAccessPanel'
 import {
   DeviceGroupScopeDialog,
   deviceGroupScopeLabel,
@@ -84,7 +85,8 @@ import {
 
 type LoadState = 'loading' | 'ready' | 'partial' | 'failed'
 type MutationState = 'idle' | 'submitting' | 'succeeded' | 'failed'
-export type AccessTab = 'people' | 'roles' | 'api-tokens' | 'authentication'
+export type AccessTab =
+  'people' | 'roles' | 'upgrade-access' | 'api-tokens' | 'authentication'
 
 /** The Settings tab that hosts a subset of the Access sections. */
 export type AccessSettingsSection =
@@ -151,8 +153,13 @@ export const accessSectionReads: Readonly<
 // the router sends the old `?tab=authorisations` links there.
 export function accessTabs(
   section: AccessSettingsSection = 'people-and-roles',
+  options?: { readonly includeUpgradeAccess?: boolean },
 ): readonly { readonly id: AccessTab; readonly label: string }[] {
-  return sectionAccessTabs[section]
+  const base = sectionAccessTabs[section]
+  if (section === 'people-and-roles' && options?.includeUpgradeAccess) {
+    return [...base, { id: 'upgrade-access', label: 'Upgrade access' }]
+  }
+  return base
 }
 
 /** The reads this section issues on load. */
@@ -165,8 +172,9 @@ export function accessReadsFor(
 export function accessTabFromSearchParams(
   parameters: URLSearchParams,
   section: AccessSettingsSection = 'people-and-roles',
+  options?: { readonly includeUpgradeAccess?: boolean },
 ): AccessTab {
-  const tabs = accessTabs(section)
+  const tabs = accessTabs(section, options)
   const candidate = parameters.get('tab')
   return tabs.find((tab) => tab.id === candidate)?.id ?? tabs[0]!.id
 }
@@ -222,6 +230,8 @@ export function AccessPage({
     useCapabilities()
   const canMutate = hasCapability('access.mutate')
   const canManageOwnerAccess = canMutate && ownerAuthority
+  const canReviewUpgradeAccess =
+    section === 'people-and-roles' && ownerAuthority && !deviceGroupScoped
   const canReadCustomRoles =
     section === 'people-and-roles' &&
     hasCapability('access.read') &&
@@ -494,21 +504,28 @@ export function AccessPage({
 
   // Only the selected tab is mounted, so switching tabs loses its drawers.
   const tabIdentity = useCallback(
-    (query: URLSearchParams) => accessTabFromSearchParams(query, section),
-    [section],
+    (query: URLSearchParams) =>
+      accessTabFromSearchParams(query, section, {
+        includeUpgradeAccess: canReviewUpgradeAccess,
+      }),
+    [section, canReviewUpgradeAccess],
   )
 
   if (!hasCapability('access.read')) {
     return <PermissionState capability="access.read" />
   }
 
-  const selectedTab = accessTabFromSearchParams(parameters, section)
+  const selectedTab = accessTabFromSearchParams(parameters, section, {
+    includeUpgradeAccess: canReviewUpgradeAccess,
+  })
   const setTab = (tab: AccessTab) => {
     const next = new URLSearchParams(parameters)
     next.set('tab', tab)
     setParameters(next)
   }
-  const tabs = accessTabs(section)
+  const tabs = accessTabs(section, {
+    includeUpgradeAccess: canReviewUpgradeAccess,
+  })
   const loading = readState === 'loading'
   const ready = readState === 'ready' || readState === 'partial'
   const tabContent = (tab: AccessTab) => {
@@ -558,6 +575,7 @@ export function AccessPage({
       ) : (
         <RolesPanel roleCapabilities={users.roleCapabilities} />
       )
+    if (tab === 'upgrade-access') return null
     if (tab === 'api-tokens') return <APITokensPanel />
     return (
       <section
@@ -578,6 +596,17 @@ export function AccessPage({
       {tabId !== selectedTab ? null : (
         <>
           <UnsavedQuery value={tabIdentity}>
+            {tabId === 'upgrade-access' && canReviewUpgradeAccess ? (
+              <UpgradeAccessPanel
+                api={accessApi}
+                capabilityLabel={capabilityLabel}
+                onOpenRolesTab={() => setTab('roles')}
+                onAccessMutated={() => {
+                  void reloadUsers()
+                  reloadCustomRoles()
+                }}
+              />
+            ) : null}
             {tabId === 'roles' && canReadCustomRoles ? (
               <CustomRolesPanel
                 roles={rolesView === null ? null : rolesView?.items}
@@ -590,7 +619,7 @@ export function AccessPage({
                 capabilityLabel={capabilityLabel}
               />
             ) : null}
-            {readState === 'failed' ? (
+            {tabId !== 'upgrade-access' && readState === 'failed' ? (
               <ErrorState
                 message={
                   (tabId === 'roles' && canReadCustomRoles
@@ -610,10 +639,10 @@ export function AccessPage({
                 }
               />
             ) : null}
-            {loading ? (
+            {tabId !== 'upgrade-access' && loading ? (
               <DataLoadingState label="Loading access information" />
             ) : null}
-            {ready ? tabContent(tabId) : null}
+            {tabId !== 'upgrade-access' && ready ? tabContent(tabId) : null}
             {tabId === 'authentication' && hasCapability('identity.manage') ? (
               <SCIMPanel />
             ) : null}

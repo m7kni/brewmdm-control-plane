@@ -98,6 +98,9 @@ func (service *Service) SetDeviceGroupScope(ctx context.Context, session auth.Se
 			if _, err := tx.Exec(ctx, `DELETE FROM user_device_group_scopes WHERE user_id=$1`, subjectID); err != nil {
 				return ErrUnavailable
 			}
+			if err := clearStaleUpgradePlanIfNoLimitedPeople(ctx, tx); err != nil {
+				return ErrUnavailable
+			}
 		} else {
 			prior, err := secrettarget.ReadNameProtection(ctx, tx)
 			if err != nil {

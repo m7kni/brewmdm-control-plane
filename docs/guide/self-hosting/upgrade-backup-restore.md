@@ -30,6 +30,11 @@ If several nodes share the database, stop them all for a coherent backup.
    Compare the releases' configuration, the [PostgreSQL prerequisites](requirements.md#postgresql)
    and the numbered SQL files in `db/migrations` between those revisions. Check for
    [steps that require preparation](../../server-operations.md#before-crossing-migrations-306-and-307).
+   If any account has a device-group scope limit, sign in as an Owner on the running
+   installation, open **People and roles > Upgrade access**, resolve any limited Admins
+   and mapping conflicts, and confirm the conversion plan before stopping writers.
+   Saving the plan leaves active roles and scopes unchanged and requires no input while
+   the service is stopped.
    Start the isolated copy with the **old** image and verify it first. Keep real devices
    and outbound delivery away from the copy. Time the backup, upgrade, checks and restore
    separately. Allow time for a restore in the maintenance window.

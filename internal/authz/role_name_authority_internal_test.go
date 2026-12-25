@@ -209,6 +209,9 @@ var roleNameAllowlist = []roleNameSite{
 	{"internal/access/service.go", "Service.SetNativeDisplayName", 1, reasonDisplayName},
 	{"internal/access/service.go", "Service.apply", 1, "records role provenance, never authority: the directory cannot manage an Owner (#1667)"},
 	{"internal/access/service.go", "authorized", 6, reasonLifecycleS6},
+	{"internal/access/upgrade_plan.go", "Service.ReplaceLimitedAdmin", 1, "release A upgrade replacement applies only to a limited Admin (#85); authority is checked by RequireFreshOIDCOwnerSession/RequireAgentGrant"},
+	{"internal/access/upgrade_plan.go", "buildRoleAlternatives", 4, reasonProjection + " (Operator and Auditor replacement loss comparisons, #85)"},
+	{"internal/access/upgrade_plan.go", "readUpgradePlanTx", 2, "release A upgrade plan reports dormant Owner scopes and unresolved limited Admins (#85); read authority is RequireOIDCOwnerSessionRead/RequireAgentGrant"},
 	{"internal/accessread/service.go", "roleCapabilitySets", 4, reasonProjection},
 	{"internal/auth/fresh_authority.go", "requireOIDCOwnerSession", 1, "structural Owner under OIDC session authority (#1668), the replacement of the native Owner check"},
 	{"internal/auth/owner_invariant.go", "CountActiveOwners", 1, reasonInvariant},
@@ -260,6 +263,7 @@ var roleNameAllowlist = []roleNameSite{
 	{"internal/scim/service.go", "Service.DeactivateUser", 1, reasonSCIM},
 	{"internal/scim/service.go", "Service.upsertUser", 1, reasonSCIM},
 	{"internal/scim/service.go", "protectedSCIMRole", 1, reasonSCIM},
+	{"internal/scim/upgrade_projection.go", "RoleRank", 3, reasonSCIM},
 	{"internal/testdb/harness.go", "poolLabel", 1, reasonNotRoleDB},
 
 	// Console, keyed by file.

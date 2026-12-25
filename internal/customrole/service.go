@@ -58,6 +58,80 @@ func NewService(pool *pgxpool.Pool, appender audit.Appender) *Service {
 	return &Service{pool: pool, appender: appender}
 }
 
+// EnsureResult describes the outcome of ensuring an exact named custom role
+// inside an existing transaction.
+type EnsureResult struct {
+	Version Version
+	Created bool
+}
+
+// EnsureInTx finds a live custom role with the exact normalised name and
+// capability set, or creates it at revision 1 inside tx. A live role sharing
+// the case-folded name with a different name or capability set returns
+// ErrNameInUse; a full catalogue returns ErrLimit. The caller holds
+// auth.AcquireOwnerInvariantLock and has already authorised the Owner actor.
+func EnsureInTx(ctx context.Context, tx pgx.Tx, appender audit.Appender, session auth.Session, actor uuid.UUID, now time.Time, definition Definition) (EnsureResult, error) {
+	if tx == nil || appender == nil || actor == uuid.Nil || now.IsZero() {
+		return EnsureResult{}, ErrUnavailable
+	}
+	name, set, err := parseDefinition(definition)
+	if err != nil {
+		return EnsureResult{}, err
+	}
+	var existingID uuid.UUID
+	var existingName string
+	var existingRevision int64
+	var existingCaps []string
+	lookupErr := tx.QueryRow(ctx, `SELECT id, name, revision, ARRAY(SELECT capability FROM custom_role_capabilities WHERE role_id = custom_roles.id ORDER BY capability)
+FROM custom_roles
+WHERE retired_at IS NULL AND name_fold = pg_catalog.casefold($1 COLLATE pg_catalog.pg_c_utf8)
+FOR SHARE`, name).Scan(&existingID, &existingName, &existingRevision, &existingCaps)
+	switch {
+	case lookupErr == nil:
+		if existingName == name && slices.Equal(existingCaps, capabilityNames(set)) {
+			return EnsureResult{Version: Version{ID: existingID, Revision: existingRevision}, Created: false}, nil
+		}
+		return EnsureResult{}, ErrNameInUse
+	case !errors.Is(lookupErr, pgx.ErrNoRows):
+		return EnsureResult{}, closed(lookupErr)
+	}
+	var live int64
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM custom_roles WHERE retired_at IS NULL`).Scan(&live); err != nil {
+		return EnsureResult{}, closed(err)
+	}
+	if accesscontrol.ValidateBoundV1("liveCustomRolesMaximum", live+1) != nil {
+		return EnsureResult{}, ErrLimit
+	}
+	id := uuid.New()
+	if _, err := tx.Exec(ctx, `INSERT INTO custom_roles (id, name, revision, created_by_user_id, created_at, updated_by_user_id, updated_at)
+VALUES ($1,$2,1,$3,$4,$3,$4)`, id, name, actor, now); err != nil {
+		return EnsureResult{}, closed(err)
+	}
+	if err := insertCapabilities(ctx, tx, id, set); err != nil {
+		return EnsureResult{}, closed(err)
+	}
+	revision, err := currentRevision(ctx, tx, id)
+	if err != nil {
+		return EnsureResult{}, closed(err)
+	}
+	if revision != 1 {
+		return EnsureResult{}, ErrUnavailable
+	}
+	entry, err := audit.NewCustomRoleCreated(actor, id, set)
+	if err != nil {
+		return EnsureResult{}, closed(err)
+	}
+	if err := appender.Append(ctx, tx, entry); err != nil {
+		return EnsureResult{}, fmt.Errorf("%w: append role audit: %w", ErrUnavailable, err)
+	}
+	if session.AgentGrant != nil {
+		if err := auth.RecordAgentResource(ctx, tx, id.String()); err != nil {
+			return EnsureResult{}, fmt.Errorf("%w: link role to credential use: %w", ErrUnavailable, err)
+		}
+	}
+	return EnsureResult{Version: Version{ID: id, Revision: revision}, Created: true}, nil
+}
+
 // Create defines an unassigned role at revision one.
 func (s *Service) Create(ctx context.Context, session auth.Session, definition Definition) (Version, error) {
 	name, set, err := parseDefinition(definition)
