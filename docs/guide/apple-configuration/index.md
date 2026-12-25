@@ -144,7 +144,7 @@ to determine what they can install. The delay sets the enforcement deadline,
 not when the update is offered. Missing catalogue or hardware evidence does
 not justify guessing a new target.
 
-Macs retain their laptop and server cohorts and the **Cohorts** publication
+Macs retain their laptop and server cohorts and the **Group assignments** publication
 step. For iPhone and iPad, review and publish the stored hardware group from
 **OS updates**. These devices need supervised device enrolment, iOS or iPadOS
 17 or later, and declarative management with reported support. User Enrolment

@@ -622,6 +622,16 @@ test('the acknowledgement reason is bounded by UTF-8 bytes, not characters', () 
   assert.ok('\u00e9'.repeat(2049).length < 4096)
 })
 
+test('deadline times normalise HH:MM to hh:mm:ss and reject invalid values', () => {
+  assert.equal(page.normaliseDeadlineTime('03:00'), '03:00:00')
+  assert.equal(page.normaliseDeadlineTime('17:45:00'), '17:45:00')
+  assert.equal(page.normaliseDeadlineTime('23:59:59'), '23:59:59')
+  assert.equal(page.normaliseDeadlineTime(''), null)
+  assert.equal(page.normaliseDeadlineTime('24:00'), null)
+  assert.equal(page.normaliseDeadlineTime('17:60'), null)
+  assert.equal(page.normaliseDeadlineTime('not-a-time'), null)
+})
+
 function readinessFixture(view, devices = [], laptopBootstrap = {}) {
   return {
     asOf: view.asOf,
@@ -1027,5 +1037,206 @@ test(
       await expect(search).toHaveValue('Servers')
       await expect(reviews).toHaveText(['Review Servers'])
     })
+  },
+)
+
+test(
+  'Mac cohort panels link to Group assignments once resolved and validate deadline time without a default',
+  { timeout: 60_000 },
+  async () => {
+    const view = fixture('view')
+    const grouped = fixture('view-grouped')
+    view.roles[2] = {
+      ...grouped.roles[1],
+      role: 'ios',
+      groups: [],
+      heldDevices: [],
+      storedGroups: [grouped.roles[1].storedGroups[0]],
+    }
+    const readiness = readinessFixture(view)
+    const putBodies = []
+    const web = await preview({
+      preview: { host: '127.0.0.1', port: 0, strictPort: true },
+    })
+    let browser
+    try {
+      const origin = `http://127.0.0.1:${web.httpServer.address().port}`
+      browser = await chromium.launch({
+        headless: true,
+        ...browserLaunchOptions(),
+      })
+      const context = await browser.newContext({
+        serviceWorkers: 'block',
+        viewport: { width: 1440, height: 900 },
+      })
+      await context.route('**/*', async (route) => {
+        const request = route.request()
+        const url = new URL(request.url())
+        if (url.origin !== origin) return route.abort('blockedbyclient')
+        if (!url.pathname.startsWith('/api/')) return route.continue()
+        if (request.method() === 'GET') {
+          if (url.pathname === '/api/v1/session') {
+            const expiresAt = new Date(Date.now() + 300_000).toISOString()
+            return route.fulfill({
+              headers: {
+                'Set-Cookie':
+                  '__Host-brewmdm-csrf=fixture; Path=/; Secure; SameSite=Strict',
+              },
+              json: {
+                authenticated: true,
+                userId: '44444444-4444-4444-8444-444444444444',
+                displayName: 'Fixture administrator',
+                role: 'admin',
+                ownerAuthority: false,
+                capabilities: [
+                  'fleet.read',
+                  'operations.read',
+                  'operations.create',
+                ],
+                scope: 'general',
+                idleExpiresAt: expiresAt,
+                absoluteExpiresAt: expiresAt,
+              },
+            })
+          }
+          if (url.pathname === updateLatestPath)
+            return route.fulfill({ json: view })
+          if (url.pathname === updatePreviewPath)
+            return route.fulfill({ json: readiness })
+          return route.fulfill({ status: 404, json: { error: 'not-found' } })
+        }
+        if (
+          request.method() === 'PUT' &&
+          url.pathname === `${updateLatestPath}/server`
+        ) {
+          putBodies.push(request.postDataJSON())
+          const saved = fixture('set-server')
+          view.roles[1] = saved.cohort
+          return route.fulfill({ json: saved })
+        }
+        if (
+          request.method() === 'POST' &&
+          url.pathname === `${updateLatestPath}/resolutions`
+        ) {
+          view.roles[1] = grouped.roles[1]
+          const resolved = fixture('resolve')
+          resolved.roles[0].role = 'server'
+          return route.fulfill({ json: resolved })
+        }
+        return route.fulfill({ status: 404, json: { error: 'not-found' } })
+      })
+      const consolePage = await context.newPage()
+      consolePage.setDefaultTimeout(10_000)
+      await consolePage.goto(`${origin}/compliance/os-updates`)
+
+      const introLink = consolePage.getByRole('link', {
+        name: 'Group assignments',
+        exact: true,
+      })
+      await expect(introLink).toHaveAttribute(
+        'href',
+        '/devices/groups/assignments',
+      )
+      await expect(
+        consolePage.getByRole('link', { name: 'Cohorts', exact: true }),
+      ).toHaveCount(0)
+
+      await consolePage
+        .getByRole('button', { name: 'Review Laptops', exact: true })
+        .click()
+      const laptopsDrawer = consolePage.getByRole('dialog', {
+        name: 'Laptops',
+        exact: true,
+      })
+      await expect(
+        laptopsDrawer.getByRole('link', {
+          name: 'Group assignments',
+          exact: true,
+        }),
+      ).toHaveAttribute('href', '/devices/groups/assignments')
+      await laptopsDrawer
+        .getByRole('button', { name: 'Close Laptops', exact: true })
+        .click()
+
+      await consolePage
+        .getByRole('button', { name: 'Review iPhone and iPad', exact: true })
+        .click()
+      const iosDrawer = consolePage.getByRole('dialog', {
+        name: 'iPhone and iPad',
+        exact: true,
+      })
+      await expect(
+        iosDrawer.getByRole('link', { name: 'Group assignments', exact: true }),
+      ).toHaveCount(0)
+      await iosDrawer
+        .getByRole('button', { name: 'Close iPhone and iPad', exact: true })
+        .click()
+
+      await consolePage
+        .getByRole('button', { name: 'Review Servers', exact: true })
+        .click()
+      const serversDrawer = consolePage.getByRole('dialog', {
+        name: 'Servers',
+        exact: true,
+      })
+      await expect(
+        serversDrawer.getByRole('link', {
+          name: 'Group assignments',
+          exact: true,
+        }),
+      ).toHaveCount(0)
+
+      const delayInput = serversDrawer.getByLabel('Servers delay (days)')
+      const timeInput = serversDrawer.getByLabel('Servers deadline time')
+      await expect(timeInput).toHaveAttribute('type', 'time')
+      await expect(timeInput).toHaveValue('')
+
+      await delayInput.fill('10')
+      await serversDrawer
+        .getByRole('button', { name: 'Save servers intent', exact: true })
+        .click()
+      await expect(serversDrawer.getByRole('alert')).toContainText(
+        'Choose a device-local deadline time',
+      )
+      await expect(timeInput).toHaveAttribute('aria-invalid', 'true')
+      assert.equal(putBodies.length, 0)
+
+      await timeInput.fill('03:00')
+      await serversDrawer
+        .getByRole('button', { name: 'Save servers intent', exact: true })
+        .click()
+      await expect(serversDrawer.getByRole('status')).toContainText(
+        'Servers intent saved.',
+      )
+      assert.equal(putBodies.length, 1)
+      assert.equal(putBodies[0].deadlineTime, '03:00:00')
+      await expect(timeInput).toHaveValue(/^03:00(?::00)?$/u)
+      await serversDrawer
+        .getByRole('button', { name: 'Close Servers', exact: true })
+        .click()
+
+      await consolePage
+        .getByRole('button', { name: 'Re-resolve now', exact: true })
+        .click()
+      await expect(consolePage.getByRole('status')).toContainText(
+        'Re-resolved.',
+      )
+      await consolePage
+        .getByRole('button', { name: 'Review Servers', exact: true })
+        .click()
+      await expect(serversDrawer).toBeVisible()
+      await expect(
+        serversDrawer.getByRole('link', {
+          name: 'Group assignments',
+          exact: true,
+        }),
+      ).toHaveAttribute('href', '/devices/groups/assignments')
+    } finally {
+      try {
+        await browser?.close()
+      } finally {
+        await web.close()
+      }
+    }
   },
 )
