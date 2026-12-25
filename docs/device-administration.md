@@ -193,6 +193,11 @@ An Owner's agent credential can do all of it. Custom roles cannot hold either ca
    appears when the Mac reports back. Check **Ran as** and **Exit status** before
    you decide whether to retry.
 
+For a failed run, choose **Run again** on its row to request a run on the same
+Mac. Review the confirmation. It queues the current revision, which can differ
+from the revision that failed; the dialog identifies a change in revision.
+The current approval and permission rules still apply.
+
 If you have a receipt but no result, check **Withdrawn Run now requests** for
 a reason the request ended. If it is still pending, check **Script readiness** on the Mac's record.
 A request can wait for an agent update or for someone to sign in. A receipt alone
@@ -413,6 +418,9 @@ version active, the Mac ignores every title for a short time, then the title sta
 recorded before titles could be updated needs a new review.
 
 ### Check rollout and progress
+
+The assignment and effective scope tables show Mac names where available.
+Content digests are shortened in the table and can be copied in full.
 
 To see one Mac, open its device record and select **Software**. **App Auto-Patch** shows whether the Mac is assigned, the
 installed release, the titles it manages, whether it is being withdrawn, and when the Mac last reported. What the Mac has

@@ -17,6 +17,11 @@ for the format and ownership rules, and
 [profile layering](../../mdm-profile-layering.md#selection-and-conflict-rule)
 for how overlapping assignments select a winning claim.
 
+Choose **New configuration** to open the builder. Its **Starting points** offer
+reviewed Mac configurations for FileVault, Firewall, Gatekeeper and Passcode.
+Each opens in its editor for you to review before saving or assigning it.
+The Passcode starting point is a declaration; the others are profiles.
+
 A profile is still a profile when delivered through Declarative Device
 Management (DDM). The server chooses between the imperative command and a
 managed declaration pair from the target, DDM capability and profile host
@@ -142,7 +147,8 @@ re-fetch a declaration revision or profile they already hold.
 releases in Apple's public or managed catalogue, using the members' hardware
 to determine what they can install. The delay sets the enforcement deadline,
 not when the update is offered. Missing catalogue or hardware evidence does
-not justify guessing a new target.
+not justify guessing a new target. Enter a device-local deadline time for each
+intent; the form applies no default time.
 
 Macs retain their laptop and server cohorts and the **Group assignments** publication
 step. For iPhone and iPad, review and publish the stored hardware group from
