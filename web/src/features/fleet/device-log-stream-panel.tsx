@@ -1,5 +1,6 @@
 import {
   Alert,
+  AlertAction,
   AlertDescription,
   AlertTitle,
   Input,
@@ -542,6 +543,28 @@ export function DeviceLogStreamPanel({
           Refresh stream state
         </Button>
       </header>
+
+      {loadError !== null ? (
+        <Alert variant="warn" role="alert">
+          <Icon name="triangle-alert" size={16} />
+          <AlertTitle>Stream state could not be refreshed</AlertTitle>
+          <AlertDescription>
+            {loadError.failure === undefined
+              ? 'The stream state request did not finish. The previously loaded configuration remains shown and may be out of date.'
+              : `${consoleAPIErrorMessage(loadError.failure, 'read')} The previously loaded configuration remains shown and may be out of date.`}
+          </AlertDescription>
+          <AlertAction>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={refreshing || configBusy}
+              onClick={() => refreshConfiguration()}
+            >
+              Try again
+            </Button>
+          </AlertAction>
+        </Alert>
+      ) : null}
 
       <dl
         className="fleet-summary"

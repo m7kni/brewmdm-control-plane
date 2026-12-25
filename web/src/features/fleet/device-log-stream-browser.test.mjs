@@ -491,3 +491,68 @@ test(
     assert.equal(recordQueries.length, 1)
   },
 )
+
+test(
+  'failed refresh after initial load displays a warning alongside cached configuration and clears on retry',
+  timeout,
+  async (t) => {
+    let nextGetStatus = null
+    let currentConfiguration = {
+      state: 'enabled',
+      revision: 3,
+      issuedAt: '2099-01-02T00:00:00Z',
+      expiresAt: '2099-01-02T04:00:00Z',
+    }
+    const { main, streamRequests } = await openAttributes(
+      t,
+      ['fleet.read', 'diagnostics.manage'],
+      {
+        initialConfiguration: currentConfiguration,
+        onGet() {
+          if (nextGetStatus === null) {
+            return (route) =>
+              route.fulfill({ json: { configuration: currentConfiguration } })
+          }
+          const status = nextGetStatus
+          nextGetStatus = null
+          return (route) => route.fulfill({ status, json: {} })
+        },
+      },
+    )
+
+    const summary = main.getByLabel('Device log stream configuration', {
+      exact: true,
+    })
+    await expect(summary).toContainText('Enabled')
+    await expect(summary).toContainText('3')
+    assert.equal(streamRequests.length, 1)
+
+    nextGetStatus = 503
+    await main
+      .getByRole('button', { name: 'Refresh stream state', exact: true })
+      .click()
+
+    const refreshAlert = main
+      .getByRole('alert')
+      .filter({ hasText: /Stream state could not be refreshed/u })
+    await expect(refreshAlert).toBeVisible()
+    await expect(refreshAlert).toContainText(/may be out of date/u)
+    await expect(summary).toContainText('Enabled')
+    await expect(summary).toContainText('3')
+
+    currentConfiguration = {
+      state: 'disabled',
+      revision: 4,
+      issuedAt: '2099-01-02T01:00:00Z',
+      expiresAt: '2099-01-03T01:00:00Z',
+    }
+    await refreshAlert
+      .getByRole('button', { name: 'Try again', exact: true })
+      .click()
+
+    await expect(refreshAlert).toHaveCount(0)
+    await expect(summary).toContainText('Disabled')
+    await expect(summary).toContainText('4')
+    assert.equal(streamRequests.length, 3)
+  },
+)
