@@ -90,7 +90,9 @@ jobs:
         uses: ./.github/actions/go-test-env
       - name: Test the repository-reading packages with the race detector
         env:
-          GATE_TEST_P: "8"
+          # Cap concurrent schema race binaries and Postgres containers at 3 (two waves of 3 for
+          # internal/schema's 6 parts) so ubuntu-24.04 does not OOM while staying inside the 45m limit.
+          GATE_TEST_P: "3"
           TESTCONTAINERS_SESSION_ID: ${{ steps.go-test-env.outputs.testcontainers-session-id }}
         run: just test-go-repo-readers </dev/null
       - name: Run the ADE fixture suites
