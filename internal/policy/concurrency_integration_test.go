@@ -3,11 +3,13 @@ package policy
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
@@ -151,5 +153,121 @@ func TestBootstrapLinearizesAgainstSessionRevocation(t *testing.T) {
 		}
 	default:
 		t.Fatalf("bootstrap/revocation race error = %v", bootstrapErr)
+	}
+}
+
+// policyPauseAfter pauses the first statement matching text right after it
+// returns, while the transaction still holds every lock that statement took.
+type policyPauseAfter struct {
+	text    string
+	once    sync.Once
+	reached chan struct{}
+	release chan struct{}
+	opened  sync.Once
+}
+
+type policyPauseAfterKey struct{}
+
+func newPolicyPauseAfter(text string) *policyPauseAfter {
+	return &policyPauseAfter{text: text, reached: make(chan struct{}), release: make(chan struct{})}
+}
+
+func (p *policyPauseAfter) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	if strings.Contains(data.SQL, p.text) {
+		return context.WithValue(ctx, policyPauseAfterKey{}, true)
+	}
+	return ctx
+}
+
+func (p *policyPauseAfter) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryEndData) {
+	if data.Err != nil || ctx.Value(policyPauseAfterKey{}) != true {
+		return
+	}
+	p.once.Do(func() {
+		close(p.reached)
+		select {
+		case <-p.release:
+		case <-ctx.Done():
+		}
+	})
+}
+
+func (p *policyPauseAfter) open() {
+	p.opened.Do(func() { close(p.release) })
+}
+
+// Regression for #126: two different devices fetching effective policy must not
+// queue behind each other on policy_state or policy_signing_roots. Device A is
+// paused after acquiring both locks; device B must complete within 5 seconds.
+func TestConcurrentEffectiveFetchesDoNotQueueBehindPolicyAndRootLocks(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	harness := startPolicySchema(t)
+	owner := seedPolicyOwner(ctx, t, harness, "owner", "general", true, true)
+	deviceA := seedPolicyEnrollment(ctx, t, harness, owner.userID)
+	deviceB := seedPolicyEnrollment(ctx, t, harness, owner.userID)
+	keys := testWrappingKeyProvider(t)
+	service := NewService(harness.ApplicationPool(), keys, audit.NewPostgresAppender())
+	if _, err := service.Activate(ctx, testActivationRequest(t, owner, 0, "concurrent-fetch-shared", testAuthoringInput(t, protocol.EffectivePolicyAdmissionV2Allowlist))); err != nil {
+		t.Fatal(err)
+	}
+
+	pause := newPolicyPauseAfter("FROM policy_signing_roots")
+	config := harness.ApplicationPool().Config().Copy()
+	config.ConnConfig.Tracer = pause
+	pausedPool, err := pgxpool.NewWithConfig(ctx, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pausedPool.Close)
+
+	type fetchOutcome struct {
+		transport []byte
+		err       error
+	}
+	pausedService := NewService(pausedPool, keys, audit.NewPostgresAppender())
+	doneA := make(chan fetchOutcome, 1)
+	go func() {
+		transport, err := pausedService.Effective(ctx, deviceA.tokenDigest)
+		doneA <- fetchOutcome{transport: transport, err: err}
+	}()
+	drained := false
+	defer func() {
+		pause.open()
+		if !drained {
+			<-doneA
+		}
+	}()
+
+	select {
+	case <-pause.reached:
+	case got := <-doneA:
+		drained = true
+		t.Fatalf("device A Effective() returned before acquiring policy and signing-root locks: err=%v", got.err)
+	case <-ctx.Done():
+		t.Fatalf("device A Effective() did not reach signing-root lock: %v", ctx.Err())
+	}
+
+	fetchCtx, fetchCancel := context.WithTimeout(ctx, 5*time.Second)
+	defer fetchCancel()
+	transportB, err := service.Effective(fetchCtx, deviceB.tokenDigest)
+	if err != nil {
+		t.Fatalf("device B Effective() while device A holds policy and root locks = %v (ctx=%v), want completion within 5s", err, fetchCtx.Err())
+	}
+	decodedB, err := protocol.DecodeEffectivePolicyTransportV2(transportB)
+	if err != nil || decodedB.DeviceID != deviceB.deviceID || decodedB.BaselineRevision != 1 {
+		t.Fatalf("device B decoded bundle = %#v, err=%v", decodedB, err)
+	}
+
+	pause.open()
+	gotA := <-doneA
+	drained = true
+	if gotA.err != nil {
+		t.Fatalf("device A Effective() after release = %v", gotA.err)
+	}
+	decodedA, err := protocol.DecodeEffectivePolicyTransportV2(gotA.transport)
+	if err != nil || decodedA.DeviceID != deviceA.deviceID || decodedA.BaselineRevision != 1 {
+		t.Fatalf("device A decoded bundle = %#v, err=%v", decodedA, err)
 	}
 }
