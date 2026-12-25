@@ -8,6 +8,11 @@ export const documentationHomeHref = `${(
 const controlPlaneDocs = `${documentationHomeHref}brewmdm-control-plane/`
 const appleSetup = `${controlPlaneDocs}guide/self-hosting/apple/`
 
+/** One page or section under the control-plane documentation site. */
+export function controlPlaneDocHref(path: string): string {
+  return `${controlPlaneDocs}${path.replace(/^\/+/u, '')}`
+}
+
 /** One section of the published operator guide, by its heading's anchor. */
 export function operatorGuideHref(section: string): string {
   return `${controlPlaneDocs}operator-guide/#${encodeURIComponent(section)}`
