@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.2](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.1...v0.1.2) (2026-12-25)
+
+
+### Bug Fixes
+
+* **console:** keep the cursor in device search while results load ([#128](https://github.com/m7kni/brewmdm-control-plane/issues/128)) ([ce1c387](https://github.com/m7kni/brewmdm-control-plane/commit/ce1c38703aa8ee40da465bd61909faecdb6f20d8))
+
 ## [0.1.1](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.0...v0.1.1) (2026-12-25)
 
 
