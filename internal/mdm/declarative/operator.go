@@ -31,6 +31,7 @@ import (
 	mdmschema "github.com/m7kni/brewmdm-control-plane/internal/mdm/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/updateenforcement"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/validationtarget"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 )
@@ -206,10 +207,10 @@ func (service *OperatorService) Save(ctx context.Context, session auth.Session, 
 		payloadToStore := withAgentBinaries(request.DeclarationType, request.Payload)
 		declarationClass := request.DeclarationClass
 		if declarationID != uuid.Nil {
-			if err := queries.LockMDMDeclarationManifest(ctx, pgUUID(declarationID)); err != nil {
+			if err := queries.LockMDMDeclarationManifest(ctx, pgconv.ZeroToNullUUID(declarationID)); err != nil {
 				return OperatorResult{}, classifyOperatorMutation(err)
 			}
-			origin, err := queries.GetMDMDeclarationOrigin(ctx, pgUUID(declarationID))
+			origin, err := queries.GetMDMDeclarationOrigin(ctx, pgconv.ZeroToNullUUID(declarationID))
 			if err != nil {
 				return OperatorResult{}, classifyOperatorMutation(err)
 			}
@@ -219,7 +220,7 @@ func (service *OperatorService) Save(ctx context.Context, session auth.Session, 
 			if err := refuseCohortUpdateSource(ctx, tx, declarationID); err != nil {
 				return OperatorResult{}, err
 			}
-			declaration, err := queries.GetMDMDeclarationOperatorRevision(ctx, pgUUID(declarationID))
+			declaration, err := queries.GetMDMDeclarationOperatorRevision(ctx, pgconv.ZeroToNullUUID(declarationID))
 			if errors.Is(err, pgx.ErrNoRows) {
 				return OperatorResult{}, ErrOperatorConflict
 			}
@@ -230,7 +231,7 @@ func (service *OperatorService) Save(ctx context.Context, session auth.Session, 
 				return OperatorResult{}, ErrOperatorConflict
 			}
 			declarationClass = declaration.DeclarationClass
-			current, err := queries.GetMDMDeclarationByID(ctx, pgUUID(declarationID))
+			current, err := queries.GetMDMDeclarationByID(ctx, pgconv.ZeroToNullUUID(declarationID))
 			if err != nil {
 				return OperatorResult{}, ErrOperatorUnavailable
 			}
@@ -254,7 +255,7 @@ func (service *OperatorService) Save(ctx context.Context, session auth.Session, 
 			// A replacement file always makes a new revision, even under the
 			// same metadata, because its Reference names the new bytes.
 			if request.Asset == nil {
-				if _, err := queries.GetMDMDeclarationOperatorRevisionByPayload(ctx, mdmdb.GetMDMDeclarationOperatorRevisionByPayloadParams{DeclarationID: pgUUID(declarationID), Payload: comparisonPayload}); err == nil {
+				if _, err := queries.GetMDMDeclarationOperatorRevisionByPayload(ctx, mdmdb.GetMDMDeclarationOperatorRevisionByPayloadParams{DeclarationID: pgconv.ZeroToNullUUID(declarationID), Payload: comparisonPayload}); err == nil {
 					if !protected.removes {
 						return OperatorResult{}, ErrOperatorConflict
 					}
@@ -262,7 +263,7 @@ func (service *OperatorService) Save(ctx context.Context, session auth.Session, 
 					return OperatorResult{}, ErrOperatorUnavailable
 				}
 			}
-			stored, err := queries.ListMDMDeclarationAssignmentEnrolments(ctx, pgUUID(declarationID))
+			stored, err := queries.ListMDMDeclarationAssignmentEnrolments(ctx, pgconv.ZeroToNullUUID(declarationID))
 			if err != nil {
 				return OperatorResult{}, ErrOperatorUnavailable
 			}
@@ -312,7 +313,7 @@ func (service *OperatorService) Save(ctx context.Context, session auth.Session, 
 		if err != nil {
 			return OperatorResult{}, classifyOperatorMutation(err)
 		}
-		selected, err := queries.GetMDMDeclarationOperatorRevision(ctx, pgUUID(id))
+		selected, err := queries.GetMDMDeclarationOperatorRevision(ctx, pgconv.ZeroToNullUUID(id))
 		if err != nil || !selected.RevisionID.Valid || selected.ServerToken == "" {
 			return OperatorResult{}, ErrOperatorUnavailable
 		}
@@ -395,10 +396,10 @@ func (service *OperatorService) assignmentMutation(ctx context.Context, session 
 	}
 	return service.run(ctx, who, operation, key, receipt, SaveRequest{EnrolmentIDs: []uuid.UUID{enrolment}, deadlineAcknowledgementsPresent: len(acks) > 0}, func(ctx context.Context, tx pgx.Tx, scope *mdmboundary.TargetMutationScope, actor uuid.UUID, now time.Time) (OperatorResult, error) {
 		queries := mdmdb.New(service.pool).WithTx(tx)
-		if err := queries.LockMDMDeclarationManifest(ctx, pgUUID(declaration)); err != nil {
+		if err := queries.LockMDMDeclarationManifest(ctx, pgconv.ZeroToNullUUID(declaration)); err != nil {
 			return OperatorResult{}, classifyOperatorMutation(err)
 		}
-		origin, err := queries.GetMDMDeclarationOrigin(ctx, pgUUID(declaration))
+		origin, err := queries.GetMDMDeclarationOrigin(ctx, pgconv.ZeroToNullUUID(declaration))
 		if err != nil {
 			return OperatorResult{}, classifyOperatorMutation(err)
 		}
@@ -408,7 +409,7 @@ func (service *OperatorService) assignmentMutation(ctx context.Context, session 
 		if err := refuseCohortUpdateSource(ctx, tx, declaration); err != nil {
 			return OperatorResult{}, err
 		}
-		if _, err := queries.GetMDMDeclarationOperatorRevision(ctx, pgUUID(declaration)); errors.Is(err, pgx.ErrNoRows) {
+		if _, err := queries.GetMDMDeclarationOperatorRevision(ctx, pgconv.ZeroToNullUUID(declaration)); errors.Is(err, pgx.ErrNoRows) {
 			return OperatorResult{}, ErrOperatorConflict
 		} else if err != nil {
 			return OperatorResult{}, ErrOperatorUnavailable
@@ -430,13 +431,13 @@ func (service *OperatorService) assignmentMutation(ctx context.Context, session 
 				return OperatorResult{}, classifyOperatorMutation(err)
 			}
 		}
-		_, assignmentErr := queries.GetMDMDeclarationOperatorAssignment(ctx, mdmdb.GetMDMDeclarationOperatorAssignmentParams{DeclarationID: pgUUID(declaration), EnrolmentID: pgUUID(enrolment)})
+		_, assignmentErr := queries.GetMDMDeclarationOperatorAssignment(ctx, mdmdb.GetMDMDeclarationOperatorAssignmentParams{DeclarationID: pgconv.ZeroToNullUUID(declaration), EnrolmentID: pgconv.ZeroToNullUUID(enrolment)})
 		if operation == "assign" {
 			if assignmentErr == nil {
 				// Re-attaching the same settings identity is idempotent, not a
 				// second settings resource. Still run the engine target/guard
 				// checks below; this is not an authority or continuity bypass.
-				stored, err := queries.GetMDMDeclarationByID(ctx, pgUUID(declaration))
+				stored, err := queries.GetMDMDeclarationByID(ctx, pgconv.ZeroToNullUUID(declaration))
 				if err != nil {
 					return OperatorResult{}, classifyOperatorMutation(err)
 				}
@@ -516,7 +517,7 @@ func (service *OperatorService) Enable(ctx context.Context, session auth.Session
 	}
 	return service.run(ctx, who, "enable", key, operatorReceipt{fingerprint: fingerprint}, SaveRequest{EnrolmentIDs: []uuid.UUID{enrolment}}, func(ctx context.Context, tx pgx.Tx, scope *mdmboundary.TargetMutationScope, actor uuid.UUID, _ time.Time) (OperatorResult, error) {
 		queries := mdmdb.New(service.pool).WithTx(tx)
-		if err := queries.LockMDMEnrolmentDeclarationManifest(ctx, pgUUID(enrolment)); err != nil {
+		if err := queries.LockMDMEnrolmentDeclarationManifest(ctx, pgconv.ZeroToNullUUID(enrolment)); err != nil {
 			return OperatorResult{}, ErrOperatorUnavailable
 		}
 		targets, err := lockOperatorTargets(ctx, queries, []uuid.UUID{enrolment})
@@ -535,7 +536,7 @@ func (service *OperatorService) Enable(ctx context.Context, session auth.Session
 		if err := service.requireActor(ctx, tx, who); err != nil {
 			return OperatorResult{}, err
 		}
-		state, stateErr := queries.GetMDMEnrolmentDeclarativeState(ctx, pgUUID(enrolment))
+		state, stateErr := queries.GetMDMEnrolmentDeclarativeState(ctx, pgconv.ZeroToNullUUID(enrolment))
 		newlyEnabled := errors.Is(stateErr, pgx.ErrNoRows)
 		if stateErr != nil && !newlyEnabled {
 			return OperatorResult{}, ErrOperatorUnavailable
@@ -545,11 +546,11 @@ func (service *OperatorService) Enable(ctx context.Context, session auth.Session
 			return OperatorResult{}, classifyOperatorMutation(err)
 		}
 		// Clear the marker before taking the queue lock, as other settlement callers do.
-		missed, err := clearMissedEvaluation(ctx, queries, pgUUID(enrolment))
+		missed, err := clearMissedEvaluation(ctx, queries, pgconv.ZeroToNullUUID(enrolment))
 		if err != nil {
 			return OperatorResult{}, classifyOperatorMutation(err)
 		}
-		manifest, err := queries.GetMDMEnrolmentDeclarationManifest(ctx, pgUUID(enrolment))
+		manifest, err := queries.GetMDMEnrolmentDeclarationManifest(ctx, pgconv.ZeroToNullUUID(enrolment))
 		if err != nil || !validOperatorToken(manifest.DeclarationsToken) {
 			return OperatorResult{}, ErrOperatorUnavailable
 		}
@@ -562,10 +563,10 @@ func (service *OperatorService) Enable(ctx context.Context, session auth.Session
 		if err != nil {
 			return OperatorResult{}, ErrOperatorInvalidRequest
 		}
-		if _, err := queries.LockMDMEnrolmentQueuePosition(ctx, pgUUID(enrolment)); err != nil {
+		if _, err := queries.LockMDMEnrolmentQueuePosition(ctx, pgconv.ZeroToNullUUID(enrolment)); err != nil {
 			return OperatorResult{}, ErrOperatorUnavailable
 		}
-		position, err := queries.NextMDMQueuePosition(ctx, pgUUID(enrolment))
+		position, err := queries.NextMDMQueuePosition(ctx, pgconv.ZeroToNullUUID(enrolment))
 		if err != nil {
 			return OperatorResult{}, ErrOperatorUnavailable
 		}
@@ -574,14 +575,14 @@ func (service *OperatorService) Enable(ctx context.Context, session auth.Session
  VALUES($1,$2,'DeclarativeManagement',$3,$4,$5,$6,$7)`, commandID, commandUUID.String(), rawPayload, requestedAt.Add(mdmcommand.DefaultCommandTTL), actor, authz.OperationsCreate, session.AgentUseID()); err != nil {
 			return OperatorResult{}, classifyOperatorMutation(err)
 		}
-		if err := queries.EnqueueMDMCommandForEnrolment(ctx, mdmdb.EnqueueMDMCommandForEnrolmentParams{QueueID: pgUUID(queueID), EnrolmentID: pgUUID(enrolment), CommandID: pgUUID(commandID), QueuePosition: int64(position)}); err != nil {
+		if err := queries.EnqueueMDMCommandForEnrolment(ctx, mdmdb.EnqueueMDMCommandForEnrolmentParams{QueueID: pgconv.ZeroToNullUUID(queueID), EnrolmentID: pgconv.ZeroToNullUUID(enrolment), CommandID: pgconv.ZeroToNullUUID(commandID), QueuePosition: int64(position)}); err != nil {
 			return OperatorResult{}, classifyOperatorMutation(err)
 		}
-		if err := recordOperatorSyncCoverage(ctx, queries, pgUUID(enrolment), pgUUID(queueID), manifest.DeclarationsToken, newlyEnabled); err != nil {
+		if err := recordOperatorSyncCoverage(ctx, queries, pgconv.ZeroToNullUUID(enrolment), pgconv.ZeroToNullUUID(queueID), manifest.DeclarationsToken, newlyEnabled); err != nil {
 			return OperatorResult{}, classifyOperatorMutation(err)
 		}
 		// Settle after the explicit command has its original queue position.
-		if err := queueManifestSync(ctx, queries, pgUUID(enrolment), missed); err != nil {
+		if err := queueManifestSync(ctx, queries, pgconv.ZeroToNullUUID(enrolment), missed); err != nil {
 			return OperatorResult{}, classifyOperatorMutation(err)
 		}
 		entry, err := audit.NewMDMDeclarativeEnablementRequested(actor.String(), enrolment.String(), commandUUID.String(), manifest.DeclarationsToken, newlyEnabled, requestedAt)
@@ -636,7 +637,7 @@ func queueManifestSync(ctx context.Context, queries *mdmdb.Queries, enrolmentID 
 // its first activation after a confirmed CheckOut. Otherwise it does nothing.
 // The caller's transaction holds the enrolment's check-in.
 func QueueOwedSyncTx(ctx context.Context, tx pgx.Tx, enrolmentID uuid.UUID) error {
-	return queueManifestSync(ctx, mdmdb.New(tx), pgUUID(enrolmentID), false)
+	return queueManifestSync(ctx, mdmdb.New(tx), pgconv.ZeroToNullUUID(enrolmentID), false)
 }
 
 func (service *OperatorService) Sync(ctx context.Context, session auth.Session, enrolmentID, key string) (OperatorResult, error) {
@@ -697,7 +698,7 @@ func (service *OperatorService) runSync(ctx context.Context, actor, sessionID, e
 
 		// Sync and every declaration mutation serialize on this enrolment lock.
 		// Keep the manifest lock before the target row lock to preserve the global order.
-		if err := queries.LockMDMEnrolmentDeclarationManifest(ctx, pgUUID(enrolment)); err != nil {
+		if err := queries.LockMDMEnrolmentDeclarationManifest(ctx, pgconv.ZeroToNullUUID(enrolment)); err != nil {
 			return ErrOperatorUnavailable
 		}
 		targets, err := lockOperatorTargets(ctx, queries, []uuid.UUID{enrolment})
@@ -719,12 +720,12 @@ func (service *OperatorService) runSync(ctx context.Context, actor, sessionID, e
 		if err := mdmschema.ValidateKey(mdmschema.FamilyCommand, "DeclarativeManagement", "Data", target); err != nil {
 			return ErrOperatorInvalidRequest
 		}
-		if _, err := queries.GetMDMEnrolmentDeclarativeState(ctx, pgUUID(enrolment)); errors.Is(err, pgx.ErrNoRows) {
+		if _, err := queries.GetMDMEnrolmentDeclarativeState(ctx, pgconv.ZeroToNullUUID(enrolment)); errors.Is(err, pgx.ErrNoRows) {
 			return ErrOperatorConflict
 		} else if err != nil {
 			return ErrOperatorUnavailable
 		}
-		manifest, err := queries.GetMDMEnrolmentDeclarationManifest(ctx, pgUUID(enrolment))
+		manifest, err := queries.GetMDMEnrolmentDeclarationManifest(ctx, pgconv.ZeroToNullUUID(enrolment))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrOperatorUnavailable
 		}
@@ -740,10 +741,10 @@ func (service *OperatorService) runSync(ctx context.Context, actor, sessionID, e
 		if err != nil {
 			return ErrOperatorInvalidRequest
 		}
-		if _, err := queries.LockMDMEnrolmentQueuePosition(ctx, pgUUID(enrolment)); err != nil {
+		if _, err := queries.LockMDMEnrolmentQueuePosition(ctx, pgconv.ZeroToNullUUID(enrolment)); err != nil {
 			return ErrOperatorUnavailable
 		}
-		position, err := queries.NextMDMQueuePosition(ctx, pgUUID(enrolment))
+		position, err := queries.NextMDMQueuePosition(ctx, pgconv.ZeroToNullUUID(enrolment))
 		if err != nil {
 			return ErrOperatorUnavailable
 		}
@@ -752,10 +753,10 @@ func (service *OperatorService) runSync(ctx context.Context, actor, sessionID, e
  VALUES($1,$2,'DeclarativeManagement',$3,$4,$5,$6,$7)`, commandID, commandUUID.String(), rawPayload, requestedAt.Add(mdmcommand.DefaultCommandTTL), actor, authz.MDMRemoteOperations, auth.AdmittedUse(ctx)); err != nil {
 			return classifyOperatorMutation(err)
 		}
-		if err := queries.EnqueueMDMCommandForEnrolment(ctx, mdmdb.EnqueueMDMCommandForEnrolmentParams{QueueID: pgUUID(queueID), EnrolmentID: pgUUID(enrolment), CommandID: pgUUID(commandID), QueuePosition: int64(position)}); err != nil {
+		if err := queries.EnqueueMDMCommandForEnrolment(ctx, mdmdb.EnqueueMDMCommandForEnrolmentParams{QueueID: pgconv.ZeroToNullUUID(queueID), EnrolmentID: pgconv.ZeroToNullUUID(enrolment), CommandID: pgconv.ZeroToNullUUID(commandID), QueuePosition: int64(position)}); err != nil {
 			return classifyOperatorMutation(err)
 		}
-		if err := recordOperatorSyncCoverage(ctx, queries, pgUUID(enrolment), pgUUID(queueID), manifest.DeclarationsToken, false); err != nil {
+		if err := recordOperatorSyncCoverage(ctx, queries, pgconv.ZeroToNullUUID(enrolment), pgconv.ZeroToNullUUID(queueID), manifest.DeclarationsToken, false); err != nil {
 			return classifyOperatorMutation(err)
 		}
 		entry, err := audit.NewMDMDeclarativeSyncRequested(actor.String(), enrolment.String(), commandUUID.String(), manifest.DeclarationsToken, requestedAt)
@@ -777,8 +778,8 @@ func (service *OperatorService) runSync(ctx context.Context, actor, sessionID, e
 		}
 		result = OperatorResult{Status: 202, Body: body}
 		if err := queries.CreateMDMDeclarationOperatorReceipt(ctx, mdmdb.CreateMDMDeclarationOperatorReceiptParams{
-			IdempotencyDigest: digest[:], ActorUserID: pgUUID(actor), Operation: "sync", RequestFingerprint: fingerprint[:],
-			ResponseStatus: 202, ResponseJson: append([]byte(nil), body...), CreatedAt: operatorPGTime(requestedAt),
+			IdempotencyDigest: digest[:], ActorUserID: pgconv.ZeroToNullUUID(actor), Operation: "sync", RequestFingerprint: fingerprint[:],
+			ResponseStatus: 202, ResponseJson: append([]byte(nil), body...), CreatedAt: pgconv.Timestamptz(requestedAt.UTC()),
 		}); err != nil {
 			return ErrOperatorUnavailable
 		}
@@ -926,8 +927,8 @@ func (service *OperatorService) run(ctx context.Context, who operatorActor, oper
 			}
 		}
 		if err := queries.CreateMDMDeclarationOperatorReceipt(ctx, mdmdb.CreateMDMDeclarationOperatorReceiptParams{
-			IdempotencyDigest: digest[:], ActorUserID: pgUUID(actor), Operation: operation, RequestFingerprint: fingerprint[:],
-			ResponseStatus: responseStatus, ResponseJson: append([]byte(nil), result.Body...), CreatedAt: operatorPGTime(now),
+			IdempotencyDigest: digest[:], ActorUserID: pgconv.ZeroToNullUUID(actor), Operation: operation, RequestFingerprint: fingerprint[:],
+			ResponseStatus: responseStatus, ResponseJson: append([]byte(nil), result.Body...), CreatedAt: pgconv.Timestamptz(now.UTC()),
 		}); err != nil {
 			return err
 		}
@@ -1075,14 +1076,14 @@ func lockOperatorTargets(ctx context.Context, queries *mdmdb.Queries, ids []uuid
 	sort.Slice(ordered, func(left, right int) bool { return bytes.Compare(ordered[left][:], ordered[right][:]) < 0 })
 	result := make(map[uuid.UUID]mdmschema.Target, len(ordered))
 	for _, id := range ordered {
-		_, err := queries.LockMDMEnrolmentTargetForUpdate(ctx, pgUUID(id))
+		_, err := queries.LockMDMEnrolmentTargetForUpdate(ctx, pgconv.ZeroToNullUUID(id))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrOperatorConflict
 		}
 		if err != nil {
 			return nil, ErrOperatorUnavailable
 		}
-		row, err := queries.GetMDMProfileDeliveryTarget(ctx, pgUUID(id))
+		row, err := queries.GetMDMProfileDeliveryTarget(ctx, pgconv.ZeroToNullUUID(id))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrOperatorConflict
 		}
@@ -1108,7 +1109,7 @@ func lockOperatorManifests(ctx context.Context, queries *mdmdb.Queries, ids []uu
 		if index > 0 && id == ordered[index-1] {
 			continue
 		}
-		if err := queries.LockMDMEnrolmentDeclarationManifest(ctx, pgUUID(id)); err != nil {
+		if err := queries.LockMDMEnrolmentDeclarationManifest(ctx, pgconv.ZeroToNullUUID(id)); err != nil {
 			return ErrOperatorUnavailable
 		}
 	}
@@ -1336,10 +1337,6 @@ func fromPGUUIDValue(value pgtype.UUID) uuid.UUID {
 		return uuid.Nil
 	}
 	return uuid.UUID(value.Bytes)
-}
-
-func operatorPGTime(value time.Time) pgtype.Timestamptz {
-	return pgtype.Timestamptz{Time: value.UTC(), Valid: true}
 }
 
 func classifyOperatorAuthority(err error) error {

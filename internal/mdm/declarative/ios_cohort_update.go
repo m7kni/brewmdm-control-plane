@@ -13,6 +13,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/statusfacts"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/updateenforcement"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 )
 
@@ -23,7 +24,7 @@ const iosUpdateActivationSuffix = ".activation"
 // for both parts of the mobile update. DDM enablement alone isn't evidence of
 // support for a particular declaration.
 func IOSUpdateCapabilityRefusalTx(ctx context.Context, tx pgx.Tx, enrolment uuid.UUID) (string, error) {
-	raw, err := mdmdb.New(tx).GetMDMEnrolmentDeclarativeCapabilities(ctx, pgUUID(enrolment))
+	raw, err := mdmdb.New(tx).GetMDMEnrolmentDeclarativeCapabilities(ctx, pgconv.ZeroToNullUUID(enrolment))
 	if err != nil {
 		return "", err
 	}

@@ -17,6 +17,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/builderread"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/statusfacts"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 )
@@ -58,7 +59,7 @@ func effectiveAppReferences(ctx context.Context, tx pgx.Tx, enrolment, install u
 		return nil, err
 	}
 	queries := mdmdb.New(tx)
-	basis, err := readServedEligibility(ctx, queries, pgUUID(enrolment))
+	basis, err := readServedEligibility(ctx, queries, pgconv.ZeroToNullUUID(enrolment))
 	if err != nil {
 		return nil, err
 	}
@@ -67,7 +68,7 @@ func effectiveAppReferences(ctx context.Context, tx pgx.Tx, enrolment, install u
 	}
 	// The metadata checks are not enough: the ordinary asset has to survive
 	// the same capability and platform filters as the device's manifest.
-	eligible, err := eligibleRows(ctx, queries, pgUUID(enrolment), basis)
+	eligible, err := eligibleRows(ctx, queries, pgconv.ZeroToNullUUID(enrolment), basis)
 	if err != nil {
 		return nil, err
 	}
@@ -136,7 +137,7 @@ func (engine *PostgresEngine) managedAppReferenceItem(ctx context.Context, reque
 		if !owned {
 			return Response{}, ErrDeclarationNotFound
 		}
-		row, err := servedRow(ctx, queries, pgUUID(request.EnrolmentID), identifier)
+		row, err := servedRow(ctx, queries, pgconv.ZeroToNullUUID(request.EnrolmentID), identifier)
 		if err != nil {
 			return Response{}, err
 		}
@@ -221,7 +222,7 @@ func (engine *PostgresEngine) ReconcileManagedAppReferencesTx(ctx context.Contex
 		var affected []pgtype.UUID
 		_, err = engine.saveTx(ctx, tx, SaveRequest{DeclarationID: app.Declaration, DeclarationClass: "configuration", DeclarationType: managedAppDeclarationType, Identifier: identifier, Payload: next, managedApp: true, deferredManifests: &affected}, scope)
 		if err == nil {
-			err = engine.finishPackagePairManifest(ctx, mdmdb.New(tx), pgUUID(enrolment), identifier, ErrManagedAppUnavailable)
+			err = engine.finishPackagePairManifest(ctx, mdmdb.New(tx), pgconv.ZeroToNullUUID(enrolment), identifier, ErrManagedAppUnavailable)
 		}
 		if errors.Is(err, ErrManagedAppUnavailable) || errors.Is(err, errDeclarationValidation) || errors.Is(err, errEligibilityUnavailable) {
 			_, err = tx.Exec(ctx, `ROLLBACK TO SAVEPOINT managed_app_references`)

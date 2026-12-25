@@ -11,6 +11,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/updateenforcement"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/validationtarget"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 )
 
@@ -174,7 +175,7 @@ func reconcileStandingDeclarations(ctx context.Context, queries *mdmdb.Queries, 
 				continue
 			}
 			if added, err := queries.CreateMDMStandingDeclarationAssignment(ctx, mdmdb.CreateMDMStandingDeclarationAssignmentParams{
-				ID: pgUUID(uuid.New()), DeclarationID: claim.DeclarationID, EnrolmentID: enrolmentID, StandingAssignmentID: desired,
+				ID: pgconv.ZeroToNullUUID(uuid.New()), DeclarationID: claim.DeclarationID, EnrolmentID: enrolmentID, StandingAssignmentID: desired,
 			}); err != nil {
 				return false, err
 			} else if added > 0 {

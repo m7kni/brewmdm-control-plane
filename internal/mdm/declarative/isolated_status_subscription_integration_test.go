@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 )
@@ -133,14 +134,14 @@ func TestIsolatedAppleTestStatusSubscription(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		revision := pgUUID(uuid.New())
+		revision := pgconv.ZeroToNullUUID(uuid.New())
 		if _, err := q.CreateMDMDeclarationRevision(ctx, mdmdb.CreateMDMDeclarationRevisionParams{ID: revision, DeclarationID: declaration.ID, Payload: configuration}); err != nil {
 			return err
 		}
 		if _, err := q.SetMDMDeclarationCurrentRevision(ctx, mdmdb.SetMDMDeclarationCurrentRevisionParams{DeclarationID: declaration.ID, RevisionID: revision}); err != nil {
 			return err
 		}
-		return evaluateManifest(ctx, q, pgUUID(isolatedID), false)
+		return evaluateManifest(ctx, q, pgconv.ZeroToNullUUID(isolatedID), false)
 	}); err != nil {
 		t.Fatalf("seed isolated subscription revision: %v", err)
 	}
@@ -149,7 +150,7 @@ func TestIsolatedAppleTestStatusSubscription(t *testing.T) {
 	serve(isolated(endpointStatus, `{"StatusItems":{"test":`+values+`},"Errors":[]}`))
 	readTestFacts := func(id uuid.UUID) []byte {
 		t.Helper()
-		rows, err := queries.ListMDMDeclarativeReadStatusFacts(ctx, mdmdb.ListMDMDeclarativeReadStatusFactsParams{EnrolmentID: pgUUID(id), MaximumItems: 32})
+		rows, err := queries.ListMDMDeclarativeReadStatusFacts(ctx, mdmdb.ListMDMDeclarativeReadStatusFactsParams{EnrolmentID: pgconv.ZeroToNullUUID(id), MaximumItems: 32})
 		if err != nil {
 			t.Fatal(err)
 		}

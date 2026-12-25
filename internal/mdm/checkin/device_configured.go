@@ -14,6 +14,7 @@ import (
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/command"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/userenrollment"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 	"github.com/micromdm/plist"
 )
@@ -247,7 +248,7 @@ func enqueueDeviceConfiguredTx(ctx context.Context, tx pgx.Tx, enrolment uuid.UU
 	if err = commandorigin.Insert(ctx, tx, commandorigin.Automatic("setup release"), commandID, commandUUID.String(), deviceConfiguredRequestType, body, now.Add(deviceConfiguredTTL)); err != nil {
 		return uuid.Nil, err
 	}
-	if err = queries.EnqueueMDMCommandForEnrolment(ctx, mdmdb.EnqueueMDMCommandForEnrolmentParams{QueueID: pgUUID(uuid.New()), EnrolmentID: id, CommandID: pgUUID(commandID), QueuePosition: int64(position)}); err != nil {
+	if err = queries.EnqueueMDMCommandForEnrolment(ctx, mdmdb.EnqueueMDMCommandForEnrolmentParams{QueueID: pgconv.UUID(uuid.New()), EnrolmentID: id, CommandID: pgconv.UUID(commandID), QueuePosition: int64(position)}); err != nil {
 		return uuid.Nil, err
 	}
 	if err = mdmboundary.CloseActivationLockHold(ctx, tx, enrolment); err != nil {

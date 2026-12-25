@@ -26,6 +26,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/statusfacts"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/validationtarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/obs"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 )
@@ -151,7 +152,7 @@ func (engine *PostgresEngine) manifestAttempt(ctx context.Context, enrolmentID u
 			}
 		}
 		queries := mdmdb.New(engine.pool).WithTx(tx)
-		row, err := queries.GetMDMEnrolmentDeclarationManifest(ctx, pgUUID(enrolmentID))
+		row, err := queries.GetMDMEnrolmentDeclarationManifest(ctx, pgconv.ZeroToNullUUID(enrolmentID))
 		if err != nil {
 			return err
 		}
@@ -160,7 +161,7 @@ func (engine *PostgresEngine) manifestAttempt(ctx context.Context, enrolmentID u
 		// change, a newer pinned schema. A stored manifest that no longer
 		// matches the evaluation is recomputed before the device sees it. With
 		// nothing to judge against, the last evaluated manifest stands.
-		current, err := currentManifest(ctx, queries, pgUUID(enrolmentID))
+		current, err := currentManifest(ctx, queries, pgconv.ZeroToNullUUID(enrolmentID))
 		if err != nil && !errors.Is(err, errEligibilityUnavailable) {
 			return err
 		}
@@ -171,13 +172,13 @@ func (engine *PostgresEngine) manifestAttempt(ctx context.Context, enrolmentID u
 			}
 			stale = !refreshed
 			if stale {
-				pending, err := queries.GetMDMAutomaticDeclarativeSync(ctx, pgUUID(enrolmentID))
+				pending, err := queries.GetMDMAutomaticDeclarativeSync(ctx, pgconv.ZeroToNullUUID(enrolmentID))
 				if err != nil {
 					return err
 				}
 				generation = pending.AuthenticationGeneration
 			}
-			if row, err = queries.GetMDMEnrolmentDeclarationManifest(ctx, pgUUID(enrolmentID)); err != nil {
+			if row, err = queries.GetMDMEnrolmentDeclarationManifest(ctx, pgconv.ZeroToNullUUID(enrolmentID)); err != nil {
 				return err
 			}
 		}
@@ -226,7 +227,7 @@ func (engine *PostgresEngine) recordMissedEvaluation(ctx context.Context, enrolm
 		if _, err := tx.Exec(ctx, targetLockTimeout); err != nil {
 			return err
 		}
-		n, err := mdmdb.New(tx).MarkMDMDeclarationManifestStaleAnswer(ctx, mdmdb.MarkMDMDeclarationManifestStaleAnswerParams{EnrolmentID: pgUUID(enrolmentID), AuthenticationGeneration: generation})
+		n, err := mdmdb.New(tx).MarkMDMDeclarationManifestStaleAnswer(ctx, mdmdb.MarkMDMDeclarationManifestStaleAnswerParams{EnrolmentID: pgconv.ZeroToNullUUID(enrolmentID), AuthenticationGeneration: generation})
 		if err != nil {
 			return err
 		}
@@ -257,13 +258,13 @@ func currentManifest(ctx context.Context, queries *mdmdb.Queries, enrolmentID pg
 // further synchronisation, so a missed evaluation is cleared without one.
 func (engine *PostgresEngine) refreshManifest(ctx context.Context, tx pgx.Tx, enrolmentID uuid.UUID, takeScope bool) (bool, error) {
 	store := func(queries *mdmdb.Queries) error {
-		if err := storeManifest(ctx, queries, pgUUID(enrolmentID), engine.statusSubscriptionsEnabled); err != nil {
+		if err := storeManifest(ctx, queries, pgconv.ZeroToNullUUID(enrolmentID), engine.statusSubscriptionsEnabled); err != nil {
 			return err
 		}
-		if _, err := clearMissedEvaluation(ctx, queries, pgUUID(enrolmentID)); err != nil {
+		if _, err := clearMissedEvaluation(ctx, queries, pgconv.ZeroToNullUUID(enrolmentID)); err != nil {
 			return err
 		}
-		return queries.ObserveMDMAutomaticDeclarativeSync(ctx, pgUUID(enrolmentID))
+		return queries.ObserveMDMAutomaticDeclarativeSync(ctx, pgconv.ZeroToNullUUID(enrolmentID))
 	}
 	if !takeScope {
 		err := store(mdmdb.New(engine.pool).WithTx(tx))
@@ -317,7 +318,7 @@ func (engine *PostgresEngine) payloadResponse(ctx context.Context, request Reque
 	var customType string
 	var appReferences bool
 	err := storepkg.WithTx(ctx, engine.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-		row, err := servedRow(ctx, mdmdb.New(tx), pgUUID(request.EnrolmentID), identifier)
+		row, err := servedRow(ctx, mdmdb.New(tx), pgconv.ZeroToNullUUID(request.EnrolmentID), identifier)
 		if errors.Is(err, errPrivateBetaDeclaration) && class == row.DeclarationClass {
 			privateBetaToken = row.ServerToken
 			return nil
@@ -426,7 +427,7 @@ func (engine *PostgresEngine) renderOrdinaryDeclaration(ctx context.Context, tx 
 
 func (engine *PostgresEngine) ordinaryCustomPayload(ctx context.Context, request Request, class, identifier, kind string) (Response, error) {
 	return engine.withDeclarationVariableFence(ctx, request, false, func(ctx context.Context, tx pgx.Tx, queries *mdmdb.Queries, fence *declarationVariableFence) (Response, error) {
-		row, err := servedRow(ctx, queries, pgUUID(request.EnrolmentID), identifier)
+		row, err := servedRow(ctx, queries, pgconv.ZeroToNullUUID(request.EnrolmentID), identifier)
 		if errors.Is(err, errPrivateBetaDeclaration) {
 			return Response{}, ErrDeclarationNotFound
 		}
@@ -453,7 +454,7 @@ func (engine *PostgresEngine) ordinaryCustomPayload(ctx context.Context, request
 
 func (engine *PostgresEngine) protectedPayload(ctx context.Context, request Request, class, identifier string) (Response, error) {
 	return engine.withDeclarationVariableFence(ctx, request, true, func(ctx context.Context, tx pgx.Tx, queries *mdmdb.Queries, fence *declarationVariableFence) (Response, error) {
-		row, err := servedRow(ctx, queries, pgUUID(request.EnrolmentID), identifier)
+		row, err := servedRow(ctx, queries, pgconv.ZeroToNullUUID(request.EnrolmentID), identifier)
 		if err != nil {
 			return Response{}, err
 		}
@@ -515,7 +516,7 @@ func declarationReadSigner(request Request, requireIssued, unsigned bool) (decla
 	digest := sha256.Sum256(der)
 	channel := request.Channel
 	return declarationSigner{certificate, mdmdb.GetMDMDeclarationStatusSignerParams{
-		EnrolmentID: pgUUID(request.EnrolmentID), NormalisedID: channel.NormalisedID, DeviceChannelID: channel.DeviceChannelID,
+		EnrolmentID: pgconv.ZeroToNullUUID(request.EnrolmentID), NormalisedID: channel.NormalisedID, DeviceChannelID: channel.DeviceChannelID,
 		UserChannelID: pgtype.Text{String: channel.UserChannelID, Valid: channel.UserChannelID != ""}, EnrolmentType: channel.Type,
 		CertificateSha256: digest[:], CertificateDer: der, RequireIssuedIdentity: requireIssued,
 	}}, nil
@@ -760,7 +761,7 @@ func (engine *PostgresEngine) status(ctx context.Context, input statusIngestion)
 		return errors.New("declarative status signer witness is invalid")
 	}
 	digest := sha256.Sum256(request.SignerCertificateDER)
-	signer := mdmdb.GetMDMDeclarationStatusSignerParams{EnrolmentID: pgUUID(enrolmentID), NormalisedID: request.Channel.NormalisedID, DeviceChannelID: request.Channel.DeviceChannelID, UserChannelID: pgtype.Text{String: request.Channel.UserChannelID, Valid: request.Channel.UserChannelID != ""}, EnrolmentType: request.Channel.Type, CertificateSha256: digest[:], CertificateDer: request.SignerCertificateDER, RequireIssuedIdentity: request.RequireIssuedIdentity}
+	signer := mdmdb.GetMDMDeclarationStatusSignerParams{EnrolmentID: pgconv.ZeroToNullUUID(enrolmentID), NormalisedID: request.Channel.NormalisedID, DeviceChannelID: request.Channel.DeviceChannelID, UserChannelID: pgtype.Text{String: request.Channel.UserChannelID, Valid: request.Channel.UserChannelID != ""}, EnrolmentType: request.Channel.Type, CertificateSha256: digest[:], CertificateDer: request.SignerCertificateDER, RequireIssuedIdentity: request.RequireIssuedIdentity}
 	if engine == nil || engine.pool == nil {
 		return errors.New("declarative store is unavailable")
 	}
@@ -806,28 +807,28 @@ func (engine *PostgresEngine) status(ctx context.Context, input statusIngestion)
 			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM mdm_declaration_status_facts capability WHERE capability.enrolment_id=$1 AND capability.path='management.client-capabilities' AND `+statusfacts.CurrentGenerationFactPredicate("capability")+`)`, enrolmentID).Scan(&capabilitiesCurrent); err != nil {
 				return err
 			}
-			modelState, stateErr := queries.GetMDMDeclarationStatusModelTargetState(ctx, pgUUID(enrolmentID))
+			modelState, stateErr := queries.GetMDMDeclarationStatusModelTargetState(ctx, pgconv.ZeroToNullUUID(enrolmentID))
 			if stateErr != nil && !errors.Is(stateErr, pgx.ErrNoRows) {
 				return stateErr
 			}
 			modelErrors := append([]string{}, modelState.ModelTargetErrorPaths...)
 			previousModelPaths := []string{}
 			if projection.FullReport || !modelState.LastAppliedReportID.Valid {
-				if err := tx.QueryRow(ctx, `SELECT COALESCE(array_agg(fact.path),ARRAY[]::text[]) FROM mdm_declaration_status_facts fact JOIN mdm_declaration_status_reports report ON report.id=fact.report_id AND report.enrolment_id=fact.enrolment_id WHERE fact.enrolment_id=$1 AND report.authentication_generation = $2::uuid AND `+statusfacts.CurrentGenerationFactPredicate("fact")+` AND fact.path IN ('device.model.family','device.model.identifier','device.operating-system.family','device.operating-system.version')`, pgUUID(enrolmentID), generation).Scan(&previousModelPaths); err != nil {
+				if err := tx.QueryRow(ctx, `SELECT COALESCE(array_agg(fact.path),ARRAY[]::text[]) FROM mdm_declaration_status_facts fact JOIN mdm_declaration_status_reports report ON report.id=fact.report_id AND report.enrolment_id=fact.enrolment_id WHERE fact.enrolment_id=$1 AND report.authentication_generation = $2::uuid AND `+statusfacts.CurrentGenerationFactPredicate("fact")+` AND fact.path IN ('device.model.family','device.model.identifier','device.operating-system.family','device.operating-system.version')`, pgconv.ZeroToNullUUID(enrolmentID), generation).Scan(&previousModelPaths); err != nil {
 					return err
 				}
 			}
 			if !modelState.LastAppliedReportID.Valid {
 				modelErrors = uniqueSorted(append(modelErrors, previousModelPaths...))
 			}
-			firstReport, err := queries.InsertMDMDeclarationStatusFirstReport(ctx, mdmdb.InsertMDMDeclarationStatusFirstReportParams{ID: pgUUID(uuid.New()), EnrolmentID: pgUUID(enrolmentID), Report: append([]byte(nil), report...), AuthenticationGeneration: generation})
+			firstReport, err := queries.InsertMDMDeclarationStatusFirstReport(ctx, mdmdb.InsertMDMDeclarationStatusFirstReportParams{ID: pgconv.ZeroToNullUUID(uuid.New()), EnrolmentID: pgconv.ZeroToNullUUID(enrolmentID), Report: append([]byte(nil), report...), AuthenticationGeneration: generation})
 			conflicted := errors.Is(err, pgx.ErrNoRows)
 			if conflicted {
-				id, lookupErr := queries.GetMDMDeclarationStatusReportIDByDigest(ctx, mdmdb.GetMDMDeclarationStatusReportIDByDigestParams{EnrolmentID: pgUUID(enrolmentID), Report: append([]byte(nil), report...), AuthenticationGeneration: generation})
+				id, lookupErr := queries.GetMDMDeclarationStatusReportIDByDigest(ctx, mdmdb.GetMDMDeclarationStatusReportIDByDigestParams{EnrolmentID: pgconv.ZeroToNullUUID(enrolmentID), Report: append([]byte(nil), report...), AuthenticationGeneration: generation})
 				if lookupErr != nil {
 					return lookupErr
 				}
-				previous, readErr := queries.GetMDMDeclarationStatusReportProvenance(ctx, mdmdb.GetMDMDeclarationStatusReportProvenanceParams{ID: id, EnrolmentID: pgUUID(enrolmentID)})
+				previous, readErr := queries.GetMDMDeclarationStatusReportProvenance(ctx, mdmdb.GetMDMDeclarationStatusReportProvenanceParams{ID: id, EnrolmentID: pgconv.ZeroToNullUUID(enrolmentID)})
 				if readErr != nil {
 					return readErr
 				}
@@ -878,7 +879,7 @@ func (engine *PostgresEngine) status(ctx context.Context, input statusIngestion)
 					priorRelease = schema.Apple27_3OrLater(target)
 				}
 				modelErrors = resolveModelTargetErrors(modelErrors, projection)
-				if err := applyStatusProjection(ctx, queries, pgUUID(enrolmentID), reportID, observedAt, projection); err != nil {
+				if err := applyStatusProjection(ctx, queries, pgconv.ZeroToNullUUID(enrolmentID), reportID, observedAt, projection); err != nil {
 					return err
 				}
 				// Certificate inventory keeps the parsed DER the typed projection
@@ -888,7 +889,7 @@ func (engine *PostgresEngine) status(ctx context.Context, input statusIngestion)
 				}
 				var typedTarget schema.Target
 				readTypedTarget := func() (schema.Target, error) {
-					row, err := queries.GetMDMDeclarationManifestTarget(ctx, pgUUID(enrolmentID))
+					row, err := queries.GetMDMDeclarationManifestTarget(ctx, pgconv.ZeroToNullUUID(enrolmentID))
 					if errors.Is(err, pgx.ErrNoRows) {
 						return schema.Target{}, nil
 					}
@@ -900,7 +901,7 @@ func (engine *PostgresEngine) status(ctx context.Context, input statusIngestion)
 						return err
 					}
 				}
-				if err := recordDDMModelTarget(ctx, tx, queries, pgUUID(enrolmentID), generation, reportID, !conflicted, observedAt, projection, previousModelPaths, modelErrors); err != nil {
+				if err := recordDDMModelTarget(ctx, tx, queries, pgconv.ZeroToNullUUID(enrolmentID), generation, reportID, !conflicted, observedAt, projection, previousModelPaths, modelErrors); err != nil {
 					return err
 				}
 				if engine.statusSubscriptionsEnabled {
@@ -968,7 +969,7 @@ func (engine *PostgresEngine) status(ctx context.Context, input statusIngestion)
 					if err != nil {
 						return err
 					}
-					if err := queries.UpsertMDMEnrolmentDeviceFacts(ctx, mdmdb.UpsertMDMEnrolmentDeviceFactsParams{EnrolmentID: pgUUID(enrolmentID), ProjectionVersion: statusfacts.CurrentSchemaVersion, DeviceFacts: encoded, LastAppliedReportID: reportID, UpdatedAt: observedAt, AuthenticationGeneration: generation}); err != nil {
+					if err := queries.UpsertMDMEnrolmentDeviceFacts(ctx, mdmdb.UpsertMDMEnrolmentDeviceFactsParams{EnrolmentID: pgconv.ZeroToNullUUID(enrolmentID), ProjectionVersion: statusfacts.CurrentSchemaVersion, DeviceFacts: encoded, LastAppliedReportID: reportID, UpdatedAt: observedAt, AuthenticationGeneration: generation}); err != nil {
 						return err
 					}
 				}
@@ -980,12 +981,12 @@ func (engine *PostgresEngine) status(ctx context.Context, input statusIngestion)
 					}
 					recompute = schema.Apple27_3OrLater(target) != priorRelease
 				}
-				if err := applyBatteryStatus(ctx, queries, pgUUID(enrolmentID), reportID, observedAt, projection); err != nil {
+				if err := applyBatteryStatus(ctx, queries, pgconv.ZeroToNullUUID(enrolmentID), reportID, observedAt, projection); err != nil {
 					return err
 				}
 				if capabilities, ok := projection.CapabilityFact(); ok {
 					capabilitiesObserved = true
-					changed, err := queries.UpdateMDMEnrolmentDeclarativeCapabilities(ctx, mdmdb.UpdateMDMEnrolmentDeclarativeCapabilitiesParams{ID: pgUUID(enrolmentID), DdmClientCapabilities: capabilities, UpdatedAt: observedAt})
+					changed, err := queries.UpdateMDMEnrolmentDeclarativeCapabilities(ctx, mdmdb.UpdateMDMEnrolmentDeclarativeCapabilitiesParams{ID: pgconv.ZeroToNullUUID(enrolmentID), DdmClientCapabilities: capabilities, UpdatedAt: observedAt})
 					if err != nil {
 						return err
 					}
@@ -1000,7 +1001,7 @@ func (engine *PostgresEngine) status(ctx context.Context, input statusIngestion)
 					// left for the sweep, which clears it and synchronises.
 					// All-devices rows are left to the sweep, which owes the
 					// device a sync when they change.
-					if _, err := storeManifestWith(ctx, mdmdb.New(engine.pool).WithTx(nested), pgUUID(enrolmentID), false, engine.statusSubscriptionsEnabled); err != nil {
+					if _, err := storeManifestWith(ctx, mdmdb.New(engine.pool).WithTx(nested), pgconv.ZeroToNullUUID(enrolmentID), false, engine.statusSubscriptionsEnabled); err != nil {
 						if rollbackErr := nested.Rollback(ctx); rollbackErr != nil {
 							return rollbackErr
 						}
@@ -1010,7 +1011,7 @@ func (engine *PostgresEngine) status(ctx context.Context, input statusIngestion)
 					}
 				}
 			}
-			params := mdmdb.UpsertMDMDeclarationStatusIngestParams{EnrolmentID: pgUUID(enrolmentID), LastReportID: reportID, LastReportAt: observedAt, DroppedTally: int64(projection.DroppedTally + typedDropped), UnknownTally: int64(projection.UnknownTally), ModelTargetErrorPaths: modelErrors, AuthenticationGeneration: generation}
+			params := mdmdb.UpsertMDMDeclarationStatusIngestParams{EnrolmentID: pgconv.ZeroToNullUUID(enrolmentID), LastReportID: reportID, LastReportAt: observedAt, DroppedTally: int64(projection.DroppedTally + typedDropped), UnknownTally: int64(projection.UnknownTally), ModelTargetErrorPaths: modelErrors, AuthenticationGeneration: generation}
 			if replay {
 				params.ReplayTally = 1
 				// What a repeat leaves out was counted when it was applied.
@@ -1033,7 +1034,7 @@ func (engine *PostgresEngine) status(ctx context.Context, input statusIngestion)
 				return err
 			}
 			if manifestRecomputeFailed {
-				if err := queries.RecordMDMDeclarationManifestEvaluationFailure(ctx, pgUUID(enrolmentID)); err != nil {
+				if err := queries.RecordMDMDeclarationManifestEvaluationFailure(ctx, pgconv.ZeroToNullUUID(enrolmentID)); err != nil {
 					return err
 				}
 			}
@@ -1074,7 +1075,7 @@ func (engine *PostgresEngine) status(ctx context.Context, input statusIngestion)
 		if attemptErr == nil {
 			// Use the accepted generation even if the device authenticates again
 			// before this best-effort read. No diagnostic error can undo commit.
-			mismatches, err := countBetaAppliedTokenMismatches(ctx, mdmdb.New(engine.pool), pgUUID(enrolmentID), betaDiagnosticGeneration, projection)
+			mismatches, err := countBetaAppliedTokenMismatches(ctx, mdmdb.New(engine.pool), pgconv.ZeroToNullUUID(enrolmentID), betaDiagnosticGeneration, projection)
 			if err != nil {
 				obs.Logger(ctx).WarnContext(ctx, "beta declaration issuance diagnostic unavailable")
 			} else if mismatches > 0 {
@@ -1148,10 +1149,10 @@ func (engine *PostgresEngine) enabled(ctx context.Context, enrolmentID uuid.UUID
 	}
 	return storepkg.WithTx(ctx, engine.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 		queries := mdmdb.New(engine.pool).WithTx(tx)
-		if _, err := queries.GetMDMEnrolmentDeclarativeState(ctx, pgUUID(enrolmentID)); err != nil {
+		if _, err := queries.GetMDMEnrolmentDeclarativeState(ctx, pgconv.ZeroToNullUUID(enrolmentID)); err != nil {
 			return fmt.Errorf("declarative management is not enabled: %w", err)
 		}
-		target, err := queries.GetMDMDeclarationValidationTarget(ctx, pgUUID(enrolmentID))
+		target, err := queries.GetMDMDeclarationValidationTarget(ctx, pgconv.ZeroToNullUUID(enrolmentID))
 		if err != nil {
 			return fmt.Errorf("load declarative request channel: %w", err)
 		}
@@ -1195,7 +1196,7 @@ func (engine *PostgresEngine) Asset(ctx context.Context, enrolmentID uuid.UUID, 
 	var asset Asset
 	err := storepkg.WithTx(ctx, engine.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 		queries := mdmdb.New(engine.pool).WithTx(tx)
-		declaration, err := queries.GetMDMDeclarationPayload(ctx, mdmdb.GetMDMDeclarationPayloadParams{EnrolmentID: pgUUID(enrolmentID), Identifier: identifier})
+		declaration, err := queries.GetMDMDeclarationPayload(ctx, mdmdb.GetMDMDeclarationPayloadParams{EnrolmentID: pgconv.ZeroToNullUUID(enrolmentID), Identifier: identifier})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrDeclarationNotFound
 		}
@@ -1225,7 +1226,7 @@ WHERE assignment.enrolment_id = $1 AND declaration.identifier = $2 AND asset.con
 		if !errors.Is(revisedErr, pgx.ErrNoRows) {
 			return revisedErr
 		}
-		row, err := queries.GetMDMDeclarationAsset(ctx, mdmdb.GetMDMDeclarationAssetParams{EnrolmentID: pgUUID(enrolmentID), Identifier: identifier})
+		row, err := queries.GetMDMDeclarationAsset(ctx, mdmdb.GetMDMDeclarationAssetParams{EnrolmentID: pgconv.ZeroToNullUUID(enrolmentID), Identifier: identifier})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrDeclarationNotFound
 		}
@@ -1236,10 +1237,6 @@ WHERE assignment.enrolment_id = $1 AND declaration.identifier = $2 AND asset.con
 		return err
 	})
 	return asset, err
-}
-
-func pgUUID(value uuid.UUID) pgtype.UUID {
-	return pgtype.UUID{Bytes: value, Valid: value != uuid.Nil}
 }
 
 func isMailAccountStatus(item string) bool {

@@ -15,6 +15,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/command"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 )
@@ -212,7 +213,7 @@ func TestOperatorAssignRecomputesManifestAndDeclarationsToken(t *testing.T) {
 	if err != nil || result.Status != 200 {
 		t.Fatalf("assign = %#v, %v", result, err)
 	}
-	row, err := mdmdb.New(fixture.harness.ApplicationPool()).GetMDMEnrolmentDeclarationManifest(ctx, pgUUID(fixture.enrolmentB))
+	row, err := mdmdb.New(fixture.harness.ApplicationPool()).GetMDMEnrolmentDeclarationManifest(ctx, pgconv.ZeroToNullUUID(fixture.enrolmentB))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +225,7 @@ func TestOperatorAssignRecomputesManifestAndDeclarationsToken(t *testing.T) {
 	if err := json.Unmarshal(row.Manifest, &manifest); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := mdmdb.New(fixture.harness.ApplicationPool()).GetMDMDeclarativeManifest(ctx, pgUUID(fixture.enrolmentB))
+	rows, err := mdmdb.New(fixture.harness.ApplicationPool()).GetMDMDeclarativeManifest(ctx, pgconv.ZeroToNullUUID(fixture.enrolmentB))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -268,7 +269,7 @@ func TestOperatorUnassignPersistsEmptyEnabledManifest(t *testing.T) {
 	if err != nil || result.Status != 200 {
 		t.Fatalf("unassign = %#v, %v", result, err)
 	}
-	row, err := mdmdb.New(fixture.harness.ApplicationPool()).GetMDMEnrolmentDeclarationManifest(ctx, pgUUID(fixture.enrolmentA))
+	row, err := mdmdb.New(fixture.harness.ApplicationPool()).GetMDMEnrolmentDeclarationManifest(ctx, pgconv.ZeroToNullUUID(fixture.enrolmentA))
 	if err != nil {
 		t.Fatal(err)
 	}

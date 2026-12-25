@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 	nanomdm "github.com/micromdm/nanomdm/mdm"
 )
@@ -197,7 +198,7 @@ func TestEscrowPreparationRTSWholeChoiceAndNegativeWitnesses(t *testing.T) {
 					e = lockEscrowEnvelope(f.ctx, tx, &r.preparedEscrow)
 				}
 				if e == nil && name == "plan-row-wait" {
-					_, e = mdmdb.New(tx).GetMDMReturnToServicePlanForUpdate(f.ctx, mdmdb.GetMDMReturnToServicePlanForUpdateParams{EnrolmentID: pgUUID(id), DeviceChannelID: f.channel})
+					_, e = mdmdb.New(tx).GetMDMReturnToServicePlanForUpdate(f.ctx, mdmdb.GetMDMReturnToServicePlanForUpdateParams{EnrolmentID: pgconv.UUID(id), DeviceChannelID: f.channel})
 				}
 				if e == nil {
 					e = compareRTSLocked(f.ctx, tx, r)

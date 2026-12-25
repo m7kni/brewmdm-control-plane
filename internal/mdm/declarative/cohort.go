@@ -12,6 +12,7 @@ import (
 	mdm "github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/updateenforcement"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 )
 
@@ -67,7 +68,7 @@ func (e *PostgresEngine) ReadCohortDeclarationTx(ctx context.Context, tx pgx.Tx,
 func (d *CohortDeclaration) ValidateTargetTx(ctx context.Context, tx pgx.Tx, enrolmentID uuid.UUID, target schema.Target) error {
 	// The manifest target offers no enrolment axis until supervision is known.
 	axisKnown := target.Enrollment == "user" || target.SupervisionKnown
-	return validateDeclarationForManifestTarget(ctx, tx, d.class, d.kind, d.identifier, d.payload, pgUUID(enrolmentID), axisKnown, target, d.customPredicatesEnabled)
+	return validateDeclarationForManifestTarget(ctx, tx, d.class, d.kind, d.identifier, d.payload, pgconv.ZeroToNullUUID(enrolmentID), axisKnown, target, d.customPredicatesEnabled)
 }
 
 // MaterialiseExactCohortTx preserves exact assignment custody under the native
@@ -86,11 +87,11 @@ func (e *PostgresEngine) MaterialiseExactCohortTx(ctx context.Context, tx pgx.Tx
 	}
 	sort.Slice(ids, func(i, j int) bool { return ids[i].String() < ids[j].String() })
 	for _, id := range ids {
-		if err := q.LockMDMDeclarationManifest(ctx, pgUUID(id)); err != nil {
+		if err := q.LockMDMDeclarationManifest(ctx, pgconv.ZeroToNullUUID(id)); err != nil {
 			return uuid.Nil, err
 		}
 	}
-	if err := lockEnrolmentManifests(ctx, q, []pgtype.UUID{pgUUID(authority.EnrolmentID())}); err != nil {
+	if err := lockEnrolmentManifests(ctx, q, []pgtype.UUID{pgconv.ZeroToNullUUID(authority.EnrolmentID())}); err != nil {
 		return uuid.Nil, err
 	}
 	if priorDeclaration != nil {
@@ -122,7 +123,7 @@ func (e *PostgresEngine) MaterialiseExactCohortTx(ctx context.Context, tx pgx.Tx
 			// A replacement's assignTx evaluates the final set. Do not
 			// settle debt against the temporary set between delete and insert.
 			if !authority.Present() {
-				if err = recomputeManifest(ctx, q, pgUUID(authority.EnrolmentID()), e.statusSubscriptionsEnabled); err != nil {
+				if err = recomputeManifest(ctx, q, pgconv.ZeroToNullUUID(authority.EnrolmentID()), e.statusSubscriptionsEnabled); err != nil {
 					return uuid.Nil, err
 				}
 			}

@@ -21,6 +21,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/policy"
 	"github.com/m7kni/brewmdm-control-plane/internal/policyname"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
@@ -161,7 +162,7 @@ func (service *PostgresBrowserService) listRequestRows(ctx context.Context, quer
 		return nil
 	}
 	pageLimit := service.requestPageID + 1
-	search, state, kind, creatorKind := browserText(query.Search), browserText(string(query.State)), browserText(query.Kind), browserText(query.CreatorKind)
+	search, state, kind, creatorKind := pgconv.EmptyToNullText(query.Search), pgconv.EmptyToNullText(string(query.State)), pgconv.EmptyToNullText(query.Kind), pgconv.EmptyToNullText(query.CreatorKind)
 	ascending := query.Direction == BrowserSortAscending
 	afterID := pgtype.UUID{}
 	if cursor.ID != "" {
@@ -172,7 +173,7 @@ func (service *PostgresBrowserService) listRequestRows(ctx context.Context, quer
 		after := pgtype.Timestamptz{}
 		if cursor.CreatedAt != "" {
 			parsed, _ := time.Parse(time.RFC3339Nano, cursor.CreatedAt)
-			after = pgTimestamp(parsed)
+			after = pgconv.Timestamptz(parsed.UTC())
 		}
 		rows, err := queries.ListCatalogueRequestsByCreatedAt(ctx, cataloguedb.ListCatalogueRequestsByCreatedAtParams{Search: search, State: state, PackageKind: kind, CreatorKind: creatorKind, AfterCreatedAt: after, Ascending: ascending, AfterID: afterID, PageLimit: pageLimit})
 		if err != nil {
@@ -184,7 +185,7 @@ func (service *PostgresBrowserService) listRequestRows(ctx context.Context, quer
 			}
 		}
 	case BrowserRequestSortIdentity:
-		rows, err := queries.ListCatalogueRequestsByIdentity(ctx, cataloguedb.ListCatalogueRequestsByIdentityParams{Search: search, State: state, PackageKind: kind, CreatorKind: creatorKind, AfterIdentity: browserText(cursor.Value), Ascending: ascending, AfterID: afterID, PageLimit: pageLimit})
+		rows, err := queries.ListCatalogueRequestsByIdentity(ctx, cataloguedb.ListCatalogueRequestsByIdentityParams{Search: search, State: state, PackageKind: kind, CreatorKind: creatorKind, AfterIdentity: pgconv.EmptyToNullText(cursor.Value), Ascending: ascending, AfterID: afterID, PageLimit: pageLimit})
 		if err != nil {
 			return err
 		}
@@ -235,7 +236,7 @@ func (service *PostgresBrowserService) ApproveRequest(ctx context.Context, sessi
 		if err := insertBrowserProposal(ctx, queries, baseline.ID, baseline.Revision, proposal, now); err != nil {
 			return Request{}, err
 		}
-		if affected, err := queries.ApproveCatalogueRequest(ctx, cataloguedb.ApproveCatalogueRequestParams{StateChangedAt: now, StateChangedByUserID: pgUUIDText(userID.String()), ProposedPolicyRevisionID: pgUUIDText(proposal.ID), ID: stored.ID}); err != nil {
+		if affected, err := queries.ApproveCatalogueRequest(ctx, cataloguedb.ApproveCatalogueRequestParams{StateChangedAt: now, StateChangedByUserID: pgconv.ZeroToNullUUID(userID), ProposedPolicyRevisionID: canonicalUUID(proposal.ID), ID: stored.ID}); err != nil {
 			return Request{}, fmt.Errorf("approve catalogue request: %w", err)
 		} else if affected != 1 {
 			return Request{}, ErrTerminalRequest
@@ -273,7 +274,7 @@ func (service *PostgresBrowserService) RebaseRequest(ctx context.Context, sessio
 			return Request{}, ErrUnavailable
 		}
 		propState, err := queries.GetCatalogueRequestCurrentProposalState(ctx, cataloguedb.GetCatalogueRequestCurrentProposalStateParams{
-			ProposalID: pgUUIDText(*request.ProposedPolicyRevisionID),
+			ProposalID: canonicalUUID(*request.ProposedPolicyRevisionID),
 			RequestID:  stored.ID,
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -294,9 +295,9 @@ func (service *PostgresBrowserService) RebaseRequest(ctx context.Context, sessio
 			return Request{}, err
 		}
 		if affected, err := queries.RebaseCatalogueRequest(ctx, cataloguedb.RebaseCatalogueRequestParams{
-			ProposedPolicyRevisionID: pgUUIDText(proposal.ID),
+			ProposedPolicyRevisionID: canonicalUUID(proposal.ID),
 			ID:                       stored.ID,
-			PreviousProposalID:       pgUUIDText(*request.ProposedPolicyRevisionID),
+			PreviousProposalID:       canonicalUUID(*request.ProposedPolicyRevisionID),
 		}); err != nil {
 			return Request{}, fmt.Errorf("rebase catalogue request: %w", err)
 		} else if affected != 1 {
@@ -316,7 +317,7 @@ func lockBaselineAndRequest(ctx context.Context, tx pgx.Tx, queries *cataloguedb
 	if baselineErr != nil && !errors.Is(baselineErr, pgx.ErrNoRows) {
 		return cataloguedb.CatalogueRequest{}, Request{}, cataloguedb.LockCurrentCataloguePolicyBaselineRow{}, protocol.EffectivePolicyPayloadV2{}, 0, fmt.Errorf("lock current policy baseline: %w", baselineErr)
 	}
-	stored, err := queries.LockCatalogueRequest(ctx, pgUUIDText(requestID))
+	stored, err := queries.LockCatalogueRequest(ctx, canonicalUUID(requestID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return cataloguedb.CatalogueRequest{}, Request{}, cataloguedb.LockCurrentCataloguePolicyBaselineRow{}, protocol.EffectivePolicyPayloadV2{}, 0, ErrNotFound
 	}
@@ -342,9 +343,9 @@ func lockBaselineAndRequest(ctx context.Context, tx pgx.Tx, queries *cataloguedb
 
 func insertBrowserProposal(ctx context.Context, queries *cataloguedb.Queries, baselineID pgtype.UUID, baselineRevision int64, proposal Proposal, now pgtype.Timestamptz) error {
 	if err := queries.InsertCatalogueRequestPolicyProposal(ctx, cataloguedb.InsertCatalogueRequestPolicyProposalParams{
-		ID: pgUUIDText(proposal.ID), RequestID: pgUUIDText(proposal.RequestID), ActiveBaselineID: baselineID,
+		ID: canonicalUUID(proposal.ID), RequestID: canonicalUUID(proposal.RequestID), ActiveBaselineID: baselineID,
 		ActiveBaselineRevision: baselineRevision, CanonicalPayload: proposal.CanonicalPayload,
-		CanonicalPayloadDigest: proposal.CanonicalPayloadDigest, ProposedByUserID: pgUUIDText(proposal.ProposedByUserID), ProposedAt: now,
+		CanonicalPayloadDigest: proposal.CanonicalPayloadDigest, ProposedByUserID: canonicalUUID(proposal.ProposedByUserID), ProposedAt: now,
 	}); err != nil {
 		return fmt.Errorf("insert immutable catalogue proposal: %w", err)
 	}
@@ -369,7 +370,7 @@ func (service *PostgresBrowserService) RejectRequest(ctx context.Context, sessio
 		if !validDecisionMutation(mutation, true) {
 			return Request{}, ErrInvalidRequest
 		}
-		stored, err := queries.LockCatalogueRequest(ctx, pgUUIDText(mutation.RequestID))
+		stored, err := queries.LockCatalogueRequest(ctx, canonicalUUID(mutation.RequestID))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Request{}, ErrNotFound
 		}
@@ -384,7 +385,7 @@ func (service *PostgresBrowserService) RejectRequest(ctx context.Context, sessio
 		if err != nil {
 			return Request{}, err
 		}
-		if affected, err := queries.RejectCatalogueRequest(ctx, cataloguedb.RejectCatalogueRequestParams{StateChangedAt: now, StateChangedByUserID: pgUUIDText(userID.String()), RejectionReason: pgText(mutation.RejectionReason), ID: stored.ID}); err != nil {
+		if affected, err := queries.RejectCatalogueRequest(ctx, cataloguedb.RejectCatalogueRequestParams{StateChangedAt: now, StateChangedByUserID: pgconv.ZeroToNullUUID(userID), RejectionReason: pgconv.Text(mutation.RejectionReason), ID: stored.ID}); err != nil {
 			return Request{}, fmt.Errorf("reject catalogue request: %w", err)
 		} else if affected != 1 {
 			return Request{}, ErrTerminalRequest
@@ -398,7 +399,7 @@ func (service *PostgresBrowserService) WithdrawRequest(ctx context.Context, sess
 		if !validDecisionMutation(mutation, false) {
 			return Request{}, ErrInvalidRequest
 		}
-		stored, err := queries.LockCatalogueRequest(ctx, pgUUIDText(mutation.RequestID))
+		stored, err := queries.LockCatalogueRequest(ctx, canonicalUUID(mutation.RequestID))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Request{}, ErrNotFound
 		}
@@ -467,7 +468,7 @@ func (service *PostgresBrowserService) mutate(ctx context.Context, session auth.
 				return err
 			}
 			if mutation.ActivateAgainstRevision != 0 {
-				revision, err := queries.GetCatalogueProposalActivatedRevision(ctx, pgUUIDPointer(result.ProposedPolicyRevisionID))
+				revision, err := queries.GetCatalogueProposalActivatedRevision(ctx, canonicalUUIDPointer(result.ProposedPolicyRevisionID))
 				if err != nil || revision <= 0 {
 					return ErrUnavailable
 				}
@@ -479,12 +480,12 @@ func (service *PostgresBrowserService) mutate(ctx context.Context, session auth.
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("read catalogue receipt: %w", err)
 		}
-		now := pgTimestamp(nowValue)
+		now := pgconv.Timestamptz(nowValue.UTC())
 		result, err = operation(ctx, tx, queries, userID, now)
 		if err != nil {
 			return err
 		}
-		if err := queries.InsertCatalogueRequestMutationReceipt(ctx, cataloguedb.InsertCatalogueRequestMutationReceiptParams{IdempotencyDigest: mutation.IdempotencyDigest, RequestFingerprint: mutation.RequestFingerprint, RequestID: pgUUIDText(result.ID), ActorUserID: pgUUIDText(userID.String()), Action: action, RecordedAt: now}); err != nil {
+		if err := queries.InsertCatalogueRequestMutationReceipt(ctx, cataloguedb.InsertCatalogueRequestMutationReceiptParams{IdempotencyDigest: mutation.IdempotencyDigest, RequestFingerprint: mutation.RequestFingerprint, RequestID: canonicalUUID(result.ID), ActorUserID: pgconv.ZeroToNullUUID(userID), Action: action, RecordedAt: now}); err != nil {
 			return fmt.Errorf("persist catalogue receipt: %w", err)
 		}
 		if mutation.ActivateAgainstRevision != 0 {
@@ -736,7 +737,7 @@ func requestFromRow(row cataloguedb.CatalogueRequest) (Request, error) {
 }
 
 func insertRequestParams(request Request) cataloguedb.InsertCatalogueRequestParams {
-	return cataloguedb.InsertCatalogueRequestParams{ID: pgUUIDText(request.ID), PackageKind: request.Kind, PackageIdentity: request.Identity, CreatorKind: request.Creator.Kind, CreatorUserID: pgUUIDPointer(request.Creator.UserID), CreatorDeviceID: pgUUIDPointer(request.Creator.DeviceID), RequesterLocalUid: pgUintPointer(request.Creator.LocalUID), RequesterAuditSessionID: pgIntPointer(request.Creator.AuditSessionID), Justification: request.Justification, CreatedAt: pgTimestamp(request.CreatedAt), StateChangedAt: pgTimestamp(request.StateChangedAt)}
+	return cataloguedb.InsertCatalogueRequestParams{ID: canonicalUUID(request.ID), PackageKind: request.Kind, PackageIdentity: request.Identity, CreatorKind: request.Creator.Kind, CreatorUserID: canonicalUUIDPointer(request.Creator.UserID), CreatorDeviceID: canonicalUUIDPointer(request.Creator.DeviceID), RequesterLocalUid: pgUintPointer(request.Creator.LocalUID), RequesterAuditSessionID: pgIntPointer(request.Creator.AuditSessionID), Justification: request.Justification, CreatedAt: pgconv.Timestamptz(request.CreatedAt.UTC()), StateChangedAt: pgconv.Timestamptz(request.StateChangedAt.UTC())}
 }
 
 func baselinePayload(row cataloguedb.LockCurrentCataloguePolicyBaselineRow) (protocol.EffectivePolicyPayloadV2, error) {
@@ -813,25 +814,15 @@ func classifyPostgresError(err error) error {
 }
 func stringRef(value string) *string    { return &value }
 func uuidText(value pgtype.UUID) string { return uuid.UUID(value.Bytes).String() }
-func pgUUIDText(value string) pgtype.UUID {
+func canonicalUUID(value string) pgtype.UUID {
 	parsed, _ := canonicalid.Read(value)
-	return pgtype.UUID{Bytes: parsed, Valid: parsed != uuid.Nil}
+	return pgconv.ZeroToNullUUID(parsed)
 }
-func pgUUIDPointer(value *string) pgtype.UUID {
+func canonicalUUIDPointer(value *string) pgtype.UUID {
 	if value == nil {
 		return pgtype.UUID{}
 	}
-	return pgUUIDText(*value)
-}
-func pgTimestamp(value time.Time) pgtype.Timestamptz {
-	return pgtype.Timestamptz{Time: value.UTC(), Valid: true}
-}
-func pgText(value string) pgtype.Text { return pgtype.Text{String: value, Valid: true} }
-func browserText(value string) pgtype.Text {
-	if value == "" {
-		return pgtype.Text{}
-	}
-	return pgText(value)
+	return canonicalUUID(*value)
 }
 func pgUintPointer(value *uint64) pgtype.Int8 {
 	if value == nil || *value > uint64(math.MaxInt64) {

@@ -21,6 +21,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/deviceliveness"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	"github.com/m7kni/brewmdm-control-plane/internal/notification"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	policyservice "github.com/m7kni/brewmdm-control-plane/internal/policy"
 	"github.com/m7kni/brewmdm-control-plane/internal/policyname"
 	"github.com/m7kni/brewmdm-control-plane/internal/quota"
@@ -375,7 +376,7 @@ func (service *PostgresAgentStore) CreateRequest(ctx context.Context, token endp
 		}
 		if err := queries.InsertCatalogueRequestMutationReceipt(ctx, cataloguedb.InsertCatalogueRequestMutationReceiptParams{
 			IdempotencyDigest: input.IdempotencyDigest, RequestFingerprint: input.RequestFingerprint,
-			RequestID: pgUUIDText(result.ID), Action: "create", RecordedAt: pgTimestamp(now),
+			RequestID: canonicalUUID(result.ID), Action: "create", RecordedAt: pgconv.Timestamptz(now.UTC()),
 		}); err != nil {
 			return ErrUnavailable
 		}

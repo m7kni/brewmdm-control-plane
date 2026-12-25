@@ -24,6 +24,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	brewcrypto "github.com/m7kni/brewmdm-control-plane/internal/crypto"
 	mdmpush "github.com/m7kni/brewmdm-control-plane/internal/mdm/push"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 )
@@ -140,7 +141,7 @@ func (custody *PostgresCustody) generateAndStore(ctx context.Context, id uuid.UU
 	}
 	createdAt := custody.now().UTC()
 	rows, err := custody.queries().CreateMDMPushCustody(ctx, mdmdb.CreateMDMPushCustodyParams{
-		CustodyID:       pgUUID(id),
+		CustodyID:       pgconv.ZeroToNullUUID(id),
 		DekGeneration:   1,
 		AadVersion:      1,
 		KeyNonce:        sealed.Nonce,
@@ -190,7 +191,7 @@ func (custody *PostgresCustody) StoreCertificate(ctx context.Context, id uuid.UU
 	digest := sha256.Sum256(certificate)
 	err = custody.withTransaction(ctx, func(tx pgx.Tx) error {
 		queries := mdmdb.New(tx)
-		row, err := queries.LockMDMPushCustody(ctx, pgUUID(id))
+		row, err := queries.LockMDMPushCustody(ctx, pgconv.ZeroToNullUUID(id))
 		if err != nil || validateCustodyRow(row) != nil {
 			return ErrUnavailable
 		}
@@ -206,13 +207,13 @@ func (custody *PostgresCustody) StoreCertificate(ctx context.Context, id uuid.UU
 			return ErrUnavailable
 		}
 		rows, err := queries.AttachMDMPushCertificate(ctx, mdmdb.AttachMDMPushCertificateParams{
-			CertificateRecordID:   pgUUID(certificateID),
+			CertificateRecordID:   pgconv.ZeroToNullUUID(certificateID),
 			CertificateNonce:      sealed.Nonce,
 			CertificateCiphertext: sealed.Ciphertext,
 			CertificateTag:        sealed.Tag,
 			CertificateDigest:     digest[:],
 			UpdatedAt:             pgtype.Timestamptz{Time: custody.now().UTC(), Valid: true},
-			CustodyID:             pgUUID(id),
+			CustodyID:             pgconv.ZeroToNullUUID(id),
 		})
 		if err != nil || rows != 1 {
 			return ErrUnavailable
@@ -302,7 +303,7 @@ func (custody *PostgresCustody) read(ctx context.Context, id uuid.UUID) (mdmdb.M
 	if custody == nil || custody.pool == nil || id == uuid.Nil {
 		return mdmdb.MdmPushCustody{}, ErrUnavailable
 	}
-	row, err := custody.queries().GetMDMPushCustody(ctx, pgUUID(id))
+	row, err := custody.queries().GetMDMPushCustody(ctx, pgconv.ZeroToNullUUID(id))
 	if err != nil {
 		return mdmdb.MdmPushCustody{}, err
 	}
@@ -369,8 +370,6 @@ func sealedCertificate(row mdmdb.MdmPushCustody) brewcrypto.SealedMDMPushCredent
 	}
 	return brewcrypto.SealedMDMPushCredential{DEKGeneration: 1, AADVersion: 1, Nonce: row.CertificateNonce, Ciphertext: row.CertificateCiphertext, Tag: row.CertificateTag}
 }
-
-func pgUUID(id uuid.UUID) pgtype.UUID { return pgtype.UUID{Bytes: id, Valid: id != uuid.Nil} }
 
 func digestBytes(value []byte) []byte {
 	digest := sha256.Sum256(value)
