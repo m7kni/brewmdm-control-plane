@@ -19,7 +19,6 @@ func TestEndpointSecretMetadataConstructorsCloseShape(t *testing.T) {
 		{"empty list", func() (Entry, error) { return NewEndpointSecretMetadataList(actor, 0) }, false, `{"schemaVersion":1,"valueClass":"endpoint-secret","access":"list","stepUp":"session","itemCount":0}`},
 		{"list", func() (Entry, error) { return NewEndpointSecretMetadataList(actor, 3) }, false, `{"schemaVersion":1,"valueClass":"endpoint-secret","access":"list","stepUp":"session","itemCount":3}`},
 		{"detail", func() (Entry, error) { return NewEndpointSecretMetadataDetail(actor, secret) }, true, `{"schemaVersion":1,"valueClass":"endpoint-secret","access":"detail","stepUp":"session"}`},
-		{"legacy constructor now metadata only", func() (Entry, error) { return NewSensitiveValueRead(actor, secret) }, true, `{"schemaVersion":1,"valueClass":"endpoint-secret","access":"detail","stepUp":"session"}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			entry, err := tc.build()

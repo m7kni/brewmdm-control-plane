@@ -2,8 +2,6 @@ package advisory
 
 import (
 	"context"
-	"errors"
-	"net/http"
 	"time"
 )
 
@@ -51,26 +49,6 @@ type ProviderResult struct {
 // successful query with zero findings.
 type Provider interface {
 	Query(context.Context, []MappedPackage) (ProviderResult, error)
-}
-
-// ProviderConfig is the process-facing selection seam. The application owns
-// parsing its deployment configuration; this package owns the closed values
-// and makes disabled the only configuration that creates no HTTP client use.
-type ProviderConfig struct {
-	Enabled     bool
-	Kind        string
-	Endpoint    string
-	MinInterval time.Duration
-}
-
-func NewConfiguredProvider(client *http.Client, config ProviderConfig) (Provider, error) {
-	if !config.Enabled {
-		return NewDisabledProvider(), nil
-	}
-	if config.Kind != "osv" {
-		return nil, errors.New("advisory provider kind is invalid")
-	}
-	return NewOSVProvider(client, config.Endpoint, config.MinInterval)
 }
 
 type disabledProvider struct{}

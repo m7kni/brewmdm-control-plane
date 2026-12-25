@@ -26,16 +26,9 @@ func compareVersions(a, b string) (int, error) {
 	return updateenforcement.CompareVersions(a, b)
 }
 
-type MemberPhase string
 type MemberDisposition string
 
 const (
-	PhasePending            MemberPhase       = "pending"
-	PhaseBase               MemberPhase       = "base"
-	PhaseTarget             MemberPhase       = "target"
-	PhaseCompliant          MemberPhase       = "compliant"
-	PhaseAlreadyNewer       MemberPhase       = "already-newer"
-	PhaseWithdrawn          MemberPhase       = "withdrawn"
 	DispositionEnforced     MemberDisposition = "enforced"
 	DispositionCompliant    MemberDisposition = "compliant"
 	DispositionAlreadyNewer MemberDisposition = "already-newer"
