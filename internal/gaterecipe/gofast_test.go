@@ -1163,8 +1163,11 @@ func TestNightlyRunsTheFullSuites(t *testing.T) {
 			If             string
 			Needs          []string
 			TimeoutMinutes int `yaml:"timeout-minutes"`
-			Strategy       struct{ Matrix struct{ Shard []int } }
-			Steps          []struct {
+			Strategy       struct {
+				FailFast *bool `yaml:"fail-fast"`
+				Matrix   struct{ Shard []int }
+			}
+			Steps []struct {
 				workflowStep    `yaml:",inline"`
 				TimeoutMinutes  int `yaml:"timeout-minutes"`
 				ContinueOnError any `yaml:"continue-on-error"`
@@ -1186,10 +1189,10 @@ func TestNightlyRunsTheFullSuites(t *testing.T) {
 	if len(nightly.Permissions) != 0 {
 		t.Errorf("nightly workflow-level permissions = %v, want none: each job names its own", nightly.Permissions)
 	}
-	testJobs := []string{"go-race", "go-repo-readers"}
+	testJobs := []string{"go-race", "go-repo-readers", "go-httpapi", "go-schema"}
 	for id := range nightly.Jobs {
 		if id != "report-failure" && !slices.Contains(testJobs, id) {
-			t.Errorf("unexpected nightly job %q: the nightly runs only Go race, repository readers and the failure report", id)
+			t.Errorf("unexpected nightly job %q: the nightly runs only Go race, repository readers, httpapi, schema and the failure report", id)
 		}
 	}
 	race := nightly.Jobs["go-race"]
@@ -1207,16 +1210,19 @@ func TestNightlyRunsTheFullSuites(t *testing.T) {
 		t.Error("the nightly must run the Go race shards")
 	}
 	readers := nightly.Jobs["go-repo-readers"]
-	if readers.If != "" || readers.TimeoutMinutes != 60 {
-		t.Errorf("repository readers must keep running on both triggers with a 60-minute timeout (covers serial schema parts + ADE + OIDC)")
+	if readers.If != "" || readers.TimeoutMinutes != 45 {
+		t.Errorf("repository readers must keep running on both triggers with a 45-minute timeout")
 	}
 	readerStep, adeStep, proofStep, cleanupStep := -1, -1, -1, -1
 	const proofName = "Prove the compiled console sign-in and confirmation journey"
 	const session = "${{ steps.go-test-env.outputs.testcontainers-session-id }}"
 	for i, step := range readers.Steps {
 		switch {
-		case strings.Contains(step.Run, "just test-go-repo-readers"):
+		case strings.Contains(step.Run, "just test-go-repo-readers ordinary"):
 			readerStep = i
+			if step.Env["GATE_TEST_P"] != "2" {
+				t.Errorf("ordinary repository readers must cap package concurrency at 2, got %q", step.Env["GATE_TEST_P"])
+			}
 		case strings.Contains(step.Run, "just test-go-ade-fixtures"):
 			adeStep = i
 		case step.Name == proofName:
@@ -1245,7 +1251,51 @@ func TestNightlyRunsTheFullSuites(t *testing.T) {
 		}
 	}
 	if readerStep < 0 || adeStep <= readerStep || proofStep <= adeStep || cleanupStep <= proofStep {
-		t.Errorf("go-repo-readers must run the repository readers, ADE fixtures and %q in order before cleanup", proofName)
+		t.Errorf("go-repo-readers must run the ordinary repository readers, ADE fixtures and %q in order before cleanup", proofName)
+	}
+	httpapi := nightly.Jobs["go-httpapi"]
+	if httpapi.If != "" || httpapi.TimeoutMinutes != 45 {
+		t.Errorf("go-httpapi must keep running on both triggers with a 45-minute timeout")
+	}
+	httpapiStep, httpapiCleanup := -1, -1
+	for i, step := range httpapi.Steps {
+		switch {
+		case strings.Contains(step.Run, "just test-go-repo-readers httpapi"):
+			httpapiStep = i
+			if step.Env["GATE_TEST_P"] != "1" || step.Env["TESTCONTAINERS_SESSION_ID"] != session {
+				t.Errorf("go-httpapi must isolate httpapi with GATE_TEST_P=1 and use the existing test session")
+			}
+		case step.Uses == "./.github/actions/go-test-cleanup":
+			httpapiCleanup = i
+		}
+	}
+	if httpapiStep < 0 || httpapiCleanup <= httpapiStep {
+		t.Error("go-httpapi must run just test-go-repo-readers httpapi before cleanup")
+	}
+	schema := nightly.Jobs["go-schema"]
+	if schema.If != "" || schema.TimeoutMinutes != 45 {
+		t.Errorf("go-schema must keep running on both triggers with a 45-minute timeout")
+	}
+	if schema.Strategy.FailFast == nil || *schema.Strategy.FailFast {
+		t.Error("go-schema matrix must set fail-fast: false so every shard reports")
+	}
+	if got := schema.Strategy.Matrix.Shard; !reflect.DeepEqual(got, []int{1, 2, 3, 4}) {
+		t.Errorf("go-schema shards = %v, want [1 2 3 4]", got)
+	}
+	schemaStep, schemaCleanup := -1, -1
+	for i, step := range schema.Steps {
+		switch {
+		case strings.Contains(step.Run, `just test-go-repo-readers schema "$SHARD_INDEX/$SHARD_COUNT"`):
+			schemaStep = i
+			if step.Env["GATE_SCHEMA_P"] != "1" || step.Env["SHARD_INDEX"] != "${{ matrix.shard }}" || step.Env["SHARD_COUNT"] != "${{ strategy.job-total }}" || step.Env["TESTCONTAINERS_SESSION_ID"] != session {
+				t.Errorf("go-schema must run with GATE_SCHEMA_P=1, matrix shard env and the existing test session")
+			}
+		case step.Uses == "./.github/actions/go-test-cleanup":
+			schemaCleanup = i
+		}
+	}
+	if schemaStep < 0 || schemaCleanup <= schemaStep {
+		t.Error("go-schema must run just test-go-repo-readers schema before cleanup")
 	}
 	report := nightly.Jobs["report-failure"]
 	if len(report.Needs) != len(testJobs) {
@@ -1312,7 +1362,7 @@ func TestNightlyFailureRewritesOneIssue(t *testing.T) {
 			log := filepath.Join(stubDir, "calls")
 			cmd := exec.Command("bash", "-euo", "pipefail", "-c", script) // #nosec G204 -- the repository's own workflow step.
 			cmd.Env = append(os.Environ(), "PATH="+stubDir+string(os.PathListSeparator)+os.Getenv("PATH"), "STUB_LOG="+log, "STUB_ISSUES="+strings.ReplaceAll(strings.ReplaceAll(tc.issues, "\t", "\\t"), "\n", "\\n"),
-				"GITHUB_REF="+tc.ref, "GH_REPO=o/r", "RUN_URL=https://example.invalid/run", "RUN_ATTEMPT=1", "COMMIT=abc", "RACE_RESULT=failure", "READERS_RESULT=success")
+				"GITHUB_REF="+tc.ref, "GH_REPO=o/r", "RUN_URL=https://example.invalid/run", "RUN_ATTEMPT=1", "COMMIT=abc", "RACE_RESULT=failure", "READERS_RESULT=success", "HTTPAPI_RESULT=success", "SCHEMA_RESULT=success")
 			for key, value := range report.Steps[0].Env {
 				if !strings.Contains(value, "${{") {
 					cmd.Env = append(cmd.Env, key+"="+value)
