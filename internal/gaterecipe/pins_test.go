@@ -208,3 +208,49 @@ func TestPinnedCopiesAgree(t *testing.T) {
 		}
 	}
 }
+
+func TestHubActionPinsCarryVersionComments(t *testing.T) {
+	t.Parallel()
+	var paths []string
+	for _, pattern := range []string{".github/workflows/*.yml", ".github/workflows/*.yaml", ".github/actions/*/action.yml"} {
+		found, err := filepath.Glob(filepath.Join(repoRoot, pattern))
+		if err != nil {
+			t.Fatal(err)
+		}
+		paths = append(paths, found...)
+	}
+	if len(paths) == 0 {
+		t.Fatal("no workflow or action files found")
+	}
+	// Every rknightion/.github action or reusable workflow pin must carry a 40-character SHA
+	// and a trailing # vX.Y.Z comment so Renovate tracks updates.
+	usesLine := regexp.MustCompile(`^\s*(?:-\s*)?uses:\s*['"]?(rknightion/\.github/[^'"\s]+)['"]?(.*)$`)
+	shaWithTag := regexp.MustCompile(`^@[0-9a-f]{40}\s+#\s*v[0-9]+\.[0-9]+\.[0-9]+(?:\s|$)`)
+	for _, path := range paths {
+		data, err := os.ReadFile(path) // #nosec G304 -- workflow or action file found by Glob in this repository.
+		if err != nil {
+			t.Fatal(err)
+		}
+		rel, err := filepath.Rel(repoRoot, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rel = filepath.ToSlash(rel)
+		for i, line := range strings.Split(string(data), "\n") {
+			trimmed := strings.TrimSpace(line)
+			if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+				continue
+			}
+			m := usesLine.FindStringSubmatch(line)
+			if m == nil {
+				continue
+			}
+			ref := m[1]
+			tail := strings.TrimRight(m[2], "\r")
+			at := strings.IndexByte(ref, '@')
+			if at < 0 || !shaWithTag.MatchString(ref[at:]+tail) {
+				t.Errorf("%s:%d: rknightion/.github pin must use a 40-character SHA with a # vX.Y.Z comment: %s", rel, i+1, trimmed)
+			}
+		}
+	}
+}
