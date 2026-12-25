@@ -269,7 +269,7 @@ export const contextualHelpByRouteId: Partial<
     href: controlPlaneDocHref('guide/troubleshooting/background-work/'),
   },
   'endpoint-secrets': {
-    label: 'Endpoint secrets guide',
+    label: 'Device secrets guide',
     href: controlPlaneDocHref(
       'device-administration/#endpoint-secrets-and-device-groups',
     ),
