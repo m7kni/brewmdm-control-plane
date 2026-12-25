@@ -512,8 +512,9 @@ function SettingsPanel({
               <DocumentationLink href={connectorGuideHrefs.accountDriven}>
                 Check account-driven enrolment setup
               </DocumentationLink>{' '}
-              for your account domain and directory. On the iPhone or iPad, open
-              Settings › General › VPN &amp; Device Management and tap Sign In
+              for your account domain and directory. On a Mac, open System
+              Settings › General › Device Management. On an iPhone or iPad, open
+              Settings › General › VPN &amp; Device Management. Choose Sign In
               to Work or School Account.
             </p>
           ) : null}

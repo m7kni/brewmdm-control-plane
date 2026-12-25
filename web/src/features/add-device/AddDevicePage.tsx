@@ -4,7 +4,9 @@ import { Link, useLocation, useSearchParams } from 'react-router'
 import { useCapabilities, useCapability } from '../../auth/CapabilityContext'
 import type { AuthClient } from '../../auth-client'
 import { PageHeader, Panel } from '../../components'
+import { DocumentationLink } from '../../components/documentation-link'
 import { consoleHref } from '../../lib/console-links'
+import { connectorGuideHrefs } from '../../lib/runbook-links'
 import { enrolPagePath } from '../../lib/user-enrolment'
 import {
   visibleEnrolmentHubTabs,
@@ -197,6 +199,11 @@ function MethodPanel({
   if (method === 'agent') return <AgentMethod client={client} />
   if (method === 'profile') return <ProfileMethod platform={platform} />
   if (method === 'portal') return <PortalMethod />
+  if (method === 'account-driven') {
+    if (platform === 'mac' || platform === 'ios')
+      return <AccountDrivenMethod platform={platform} />
+    return <ProfileMethod platform={platform} />
+  }
   return <AutomatedMethod platform={platform} />
 }
 
@@ -314,37 +321,76 @@ const deviceNames: Readonly<
   vision: { one: 'an Apple Vision', many: 'Apple Vision devices' },
 }
 
-function AppleEnrolmentScope({
-  mobile = false,
+const accountDrivenSteps: Readonly<Record<'mac' | 'ios', readonly string[]>> = {
+  mac: [
+    'On the Mac, open System Settings › General › Device Management.',
+    'Choose Sign In to Work or School Account, enter the Managed Apple Account and follow the prompts.',
+    'Confirm that the Mac checks in and appears under its own enrolment.',
+  ],
+  ios: [
+    'On the iPhone or iPad, open Settings › General › VPN & Device Management.',
+    'Choose Sign In to Work or School Account, enter the Managed Apple Account and follow the prompts.',
+    'Confirm that the device checks in and appears under its own enrolment.',
+  ],
+}
+
+function AccountDrivenSettingLinks({
+  platform,
 }: {
-  readonly mobile?: boolean
+  readonly platform: 'mac' | 'ios'
+}) {
+  if (platform === 'mac') {
+    return (
+      <>
+        {' '}
+        Check which option you offer in{' '}
+        <Link
+          className="ui-inline-link"
+          to={settingHref('mdm.accountDriven.mac')}
+        >
+          Mac enrolment settings
+        </Link>
+        .
+      </>
+    )
+  }
+  return (
+    <>
+      {' '}
+      Check which option you offer in{' '}
+      <Link
+        className="ui-inline-link"
+        to={settingHref('mdm.accountDriven.iphone')}
+      >
+        iPhone enrolment settings
+      </Link>{' '}
+      or{' '}
+      <Link
+        className="ui-inline-link"
+        to={settingHref('mdm.accountDriven.ipad')}
+      >
+        iPad enrolment settings
+      </Link>
+      .
+    </>
+  )
+}
+
+function AppleEnrolmentScope({
+  platform,
+}: {
+  readonly platform: 'mac' | 'ios'
 }) {
   const mayReadSettings = useCapability('governance.read')
   const mayReadEnrolments = useCapability('fleet.read')
   return (
     <p>
       The manual profile uses Device Enrolment. For a personal device,
-      account-driven User Enrolment keeps work data separate. The user starts in
-      Settings with a Managed Apple Account.
-      {mobile && mayReadSettings ? (
-        <>
-          {' '}
-          Check which option you offer in{' '}
-          <Link
-            className="ui-inline-link"
-            to={settingHref('mdm.accountDriven.iphone')}
-          >
-            iPhone enrolment settings
-          </Link>{' '}
-          or{' '}
-          <Link
-            className="ui-inline-link"
-            to={settingHref('mdm.accountDriven.ipad')}
-          >
-            iPad enrolment settings
-          </Link>
-          .
-        </>
+      account-driven User Enrolment keeps work data separate. The user starts in{' '}
+      {platform === 'mac' ? 'System Settings' : 'Settings'} with a Managed Apple
+      Account.
+      {mayReadSettings ? (
+        <AccountDrivenSettingLinks platform={platform} />
       ) : null}
       {mayReadEnrolments ? (
         <>
@@ -378,7 +424,7 @@ function ProfileMethod({ platform }: { readonly platform: ApplePlatform }) {
       >
         <h2 id="add-device-profile">Enrol {name} with a manual MDM profile</h2>
         {platform === 'mac' || platform === 'ios' ? (
-          <AppleEnrolmentScope mobile={platform === 'ios'} />
+          <AppleEnrolmentScope platform={platform} />
         ) : null}
         <ol className="add-device__steps">
           {(platform === 'mac' || platform === 'ios') && mayIssue ? (
@@ -428,7 +474,7 @@ function PortalMethod() {
         aria-labelledby="add-device-portal"
       >
         <h2 id="add-device-portal">Let people enrol their own Mac</h2>
-        <AppleEnrolmentScope />
+        <AppleEnrolmentScope platform="mac" />
         <p>
           Share the page address with the person enrolling the Mac. They open it
           on that Mac, sign in with their work account and follow the steps for
@@ -453,6 +499,68 @@ function PortalMethod() {
             <Link className="ui-inline-link" to={consoleHref('organisation')}>
               Organisation
             </Link>
+            .
+          </p>
+        ) : null}
+      </section>
+    </Panel>
+  )
+}
+
+function AccountDrivenMethod({
+  platform,
+}: {
+  readonly platform: 'mac' | 'ios'
+}) {
+  const mayReadSettings = useCapability('governance.read')
+  const mayReadEnrolments = useCapability('fleet.read')
+  const name = deviceNames[platform].one
+  return (
+    <Panel>
+      <section
+        className="add-device__panel"
+        aria-labelledby="add-device-account-driven"
+      >
+        <h2 id="add-device-account-driven">
+          Account-driven enrolment for {name}
+        </h2>
+        <p>
+          People enrol directly from{' '}
+          {platform === 'mac' ? 'System Settings' : 'Settings'} with a Managed
+          Apple Account whose domain is federated with your directory and
+          provisioned by SCIM. User Enrolment is the default for personal
+          devices, while Device Enrolment covers organisation devices outside
+          ADE.{platform === 'ios' ? ' Shared iPad is excluded.' : ''}
+          {mayReadSettings ? (
+            <AccountDrivenSettingLinks platform={platform} />
+          ) : null}
+        </p>
+        <p>
+          <DocumentationLink href={connectorGuideHrefs.accountDriven}>
+            Check account-driven enrolment setup
+          </DocumentationLink>{' '}
+          for your account domain, directory and discovery before advertising
+          sign-in.
+        </p>
+        <ol className="add-device__steps">
+          {accountDrivenSteps[platform].map((step) => (
+            <li key={step}>{step}</li>
+          ))}
+        </ol>
+        {mayReadEnrolments ? (
+          <p>
+            <Link
+              className="ui-inline-link"
+              to={consoleHref('fleet', undefined, {
+                enrolmentType: 'user-enrollment-device',
+              })}
+            >
+              View existing User Enrolment records
+            </Link>{' '}
+            or open{' '}
+            <EnrolmentWorkLink to={consoleHref('mdm-enrolments')}>
+              MDM-only enrolments
+            </EnrolmentWorkLink>
             .
           </p>
         ) : null}
