@@ -1208,7 +1208,11 @@ test('every endpoint detail panel is rendered under exactly one record tab', () 
     ],
     compliance: ['ADEPanel', 'MDMDevicePanel', 'ComplianceSection'],
     activity: ['TimelineSection', 'OperationsSection'],
-    attributes: ['DeviceMetadataPanel', 'DiagnosticsLevelsPanel'],
+    attributes: [
+      'DeviceMetadataPanel',
+      'DiagnosticsLevelsPanel',
+      'DeviceLogStreamPanel',
+    ],
   }
   // The panels the record rendered across its tabs before the regroup.
   const everyPanel = [
@@ -1227,6 +1231,7 @@ test('every endpoint detail panel is rendered under exactly one record tab', () 
     'TimelineSection',
     'OperationsSection',
     'DiagnosticsLevelsPanel',
+    'DeviceLogStreamPanel',
   ]
   const rendered = {}
   for (const [tab, panels] of Object.entries(panelsByTab)) {
@@ -11572,8 +11577,18 @@ test('each grouped panel keeps its group and the role that may see it', () => {
       'DeviceAttachmentsPanel',
       'DeviceMetadataPanel',
     ],
-    logs: ['DiagnosticsLevelsPanel'],
+    logs: ['DiagnosticsLevelsPanel', 'DeviceLogStreamPanel'],
   })
+  assert.deepEqual(
+    groups('attributes', (capability) => capability === 'endpoint.update.read')
+      .logs,
+    ['DiagnosticsLevelsPanel'],
+  )
+  assert.deepEqual(
+    groups('attributes', (capability) => capability === 'diagnostics.manage')
+      .logs,
+    ['DeviceLogStreamPanel'],
+  )
   assert.deepEqual(groups('attributes', none), {
     records: ['DeviceAttributeObservations'],
   })

@@ -253,7 +253,11 @@ test('the Linux record leaves out panels for MDM, Apple state and agent updates,
       'AgentMDMCommandHistory',
       'DeviceScriptRunsSection',
     ],
-    attributes: ['DeviceAttributeObservations', 'DiagnosticsLevelsPanel'],
+    attributes: [
+      'DeviceAttributeObservations',
+      'DiagnosticsLevelsPanel',
+      'DeviceLogStreamPanel',
+    ],
   }
   for (const [tab, expected] of Object.entries(appleOnly)) {
     const linux = panels('linux', tab)
