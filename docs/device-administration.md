@@ -178,8 +178,17 @@ An Owner's agent credential can do all of it. Custom roles cannot hold either ca
    starts with zsh, **Root** and 300 seconds. Choose **Signed-in user** for a
    change that needs only that person's access.
 4. Choose **Create script**. Check revision 1 before you approve it. For a later
-   change, choose **New revision**, review who it runs as and choose **Publish revision**.
-   The previous approval does not carry over.
+   change, choose **New revision** and review who it runs as and which live group
+   assignments will end before choosing **Publish revision**. The previous approval
+   does not carry over.
+
+Under **Immutable revisions**, use **Compare with** the preceding revision to
+review changed settings and script lines. After publishing, **Load previous
+assignments** fills the assignment editor with the groups and schedules that
+publication ended, while no assignments are active. The option disappears after
+you save or clear assignments, or archive the script. Review them and choose **Approve
+revision** to save and approve them for the new revision; loading them alone
+changes nothing.
 
 ### Queue a script and check the result
 

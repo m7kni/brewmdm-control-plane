@@ -18,6 +18,13 @@ approving it. On a Mac's **Software** tab you can also see **Self-service
 requests** for signed packages and **App Store requests** for that Mac.
 Use **View managed app requests** to return to the decisions.
 
+In **Managed app requests** and **App Store requests**, use **Search requests**
+to find an app or Mac by name, or enter a complete device or enrolment ID. Name
+searches are case-insensitive and match part of a name. The managed app list
+also lets you filter **Request state** to **Awaiting approval** or **Not awaiting
+approval**. A request links to the Mac by name when one is available, or by
+device ID otherwise.
+
 ### Homebrew catalogue and requests
 
 Start in **Software > Packages** to inspect what devices report. Catalogue
