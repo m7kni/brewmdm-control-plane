@@ -241,6 +241,11 @@ func addMDMEnrolmentReadOpenAPI(document map[string]any, oidcOnly bool) {
 		"enrolmentHistory":          enrolmentHistory,
 		"enrolmentHistoryTruncated": map[string]any{"const": true, "description": "Present if more retained events exist than can be shown."},
 	})
+	schemas["MDMFleetEnrolmentEligibility"] = closedOpenAPIObject([]string{"enrolment", "actions", "lostMode"}, map[string]any{
+		"enrolment": summary,
+		"actions":   map[string]any{"type": "array", "items": action},
+		"lostMode":  lostMode,
+	})
 	operation := func(summary, description, schema string) map[string]any {
 		responses := map[string]any{"200": map[string]any{"description": "Authorized enrolment read", "headers": map[string]any{"Cache-Control": map[string]any{"schema": map[string]any{"const": "no-store"}}}, "content": map[string]any{"application/json": map[string]any{"schema": map[string]any{"$ref": "#/components/schemas/" + schema}}}}}
 		for code, description := range map[string]string{"400": "Invalid request", "401": "Unauthorized", "403": "Forbidden", "404": "Enrolment not found", "503": "Unavailable or response budget exceeded"} {
@@ -259,10 +264,16 @@ func addMDMEnrolmentReadOpenAPI(document map[string]any, oidcOnly bool) {
 	refusals := operation("Read refused MDM re-enrolments", "FleetRead is reauthorized in a read-only repeatable-read snapshot. Each page scans at most pageItems device channels, including correlated devices, and reports their latest retained rebind-refused audit. A page may be empty with a nextCursor; continue until null. The opaque SHA-256 scan cursor is never a channel name or an enrolment UUID. Audit subjectKind/subjectId retain the actual subject. enrolmentId is the current real device enrolment, or null before its first TokenUpdate; never use subjectId as a release target. channelHold is current, not the state at refusal, and null for retirement. lastRefusedAt is the latest retained audit time, not every retry: refusal audits are deduplicated per certificate/subject/hour. A released hold does not un-revoke a refused certificate; install a freshly issued profile. The complete response envelope is responseBytes bounded with adaptive cutting; an unfit row is unavailable. Strict browser GET rules apply; only an optional singleton cursor is accepted. No raw channel names, certificate digests or identity material are exposed.", "MDMEnrolmentRebindRefusalPage")
 	refusals["parameters"] = append(refusals["parameters"].([]map[string]any), map[string]any{"name": "cursor", "in": "query", "required": false, "schema": map[string]any{"type": "string", "maxLength": limits.CursorUTF8Bytes, "pattern": "^[0-9a-f]{64}$"}})
 	paths["/api/v1/mdm/enrolment-rebind-refusals"] = map[string]any{"get": refusals}
-	detail := operation("Read an exact MDM device enrolment", "Exact enrolment UUID, never serial matching or agent ownership. FleetRead and strict browser GET rules match the list. Disabled/retired enrolments remain readable with actions disabled. Inventory requires exact current acknowledged queue/result ownership. UUID survives Authenticate, and retained typed DDM facts lack a provable generation witness, so declarativeStatus is unavailable with the unreported typed shape. Availability includes canonical generated schema, issued rights, fresh session and composed runtime. Mutations reauthorize their own guards. Generic iOS remote actions are unavailable; supervised Lost Mode actions are listed under lostMode and use their own routes.", "MDMFleetEnrolmentDetail")
+	detail := operation("Read an exact MDM device enrolment", "Exact enrolment UUID, never serial matching or agent ownership. FleetRead and strict browser GET rules match the list. Disabled/retired enrolments remain readable with actions disabled. Inventory requires exact current acknowledged queue/result ownership. UUID survives Authenticate, and retained typed DDM facts lack a provable generation witness, so declarativeStatus is unavailable with the unreported typed shape. Availability includes canonical generated schema, issued rights, fresh session and composed runtime. Mutations reauthorize their own guards. Generic iOS remote actions are unavailable; supervised Lost Mode actions are listed under lostMode and use their own routes. Pass view=eligibility to read only enrolment, actions and lostMode without inventory, certificates, command history or declarative evidence.", "MDMFleetEnrolmentDetail")
 	detail["parameters"] = append(detail["parameters"].([]map[string]any),
 		map[string]any{"name": "enrolmentId", "in": "path", "required": true, "schema": id},
+		map[string]any{"name": "view", "in": "query", "required": false, "schema": map[string]any{"type": "string", "enum": []string{"eligibility"}}, "description": "Select the lighter eligibility and identity projection without inventory, certificates, command history or declarative evidence."},
 		map[string]any{"name": "Prefer", "in": "header", "required": false, "schema": map[string]any{"const": returnToServiceChoicesPreference}, "description": "Request the Return to Service readback on the existing action. ADE and profile re-enrolment are qualified independently. The action gives eligible stored Wi-Fi choices for each available mode, or a bounded refusal if neither is available. This GET does not queue a command, issue a profile or refresh evidence."})
+	detailContent := detail["responses"].(map[string]any)["200"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)
+	detailContent["schema"] = map[string]any{"oneOf": []any{
+		map[string]any{"$ref": "#/components/schemas/MDMFleetEnrolmentDetail"},
+		map[string]any{"$ref": "#/components/schemas/MDMFleetEnrolmentEligibility"},
+	}}
 	paths["/api/v1/mdm/enrolments/{enrolmentId}"] = map[string]any{"get": detail}
 
 	failure := closedOpenAPIObject([]string{"domain", "code", "reason"}, map[string]any{

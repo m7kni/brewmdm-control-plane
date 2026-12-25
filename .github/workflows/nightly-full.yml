@@ -73,7 +73,7 @@ jobs:
   go-repo-readers:
     name: Nightly Go race tests (repository readers)
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
@@ -90,9 +90,11 @@ jobs:
         uses: ./.github/actions/go-test-env
       - name: Test the repository-reading packages with the race detector
         env:
-          # Cap concurrent schema race binaries and Postgres containers at 3 (two waves of 3 for
-          # internal/schema's 6 parts) so ubuntu-24.04 does not OOM while staying inside the 45m limit.
-          GATE_TEST_P: "3"
+          # Cap ordinary reader packages at 2 and run internal/schema parts one at a time
+          # (each schema part already runs parallel DDL tests in its own Postgres container;
+          # 3 containers at once oversubscribed ubuntu-24.04 and tripped 30s/120s deadlines).
+          GATE_TEST_P: "2"
+          GATE_SCHEMA_P: "1"
           TESTCONTAINERS_SESSION_ID: ${{ steps.go-test-env.outputs.testcontainers-session-id }}
         run: just test-go-repo-readers </dev/null
       - name: Run the ADE fixture suites

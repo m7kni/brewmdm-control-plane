@@ -75,8 +75,11 @@ or open [Enrolment links](#send-an-enrolment-link) to invite someone directly.
   in **Settings > Features** to correct it at each enrolment.
 - **Agent** enrolment is a separate Mac management channel. Installing or
   approving the agent does not enrol the Mac in Apple MDM, and installing an
-  MDM profile does not enrol the agent. To enrol it on managed Macs without
-  approving each one, use [automatic agent rollout](#automatic-agent-rollout).
+  MDM profile does not enrol the agent. When the
+  [enrolment page](#let-people-enrol-their-own-mac) offers it, the Mac agent
+  installer appears at `/enrol` after sign-in. To enrol it on managed Macs
+  without approving each one, use
+  [automatic agent rollout](#automatic-agent-rollout).
 - **Account-driven enrolment** is available for Mac and iPhone or iPad, and
   starts in the Apple device's settings. The person signs in with a Managed
   Apple Account. Choose the method for each family before advertising
@@ -186,15 +189,17 @@ Use this for a Mac, iPhone or iPad. You need `mdm.enrolment-links.manage`,
 included in the Owner and Admin roles.
 
 1. Open **Devices > Add a device > Enrolment links**. Choose **Platform**
-   and set **Expiry** within the next 30 days.
+   and set **Expiry** to a preset or a custom date and time within the next
+   30 days.
 2. Set **Download limit** to 1 for one download. Leaving it blank allows
    unlimited downloads until expiry. Each issued profile uses one download,
    even if the person never installs it.
 3. Select **Require work account sign-in** to apply the enrolment page's
    directory rules. It starts off. Without it, anyone with the link can
    download a profile while the link is valid.
-4. Choose **Create enrolment link**, then **Copy link** or **Copy message**.
-   Share it privately with the recipient. The console shows the address once.
+4. Choose **Create enrolment link**, then scan the QR code or use **Copy link**
+   or **Copy message**. Share it privately with the recipient. The console shows
+   the address and QR code once.
 5. Ask the person to open the link in Safari on the device, sign in if asked
    and choose **Download enrolment profile**. Install it promptly in Settings
    or System Settings. Confirm the enrolment in **Devices > All devices**.

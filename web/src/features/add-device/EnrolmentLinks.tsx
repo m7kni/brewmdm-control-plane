@@ -1,17 +1,31 @@
 import { NativeSelect } from '@m7kni/ui'
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react'
+import { encode } from 'uqr'
 
 import { Button, PageHeader, Panel } from '../../components'
 import { consoleHref } from '../../lib/console-links'
 import {
   createEnrolmentLink,
+  defaultEnrolmentExpiryChoice,
+  enrolmentExpiryPresets,
   enrolmentInvitation,
   enrolmentLinkFailure,
   enrolmentLinkState,
   listEnrolmentLinks,
+  prepareEnrolmentLinkMutation,
   revokeEnrolmentLink,
+  type EnrolmentExpiryChoice,
   type EnrolmentLink,
   type EnrolmentLinkPage,
+  type PendingEnrolmentLinkMutation,
 } from './enrolment-links'
 
 type List =
@@ -24,18 +38,52 @@ type List =
       readonly message: string
     }
 
+/** Render the invitation URL locally as an SVG QR code without any network request. */
+function EnrolmentLinkQRCode({ url }: { readonly url: string }) {
+  const { size, path } = useMemo(() => {
+    const encoded = encode(url, { ecc: 'M', border: 4 })
+    const commands: string[] = []
+    for (let row = 0; row < encoded.size; row++) {
+      for (let col = 0; col < encoded.size; col++) {
+        if (encoded.data[row]?.[col]) commands.push(`M${col},${row}h1v1h-1z`)
+      }
+    }
+    return { size: encoded.size, path: commands.join('') }
+  }, [url])
+
+  return (
+    <svg
+      role="img"
+      aria-label="QR code for enrolment link"
+      viewBox={`0 0 ${size} ${size}`}
+      width={176}
+      height={176}
+      className="h-44 w-44 shrink-0 rounded border border-[var(--color-border)] bg-white"
+      shapeRendering="crispEdges"
+    >
+      <rect width={size} height={size} fill="white" />
+      <path d={path} fill="black" />
+    </svg>
+  )
+}
+
 /** Issue, copy and withdraw links without exposing historic bearer values. */
 export function EnrolmentLinks() {
   const [list, setList] = useState<List>({ status: 'loading' })
   const [cursor, setCursor] = useState<string | null>(null)
+  const [expiryChoice, setExpiryChoice] = useState<EnrolmentExpiryChoice>(
+    defaultEnrolmentExpiryChoice,
+  )
   const [created, setCreated] = useState<Awaited<
     ReturnType<typeof createEnrolmentLink>
   > | null>(null)
+  const expiryPresetId = useId()
+  const customExpiryId = useId()
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [failed, setFailed] = useState(false)
   const serial = useRef(0)
-  const mutation = useRef<{ body: string; key: string } | null>(null)
+  const mutation = useRef<PendingEnrolmentLinkMutation | null>(null)
   const inFlight = useRef(false)
 
   const load = useCallback(async (after: string | null) => {
@@ -74,22 +122,21 @@ export function EnrolmentLinks() {
     event.preventDefault()
     if (inFlight.current) return
     const form = new FormData(event.currentTarget)
-    const expiry = new Date(String(form.get('expiresAt') ?? ''))
-    if (!Number.isFinite(expiry.getTime()) || expiry.getTime() <= Date.now()) {
+    const prepared = prepareEnrolmentLinkMutation(mutation.current, {
+      platform: String(form.get('platform') ?? ''),
+      expiryChoice: String(form.get('expiryPreset') ?? expiryChoice),
+      customExpiry: String(form.get('expiresAt') ?? ''),
+      maxUses: String(form.get('maxUses') ?? ''),
+      requireSignIn: form.has('requireSignIn'),
+    })
+    if (prepared === null) {
+      mutation.current = null
       setFailed(true)
       setNotice('Choose an expiry in the future.')
       return
     }
-    const maxUses = String(form.get('maxUses') ?? '')
-    const body = JSON.stringify({
-      platform: form.get('platform'),
-      expiresAt: expiry.toISOString(),
-      ...(maxUses === '' ? {} : { maxUses: Number(maxUses) }),
-      requireSignIn: form.has('requireSignIn'),
-    })
-    if (mutation.current?.body !== body)
-      mutation.current = { body, key: crypto.randomUUID() }
-    const { key } = mutation.current
+    mutation.current = prepared
+    const { body, key } = prepared
     inFlight.current = true
     setBusy(true)
     setNotice('')
@@ -161,6 +208,9 @@ export function EnrolmentLinks() {
       <Panel>
         <form
           className="flex flex-wrap items-end gap-4"
+          onChange={() => {
+            mutation.current = null
+          }}
           onSubmit={(event) => void create(event)}
         >
           <label>
@@ -170,9 +220,38 @@ export function EnrolmentLinks() {
               <option value="macOS">Mac</option>
             </NativeSelect>
           </label>
-          <label>
-            Expiry <input required type="datetime-local" name="expiresAt" />
-          </label>
+          <div>
+            <label htmlFor={expiryPresetId}>Expiry</label>{' '}
+            <NativeSelect
+              id={expiryPresetId}
+              name="expiryPreset"
+              value={expiryChoice}
+              onChange={(event) => {
+                mutation.current = null
+                setExpiryChoice(
+                  event.currentTarget.value as EnrolmentExpiryChoice,
+                )
+              }}
+            >
+              {enrolmentExpiryPresets.map((preset) => (
+                <option key={preset.id} value={preset.id}>
+                  {preset.label}
+                </option>
+              ))}
+              <option value="custom">Custom date and time</option>
+            </NativeSelect>
+          </div>
+          {expiryChoice === 'custom' ? (
+            <div>
+              <label htmlFor={customExpiryId}>Custom expiry</label>{' '}
+              <input
+                id={customExpiryId}
+                required
+                type="datetime-local"
+                name="expiresAt"
+              />
+            </div>
+          ) : null}
           <label>
             Download limit (optional){' '}
             <input type="number" min="1" step="1" name="maxUses" />
@@ -190,44 +269,52 @@ export function EnrolmentLinks() {
           its directory rules.
         </p>
         {created?.url != null ? (
-          <div className="flex flex-wrap items-end gap-3">
-            <label>
-              Shareable link (shown once){' '}
-              <input
-                readOnly
-                value={created.url}
-                onFocus={(event) => event.currentTarget.select()}
-              />
-            </label>
-            <Button
-              variant="secondary"
-              onClick={() => {
-                if (created.url !== null) void copy(created.url)
-              }}
-            >
-              Copy link
-            </Button>
-            <Button
-              variant="secondary"
-              onClick={() => {
-                if (created.url !== null)
-                  void copy(
-                    enrolmentInvitation(created.link, created.url).body,
-                    'Message copied.',
-                  )
-              }}
-            >
-              Copy message
-            </Button>
-            <Button
-              variant="secondary"
-              href={enrolmentInvitation(created.link, created.url).mailto}
-            >
-              Email link
-            </Button>
-            <Button variant="ghost" onClick={() => setCreated(null)}>
-              Hide link
-            </Button>
+          <div className="flex flex-wrap items-start gap-4">
+            <div className="flex flex-col items-center gap-1">
+              <EnrolmentLinkQRCode url={created.url} />
+              <span className="text-xs text-[var(--color-muted)]">
+                Scan on iPhone or iPad
+              </span>
+            </div>
+            <div className="flex flex-wrap items-end gap-3">
+              <label>
+                Shareable link (shown once){' '}
+                <input
+                  readOnly
+                  value={created.url}
+                  onFocus={(event) => event.currentTarget.select()}
+                />
+              </label>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  if (created.url !== null) void copy(created.url)
+                }}
+              >
+                Copy link
+              </Button>
+              <Button
+                variant="secondary"
+                onClick={() => {
+                  if (created.url !== null)
+                    void copy(
+                      enrolmentInvitation(created.link, created.url).body,
+                      'Message copied.',
+                    )
+                }}
+              >
+                Copy message
+              </Button>
+              <Button
+                variant="secondary"
+                href={enrolmentInvitation(created.link, created.url).mailto}
+              >
+                Email link
+              </Button>
+              <Button variant="ghost" onClick={() => setCreated(null)}>
+                Hide link
+              </Button>
+            </div>
           </div>
         ) : null}
         {created !== null ? (

@@ -1,5 +1,5 @@
+import { apiRequest } from '../../lib/api-request'
 import { ConsoleAPIError } from '../../lib/console-api-error'
-import { readCSRFCookie } from '../../lib/csrf-cookie'
 
 export interface BrewConfigurationSetting {
   readonly name: string
@@ -42,29 +42,13 @@ export interface BrewConfigurationSet {
   readonly createdAt: string
 }
 
-function csrf(): string {
-  const value = readCSRFCookie(document.cookie)
-  if (!value) throw ConsoleAPIError.fromHTTPStatus(401)
-  return value
-}
-async function request(path: string, init?: RequestInit): Promise<Response> {
-  const response = await fetch(path, {
-    credentials: 'same-origin',
-    ...init,
-    headers: {
-      Accept: 'application/json',
-      'X-CSRF-Token': csrf(),
-      ...init?.headers,
-    },
-  })
-  if (!response.ok) throw await ConsoleAPIError.fromHTTPResponse(response)
-  return response
-}
 export async function listBrewConfiguration(): Promise<
   readonly BrewConfigurationSet[]
 > {
   const value: unknown = await (
-    await request('/api/v1/brew-configuration')
+    await apiRequest('/api/v1/brew-configuration', {
+      headers: { Accept: 'application/json' },
+    })
   ).json()
   if (
     !value ||
@@ -79,7 +63,9 @@ export async function listBrewConfigurationEndpointStates(): Promise<
   readonly BrewConfigurationEndpointState[]
 > {
   const value: unknown = await (
-    await request('/api/v1/brew-configuration/effective')
+    await apiRequest('/api/v1/brew-configuration/effective', {
+      headers: { Accept: 'application/json' },
+    })
   ).json()
   if (
     !value ||
@@ -96,9 +82,12 @@ export async function createBrewConfiguration(
   proxy?: BrewProxy,
 ): Promise<BrewConfigurationSet> {
   return (await (
-    await request('/api/v1/brew-configuration', {
+    await apiRequest('/api/v1/brew-configuration', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+      },
       body: JSON.stringify({ targetGroup, settings, proxy }),
     })
   ).json()) as BrewConfigurationSet

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
@@ -31,6 +32,7 @@ type OwnerEnrolmentIssuerService interface {
 	SaveDraft(context.Context, auth.Session, enrolissuer.Input) (enrolissuer.View, error)
 	Test(context.Context, auth.Session) (string, error)
 	Activate(context.Context, auth.Session) (string, enrolissuer.View, error)
+	DiscardDraft(context.Context, auth.Session, uuid.UUID) (enrolissuer.View, error)
 	Deactivate(context.Context, auth.Session) (enrolissuer.View, error)
 	Chain(context.Context, auth.Session) ([]byte, error)
 	RevocationsDue(ctx context.Context, session auth.Session, after string) (enrolissuer.RevocationPage, error)
@@ -77,6 +79,7 @@ func MountOwnerEnrolmentIssuerRoutes(router chi.Router, config OwnerEnrolmentIss
 	router.Method(http.MethodPost, "/api/v1/mdm/enrolment-issuer/external/test", agentOperation{authz.EndpointSecretsManage, routes.test})
 	router.Method(http.MethodPost, "/api/v1/mdm/enrolment-issuer/external/activation", agentOperation{authz.EndpointSecretsManage, routes.activate})
 	router.Method(http.MethodDelete, "/api/v1/mdm/enrolment-issuer/external/activation", agentOperation{authz.EndpointSecretsManage, routes.deactivate})
+	router.Method(http.MethodDelete, "/api/v1/mdm/enrolment-issuer/external/drafts/{draftId}", agentOperation{authz.EndpointSecretsManage, routes.discardDraft})
 	router.Method(http.MethodGet, "/api/v1/mdm/enrolment-issuer/external/chain", agentOperation{authz.EndpointSecretsManage, routes.chain})
 	router.Method(http.MethodGet, "/api/v1/mdm/enrolment-issuer/external/revocations-due", agentOperation{authz.EndpointSecretsManage, routes.revocationsDue})
 	return nil
@@ -339,6 +342,29 @@ func (x ownerEnrolmentIssuerRoutes) deactivate(w http.ResponseWriter, r *http.Re
 		return
 	}
 	writeNoStoreJSON(w, http.StatusOK, enrolmentIssuerViewOf(&view))
+}
+
+func (x ownerEnrolmentIssuerRoutes) discardDraft(w http.ResponseWriter, r *http.Request) {
+	rawDraftID := chi.URLParam(r, "draftId")
+	if !x.validMutation(r) || !emptyBody(r) || !canonicalUUID(rawDraftID) {
+		writeFailure(w, FailureSet{Schema: errInvalidRequest})
+		return
+	}
+	draftID, err := uuid.Parse(rawDraftID)
+	if err != nil {
+		writeFailure(w, FailureSet{Schema: errInvalidRequest})
+		return
+	}
+	session, ok := x.browser.authorizeRequest(w, r)
+	if !ok {
+		return
+	}
+	if _, err := x.service.DiscardDraft(r.Context(), session, draftID); err != nil {
+		x.failure(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // chain downloads the uploaded chain as PEM, anchor first.

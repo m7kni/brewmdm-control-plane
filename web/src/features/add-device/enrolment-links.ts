@@ -1,10 +1,99 @@
 import limits from '../../../../internal/mdm/enrolmentlife/link-limits.v1.json' with { type: 'json' }
+import { apiRequest } from '../../lib/api-request'
 import { ConsoleAPIError } from '../../lib/console-api-error'
 import { consoleHref } from '../../lib/console-links'
-import { readCSRFCookie } from '../../lib/session-elevation'
 
 const resource = '/api/v1/mdm/enrolment-links'
 export const enrolmentLinksHref = `${consoleHref('mdm-enrolments')}?view=links`
+
+// Keep the longest preset just inside the server's clock-checked maximum so
+// small browser-to-database clock skew does not reject a 30-day selection.
+const clockSkewBufferSeconds = 60
+
+export const enrolmentExpiryPresets = (
+  [
+    { id: '1h', label: '1 hour', seconds: 3600 },
+    { id: '24h', label: '24 hours', seconds: 86400 },
+    { id: '7d', label: '7 days', seconds: 7 * 86400 },
+    {
+      id: '30d',
+      label: '30 days',
+      seconds: Math.max(
+        1,
+        Math.min(30 * 86400, limits.maximumLifetimeSeconds) -
+          clockSkewBufferSeconds,
+      ),
+    },
+  ] as const
+).filter((preset) => preset.seconds <= limits.maximumLifetimeSeconds)
+
+export type EnrolmentExpiryChoice =
+  (typeof enrolmentExpiryPresets)[number]['id'] | 'custom'
+
+export const defaultEnrolmentExpiryChoice: EnrolmentExpiryChoice = '24h'
+
+export function resolveEnrolmentExpiry(
+  choice: string,
+  customValue: string,
+  now = Date.now(),
+): Date | null {
+  if (choice === 'custom') {
+    const expiry = new Date(customValue)
+    return Number.isFinite(expiry.getTime()) && expiry.getTime() > now
+      ? expiry
+      : null
+  }
+  const preset = enrolmentExpiryPresets.find((item) => item.id === choice)
+  if (preset === undefined) return null
+  return new Date(now + preset.seconds * 1000)
+}
+
+export interface EnrolmentLinkDraft {
+  readonly platform: string
+  readonly expiryChoice: string
+  readonly customExpiry: string
+  readonly maxUses: string
+  readonly requireSignIn: boolean
+}
+
+export interface PendingEnrolmentLinkMutation {
+  readonly inputKey: string
+  readonly body: string
+  readonly key: string
+}
+
+/**
+ * Reuse the resolved timestamp and idempotency key when retrying an unchanged
+ * form submission, so clock drift does not mint a duplicate preset link.
+ */
+export function prepareEnrolmentLinkMutation(
+  pending: PendingEnrolmentLinkMutation | null,
+  draft: EnrolmentLinkDraft,
+  now = Date.now(),
+  createKey: () => string = () => crypto.randomUUID(),
+): PendingEnrolmentLinkMutation | null {
+  const inputKey = JSON.stringify([
+    draft.platform,
+    draft.expiryChoice,
+    draft.expiryChoice === 'custom' ? draft.customExpiry : '',
+    draft.maxUses,
+    draft.requireSignIn,
+  ])
+  if (pending !== null && pending.inputKey === inputKey) return pending
+  const expiry = resolveEnrolmentExpiry(
+    draft.expiryChoice,
+    draft.customExpiry,
+    now,
+  )
+  if (expiry === null) return null
+  const body = JSON.stringify({
+    platform: draft.platform,
+    expiresAt: expiry.toISOString(),
+    ...(draft.maxUses === '' ? {} : { maxUses: Number(draft.maxUses) }),
+    requireSignIn: draft.requireSignIn,
+  })
+  return { inputKey, body, key: createKey() }
+}
 
 export interface EnrolmentLink {
   readonly id: string
@@ -145,38 +234,26 @@ export function enrolmentLinkFailure(
     : 'Revocation was not confirmed. Refresh the list and try again.'
 }
 
-async function request(
-  path: string,
-  mutation?: { readonly body: string; readonly key: string },
-) {
-  const csrf = readCSRFCookie(document.cookie)
-  if (csrf === null) throw ConsoleAPIError.fromHTTPStatus(401)
-  const headers = new Headers({ 'X-CSRF-Token': csrf })
-  if (mutation !== undefined) {
-    headers.set('Content-Type', 'application/json')
-    headers.set('Idempotency-Key', mutation.key)
-  }
-  const response = await fetch(path, {
-    credentials: 'same-origin',
-    cache: 'no-store',
-    headers,
-    ...(mutation === undefined ? {} : { method: 'POST', body: mutation.body }),
-  })
-  if (!response.ok) throw ConsoleAPIError.fromHTTPStatus(response.status)
-  return response
-}
-
 export async function listEnrolmentLinks(after: string | null) {
-  const response = await request(
+  const response = await apiRequest(
     after === null
       ? resource
       : `${resource}?after=${encodeURIComponent(after)}`,
+    { cache: 'no-store' },
   )
   return parseEnrolmentLinkPage(await response.json())
 }
 
 export async function createEnrolmentLink(body: string, key: string) {
-  const response = await request(resource, { body, key })
+  const response = await apiRequest(resource, {
+    method: 'POST',
+    cache: 'no-store',
+    headers: {
+      'Content-Type': 'application/json',
+      'Idempotency-Key': key,
+    },
+    body,
+  })
   const { link, shareUrl } = object(await response.json())
   const parsed = parseLink(link)
   if (shareUrl === null && response.status === 200)
@@ -197,8 +274,13 @@ export async function createEnrolmentLink(body: string, key: string) {
 }
 
 export async function revokeEnrolmentLink(link: EnrolmentLink) {
-  await request(`${resource}/${encodeURIComponent(link.id)}/revoke`, {
+  await apiRequest(`${resource}/${encodeURIComponent(link.id)}/revoke`, {
+    method: 'POST',
+    cache: 'no-store',
+    headers: {
+      'Content-Type': 'application/json',
+      'Idempotency-Key': crypto.randomUUID(),
+    },
     body: '{}',
-    key: crypto.randomUUID(),
   })
 }

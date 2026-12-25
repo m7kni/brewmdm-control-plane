@@ -323,6 +323,10 @@ export interface MacRequest {
   readonly id: string
   readonly kind: 'install' | 'uninstall'
   readonly enrolmentId: string
+  readonly deviceName?: string | null
+  readonly logicalName?: string | null
+  readonly modelName?: string | null
+  readonly serialNumber?: string | null
   readonly revisionId: string
   readonly targetVersion: string
   readonly selfService: boolean
@@ -1904,24 +1908,35 @@ function parseScriptStep(value: unknown): ScriptStep {
   }
 }
 
+function optionalText(value: unknown): value is string | null {
+  return value === null || typeof value === 'string'
+}
+
 function parseMacRequest(value: unknown): MacRequest {
-  const r = exact(value, [
-    'id',
-    'kind',
-    'enrolmentId',
-    'revisionId',
-    'targetVersion',
-    'selfService',
-    'state',
-    'requestedAt',
-    'endedAt',
-    'scripts',
-  ])
+  const r = exact(
+    value,
+    [
+      'id',
+      'kind',
+      'enrolmentId',
+      'revisionId',
+      'targetVersion',
+      'selfService',
+      'state',
+      'requestedAt',
+      'endedAt',
+      'scripts',
+    ],
+    ['deviceName', 'logicalName', 'modelName', 'serialNumber'],
+  )
   const state = one(r.state, macRequestStates)
   const endedAt = r.endedAt === null ? null : time(r.endedAt)
   if (
     typeof r.selfService !== 'boolean' ||
     !Array.isArray(r.scripts) ||
+    [r.deviceName, r.logicalName, r.modelName, r.serialNumber].some(
+      (field) => field !== undefined && !optionalText(field),
+    ) ||
     (state === 'waiting' ||
       state === 'waiting-for-script' ||
       state === 'package-sent') !==
@@ -1932,6 +1947,14 @@ function parseMacRequest(value: unknown): MacRequest {
     id: uuid(r.id),
     kind: one(r.kind, ['install', 'uninstall'] as const),
     enrolmentId: uuid(r.enrolmentId),
+    ...('deviceName' in r ? { deviceName: r.deviceName as string | null } : {}),
+    ...('logicalName' in r
+      ? { logicalName: r.logicalName as string | null }
+      : {}),
+    ...('modelName' in r ? { modelName: r.modelName as string | null } : {}),
+    ...('serialNumber' in r
+      ? { serialNumber: r.serialNumber as string | null }
+      : {}),
     revisionId: uuid(r.revisionId),
     targetVersion: text(r.targetVersion),
     selfService: r.selfService,

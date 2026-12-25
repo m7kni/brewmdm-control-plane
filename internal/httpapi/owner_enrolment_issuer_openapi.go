@@ -125,6 +125,12 @@ func addOwnerEnrolmentIssuerOpenAPI(document map[string]any, limits adminapi.Enr
 			"responses": errorsFor(map[string]any{"200": jsonResponse("The retired issuer", endpointLogRef("MDMEnrolmentIssuerV1")), "409": endpointLogErrorResponse("No active issuer")}),
 		},
 	}
+	draftID := map[string]any{"name": "draftId", "in": "path", "required": true, "schema": map[string]any{"type": "string", "format": "uuid"}, "description": "The saved draft issuer to discard"}
+	paths["/api/v1/mdm/enrolment-issuer/external/drafts/{draftId}"] = map[string]any{"delete": map[string]any{
+		"description": "Discard the named saved draft issuer without changing the active CA. " + proof,
+		"security":    ownerSecurity, "parameters": append([]map[string]any{draftID}, write...),
+		"responses": errorsFor(map[string]any{"204": map[string]any{"description": "The draft was discarded"}, "409": endpointLogErrorResponse("No draft, or it changed meanwhile")}),
+	}}
 	paths["/api/v1/mdm/enrolment-issuer/external/chain"] = map[string]any{"get": map[string]any{
 		"description": "Download the uploaded chain, root first: the active issuer's, or the draft's when none is active.",
 		"security":    ownerSecurity, "parameters": read,

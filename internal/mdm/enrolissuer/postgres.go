@@ -397,6 +397,44 @@ func (postgres *PostgresStore) Activate(ctx context.Context, session auth.Sessio
 	return activated, previous, nil
 }
 
+// DiscardDraft removes the named draft issuer and records who discarded it.
+// An active or retired issuer is never touched.
+func (postgres *PostgresStore) DiscardDraft(ctx context.Context, session auth.Session, draft uuid.UUID) (Issuer, error) {
+	if draft == uuid.Nil {
+		return Issuer{}, ErrInvalid
+	}
+	var discarded Issuer
+	err := store.WithTx(ctx, postgres.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		actor, _, err := authorize(ctx, tx, session, true)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, issuerLock); err != nil {
+			return ErrUnavailable
+		}
+		discarded, err = scanIssuer(tx.QueryRow(ctx, `SELECT `+issuerColumns+` FROM mdm_enrolment_issuers WHERE state='draft'`))
+		if errors.Is(err, pgx.ErrNoRows) || err == nil && discarded.ID != draft {
+			// No draft exists, or another save replaced or activated it meanwhile.
+			return ErrConflict
+		}
+		if err != nil {
+			return ErrUnavailable
+		}
+		var count int
+		if err := tx.QueryRow(ctx, `SELECT discard_draft_mdm_enrolment_issuer()`).Scan(&count); err != nil {
+			return ErrUnavailable
+		}
+		if count != 1 {
+			return ErrConflict
+		}
+		return appendAudit(ctx, tx, audit.NewMDMEnrolmentIssuerDiscarded(actor, discarded.ID, discarded.URLHost, sha256.Sum256(discarded.TrustAnchor)))
+	})
+	if err != nil {
+		return Issuer{}, unavailable(err)
+	}
+	return discarded, nil
+}
+
 // Retire retires the active issuer. Tokens reserved for it stop working, and
 // new SCEP identities come from the built-in CA again.
 func (postgres *PostgresStore) Retire(ctx context.Context, session auth.Session) (Issuer, error) {
