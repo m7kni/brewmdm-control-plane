@@ -73,7 +73,8 @@ export function DeviceScriptRunsSection({
   readonly client?: Pick<
     ManagedScriptsApiClient,
     'list' | 'runNow' | 'scriptRuns' | 'deviceRuns'
-  >
+  > &
+    Partial<Pick<ManagedScriptsApiClient, 'get'>>
 }) {
   const [refreshToken, setRefreshToken] = useState(0)
 
@@ -81,6 +82,7 @@ export function DeviceScriptRunsSection({
     <ScriptRunsPanel
       scope={{ kind: 'device', deviceId }}
       client={client}
+      canRun={canRun}
       heading="Managed scripts"
       refreshToken={refreshToken}
       actions={
