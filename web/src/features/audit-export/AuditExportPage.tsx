@@ -956,11 +956,11 @@ function SessionAuditExportPage({
         for (const name of value) next.append(key, name)
       }
     }
-    if (next.toString() !== timelineQuery) {
+    const changed = next.toString() !== timelineQuery
+    // A typed draft can be ahead of the rendered address, so always write it.
+    if (changed || options !== undefined)
       setParameters(next, { replace: true, ...options })
-      return
-    }
-    if (timelinePage === 1) return
+    if (changed || timelinePage === 1) return
     setSelectedEvent(null)
     setTimelineLoading(true)
     windowRef.current = { query: timelineQuery, token: '', cursors: [] }
