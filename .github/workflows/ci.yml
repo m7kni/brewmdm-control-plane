@@ -1018,7 +1018,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
   # One of the two required checks on `main`; the other is `pr-metadata-success` in pr-metadata.yml,
-  # which owns the acceptance evidence, backlog freeze and zizmor checks. This one aggregates every
+  # which owns the acceptance evidence, backlog freeze, privacy sweep and zizmor checks. This one aggregates every
   # job in this file: the cheap checks (including Python), the fast Go set, the shards when scope
   # said split or full, the browser smoke and the image. The full Go race suite runs nightly
   # (nightly-full.yml), outside this aggregate. Axe never runs here.
