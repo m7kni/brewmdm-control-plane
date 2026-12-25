@@ -8,6 +8,7 @@ import {
   type VersionCeilingsPage,
 } from './version-ceilings'
 import { readCSRFCookie } from '../../lib/csrf-cookie'
+import { record } from '../../lib/wire-json'
 
 export interface PolicyTermsActivation {
   readonly expectedRevision: number
@@ -250,8 +251,4 @@ function taxonomyItems(value: unknown): readonly Record<string, unknown>[] {
     if (!record(item)) throw ConsoleAPIError.invalidResponse()
     return item
   })
-}
-
-function record(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }

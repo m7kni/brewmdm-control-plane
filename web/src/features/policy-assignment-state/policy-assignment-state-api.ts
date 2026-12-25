@@ -4,6 +4,7 @@ import {
 } from '../../lib/console-poll'
 import { ConsoleAPIError } from '../../lib/console-api-error'
 import { readCSRFCookie } from '../../lib/csrf-cookie'
+import { exactKeys } from '../../lib/wire-json'
 
 export type PolicyAssignmentState =
   'no-policy-assigned' | 'policy-assigned-not-applied' | 'policy-applied'
@@ -78,7 +79,6 @@ export function parsePolicyAssignmentStateResponse(
   value: unknown,
 ): PolicyAssignmentStateResponse {
   if (
-    !record(value) ||
     !exactKeys(value, ['items', 'noPolicyAssignedCount']) ||
     !Array.isArray(value.items) ||
     !nonNegativeInteger(value.noPolicyAssignedCount)
@@ -87,7 +87,6 @@ export function parsePolicyAssignmentStateResponse(
   const seen = new Set<string>()
   const items = value.items.map((item) => {
     if (
-      !record(item) ||
       !exactKeys(item, ['endpointId', 'state']) ||
       !uuid(item.endpointId) ||
       !validState(item.state) ||
@@ -114,18 +113,6 @@ export function policyAssignmentStateLabel(
   throw ConsoleAPIError.invalidResponse()
 }
 
-function record(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-}
-function exactKeys(
-  value: Record<string, unknown>,
-  keys: readonly string[],
-): boolean {
-  return (
-    Object.keys(value).length === keys.length &&
-    keys.every((key) => key in value)
-  )
-}
 function nonNegativeInteger(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0
 }
