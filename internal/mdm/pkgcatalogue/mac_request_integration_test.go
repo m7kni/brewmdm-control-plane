@@ -477,3 +477,61 @@ func TestPersonalPackageChecksEveryStep(t *testing.T) {
 		})
 	}
 }
+
+func TestMacRequestsIncludeDeviceNameAndSerial(t *testing.T) {
+	t.Parallel()
+	f := newPackageScripts(t)
+	named := f.mac(t, 8191)
+	namedToken, _ := f.silentMac(t, named)
+	namedFix := f
+	namedFix.enrolment = named
+	namedFix.token = namedToken
+	f.exec(t, `UPDATE mdm_devices SET serial_number='SYNTH-MAC-106' WHERE device_channel_id=(SELECT device_channel_id FROM mdm_enrolments WHERE id=$1)`, named)
+	f.exec(t, `INSERT INTO device_logical_names(enrolment_id,logical_name,updated_by_user_id) VALUES($1,'Build Studio',$2)`, named, f.owner.UserID)
+	delivery, err := inventory.NewService(f.h.ApplicationPool()).Enqueue(f.ctx, f.owner, named.String(), "DeviceInformation")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.answer(t, named, delivery.CommandUUID, map[string]any{"QueryResponses": map[string]any{"DeviceName": "Studio Mac", "ModelName": "Mac Studio", "ProductName": "Mac14,13", "OSVersion": "26.0", "IsSupervised": true}})
+
+	f.attachUninstall(t, nil)
+	namedFix.reportRunner(t)
+	f.observe(t, tool(f.first.TargetVersion))
+	namedFix.observe(t, tool(f.first.TargetVersion))
+
+	var asked pkgcatalogue.MacRequest
+	f.call(http.MethodPost, "/uninstall", `{"enrolmentId":"`+named.String()+`"}`, http.StatusAccepted, &asked)
+	if asked.DeviceNames == nil ||
+		asked.DeviceName == nil || *asked.DeviceName != "Studio Mac" ||
+		asked.LogicalName == nil || *asked.LogicalName != "Build Studio" ||
+		asked.ModelName == nil || *asked.ModelName != "Mac Studio" ||
+		asked.SerialNumber == nil || *asked.SerialNumber != "SYNTH-MAC-106" {
+		t.Fatalf("uninstall response names = %+v", asked.DeviceNames)
+	}
+	f.uninstall(t, http.StatusAccepted)
+
+	var listed pkgcatalogue.MacRequests
+	f.call(http.MethodGet, "/mac-requests", "", http.StatusOK, &listed)
+	if len(listed.Items) != 2 {
+		t.Fatalf("mac-requests count = %d, want 2", len(listed.Items))
+	}
+	byEnrolment := map[string]pkgcatalogue.MacRequest{}
+	for _, item := range listed.Items {
+		byEnrolment[item.EnrolmentID] = item
+	}
+	gotNamed := byEnrolment[named.String()]
+	if gotNamed.DeviceNames == nil ||
+		gotNamed.DeviceName == nil || *gotNamed.DeviceName != "Studio Mac" ||
+		gotNamed.LogicalName == nil || *gotNamed.LogicalName != "Build Studio" ||
+		gotNamed.ModelName == nil || *gotNamed.ModelName != "Mac Studio" ||
+		gotNamed.SerialNumber == nil || *gotNamed.SerialNumber != "SYNTH-MAC-106" {
+		t.Fatalf("named mac-request = %+v", gotNamed.DeviceNames)
+	}
+	gotUnnamed := byEnrolment[f.enrolment.String()]
+	if gotUnnamed.EnrolmentID != f.enrolment.String() ||
+		gotUnnamed.DeviceName != nil ||
+		gotUnnamed.LogicalName != nil ||
+		gotUnnamed.SerialNumber != nil {
+		t.Fatalf("unnamed mac-request = %+v", gotUnnamed)
+	}
+}

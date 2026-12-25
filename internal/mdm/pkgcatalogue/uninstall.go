@@ -84,7 +84,15 @@ func (s *Service) UninstallFromMac(ctx context.Context, session auth.Session, it
 			return errMacAskOpen
 		}
 		out, err = open.view(ctx, tx, now, limits)
-		return err
+		if err != nil {
+			return err
+		}
+		named := []MacRequest{out}
+		if err := nameMacRequests(ctx, tx, named); err != nil {
+			return err
+		}
+		out = named[0]
+		return nil
 	})
 	if err != nil {
 		return MacRequest{}, err

@@ -443,11 +443,20 @@ func addMDMPackageCatalogueAssignmentOpenAPI(paths, schemas map[string]any,
 		"exitCode": map[string]any{"type": []string{"integer", "null"}}, "queuedAt": timestamp, "endedAt": nullableTime,
 		"retryable": map[string]any{"type": "boolean", "description": "The script used up its attempts. A retry allows more."},
 	})
+	nullableText := map[string]any{"type": []string{"string", "null"}}
 	schemas["MDMPackageCatalogueMacRequests"] = closedOpenAPIObject([]string{"items"}, map[string]any{"items": map[string]any{"type": "array", "items": ref("MDMPackageCatalogueMacRequest")}})
 	schemas["MDMPackageCatalogueMacRequest"] = closedOpenAPIObject(
 		[]string{"id", "kind", "enrolmentId", "revisionId", "targetVersion", "selfService", "state", "requestedAt", "endedAt", "scripts"}, map[string]any{
-			"id":   map[string]any{"type": "string", "format": "uuid", "description": "Also the id of the install's delivery once the package was sent."},
-			"kind": map[string]any{"type": "string", "enum": []string{pkgcatalogue.MacInstall, pkgcatalogue.MacUninstall}}, "enrolmentId": uuidSchema, "revisionId": uuidSchema, "targetVersion": text, "selfService": map[string]any{"type": "boolean"},
+			"id":            map[string]any{"type": "string", "format": "uuid", "description": "Also the id of the install's delivery once the package was sent."},
+			"kind":          map[string]any{"type": "string", "enum": []string{pkgcatalogue.MacInstall, pkgcatalogue.MacUninstall}},
+			"enrolmentId":   uuidSchema,
+			"deviceName":    nullableText,
+			"logicalName":   nullableText,
+			"modelName":     nullableText,
+			"serialNumber":  nullableText,
+			"revisionId":    uuidSchema,
+			"targetVersion": text,
+			"selfService":   map[string]any{"type": "boolean"},
 			"state": map[string]any{"type": "string", "enum": []string{pkgcatalogue.MacRequestWaiting, pkgcatalogue.MacRequestWaitingForScript, pkgcatalogue.MacRequestPackageSent, pkgcatalogue.MacRequestDone,
 				pkgcatalogue.MacRequestScriptFailed, pkgcatalogue.MacRequestNotInstalled, pkgcatalogue.MacRequestStillThere, pkgcatalogue.MacRequestChanged, pkgcatalogue.MacRequestExpired, pkgcatalogue.MacRequestCredentialEnded},
 				"description": "An install is done when inventory shows the version and each script ended with exit code 0. An uninstall is done when its script ended with exit code 0 and later inventory does not list the app; still-installed means that inventory still lists it. changed means the item, its approval, the offer or the Mac changed first. expired means the Mac did not answer in time. credential-ended means that an agent credential asked, or approved the request, and was revoked, expired or lost its Owner's authority before anything more was sent."},
