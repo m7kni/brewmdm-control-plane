@@ -97,6 +97,14 @@ failed device. An active batch can already have failures. Follow the stage
 and batch number to see the device outcomes. The totals above the table
 always cover the whole campaign, including devices waiting for later stages.
 
+On a finished operation, a person with `operations.create` can choose **Retry**
+on a failed or expired device, or retry all failed and expired targets from the
+operation. Review the confirmation. It creates a new operation with the same
+command and package; a cask upgrade also keeps its upgrade policy. Successful,
+cancelled and authority-revoked targets are left out. Check the new operation
+for devices left out at creation. Before retrying, follow the
+[containment and retry guidance](../../local-control-plane.md#containment-latch-retries-and-evidence).
+
 ## Declare package lists in Brewfiles
 
 Use **Library > Brewfiles** when you want a reviewable package list for the

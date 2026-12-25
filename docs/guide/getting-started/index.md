@@ -10,6 +10,9 @@ This page puts the work of an administrator in order, from a new server to Linux
 
 BrewMDM is pre-release. A single server node is the default, and you can [run more than one](../self-hosting/high-availability.md). Read [what you run and what Apple provides](../self-hosting/what-apple-provides.md) first if you want to know which stages need material that Apple issues to you.
 
+In the console, **Help** links to documentation and the API reference. On
+supported pages it also links to a guide or troubleshooting page for the current task.
+
 For a Linux-only fleet, follow stages 1 to 3 and then [enrol a Linux machine](#enrol-a-linux-machine). Skip stages 4 and 6. You need no Apple account or push certificate. An empty Dashboard still lists Apple setup. After a Linux agent joins, the Dashboard leaves out the missing certificate step while the fleet has only Linux devices.
 
 ## The stages at a glance
