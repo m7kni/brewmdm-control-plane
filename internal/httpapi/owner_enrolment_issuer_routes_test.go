@@ -424,7 +424,7 @@ func TestOwnerEnrolmentIssuerTestActivationAndChain(t *testing.T) {
 		"deactivation with a body":  serviceCertificateRequest(http.MethodDelete, activation, `{}`),
 		"deactivation with a query": serviceCertificateRequest(http.MethodDelete, activation+"?force=1", ``),
 		"discard with non-uuid":     serviceCertificateRequest(http.MethodDelete, enrolmentIssuerBase+"/external/drafts/not-a-uuid", ``),
-		"discard with uppercase":    serviceCertificateRequest(http.MethodDelete, enrolmentIssuerBase+"/external/drafts/"+strings.ToUpper(draftID), ``),
+		"discard with uppercase":    serviceCertificateRequest(http.MethodDelete, enrolmentIssuerBase+"/external/drafts/AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA", ``),
 		"discard with a body":       serviceCertificateRequest(http.MethodDelete, discard, `{}`),
 		"discard with a query":      serviceCertificateRequest(http.MethodDelete, discard+"?force=1", ``),
 		"discard with a key":        serviceCertificateRequest(http.MethodDelete, discard, ``, func(r *http.Request) { r.Header.Set("Idempotency-Key", "0123456789abcdef0123") }),
