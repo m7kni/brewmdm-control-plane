@@ -105,10 +105,19 @@ func (s *Service) List(ctx context.Context, session auth.Session) ([]Summary, er
 	return items, nil
 }
 
-// Get returns one script with every revision and its live assignments.
+// Get returns one script with every revision, its live assignments and any
+// most recent publish-ended assignments.
 func (s *Service) Get(ctx context.Context, session auth.Session, scriptID string) (Script, error) {
 	return s.get(ctx, session, scriptID, authz.ScriptsRun)
 }
+
+const assignmentProjection = `json_build_object(
+	'id', a.id, 'groupId', a.group_id, 'groupName', g.name, 'frequency', a.frequency,
+	'intervalSeconds', a.interval_seconds, 'retryCount', a.retry_count, 'assignedAt', a.assigned_at,
+	'skippedTargets', (SELECT json_agg(json_build_object('endpointId', e.id, 'reason', $2::text) ORDER BY e.id)
+		FROM device_group_memberships m JOIN managed_endpoints e ON e.id=m.endpoint_id AND e.platform='linux'
+		WHERE m.group_id=g.id AND m.revision=g.current_revision)
+)`
 
 // get reads under the caller's own capability: an agent use is admitted for
 // one capability, so a write reads its result back under scripts.manage.
@@ -133,15 +142,26 @@ func (s *Service) get(ctx context.Context, session auth.Session, scriptID string
 			SELECT summary.*, h.revision, h.created_at, h.interpreter, h.execution_context, h.body, h.parameters,
 				h.timeout_milliseconds, h.output_bytes_per_stream,
 				CASE WHEN h.revision=summary.latest_revision THEN (
-					SELECT coalesce(json_agg(json_build_object(
-						'id', a.id, 'groupId', a.group_id, 'groupName', g.name, 'frequency', a.frequency,
-						'intervalSeconds', a.interval_seconds, 'retryCount', a.retry_count, 'assignedAt', a.assigned_at,
-						'skippedTargets', (SELECT json_agg(json_build_object('endpointId', e.id, 'reason', $2::text) ORDER BY e.id)
-							FROM device_group_memberships m JOIN managed_endpoints e ON e.id=m.endpoint_id AND e.platform='linux'
-							WHERE m.group_id=g.id AND m.revision=g.current_revision)
-					) ORDER BY g.name, a.group_id), '[]'::json)
+					SELECT coalesce(json_agg(`+assignmentProjection+` ORDER BY g.name, a.group_id), '[]'::json)
 					FROM managed_script_assignments a JOIN device_groups g ON g.id=a.group_id
 					WHERE a.script_id=$1 AND a.removed_at IS NULL
+				) END,
+				CASE WHEN h.revision=summary.latest_revision THEN (
+					SELECT coalesce(json_agg(`+assignmentProjection+` ORDER BY g.name, a.group_id), '[]'::json)
+					FROM managed_script_assignments a JOIN device_groups g ON g.id=a.group_id
+					WHERE summary.archived_at IS NULL
+					  AND summary.assignments = 0
+					  AND a.script_id=$1
+					  AND a.removed_at = (
+						SELECT max(x.removed_at)
+						FROM managed_script_assignments x
+						WHERE x.script_id=$1 AND x.removed_at IS NOT NULL
+					  )
+					  AND EXISTS (
+						SELECT 1
+						FROM managed_script_revisions r
+						WHERE r.script_id=$1 AND r.created_at = a.removed_at
+					  )
 				) END
 			FROM summary JOIN managed_script_revisions h ON h.script_id=summary.id
 			ORDER BY h.revision DESC`, id, targetplatform.SkipReasonPlatform)
@@ -151,14 +171,17 @@ func (s *Service) get(ctx context.Context, session auth.Session, scriptID string
 		defer revisions.Close()
 		for revisions.Next() {
 			var revision Revision
-			var parameters, assignments []byte
+			var parameters, assignments, previousAssignments []byte
 			script.Summary, err = scanSummary(revisions, &revision.Revision, &revision.CreatedAt, &revision.Interpreter, &revision.ExecutionContext,
-				&revision.Body, &parameters, &revision.TimeoutMilliseconds, &revision.OutputBytesPerStream, &assignments)
+				&revision.Body, &parameters, &revision.TimeoutMilliseconds, &revision.OutputBytesPerStream, &assignments, &previousAssignments)
 			if err != nil || json.Unmarshal(parameters, &revision.Parameters) != nil {
 				return ErrUnavailable
 			}
-			if revision.Revision == script.LatestRevision && json.Unmarshal(assignments, &script.AssignmentList) != nil {
-				return ErrUnavailable
+			if revision.Revision == script.LatestRevision {
+				if json.Unmarshal(assignments, &script.AssignmentList) != nil ||
+					json.Unmarshal(previousAssignments, &script.PreviousAssignments) != nil {
+					return ErrUnavailable
+				}
 			}
 			revision.CreatedAt = revision.CreatedAt.UTC()
 			script.Revisions = append(script.Revisions, revision)
@@ -171,6 +194,9 @@ func (s *Service) get(ctx context.Context, session auth.Session, scriptID string
 		}
 		for i := range script.AssignmentList {
 			script.AssignmentList[i].AssignedAt = script.AssignmentList[i].AssignedAt.UTC()
+		}
+		for i := range script.PreviousAssignments {
+			script.PreviousAssignments[i].AssignedAt = script.PreviousAssignments[i].AssignedAt.UTC()
 		}
 		if err := tx.QueryRow(ctx, `SELECT count(*) FILTER (WHERE d.status IS NULL), count(*) FILTER (WHERE $1::uuid=ANY(w.left_out))
 			FROM (SELECT DISTINCT m.endpoint_id AS id FROM managed_script_assignments a

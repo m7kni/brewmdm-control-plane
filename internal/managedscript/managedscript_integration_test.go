@@ -671,3 +671,123 @@ func TestManagedScriptLegacyReportWaitsForAWithdrawal(t *testing.T) {
 		t.Fatalf("a legacy report during a withdrawal left %d open retries, want 0: %v", queued, err)
 	}
 }
+
+func TestManagedScriptPreviousAssignmentsTrackPublishEndedBatch(t *testing.T) {
+	t.Parallel()
+	f := startScriptFixture(t)
+	ctx := t.Context()
+
+	mac, _ := seedScriptDevice(ctx, t, f.harness, f.owner, "Studio Mac", "macos")
+	alpha := seedScriptGroup(ctx, t, f.harness, f.owner, "Alpha Macs", mac)
+	beta := seedScriptGroup(ctx, t, f.harness, f.owner, "Beta Macs", mac)
+	gamma := seedScriptGroup(ctx, t, f.harness, f.owner, "Gamma Macs", mac)
+
+	draft := Draft{
+		Interpreter: "zsh", ExecutionContext: ContextRoot, Body: "echo r1",
+		TimeoutMilliseconds: 10000, OutputBytesPerStream: 4096,
+	}
+	script, err := f.service.Create(ctx, f.owner, CreateInput{Name: "Revision carryover", Draft: draft})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if len(script.PreviousAssignments) != 0 {
+		t.Fatalf("new script PreviousAssignments = %+v, want empty", script.PreviousAssignments)
+	}
+
+	if _, err := f.service.SetAssignments(ctx, f.owner, script.ID, []AssignmentInput{
+		{ApprovedRevision: 1, GroupID: alpha.String(), Frequency: FrequencyRecurring, IntervalSeconds: 600, RetryCount: 2},
+		{ApprovedRevision: 1, GroupID: beta.String(), Frequency: FrequencyOnce, RetryCount: 1},
+	}); err != nil {
+		t.Fatalf("SetAssignments r1: %v", err)
+	}
+	// Replacing Alpha+Beta with Beta+Gamma ends Alpha+Beta via SetAssignments, not Revise.
+	if _, err := f.service.SetAssignments(ctx, f.owner, script.ID, []AssignmentInput{
+		{ApprovedRevision: 1, GroupID: beta.String(), Frequency: FrequencyOnce, RetryCount: 1},
+		{ApprovedRevision: 1, GroupID: gamma.String(), Frequency: FrequencyRecurring, IntervalSeconds: 900, RetryCount: 3},
+	}); err != nil {
+		t.Fatalf("SetAssignments replacement: %v", err)
+	}
+	// While live assignments exist, PreviousAssignments stays empty.
+	live, err := f.service.Get(ctx, f.owner, script.ID)
+	if err != nil || len(live.AssignmentList) != 2 || len(live.PreviousAssignments) != 0 {
+		t.Fatalf("live Get = %+v, %v", live, err)
+	}
+
+	// Publishing r2 ends Beta+Gamma with removed_at = r2.created_at, clears live assignments and approval.
+	draft.Body = "echo r2"
+	revised, err := f.service.Revise(ctx, f.owner, script.ID, draft)
+	if err != nil {
+		t.Fatalf("Revise r2: %v", err)
+	}
+	if revised.LatestRevision != 2 || revised.LatestRevisionApproved || revised.Assignments != 0 || len(revised.AssignmentList) != 0 {
+		t.Fatalf("revised r2 must have 0 live assignments and no approval: %+v", revised)
+	}
+	if len(revised.PreviousAssignments) != 2 ||
+		revised.PreviousAssignments[0].GroupID != beta.String() || revised.PreviousAssignments[0].GroupName != "Beta Macs" ||
+		revised.PreviousAssignments[0].Frequency != FrequencyOnce || revised.PreviousAssignments[0].RetryCount != 1 ||
+		revised.PreviousAssignments[1].GroupID != gamma.String() || revised.PreviousAssignments[1].GroupName != "Gamma Macs" ||
+		revised.PreviousAssignments[1].Frequency != FrequencyRecurring || revised.PreviousAssignments[1].IntervalSeconds == nil ||
+		*revised.PreviousAssignments[1].IntervalSeconds != 900 || revised.PreviousAssignments[1].RetryCount != 3 {
+		t.Fatalf("revised r2 PreviousAssignments = %+v, want Beta (once) and Gamma (recurring 900s, 3 retries)", revised.PreviousAssignments)
+	}
+
+	// A fresh Get (as on page reload) returns the same publish-ended batch and still zero live assignments.
+	reloaded, err := f.service.Get(ctx, f.owner, script.ID)
+	if err != nil {
+		t.Fatalf("Get r2: %v", err)
+	}
+	if reloaded.LatestRevisionApproved || len(reloaded.AssignmentList) != 0 || !slices.EqualFunc(reloaded.PreviousAssignments, revised.PreviousAssignments, func(a, b Assignment) bool {
+		return a.ID == b.ID && a.GroupID == b.GroupID && a.Frequency == b.Frequency && a.RetryCount == b.RetryCount
+	}) {
+		t.Fatalf("reloaded r2 = %+v, want PreviousAssignments preserved and 0 live assignments", reloaded)
+	}
+
+	// Publishing r3 before approving r2 still exposes the most recent publish-ended batch (Beta+Gamma).
+	draft.Body = "echo r3"
+	r3, err := f.service.Revise(ctx, f.owner, script.ID, draft)
+	if err != nil {
+		t.Fatalf("Revise r3: %v", err)
+	}
+	if r3.LatestRevisionApproved || len(r3.AssignmentList) != 0 || len(r3.PreviousAssignments) != 2 {
+		t.Fatalf("r3 = %+v, want 0 live assignments and 2 previous assignments", r3)
+	}
+
+	// Explicit Clear (SetAssignments nil) does NOT expose Clear rows or resurrect older publish rows.
+	if _, err := f.service.SetAssignments(ctx, f.owner, script.ID, []AssignmentInput{
+		{ApprovedRevision: 3, GroupID: alpha.String(), Frequency: FrequencyOnDemand},
+	}); err != nil {
+		t.Fatalf("SetAssignments r3: %v", err)
+	}
+	if _, err := f.service.SetAssignments(ctx, f.owner, script.ID, nil); err != nil {
+		t.Fatalf("Clear r3: %v", err)
+	}
+	cleared, err := f.service.Get(ctx, f.owner, script.ID)
+	if err != nil || len(cleared.PreviousAssignments) != 0 {
+		t.Fatalf("after Clear PreviousAssignments = %+v, %v, want empty", cleared.PreviousAssignments, err)
+	}
+
+	// Publishing r4 after Clear still sees empty PreviousAssignments (Clear rows are not publish-ended).
+	draft.Body = "echo r4"
+	r4, err := f.service.Revise(ctx, f.owner, script.ID, draft)
+	if err != nil || len(r4.PreviousAssignments) != 0 {
+		t.Fatalf("r4 after Clear PreviousAssignments = %+v, %v, want empty", r4.PreviousAssignments, err)
+	}
+
+	// Archiving clears PreviousAssignments even when the latest removal had been a publish.
+	if _, err := f.service.SetAssignments(ctx, f.owner, script.ID, []AssignmentInput{
+		{ApprovedRevision: 4, GroupID: alpha.String(), Frequency: FrequencyOnce},
+	}); err != nil {
+		t.Fatalf("SetAssignments r4: %v", err)
+	}
+	draft.Body = "echo r5"
+	if _, err := f.service.Revise(ctx, f.owner, script.ID, draft); err != nil {
+		t.Fatalf("Revise r5: %v", err)
+	}
+	if err := f.service.Archive(ctx, f.owner, script.ID); err != nil {
+		t.Fatalf("Archive: %v", err)
+	}
+	archived, err := f.service.Get(ctx, f.owner, script.ID)
+	if err != nil || len(archived.PreviousAssignments) != 0 {
+		t.Fatalf("archived PreviousAssignments = %+v, %v, want empty", archived.PreviousAssignments, err)
+	}
+}

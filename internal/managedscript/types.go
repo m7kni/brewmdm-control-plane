@@ -167,11 +167,16 @@ type Summary struct {
 	LatestRevisionApproved bool `json:"latestRevisionApproved"`
 }
 
-// Script is one script with its revisions and live assignments.
+// Script is one script with its revisions, live assignments and any most
+// recent publish-ended assignments.
 type Script struct {
 	Summary
 	Revisions      []Revision   `json:"revisions"`
 	AssignmentList []Assignment `json:"assignmentList"`
+	// PreviousAssignments is the most recent batch of assignments ended by
+	// publishing a revision, while no live assignments exist and no later
+	// assignment edit or archive replaced them.
+	PreviousAssignments []Assignment `json:"previousAssignments"`
 	// AgentUpdateNeeded counts the assigned Macs whose agent cannot run scripts
 	// yet, and WaitingForRoom those whose signed work leaves this one out: it did not
 	// fit, or a value could not be read. The document does not say which.

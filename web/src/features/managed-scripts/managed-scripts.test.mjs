@@ -19,8 +19,15 @@ const { groupReadsAgentFacts } = await server.ssrLoadModule(
 const { ConsoleAPIError } = await server.ssrLoadModule(
   '/src/lib/console-api-error.ts',
 )
-const { RunRequestReceipts } = await server.ssrLoadModule(
-  '/src/features/managed-scripts/ManagedScriptDetailPage.tsx',
+const { diffRevisionSettings, diffScriptLines } = await server.ssrLoadModule(
+  '/src/features/managed-scripts/line-diff.ts',
+)
+const { RunRequestReceipts, ScriptAssignmentsEditor } =
+  await server.ssrLoadModule(
+    '/src/features/managed-scripts/ManagedScriptDetailPage.tsx',
+  )
+const { ScriptRevisionContent } = await server.ssrLoadModule(
+  '/src/features/managed-scripts/ScriptRevisionContent.tsx',
 )
 const { ManagedScriptsPage } = await server.ssrLoadModule(
   '/src/features/managed-scripts/ManagedScriptsPage.tsx',
@@ -686,4 +693,188 @@ test('RunScriptNowDialog names the current revision for a rerun and enforces app
   })
   assert.match(archived, /archived and can no longer be run/u)
   assert.match(archived, /disabled=""[^>]*>Run now</u)
+})
+
+test('line-diff and settings-diff helpers summarize script body hunks and revision metadata changes', () => {
+  assert.deepEqual(
+    diffScriptLines('echo one\necho two', 'echo one\necho two'),
+    [],
+  )
+  assert.deepEqual(
+    diffScriptLines('echo one\r\necho two', 'echo one\necho two'),
+    [],
+  )
+
+  const oldBody = [
+    'line 1',
+    'line 2',
+    'line 3',
+    'line 4',
+    'line 5',
+    'line 6',
+    'line 7',
+    'line 8',
+    'line 9',
+    'line 10',
+  ].join('\n')
+  const newBody = [
+    'line 1',
+    'line 2 changed',
+    'line 3',
+    'line 4',
+    'line 5',
+    'line 6',
+    'line 7',
+    'line 8',
+    'line 9',
+    'line 10 added',
+    'line 11',
+  ].join('\n')
+  const hunks = diffScriptLines(oldBody, newBody, 1)
+  assert.equal(hunks.length, 2)
+  assert.deepEqual(
+    hunks[0].lines.map((line) => `${line.kind}:${line.text}`),
+    [
+      'context:line 1',
+      'removed:line 2',
+      'added:line 2 changed',
+      'context:line 3',
+    ],
+  )
+  assert.deepEqual(
+    hunks[1].lines.map((line) => `${line.kind}:${line.text}`),
+    [
+      'context:line 9',
+      'removed:line 10',
+      'added:line 10 added',
+      'added:line 11',
+    ],
+  )
+
+  const prev = {
+    revision: 1,
+    createdAt: '2026-12-13T10:00:00Z',
+    interpreter: 'zsh',
+    executionContext: 'root',
+    body: oldBody,
+    parameters: [
+      { name: 'PARAM_KEEP', value: 'same' },
+      { name: 'PARAM_DROP', value: 'gone' },
+      { name: 'PARAM_EDIT', value: 'old' },
+    ],
+    timeoutMilliseconds: 30_000,
+    outputBytesPerStream: 4096,
+  }
+  const next = {
+    ...prev,
+    revision: 2,
+    interpreter: 'bash',
+    executionContext: 'signed-in-user',
+    body: newBody,
+    parameters: [
+      { name: 'PARAM_KEEP', value: 'same' },
+      { name: 'PARAM_EDIT', value: '', source: 'device_name' },
+      { name: 'PARAM_ADD', value: 'new' },
+    ],
+    timeoutMilliseconds: 90_000,
+    outputBytesPerStream: 8192,
+  }
+  assert.deepEqual(diffRevisionSettings(prev, next), [
+    { field: 'Interpreter', before: 'zsh', after: 'bash' },
+    { field: 'Runs as', before: 'Root', after: 'Signed-in user' },
+    { field: 'Time-out', before: '30 s', after: '1 m 30 s' },
+    {
+      field: 'Output cap per stream',
+      before: '4096 B',
+      after: '8192 B',
+    },
+    {
+      field: 'Parameter PARAM_EDIT',
+      before: 'old',
+      after: 'Device name, filled in for each Mac',
+    },
+    { field: 'Parameter PARAM_ADD', before: 'Not set', after: 'new' },
+    { field: 'Parameter PARAM_DROP', before: 'gone', after: 'Removed' },
+  ])
+  assert.deepEqual(diffRevisionSettings(prev, prev), [])
+})
+
+test('ScriptRevisionContent and ScriptAssignmentsEditor expose comparison and previous assignment prefill controls', () => {
+  const r1 = {
+    revision: 1,
+    createdAt: '2026-12-13T10:00:00Z',
+    interpreter: 'zsh',
+    executionContext: 'root',
+    body: 'echo hello',
+    parameters: [],
+    timeoutMilliseconds: 30_000,
+    outputBytesPerStream: 4096,
+  }
+  const r2 = { ...r1, revision: 2, body: 'echo world' }
+
+  const withoutPrev = renderToStaticMarkup(
+    createElement(ScriptRevisionContent, { revision: r1 }),
+  )
+  assert.doesNotMatch(withoutPrev, /Compare with/u)
+
+  const withPrev = renderToStaticMarkup(
+    createElement(ScriptRevisionContent, {
+      revision: r2,
+      previousRevision: r1,
+    }),
+  )
+  assert.match(withPrev, /Compare with r1/u)
+
+  const previous = [
+    {
+      id: '33333333-3333-4333-8333-333333333333',
+      groupId: '44444444-4444-4444-8444-444444444444',
+      groupName: 'Pilot Macs',
+      frequency: 'recurring',
+      intervalSeconds: 3600,
+      retryCount: 2,
+      assignedAt: '2026-12-13T10:00:00Z',
+    },
+  ]
+
+  const prefillable = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(ScriptAssignmentsEditor, {
+        scriptId: '11111111-1111-4111-8111-111111111111',
+        archived: false,
+        canEdit: true,
+        libraryOnly: false,
+        runAs: 'root',
+        approvedRevision: 2,
+        assignments: [],
+        previousAssignments: previous,
+        client: { setAssignments: async () => ({ assignments: [] }) },
+        onSaved: () => {},
+      }),
+    ),
+  )
+  assert.match(prefillable, /Load previous assignments/u)
+  assert.match(prefillable, /Pilot Macs/u)
+
+  const alreadyAssigned = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(ScriptAssignmentsEditor, {
+        scriptId: '11111111-1111-4111-8111-111111111111',
+        archived: false,
+        canEdit: true,
+        libraryOnly: false,
+        runAs: 'root',
+        approvedRevision: 2,
+        assignments: previous,
+        previousAssignments: previous,
+        client: { setAssignments: async () => ({ assignments: [] }) },
+        onSaved: () => {},
+      }),
+    ),
+  )
+  assert.doesNotMatch(alreadyAssigned, /Load previous assignments/u)
 })
