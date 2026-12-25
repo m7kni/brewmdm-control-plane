@@ -27,7 +27,7 @@ func CompilePublishedTx(ctx context.Context, tx pgx.Tx, members []Set) (protocol
 		return protocol.EffectivePolicyPayloadV2{}, policy.AuthoringInput{}, ErrInvalidInput
 	}
 	queries := policydb.New(tx)
-	state, err := queries.LockPolicyState(ctx)
+	state, err := policy.LockStateForUpdate(ctx, tx)
 	if err != nil {
 		return protocol.EffectivePolicyPayloadV2{}, policy.AuthoringInput{}, errors.Join(ErrUnavailable, err)
 	}

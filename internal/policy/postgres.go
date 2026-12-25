@@ -68,8 +68,26 @@ func loadSigningRootIn(ctx context.Context, queries *policydb.Queries, instanceI
 	if epoch <= 0 {
 		return sealedSigningRoot{}, ErrPolicyUnavailable
 	}
+	stored, err := queries.GetSigningPolicyRootShared(ctx, epoch)
+	if err != nil {
+		return sealedSigningRoot{}, ErrPolicyUnavailable
+	}
+	return validateLoadedSigningRoot(stored, instanceID, epoch, states)
+}
+
+func loadSigningRootForUpdate(ctx context.Context, queries *policydb.Queries, instanceID uuid.UUID, epoch int64, states ...string) (sealedSigningRoot, error) {
+	if epoch <= 0 {
+		return sealedSigningRoot{}, ErrPolicyUnavailable
+	}
 	stored, err := queries.GetSigningPolicyRoot(ctx, epoch)
-	if err != nil || !stored.InstanceID.Valid || uuid.UUID(stored.InstanceID.Bytes) != instanceID || stored.Epoch != epoch || !slices.Contains(states, stored.State) {
+	if err != nil {
+		return sealedSigningRoot{}, ErrPolicyUnavailable
+	}
+	return validateLoadedSigningRoot(stored, instanceID, epoch, states)
+}
+
+func validateLoadedSigningRoot(stored policydb.PolicySigningRoot, instanceID uuid.UUID, epoch int64, states []string) (sealedSigningRoot, error) {
+	if !stored.InstanceID.Valid || uuid.UUID(stored.InstanceID.Bytes) != instanceID || stored.Epoch != epoch || !slices.Contains(states, stored.State) {
 		return sealedSigningRoot{}, ErrPolicyUnavailable
 	}
 	root, valid := sealedRoot(stored)

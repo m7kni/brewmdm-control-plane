@@ -12,6 +12,7 @@ import (
 	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
 
 	"github.com/m7kni/brewmdm-control-plane/internal/command"
+	policyservice "github.com/m7kni/brewmdm-control-plane/internal/policy"
 )
 
 // ScheduledInput is the work of a due schedule that names more devices than one
@@ -73,8 +74,7 @@ func (store *Store) PrepareScheduledInTx(ctx context.Context, tx pgx.Tx, now tim
 		return nil, command.ErrConflict
 	}
 	// The same order as in create: policy_state before any target (#1417).
-	var policySingleton bool
-	if err := tx.QueryRow(ctx, `SELECT singleton FROM policy_state WHERE singleton FOR UPDATE`).Scan(&policySingleton); err != nil || !policySingleton {
+	if _, err := policyservice.LockStateForUpdate(ctx, tx); err != nil {
 		return nil, ErrUnavailable
 	}
 	stages, err := ResolveStages(uint64(len(targets)), []uint64{protocol.OperationCampaignV1StagedRatioBasisPointsDenominator})

@@ -276,6 +276,21 @@ func (store *memoryStore) Activate(_ context.Context, session auth.Session, id u
 	return activated, previous, nil
 }
 
+func (store *memoryStore) DiscardDraft(_ context.Context, session auth.Session, id uuid.UUID) (Issuer, error) {
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	if err := store.authorised(session); err != nil {
+		return Issuer{}, err
+	}
+	if store.draft == nil || store.draft.ID != id {
+		return Issuer{}, ErrConflict
+	}
+	discarded := *store.draft
+	store.draft = nil
+	store.events = append(store.events, "discarded "+discarded.ID.String())
+	return discarded, nil
+}
+
 func (store *memoryStore) Retire(_ context.Context, session auth.Session) (Issuer, error) {
 	store.mu.Lock()
 	defer store.mu.Unlock()

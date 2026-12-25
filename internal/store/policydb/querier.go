@@ -53,6 +53,12 @@ type Querier interface {
 	//  VALUES ($1)
 	//  ON CONFLICT (device_id) DO NOTHING
 	EnsurePolicyDeviceHead(ctx context.Context, deviceID pgtype.UUID) error
+	//GetActivePolicySigningEpoch
+	//
+	//  SELECT active_signing_epoch
+	//  FROM policy_state
+	//  WHERE singleton
+	GetActivePolicySigningEpoch(ctx context.Context) (int64, error)
 	//GetActivePolicySigningRoot
 	//
 	//  SELECT epoch, instance_id, public_key, public_key_fingerprint, wrapping_key_version,
@@ -164,6 +170,14 @@ type Querier interface {
 	//  WHERE epoch = $1 AND state IN ('active', 'retiring')
 	//  FOR UPDATE
 	GetSigningPolicyRoot(ctx context.Context, epoch int64) (PolicySigningRoot, error)
+	//GetSigningPolicyRootShared
+	//
+	//  SELECT epoch, instance_id, public_key, public_key_fingerprint, wrapping_key_version,
+	//         nonce, ciphertext, tag, state, created_at, retired_at
+	//  FROM policy_signing_roots
+	//  WHERE epoch = $1 AND state IN ('active', 'retiring')
+	//  FOR SHARE
+	GetSigningPolicyRootShared(ctx context.Context, epoch int64) (PolicySigningRoot, error)
 	//GetTapTrustApplicationReport
 	//
 	//  SELECT device_id, effective_revision, authenticated_envelope_digest, observed_at,
@@ -428,6 +442,13 @@ type Querier interface {
 	//  WHERE singleton
 	//  FOR UPDATE
 	LockPolicyState(ctx context.Context) (LockPolicyStateRow, error)
+	//LockPolicyStateShared
+	//
+	//  SELECT current_baseline_revision, active_signing_epoch
+	//  FROM policy_state
+	//  WHERE singleton
+	//  FOR SHARE
+	LockPolicyStateShared(ctx context.Context) (LockPolicyStateSharedRow, error)
 	//MovePolicySigningEpoch
 	//
 	//  UPDATE policy_state

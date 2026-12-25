@@ -1207,8 +1207,8 @@ func TestNightlyRunsTheFullSuites(t *testing.T) {
 		t.Error("the nightly must run the Go race shards")
 	}
 	readers := nightly.Jobs["go-repo-readers"]
-	if readers.If != "" || readers.TimeoutMinutes != 45 {
-		t.Errorf("repository readers must keep running on both triggers with the existing 45-minute timeout")
+	if readers.If != "" || readers.TimeoutMinutes != 60 {
+		t.Errorf("repository readers must keep running on both triggers with a 60-minute timeout (covers serial schema parts + ADE + OIDC)")
 	}
 	readerStep, adeStep, proofStep, cleanupStep := -1, -1, -1, -1
 	const proofName = "Prove the compiled console sign-in and confirmation journey"

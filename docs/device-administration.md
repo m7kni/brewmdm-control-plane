@@ -178,8 +178,17 @@ An Owner's agent credential can do all of it. Custom roles cannot hold either ca
    starts with zsh, **Root** and 300 seconds. Choose **Signed-in user** for a
    change that needs only that person's access.
 4. Choose **Create script**. Check revision 1 before you approve it. For a later
-   change, choose **New revision**, review who it runs as and choose **Publish revision**.
-   The previous approval does not carry over.
+   change, choose **New revision** and review who it runs as and which live group
+   assignments will end before choosing **Publish revision**. The previous approval
+   does not carry over.
+
+Under **Immutable revisions**, use **Compare with** the preceding revision to
+review changed settings and script lines. After publishing, **Load previous
+assignments** fills the assignment editor with the groups and schedules that
+publication ended, while no assignments are active. The option disappears after
+you save or clear assignments, or archive the script. Review them and choose **Approve
+revision** to save and approve them for the new revision; loading them alone
+changes nothing.
 
 ### Queue a script and check the result
 
@@ -192,6 +201,11 @@ An Owner's agent credential can do all of it. Custom roles cannot hold either ca
 4. Refresh the runs on the script page or open the Mac's **Activity** tab. A result
    appears when the Mac reports back. Check **Ran as** and **Exit status** before
    you decide whether to retry.
+
+For a failed run, choose **Run again** on its row to request a run on the same
+Mac. Review the confirmation. It queues the current revision, which can differ
+from the revision that failed; the dialog identifies a change in revision.
+The current approval and permission rules still apply.
 
 If you have a receipt but no result, check **Withdrawn Run now requests** for
 a reason the request ended. If it is still pending, check **Script readiness** on the Mac's record.
@@ -413,6 +427,9 @@ version active, the Mac ignores every title for a short time, then the title sta
 recorded before titles could be updated needs a new review.
 
 ### Check rollout and progress
+
+The assignment and effective scope tables show Mac names where available.
+Content digests are shortened in the table and can be copied in full.
 
 To see one Mac, open its device record and select **Software**. **App Auto-Patch** shows whether the Mac is assigned, the
 installed release, the titles it manages, whether it is being withdrawn, and when the Mac last reported. What the Mac has

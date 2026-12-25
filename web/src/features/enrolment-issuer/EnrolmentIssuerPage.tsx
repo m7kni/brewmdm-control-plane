@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { Alert, AlertDescription } from '@m7kni/ui'
+import { useEffect, useRef, useState } from 'react'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import {
   Badge,
@@ -7,6 +8,7 @@ import {
   CreateDialog,
   FactList,
   Field,
+  Icon,
   IdentifierCopy,
   PageHeader,
   Panel,
@@ -19,7 +21,8 @@ import {
   consoleAPIErrorMessage,
   toConsoleAPIError,
 } from '../../lib/console-api-error'
-import { downloadBlob } from '../../lib/download'
+import { visibleCSV } from '../../lib/csv'
+import { downloadBlob, downloadCSV } from '../../lib/download'
 import { useConsoleQuery } from '../../lib/use-console-query'
 import {
   enrolmentIssuerApi,
@@ -28,6 +31,7 @@ import {
   type IssuerInput,
   type IssuerStatus,
   type ProbeResult,
+  type RevocationDue,
   type RevocationPage,
   type RevocationReason,
 } from './enrolment-issuer-api'
@@ -65,6 +69,9 @@ export const activationText =
 
 export const deactivationText =
   'New SCEP enrolment identities will come from the built-in CA again. Devices enrolled through the external CA keep working and move at their next renewal. Enrolment profiles issued but not yet installed stop working and must be issued again.'
+
+export const discardDraftText =
+  'The saved draft CA configuration and its sealed challenge will be removed. The active CA does not change.'
 
 /** Why a certificate is on the list of those to revoke at the CA. */
 export const revocationText: Readonly<Record<RevocationReason, string>> = {
@@ -137,10 +144,13 @@ function ChainWarning({
   readonly children: string
 }) {
   return (
-    <p role="alert">
-      A certificate in this chain expires on {moment(notAfter)}, inside the{' '}
-      {warningDays}-day certificate expiry warning. {children}
-    </p>
+    <Alert variant="warn" role="alert">
+      <Icon name="triangle-alert" size={16} />
+      <AlertDescription>
+        A certificate in this chain expires on {moment(notAfter)}, inside the{' '}
+        {warningDays}-day certificate expiry warning. {children}
+      </AlertDescription>
+    </Alert>
   )
 }
 
@@ -171,7 +181,7 @@ function IssuerFacts({ issuer }: { readonly issuer: Issuer }) {
 }
 
 export type IssuerAction =
-  'configure' | 'test' | 'activate' | 'deactivate' | 'download'
+  'configure' | 'test' | 'activate' | 'deactivate' | 'discard' | 'download'
 
 /** The page body for one status. It holds no state of its own. */
 export function EnrolmentIssuerView({
@@ -200,8 +210,18 @@ export function EnrolmentIssuerView({
   )
   return (
     <>
-      {notice === null ? null : <p role="status">{notice}</p>}
-      {failure === null ? null : <p role="alert">{failure}</p>}
+      {notice === null ? null : (
+        <Alert variant="ok" role="status">
+          <Icon name="circle-check-big" size={16} />
+          <AlertDescription>{notice}</AlertDescription>
+        </Alert>
+      )}
+      {failure === null ? null : (
+        <Alert variant="destructive" role="alert">
+          <Icon name="error" size={16} />
+          <AlertDescription>{failure}</AlertDescription>
+        </Alert>
+      )}
       <Panel>
         <header className="ui-panel__header">
           <div className="ui-panel__heading">
@@ -263,11 +283,14 @@ export function EnrolmentIssuerView({
             ) : null}
           </header>
           {health?.unavailable ? (
-            <p role="alert">
-              The last {health.consecutiveFailures} requests to this CA failed.
-              New devices cannot enrol until it answers again or you switch back
-              to the built-in CA.
-            </p>
+            <Alert variant="destructive" role="alert">
+              <Icon name="error" size={16} />
+              <AlertDescription>
+                The last {health.consecutiveFailures} requests to this CA
+                failed. New devices cannot enrol until it answers again or you
+                switch back to the built-in CA.
+              </AlertDescription>
+            </Alert>
           ) : null}
           {chainWarnings.includes('active') ? (
             <ChainWarning
@@ -340,6 +363,7 @@ export function EnrolmentIssuerView({
             {button('activate', 'Activate', 'primary')}
             {button('test', 'Test connection')}
             {active === undefined ? button('download', 'Download chain') : null}
+            {button('discard', 'Discard draft')}
           </div>
         </Panel>
       )}
@@ -347,19 +371,59 @@ export function EnrolmentIssuerView({
   )
 }
 
+/** Reads every cursor page of certificates to revoke, starting from the first. */
+export async function loadAllRevocationsDue(
+  readPage: (
+    after: string | null,
+    signal?: AbortSignal,
+  ) => Promise<RevocationPage>,
+  signal?: AbortSignal,
+): Promise<readonly RevocationDue[]> {
+  const all: RevocationDue[] = []
+  const seenCursors = new Set<string>()
+  let after: string | null = null
+  for (;;) {
+    const page = await readPage(after, signal)
+    all.push(...page.items)
+    if (page.next === undefined || seenCursors.has(page.next)) break
+    seenCursors.add(page.next)
+    after = page.next
+  }
+  return all
+}
+
+export function revocationsDueCSV(items: readonly RevocationDue[]): string {
+  return visibleCSV(
+    ['Serial number', 'CA', 'Expires', 'Reason', 'SHA-256'],
+    items.map((item) => [
+      item.serialNumber,
+      item.issuer.displayName,
+      item.expiresAt,
+      revocationText[item.reason],
+      item.certificateSha256,
+    ]),
+  )
+}
+
 /** One page of the certificates only the operator's CA can revoke. */
 export function RevocationsDue({
   page,
   first,
+  exporting = false,
+  exportError = null,
   onFirst,
   onPrevious,
   onNext,
+  onExportCSV = () => undefined,
 }: {
   readonly page: RevocationPage
   readonly first: boolean
+  readonly exporting?: boolean
+  readonly exportError?: string | null
   readonly onFirst: () => void
   readonly onPrevious: () => void
   readonly onNext: (after: string) => void
+  readonly onExportCSV?: () => void
 }) {
   const { items, next } = page
   return (
@@ -368,12 +432,33 @@ export function RevocationsDue({
         <div className="ui-panel__heading">
           <h2>Certificates to revoke at your CA</h2>
         </div>
+        <Button
+          variant="outline"
+          aria-describedby="enrolment-issuer-revocations-csv-scope"
+          disabled={exporting || (first && items.length === 0)}
+          onClick={onExportCSV}
+        >
+          {exporting ? 'Exporting all pages…' : 'Download all pages (CSV)'}
+        </Button>
       </header>
       <p>
         BrewMDM no longer accepts these certificates but cannot revoke them.
         Revoke each one at your CA by its serial number. A certificate leaves
         the list when it expires.
       </p>
+      <p
+        id="enrolment-issuer-revocations-csv-scope"
+        className="ui-text-secondary"
+      >
+        CSV download fetches every page from the server, with expiry times in
+        UTC.
+      </p>
+      {exportError === null ? null : (
+        <Alert variant="destructive" role="alert">
+          <Icon name="error" size={16} />
+          <AlertDescription>{exportError}</AlertDescription>
+        </Alert>
+      )}
       <Table
         caption="Certificates to revoke at your CA"
         rows={items}
@@ -439,12 +524,46 @@ export function RevocationsDue({
 function RevocationsDuePanel({ api }: { readonly api: EnrolmentIssuerApi }) {
   // The server pages forwards only, so the way back is the cursors passed.
   const [cursors, setCursors] = useState<readonly string[]>([])
+  const [exporting, setExporting] = useState(false)
+  const [exportError, setExportError] = useState<string | null>(null)
+  const exportAbort = useRef<AbortController | null>(null)
+  useEffect(() => () => exportAbort.current?.abort(), [])
   const after = cursors.at(-1) ?? null
   const query = useConsoleQuery<RevocationPage>({
     key: `enrolment-identity-issuer-revocations:${after ?? ''}`,
     load: (signal) => api.revocationsDue(after, signal),
     missing: 'The latest certificates to revoke',
   })
+
+  const exportCSV = async () => {
+    exportAbort.current?.abort()
+    const controller = new AbortController()
+    exportAbort.current = controller
+    setExporting(true)
+    setExportError(null)
+    try {
+      const all = await loadAllRevocationsDue(
+        api.revocationsDue,
+        controller.signal,
+      )
+      downloadCSV(
+        'enrolment-issuer-revocations-due.csv',
+        revocationsDueCSV(all),
+      )
+    } catch (caught) {
+      if (controller.signal.aborted) return
+      const failure = toConsoleAPIError(caught)
+      setExportError(
+        failure === null
+          ? 'The CSV export was cancelled.'
+          : consoleAPIErrorMessage(failure),
+      )
+    } finally {
+      if (exportAbort.current === controller) exportAbort.current = null
+      if (!controller.signal.aborted) setExporting(false)
+    }
+  }
+
   return (
     <QueryBoundary
       state={query.state}
@@ -457,9 +576,12 @@ function RevocationsDuePanel({ api }: { readonly api: EnrolmentIssuerApi }) {
         <RevocationsDue
           page={page}
           first={after === null}
+          exporting={exporting}
+          exportError={exportError}
           onFirst={() => setCursors([])}
           onPrevious={() => setCursors(cursors.slice(0, -1))}
           onNext={(next) => setCursors([...cursors, next])}
+          onExportCSV={() => void exportCSV()}
         />
       )}
     </QueryBoundary>
@@ -481,7 +603,7 @@ export function EnrolmentIssuerPage({
   const [notice, setNotice] = useState<string | null>(null)
   const [failure, setFailure] = useState<string | null>(null)
   const [dialog, setDialog] = useState<
-    'configure' | 'activate' | 'deactivate' | null
+    'configure' | 'activate' | 'deactivate' | 'discard' | null
   >(null)
   const [input, setInput] = useState<IssuerInput>(emptyInput)
   const [inputFailure, setInputFailure] = useState<Failure | null>(null)
@@ -542,6 +664,13 @@ export function EnrolmentIssuerPage({
     run(async () => {
       await api.deactivate()
       return 'New enrolment identities come from the built-in CA again.'
+    }, refusedOnPage)
+  const discard = () =>
+    run(async () => {
+      const draftId = status?.draft?.id
+      if (draftId === undefined) return null
+      await api.discardDraft(draftId)
+      return 'Saved draft discarded. The active CA was not changed.'
     }, refusedOnPage)
   const download = () =>
     run(async () => {
@@ -763,6 +892,22 @@ export function EnrolmentIssuerPage({
         busy={busy}
         onCancel={close}
         onConfirm={() => void deactivate()}
+      />
+      <ConfirmWithBlastRadius
+        open={dialog === 'discard' && status?.draft !== undefined}
+        title="Discard saved draft"
+        actionLabel="Discard draft"
+        object={{ kind: 'Draft CA', name: status?.draft?.displayName ?? '' }}
+        blastRadius="Only the unactivated draft configuration; no device or active CA changes."
+        impact={{
+          kind: 'irreversible',
+          description: discardDraftText,
+          notUndone:
+            'The sealed SCEP URL and challenge must be entered again if you configure this CA later.',
+        }}
+        busy={busy}
+        onCancel={close}
+        onConfirm={() => void discard()}
       />
     </section>
   )

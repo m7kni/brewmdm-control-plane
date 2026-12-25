@@ -33,6 +33,13 @@
   align-items: end;
 }
 
+.fleet-log-stream__records {
+  display: grid;
+  gap: var(--space-3);
+  padding-top: var(--space-4);
+  border-top: var(--console-hairline) solid var(--color-border-default);
+}
+
 .fleet-page__header,
 .device-detail-page__header,
 .fleet-section__header,

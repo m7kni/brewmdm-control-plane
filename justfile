@@ -26,6 +26,10 @@ export GOFLAGS := if env('GOFLAGS', '') =~ '(^|\s)-tags([=\s]|$)' { error("refus
 # shards. These phases never overlap, so the peak stays the larger of gate_test_p and the
 # number of checkin shard lists (three).
 gate_test_p := env('GATE_TEST_P', '4')
+# Caps how many internal/schema parts run at once in test-go-repo-readers. Each part
+# already runs parallel DDL tests against its own PostgreSQL container, so stacking multiple
+# schema containers on a 4-vCPU runner oversubscribes CPU and trips 30s/120s DDL deadlines.
+gate_schema_p := env('GATE_SCHEMA_P', gate_test_p)
 
 # The per-package go test timeout for test-go (and so test-go-shard). It guards against a hung
 # package, not a slow one. CI raises it for small runners, where internal/schema
@@ -1411,11 +1415,11 @@ test-go-repo-readers:
     if [ "${#ordinary[@]}" -gt 0 ]; then
         go test -race -timeout=30m -p {{ gate_test_p }} "${ordinary[@]}" || status=1
     fi
-    # The schema parts run side by side, as many at once as the ordinary readers: one after another they
-    # took the nightly job past its 45 minutes. Each part is one go test process, which holds its output
-    # until it ends, so the parts' reports do not mix.
+    # The schema parts default to gate_test_p concurrency and can be capped separately via
+    # GATE_SCHEMA_P so each part runs without cross-container CPU oversubscription. Each part is
+    # one go test process, which holds its output until it ends, so the parts' reports do not mix.
     if [ "$schema" = 1 ]; then
-        printf '%s\n' {{ schema_parts }} | GATE_FAIL_FAST=0 GOFLAGS={{ quote(caller_goflags) }} xargs -P {{ gate_test_p }} -I PART \
+        printf '%s\n' {{ schema_parts }} | GATE_FAIL_FAST=0 GOFLAGS={{ quote(caller_goflags) }} xargs -P {{ gate_schema_p }} -I PART \
             just --justfile {{ quote(justfile()) }} --working-directory "$PWD" --no-deps _test-go-schema 30m PART || status=1
     fi
     exit "$status"

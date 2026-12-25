@@ -89,6 +89,7 @@ export interface SelfServiceRequest {
   readonly revisionId: string
   readonly targetVersion: string
   readonly deviceId: string
+  readonly deviceDisplayName: string | null
   readonly enrolmentId: string
   readonly correlationAuthor?: CorrelationAuthor
   readonly localUid: number
@@ -152,12 +153,24 @@ export interface StoreRequest {
   readonly appStoreId: string
   readonly offerId: string
   readonly deviceId: string
+  readonly deviceDisplayName: string | null
   readonly enrolmentId: string
   readonly localUid: number
   readonly requestedAt: string
   readonly state: StoreRequestState
   readonly stateAt: string
   readonly reason: string | null
+}
+
+export type SelfServiceRequestStateFilter = 'awaiting-approval' | 'other'
+
+export interface SelfServiceRequestFilter {
+  readonly search?: string
+  readonly state?: SelfServiceRequestStateFilter
+}
+
+export interface StoreRequestFilter {
+  readonly search?: string
 }
 
 export interface StoreRequestPage {
@@ -209,14 +222,22 @@ export function createSelfServiceAPI(transport: SelfServiceTransport) {
     mac: SelfServiceRequestScope | undefined,
     parse: (item: unknown) => T,
     options?: ConsoleReadOptions,
+    filter?: SelfServiceRequestFilter,
   ): Promise<{
     readonly items: readonly T[]
     readonly nextCursor: string | null
   }> => {
+    const search = filter?.search?.trim()
     const query = [
       ...Object.entries(mac ?? {}).map(
         ([name, id]) => `${name}=${encodeURIComponent(uuid(id))}`,
       ),
+      ...(filter?.state === undefined
+        ? []
+        : [`state=${encodeURIComponent(filter.state)}`]),
+      ...(search === undefined || search === ''
+        ? []
+        : [`search=${encodeURIComponent(search)}`]),
       ...(cursor === undefined ? [] : [`cursor=${encodeURIComponent(cursor)}`]),
     ].join('&')
     const r = exact(
@@ -298,6 +319,7 @@ export function createSelfServiceAPI(transport: SelfServiceTransport) {
       cursor?: string,
       mac?: SelfServiceRequestScope,
       options?: ConsoleReadOptions,
+      filter?: SelfServiceRequestFilter,
     ): Promise<SelfServiceRequestPage> {
       return readPage(
         requestsPath,
@@ -305,12 +327,14 @@ export function createSelfServiceAPI(transport: SelfServiceTransport) {
         mac,
         (item) => parseSelfServiceRequest(item, true),
         options,
+        filter,
       )
     },
     async readStoreRequests(
       cursor?: string,
       mac?: SelfServiceRequestScope,
       options?: ConsoleReadOptions,
+      filter?: StoreRequestFilter,
     ): Promise<StoreRequestPage> {
       return readPage(
         storeRequestsPath,
@@ -318,6 +342,7 @@ export function createSelfServiceAPI(transport: SelfServiceTransport) {
         mac,
         parseStoreRequest,
         options,
+        filter,
       )
     },
     approve: (id: string) => decide(id, 'approval', {}),
@@ -480,6 +505,7 @@ export function parseSelfServiceRequest(
       'revisionId',
       'targetVersion',
       'deviceId',
+      'deviceDisplayName',
       'enrolmentId',
       'localUid',
       'approval',
@@ -539,6 +565,7 @@ export function parseSelfServiceRequest(
     revisionId: uuid(r.revisionId),
     targetVersion: text(r.targetVersion),
     deviceId: uuid(r.deviceId),
+    deviceDisplayName: maybe(r.deviceDisplayName, text),
     enrolmentId: uuid(r.enrolmentId),
     ...(correlationAuthor === undefined ? {} : { correlationAuthor }),
     localUid: r.localUid as number,
@@ -561,6 +588,7 @@ export function parseStoreRequest(value: unknown): StoreRequest {
     'appStoreId',
     'offerId',
     'deviceId',
+    'deviceDisplayName',
     'enrolmentId',
     'localUid',
     'requestedAt',
@@ -585,6 +613,7 @@ export function parseStoreRequest(value: unknown): StoreRequest {
     appStoreId: text(r.appStoreId),
     offerId: uuid(r.offerId),
     deviceId: uuid(r.deviceId),
+    deviceDisplayName: maybe(r.deviceDisplayName, text),
     enrolmentId: uuid(r.enrolmentId),
     localUid: r.localUid as number,
     requestedAt: time(r.requestedAt),

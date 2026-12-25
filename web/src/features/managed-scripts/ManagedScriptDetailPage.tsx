@@ -99,6 +99,7 @@ export function ScriptAssignmentsEditor({
   runAs,
   approvedRevision,
   assignments,
+  previousAssignments = [],
   client,
   onSaved,
 }: {
@@ -109,12 +110,14 @@ export function ScriptAssignmentsEditor({
   readonly runAs: ManagedScriptExecutionContext
   readonly approvedRevision: number
   readonly assignments: readonly ManagedScriptAssignment[]
+  readonly previousAssignments?: readonly ManagedScriptAssignment[]
   readonly client: Pick<ManagedScriptsApiClient, 'setAssignments'>
   readonly onSaved: (notice: string) => void
 }) {
   const headingId = useId()
   const directory = useGroupDirectory()
   const [editing, setEditing] = useState(false)
+  const [prefilledFromPrevious, setPrefilledFromPrevious] = useState(false)
   const [rows, setRows] = useState<AssignmentDraft[]>(() =>
     toAssignmentDrafts(assignments),
   )
@@ -125,12 +128,29 @@ export function ScriptAssignmentsEditor({
     directory.kind === 'loaded' ? directory.directory.groups : []
   const groupNames = new Map<string, string>([
     ...knownGroups.map((group) => [group.id, group.name] as const),
+    ...previousAssignments.map(
+      (item) => [item.groupId, item.groupName] as const,
+    ),
     ...assignments.map((item) => [item.groupId, item.groupName] as const),
   ])
+  const canPrefillPrevious =
+    canEdit &&
+    !archived &&
+    !libraryOnly &&
+    assignments.length === 0 &&
+    previousAssignments.length > 0
 
   function openEditor() {
     setRows(toAssignmentDrafts(assignments))
     setError('')
+    setPrefilledFromPrevious(false)
+    setEditing(true)
+  }
+
+  function loadPreviousAssignments() {
+    setRows(toAssignmentDrafts(previousAssignments))
+    setError('')
+    setPrefilledFromPrevious(true)
     setEditing(true)
   }
 
@@ -188,6 +208,7 @@ export function ScriptAssignmentsEditor({
     try {
       await client.setAssignments(scriptId, inputs)
       setEditing(false)
+      setPrefilledFromPrevious(false)
       onSaved(
         rows.length === 0
           ? 'Cleared all group assignments.'
@@ -249,9 +270,26 @@ export function ScriptAssignmentsEditor({
             </Button>
           ) : null}
           {canEdit && !archived && !libraryOnly && !editing ? (
-            <Button variant="secondary" size="sm" onClick={openEditor}>
-              Review assignments
-            </Button>
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: 'var(--space-2)',
+              }}
+            >
+              {canPrefillPrevious ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={loadPreviousAssignments}
+                >
+                  Load previous assignments
+                </Button>
+              ) : null}
+              <Button variant="secondary" size="sm" onClick={openEditor}>
+                Review assignments
+              </Button>
+            </div>
           ) : null}
         </div>
 
@@ -269,11 +307,22 @@ export function ScriptAssignmentsEditor({
 
         {!editing ? (
           assignments.length === 0 ? (
-            <p className="ui-text-secondary" style={{ margin: 0 }}>
-              {archived
-                ? 'No active assignments.'
-                : 'No groups are assigned yet.'}
-            </p>
+            <div style={{ display: 'grid', gap: 'var(--space-2)' }}>
+              <p className="ui-text-secondary" style={{ margin: 0 }}>
+                {archived
+                  ? 'No active assignments.'
+                  : 'No groups are assigned yet.'}
+              </p>
+              {canPrefillPrevious ? (
+                <p
+                  role="note"
+                  className="ui-text-secondary"
+                  style={{ margin: 0 }}
+                >
+                  {`Publishing ended ${previousAssignments.length} group ${previousAssignments.length === 1 ? 'assignment' : 'assignments'} (${previousAssignments.map((item) => item.groupName || groupNames.get(item.groupId) || item.groupId).join(', ')}). Load them to review before approving revision ${approvedRevision}.`}
+                </p>
+              ) : null}
+            </div>
           ) : (
             <ul style={{ display: 'grid', gap: 'var(--space-2)', margin: 0 }}>
               {assignments.map((assignment) => (
@@ -308,6 +357,15 @@ export function ScriptAssignmentsEditor({
           )
         ) : (
           <div style={{ display: 'grid', gap: 'var(--space-3)' }}>
+            {prefilledFromPrevious ? (
+              <p
+                role="note"
+                className="ui-text-secondary"
+                style={{ margin: 0 }}
+              >
+                {`Prefilled ${previousAssignments.length} previous ${previousAssignments.length === 1 ? 'assignment' : 'assignments'}. Nothing is saved or approved until you click Approve revision ${approvedRevision}.`}
+              </p>
+            ) : null}
             {directory.kind === 'failed' ? (
               <p role="alert">
                 Could not load groups. Reload to choose more groups.
@@ -434,6 +492,16 @@ export function ScriptAssignmentsEditor({
               >
                 Add group
               </Button>
+              {canPrefillPrevious && rows.length === 0 ? (
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  disabled={saving}
+                  onClick={loadPreviousAssignments}
+                >
+                  Load previous assignments
+                </Button>
+              ) : null}
               <Button
                 variant="primary"
                 size="sm"
@@ -450,6 +518,7 @@ export function ScriptAssignmentsEditor({
                 disabled={saving}
                 onClick={() => {
                   setEditing(false)
+                  setPrefilledFromPrevious(false)
                   setError('')
                 }}
               >
@@ -936,6 +1005,10 @@ function ScriptDetail({
               (item) =>
                 `${item.groupId}:${item.frequency}:${item.intervalSeconds ?? ''}:${item.retryCount}`,
             ),
+            ...(archived ? [] : (script.previousAssignments ?? [])).map(
+              (item) =>
+                `prev:${item.groupId}:${item.frequency}:${item.intervalSeconds ?? ''}:${item.retryCount}`,
+            ),
           ].join(',')}
           canEdit={canManage}
           libraryOnly={!runsOnMacs(script)}
@@ -944,6 +1017,9 @@ function ScriptDetail({
           scriptId={script.id}
           archived={archived}
           assignments={archived ? [] : script.assignmentList}
+          previousAssignments={
+            archived ? [] : (script.previousAssignments ?? [])
+          }
           client={client}
           onSaved={(message) => {
             setNotice(message)
@@ -961,7 +1037,7 @@ function ScriptDetail({
               Every change creates a new revision. Prior revisions stay
               unchanged for audit and run provenance.
             </p>
-            {script.revisions.map((revision) => (
+            {script.revisions.map((revision, index) => (
               <details
                 key={revision.revision}
                 open={revision.revision === script.latestRevision}
@@ -987,7 +1063,10 @@ function ScriptDetail({
                     value={{ kind: 'rfc3339', value: revision.createdAt }}
                   />
                 </summary>
-                <ScriptRevisionContent revision={revision} />
+                <ScriptRevisionContent
+                  revision={revision}
+                  previousRevision={script.revisions[index + 1]}
+                />
               </details>
             ))}
           </section>
@@ -1012,13 +1091,54 @@ function ScriptDetail({
         <CreateDialog
           open={revising}
           title={`New revision for ${script.name}`}
-          description="Saves a new immutable revision and clears the group assignments. Review the new revision before you approve it for a group."
+          description="Saves a new immutable revision. Approval never carries over, so review the new revision before you approve it for a group."
           submitLabel="Publish revision"
           busy={reviseBusy}
           error={reviseError || undefined}
           onClose={() => setRevising(false)}
           onSubmit={() => void submitRevise()}
         >
+          <div
+            role="note"
+            style={{
+              display: 'grid',
+              gap: 'var(--space-2)',
+              padding: 'var(--space-3)',
+              borderRadius: 'var(--radius-md)',
+              border: 'var(--border-width) solid var(--color-border)',
+              background:
+                script.assignmentList.length > 0
+                  ? 'var(--color-warn-light)'
+                  : 'var(--surface-inset)',
+            }}
+          >
+            {script.assignmentList.length === 0 ? (
+              <p style={{ margin: 0 }}>
+                No live group assignments will end on publish.
+              </p>
+            ) : (
+              <>
+                <strong style={{ margin: 0 }}>
+                  {`Publishing ends ${script.assignmentList.length} live group ${script.assignmentList.length === 1 ? 'assignment' : 'assignments'}:`}
+                </strong>
+                <ul style={{ margin: 0, paddingLeft: 'var(--space-4)' }}>
+                  {script.assignmentList.map((assignment) => (
+                    <li key={assignment.id}>
+                      {assignment.groupName || assignment.groupId} (
+                      {frequencyLabel(
+                        assignment.frequency,
+                        assignment.intervalSeconds,
+                      )}
+                      {assignment.frequency === 'on-demand'
+                        ? ''
+                        : `, retries: ${assignment.retryCount}`}
+                      )
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </div>
           <ScriptDraftFields
             draft={reviseDraft}
             busy={reviseBusy}

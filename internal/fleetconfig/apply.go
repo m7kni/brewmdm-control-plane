@@ -647,6 +647,9 @@ func lockNamespace(ctx context.Context, tx pgx.Tx, bundle ValidatedBundle) error
 		declared, adoptedIDs(bundle, func(kind string) bool { return kind == "StaticGroup" })); err != nil {
 		return transactionFailure(err)
 	}
+	if err := policy.EnterPolicyStateWrite(ctx, tx); err != nil {
+		return transactionFailure(err)
+	}
 	var policySingleton bool
 	if err := tx.QueryRow(ctx, `SELECT singleton FROM policy_state WHERE singleton FOR UPDATE`).Scan(&policySingleton); err != nil {
 		return transactionFailure(err)

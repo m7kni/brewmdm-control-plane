@@ -127,6 +127,24 @@ func (q *Queries) EnsurePolicyDeviceHead(ctx context.Context, deviceID pgtype.UU
 	return err
 }
 
+const getActivePolicySigningEpoch = `-- name: GetActivePolicySigningEpoch :one
+SELECT active_signing_epoch
+FROM policy_state
+WHERE singleton
+`
+
+// GetActivePolicySigningEpoch
+//
+//	SELECT active_signing_epoch
+//	FROM policy_state
+//	WHERE singleton
+func (q *Queries) GetActivePolicySigningEpoch(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, getActivePolicySigningEpoch)
+	var active_signing_epoch int64
+	err := row.Scan(&active_signing_epoch)
+	return active_signing_epoch, err
+}
+
 const getActivePolicySigningRoot = `-- name: GetActivePolicySigningRoot :one
 SELECT epoch, instance_id, public_key, public_key_fingerprint, wrapping_key_version,
        nonce, ciphertext, tag, state, created_at, retired_at
@@ -505,6 +523,40 @@ FOR UPDATE
 //	FOR UPDATE
 func (q *Queries) GetSigningPolicyRoot(ctx context.Context, epoch int64) (PolicySigningRoot, error) {
 	row := q.db.QueryRow(ctx, getSigningPolicyRoot, epoch)
+	var i PolicySigningRoot
+	err := row.Scan(
+		&i.Epoch,
+		&i.InstanceID,
+		&i.PublicKey,
+		&i.PublicKeyFingerprint,
+		&i.WrappingKeyVersion,
+		&i.Nonce,
+		&i.Ciphertext,
+		&i.Tag,
+		&i.State,
+		&i.CreatedAt,
+		&i.RetiredAt,
+	)
+	return i, err
+}
+
+const getSigningPolicyRootShared = `-- name: GetSigningPolicyRootShared :one
+SELECT epoch, instance_id, public_key, public_key_fingerprint, wrapping_key_version,
+       nonce, ciphertext, tag, state, created_at, retired_at
+FROM policy_signing_roots
+WHERE epoch = $1 AND state IN ('active', 'retiring')
+FOR SHARE
+`
+
+// GetSigningPolicyRootShared
+//
+//	SELECT epoch, instance_id, public_key, public_key_fingerprint, wrapping_key_version,
+//	       nonce, ciphertext, tag, state, created_at, retired_at
+//	FROM policy_signing_roots
+//	WHERE epoch = $1 AND state IN ('active', 'retiring')
+//	FOR SHARE
+func (q *Queries) GetSigningPolicyRootShared(ctx context.Context, epoch int64) (PolicySigningRoot, error) {
+	row := q.db.QueryRow(ctx, getSigningPolicyRootShared, epoch)
 	var i PolicySigningRoot
 	err := row.Scan(
 		&i.Epoch,
@@ -1445,6 +1497,31 @@ type LockPolicyStateRow struct {
 func (q *Queries) LockPolicyState(ctx context.Context) (LockPolicyStateRow, error) {
 	row := q.db.QueryRow(ctx, lockPolicyState)
 	var i LockPolicyStateRow
+	err := row.Scan(&i.CurrentBaselineRevision, &i.ActiveSigningEpoch)
+	return i, err
+}
+
+const lockPolicyStateShared = `-- name: LockPolicyStateShared :one
+SELECT current_baseline_revision, active_signing_epoch
+FROM policy_state
+WHERE singleton
+FOR SHARE
+`
+
+type LockPolicyStateSharedRow struct {
+	CurrentBaselineRevision int64
+	ActiveSigningEpoch      int64
+}
+
+// LockPolicyStateShared
+//
+//	SELECT current_baseline_revision, active_signing_epoch
+//	FROM policy_state
+//	WHERE singleton
+//	FOR SHARE
+func (q *Queries) LockPolicyStateShared(ctx context.Context) (LockPolicyStateSharedRow, error) {
+	row := q.db.QueryRow(ctx, lockPolicyStateShared)
+	var i LockPolicyStateSharedRow
 	err := row.Scan(&i.CurrentBaselineRevision, &i.ActiveSigningEpoch)
 	return i, err
 }

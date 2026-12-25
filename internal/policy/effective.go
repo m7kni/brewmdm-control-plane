@@ -56,7 +56,7 @@ func (service *Service) EffectiveForDelivery(ctx context.Context, sessionToken e
 		if err != nil {
 			return err
 		}
-		state, err := queries.LockPolicyState(ctx)
+		state, err := LockStateForShare(ctx, tx)
 		if err != nil || state.CurrentBaselineRevision < 0 || state.ActiveSigningEpoch < 0 {
 			return store.QueryFailure(err, ErrPolicyUnavailable)
 		}
@@ -186,14 +186,15 @@ type SelectedCoordinates struct {
 	GroupID          *uuid.UUID
 }
 
-// LockSelectedCoordinates serializes with policy activation through
-// policy_state and resolves device, highest-priority group, then fleet.
+// LockSelectedCoordinates locks policy_state in shared mode (serializing with
+// policy activation and writers while allowing concurrent readers) and resolves
+// device, highest-priority group, then fleet.
 func LockSelectedCoordinates(ctx context.Context, tx pgx.Tx, deviceID uuid.UUID) (SelectedCoordinates, error) {
 	if ctx == nil || tx == nil || deviceID == uuid.Nil {
 		return SelectedCoordinates{}, ErrPolicyUnavailable
 	}
 	queries := policydb.New(tx)
-	state, err := queries.LockPolicyState(ctx)
+	state, err := LockStateForShare(ctx, tx)
 	if err != nil || state.CurrentBaselineRevision < 0 || state.ActiveSigningEpoch <= 0 {
 		return SelectedCoordinates{}, ErrPolicyUnavailable
 	}
@@ -217,22 +218,43 @@ func LockSelectedCoordinates(ctx context.Context, tx pgx.Tx, deviceID uuid.UUID)
 	}, nil
 }
 
-// LockSelectedCoordinatesMany is LockSelectedCoordinates for a set of devices,
-// in a number of statements that does not depend on how many there are. A device
-// that follows no policy has no entry.
+// LockSelectedCoordinatesMany resolves selected coordinates for a set of
+// devices under an exclusive policy_state lock, in a number of statements that
+// does not depend on how many there are. A device that follows no policy has no
+// entry. Creation, campaign and scheduler callers keep exclusive mode; callers
+// that already hold or only need shared mode must use
+// LockSelectedCoordinatesManyShared so one transaction never upgrades locks.
 func LockSelectedCoordinatesMany(ctx context.Context, tx pgx.Tx, deviceIDs []uuid.UUID) (map[uuid.UUID]SelectedCoordinates, error) {
 	if ctx == nil || tx == nil || len(deviceIDs) == 0 {
 		return nil, ErrPolicyUnavailable
 	}
-	state, err := policydb.New(tx).LockPolicyState(ctx)
+	state, err := LockStateForUpdate(ctx, tx)
 	if err != nil || state.CurrentBaselineRevision < 0 || state.ActiveSigningEpoch <= 0 {
 		return nil, ErrPolicyUnavailable
 	}
-	selections, err := baseline.SelectMany(ctx, tx, state.CurrentBaselineRevision, deviceIDs)
+	return selectCoordinatesMany(ctx, tx, deviceIDs, state.CurrentBaselineRevision, state.ActiveSigningEpoch)
+}
+
+// LockSelectedCoordinatesManyShared is LockSelectedCoordinatesMany in shared
+// policy_state mode, for delivery-time readers that must not block concurrent
+// devices or upgrade an existing shared policy_state lock to FOR UPDATE (#126).
+func LockSelectedCoordinatesManyShared(ctx context.Context, tx pgx.Tx, deviceIDs []uuid.UUID) (map[uuid.UUID]SelectedCoordinates, error) {
+	if ctx == nil || tx == nil || len(deviceIDs) == 0 {
+		return nil, ErrPolicyUnavailable
+	}
+	state, err := LockStateForShare(ctx, tx)
+	if err != nil || state.CurrentBaselineRevision < 0 || state.ActiveSigningEpoch <= 0 {
+		return nil, ErrPolicyUnavailable
+	}
+	return selectCoordinatesMany(ctx, tx, deviceIDs, state.CurrentBaselineRevision, state.ActiveSigningEpoch)
+}
+
+func selectCoordinatesMany(ctx context.Context, tx pgx.Tx, deviceIDs []uuid.UUID, currentBaselineRevision, activeSigningEpoch int64) (map[uuid.UUID]SelectedCoordinates, error) {
+	selections, err := baseline.SelectMany(ctx, tx, currentBaselineRevision, deviceIDs)
 	if err != nil {
 		return nil, ErrPolicyUnavailable
 	}
-	epochs, err := deviceSigningEpochs(ctx, tx, deviceIDs, state.ActiveSigningEpoch)
+	epochs, err := deviceSigningEpochs(ctx, tx, deviceIDs, activeSigningEpoch)
 	if err != nil {
 		return nil, err
 	}

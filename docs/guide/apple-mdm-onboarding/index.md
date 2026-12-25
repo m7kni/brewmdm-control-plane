@@ -190,7 +190,8 @@ included in the Owner and Admin roles.
 
 1. Open **Devices > Add a device > Enrolment links**. Choose **Platform**
    and set **Expiry** to a preset or a custom date and time within the next
-   30 days.
+   30 days. The default is 24 hours. The 30-day preset expires 60 seconds
+   short of 30 days to allow for clock differences.
 2. Set **Download limit** to 1 for one download. Leaving it blank allows
    unlimited downloads until expiry. Each issued profile uses one download,
    even if the person never installs it.

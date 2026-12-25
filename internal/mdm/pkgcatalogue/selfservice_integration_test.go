@@ -253,6 +253,11 @@ func TestSelfServiceRequestWaitsForApprovalAndIsConfirmedOnlyByTheExpectedVersio
 	t.Parallel()
 	f := newSelfServiceFixture(t)
 	e := f.mac(t, 8191)
+	nameQuery, err := inventory.NewService(f.h.ApplicationPool()).Enqueue(f.ctx, f.owner, e.String(), "DeviceInformation")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.answer(t, e, nameQuery.CommandUUID, map[string]any{"QueryResponses": map[string]any{"DeviceName": "Example Mac", "ProductName": "MacBookPro18,1", "OSVersion": "26.0", "IsSupervised": true}})
 	token, deviceID := f.agentMac(t, e)
 	offer := f.offer(t, f.groupOf(t, e), pkgcatalogue.ApprovalRequired)
 

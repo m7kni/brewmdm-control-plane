@@ -1,19 +1,26 @@
 import { useLivePage } from '../../lib/use-live-page'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router'
 import { createOwnerApiClient } from '../../admin-api'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import {
   Button,
   DataErrorState,
   DataLoadingState,
+  Field,
+  FilterBar,
+  type FilterBarChip,
+  IdentifierCopy,
   Panel,
   Table,
   Timestamp,
 } from '../../components'
+import { consoleHref } from '../../lib/console-links'
 import type {
   SelfServiceAPI,
   SelfServiceRequestScope,
   StoreRequest,
+  StoreRequestFilter,
   StoreRequestPage,
 } from '../mdm-package-catalogue/self-service-api'
 import {
@@ -46,27 +53,53 @@ export function StoreAppRequests({
   )
   const [busy, setBusy] = useState(false)
   const [moreFailed, setMoreFailed] = useState(false)
+  const searchId = useId()
+  const [searchDraft, setSearchDraft] = useState('')
+  const [search, setSearch] = useState('')
   const active = useRef(true)
   // A read begun before the latest one is dropped.
   const generation = useRef(0)
+  useEffect(() => {
+    const trimmed = searchDraft.trim()
+    if (trimmed === search) return
+    const timer = window.setTimeout(() => {
+      setSearch(trimmed)
+    }, 250)
+    return () => window.clearTimeout(timer)
+  }, [searchDraft, search])
+  const requestFilter: StoreRequestFilter | undefined = useMemo(
+    () => (search === '' ? undefined : { search }),
+    [search],
+  )
+  const filterScope = useMemo(
+    () => JSON.stringify(requestFilter ?? null),
+    [requestFilter],
+  )
   const {
     status: liveStatus,
     received,
     invalidate,
   } = useLivePage(
     mayRead && !busy && typeof page !== 'string',
-    (options) => api.readStoreRequests(undefined, scope.current, options),
+    (options) =>
+      api.readStoreRequests(undefined, scope.current, options, requestFilter),
     (value) => {
       setPage(value)
     },
     () => setPage('failed'),
+    filterScope,
   )
   const load = useCallback(async () => {
     invalidate()
     const mine = ++generation.current
     const current = () => active.current && generation.current === mine
     try {
-      const value = await api.readStoreRequests(undefined, scope.current)
+      const value = await api.readStoreRequests(
+        undefined,
+        scope.current,
+        undefined,
+        requestFilter,
+      )
       if (!current()) return
       received()
       setPage(value)
@@ -74,7 +107,7 @@ export function StoreAppRequests({
     } catch {
       if (current()) setPage('failed')
     }
-  }, [api, received, invalidate])
+  }, [api, received, invalidate, requestFilter])
   useEffect(() => {
     active.current = true
     if (mayRead) void Promise.resolve().then(() => load())
@@ -91,7 +124,12 @@ export function StoreAppRequests({
     setBusy(true)
     setMoreFailed(false)
     try {
-      const next = await api.readStoreRequests(shown.nextCursor, scope.current)
+      const next = await api.readStoreRequests(
+        shown.nextCursor,
+        scope.current,
+        undefined,
+        requestFilter,
+      )
       if (active.current && generation.current === mine) {
         received(true)
         setPage(appendStoreRequests(shown, next))
@@ -102,6 +140,23 @@ export function StoreAppRequests({
       setBusy(false)
     }
   }
+  const activeFilters: FilterBarChip[] =
+    search === ''
+      ? []
+      : [
+          {
+            key: 'search',
+            label: `Search: ${search}`,
+            onRemove: () => {
+              setSearchDraft('')
+              setSearch('')
+            },
+          },
+        ]
+  const clearFilters = () => {
+    setSearchDraft('')
+    setSearch('')
+  }
   return (
     <Panel>
       <header className="ui-panel__header">
@@ -111,6 +166,21 @@ export function StoreAppRequests({
         </div>
       </header>
       {liveStatus && <p>{liveStatus}</p>}
+      {mac === undefined ? (
+        <FilterBar
+          label="App Store request filters"
+          activeFilters={activeFilters}
+          onClear={clearFilters}
+        >
+          <Field id={searchId} label="Search requests">
+            <input
+              value={searchDraft}
+              onChange={(event) => setSearchDraft(event.target.value)}
+              placeholder="App or Mac name"
+            />
+          </Field>
+        </FilterBar>
+      ) : null}
       {page === 'loading' ? (
         <DataLoadingState label="Loading App Store requests" rows={2} />
       ) : page === 'failed' ? (
@@ -130,9 +200,11 @@ export function StoreAppRequests({
             rows={page.items}
             rowKey={(row) => row.id}
             empty={
-              mac === undefined
-                ? 'No Mac has asked for an App Store app.'
-                : 'This Mac has not asked for any App Store app.'
+              requestFilter !== undefined
+                ? 'No App Store request matches this search.'
+                : mac === undefined
+                  ? 'No Mac has asked for an App Store app.'
+                  : 'This Mac has not asked for any App Store app.'
             }
             columns={[
               {
@@ -154,8 +226,22 @@ export function StoreAppRequests({
                 render: (row: StoreRequest) =>
                   mac === undefined ? (
                     <>
-                      <span className="ui-machine-value">{row.deviceId}</span>{' '}
+                      <Link
+                        to={consoleHref('fleet-device', {
+                          deviceId: row.deviceId,
+                        })}
+                      >
+                        {row.deviceDisplayName ?? row.deviceId}
+                      </Link>{' '}
                       (user {row.localUid})
+                      {row.deviceDisplayName === null ? null : (
+                        <p>
+                          <IdentifierCopy
+                            value={row.deviceId}
+                            label="device ID"
+                          />
+                        </p>
+                      )}
                     </>
                   ) : (
                     `User ${row.localUid}`

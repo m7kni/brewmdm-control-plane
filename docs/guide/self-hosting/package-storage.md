@@ -63,7 +63,14 @@ node clears the warning. Restarting the node also clears its record of the failu
 ## Use a bucket
 
 The server address must be an HTTPS origin with no path. Plain HTTP works only for a numeric loopback
-address. The server puts the bucket name in the path, not in the host name. Give the access key these
+address. The server connects directly, without an outbound proxy, and does not follow redirects. It
+refuses unspecified, link-local, multicast and this-network addresses, including when a hostname
+resolves to one. Private and loopback addresses are otherwise allowed. The server puts the bucket name
+in the path, not in the host name.
+
+Before upgrading, replace a bucket address that needs a proxy, redirect or refused address with a
+directly reachable endpoint. Otherwise package transfers fail after the upgrade, although a node can
+still serve packages already copied locally. Give the access key these
 permissions on the bucket, and nothing else:
 
 - read, write and delete objects;

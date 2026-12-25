@@ -31,7 +31,7 @@ these credentials.
 | [mdm-builder](mdm-builder.md) | 11 |
 | [mdm-cohorts](mdm-cohorts.md) | 9 |
 | [mdm-declarations](mdm-declarations.md) | 8 |
-| [mdm-enrolment-issuer](mdm-enrolment-issuer.md) | 7 |
+| [mdm-enrolment-issuer](mdm-enrolment-issuer.md) | 8 |
 | [mdm-enrolments](mdm-enrolments.md) | 34 |
 | [mdm-layer-assignments](mdm-layer-assignments.md) | 7 |
 | [mdm-migration-waves](mdm-migration-waves.md) | 10 |
