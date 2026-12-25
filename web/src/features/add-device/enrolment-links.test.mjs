@@ -13,6 +13,7 @@ const {
   enrolmentInvitation,
   enrolmentLinkState,
   parseEnrolmentLinkPage,
+  prepareEnrolmentLinkMutation,
   resolveEnrolmentExpiry,
 } = await server.ssrLoadModule('/src/features/add-device/enrolment-links.ts')
 const observedAt = '2026-01-01T15:00:00Z'
@@ -111,4 +112,53 @@ test('expiry presets stay within the 30-day limit and custom expiry requires a f
   )
   assert.equal(resolveEnrolmentExpiry('custom', '', now), null)
   assert.equal(resolveEnrolmentExpiry('unknown-preset', '', now), null)
+})
+
+test('unchanged preset retry reuses the pinned expiresAt and idempotency key, and changing any input clears them', () => {
+  const draft = {
+    platform: 'iOS',
+    expiryChoice: '24h',
+    customExpiry: '',
+    maxUses: '',
+    requireSignIn: false,
+  }
+  let keys = 0
+  const nextKey = () => `key-${++keys}`
+  const firstNow = Date.parse('2026-01-01T15:00:00Z')
+  const first = prepareEnrolmentLinkMutation(null, draft, firstNow, nextKey)
+  assert.ok(first !== null)
+  assert.equal(first.key, 'key-1')
+  assert.equal(JSON.parse(first.body).expiresAt, '2026-01-02T15:00:00.000Z')
+
+  // Retrying unchanged preset 5 seconds later must keep the exact expiresAt and key.
+  const retry = prepareEnrolmentLinkMutation(
+    first,
+    draft,
+    firstNow + 5000,
+    nextKey,
+  )
+  assert.equal(retry, first)
+  assert.equal(keys, 1)
+
+  // Changing a form input must compute a fresh expiresAt and idempotency key.
+  const changed = prepareEnrolmentLinkMutation(
+    first,
+    { ...draft, platform: 'macOS' },
+    firstNow + 5000,
+    nextKey,
+  )
+  assert.ok(changed !== null)
+  assert.equal(changed.key, 'key-2')
+  assert.equal(JSON.parse(changed.body).expiresAt, '2026-01-02T15:00:05.000Z')
+
+  // Clearing pending after success or input change also issues a fresh key.
+  const fresh = prepareEnrolmentLinkMutation(
+    null,
+    draft,
+    firstNow + 10000,
+    nextKey,
+  )
+  assert.ok(fresh !== null)
+  assert.equal(fresh.key, 'key-3')
+  assert.equal(JSON.parse(fresh.body).expiresAt, '2026-01-02T15:00:10.000Z')
 })

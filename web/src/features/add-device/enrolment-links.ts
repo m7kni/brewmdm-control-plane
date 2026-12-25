@@ -48,6 +48,53 @@ export function resolveEnrolmentExpiry(
   return new Date(now + preset.seconds * 1000)
 }
 
+export interface EnrolmentLinkDraft {
+  readonly platform: string
+  readonly expiryChoice: string
+  readonly customExpiry: string
+  readonly maxUses: string
+  readonly requireSignIn: boolean
+}
+
+export interface PendingEnrolmentLinkMutation {
+  readonly inputKey: string
+  readonly body: string
+  readonly key: string
+}
+
+/**
+ * Reuse the resolved timestamp and idempotency key when retrying an unchanged
+ * form submission, so clock drift does not mint a duplicate preset link.
+ */
+export function prepareEnrolmentLinkMutation(
+  pending: PendingEnrolmentLinkMutation | null,
+  draft: EnrolmentLinkDraft,
+  now = Date.now(),
+  createKey: () => string = () => crypto.randomUUID(),
+): PendingEnrolmentLinkMutation | null {
+  const inputKey = JSON.stringify([
+    draft.platform,
+    draft.expiryChoice,
+    draft.expiryChoice === 'custom' ? draft.customExpiry : '',
+    draft.maxUses,
+    draft.requireSignIn,
+  ])
+  if (pending !== null && pending.inputKey === inputKey) return pending
+  const expiry = resolveEnrolmentExpiry(
+    draft.expiryChoice,
+    draft.customExpiry,
+    now,
+  )
+  if (expiry === null) return null
+  const body = JSON.stringify({
+    platform: draft.platform,
+    expiresAt: expiry.toISOString(),
+    ...(draft.maxUses === '' ? {} : { maxUses: Number(draft.maxUses) }),
+    requireSignIn: draft.requireSignIn,
+  })
+  return { inputKey, body, key: createKey() }
+}
+
 export interface EnrolmentLink {
   readonly id: string
   readonly platform: 'iOS' | 'macOS'

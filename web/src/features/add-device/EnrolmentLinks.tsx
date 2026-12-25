@@ -20,11 +20,12 @@ import {
   enrolmentLinkFailure,
   enrolmentLinkState,
   listEnrolmentLinks,
-  resolveEnrolmentExpiry,
+  prepareEnrolmentLinkMutation,
   revokeEnrolmentLink,
   type EnrolmentExpiryChoice,
   type EnrolmentLink,
   type EnrolmentLinkPage,
+  type PendingEnrolmentLinkMutation,
 } from './enrolment-links'
 
 type List =
@@ -82,7 +83,7 @@ export function EnrolmentLinks() {
   const [notice, setNotice] = useState('')
   const [failed, setFailed] = useState(false)
   const serial = useRef(0)
-  const mutation = useRef<{ body: string; key: string } | null>(null)
+  const mutation = useRef<PendingEnrolmentLinkMutation | null>(null)
   const inFlight = useRef(false)
 
   const load = useCallback(async (after: string | null) => {
@@ -121,25 +122,21 @@ export function EnrolmentLinks() {
     event.preventDefault()
     if (inFlight.current) return
     const form = new FormData(event.currentTarget)
-    const expiry = resolveEnrolmentExpiry(
-      String(form.get('expiryPreset') ?? expiryChoice),
-      String(form.get('expiresAt') ?? ''),
-    )
-    if (expiry === null) {
+    const prepared = prepareEnrolmentLinkMutation(mutation.current, {
+      platform: String(form.get('platform') ?? ''),
+      expiryChoice: String(form.get('expiryPreset') ?? expiryChoice),
+      customExpiry: String(form.get('expiresAt') ?? ''),
+      maxUses: String(form.get('maxUses') ?? ''),
+      requireSignIn: form.has('requireSignIn'),
+    })
+    if (prepared === null) {
+      mutation.current = null
       setFailed(true)
       setNotice('Choose an expiry in the future.')
       return
     }
-    const maxUses = String(form.get('maxUses') ?? '')
-    const body = JSON.stringify({
-      platform: form.get('platform'),
-      expiresAt: expiry.toISOString(),
-      ...(maxUses === '' ? {} : { maxUses: Number(maxUses) }),
-      requireSignIn: form.has('requireSignIn'),
-    })
-    if (mutation.current?.body !== body)
-      mutation.current = { body, key: crypto.randomUUID() }
-    const { key } = mutation.current
+    mutation.current = prepared
+    const { body, key } = prepared
     inFlight.current = true
     setBusy(true)
     setNotice('')
@@ -211,6 +208,9 @@ export function EnrolmentLinks() {
       <Panel>
         <form
           className="flex flex-wrap items-end gap-4"
+          onChange={() => {
+            mutation.current = null
+          }}
           onSubmit={(event) => void create(event)}
         >
           <label>
@@ -226,11 +226,12 @@ export function EnrolmentLinks() {
               id={expiryPresetId}
               name="expiryPreset"
               value={expiryChoice}
-              onChange={(event) =>
+              onChange={(event) => {
+                mutation.current = null
                 setExpiryChoice(
                   event.currentTarget.value as EnrolmentExpiryChoice,
                 )
-              }
+              }}
             >
               {enrolmentExpiryPresets.map((preset) => (
                 <option key={preset.id} value={preset.id}>

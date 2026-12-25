@@ -168,6 +168,7 @@ test(
     const outboundRequests = []
     const items = []
     let sequence = 0
+    let failNextCreate = false
 
     await page.route('**/*', (route) => {
       const request = route.request()
@@ -210,9 +211,16 @@ test(
           })
         }
         if (request.method() === 'POST') {
-          sequence += 1
           const payload = request.postDataJSON()
-          createdRequests.push(payload)
+          createdRequests.push({
+            ...payload,
+            idempotencyKey: request.headers()['idempotency-key'],
+          })
+          if (failNextCreate) {
+            failNextCreate = false
+            return route.fulfill({ status: 503, json: {} })
+          }
+          sequence += 1
           const token = `syntheticToken_${sequence}_ABCDEF123456`
           const link = {
             id: `33333333-3333-4333-8333-33333333333${sequence}`,
@@ -241,17 +249,30 @@ test(
 
     await page.goto(origin + '/devices/enrolment/mdm?view=links')
 
-    // 1. Preset expiry (7 days)
+    // 1. Preset expiry (7 days), including an uncertain failure retry that must
+    // preserve the exact expiresAt and Idempotency-Key.
+    failNextCreate = true
     await page.getByLabel('Expiry', { exact: true }).selectOption('7d')
     const beforePreset = Date.now()
     await page.getByRole('button', { name: 'Create enrolment link' }).click()
+    await expect(page.locator('#console-content [role=alert]')).toContainText(
+      'Creation was not confirmed',
+    )
+    await page.waitForTimeout(20)
+    await page.getByRole('button', { name: 'Create enrolment link' }).click()
     const afterPreset = Date.now()
+
+    assert.equal(createdRequests[1].expiresAt, createdRequests[0].expiresAt)
+    assert.equal(
+      createdRequests[1].idempotencyKey,
+      createdRequests[0].idempotencyKey,
+    )
 
     const expectedPresetUrl = `${origin}/enrol#link=syntheticToken_1_ABCDEF123456`
     await expect(page.getByLabel('Shareable link (shown once)')).toHaveValue(
       expectedPresetUrl,
     )
-    const presetExpiryMs = Date.parse(createdRequests[0].expiresAt)
+    const presetExpiryMs = Date.parse(createdRequests[1].expiresAt)
     const sevenDaysMs = 7 * 86400 * 1000
     assert.ok(presetExpiryMs >= beforePreset + sevenDaysMs - 1000)
     assert.ok(presetExpiryMs <= afterPreset + sevenDaysMs + 1000)
@@ -288,8 +309,12 @@ test(
       expectedCustomUrl,
     )
     assert.equal(
-      createdRequests[1].expiresAt,
+      createdRequests[2].expiresAt,
       new Date(customExpiry).toISOString(),
+    )
+    assert.notEqual(
+      createdRequests[2].idempotencyKey,
+      createdRequests[1].idempotencyKey,
     )
     assert.equal(await decodeSvgQr(qr), expectedCustomUrl)
     for (const req of outboundRequests) {
