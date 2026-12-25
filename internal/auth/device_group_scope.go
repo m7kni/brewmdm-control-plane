@@ -3,10 +3,10 @@ package auth
 import (
 	"context"
 	"errors"
-	"math"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 )
 
@@ -14,18 +14,19 @@ import (
 var ErrDeviceGroupScopeUnavailable = errors.New("device group scope is unavailable")
 
 // DeviceGroupScope reads, for the person behind a general browser session
-// token, whether their role assignment is scoped to device groups (#2927) and
-// whether every named target is in that scope. It is one lock-free read keyed
-// by the token digest and never renews the session or checks its CSRF token:
-// the route handler still authorises the session in full. The read ignores the
-// session's expiry and state on purpose, so a session the handler would refuse
-// can only read as more restricted here, never less; an unknown token reads as
-// unrestricted because the handler refuses it.
+// token, whether the role assignments qualifying for op are scoped to device
+// groups and whether every named target is covered by a complete qualifying
+// assignment. It is a lock-free read-only check keyed by the token digest and
+// never renews the session or checks its CSRF token: the route handler still
+// authorises the session in full. Unknown, revoked, expired, disabled or
+// roleless sessions read as unrestricted so the route handler returns its
+// canonical 401 authentication refusal.
 //
-// Passing no targets (or one TargetNone) checks only whether the session is
-// restricted. Passing one or more targets requires every target to be in scope
-// for Admitted to be true.
-func (store *Store) DeviceGroupScope(ctx context.Context, sessionToken []byte, targets ...devicescope.Target) (devicescope.Verdict, error) {
+// Passing no targets (or one TargetNone) checks only whether the qualifying
+// assignments for op are restricted. Passing one or more targets requires
+// every target to be covered by a complete qualifying assignment for Admitted
+// to be true.
+func (store *Store) DeviceGroupScope(ctx context.Context, sessionToken []byte, op Operation, targets ...devicescope.Target) (devicescope.Verdict, error) {
 	if store == nil || store.pool == nil {
 		return devicescope.Verdict{}, ErrDeviceGroupScopeUnavailable
 	}
@@ -34,72 +35,118 @@ func (store *Store) DeviceGroupScope(ctx context.Context, sessionToken []byte, t
 		return devicescope.Verdict{}, nil
 	}
 	digest := secretDigest("brewmdm.session-token/v1", sessionToken)
-	var verdict devicescope.Verdict
-	if len(targets) == 0 || (len(targets) == 1 && targets[0].Kind == devicescope.TargetNone) {
-		err := store.pool.QueryRow(ctx, `SELECT device_scope_restricts(session.user_id)
-FROM sessions AS session
-WHERE session.token_digest = $1 AND session.scope = 'general'`, digest[:]).Scan(&verdict.Restricted)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return devicescope.Verdict{}, nil
-		}
-		if err != nil {
-			return devicescope.Verdict{}, ErrDeviceGroupScopeUnavailable
-		}
-		return verdict, nil
+	tx, err := store.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return devicescope.Verdict{}, ErrDeviceGroupScopeUnavailable
 	}
-	kinds := make([]string, len(targets))
-	ids := make([]uuid.UUID, len(targets))
-	revisions := make([]int64, len(targets))
-	for i, target := range targets {
-		kinds[i] = string(target.Kind)
-		ids[i] = target.ID
-		if target.Kind == devicescope.TargetGroupRevision && target.Revision > 0 && target.Revision <= math.MaxInt64 {
-			revisions[i] = int64(target.Revision)
-		}
-	}
-	err := store.pool.QueryRow(ctx, `SELECT device_scope_restricts(session.user_id),
-       COALESCE((
-           SELECT bool_and(
-               CASE req.kind
-                   WHEN 'endpoint' THEN device_scope_admits_endpoint(session.user_id, req.target_id)
-                   WHEN 'enrolment' THEN device_scope_admits_enrolment(session.user_id, req.target_id)
-                   WHEN 'device' THEN device_scope_admits_endpoint(session.user_id, req.target_id)
-                       OR device_scope_admits_enrolment(session.user_id, req.target_id)
-                   WHEN 'group' THEN NOT device_scope_restricts(session.user_id) OR EXISTS (
-                       SELECT 1
-                       FROM user_device_group_scope_groups AS scoped
-                       WHERE scoped.user_id = session.user_id AND scoped.group_id = req.target_id)
-                   WHEN 'group-revision' THEN NOT device_scope_restricts(session.user_id) OR (
-                       req.target_revision > 0
-                       AND EXISTS (
-                           SELECT 1
-                           FROM user_device_group_scope_groups AS scoped
-                           JOIN device_group_revisions AS rev
-                             ON rev.group_id = scoped.group_id AND rev.revision = req.target_revision
-                           WHERE scoped.user_id = session.user_id AND scoped.group_id = req.target_id)
-                       AND NOT EXISTS (
-                           SELECT 1
-                           FROM device_group_memberships AS member
-                           WHERE member.group_id = req.target_id
-                             AND member.revision = req.target_revision
-                             AND NOT device_scope_admits_endpoint(session.user_id, member.endpoint_id))
-                       AND NOT EXISTS (
-                           SELECT 1
-                           FROM device_group_enrolment_memberships AS member
-                           WHERE member.group_id = req.target_id
-                             AND member.revision = req.target_revision
-                             AND NOT device_scope_admits_enrolment(session.user_id, member.enrolment_id)))
-                   ELSE false
-               END)
-           FROM unnest($2::text[], $3::uuid[], $4::bigint[]) AS req(kind, target_id, target_revision)
-       ), false)
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var userID uuid.UUID
+	var role authz.Role
+	var customID uuid.NullUUID
+	var custom customRole
+	var limited bool
+	err = tx.QueryRow(ctx, `SELECT u.id, u.role, u.custom_role_id,
+	COALESCE(cr.revision, 0), COALESCE(cr.retired_at IS NOT NULL, false),
+	CASE WHEN u.role = 'custom' THEN
+		ARRAY(SELECT g.capability FROM custom_role_capabilities AS g WHERE g.role_id = cr.id)
+	ELSE ARRAY[]::text[] END,
+	EXISTS (SELECT 1 FROM user_device_group_scopes AS sc WHERE sc.user_id = u.id)
 FROM sessions AS session
-WHERE session.token_digest = $1 AND session.scope = 'general'`, digest[:], kinds, ids, revisions).Scan(&verdict.Restricted, &verdict.Admitted)
+JOIN users AS u ON u.id = session.user_id
+LEFT JOIN custom_roles AS cr ON cr.id = u.custom_role_id
+WHERE session.token_digest = $1 AND session.scope = 'general'
+  AND session.revoked_at IS NULL
+  AND session.idle_expires_at > clock_timestamp()
+  AND session.absolute_expires_at > clock_timestamp()
+  AND u.state = 'active' AND u.removed_at IS NULL AND u.role IS NOT NULL`, digest[:]).Scan(
+		&userID, &role, &customID, &custom.revision, &custom.retired, &custom.stored, &limited)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return devicescope.Verdict{}, nil
 	}
 	if err != nil {
 		return devicescope.Verdict{}, ErrDeviceGroupScopeUnavailable
 	}
+	if customID.Valid {
+		custom.id = customID.UUID
+	}
+	principal, err := resolvedPrincipal(userID, role, custom, limited)
+	if err != nil {
+		return devicescope.Verdict{}, nil
+	}
+	verdict, err := deviceGroupScopeForPrincipal(ctx, tx, principal, op, targets...)
+	if err != nil {
+		return devicescope.Verdict{}, ErrDeviceGroupScopeUnavailable
+	}
 	return verdict, nil
+}
+
+// deviceGroupScopeForPrincipal evaluates op and targets against principal in tx
+// using the SQL access_* functions. Shared by Store.DeviceGroupScope and
+// multi-assignment tests.
+func deviceGroupScopeForPrincipal(ctx context.Context, tx pgx.Tx, principal Principal, op Operation, targets ...devicescope.Target) (devicescope.Verdict, error) {
+	if op.Key == "" || len(op.AnyOf) == 0 || principal.UserID == uuid.Nil || len(principal.Assignments) == 0 {
+		return devicescope.Verdict{Restricted: true, Admitted: false}, nil
+	}
+	actor := Actor{Principal: principal}
+	// Step-up freshness is enforced inside the route's service transaction so
+	// the console receives its in-place step-up prompt.
+	qualified := qualifyAssignments(ctx, actor, op, false)
+	if len(qualified) == 0 {
+		if len(targets) == 0 || (len(targets) == 1 && targets[0].Kind == devicescope.TargetNone) {
+			return devicescope.Verdict{Restricted: true, Admitted: false, Forbidden: true}, nil
+		}
+		readable, err := ReadableTargets(ctx, tx, actor, targets...)
+		if err != nil {
+			return devicescope.Verdict{}, err
+		}
+		return devicescope.Verdict{Restricted: true, Admitted: false, Forbidden: readable}, nil
+	}
+	restricted, err := AccessRestricted(ctx, tx, actor, qualified)
+	if err != nil {
+		return devicescope.Verdict{}, err
+	}
+	if !restricted {
+		return devicescope.Verdict{Restricted: false, Admitted: true}, nil
+	}
+	if len(targets) == 0 || (len(targets) == 1 && targets[0].Kind == devicescope.TargetNone) {
+		return devicescope.Verdict{Restricted: true, Admitted: false}, nil
+	}
+	kinds := make([]string, len(targets))
+	ids := make([]uuid.UUID, len(targets))
+	revisions := make([]int64, len(targets))
+	for i, target := range targets {
+		rev, ok := validTarget(target)
+		if !ok {
+			return devicescope.Verdict{Restricted: true, Admitted: false}, nil
+		}
+		kinds[i] = string(target.Kind)
+		ids[i] = target.ID
+		revisions[i] = rev
+	}
+	var admitted bool
+	err = tx.QueryRow(ctx, `SELECT COALESCE(bool_and(
+	CASE req.kind
+		WHEN 'endpoint' THEN public.access_endpoint($1::uuid, $2::uuid[], false, NULL::uuid[], req.target_id)
+		WHEN 'enrolment' THEN public.access_enrolment($1::uuid, $2::uuid[], false, NULL::uuid[], req.target_id)
+		WHEN 'device' THEN public.access_endpoint($1::uuid, $2::uuid[], false, NULL::uuid[], req.target_id)
+			OR public.access_enrolment($1::uuid, $2::uuid[], false, NULL::uuid[], req.target_id)
+		WHEN 'group' THEN public.access_group($1::uuid, $2::uuid[], false, NULL::uuid[], req.target_id, NULL::bigint)
+		WHEN 'group-revision' THEN req.target_revision > 0 AND public.access_group($1::uuid, $2::uuid[], false, NULL::uuid[], req.target_id, req.target_revision)
+		ELSE false
+	END
+), false)
+FROM unnest($3::text[], $4::uuid[], $5::bigint[]) AS req(kind, target_id, target_revision)`,
+		principal.UserID, qualified, kinds, ids, revisions).Scan(&admitted)
+	if err != nil {
+		return devicescope.Verdict{}, err
+	}
+	if admitted {
+		return devicescope.Verdict{Restricted: true, Admitted: true}, nil
+	}
+	readable, err := ReadableTargets(ctx, tx, actor, targets...)
+	if err != nil {
+		return devicescope.Verdict{}, err
+	}
+	return devicescope.Verdict{Restricted: true, Admitted: false, Forbidden: readable}, nil
 }

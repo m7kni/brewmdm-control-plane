@@ -531,7 +531,16 @@ func (s *Service) publish(ctx context.Context, session auth.Session, previewID, 
 			return closeAgentPublicationWriter(ctx, tx, session, expires, extra...)
 		}
 		principal, err := closeBrowserPublicationWriter(ctx, tx, actor, sid, expires)
-		if err != nil || (len(extra) > 0 && !principal.Capabilities.Has(authz.SoftwareManage)) || (override != "" && principal.Role != authz.Owner) || (len(acks) > 0 && principal.Role != authz.Owner && principal.Role != authz.Admin) {
+		if err != nil {
+			return ErrForbidden
+		}
+		if len(extra) > 0 && !principal.HasCompleteCapability(authz.OperationsCreate, authz.SoftwareManage) {
+			return ErrForbidden
+		}
+		if override != "" && !principal.HasPreset([]authz.Role{authz.Owner}, authz.OperationsCreate) {
+			return ErrForbidden
+		}
+		if len(acks) > 0 && !principal.HasPreset([]authz.Role{authz.Owner, authz.Admin}, authz.OperationsCreate) {
 			return ErrForbidden
 		}
 		return nil

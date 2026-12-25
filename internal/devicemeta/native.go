@@ -16,6 +16,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/deviceassignment"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
@@ -204,12 +205,27 @@ ON CONFLICT(enrolment_id) DO UPDATE SET
 }
 
 func requireNativeMetadataScope(ctx context.Context, tx pgx.Tx, session auth.Session, target uuid.UUID) error {
-	var admitted bool
-	if err := tx.QueryRow(ctx, `SELECT NOT device_scope_restricts($1::uuid) OR device_scope_admits_enrolment($1::uuid,$2)`, session.UserID, target).Scan(&admitted); err != nil {
+	now, err := store.DatabaseNow(ctx, tx)
+	if err != nil {
 		return ErrUnavailable
 	}
-	if !admitted {
+	actor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.FleetMetadataManage, auth.LockNone)
+	if errors.Is(err, auth.ErrSessionUnavailable) {
+		return ErrForbidden
+	}
+	if err != nil {
+		return ErrUnavailable
+	}
+	decision, err := auth.Decide(ctx, tx, actor, auth.CapabilityOperation("devicemeta.native.mutate", authz.FleetMetadataManage),
+		devicescope.Target{Kind: devicescope.TargetEnrolment, ID: target})
+	if err != nil {
+		return ErrUnavailable
+	}
+	if decision.Result == auth.Invisible {
 		return ErrNotFound
+	}
+	if decision.Result != auth.Permit {
+		return ErrForbidden
 	}
 	return nil
 }

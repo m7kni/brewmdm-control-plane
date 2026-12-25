@@ -39,7 +39,7 @@ func RequireOwnerSession(ctx context.Context, tx pgx.Tx, userID, sessionID strin
 	if err != nil {
 		return err
 	}
-	if principal.Role != authz.Owner {
+	if !principal.HasPreset([]authz.Role{authz.Owner}) {
 		return ErrOwnerSessionForbidden
 	}
 	return nil

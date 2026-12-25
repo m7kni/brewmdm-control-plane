@@ -24,10 +24,10 @@ import (
 	"github.com/micromdm/plist"
 )
 
-type removalScopeLookup func(context.Context, []byte, ...devicescope.Target) (devicescope.Verdict, error)
+type removalScopeLookup func(context.Context, []byte, auth.Operation, ...devicescope.Target) (devicescope.Verdict, error)
 
-func (lookup removalScopeLookup) DeviceGroupScope(ctx context.Context, token []byte, targets ...devicescope.Target) (devicescope.Verdict, error) {
-	return lookup(ctx, token, targets...)
+func (lookup removalScopeLookup) DeviceGroupScope(ctx context.Context, token []byte, op auth.Operation, targets ...devicescope.Target) (devicescope.Verdict, error) {
+	return lookup(ctx, token, op, targets...)
 }
 
 func TestAppsCatalogueRemovalRequiresManagedAndUnassigned(t *testing.T) {
@@ -59,8 +59,8 @@ func TestAppsCatalogueRemovalRequiresManagedAndUnassigned(t *testing.T) {
 	// Use the real scope resolver and place the scope update exactly between
 	// a successful HTTP scope check and the service transaction.
 	var afterScopedAdmission func()
-	lookup := removalScopeLookup(func(ctx context.Context, token []byte, targets ...devicescope.Target) (devicescope.Verdict, error) {
-		verdict, err := sessions.DeviceGroupScope(ctx, token, targets...)
+	lookup := removalScopeLookup(func(ctx context.Context, token []byte, op auth.Operation, targets ...devicescope.Target) (devicescope.Verdict, error) {
+		verdict, err := sessions.DeviceGroupScope(ctx, token, op, targets...)
 		if err == nil && verdict.Restricted && verdict.Admitted && len(targets) > 0 && afterScopedAdmission != nil {
 			after := afterScopedAdmission
 			afterScopedAdmission = nil

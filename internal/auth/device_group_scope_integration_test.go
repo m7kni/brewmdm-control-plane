@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 )
@@ -78,7 +79,7 @@ func TestDeviceGroupScopeVerdictFollowsCurrentGroupMembership(t *testing.T) {
 	}
 	verdict := func(token []byte, target devicescope.Target) devicescope.Verdict {
 		t.Helper()
-		got, err := store.DeviceGroupScope(ctx, token, target)
+		got, err := store.DeviceGroupScope(ctx, token, CapabilityOperation("test.scope", authz.OperationsCreate), target)
 		if err != nil {
 			t.Fatalf("DeviceGroupScope: %v", err)
 		}
@@ -143,7 +144,7 @@ func TestDeviceGroupScopeBulkTargetsAndGroupRevisions(t *testing.T) {
 	}
 	check := func(token []byte, targets ...devicescope.Target) devicescope.Verdict {
 		t.Helper()
-		got, err := store.DeviceGroupScope(ctx, token, targets...)
+		got, err := store.DeviceGroupScope(ctx, token, CapabilityOperation("test.scope", authz.OperationsCreate), targets...)
 		if err != nil {
 			t.Fatalf("DeviceGroupScope: %v", err)
 		}
@@ -238,5 +239,83 @@ func TestDeviceGroupScopeBulkTargetsAndGroupRevisions(t *testing.T) {
 	}
 	if got := check(personToken, enrolment(correlatedVerifiedIn), enrolment(correlatedOut)); !got.Restricted || got.Admitted {
 		t.Fatalf("mixed in-scope and out-of-scope correlated enrolments = %+v, want refused", got)
+	}
+}
+
+// TestDeviceGroupScopeMultiAssignmentRequiresOneCompleteAssignment verifies the
+// core invariant of #83: a person with Fleet-wide Auditor and Lab Operator
+// reads an office device under fleet.read, but fails with Forbidden=true (403,
+// not 404, because fleet.read can read the device) when attempting an
+// operations.create action on that office device, while succeeding on the lab
+// device.
+func TestDeviceGroupScopeMultiAssignmentRequiresOneCompleteAssignment(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	harness := startCustomRoleSchema(t)
+	owner, _ := scopeFixtureSession(ctx, t, harness, "owner")
+	person, _ := scopeFixtureSession(ctx, t, harness, "operator")
+	labGroup, labDevice := scopeFixtureGroup(ctx, t, harness, owner)
+	_, officeDevice := scopeFixtureGroup(ctx, t, harness, owner)
+
+	auditorAssignment := uuid.New()
+	operatorAssignment := uuid.New()
+	installSyntheticAccessCoverage(ctx, t, harness, []syntheticCoverageRow{
+		{personID: person, assignmentID: auditorAssignment, fleet: true},
+		{personID: person, assignmentID: operatorAssignment, fleet: false, groupID: uuid.NullUUID{UUID: labGroup, Valid: true}},
+	})
+
+	principal := Principal{
+		UserID: person,
+		Assignments: []Assignment{
+			{ID: auditorAssignment, Role: authz.Auditor, Capabilities: authz.Preset(authz.Auditor), Limited: false},
+			{ID: operatorAssignment, Role: authz.Operator, Capabilities: authz.Preset(authz.Operator), Limited: true},
+		},
+	}
+
+	tx, err := harness.ApplicationPool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	officeTarget := devicescope.Target{Kind: devicescope.TargetEndpoint, ID: officeDevice}
+	labTarget := devicescope.Target{Kind: devicescope.TargetEndpoint, ID: labDevice}
+
+	// Fleet-wide Auditor covers fleet.read on the office device.
+	readVerdict, err := deviceGroupScopeForPrincipal(ctx, tx, principal, CapabilityOperation("GET /api/v1/devices/{deviceId}", authz.FleetRead), officeTarget)
+	if err != nil {
+		t.Fatalf("read verdict: %v", err)
+	}
+	if readVerdict.Restricted || !readVerdict.Admitted {
+		t.Fatalf("fleet.read on office device = %+v, want unrestricted and admitted", readVerdict)
+	}
+
+	// Lab Operator covers operations.create on the lab device.
+	labWriteVerdict, err := deviceGroupScopeForPrincipal(ctx, tx, principal, CapabilityOperation("POST /api/v1/operations", authz.OperationsCreate), labTarget)
+	if err != nil {
+		t.Fatalf("lab write verdict: %v", err)
+	}
+	if !labWriteVerdict.Restricted || !labWriteVerdict.Admitted {
+		t.Fatalf("operations.create on lab device = %+v, want restricted and admitted", labWriteVerdict)
+	}
+
+	// Neither single assignment holds both operations.create and office coverage.
+	// Because Fleet-wide Auditor can read officeTarget, Forbidden must be true
+	// (403) rather than hiding the device (404).
+	officeWriteVerdict, err := deviceGroupScopeForPrincipal(ctx, tx, principal, CapabilityOperation("POST /api/v1/operations", authz.OperationsCreate), officeTarget)
+	if err != nil {
+		t.Fatalf("office write verdict: %v", err)
+	}
+	if !officeWriteVerdict.Restricted || officeWriteVerdict.Admitted || !officeWriteVerdict.Forbidden {
+		t.Fatalf("operations.create on office device = %+v, want restricted, refused, Forbidden=true", officeWriteVerdict)
+	}
+
+	// Empty operation denies fail-closed.
+	emptyVerdict, err := deviceGroupScopeForPrincipal(ctx, tx, principal, Operation{}, labTarget)
+	if err != nil {
+		t.Fatalf("empty op verdict: %v", err)
+	}
+	if !emptyVerdict.Restricted || emptyVerdict.Admitted {
+		t.Fatalf("empty operation = %+v, want restricted and refused", emptyVerdict)
 	}
 }

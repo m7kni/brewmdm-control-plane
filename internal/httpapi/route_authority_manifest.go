@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/apitoken"
+	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 )
 
@@ -53,6 +54,7 @@ const (
 type routeAuthority struct {
 	kind            routeAuthorityKind
 	capabilities    []authz.Capability
+	anyOf           []auth.Requirement
 	agentOwnerOnly  bool
 	agentCapability authz.Capability
 	agentGrant      apitoken.Scope
@@ -114,6 +116,62 @@ func (authority routeAuthority) withReadScope(scope apitoken.Scope) routeAuthori
 	return authority
 }
 
+// withAnyOf declares the exact complete-assignment alternatives for a governed
+// route. Each clause is an AND on one role assignment; multi-capability routes
+// must declare explicit clauses so they never silently OR capabilities.
+func (authority routeAuthority) withAnyOf(clauses ...auth.Requirement) routeAuthority {
+	authority.anyOf = clauses
+	return authority
+}
+
+func reqAll(capabilities ...authz.Capability) auth.Requirement {
+	return auth.Requirement{All: capabilities}
+}
+
+func reqPresets(presets []authz.Role, capabilities ...authz.Capability) auth.Requirement {
+	return auth.Requirement{All: capabilities, Presets: presets}
+}
+
+func buildRouteOperation(key string, decl routeAuthority) auth.Operation {
+	switch decl.kind {
+	case routeCapability, routeStructural, routeToken:
+	default:
+		return auth.Operation{}
+	}
+	personOnly := decl.personOnly != ""
+	if len(decl.anyOf) > 0 {
+		clauses := make([]auth.Requirement, len(decl.anyOf))
+		for i, req := range decl.anyOf {
+			clauses[i] = auth.Requirement{
+				All:        slices.Clone(req.All),
+				Presets:    slices.Clone(req.Presets),
+				PersonOnly: req.PersonOnly || personOnly,
+				Fresh:      req.Fresh,
+			}
+		}
+		return auth.Operation{Key: key, AnyOf: clauses}
+	}
+	switch decl.kind {
+	case routeCapability:
+		return auth.Operation{
+			Key:   key,
+			AnyOf: []auth.Requirement{{All: slices.Clone(decl.capabilities), PersonOnly: personOnly}},
+		}
+	case routeStructural:
+		return auth.Operation{
+			Key:   key,
+			AnyOf: []auth.Requirement{{All: slices.Clone(decl.capabilities), Presets: authz.StructuralOwnerPresets(), PersonOnly: personOnly}},
+		}
+	case routeToken:
+		return auth.Operation{
+			Key:   key,
+			AnyOf: []auth.Requirement{{All: slices.Clone(decl.capabilities)}},
+		}
+	default:
+		return auth.Operation{}
+	}
+}
+
 var (
 	anySession            = routeAuthority{kind: routeSession}
 	browserSessionOnly    = anySession.forPersonOnly(personBrowserSession)
@@ -155,6 +213,7 @@ type routeAuthorityEntry struct {
 	key             string
 	kind            routeAuthorityKind
 	capabilities    []authz.Capability
+	operation       auth.Operation
 	agentOwnerOnly  bool
 	agentCapability authz.Capability
 	agentGrant      apitoken.Scope
@@ -402,22 +461,54 @@ func validateManifestDeclaration(key string, decl routeAuthority, allowPublic bo
 			return fmt.Errorf("%s: structural route cannot set agentOwnerOnly", key)
 		}
 	case routeSession:
-		if len(decl.capabilities) != 0 || decl.agentOwnerOnly {
-			return fmt.Errorf("%s: session route takes no browser capability or agentOwnerOnly", key)
+		if len(decl.capabilities) != 0 || len(decl.anyOf) != 0 || decl.agentOwnerOnly {
+			return fmt.Errorf("%s: session route takes no browser capability, operation clause or agentOwnerOnly", key)
 		}
 	case routePublic:
-		if len(decl.capabilities) != 0 || decl.agentOwnerOnly || decl.agentCapability != "" {
-			return fmt.Errorf("%s: public route takes no capability or agent delegation", key)
+		if len(decl.capabilities) != 0 || len(decl.anyOf) != 0 || decl.agentOwnerOnly || decl.agentCapability != "" {
+			return fmt.Errorf("%s: public route takes no capability, operation clause or agent delegation", key)
 		}
 		if !allowPublic || !routeAuthorityPublicAllowlist[key] {
 			return fmt.Errorf("%s: public authority is not allowlisted for this route", key)
 		}
 	case routePortalSession, routeDevice, routeIntegration, routeSignedDelivery:
-		if len(decl.capabilities) != 0 || decl.agentOwnerOnly || decl.agentCapability != "" {
-			return fmt.Errorf("%s: %s route takes no capability or agent delegation", key, decl.kind)
+		if len(decl.capabilities) != 0 || len(decl.anyOf) != 0 || decl.agentOwnerOnly || decl.agentCapability != "" {
+			return fmt.Errorf("%s: %s route takes no capability, operation clause or agent delegation", key, decl.kind)
 		}
 	default:
 		return fmt.Errorf("%s: unknown authority kind %q", key, decl.kind)
+	}
+	if decl.kind == routeCapability || decl.kind == routeStructural || decl.kind == routeToken {
+		if len(decl.capabilities) > 1 && len(decl.anyOf) == 0 {
+			return fmt.Errorf("%s: multi-capability route must declare explicit withAnyOf clauses", key)
+		}
+		if len(decl.anyOf) > 0 {
+			referenced := make(map[authz.Capability]bool, len(decl.capabilities))
+			for idx, clause := range decl.anyOf {
+				if len(clause.All) == 0 && len(clause.Presets) == 0 {
+					return fmt.Errorf("%s: withAnyOf clause %d is empty", key, idx)
+				}
+				if decl.kind == routeStructural && len(clause.Presets) == 0 {
+					return fmt.Errorf("%s: structural route withAnyOf clause %d must name presets", key, idx)
+				}
+				for _, capability := range clause.All {
+					if !authz.ValidCapability(capability) || capability == authz.ManageAuthenticators {
+						return fmt.Errorf("%s: withAnyOf clause %d has invalid capability %q", key, idx, capability)
+					}
+					referenced[capability] = true
+				}
+				for _, preset := range clause.Presets {
+					if !authz.ValidRole(preset) {
+						return fmt.Errorf("%s: withAnyOf clause %d has invalid preset %q", key, idx, preset)
+					}
+				}
+			}
+			for _, capability := range decl.capabilities {
+				if !referenced[capability] {
+					return fmt.Errorf("%s: declared capability %q is absent from withAnyOf clauses", key, capability)
+				}
+			}
+		}
 	}
 	if err := validateRouteNamespaceAuthority(key, pattern, decl.kind); err != nil {
 		return err
@@ -572,6 +663,7 @@ func compileRouteAuthorityWithOptions(routes chi.Routes, manifest map[string]rou
 			key:             route.key,
 			kind:            decl.kind,
 			capabilities:    slices.Clone(decl.capabilities),
+			operation:       buildRouteOperation(route.key, decl),
 			agentOwnerOnly:  decl.agentOwnerOnly,
 			agentCapability: decl.agentCapability,
 			agentGrant:      decl.agentGrant,
@@ -635,6 +727,9 @@ func routeAuthorityBoundary(routes chi.Routes, registry *routeAuthorityRegistry)
 				return
 			}
 			ctx := context.WithValue(withRouteAuthority(request.Context(), entry), routeMatchContextKey{}, probe)
+			if entry.operation.Key != "" {
+				ctx = auth.WithOperation(ctx, entry.operation)
+			}
 			next.ServeHTTP(writer, request.WithContext(ctx))
 		})
 	}

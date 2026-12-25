@@ -249,10 +249,10 @@ func browserCustomCapabilities(ctx context.Context, tx pgx.Tx, userID, sessionID
 	if err != nil {
 		return authz.CapabilitySet{}, err
 	}
-	if principal.Role != authz.Custom {
+	if len(principal.Assignments) == 0 || principal.Assignments[0].Role != authz.Custom {
 		return authz.CapabilitySet{}, ErrSessionUnavailable
 	}
-	return principal.Capabilities, nil
+	return authz.CapabilitySetOf(principal.NavigationCapabilities()...), nil
 }
 
 // LogoutBrowserSession revokes exactly the general session named by the paired

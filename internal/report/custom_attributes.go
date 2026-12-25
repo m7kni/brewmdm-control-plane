@@ -25,14 +25,15 @@ func customAttributeReport(ctx context.Context, tx pgx.Tx) (rowSource, error) {
 		return nil, err
 	}
 	if session.AgentGrant == nil {
-		if err := auth.RequireActorCapabilityRead(ctx, tx, session, now, authz.ReportsRead); err != nil {
+		actor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.ReportsRead, auth.LockNone)
+		if err != nil {
 			return nil, err
 		}
-		var restricted bool
-		if err := tx.QueryRow(ctx, `SELECT device_scope_restricts($1)`, session.UserID).Scan(&restricted); err != nil {
+		decision, err := auth.Decide(ctx, tx, actor, auth.CapabilityOperation("report.custom-attributes", authz.ReportsRead, authz.CustomAttributesRead))
+		if err != nil {
 			return nil, err
 		}
-		if restricted {
+		if decision.Result != auth.Permit {
 			return nil, auth.ErrSessionUnavailable
 		}
 	}

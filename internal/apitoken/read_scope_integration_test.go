@@ -142,7 +142,9 @@ func TestReadScopedTokenCapabilityLossIsRefusedOnNextUse(t *testing.T) {
 	}
 	apitoken.SetMinterResolverForTest(t, func(ctx context.Context, tx pgx.Tx, user uuid.UUID, mode auth.LockMode) (auth.Principal, error) {
 		principal, err := auth.ResolveActiveUserPrincipal(ctx, tx, user, mode)
-		principal.Capabilities = authz.SingleCapability(authz.PolicyRead) // fleet.read is gone; policy.read remains.
+		if len(principal.Assignments) > 0 {
+			principal.Assignments[0].Capabilities = authz.SingleCapability(authz.PolicyRead) // fleet.read is gone; policy.read remains.
+		}
 		return principal, err
 	})
 	var revokedBefore int

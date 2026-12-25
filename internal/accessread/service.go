@@ -253,13 +253,13 @@ func (service *Service) enrichUser(ctx context.Context, tx pgx.Tx, session auth.
 	}
 	var deviceGroupScoped bool
 	var scopeGroupsJSON []byte
-	if err := tx.QueryRow(ctx, `SELECT device_scope_restricts($1::uuid),
+	if err := tx.QueryRow(ctx, `SELECT $2::boolean AND EXISTS(SELECT 1 FROM user_device_group_scopes AS sc WHERE sc.user_id = $1::uuid),
 		COALESCE((
 			SELECT jsonb_agg(jsonb_build_object('id', g.id::text, 'name', g.name) ORDER BY g.name, g.id)
 			FROM user_device_group_scope_groups AS s
 			JOIN device_groups AS g ON g.id = s.group_id
 			WHERE s.user_id = $1::uuid
-		), '[]'::jsonb)`, user.ID).Scan(&deviceGroupScoped, &scopeGroupsJSON); err != nil {
+		), '[]'::jsonb)`, user.ID, !authz.IsStructuralOwner(user.Role)).Scan(&deviceGroupScoped, &scopeGroupsJSON); err != nil {
 		return ErrUnavailable
 	}
 	if deviceGroupScoped {

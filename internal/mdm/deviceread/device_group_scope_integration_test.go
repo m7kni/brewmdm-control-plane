@@ -176,11 +176,11 @@ func TestScopedEnrolmentListAndCorrelatedEnrolments(t *testing.T) {
 		"correlated out":         {correlatedOut, false},
 	} {
 		var admitted bool
-		if err := h.ApplicationPool().QueryRow(ctx, `SELECT device_scope_admits_enrolment($1::uuid, $2::uuid)`, person.UserID, tc.id).Scan(&admitted); err != nil {
+		if err := h.ApplicationPool().QueryRow(ctx, `SELECT public.access_enrolment($1::uuid, ARRAY[$1::uuid], false, NULL::uuid[], $2::uuid)`, person.UserID, tc.id).Scan(&admitted); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
 		if admitted != tc.want {
-			t.Errorf("%s: device_scope_admits_enrolment = %t, want %t", name, admitted, tc.want)
+			t.Errorf("%s: access_enrolment = %t, want %t", name, admitted, tc.want)
 		}
 	}
 
@@ -221,7 +221,7 @@ func TestScopedEnrolmentListAndCorrelatedEnrolments(t *testing.T) {
 		t.Fatalf("after scope group removal, Enrolments = %v, want empty", got)
 	}
 	var stillAdmitted bool
-	if err := h.ApplicationPool().QueryRow(ctx, `SELECT device_scope_admits_enrolment($1::uuid, $2::uuid)`, person.UserID, correlatedVerifiedIn).Scan(&stillAdmitted); err != nil {
+	if err := h.ApplicationPool().QueryRow(ctx, `SELECT public.access_enrolment($1::uuid, ARRAY[$1::uuid], false, NULL::uuid[], $2::uuid)`, person.UserID, correlatedVerifiedIn).Scan(&stillAdmitted); err != nil {
 		t.Fatal(err)
 	}
 	if stillAdmitted {

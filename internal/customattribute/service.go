@@ -119,8 +119,21 @@ func (s *Service) Create(ctx context.Context, session auth.Session, expectedRevi
 		if err != nil {
 			return ErrForbidden
 		}
-		var scoped bool
-		if err := tx.QueryRow(ctx, `SELECT device_scope_restricts($1)`, user).Scan(&scoped); err != nil {
+		publishOp := auth.CapabilityOperation("custom-attributes.publish", authz.CustomAttributesManage)
+		prePrincipal, err := auth.ResolveActiveUserPrincipal(ctx, tx, user, auth.LockNone)
+		if err != nil {
+			if errors.Is(err, auth.ErrSessionUnavailable) {
+				return ErrForbidden
+			}
+			return ErrUnavailable
+		}
+		preActor := auth.Actor{Principal: prePrincipal, TokenUse: session.AgentUseID()}
+		preQualified, err := auth.QualifyForList(ctx, tx, preActor, publishOp)
+		if err != nil {
+			return ErrForbidden
+		}
+		scoped, err := auth.AccessRestricted(ctx, tx, preActor, preQualified)
+		if err != nil {
 			return ErrUnavailable
 		}
 		if scoped {
@@ -135,7 +148,20 @@ func (s *Service) Create(ctx context.Context, session auth.Session, expectedRevi
 		if !scoped {
 			// The authority lock now excludes scope assignments. If one
 			// arrived since admission, refuse instead of reversing the locks.
-			if err := tx.QueryRow(ctx, `SELECT device_scope_restricts($1)`, actor).Scan(&scoped); err != nil {
+			lockedPrincipal, err := auth.ResolveActiveUserPrincipal(ctx, tx, actor, auth.LockNone)
+			if err != nil {
+				if errors.Is(err, auth.ErrSessionUnavailable) {
+					return ErrForbidden
+				}
+				return ErrUnavailable
+			}
+			lockedActor := auth.Actor{Principal: lockedPrincipal, TokenUse: session.AgentUseID()}
+			lockedQualified, err := auth.QualifyForList(ctx, tx, lockedActor, publishOp)
+			if err != nil {
+				return ErrForbidden
+			}
+			scoped, err = auth.AccessRestricted(ctx, tx, lockedActor, lockedQualified)
+			if err != nil {
 				return ErrUnavailable
 			}
 			if scoped {

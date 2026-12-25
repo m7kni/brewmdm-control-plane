@@ -62,6 +62,10 @@ func (service *Service) SetDeviceGroupScope(ctx context.Context, session auth.Se
 		} else if err != nil {
 			return ErrUnavailable
 		}
+		actorRole, _, err := requireGlobalAccessMutate(ctx, tx, session, principal)
+		if err != nil {
+			return err
+		}
 		var subjectRole authz.Role
 		var subjectState string
 		if err := tx.QueryRow(ctx, `SELECT COALESCE(role,''),state FROM users WHERE id=$1 AND removed_at IS NULL FOR UPDATE`, subjectID).Scan(&subjectRole, &subjectState); errors.Is(err, pgx.ErrNoRows) {
@@ -69,7 +73,7 @@ func (service *Service) SetDeviceGroupScope(ctx context.Context, session auth.Se
 		} else if err != nil {
 			return ErrUnavailable
 		}
-		if !principal.Capabilities.Has(authz.AccessMutate) || !authorized(principal.Role, subjectRole, actorID == subjectID, changeDeviceScope, "") {
+		if !authorized(actorRole, subjectRole, actorID == subjectID, changeDeviceScope, "") {
 			return ErrForbidden
 		}
 		if !agent {

@@ -10,6 +10,7 @@ import (
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/configvariable"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/enrolmentlife"
@@ -159,18 +160,27 @@ func readReturnTarget(ctx context.Context, tx pgx.Tx, session auth.Session, enro
 	if err != nil {
 		return "", nil, nil, err
 	}
-	for _, capability := range []authz.Capability{authz.FleetRead, authz.DeviceDestructive} {
-		if err := auth.RequireActorSecondaryRead(ctx, tx, session, now, authz.FleetRead, capability, false); err != nil {
-			return "", nil, nil, ErrForbidden
-		}
+	actor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.FleetRead, auth.LockNone)
+	if err != nil {
+		return "", nil, nil, ErrForbidden
+	}
+	if err := auth.RequireActorSecondaryRead(ctx, tx, session, now, authz.FleetRead, authz.DeviceDestructive, false); err != nil {
+		return "", nil, nil, ErrForbidden
+	}
+	decision, err := auth.Decide(ctx, tx, actor, auth.CapabilityOperation("mdm.return-to-service.read", authz.FleetRead, authz.DeviceDestructive),
+		devicescope.Target{Kind: devicescope.TargetEnrolment, ID: enrolment})
+	if err != nil {
+		return "", nil, nil, err
+	}
+	if decision.Result != auth.Permit {
+		return "", nil, nil, refuse(iosdestructive.CodeEnrolmentInactive)
 	}
 	var channel string
 	var serial *string
 	var rights *int64
 	err = tx.QueryRow(ctx, `SELECT e.device_channel_id,d.serial_number,r.rights_mask FROM mdm_enrolments e
  JOIN mdm_devices d USING(device_channel_id) LEFT JOIN mdm_issued_access_rights r ON r.enrolment_id=e.id
- WHERE e.id=$1 AND e.user_channel_id IS NULL AND e.enabled AND NOT e.checked_out
- AND device_scope_admits_enrolment($2::uuid,e.id)`, enrolment, session.UserID).Scan(&channel, &serial, &rights)
+ WHERE e.id=$1 AND e.user_channel_id IS NULL AND e.enabled AND NOT e.checked_out`, enrolment).Scan(&channel, &serial, &rights)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil, nil, refuse(iosdestructive.CodeEnrolmentInactive)
 	}

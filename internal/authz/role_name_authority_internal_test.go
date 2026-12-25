@@ -92,6 +92,8 @@ var roleNameAllowlist = []roleNameSite{
 	{"internal/advisory/nvd_applicability.go", "<package>", 2, "not a role: the NVD API's own `operator` JSON key on configurations and nodes, decoded not decided"},
 	{"internal/authz/authz.go", "IsStructuralOwner", 1, "the structural Owner predicate: agent credential issuance and the console's server-issued ownerAuthority session member are this answer (section 3.5)"},
 	{"internal/authz/authz.go", "CanEraseDeviceData", 2, "retired app-data erasure requires a built-in Owner or Admin with fresh OIDC proof (#255); shared by RequireFreshOIDCDeviceErasureSession and the session's server-issued deviceDataErasureAuthority member"},
+	{"internal/authz/authz.go", "StructuralOwnerPresets", 1, "structural Owner preset slice used by auth.Requirement clauses for Owner-only routes and services (#83)"},
+	{"internal/authz/authz.go", "AdministrativePresets", 2, "administrative preset slice (Owner, Admin) used by auth.Requirement clauses (#83)"},
 
 	// Schema fragments, keyed by file. Fragments are append-only, so a new
 	// fragment that spells a role fails until it is listed here.

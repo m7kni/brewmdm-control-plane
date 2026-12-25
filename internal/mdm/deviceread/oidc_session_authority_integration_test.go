@@ -61,7 +61,7 @@ func TestActionOffersUnderOIDCSessionAuthority(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return principal.Capabilities.Has(authz.DeviceDestructive), isOwner
+		return principal.HasCompleteCapability(authz.DeviceDestructive), isOwner
 	}
 	if destructive, owner := offers(); destructive || owner {
 		t.Fatalf("Owner session without an identity = %t %t, want neither", destructive, owner)

@@ -187,15 +187,27 @@ func (service *Service) resolveOnce(ctx context.Context, session auth.Session, d
 		if err := authorize(); err != nil {
 			return err
 		}
+		principal, err := auth.ResolveActiveUserPrincipal(ctx, tx, actor, auth.LockNone)
+		if err != nil {
+			if errors.Is(err, auth.ErrSessionUnavailable) {
+				return ErrForbidden
+			}
+			return err
+		}
+		accessActor := auth.Actor{Principal: principal, TokenUse: session.AgentUseID()}
+		qualified, err := auth.QualifyForList(ctx, tx, accessActor, auth.CapabilityOperation("deviceread.correlation.resolve", authz.DeviceGroupsManage))
+		if err != nil {
+			return ErrForbidden
+		}
 		// A link chooses the source of rule facts. A static scope also
 		// admits the enrolments linked to its current endpoints.
 		var restricted bool
-		if err := tx.QueryRow(ctx, `SELECT device_scope_restricts($1) AND EXISTS(
- SELECT 1 FROM user_device_group_scope_groups s
- JOIN device_groups g ON g.id=s.group_id
- WHERE EXISTS(SELECT FROM device_group_rules r WHERE r.group_id=g.id)
+		if err := tx.QueryRow(ctx, `SELECT public.access_restricted($1::uuid,$2::uuid[],false,NULL::uuid[]) AND EXISTS(
+ SELECT 1 FROM public.access_rows($1::uuid,$2::uuid[],false,NULL::uuid[]) a
+ JOIN device_groups g ON g.id=a.group_id
+ WHERE NOT a.fleet AND (EXISTS(SELECT FROM device_group_rules r WHERE r.group_id=g.id)
  OR EXISTS(SELECT FROM device_group_memberships m WHERE m.group_id=g.id AND m.revision=g.current_revision
- AND (m.endpoint_id=$2 OR m.endpoint_id IN (SELECT agent_device_id FROM mdm_agent_device_correlations WHERE device_channel_id=$3))))`, actor, agentDeviceID, deviceChannelID).Scan(&restricted); err != nil {
+ AND (m.endpoint_id=$3 OR m.endpoint_id IN (SELECT agent_device_id FROM mdm_agent_device_correlations WHERE device_channel_id=$4)))))`, actor, qualified, agentDeviceID, deviceChannelID).Scan(&restricted); err != nil {
 			return err
 		}
 		if restricted {

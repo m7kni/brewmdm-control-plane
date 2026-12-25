@@ -44,7 +44,7 @@ func readerIsOwner(ctx context.Context, tx pgx.Tx, session auth.Session) (bool, 
 	if err != nil {
 		return false, err
 	}
-	if principal.Role != authz.Owner {
+	if !principal.HasPreset([]authz.Role{authz.Owner}) {
 		return false, nil
 	}
 	return true, nil

@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 )
@@ -23,17 +24,20 @@ const (
 
 type deviceGroupScopeFake struct {
 	restricted bool
+	forbidden  bool
 	inScope    map[string]bool
 	err        error
 	calls      int
+	ops        []auth.Operation
 	targets    []devicescope.Target
 }
 
-func (fake *deviceGroupScopeFake) DeviceGroupScope(_ context.Context, token []byte, targets ...devicescope.Target) (devicescope.Verdict, error) {
+func (fake *deviceGroupScopeFake) DeviceGroupScope(_ context.Context, token []byte, op auth.Operation, targets ...devicescope.Target) (devicescope.Verdict, error) {
 	if len(token) == 0 {
 		return devicescope.Verdict{}, errors.New("boundary passed no session token")
 	}
 	fake.calls++
+	fake.ops = append(fake.ops, op)
 	if len(targets) == 0 {
 		fake.targets = append(fake.targets, devicescope.Target{})
 	} else {
@@ -49,7 +53,7 @@ func (fake *deviceGroupScopeFake) DeviceGroupScope(_ context.Context, token []by
 			break
 		}
 	}
-	return devicescope.Verdict{Restricted: fake.restricted, Admitted: admitted}, nil
+	return devicescope.Verdict{Restricted: fake.restricted, Admitted: admitted, Forbidden: fake.forbidden && !admitted}, nil
 }
 
 // scopedTestRouter mounts both boundaries in the order NewRouter does, over
@@ -425,5 +429,29 @@ func TestDeviceGroupScopeBulkAndGroupActions(t *testing.T) {
 	scopedTestRouter(t, unscoped).ServeHTTP(response, request)
 	if response.Code != http.StatusTeapot || response.Body.String() != unscopedBody || unscoped.calls != 1 {
 		t.Fatalf("unscoped bulk = status %d body %q calls %d, want 418 verbatim with 1 lookup", response.Code, response.Body.String(), unscoped.calls)
+	}
+}
+
+func TestDeviceGroupScopeBoundaryPassesOperationAndDistinguishesForbiddenFromHidden(t *testing.T) {
+	outside := uuid.NewString()
+	// When the target is readable by another assignment (e.g. fleet-wide
+	// Auditor + Lab Operator) but uncovered for the mutation, Forbidden=true
+	// returns 403 rather than hiding the known device as 404.
+	forbiddenFake := &deviceGroupScopeFake{restricted: true, forbidden: true}
+	resp := httptest.NewRecorder()
+	scopedTestRouter(t, forbiddenFake).ServeHTTP(resp, scopedRequest(http.MethodPut, "/api/v1/devices/"+outside+"/update-ring", true))
+	if resp.Code != http.StatusForbidden {
+		t.Fatalf("readable-but-forbidden device action status = %d, want 403: %s", resp.Code, resp.Body)
+	}
+	if len(forbiddenFake.ops) != 1 || forbiddenFake.ops[0].Key != "PUT /api/v1/devices/{deviceId}/update-ring" || len(forbiddenFake.ops[0].AnyOf) != 1 {
+		t.Fatalf("operation passed to resolver = %+v, want compiled route operation", forbiddenFake.ops)
+	}
+
+	// When the target is unreadable, Forbidden=false hides it as 404.
+	hiddenFake := &deviceGroupScopeFake{restricted: true, forbidden: false}
+	respHidden := httptest.NewRecorder()
+	scopedTestRouter(t, hiddenFake).ServeHTTP(respHidden, scopedRequest(http.MethodPut, "/api/v1/devices/"+outside+"/update-ring", true))
+	if respHidden.Code != http.StatusNotFound {
+		t.Fatalf("unreadable device action status = %d, want 404: %s", respHidden.Code, respHidden.Body)
 	}
 }

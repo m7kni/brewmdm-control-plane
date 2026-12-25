@@ -12,6 +12,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
@@ -86,14 +87,27 @@ func applyAssignment(ctx context.Context, tx pgx.Tx, actor auth.Session, user, s
 	if err := requireWrite(ctx, tx, actor, now, user, sid); err != nil {
 		return err
 	}
-	var allowed bool
-	if err := tx.QueryRow(ctx, `SELECT NOT device_scope_restricts($1) OR CASE $2::text
- WHEN 'group' THEN EXISTS(SELECT 1 FROM user_device_group_scope_groups WHERE user_id=$1 AND group_id=$3)
- ELSE device_scope_admits_enrolment($1,$3) END`, user, kind, id).Scan(&allowed); err != nil {
+	resolvedActor, err := auth.ResolveActorForSession(ctx, tx, actor, now, authz.OperationsCreate, auth.LockNone)
+	if err != nil {
+		return authorityError(err)
+	}
+	target := devicescope.Target{Kind: devicescope.TargetEnrolment, ID: id}
+	if kind == "group" {
+		target = devicescope.Target{Kind: devicescope.TargetGroup, ID: id}
+	}
+	decision, err := auth.Decide(ctx, tx, resolvedActor, auth.CapabilityOperation("mdm.appconfig.assign", authz.OperationsCreate), target)
+	if err != nil {
 		return err
 	}
-	if !allowed {
-		return ErrForbidden
+	if decision.Result != auth.Permit {
+		// Preserve conflict when the group/enrolment itself does not exist for a fleet-wide caller.
+		restricted, rerr := auth.AccessRestricted(ctx, tx, resolvedActor, decision.Qualified)
+		if rerr != nil {
+			return rerr
+		}
+		if restricted {
+			return ErrForbidden
+		}
 	}
 	var exists bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM mdm_app_config_revisions WHERE bundle_identifier=$1)

@@ -82,63 +82,83 @@ func (source DynamicAppExit) requireCurrent(ctx context.Context, tx pgx.Tx, enro
 // Discover the original use without locking the user ahead of its token.
 // The admission helpers take the token, user and custom role locks in order.
 //
-// A check the schedule queued names no person, so no person's permission is
-// read: the returned user is nil. Its authority is the assignment's removal
-// choice, which requireCurrent reads again at this same boundary.
-func lockDynamicDelivery(ctx context.Context, tx pgx.Tx, enrolment, checkID uuid.UUID) (*uuid.UUID, error) {
+// A check the schedule queued names no person, so an explicit system actor is
+// returned only for that scheduled event. Any other missing requester fails
+// closed. Its authority is the assignment's removal choice, which
+// requireCurrent reads again at this same boundary.
+func lockDynamicDelivery(ctx context.Context, tx pgx.Tx, enrolment, checkID uuid.UUID) (auth.Actor, error) {
 	if err := secrettarget.LockGroupDelivery(ctx, tx); err != nil {
-		return nil, err
+		return auth.Actor{}, err
 	}
+	var eventType string
 	var user, use, token *uuid.UUID
-	err := tx.QueryRow(ctx, `SELECT ev.actor_user_id,link.use_event_id,admitted.actor_token_id FROM mdm_managed_app_removal_checks a
+	err := tx.QueryRow(ctx, `SELECT ev.event_type,ev.actor_user_id,link.use_event_id,admitted.actor_token_id FROM mdm_managed_app_removal_checks a
  JOIN audit_events ev ON ev.subject_id=$2 AND ev.data->>'commandUuid'=a.request_id::text
    AND (ev.event_type='mdm.remote-operation.requested' AND ev.data->>'command'='RemoveApplication' OR ev.event_type='mdm.apps-books.removal-queued')
  LEFT JOIN api_agent_domain_events link ON link.event_id=ev.id
  LEFT JOIN api_token_audit_events admitted ON admitted.id=link.use_event_id
- WHERE a.queue_id=$1`, checkID, enrolment).Scan(&user, &use, &token)
-	if err == nil && user != nil {
-		err = requireDynamicRemovalActor(ctx, tx, *user, use, token)
+ WHERE a.queue_id=$1`, checkID, enrolment).Scan(&eventType, &user, &use, &token)
+	var actor auth.Actor
+	if err == nil {
+		if user == nil {
+			if eventType != "mdm.apps-books.removal-queued" {
+				err = auth.ErrSessionUnavailable
+			} else {
+				actor = auth.SystemJobActor(auth.SystemPurposeDynamicAppRemoval)
+			}
+		} else {
+			actor, err = requireDynamicRemovalActor(ctx, tx, *user, use, token)
+		}
 	}
 	if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, auth.ErrSessionUnavailable) {
-		return nil, &ManagedAppRemovalBlocker{Kind: "removal-authority", ID: enrolment}
+		return auth.Actor{}, &ManagedAppRemovalBlocker{Kind: "removal-authority", ID: enrolment}
 	}
 	if err != nil {
-		return nil, err
+		return auth.Actor{}, err
 	}
 	rows, err := tx.Query(ctx, `SELECT holder.serial_number FROM (SELECT $1::uuid AS enrolment_id) app CROSS JOIN LATERAL (`+appLicenceHoldersSQL+`) holder ORDER BY 1`, enrolment)
 	if err != nil {
-		return nil, err
+		return auth.Actor{}, err
 	}
 	holders, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {
-		return nil, err
+		return auth.Actor{}, err
 	}
 	for _, holder := range holders {
 		if err := mdm.LockAppLicenceDelivery(ctx, tx, holder); err != nil {
-			return nil, err
+			return auth.Actor{}, err
 		}
 	}
-	return user, nil
+	return actor, nil
 }
 
-func requireDynamicRemovalActor(ctx context.Context, tx pgx.Tx, user uuid.UUID, use, token *uuid.UUID) error {
+func requireDynamicRemovalActor(ctx context.Context, tx pgx.Tx, user uuid.UUID, use, token *uuid.UUID) (auth.Actor, error) {
+	var tokenUse uuid.NullUUID
 	if use != nil {
 		if token == nil {
-			return auth.ErrSessionUnavailable
+			return auth.Actor{}, auth.ErrSessionUnavailable
 		}
-		actor := auth.Session{UserID: user.String(), AgentGrant: &auth.AgentGrant{TokenID: *token, UseID: *use, Capability: authz.DeviceGroupsManage}}
-		return auth.RequireAgentGrant(ctx, tx, actor, authz.DeviceGroupsManage, true, authz.DeviceDestructive)
+		session := auth.Session{UserID: user.String(), AgentGrant: &auth.AgentGrant{TokenID: *token, UseID: *use, Capability: authz.DeviceGroupsManage}}
+		if err := auth.RequireAgentGrant(ctx, tx, session, authz.DeviceGroupsManage, true, authz.DeviceDestructive); err != nil {
+			return auth.Actor{}, err
+		}
+		tokenUse = uuid.NullUUID{UUID: *use, Valid: true}
 	}
 	// The interactive check was already admitted. Delivery needs current
 	// capabilities, not a still-open browser session or a new step-up.
 	principal, err := auth.ResolveActiveUserPrincipal(ctx, tx, user, auth.LockShare)
 	if err != nil {
-		return err
+		return auth.Actor{}, err
 	}
-	if !principal.Capabilities.Has(authz.DeviceGroupsManage) || !principal.Capabilities.Has(authz.DeviceDestructive) {
-		return auth.ErrSessionUnavailable
+	actor := auth.Actor{Principal: principal, TokenUse: tokenUse}
+	decision, err := auth.Decide(ctx, tx, actor, auth.CapabilityOperation("mdm.dynamic-app-removal", authz.DeviceGroupsManage, authz.DeviceDestructive))
+	if err != nil {
+		return auth.Actor{}, err
 	}
-	return nil
+	if decision.Result != auth.Permit {
+		return auth.Actor{}, auth.ErrSessionUnavailable
+	}
+	return actor, nil
 }
 
 // Every potentially covering dynamic assignment must still have a fresh
@@ -177,20 +197,29 @@ func (queue *PostgresQueue) checkStoredRemovalCoverage(ctx context.Context, tx p
 	if !automatic || queue.dynamicAppRemovalEvaluator == nil {
 		return blocked
 	}
-	user, err := lockDynamicDelivery(ctx, tx, enrolment, checkID)
+	actor, err := lockDynamicDelivery(ctx, tx, enrolment, checkID)
 	if err != nil {
 		return err
 	}
 	var source DynamicAppExit
-	var unscoped bool
-	// A device-group scope limits a person. A scheduled check has none.
-	err = tx.QueryRow(ctx, `SELECT group_id,exit_id,$2::uuid IS NULL OR NOT device_scope_restricts($2::uuid)
- FROM mdm_current_dynamic_removal_checks WHERE queue_id=$1`, checkID, user).Scan(&source.Group, &source.Exit, &unscoped)
-	if errors.Is(err, pgx.ErrNoRows) || err == nil && !unscoped {
+	err = tx.QueryRow(ctx, `SELECT group_id,exit_id
+ FROM mdm_current_dynamic_removal_checks WHERE queue_id=$1`, checkID).Scan(&source.Group, &source.Exit)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return blocked
 	}
 	if err != nil {
 		return err
+	}
+	op := auth.CapabilityOperation("mdm.dynamic-app-removal", authz.DeviceGroupsManage, authz.DeviceDestructive)
+	if actor.SystemJob {
+		op = auth.Operation{Key: auth.OpKeyDynamicAppRemoval}
+	}
+	decision, err := auth.Decide(ctx, tx, actor, op)
+	if err != nil {
+		return err
+	}
+	if decision.Result != auth.Permit {
+		return blocked
 	}
 	if err := checkAppRemovalIntent(ctx, tx, enrolment, bundle, nil); err != nil {
 		return err

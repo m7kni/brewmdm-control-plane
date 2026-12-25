@@ -766,7 +766,7 @@ func TestManagementAppNoticeGenerationAndDeviceScope(t *testing.T) {
 	}
 	store := auth.NewStore(f.pool)
 	for enrolment, admitted := range map[uuid.UUID]bool{ipad: true, other: false} {
-		verdict, err := store.DeviceGroupScope(ctx, sessionToken, devicescope.Target{Kind: devicescope.TargetDevice, ID: enrolment})
+		verdict, err := store.DeviceGroupScope(ctx, sessionToken, auth.CapabilityOperation("test.device-message", authz.OperationsCreate), devicescope.Target{Kind: devicescope.TargetDevice, ID: enrolment})
 		if err != nil || !verdict.Restricted || verdict.Admitted != admitted {
 			t.Fatalf("scope of %v: %+v %v, want admitted %t", enrolment, verdict, err, admitted)
 		}

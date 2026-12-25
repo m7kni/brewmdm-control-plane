@@ -51,16 +51,18 @@ func (a ApplyActor) Require(ctx context.Context, tx pgx.Tx, capabilities ...auth
 	if err != nil {
 		return err
 	}
-	for _, capability := range capabilities {
-		if !principal.Capabilities.Has(capability) {
-			return ErrForbidden
-		}
+	var tokenUse uuid.NullUUID
+	if a.TokenUseID != uuid.Nil {
+		tokenUse = uuid.NullUUID{UUID: a.TokenUseID, Valid: true}
 	}
-	var limited bool
-	if err := tx.QueryRow(ctx, `SELECT device_scope_restricts($1::uuid)`, a.UserID).Scan(&limited); err != nil {
+	decision, err := auth.Decide(ctx, tx, auth.Actor{
+		Principal: principal,
+		TokenUse:  tokenUse,
+	}, auth.CapabilityOperation("codeownership.apply", capabilities...))
+	if err != nil {
 		return err
 	}
-	if limited {
+	if decision.Result != auth.Permit {
 		return ErrForbidden
 	}
 	return nil

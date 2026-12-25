@@ -186,6 +186,33 @@ func (service *Service) DeviceWithActions(ctx context.Context, session auth.Sess
 	}
 	result := Device{DeviceID: device.String(), MDM: MDMSource{Status: "unavailable", SupportFlags: []EnrolmentSupportFlag{}, Profiles: MDMProfiles{Status: ProfileCollectionUnavailable, Items: []MDMProfile{}}, Declarative: MDMDeclarative{Status: "unavailable", Channels: []MDMDeclarativeChannel{}}}}
 	err = service.withFleetRead(ctx, session, func(tx pgx.Tx) error {
+		now, err := store.DatabaseNow(ctx, tx)
+		if err != nil {
+			return ErrUnavailable
+		}
+		actor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.FleetRead, auth.LockNone)
+		if err != nil {
+			if errors.Is(err, auth.ErrSessionUnavailable) {
+				return ErrForbidden
+			}
+			return ErrUnavailable
+		}
+		decision, err := auth.Decide(ctx, tx, actor, auth.CapabilityOperation("mdm.deviceread.device", authz.FleetRead),
+			devicescope.Target{Kind: devicescope.TargetEndpoint, ID: device})
+		if err != nil {
+			return ErrUnavailable
+		}
+		if decision.Result == auth.Invisible {
+			return ErrNotFound
+		}
+		if decision.Result != auth.Permit {
+			return ErrForbidden
+		}
+		restricted, err := auth.AccessRestricted(ctx, tx, actor, decision.Qualified)
+		if err != nil {
+			return ErrUnavailable
+		}
+		scoped := restricted || devicescope.Narrowed(ctx)
 		var exists bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM managed_endpoints WHERE id = $1)`, device).Scan(&exists); err != nil {
 			return ErrUnavailable
@@ -227,7 +254,7 @@ func (service *Service) DeviceWithActions(ctx context.Context, session auth.Sess
 			WHERE correlation.agent_device_id = $1
 			  AND (correlation.status = 'verified' OR NOT $2)
 			ORDER BY correlation.evaluated_at DESC, correlation.device_channel_id
-			LIMIT 2`, device, devicescope.Narrowed(ctx))
+			LIMIT 2`, device, scoped)
 		if queryErr != nil {
 			return ErrUnavailable
 		}
@@ -246,7 +273,7 @@ func (service *Service) DeviceWithActions(ctx context.Context, session auth.Sess
 		if correlationCount == 0 {
 			if facts != nil {
 				result.Agent = agentSource(observationID, collectedAt, acceptedAt, facts, nil, service.enrolmentIdentity)
-				if serial := facts.Hardware.SerialNumber; serial != nil && strings.TrimSpace(*serial) != "" && !devicescope.Narrowed(ctx) {
+				if serial := facts.Hardware.SerialNumber; serial != nil && strings.TrimSpace(*serial) != "" && !scoped {
 					if err := tx.QueryRow(ctx, `SELECT EXISTS (
                         SELECT 1 FROM mdm_devices d JOIN mdm_agent_device_correlations c USING(device_channel_id)
                         WHERE c.status='verified' AND c.agent_device_id<>$1 AND upper(btrim(d.serial_number))=upper(btrim($2))

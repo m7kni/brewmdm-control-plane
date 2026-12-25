@@ -11,26 +11,6 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 )
 
-// Principal is current database authority, resolved within the caller's
-// transaction. For a preset, CustomRoleID is null and RoleRevision is 0. For
-// authz.Custom, CustomRoleID names the user's role and RoleRevision is the
-// revision observed (under lock in the locking modes); Capabilities is the
-// stored set intersected with authz.Grantable(), empty when the role is retired.
-type Principal struct {
-	UserID       uuid.UUID
-	Role         authz.Role
-	CustomRoleID uuid.NullUUID
-	RoleRevision int64
-	Capabilities authz.CapabilitySet
-
-	// observedAt is sampled after authority locks, never before a lock wait.
-	observedAt time.Time
-
-	// oidc is the session's OIDC provenance. A principal resolved without a
-	// session has none.
-	oidc oidcProvenance
-}
-
 // LockMode selects the authority lock strength. Enrollment uses shared locks;
 // ordinary mutations use update locks; read-only snapshots take none.
 type LockMode uint8
@@ -82,16 +62,19 @@ func ResolveSessionPrincipal(ctx context.Context, tx pgx.Tx, userID, sessionID u
 		}
 	}
 	var role authz.Role
+	var limited bool
 	var expiry GeneralSessionExpiry
-	err := tx.QueryRow(ctx, `SELECT user_record.role, session.idle_expires_at, session.absolute_expires_at, session.created_at, session.last_seen_at
+	err := tx.QueryRow(ctx, `SELECT user_record.role,
+  EXISTS (SELECT 1 FROM user_device_group_scopes AS scope WHERE scope.user_id = user_record.id),
+  session.idle_expires_at, session.absolute_expires_at, session.created_at, session.last_seen_at
 FROM sessions AS session
 JOIN users AS user_record ON user_record.id = session.user_id
 WHERE session.id=$1 AND session.user_id=$2 AND session.scope='general'
-  AND session.revoked_at IS NULL AND user_record.state='active' AND user_record.role IS NOT NULL`+lock, sessionID, userID).Scan(&role, &expiry.Idle, &expiry.Absolute, &expiry.CreatedAt, &expiry.LastSeenAt)
+  AND session.revoked_at IS NULL AND user_record.state='active' AND user_record.role IS NOT NULL`+lock, sessionID, userID).Scan(&role, &limited, &expiry.Idle, &expiry.Absolute, &expiry.CreatedAt, &expiry.LastSeenAt)
 	var custom customRole
 	if err == nil && role == authz.Custom {
 		if mode == LockNone {
-			custom, expiry, err = readCustomSessionSnapshot(ctx, tx, userID, sessionID)
+			custom, limited, expiry, err = readCustomSessionSnapshot(ctx, tx, userID, sessionID)
 		} else {
 			custom, err = lockCustomRole(ctx, tx, userID)
 		}
@@ -115,7 +98,7 @@ WHERE session.id=$1 AND session.user_id=$2 AND session.scope='general'
 	if !principalExpiryAfter(expiry.Idle, now) || !principalExpiryAfter(expiry.Absolute, now) {
 		return Principal{}, ErrSessionUnavailable
 	}
-	principal, err := resolvedPrincipal(userID, role, custom)
+	principal, err := resolvedPrincipal(userID, role, custom, limited)
 	if err == nil {
 		principal.oidc, err = readOIDCProvenance(ctx, tx, userID, sessionID)
 		if err != nil {
@@ -178,16 +161,18 @@ func ResolveActiveUserPrincipal(ctx context.Context, tx pgx.Tx, userID uuid.UUID
 	if ctx == nil || tx == nil || userID == uuid.Nil || (mode != LockNone && mode != LockShare) {
 		return Principal{}, ErrSessionUnavailable
 	}
-	statement := `SELECT role FROM users WHERE id=$1 AND state='active' AND role IS NOT NULL`
+	statement := `SELECT role, EXISTS (SELECT 1 FROM user_device_group_scopes AS scope WHERE scope.user_id = users.id)
+FROM users WHERE id=$1 AND state='active' AND role IS NOT NULL`
 	if mode == LockShare {
 		statement += ` FOR SHARE`
 	}
 	var role authz.Role
-	err := tx.QueryRow(ctx, statement, userID).Scan(&role)
+	var limited bool
+	err := tx.QueryRow(ctx, statement, userID).Scan(&role, &limited)
 	var custom customRole
 	if err == nil && role == authz.Custom {
 		if mode == LockNone {
-			custom, err = readCustomActiveUserSnapshot(ctx, tx, userID)
+			custom, limited, err = readCustomActiveUserSnapshot(ctx, tx, userID)
 		} else {
 			custom, err = lockCustomRole(ctx, tx, userID)
 		}
@@ -201,7 +186,7 @@ func ResolveActiveUserPrincipal(ctx context.Context, tx pgx.Tx, userID uuid.UUID
 	if err := requireOIDCActor(ctx, tx, userID); err != nil {
 		return Principal{}, err
 	}
-	return resolvedPrincipal(userID, role, custom)
+	return resolvedPrincipal(userID, role, custom, limited)
 }
 
 // Background intents deliberately have no session. They share the same preset
@@ -209,7 +194,9 @@ func ResolveActiveUserPrincipal(ctx context.Context, tx pgx.Tx, userID uuid.UUID
 // a browser principal.
 func resolveActiveUserPrincipal(ctx context.Context, tx pgx.Tx, userID uuid.UUID) (Principal, error) {
 	var role authz.Role
-	if err := tx.QueryRow(ctx, `SELECT role FROM users WHERE id=$1 AND state='active' AND role IS NOT NULL FOR UPDATE`, userID).Scan(&role); err != nil {
+	var limited bool
+	if err := tx.QueryRow(ctx, `SELECT role, EXISTS (SELECT 1 FROM user_device_group_scopes AS scope WHERE scope.user_id = users.id)
+FROM users WHERE id=$1 AND state='active' AND role IS NOT NULL FOR UPDATE`, userID).Scan(&role, &limited); err != nil {
 		return Principal{}, err
 	}
 	var custom customRole
@@ -222,7 +209,7 @@ func resolveActiveUserPrincipal(ctx context.Context, tx pgx.Tx, userID uuid.UUID
 	if err := requireOIDCActor(ctx, tx, userID); err != nil {
 		return Principal{}, err
 	}
-	return resolvedPrincipal(userID, role, custom)
+	return resolvedPrincipal(userID, role, custom, limited)
 }
 
 // customRole is one custom role as the resolver read it.
@@ -273,38 +260,42 @@ func lockCustomRole(ctx context.Context, tx pgx.Tx, userID uuid.UUID) (customRol
 // readCustomSessionSnapshot is the lock-free custom read: session, user, role
 // and capabilities in one statement, so they share one snapshot even under
 // Read Committed. Its expiries replace those of the first read.
-func readCustomSessionSnapshot(ctx context.Context, tx pgx.Tx, userID, sessionID uuid.UUID) (customRole, GeneralSessionExpiry, error) {
+func readCustomSessionSnapshot(ctx context.Context, tx pgx.Tx, userID, sessionID uuid.UUID) (customRole, bool, GeneralSessionExpiry, error) {
 	var role customRole
+	var limited bool
 	var expiry GeneralSessionExpiry
 	err := tx.QueryRow(ctx, `SELECT custom_role.id, custom_role.revision, custom_role.retired_at IS NOT NULL,
   ARRAY(SELECT granted.capability FROM custom_role_capabilities AS granted WHERE granted.role_id = custom_role.id),
+  EXISTS (SELECT 1 FROM user_device_group_scopes AS scope WHERE scope.user_id = user_record.id),
   session.idle_expires_at, session.absolute_expires_at, session.created_at, session.last_seen_at
 FROM sessions AS session
 JOIN users AS user_record ON user_record.id = session.user_id
 JOIN custom_roles AS custom_role ON custom_role.id = user_record.custom_role_id
 WHERE session.id=$1 AND session.user_id=$2 AND session.scope='general'
   AND session.revoked_at IS NULL AND user_record.state='active' AND user_record.role='custom'`, sessionID, userID).Scan(
-		&role.id, &role.revision, &role.retired, &role.stored, &expiry.Idle, &expiry.Absolute, &expiry.CreatedAt, &expiry.LastSeenAt)
-	return role, expiry, err
+		&role.id, &role.revision, &role.retired, &role.stored, &limited, &expiry.Idle, &expiry.Absolute, &expiry.CreatedAt, &expiry.LastSeenAt)
+	return role, limited, expiry, err
 }
 
 // readCustomActiveUserSnapshot is the sessionless lock-free custom read.
-func readCustomActiveUserSnapshot(ctx context.Context, tx pgx.Tx, userID uuid.UUID) (customRole, error) {
+func readCustomActiveUserSnapshot(ctx context.Context, tx pgx.Tx, userID uuid.UUID) (customRole, bool, error) {
 	var role customRole
+	var limited bool
 	err := tx.QueryRow(ctx, `SELECT custom_role.id, custom_role.revision, custom_role.retired_at IS NOT NULL,
-  ARRAY(SELECT granted.capability FROM custom_role_capabilities AS granted WHERE granted.role_id = custom_role.id)
+  ARRAY(SELECT granted.capability FROM custom_role_capabilities AS granted WHERE granted.role_id = custom_role.id),
+  EXISTS (SELECT 1 FROM user_device_group_scopes AS scope WHERE scope.user_id = user_record.id)
 FROM users AS user_record
 JOIN custom_roles AS custom_role ON custom_role.id = user_record.custom_role_id
 WHERE user_record.id=$1 AND user_record.state='active' AND user_record.role='custom'`, userID).Scan(
-		&role.id, &role.revision, &role.retired, &role.stored)
-	return role, err
+		&role.id, &role.revision, &role.retired, &role.stored, &limited)
+	return role, limited, err
 }
 
-func resolvedPrincipal(userID uuid.UUID, role authz.Role, custom customRole) (Principal, error) {
+func resolvedPrincipal(userID uuid.UUID, role authz.Role, custom customRole, limited bool) (Principal, error) {
 	if role != authz.Custom {
-		return presetPrincipal(userID, role)
+		return presetPrincipal(userID, role, limited)
 	}
-	return customPrincipal(userID, custom)
+	return customPrincipal(userID, custom, limited)
 }
 
 // customPrincipal reads authority from the role's current row only. A retired
@@ -312,7 +303,7 @@ func resolvedPrincipal(userID uuid.UUID, role authz.Role, custom customRole) (Pr
 // un-retiring a role and lowering its revision, and advances the revision with
 // every capability change; the resolver has no history to check either, so it
 // reports the revision it observed.
-func customPrincipal(userID uuid.UUID, role customRole) (Principal, error) {
+func customPrincipal(userID uuid.UUID, role customRole, limited bool) (Principal, error) {
 	if role.id == uuid.Nil || role.revision < 1 {
 		return Principal{}, ErrSessionUnavailable
 	}
@@ -321,14 +312,29 @@ func customPrincipal(userID uuid.UUID, role customRole) (Principal, error) {
 		capabilities = authz.CustomRoleSet(role.stored)
 	}
 	return Principal{
-		UserID: userID, Role: authz.Custom, CustomRoleID: uuid.NullUUID{UUID: role.id, Valid: true},
-		RoleRevision: role.revision, Capabilities: capabilities,
+		UserID: userID,
+		Assignments: []Assignment{{
+			ID:           userID,
+			Role:         authz.Custom,
+			CustomRoleID: uuid.NullUUID{UUID: role.id, Valid: true},
+			RoleRevision: role.revision,
+			Capabilities: capabilities,
+			Limited:      limited,
+		}},
 	}, nil
 }
 
-func presetPrincipal(userID uuid.UUID, role authz.Role) (Principal, error) {
+func presetPrincipal(userID uuid.UUID, role authz.Role, limited bool) (Principal, error) {
 	if !authz.ValidRole(role) {
 		return Principal{}, ErrSessionUnavailable
 	}
-	return Principal{UserID: userID, Role: role, Capabilities: authz.Preset(role)}, nil
+	return Principal{
+		UserID: userID,
+		Assignments: []Assignment{{
+			ID:           userID,
+			Role:         role,
+			Capabilities: authz.Preset(role),
+			Limited:      limited && !authz.IsStructuralOwner(role),
+		}},
+	}, nil
 }

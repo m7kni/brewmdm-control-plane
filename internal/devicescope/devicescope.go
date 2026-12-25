@@ -1,8 +1,8 @@
 // Package devicescope decides how a device-group scoped role assignment
 // (#2927) treats one matched console route. It reads no database and holds no
 // state: the HTTP boundary asks it what a request must satisfy, and the SQL
-// helpers device_scope_restricts, device_scope_admits_endpoint and
-// device_scope_admits_enrolment hold the membership rule.
+// helpers access_rows, access_restricted, access_endpoint, access_enrolment
+// and access_group hold the membership rule.
 //
 // A scoped person reaches device pages and actions for devices in scope, the
 // device lists (marked as narrowed so their queries filter themselves), and
@@ -402,10 +402,13 @@ func parseGroupRevisionTarget(raw json.RawMessage) (Target, bool) {
 }
 
 // Verdict is the caller's scope as read for one plan: whether the caller is
-// scoped at all, and whether every target in the plan is in scope.
+// scoped at all, whether every target in the plan is in scope, and whether
+// the refusal is a forbidden action on a visible target (403) rather than an
+// invisible target (404).
 type Verdict struct {
 	Restricted bool
 	Admitted   bool
+	Forbidden  bool
 }
 
 // Decide combines a plan with the caller's verdict. An unscoped caller always
@@ -414,6 +417,9 @@ type Verdict struct {
 func Decide(plan Plan, verdict Verdict) Outcome {
 	if !verdict.Restricted {
 		return Pass
+	}
+	if verdict.Forbidden {
+		return Refuse
 	}
 	switch plan.Outcome {
 	case Check:
@@ -440,7 +446,7 @@ func DecideTargets(targets []Target, verdict Verdict) Outcome {
 	if !verdict.Restricted {
 		return Pass
 	}
-	if len(targets) > 0 && verdict.Admitted {
+	if !verdict.Forbidden && len(targets) > 0 && verdict.Admitted {
 		return Pass
 	}
 	return Refuse

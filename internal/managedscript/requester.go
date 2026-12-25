@@ -10,6 +10,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/obs"
 )
 
@@ -34,13 +35,17 @@ type openRequest struct {
 	inScope   bool          // the Mac is in the requester's device groups
 }
 
-// requesterRights is what one requester may do now.
+// requesterRights is what one requester may do now for this device.
 type requesterRights struct{ runs, manages, unread bool }
 
-// rightsOf reads a requester's rights without a lock. The Mac's row is locked here,
-// and a person's own request locks their row before the Mac's, so a lock could
-// deadlock. A change that commits after this read counts at the Mac's next fetch.
-func rightsOf(ctx context.Context, tx pgx.Tx, request openRequest) (requesterRights, error) {
+// rightsOf reads a requester's rights and device scope without a lock. The
+// Mac's row is locked here, and a person's own request locks their row before
+// the Mac's, so a lock could deadlock. A change that commits after this read
+// counts at the Mac's next fetch.
+func rightsOf(ctx context.Context, tx pgx.Tx, device uuid.UUID, request openRequest) (requesterRights, error) {
+	if !request.requester.Valid {
+		return requesterRights{}, nil
+	}
 	if request.agentUse.Valid {
 		if err := auth.RequireAgentUse(ctx, tx, request.agentUse.UUID, authz.ScriptsRun, false); errors.Is(err, auth.ErrSessionUnavailable) {
 			return requesterRights{}, nil
@@ -55,17 +60,30 @@ func rightsOf(ctx context.Context, tx pgx.Tx, request openRequest) (requesterRig
 	if err != nil {
 		return requesterRights{}, ErrUnavailable
 	}
-	return requesterRights{runs: principal.Capabilities.Has(authz.ScriptsRun), manages: principal.Capabilities.Has(authz.ScriptsManage)}, nil
+	actor := auth.Actor{Principal: principal, TokenUse: request.agentUse}
+	target := devicescope.Target{Kind: devicescope.TargetEndpoint, ID: device}
+	runDecision, err := auth.Decide(ctx, tx, actor, auth.CapabilityOperation("managedscript.run-now.deliver", authz.ScriptsRun), target)
+	if err != nil {
+		return requesterRights{}, ErrUnavailable
+	}
+	if runDecision.Result != auth.Permit {
+		return requesterRights{}, nil
+	}
+	manageDecision, err := auth.Decide(ctx, tx, actor, auth.CapabilityOperation("managedscript.run-now.manage-deliver", authz.ScriptsRun, authz.ScriptsManage), target)
+	if err != nil {
+		return requesterRights{}, ErrUnavailable
+	}
+	return requesterRights{runs: true, manages: manageDecision.Result == auth.Permit}, nil
 }
 
 // A failed read aborts a Postgres transaction. Keep that failure inside a
 // savepoint so unrelated requests and assignments can still reach the Mac.
-func checkRequester(ctx context.Context, tx pgx.Tx, request openRequest) (requesterRights, error) {
+func checkRequester(ctx context.Context, tx pgx.Tx, device uuid.UUID, request openRequest) (requesterRights, error) {
 	check, err := tx.Begin(ctx)
 	if err != nil {
 		return requesterRights{}, ErrUnavailable
 	}
-	rights, err := rightsOf(ctx, check, request)
+	rights, err := rightsOf(ctx, check, device, request)
 	if err != nil {
 		if check.Rollback(ctx) != nil {
 			return requesterRights{}, ErrUnavailable
@@ -112,21 +130,40 @@ func standingWork(ctx context.Context, tx pgx.Tx, device uuid.UUID, open []openR
 	known, asked, standing := map[who]requesterRights{}, map[run][]openRequest{}, map[uuid.UUID]bool{}
 	unread := map[uuid.UUID]bool{}
 	for _, request := range open {
+		if request.work.Trigger == "retry" && !request.requester.Valid {
+			// Assignment-backed standing retries use an explicit system actor;
+			// personal requests must retain their original requester.
+			decision, err := auth.Decide(ctx, tx, auth.SystemJobActor(auth.SystemPurposeScriptRetry),
+				auth.Operation{Key: auth.OpKeyScriptRetry},
+				devicescope.Target{Kind: devicescope.TargetEndpoint, ID: device})
+			if err != nil {
+				return nil, ErrUnavailable
+			}
+			if decision.Result == auth.Permit {
+				work = append(work, request.work)
+			}
+			continue
+		}
 		if !request.requester.Valid {
-			work = append(work, request.work)
+			// A personal request without a requester fails closed.
+			key := run{request.work.ScriptID, request.work.Expires.UTC()}
+			if asked[key] == nil {
+				order = append(order, key)
+			}
+			asked[key] = append(asked[key], request)
 			continue
 		}
 		person := who{request.requester.UUID, request.agentUse}
 		rights, found := known[person]
 		if !found {
 			var err error
-			if rights, err = checkRequester(ctx, tx, request); err != nil {
+			if rights, err = checkRequester(ctx, tx, device, request); err != nil {
 				return nil, err
 			}
 			known[person] = rights
 		}
 		unread[request.work.EntryID] = rights.unread
-		standing[request.work.EntryID] = rights.runs && request.inScope && (rights.manages || request.approved)
+		standing[request.work.EntryID] = rights.runs && (rights.manages || request.approved)
 		key := run{request.work.ScriptID, request.work.Expires.UTC()}
 		if asked[key] == nil {
 			order = append(order, key)

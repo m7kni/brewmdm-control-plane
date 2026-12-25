@@ -27,6 +27,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	mdmcommand "github.com/m7kni/brewmdm-control-plane/internal/mdm/command"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/devicename"
@@ -447,11 +448,27 @@ func (s *Service) Enqueue(ctx context.Context, session auth.Session, enrolment u
 		if rename {
 			// A scope assignment may have committed since route admission.
 			// Recheck the enrolment after taking the same lease as that writer.
-			var admitted bool
-			if err := tx.QueryRow(ctx, `SELECT device_scope_admits_enrolment($1,$2)`, actor, enrolment).Scan(&admitted); err != nil {
+			principal, err := auth.ResolveActiveUserPrincipal(ctx, tx, actor, auth.LockNone)
+			if err != nil {
+				if errors.Is(err, auth.ErrSessionUnavailable) {
+					return ErrForbidden
+				}
 				return err
 			}
-			if !admitted {
+			var op auth.Operation
+			if useCapability && target.OS == "iOS" {
+				op = auth.CapabilityOperation("mdm.settings.rename", authz.MDMRemoteOperations)
+			} else {
+				op = auth.Operation{
+					Key:   "mdm.settings.rename.owner",
+					AnyOf: []auth.Requirement{{Presets: authz.StructuralOwnerPresets()}},
+				}
+			}
+			decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal, TokenUse: session.AgentUseID()}, op, devicescope.Target{Kind: devicescope.TargetEnrolment, ID: enrolment})
+			if err != nil {
+				return err
+			}
+			if decision.Result != auth.Permit {
 				return ErrForbidden
 			}
 			restricted, err := secrettarget.NameRestricted(ctx, tx, actor.String(), target.OS == "macOS")

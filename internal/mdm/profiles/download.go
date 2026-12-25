@@ -14,6 +14,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	brewcrypto "github.com/m7kni/brewmdm-control-plane/internal/crypto"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/configvariable"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/profiledispatch"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/schema"
@@ -75,11 +76,23 @@ func dispatchAccess(ctx context.Context, tx pgx.Tx, session auth.Session, enrolm
 	if err := requireCapability(ctx, tx, session, authz.OperationsRead, false); err != nil {
 		return false, err
 	}
-	var admitted bool
-	if err := tx.QueryRow(ctx, `SELECT device_scope_admits_enrolment($1,$2)`, mustUUID(session.UserID), enrolment).Scan(&admitted); err != nil {
+	now, err := storepkg.DatabaseNow(ctx, tx)
+	if err != nil {
 		return false, err
 	}
-	if !admitted {
+	actor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.OperationsRead, auth.LockNone)
+	if errors.Is(err, auth.ErrSessionUnavailable) {
+		return false, ErrForbidden
+	}
+	if err != nil {
+		return false, err
+	}
+	decision, err := auth.Decide(ctx, tx, actor, auth.CapabilityOperation("mdm.profiles.download", authz.OperationsRead),
+		devicescope.Target{Kind: devicescope.TargetEnrolment, ID: enrolment})
+	if err != nil {
+		return false, err
+	}
+	if decision.Result != auth.Permit {
 		return false, ErrNotFound
 	}
 	if session.AgentGrant != nil {
@@ -89,11 +102,12 @@ func dispatchAccess(ctx context.Context, tx pgx.Tx, session auth.Session, enrolm
 		}
 		return err == nil, err
 	}
-	err := requireCapability(ctx, tx, session, authz.DeviceSecretsReveal, false)
-	if errors.Is(err, ErrForbidden) {
-		return false, nil
+	secretDecision, err := auth.Decide(ctx, tx, actor, auth.CapabilityOperation("mdm.profiles.download.secrets", authz.OperationsRead, authz.DeviceSecretsReveal),
+		devicescope.Target{Kind: devicescope.TargetEnrolment, ID: enrolment})
+	if err != nil {
+		return false, err
 	}
-	return err == nil, err
+	return secretDecision.Result == auth.Permit, nil
 }
 
 func (store *PostgresStore) readDeliveryDownload(ctx context.Context, tx pgx.Tx, enrolment, delivery uuid.UUID, validator *Validator, admin bool) (sentProfile, Download, error) {

@@ -78,7 +78,7 @@ func enrolmentFileVaultReveal(ctx context.Context, tx pgx.Tx, session auth.Sessi
 	if err != nil {
 		return nil, ErrUnavailable
 	}
-	if !principal.Capabilities.Has(authz.DeviceSecretsReveal) {
+	if !principal.HasCompleteCapability(authz.DeviceSecretsReveal) {
 		return nil, nil
 	}
 	var channel string
@@ -90,7 +90,14 @@ func enrolmentFileVaultReveal(ctx context.Context, tx pgx.Tx, session auth.Sessi
 		return nil, ErrUnavailable
 	}
 	locator := &EnrolmentFileVaultReveal{DeviceChannelID: channel}
-	if runtime.FileVaultAgentApproval && authz.CanIssueAgentGrant(principal.Role) {
+	canApproveAgentReveal := false
+	for _, assignment := range principal.Assignments {
+		if assignment.ID != uuid.Nil && authz.CanIssueAgentGrant(assignment.Role) && assignment.Capabilities.Has(authz.DeviceSecretsReveal) {
+			canApproveAgentReveal = true
+			break
+		}
+	}
+	if runtime.FileVaultAgentApproval && canApproveAgentReveal {
 		if err = tx.QueryRow(ctx, `SELECT role_source IS DISTINCT FROM 'emergency' FROM users WHERE id=$1`, user).Scan(&locator.AgentRevealApprovalAvailable); err != nil {
 			return nil, ErrUnavailable
 		}

@@ -889,7 +889,21 @@ func requireApplyMinter(ctx context.Context, tx pgx.Tx, tokenID uuid.UUID, requi
 		return "", tokenUseFailure(err)
 	}
 	capability, ok := CapabilityForScope(required)
-	if !ok || !principal.Capabilities.Has(capability) || (required == AgentOperations && !authz.CanIssueAgentGrant(principal.Role)) {
+	if !ok {
+		return "", ErrForbidden
+	}
+	allowed := false
+	for _, assignment := range principal.Assignments {
+		if assignment.ID == uuid.Nil || !assignment.Capabilities.Has(capability) {
+			continue
+		}
+		if required == AgentOperations && !authz.CanIssueAgentGrant(assignment.Role) {
+			continue
+		}
+		allowed = true
+		break
+	}
+	if !allowed {
 		return "", ErrForbidden
 	}
 	if required != FleetConfigApply {
@@ -929,7 +943,14 @@ func requireGrantedScope(ctx context.Context, tx pgx.Tx, tokenID uuid.UUID, mint
 		if err != nil {
 			return tokenUseFailure(err)
 		}
-		if !authz.CanIssueAgentGrant(principal.Role) || !principal.Capabilities.Has(authz.ApproveDeviceEnrollment) {
+		allowed := false
+		for _, assignment := range principal.Assignments {
+			if assignment.ID != uuid.Nil && authz.CanIssueAgentGrant(assignment.Role) && assignment.Capabilities.Has(authz.ApproveDeviceEnrollment) {
+				allowed = true
+				break
+			}
+		}
+		if !allowed {
 			return ErrForbidden
 		}
 	}

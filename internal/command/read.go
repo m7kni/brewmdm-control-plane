@@ -302,6 +302,17 @@ func (service *Store) List(ctx context.Context, input ListInput) (ListResult, er
 		if err := requireCurrentSessionCapability(ctx, tx, actor, now, authz.OperationsRead); err != nil {
 			return err
 		}
+		accessActor, err := auth.ResolveActorForSession(ctx, tx, actor, now, authz.OperationsRead, auth.LockNone)
+		if err != nil {
+			if errors.Is(err, auth.ErrSessionUnavailable) {
+				return ErrForbidden
+			}
+			return ErrUnavailable
+		}
+		qualified, err := auth.QualifyForList(ctx, tx, accessActor, auth.CapabilityOperation("operations.list", authz.OperationsRead))
+		if err != nil {
+			return ErrForbidden
+		}
 		queries := operationsdb.New(tx)
 		var cursor operationListCursor
 		if input.BeforeOperationID != "" {
@@ -315,9 +326,9 @@ func (service *Store) List(ctx context.Context, input ListInput) (ListResult, er
 		if input.BeforeOperationID == "" && input.Filter.State == "" && input.Filter.Search == "" && input.Filter.From == nil && input.Filter.To == nil {
 			taps, err := tx.Query(ctx, `SELECT o.id::text,t.endpoint_id::text,o.tap_name,t.closed_reason
  FROM tap_operation_targets t JOIN tap_operations o ON o.id=t.operation_id
- WHERE t.closed_reason='requester-ended' AND device_scope_admits_endpoint($1,t.endpoint_id)
- AND ($2::text='' OR t.endpoint_id=NULLIF($2,'')::uuid)
- ORDER BY o.created_at DESC,t.operation_id,t.endpoint_id LIMIT $3`, actor.UserID, input.Filter.EndpointID, input.PageItems)
+ WHERE t.closed_reason='requester-ended' AND public.access_endpoint($1::uuid,$2::uuid[],false,NULL::uuid[],t.endpoint_id)
+ AND ($3::text='' OR t.endpoint_id=NULLIF($3,'')::uuid)
+ ORDER BY o.created_at DESC,t.operation_id,t.endpoint_id LIMIT $4`, accessActor.Principal.UserID, qualified, input.Filter.EndpointID, input.PageItems)
 			if err != nil {
 				return ErrUnavailable
 			}

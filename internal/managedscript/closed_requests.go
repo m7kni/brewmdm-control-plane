@@ -39,11 +39,17 @@ func (s *Service) ClosedRequests(ctx context.Context, session auth.Session, filt
 		if err != nil {
 			return ErrUnavailable
 		}
-		who, err := authorize(ctx, tx, session, now, authz.ScriptsRun)
+		actor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.ScriptsRun, auth.LockNone)
 		if err != nil {
-			return err
+			return ErrForbidden
 		}
-		rows, err := tx.Query(ctx, `WITH requests AS (
+		qualified, err := auth.QualifyForList(ctx, tx, actor, auth.CapabilityOperation("managedscript.closed-requests", authz.ScriptsRun))
+		if err != nil {
+			return ErrForbidden
+		}
+		rows, err := tx.Query(ctx, `WITH access_scope AS MATERIALIZED (
+			SELECT fleet, group_id FROM public.access_rows($3::uuid, $4::uuid[], false, NULL::uuid[])
+		), requests AS (
 			SELECT q.*,row_number() OVER (PARTITION BY device_id,script_id,script_revision,expires_at
 				ORDER BY completed_at DESC NULLS FIRST,id DESC) AS latest,
 				bool_and(closed_reason IS NOT NULL AND closed_reason <> 'answered') OVER
@@ -53,8 +59,14 @@ func (s *Service) ClosedRequests(ctx context.Context, session auth.Session, filt
 		)
 		SELECT q.id::text,q.device_id::text,e.name,q.script_id::text,s.name,q.script_revision,q.completed_at,q.closed_reason
 		FROM requests q JOIN managed_endpoints e ON e.id=q.device_id JOIN managed_scripts s ON s.id=q.script_id
-		WHERE latest=1 AND withdrawn AND q.completed_at<q.expires_at AND device_scope_admits_endpoint($3,e.id)
-		ORDER BY q.completed_at DESC,q.id DESC LIMIT $4`, script, device, who.user, limits.PageSize)
+		WHERE latest=1 AND withdrawn AND q.completed_at<q.expires_at
+		  AND (EXISTS (SELECT 1 FROM access_scope WHERE fleet) OR EXISTS (
+			SELECT 1 FROM access_scope sc
+			JOIN device_groups g ON g.id = sc.group_id
+			JOIN device_group_memberships m ON m.group_id = g.id AND m.revision = g.current_revision
+			WHERE m.endpoint_id = e.id
+		  ))
+		ORDER BY q.completed_at DESC,q.id DESC LIMIT $5`, script, device, actor.Principal.UserID, qualified, limits.PageSize)
 		if err != nil {
 			return ErrUnavailable
 		}

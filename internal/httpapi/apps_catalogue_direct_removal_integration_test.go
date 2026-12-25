@@ -59,8 +59,8 @@ func TestAppsCatalogueDirectWithdrawalRequiresConfirmedManagedRemoval(t *testing
 	groupService := groups.NewService(pool, groups.Limits{PageItems: limits.PageItems, CursorUTF8Bytes: limits.CursorUTF8Bytes,
 		ResponseBytes: limits.ResponseBytes, NameUTF8Bytes: limits.DeviceGroupNameUTF8Bytes, DescriptionUTF8Bytes: limits.DeviceGroupDescriptionUTF8Bytes, MaximumTargets: limits.PageItems})
 	var afterScopeRead func()
-	lookup := removalScopeLookup(func(ctx context.Context, token []byte, targets ...devicescope.Target) (devicescope.Verdict, error) {
-		verdict, err := sessions.DeviceGroupScope(ctx, token, targets...)
+	lookup := removalScopeLookup(func(ctx context.Context, token []byte, op auth.Operation, targets ...devicescope.Target) (devicescope.Verdict, error) {
+		verdict, err := sessions.DeviceGroupScope(ctx, token, op, targets...)
 		if err == nil && !verdict.Restricted && afterScopeRead != nil {
 			after := afterScopeRead
 			afterScopeRead = nil

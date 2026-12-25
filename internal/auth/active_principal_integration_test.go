@@ -42,7 +42,10 @@ func TestActiveUserPrincipalPresetsAndClosedModes(t *testing.T) {
 			}
 			defer func(tx pgx.Tx) { _ = tx.Rollback(ctx) }(tx)
 			p, err := ResolveActiveUserPrincipal(ctx, tx, id, mode)
-			if err != nil || p.UserID != id || string(p.Role) != tc.role || p.CustomRoleID.Valid || p.RoleRevision != 0 || p.Capabilities.Has(authz.FleetConfigPlan) != tc.plan || p.Capabilities.Has(authz.AccessMutate) != tc.manage {
+			if err != nil || p.UserID != id || len(p.Assignments) != 1 || p.Assignments[0].ID != id ||
+				string(p.Assignments[0].Role) != tc.role || p.Assignments[0].CustomRoleID.Valid ||
+				p.Assignments[0].RoleRevision != 0 || p.Assignments[0].Capabilities.Has(authz.FleetConfigPlan) != tc.plan ||
+				p.Assignments[0].Capabilities.Has(authz.AccessMutate) != tc.manage {
 				t.Fatalf("%s mode %d: %+v %v", tc.role, mode, p, err)
 			}
 			if err := tx.Rollback(ctx); err != nil {

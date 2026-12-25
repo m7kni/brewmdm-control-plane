@@ -61,13 +61,25 @@ WHERE t.id=$1 AND t.created_by_user_id=$2 AND t.revoked_at IS NULL`+lock, grant.
 		return err
 	}
 	// An empty capability denotes a structural Owner route, not a wildcard.
-	if !authz.CanIssueAgentGrant(principal.Role) || (capability != "" && !principal.Capabilities.Has(capability)) || !expiry.After(now) {
+	// One complete assignment must satisfy the agent-issuer rule and every
+	// required capability together.
+	if !expiry.After(now) {
 		return ErrSessionUnavailable
 	}
-	for _, required := range extra {
-		if !principal.Capabilities.Has(required) {
-			return ErrSessionUnavailable
+	required := make([]authz.Capability, 0, len(extra)+1)
+	if capability != "" {
+		required = append(required, capability)
+	}
+	required = append(required, extra...)
+	qualified := false
+	for _, assignment := range principal.Assignments {
+		if assignment.ID != uuid.Nil && authz.CanIssueAgentGrant(assignment.Role) && assignment.Capabilities.HasAll(required...) {
+			qualified = true
+			break
 		}
+	}
+	if !qualified {
+		return ErrSessionUnavailable
 	}
 	return nil
 }

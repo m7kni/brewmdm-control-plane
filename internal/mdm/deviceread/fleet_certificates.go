@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"math"
 	"regexp"
 	"strings"
@@ -16,6 +17,7 @@ import (
 
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/inventory"
 	mdmschema "github.com/m7kni/brewmdm-control-plane/internal/mdm/schema"
@@ -142,13 +144,16 @@ func (service *Service) FleetCertificates(ctx context.Context, session auth.Sess
 		if inspection <= 0 {
 			return ErrUnavailable
 		}
-		var scopeUserID *uuid.UUID
-		if session.AgentGrant == nil {
-			userID, _, err := auth.OperationIdentity(session)
-			if err != nil {
+		actor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.FleetRead, auth.LockNone)
+		if err != nil {
+			if errors.Is(err, auth.ErrSessionUnavailable) {
 				return ErrForbidden
 			}
-			scopeUserID = &userID
+			return ErrUnavailable
+		}
+		qualified, err := auth.QualifyForList(ctx, tx, actor, auth.CapabilityOperation("mdm.deviceread.fleet-certificates", authz.FleetRead))
+		if err != nil {
+			return ErrForbidden
 		}
 		rows, err := tx.Query(ctx, `WITH chosen AS (
  SELECT DISTINCT ON (c.enrolment_id,c.sha256_fingerprint)
@@ -171,14 +176,14 @@ func (service *Service) FleetCertificates(ctx context.Context, session auth.Sess
    AND ($7::timestamptz IS NULL OR (not_after,enrolment_id,sha256_fingerprint)>($7,$8::uuid,$9::text))
  ORDER BY not_after,enrolment_id,sha256_fingerprint LIMIT $10
 ), labels AS (
- SELECT *,enrolment_type='device' AND device_scope_admits_enrolment($11::uuid,enrolment_id) AS show_labels FROM page
+ SELECT *,enrolment_type='device' AND public.access_enrolment($11::uuid, $12::uuid[], false, NULL::uuid[], enrolment_id) AS show_labels FROM page
 )
 SELECT l.enrolment_id,l.sha256_fingerprint,l.issuer_ref,l.profile_ref,l.not_after,l.observed_at,l.expiry_state,
  names.device_name,names.logical_name,names.model_name,names.device_serial,
  CASE WHEN l.show_labels THEN l.subject END, CASE WHEN l.show_labels THEN l.issuer END
 FROM labels l `+inventory.EnrolmentNames("l.enrolment_id")+`
 ORDER BY l.not_after,l.enrolment_id,l.sha256_fingerprint`,
-			now, inspection, now.Add(window), filter.State, filter.Issuer, filter.Profile, after.expiry, after.enrolment, after.fingerprint, limits.PageItems+1, scopeUserID)
+			now, inspection, now.Add(window), filter.State, filter.Issuer, filter.Profile, after.expiry, after.enrolment, after.fingerprint, limits.PageItems+1, actor.Principal.UserID, qualified)
 		if err != nil {
 			return ErrUnavailable
 		}

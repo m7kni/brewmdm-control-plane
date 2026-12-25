@@ -60,7 +60,7 @@ WHERE t.id=$1 AND t.created_by_user_id=$2 AND t.revoked_at IS NULL`, grant.Token
 	if err := tx.QueryRow(ctx, "SELECT clock_timestamp()").Scan(&now); err != nil {
 		return err
 	}
-	if !principal.Capabilities.Has(mapped) || !expiry.After(now) {
+	if !expiry.After(now) || !principal.HasCompleteCapability(mapped) {
 		return ErrSessionUnavailable
 	}
 	return nil

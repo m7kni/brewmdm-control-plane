@@ -74,7 +74,7 @@ func managesScripts(ctx context.Context, tx pgx.Tx, user uuid.UUID) (bool, error
 	if err != nil {
 		return false, ErrUnavailable
 	}
-	return principal.Capabilities.Has(authz.ScriptsManage), nil
+	return principal.HasCompleteCapability(authz.ScriptsManage), nil
 }
 
 // revisionApproved reports whether a live assignment approves the revision.

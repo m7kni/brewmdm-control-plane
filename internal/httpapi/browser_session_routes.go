@@ -168,14 +168,33 @@ func (routes browserSessionRoutes) session(writer http.ResponseWriter, request *
 		})
 	}
 	if view.Authenticated && routes.deviceGroupScopes != nil && len(sessionToken) > 0 {
-		verdict, err := routes.deviceGroupScopes.DeviceGroupScope(request.Context(), sessionToken)
-		if err != nil {
-			writeFailure(writer, FailureSet{Dependency: err})
-			return
+		if op, ok := sessionScopeOperation(response.Capabilities); ok {
+			verdict, err := routes.deviceGroupScopes.DeviceGroupScope(request.Context(), sessionToken, op)
+			if err != nil {
+				writeFailure(writer, FailureSet{Dependency: err})
+				return
+			}
+			response.DeviceGroupScoped = verdict.Restricted && !response.OwnerAuthority
 		}
-		response.DeviceGroupScoped = verdict.Restricted && !response.OwnerAuthority
 	}
 	writeNoStoreJSON(writer, http.StatusOK, routes.project(response))
+}
+
+func sessionScopeOperation(capabilities []authz.Capability) (auth.Operation, bool) {
+	if len(capabilities) == 0 {
+		return auth.Operation{}, false
+	}
+	clauses := make([]auth.Requirement, 0, len(capabilities))
+	for _, capability := range capabilities {
+		if !authz.ValidCapability(capability) || capability == authz.ManageAuthenticators {
+			continue
+		}
+		clauses = append(clauses, auth.Requirement{All: []authz.Capability{capability}})
+	}
+	if len(clauses) == 0 {
+		return auth.Operation{}, false
+	}
+	return auth.Operation{Key: "session.scope-check", AnyOf: clauses}, true
 }
 
 func (routes browserSessionRoutes) protectedRelayWriteEligible(request *http.Request, session auth.Session) bool {
@@ -225,12 +244,14 @@ func (routes browserSessionRoutes) refresh(writer http.ResponseWriter, request *
 	}
 	projection.ProtectedRelayWriteEligible = routes.protectedRelayWriteEligible(request, session)
 	if routes.deviceGroupScopes != nil {
-		verdict, err := routes.deviceGroupScopes.DeviceGroupScope(request.Context(), sessionToken)
-		if err != nil {
-			writeFailure(writer, FailureSet{Dependency: err})
-			return
+		if op, ok := sessionScopeOperation(projection.Capabilities); ok {
+			verdict, err := routes.deviceGroupScopes.DeviceGroupScope(request.Context(), sessionToken, op)
+			if err != nil {
+				writeFailure(writer, FailureSet{Dependency: err})
+				return
+			}
+			projection.DeviceGroupScoped = verdict.Restricted && !projection.OwnerAuthority
 		}
-		projection.DeviceGroupScoped = verdict.Restricted && !projection.OwnerAuthority
 	}
 	credentials := auth.SessionCredentials{SessionToken: sessionToken, CSRFToken: csrfToken}
 	if routes.oidcOnly {

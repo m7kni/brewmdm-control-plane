@@ -171,7 +171,7 @@ var routeAuthorityManifest = map[string]routeAuthority{
 	"GET /api/v1/catalogue/availability/disagreements":                                                    needs(authz.CatalogueRequestsRead),
 	"GET /api/v1/catalogue/availability/package":                                                          needs(authz.CatalogueRequestsRead),
 	"GET /api/v1/catalogue/requests":                                                                      needs(authz.CatalogueRequestsRead),
-	"GET /api/v1/catalogue/requests/proposals/{proposalId}":                                               needs(authz.CatalogueRequestsRead, authz.PolicyRead).withAgentCapability(authz.CatalogueRequestsRead),
+	"GET /api/v1/catalogue/requests/proposals/{proposalId}":                                               needs(authz.CatalogueRequestsRead, authz.PolicyRead).withAgentCapability(authz.CatalogueRequestsRead).withAnyOf(reqAll(authz.CatalogueRequestsRead, authz.PolicyRead)),
 	"POST /api/v1/catalogue/presentation":                                                                 needs(authz.CatalogueRequestsManage),
 	"POST /api/v1/catalogue/requests":                                                                     needs(authz.CatalogueRequestsManage),
 	"POST /api/v1/catalogue/requests/{requestId}/approve":                                                 needs(authz.CatalogueRequestsManage),
@@ -204,12 +204,12 @@ var routeAuthorityManifest = map[string]routeAuthority{
 	"POST /api/v1/device-groups/rule/preview":                                                             needs(authz.DeviceGroupsRead), // each fact the rule reads also requires its own read authority
 	"GET /api/v1/device-groups/{groupId}":                                                                 needs(authz.DeviceGroupsRead),
 	"DELETE /api/v1/device-groups/{groupId}":                                                              needs(authz.DeviceGroupsManage),
-	"PUT /api/v1/device-groups/{groupId}/agent-rollout":                                                   ownerOnly(authz.ApproveDeviceEnrollment, authz.DeviceGroupsManage), // a freshly confirmed Owner session; a credential needs its Owner's enrolment approval
+	"PUT /api/v1/device-groups/{groupId}/agent-rollout":                                                   ownerOnly(authz.ApproveDeviceEnrollment, authz.DeviceGroupsManage).withAnyOf(reqPresets(authz.StructuralOwnerPresets(), authz.ApproveDeviceEnrollment, authz.DeviceGroupsManage)), // a freshly confirmed Owner session; a credential needs its Owner's enrolment approval
 	"GET /api/v1/device-groups/{groupId}/agent-rollout":                                                   needs(authz.DeviceGroupsRead),
-	"GET /api/v1/device-groups/{groupId}/agent-rollout/deliveries":                                        needs(authz.DeviceGroupsRead),                                      // device names also need fleet.read
-	"POST /api/v1/mdm/enrolments/{enrolmentId}/agent-rollout/retry":                                       ownerOnly(authz.ApproveDeviceEnrollment, authz.DeviceGroupsManage), // the same authority as the setting
-	"POST /api/v1/device-groups/{groupId}/app-removals":                                                   needs(authz.DeviceGroupsManage),                                    // each fact a new rule reads also requires its own read authority; device names also need fleet.read
-	"GET /api/v1/device-groups/{groupId}/assigned-items":                                                  needs(authz.DeviceGroupsRead),                                      // each item also requires its source read authority
+	"GET /api/v1/device-groups/{groupId}/agent-rollout/deliveries":                                        needs(authz.DeviceGroupsRead),                                                                                                                                                     // device names also need fleet.read
+	"POST /api/v1/mdm/enrolments/{enrolmentId}/agent-rollout/retry":                                       ownerOnly(authz.ApproveDeviceEnrollment, authz.DeviceGroupsManage).withAnyOf(reqPresets(authz.StructuralOwnerPresets(), authz.ApproveDeviceEnrollment, authz.DeviceGroupsManage)), // the same authority as the setting
+	"POST /api/v1/device-groups/{groupId}/app-removals":                                                   needs(authz.DeviceGroupsManage),                                                                                                                                                   // each fact a new rule reads also requires its own read authority; device names also need fleet.read
+	"GET /api/v1/device-groups/{groupId}/assigned-items":                                                  needs(authz.DeviceGroupsRead),                                                                                                                                                     // each item also requires its source read authority
 	"DELETE /api/v1/device-groups/{groupId}/diagnostics-levels":                                           needs(authz.DiagnosticsManage),
 	"GET /api/v1/device-groups/{groupId}/diagnostics-levels":                                              needs(authz.EndpointUpdateRead),
 	"PUT /api/v1/device-groups/{groupId}/diagnostics-levels":                                              needs(authz.DiagnosticsManage),
@@ -283,9 +283,9 @@ var routeAuthorityManifest = map[string]routeAuthority{
 	"POST /api/v1/endpoint-update/releases/{releaseId}/halt":                                              needs(authz.EndpointUpdateManage),
 	"POST /api/v1/endpoint-update/releases/{releaseId}/promote":                                           needs(authz.EndpointUpdateManage),
 	"POST /api/v1/endpoint-update/rollback-directives":                                                    needs(authz.EndpointUpdateManage),
-	"GET /api/v1/exports":                                                                                 needs(authz.FleetRead, authz.OperationsRead, authz.PolicyRead, authz.VulnerabilitiesRead), // fleet.read, then each listed export is filtered by its kind's read capability
-	"POST /api/v1/exports":                                                                                needs(authz.FleetRead, authz.OperationsRead, authz.PolicyRead, authz.VulnerabilitiesRead), // fleet.read, then the requested kind's read capability
-	"GET /api/v1/exports/{exportID}/{format}":                                                             needs(authz.FleetRead, authz.OperationsRead, authz.PolicyRead, authz.VulnerabilitiesRead), // fleet.read, then the export kind's read capability (reports.read for compliance-posture-devices)
+	"GET /api/v1/exports":                                                                                 needs(authz.FleetRead, authz.OperationsRead, authz.PolicyRead, authz.VulnerabilitiesRead).withAnyOf(reqAll(authz.FleetRead), reqAll(authz.FleetRead, authz.OperationsRead), reqAll(authz.FleetRead, authz.PolicyRead), reqAll(authz.FleetRead, authz.VulnerabilitiesRead), reqAll(authz.FleetRead, authz.ReportsRead)), // fleet.read, then each listed export is filtered by its kind's read capability
+	"POST /api/v1/exports":                                                                                needs(authz.FleetRead, authz.OperationsRead, authz.PolicyRead, authz.VulnerabilitiesRead).withAnyOf(reqAll(authz.FleetRead), reqAll(authz.FleetRead, authz.OperationsRead), reqAll(authz.FleetRead, authz.PolicyRead), reqAll(authz.FleetRead, authz.VulnerabilitiesRead), reqAll(authz.FleetRead, authz.ReportsRead)), // fleet.read, then the requested kind's read capability
+	"GET /api/v1/exports/{exportID}/{format}":                                                             needs(authz.FleetRead, authz.OperationsRead, authz.PolicyRead, authz.VulnerabilitiesRead).withAnyOf(reqAll(authz.FleetRead), reqAll(authz.FleetRead, authz.OperationsRead), reqAll(authz.FleetRead, authz.PolicyRead), reqAll(authz.FleetRead, authz.VulnerabilitiesRead), reqAll(authz.FleetRead, authz.ReportsRead)), // fleet.read, then the export kind's read capability (reports.read for compliance-posture-devices)
 	"GET /api/v1/external-device-metadata/providers":                                                      needs(authz.FleetMetadataRead),
 	"GET /api/v1/external-device-metadata/providers/{providerConfigurationId}/devices":                    needs(authz.FleetMetadataRead),
 	"GET /api/v1/external-device-metadata/providers/{providerConfigurationId}/uncorrelated/endpoints":     needs(authz.FleetMetadataRead),
@@ -362,7 +362,7 @@ var routeAuthorityManifest = map[string]routeAuthority{
 	"GET /api/v1/mdm/ade-devices":                                                                         needs(authz.FleetRead),
 	"GET /api/v1/mdm/ade-devices/{recordId}":                                                              needs(authz.FleetRead),
 	"GET /api/v1/mdm/ade-local-admin-policies":                                                            needs(authz.FleetRead).withAgentGrant(apitoken.AgentDeviceSecrets),
-	"POST /api/v1/mcp":                                                                                    tokenScope(authz.FleetRead, authz.VulnerabilitiesRead, authz.PolicyRead),
+	"POST /api/v1/mcp":                                                                                    tokenScope(authz.FleetRead, authz.VulnerabilitiesRead, authz.PolicyRead).withAnyOf(reqAll(authz.FleetRead), reqAll(authz.VulnerabilitiesRead), reqAll(authz.PolicyRead)),
 	"POST /api/v1/mdm/ade-local-admin-policies":                                                           ownerOnly().withAgentGrant(apitoken.AgentDeviceSecrets),
 	"GET /api/v1/mdm/ade-profile-changes/{changeId}":                                                      needs(authz.FleetRead).withAgentCapability(authz.FleetRead),
 	"GET /api/v1/mdm/ade-profile-options/{platform}":                                                      needs(authz.FleetRead).withAgentCapability(authz.FleetRead),
@@ -436,11 +436,11 @@ var routeAuthorityManifest = map[string]routeAuthority{
 	"GET /api/v1/mdm/declarations":                                                                               needs(authz.FleetRead),
 	"GET /api/v1/mdm/declarations/{declarationId}/document":                                                      ownerOnly(authz.OperationsCreate),
 	"GET /api/v1/mdm/declarations/{declarationId}/assignments":                                                   needs(authz.FleetRead),
-	"POST /api/v1/mdm/declarations":                                                                              needs(authz.OperationsCreate, authz.SoftwareManage), // operations.create; software.manage too for a declaration that carries code
+	"POST /api/v1/mdm/declarations":                                                                              needs(authz.OperationsCreate, authz.SoftwareManage).withAnyOf(reqAll(authz.OperationsCreate), reqAll(authz.OperationsCreate, authz.SoftwareManage)), // operations.create; software.manage too for a declaration that carries code
 	"PUT /api/v1/mdm/declarations/{declarationId}/display-name":                                                  needs(authz.OperationsCreate),
 	"POST /api/v1/mdm/declarations/assignments":                                                                  needs(authz.OperationsCreate),
 	"POST /api/v1/mdm/declarations/unassignments":                                                                needs(authz.OperationsCreate),
-	"POST /api/v1/mdm/declarations/upload":                                                                       needs(authz.OperationsCreate, authz.SoftwareManage), // operations.create; software.manage too for a declaration that carries code
+	"POST /api/v1/mdm/declarations/upload":                                                                       needs(authz.OperationsCreate, authz.SoftwareManage).withAnyOf(reqAll(authz.OperationsCreate), reqAll(authz.OperationsCreate, authz.SoftwareManage)), // operations.create; software.manage too for a declaration that carries code
 	"GET /api/v1/mdm/device-correlations/suggestions":                                                            needs(authz.DeviceGroupsManage),
 	"POST /api/v1/mdm/device-correlations/{deviceChannelId}/resolutions":                                         needs(authz.DeviceGroupsManage),
 	"GET /api/v1/mdm/device-groups/{groupId}/layer-priority":                                                     needs(authz.OperationsRead),
@@ -485,7 +485,7 @@ var routeAuthorityManifest = map[string]routeAuthority{
 	"GET /api/v1/mdm/migration-waves/{waveId}":                                                                   needs(authz.FleetRead),
 	"PUT /api/v1/mdm/migration-waves/{waveId}":                                                                   needs(authz.DeviceGroupsManage),
 	"POST /api/v1/mdm/migration-waves/{waveId}/close":                                                            needs(authz.DeviceGroupsManage),
-	"POST /api/v1/mdm/migration-waves/{waveId}/apple-business-activities":                                        needs(authz.ManageADECredential, authz.DeviceGroupsRead),
+	"POST /api/v1/mdm/migration-waves/{waveId}/apple-business-activities":                                        needs(authz.ManageADECredential, authz.DeviceGroupsRead).withAnyOf(reqAll(authz.ManageADECredential, authz.DeviceGroupsRead)),
 	"GET /api/v1/mdm/migration-waves/{waveId}/devices":                                                           needs(authz.FleetRead),
 	"POST /api/v1/mdm/migration-waves/{waveId}/devices":                                                          needs(authz.DeviceGroupsManage),
 	"POST /api/v1/mdm/migration-waves/{waveId}/devices/remove":                                                   needs(authz.DeviceGroupsManage),
@@ -505,7 +505,7 @@ var routeAuthorityManifest = map[string]routeAuthority{
 	"POST " + nativeMetadataPath + "/directory":                                                                  needs(authz.FleetMetadataManage),
 	"POST " + nativeMetadataPath + "/details":                                                                    needs(authz.FleetMetadataManage),
 	"GET /api/v1/mdm/enrolments/{enrolmentId}/setup-progress":                                                    needs(authz.FleetRead),
-	"GET /api/v1/mdm/group-setting-overlaps":                                                                     needs(authz.FleetRead, authz.DeviceGroupsRead, authz.OperationsRead), // fleet.read and device-groups.read together; operations.read too for a layerAssignmentId
+	"GET /api/v1/mdm/group-setting-overlaps":                                                                     needs(authz.FleetRead, authz.DeviceGroupsRead, authz.OperationsRead).withAnyOf(reqAll(authz.FleetRead, authz.DeviceGroupsRead), reqAll(authz.FleetRead, authz.DeviceGroupsRead, authz.OperationsRead)), // fleet.read and device-groups.read together; operations.read too for a layerAssignmentId
 	"POST /api/v1/mdm/enrolments/{enrolmentId}/declarative-management":                                           needs(authz.OperationsCreate),
 	"POST /api/v1/mdm/enrolments/{enrolmentId}/declarative-management/sync":                                      needs(authz.MDMRemoteOperations),
 	"GET /api/v1/mdm/enrolments/{enrolmentId}/applications":                                                      needs(authz.FleetRead),
@@ -522,7 +522,7 @@ var routeAuthorityManifest = map[string]routeAuthority{
 	"POST /api/v1/mdm/package-catalogue/items/{itemId}/rename":                                                   needs(authz.OperationsCreate),
 	"POST /api/v1/mdm/package-catalogue/items/{itemId}/delivery-route":                                           needs(authz.OperationsCreate),
 	"POST /api/v1/mdm/package-catalogue/items/{itemId}/patcher-label":                                            needs(authz.OperationsCreate),
-	"POST /api/v1/mdm/package-catalogue/items/{itemId}/scripts":                                                  needs(authz.SoftwareManage, authz.ScriptsManage), // both rights together
+	"POST /api/v1/mdm/package-catalogue/items/{itemId}/scripts":                                                  needs(authz.SoftwareManage, authz.ScriptsManage).withAnyOf(reqAll(authz.SoftwareManage, authz.ScriptsManage, authz.ScriptsRun, authz.FleetRead)), // both rights together
 	"GET /api/v1/mdm/package-catalogue/items/{itemId}/curated-policy":                                            needs(authz.FleetRead),
 	"POST /api/v1/mdm/package-catalogue/items/{itemId}/curated-policy":                                           ownerOnly(authz.OperationsCreate),
 	"POST /api/v1/mdm/package-catalogue/items/{itemId}/release-check":                                            needs(authz.OperationsCreate),
@@ -534,7 +534,7 @@ var routeAuthorityManifest = map[string]routeAuthority{
 	"POST /api/v1/mdm/package-catalogue/items/{itemId}/revisions/{revisionId}/retirement":                        needs(authz.OperationsCreate),
 	"GET /api/v1/mdm/package-catalogue/items/{itemId}/revisions/{revisionId}/package":                            needs(authz.FleetRead),
 	"POST /api/v1/mdm/package-catalogue/items/{itemId}/promotion":                                                needs(authz.SoftwareManage),
-	"POST /api/v1/mdm/package-catalogue/items/{itemId}/install":                                                  needs(authz.OperationsCreate),
+	"POST /api/v1/mdm/package-catalogue/items/{itemId}/install":                                                  needs(authz.OperationsCreate).withAnyOf(reqAll(authz.OperationsCreate, authz.FleetRead)),
 	"POST /api/v1/mdm/package-catalogue/items/{itemId}/uninstall":                                                needs(authz.SoftwareManage),
 	"GET /api/v1/mdm/package-catalogue/items/{itemId}/assignments":                                               needs(authz.FleetRead),
 	"POST /api/v1/mdm/package-catalogue/items/{itemId}/assignments":                                              needs(authz.OperationsCreate),
@@ -544,7 +544,7 @@ var routeAuthorityManifest = map[string]routeAuthority{
 	"POST /api/v1/mdm/package-catalogue/items/{itemId}/delivery-retries":                                         needs(authz.OperationsCreate),
 	"POST /api/v1/mdm/package-catalogue/items/{itemId}/script-steps/{stepId}/retry":                              needs(authz.OperationsCreate),
 	"GET /api/v1/mdm/package-catalogue/items/{itemId}/mac-requests":                                              needs(authz.FleetRead),
-	"GET /api/v1/mdm/package-catalogue/items/{itemId}/script-steps/{stepId}/output":                              needs(authz.FleetRead, authz.ScriptsRun), // both rights together
+	"GET /api/v1/mdm/package-catalogue/items/{itemId}/script-steps/{stepId}/output":                              needs(authz.FleetRead, authz.ScriptsRun).withAnyOf(reqAll(authz.FleetRead, authz.ScriptsRun)), // both rights together
 
 	// Managed package self-service (#1573).
 	"GET /api/v1/mdm/package-catalogue/items/{itemId}/self-service-offers":                       needs(authz.FleetRead),
@@ -570,7 +570,7 @@ var routeAuthorityManifest = map[string]routeAuthority{
 	"POST /api/v1/mdm/enrolments/{enrolmentId}/recovery-lock/reveal":                          ownerOnly().withAgentGrant(apitoken.AgentDeviceSecrets),
 	"POST /api/v1/mdm/enrolments/{enrolmentId}/destructive-commands":                          needs(authz.DeviceDestructive),
 	"POST /api/v1/mdm/enrolments/{enrolmentId}/lost-mode":                                     needs(authz.MDMLostModeManage),
-	"POST /api/v1/mdm/enrolments/{enrolmentId}/remote-operations":                             needsWithOwnerAgent(authz.MDMRemoteOperations, authz.DeviceDestructive), // sensitive commands also require step-up; DeviceConfigured uses structural Owner instead
+	"POST /api/v1/mdm/enrolments/{enrolmentId}/remote-operations":                             needsWithOwnerAgent(authz.MDMRemoteOperations, authz.DeviceDestructive).withAnyOf(reqAll(authz.MDMRemoteOperations), reqAll(authz.MDMRemoteOperations, authz.DeviceDestructive), reqPresets(authz.StructuralOwnerPresets())), // sensitive commands also require step-up; DeviceConfigured uses structural Owner instead
 	"POST /api/v1/mdm/enrolments/{enrolmentId}/commands/{commandUuid}/cancel":                 needs(authz.MDMCommandsCancel),
 	"POST /api/v1/mdm/enrolments/{enrolmentId}/commands/cancel-pending":                       needs(authz.MDMCommandsCancel),
 	"POST /api/v1/mdm/enrolments/{enrolmentId}/settings-commands":                             needsWithOwnerAgent(authz.MDMRemoteOperations), // mobile Settings items only; other variants retain structural Owner
@@ -580,20 +580,20 @@ var routeAuthorityManifest = map[string]routeAuthority{
 	"POST /api/v1/mdm/filevault/devices/{deviceChannelId}/recovery-key/rotations":             ownerOnly().withAgentGrant(apitoken.AgentDeviceSecrets),
 	"GET /api/v1/mdm/filevault/enrolments/{enrolmentId}/anomalies":                            needs(authz.OperationsRead),
 	"POST /api/v1/mdm/inventory-queries":                                                      needs(authz.OperationsCreate),
-	"POST /api/v1/mdm/layer-assignments":                                                      needs(authz.OperationsCreate, authz.SoftwareManage), // software.manage for a claim with a profile file; a FileVault layer also needs the fresh native Owner step-up
-	"POST /api/v1/mdm/layer-assignments/group-preview":                                        needs(authz.OperationsCreate),                       // the preview also checks fleet and any referenced groups
-	"POST /api/v1/mdm/layer-assignments/mobile-preview":                                       needs(authz.OperationsCreate),                       // the preview also checks fleet and any referenced groups
+	"POST /api/v1/mdm/layer-assignments":                                                      needs(authz.OperationsCreate, authz.SoftwareManage).withAnyOf(reqAll(authz.OperationsCreate), reqAll(authz.OperationsCreate, authz.SoftwareManage)), // software.manage for a claim with a profile file; a FileVault layer also needs the fresh native Owner step-up
+	"POST /api/v1/mdm/layer-assignments/group-preview":                                        needs(authz.OperationsCreate),                                                                                                                       // the preview also checks fleet and any referenced groups
+	"POST /api/v1/mdm/layer-assignments/mobile-preview":                                       needs(authz.OperationsCreate),                                                                                                                       // the preview also checks fleet and any referenced groups
 	"GET /api/v1/mdm/layer-assignments":                                                       needs(authz.OperationsRead),
 	"GET /api/v1/mdm/layer-assignments/{assignmentId}":                                        needs(authz.OperationsRead),
 	"GET /api/v1/mdm/layer-assignments/{assignmentId}/members":                                needs(authz.OperationsRead),
-	"POST /api/v1/mdm/layer-assignments/{assignmentId}/revisions":                             needs(authz.OperationsCreate, authz.SoftwareManage), // software.manage for a claim with a profile file; a FileVault layer also needs the fresh native Owner step-up
+	"POST /api/v1/mdm/layer-assignments/{assignmentId}/revisions":                             needs(authz.OperationsCreate, authz.SoftwareManage).withAnyOf(reqAll(authz.OperationsCreate), reqAll(authz.OperationsCreate, authz.SoftwareManage)), // software.manage for a claim with a profile file; a FileVault layer also needs the fresh native Owner step-up
 	"GET /api/v1/mdm/layering/composer":                                                       needs(authz.OperationsRead),
 	"PUT /api/v1/mdm/layering/composer":                                                       needs(authz.OperationsCreate),
 	"POST /api/v1/mdm/onboarding/recover":                                                     ownerOnly(),
 	"POST /api/v1/mdm/onboarding/start":                                                       ownerOnly(),
 	"GET /api/v1/mdm/onboarding/status":                                                       ownerOnly().withAgentCapability(authz.OperationsRead),
 	"POST /api/v1/mdm/onboarding/{id}/certificate":                                            ownerOnly(),
-	"POST /api/v1/mdm/profile-editors/custom-preferences":                                     ownerOnly(authz.OperationsCreate, authz.SoftwareManage), // always checks software.manage
+	"POST /api/v1/mdm/profile-editors/custom-preferences":                                     ownerOnly(authz.OperationsCreate, authz.SoftwareManage).withAnyOf(reqPresets(authz.StructuralOwnerPresets(), authz.OperationsCreate, authz.SoftwareManage)), // always checks software.manage
 	"POST /api/v1/mdm/profile-editors/filevault":                                              ownerOnly(authz.OperationsCreate),
 	"GET /api/v1/mdm/profile-editors/filevault/schema":                                        needs(authz.OperationsRead),
 	"GET /api/v1/mdm/profile-editors/filevault/{documentId}":                                  needs(authz.OperationsRead),
@@ -605,9 +605,9 @@ var routeAuthorityManifest = map[string]routeAuthority{
 	"POST /api/v1/mdm/profile-editors/sysext":                                                 ownerOnly(authz.OperationsCreate),
 	"GET /api/v1/mdm/profile-editors/sysext/schema":                                           needs(authz.OperationsRead),
 	"GET /api/v1/mdm/profile-editors/sysext/{documentId}":                                     needs(authz.OperationsRead),
-	"POST /api/v1/mdm/profiles":                                                               needs(authz.OperationsCreate, authz.SoftwareManage), // operations.create; software.manage too for a custom profile
+	"POST /api/v1/mdm/profiles":                                                               needs(authz.OperationsCreate, authz.SoftwareManage).withAnyOf(reqAll(authz.OperationsCreate), reqAll(authz.OperationsCreate, authz.SoftwareManage)), // operations.create; software.manage too for a custom profile
 	"GET /api/v1/mdm/profile-targets/{profileId}":                                             needs(authz.OperationsRead),
-	"POST /api/v1/mdm/profiles/library/{profileId}/revisions":                                 needs(authz.OperationsCreate, authz.SoftwareManage), // always checks software.manage
+	"POST /api/v1/mdm/profiles/library/{profileId}/revisions":                                 needs(authz.OperationsCreate, authz.SoftwareManage).withAnyOf(reqAll(authz.OperationsCreate, authz.SoftwareManage)), // always checks software.manage
 	"GET /api/v1/mdm/profiles/enrolments/{enrolmentId}":                                       needs(authz.OperationsRead),
 	"GET " + mdmAssignmentDownloadPath:                                                        needs(authz.OperationsRead),
 	"GET " + mdmProfileDownloadPath:                                                           needs(authz.OperationsRead),
@@ -618,7 +618,7 @@ var routeAuthorityManifest = map[string]routeAuthority{
 	"GET " + mdmProfileDeliveryIssuesPath:                                                     needs(authz.OperationsRead),
 	"POST " + mdmProfileDeliveryRetryPath:                                                     needs(authz.OperationsCreate),
 	"POST /api/v1/mdm/profiles/removals":                                                      ownerOnly(authz.OperationsCreate),
-	"POST /api/v1/mdm/profiles/restore/{enrolmentId}":                                         ownerOnly(authz.OperationsCreate, authz.SoftwareManage), // always checks software.manage
+	"POST /api/v1/mdm/profiles/restore/{enrolmentId}":                                         ownerOnly(authz.OperationsCreate, authz.SoftwareManage).withAnyOf(reqPresets(authz.StructuralOwnerPresets(), authz.OperationsCreate, authz.SoftwareManage)), // always checks software.manage
 	"GET /api/v1/mdm/uncorrelated-enrolments":                                                 needs(authz.FleetRead),
 	"GET /api/v1/notifications/events":                                                        needs(authz.NotificationsManage),
 	"GET /api/v1/notifications/sinks":                                                         needs(authz.NotificationsManage),
@@ -638,18 +638,18 @@ var routeAuthorityManifest = map[string]routeAuthority{
 	"GET /api/v1/onboarding":                                                                  ownerOnly().withAgentCapability(authz.FleetRead),
 	"POST /api/v1/onboarding/dismiss":                                                         ownerOnly().withAgentCapability(authz.OperationsCreate),
 	"GET /api/v1/openapi.json":                                                                unauthenticated,
-	"POST /api/v1/operation-campaigns":                                                        needs(authz.OperationsCreate, authz.SoftwareManage), // operations.create; software.manage too for an install that adds a new tap
+	"POST /api/v1/operation-campaigns":                                                        needs(authz.OperationsCreate, authz.SoftwareManage).withAnyOf(reqAll(authz.OperationsCreate), reqAll(authz.OperationsCreate, authz.SoftwareManage)), // operations.create; software.manage too for an install that adds a new tap
 	"GET /api/v1/operation-campaigns":                                                         needs(authz.OperationsRead),
 	"GET /api/v1/operation-campaigns/{campaignId}":                                            needs(authz.OperationsRead),
 	"POST /api/v1/operation-campaigns/{campaignId}/cancel":                                    needs(authz.OperationsCancel),
 	"POST /api/v1/operation-campaigns/{campaignId}/promote":                                   needs(authz.OperationsCreate),
 	"GET /api/v1/operation-schedules":                                                         needs(authz.OperationsRead),
-	"POST /api/v1/operation-schedules":                                                        needs(authz.OperationsCreate, authz.SoftwareManage), // operations.create; software.manage too for an install that adds a new tap
+	"POST /api/v1/operation-schedules":                                                        needs(authz.OperationsCreate, authz.SoftwareManage).withAnyOf(reqAll(authz.OperationsCreate), reqAll(authz.OperationsCreate, authz.SoftwareManage)), // operations.create; software.manage too for an install that adds a new tap
 	"GET /api/v1/operation-schedules/{scheduleId}":                                            needs(authz.OperationsRead),
 	"POST /api/v1/operation-schedules/{scheduleId}/cancel":                                    needs(authz.OperationsCancel),
 	"POST /api/v1/operation-schedules/{scheduleId}/maintenance-override":                      needs(authz.OperationsCreate),
 	"GET /api/v1/operations":                                                                  needs(authz.OperationsRead),
-	"POST /api/v1/operations":                                                                 needs(authz.OperationsCreate, authz.SoftwareManage), // operations.create; software.manage too for an install that adds a new tap
+	"POST /api/v1/operations":                                                                 needs(authz.OperationsCreate, authz.SoftwareManage).withAnyOf(reqAll(authz.OperationsCreate), reqAll(authz.OperationsCreate, authz.SoftwareManage)), // operations.create; software.manage too for an install that adds a new tap
 	"GET /api/v1/operations/{operationId}":                                                    needs(authz.OperationsRead),
 	"POST /api/v1/operations/{operationId}/cancel":                                            needs(authz.OperationsCancel),
 	"GET /api/v1/package-taxonomy/packages/{kind}/{identity}":                                 needs(authz.FleetRead),
@@ -700,7 +700,7 @@ var routeAuthorityManifest = map[string]routeAuthority{
 	"POST /api/v1/session/refresh":                                                            browserSessionOnly,
 	"GET /api/v1/system/info":                                                                 unauthenticated,
 	"GET /api/v1/system/nodes":                                                                needs(authz.GovernanceRead),
-	"POST /api/v1/tap-operations":                                                             needs(authz.OperationsCreate, authz.SoftwareManage), // operations.create; software.manage too for a tap that is not set up already
+	"POST /api/v1/tap-operations":                                                             needs(authz.OperationsCreate, authz.SoftwareManage).withAnyOf(reqAll(authz.OperationsCreate), reqAll(authz.OperationsCreate, authz.SoftwareManage)), // operations.create; software.manage too for a tap that is not set up already
 	"GET /api/v1/taps":                                                                        needs(authz.FleetRead),
 	"GET /api/v1/version-locks":                                                               needs(authz.FleetRead),
 	"GET /api/v1/version-locks/assignments":                                                   needs(authz.FleetRead),
@@ -715,12 +715,12 @@ var routeAuthorityManifest = map[string]routeAuthority{
 	"POST /api/v1/scripts/{scriptId}/archive":                                                 needs(authz.ScriptsManage),
 	"PUT /api/v1/scripts/{scriptId}/assignments":                                              needs(authz.ScriptsManage),
 	"GET /api/v1/scripts/{scriptId}/runs":                                                     needs(authz.ScriptsRun),
-	"POST /api/v1/scripts/{scriptId}/runs":                                                    needs(authz.ScriptsRun),
+	"POST /api/v1/scripts/{scriptId}/runs":                                                    needs(authz.ScriptsRun).withAnyOf(reqAll(authz.FleetRead, authz.ScriptsRun), reqAll(authz.FleetRead, authz.ScriptsRun, authz.ScriptsManage)),
 	"GET /api/v1/devices/{deviceId}/script-runs":                                              needs(authz.ScriptsRun),
 	"GET /api/v1/vetted-commands":                                                             needs(authz.CommandsRead),
 	"POST /api/v1/vetted-commands":                                                            needs(authz.VettedCommandsManage),
 	"PUT /api/v1/vetted-commands/{checkId}/groups":                                            needs(authz.VettedCommandsManage),
-	"POST /api/v1/vetted-commands/{checkId}/runs":                                             needs(authz.VettedCommandsRun, authz.CommandsRun),
+	"POST /api/v1/vetted-commands/{checkId}/runs":                                             needs(authz.VettedCommandsRun, authz.CommandsRun).withAnyOf(reqAll(authz.VettedCommandsRun, authz.CommandsRun, authz.CommandsRead)),
 	"POST /api/v1/vetted-commands/{checkId}/schedules/{scheduleId}":                           needs(authz.VettedCommandsManage),
 	"GET /api/v1/vulnerabilities":                                                             needs(authz.VulnerabilitiesRead),
 	"GET /api/v1/vulnerabilities/changes":                                                     needs(authz.VulnerabilitiesRead),

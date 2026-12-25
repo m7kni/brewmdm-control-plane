@@ -50,7 +50,12 @@ func (service *Service) ListCustomRolesForConsole(ctx context.Context, session a
 			if err != nil {
 				return ErrForbidden
 			}
-			held, assigner = principal.Capabilities, principal.Capabilities.Has(authz.AccessMutate)
+			for _, assignment := range principal.Assignments {
+				if assignment.ID != uuid.Nil && !assignment.Limited && assignment.Capabilities.Has(authz.AccessMutate) {
+					held, assigner = assignment.Capabilities, true
+					break
+				}
+			}
 		}
 		rows, err := tx.Query(ctx, `SELECT r.id, r.name, r.revision,
 COALESCE(array_agg(c.capability ORDER BY c.capability) FILTER (WHERE c.capability IS NOT NULL), '{}')

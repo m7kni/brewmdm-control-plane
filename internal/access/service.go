@@ -75,7 +75,14 @@ func (service *Service) SetNativeDisplayName(ctx context.Context, session auth.S
 			}
 			return ErrUnavailable
 		}
-		if principal.Role != authz.Owner {
+		decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, auth.Operation{
+			Key:   "access.users.set-display-name",
+			AnyOf: []auth.Requirement{{Presets: []authz.Role{authz.Owner}, PersonOnly: true}},
+		})
+		if err != nil {
+			return ErrUnavailable
+		}
+		if decision.Result != auth.Permit {
 			return ErrForbidden
 		}
 		var lockedSubjectID uuid.UUID
@@ -150,7 +157,10 @@ func (service *Service) Mutate(ctx context.Context, session auth.Session, subjec
 		} else if err != nil {
 			return ErrUnavailable
 		}
-		actorRole := principal.Role
+		actorRole, _, err := requireGlobalAccessMutate(ctx, tx, session, principal)
+		if err != nil {
+			return err
+		}
 		var subjectRole authz.Role
 		var subjectState string
 		var subjectRemoved bool
@@ -159,7 +169,7 @@ func (service *Service) Mutate(ctx context.Context, session auth.Session, subjec
 		} else if err != nil {
 			return ErrUnavailable
 		}
-		if !principal.Capabilities.Has(authz.AccessMutate) || !authorized(actorRole, subjectRole, actorID == subjectID, action, requestedRole) {
+		if !authorized(actorRole, subjectRole, actorID == subjectID, action, requestedRole) {
 			return ErrForbidden
 		}
 		// Role changes, disable, reinstate and removal are role and credential

@@ -60,7 +60,11 @@ func (service *Service) changeToCustomRole(ctx context.Context, tx pgx.Tx, sessi
 	} else if err != nil {
 		return ErrUnavailable
 	}
-	if !principal.Capabilities.Has(authz.AccessMutate) || !authorized(principal.Role, "", actorID == subjectID, changeToCustomRoleAction, "") {
+	actorRole, actorCaps, err := requireGlobalAccessMutate(ctx, tx, session, principal)
+	if err != nil {
+		return err
+	}
+	if !authorized(actorRole, "", actorID == subjectID, changeToCustomRoleAction, "") {
 		return ErrForbidden
 	}
 	var currentRole authz.Role
@@ -72,11 +76,11 @@ func (service *Service) changeToCustomRole(ctx context.Context, tx pgx.Tx, sessi
 	} else if err != nil {
 		return ErrUnavailable
 	}
-	if !authorized(principal.Role, currentRole, actorID == subjectID, changeToCustomRoleAction, "") {
+	if !authorized(actorRole, currentRole, actorID == subjectID, changeToCustomRoleAction, "") {
 		return ErrForbidden
 	}
 	// Do not ask for a fresh proof for a role the caller cannot assign.
-	roleID, err := lockAssignableCustomRole(ctx, tx, principal, customRoleID)
+	roleID, err := lockAssignableCustomRole(ctx, tx, actorCaps, customRoleID)
 	if err != nil {
 		return err
 	}

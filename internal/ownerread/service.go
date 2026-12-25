@@ -392,19 +392,19 @@ func (service *Service) ListDevices(ctx context.Context, session auth.Session, c
 	if err != nil {
 		return DevicePage{}, ErrInvalidInput
 	}
-	scope, err := newDeviceListScope(ctx, session)
-	if err != nil {
-		return DevicePage{}, err
-	}
 	var result DevicePage
 	err = service.withAuthorizedCapabilities(ctx, session, authz.FleetRead, func(tx pgx.Tx, capabilities authz.CapabilitySet) error {
+		scope, err := resolveDeviceListScope(ctx, tx, session)
+		if err != nil {
+			return err
+		}
 		evaluationState, err := livenessEvaluation(ctx, tx, decoded.Evaluation, decoded.EvaluationSignature)
 		if err != nil {
 			return err
 		}
 		evaluation := evaluationState.Evaluation
 		result.LivenessEvaluation = evaluation
-		rows, err := tx.Query(ctx, `
+		rows, err := tx.Query(ctx, scope.cte("$6", "$7")+`
 			SELECT endpoint.id, endpoint.name, endpoint.placement, endpoint.platform,
 			       endpoint.status,
 			       CASE WHEN endpoint.status = 'active' THEN
@@ -426,7 +426,7 @@ func (service *Service) ListDevices(ctx context.Context, session auth.Session, c
 			LEFT JOIN device_fact_observations AS fact_observation ON fact_observation.id = fact_head.observation_id
 			WHERE endpoint.platform IS NOT NULL
 			  AND ($1::timestamptz IS NULL OR (endpoint.created_at, endpoint.id) < ($1, $2::uuid))
-			  `+scope.filter("$6")+`
+			  `+scope.filter()+`
 			ORDER BY endpoint.created_at DESC, endpoint.id DESC
 			LIMIT $3`, scope.args(decoded.createdAt, decoded.id, service.queryLimit(), capabilities.Has(authz.FleetRingRead), evaluation.StaleCutoff)...)
 		if err != nil {
@@ -482,12 +482,12 @@ func (service *Service) ListDevicesQuery(ctx context.Context, session auth.Sessi
 	if err != nil {
 		return DevicePage{}, ErrInvalidInput
 	}
-	scope, err := newDeviceListScope(ctx, session)
-	if err != nil {
-		return DevicePage{}, err
-	}
 	var result DevicePage
 	err = service.withAuthorizedCapabilities(ctx, session, authz.FleetRead, func(tx pgx.Tx, capabilities authz.CapabilitySet) error {
+		scope, err := resolveDeviceListScope(ctx, tx, session)
+		if err != nil {
+			return err
+		}
 		evaluationState, err := livenessEvaluationWithSignature(ctx, tx, cursor.Evaluation, cursor.EvaluationSignature, func(key []byte) string {
 			return boundListCursorSignature(key, cursor, view)
 		})
@@ -496,7 +496,7 @@ func (service *Service) ListDevicesQuery(ctx context.Context, session auth.Sessi
 		}
 		evaluation := evaluationState.Evaluation
 		result.LivenessEvaluation = evaluation
-		if scope.narrowed && (capabilities.Has(authz.FleetMetadataManage) || capabilities.Has(authz.FleetRingManage)) {
+		if (scope.restricted || devicescope.Narrowed(ctx)) && (capabilities.Has(authz.FleetMetadataManage) || capabilities.Has(authz.FleetRingManage)) {
 			facts, err := secrettarget.AccessFacts(ctx, tx, session.UserID)
 			if err != nil {
 				return ErrUnavailable
@@ -545,7 +545,7 @@ func (service *Service) ListDevicesQuery(ctx context.Context, session auth.Sessi
 		// names. When many devices were created at once, a sort above the joins
 		// can otherwise consume every device after the cursor.
 		endpointSource := "managed_endpoints"
-		if query.Sort == "createdAt" && search == "" && (len(query.Filters) == 0 || (roster && len(query.Filters) == 1)) && !scope.narrowed {
+		if query.Sort == "createdAt" && search == "" && (len(query.Filters) == 0 || (roster && len(query.Filters) == 1)) && !scope.restricted {
 			endpointSource = `(SELECT * FROM managed_endpoints AS endpoint
 				WHERE endpoint.platform IS NOT NULL ` + keyset + `
 				ORDER BY ` + order + ` LIMIT $19)`
@@ -578,7 +578,7 @@ func (service *Service) ListDevicesQuery(ctx context.Context, session auth.Sessi
 		}
 		// Materialise a selected group's current IDs once. A correlated
 		// membership check can walk the entire fleet to fill a short page.
-		rows, err := tx.Query(ctx, `
+		rows, err := tx.Query(ctx, scope.cte("$29", "$30")+`
 			SELECT endpoint.id, endpoint.name, endpoint.placement, endpoint.platform,
 			       endpoint.status,
 			       CASE WHEN endpoint.status = 'active' THEN
@@ -635,7 +635,7 @@ func (service *Service) ListDevicesQuery(ctx context.Context, session auth.Sessi
 			       END = $9
 			  ))
 			  AND ($11::boolean IS NULL OR endpoint.id = ANY($20::uuid[]))
-			  `+scope.filter("$29")+`
+			  `+scope.filter()+`
 			  AND ($12::boolean IS NULL OR (endpoint.status = 'active' AND EXISTS (
 			       SELECT 1
 			       FROM device_homebrew_compliance_state AS dashboard_compliance
@@ -846,47 +846,65 @@ func queueDeviceMetadata(batch *pgx.Batch, devices []Device, ids []uuid.UUID, po
 	})
 }
 
-// deviceListScope filters a device list to a device-group scoped person's
-// devices (#2927) when the HTTP boundary marked the request as narrowed. An
-// unmarked request, every unscoped person and every bearer caller, runs the
-// list unchanged.
+// deviceListScope filters a device list in the service transaction using
+// QualifyForList and a single once-evaluated access_rows CTE, never relying
+// solely on the HTTP narrowed flag.
 type deviceListScope struct {
-	narrowed bool
-	user     uuid.UUID
+	user       uuid.UUID
+	qualified  []uuid.UUID
+	restricted bool
 }
 
-func newDeviceListScope(ctx context.Context, session auth.Session) (deviceListScope, error) {
-	if !devicescope.Narrowed(ctx) {
-		return deviceListScope{}, nil
-	}
-	user, err := canonicalid.Read(session.UserID)
+func resolveDeviceListScope(ctx context.Context, tx pgx.Tx, session auth.Session) (deviceListScope, error) {
+	now, err := store.DatabaseNow(ctx, tx)
 	if err != nil {
 		return deviceListScope{}, ErrUnavailable
 	}
-	return deviceListScope{narrowed: true, user: user}, nil
+	actor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.FleetRead, auth.LockNone)
+	if err != nil {
+		return deviceListScope{}, readAuthorityError(err)
+	}
+	qualified, err := auth.QualifyForList(ctx, tx, actor, auth.CapabilityOperation("ownerread.devices.list", authz.FleetRead))
+	if err != nil {
+		return deviceListScope{}, readAuthorityError(err)
+	}
+	restricted, err := auth.AccessRestricted(ctx, tx, actor, qualified)
+	if err != nil {
+		return deviceListScope{}, ErrUnavailable
+	}
+	return deviceListScope{user: actor.Principal.UserID, qualified: qualified, restricted: restricted}, nil
 }
 
-// filter is the scope predicate on the parameter that args appends last.
-func (scope deviceListScope) filter(parameter string) string {
-	if !scope.narrowed {
-		return ""
-	}
-	return "AND device_scope_admits_endpoint(" + parameter + "::uuid, endpoint.id)"
+// cte evaluates access_rows once outside the device loop.
+func (scope deviceListScope) cte(personParam, idsParam string) string {
+	return `WITH access_scope AS MATERIALIZED (
+		SELECT fleet, group_id
+		FROM public.access_rows(` + personParam + `::uuid, ` + idsParam + `::uuid[], false, NULL::uuid[])
+	) `
+}
+
+// filter checks fleet-wide access or current published group membership via EXISTS.
+func (scope deviceListScope) filter() string {
+	return `AND (
+		EXISTS (SELECT 1 FROM access_scope WHERE fleet)
+		OR EXISTS (
+			SELECT 1
+			FROM access_scope AS scope
+			JOIN device_groups AS scope_group ON scope_group.id = scope.group_id
+			JOIN device_group_memberships AS member
+			  ON member.group_id = scope_group.id AND member.revision = scope_group.current_revision
+			WHERE member.endpoint_id = endpoint.id
+		)
+	)`
 }
 
 // slots is the number of arguments args adds after the list arguments.
 func (scope deviceListScope) slots() int {
-	if !scope.narrowed {
-		return 0
-	}
-	return 1
+	return 2
 }
 
 func (scope deviceListScope) args(values ...any) []any {
-	if !scope.narrowed {
-		return values
-	}
-	return append(values, scope.user)
+	return append(values, scope.user, scope.qualified)
 }
 
 const deviceMetadataSearchSQL = `
@@ -997,6 +1015,25 @@ func (service *Service) Device(ctx context.Context, session auth.Session, device
 	}
 	var result Device
 	err = service.withAuthorizedCapabilities(ctx, session, authz.FleetRead, func(tx pgx.Tx, capabilities authz.CapabilitySet) error {
+		now, err := store.DatabaseNow(ctx, tx)
+		if err != nil {
+			return ErrUnavailable
+		}
+		actor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.FleetRead, auth.LockNone)
+		if err != nil {
+			return readAuthorityError(err)
+		}
+		decision, err := auth.Decide(ctx, tx, actor, auth.CapabilityOperation("ownerread.device", authz.FleetRead),
+			devicescope.Target{Kind: devicescope.TargetEndpoint, ID: id})
+		if err != nil {
+			return ErrUnavailable
+		}
+		if decision.Result == auth.Invisible {
+			return ErrNotFound
+		}
+		if decision.Result != auth.Permit {
+			return ErrForbidden
+		}
 		evaluationState, err := livenessEvaluation(ctx, tx, LivenessEvaluation{}, "")
 		if err != nil {
 			return err
@@ -4146,10 +4183,12 @@ func readCapabilities(ctx context.Context, tx pgx.Tx, session auth.Session, capa
 	if err != nil {
 		return authz.CapabilitySet{}, readAuthorityError(err)
 	}
-	if !principal.Capabilities.Has(capability) {
-		return authz.CapabilitySet{}, ErrForbidden
+	for _, assignment := range principal.Assignments {
+		if assignment.ID != uuid.Nil && assignment.Capabilities.Has(capability) {
+			return assignment.Capabilities, nil
+		}
 	}
-	return principal.Capabilities, nil
+	return authz.CapabilitySet{}, ErrForbidden
 }
 
 func readAuthorityError(err error) error {

@@ -629,7 +629,7 @@ func ruleReader(ctx context.Context, tx pgx.Tx, actor auth.Session, now time.Tim
 	}
 	return func(fact string) bool {
 		capability, ok := factReadCapability(fact)
-		return ok && principal.Capabilities.Has(capability)
+		return ok && principal.HasCompleteCapability(capability)
 	}, nil
 }
 

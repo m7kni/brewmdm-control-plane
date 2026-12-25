@@ -26,6 +26,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	brewcrypto "github.com/m7kni/brewmdm-control-plane/internal/crypto"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	mdmcommand "github.com/m7kni/brewmdm-control-plane/internal/mdm/command"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/configvariable"
@@ -918,11 +919,23 @@ func classifyProfileError(err error) error {
 // RequireAssignmentScope checks the current enrolment under the write
 // transaction's target lock, after any wait since HTTP admission.
 func RequireAssignmentScope(ctx context.Context, tx pgx.Tx, session auth.Session, enrolment uuid.UUID) error {
-	var admitted bool
-	if err := tx.QueryRow(ctx, `SELECT device_scope_admits_enrolment($1,$2)`, mustUUID(session.UserID), enrolment).Scan(&admitted); err != nil {
+	now, err := storepkg.DatabaseNow(ctx, tx)
+	if err != nil {
 		return err
 	}
-	if !admitted {
+	actor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.OperationsCreate, auth.LockNone)
+	if errors.Is(err, auth.ErrSessionUnavailable) {
+		return ErrForbidden
+	}
+	if err != nil {
+		return err
+	}
+	decision, err := auth.Decide(ctx, tx, actor, auth.CapabilityOperation("mdm.profiles.assign", authz.OperationsCreate),
+		devicescope.Target{Kind: devicescope.TargetEnrolment, ID: enrolment})
+	if err != nil {
+		return err
+	}
+	if decision.Result != auth.Permit {
 		return ErrForbidden
 	}
 	return nil
