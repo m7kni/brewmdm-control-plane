@@ -280,13 +280,13 @@ func (s *Service) syncWithSummary(ctx context.Context, forceFull bool, fullInter
 			summary.DevicesSeen = 0
 			summary.ReadbackRowsWritten = 0
 			var prepared bool
-			result, prepared = s.syncOnceDetached(ctx, detached, forceFull || attempt == 1, fullInterval, &summary, &backoff)
+			prepared, result = s.syncOnceDetached(ctx, detached, forceFull || attempt == 1, fullInterval, &summary, &backoff)
 			startedSync = startedSync || prepared
 			if attempt == 0 && summary.Mode == "incremental" && cursorRejected(result) {
 				summary.CursorResetRetry = true
 				continue
 			}
-			if result != nil && startedSync && !Cancelled(ctx) {
+			if result != nil && startedSync {
 				failCtx, failCancel := context.WithTimeout(context.WithoutCancel(ctx), failedAttemptTimeout)
 				_ = detached.recordFailedSyncAttempt(failCtx, s.binding)
 				failCancel()
@@ -317,7 +317,7 @@ func (s *Service) isIncremental(forceFull bool, fullInterval time.Duration, chec
 	maxCursorAge := time.Duration(s.syncLimits.CursorMaxAgeDays) * 24 * time.Hour
 	return !forceFull && !fullDue && checkpoint.Value != "" && !checkpoint.ObservedAt.IsZero() && !checkpoint.ObservedAt.After(now) && now.Sub(checkpoint.ObservedAt) < maxCursorAge
 }
-func (s *Service) syncOnceDetached(ctx context.Context, store detachedSyncStore, forceFull bool, fullInterval time.Duration, summary *SyncSummary, backoff *pageBackoff) (error, bool) {
+func (s *Service) syncOnceDetached(ctx context.Context, store detachedSyncStore, forceFull bool, fullInterval time.Duration, summary *SyncSummary, backoff *pageBackoff) (bool, error) {
 	started := false
 	for restart := 0; restart < maxSyncStateRestarts; restart++ {
 		summary.Pages = 0
@@ -325,7 +325,7 @@ func (s *Service) syncOnceDetached(ctx context.Context, store detachedSyncStore,
 		summary.ReadbackRowsWritten = 0
 		state, err := store.prepareSync(ctx, s.binding)
 		if err != nil {
-			return ErrUnavailable, started
+			return started, ErrUnavailable
 		}
 		started = true
 		incremental := s.isIncremental(forceFull, fullInterval, state.cursor, state.lastFullSync)
@@ -355,7 +355,7 @@ func (s *Service) syncOnceDetached(ctx context.Context, store detachedSyncStore,
 			}
 			p, err := s.readPage(ctx, step, fetchPage, cursor, backoff)
 			if err != nil {
-				return err, started
+				return started, err
 			}
 			summary.Pages++
 			devices, next, until, more := p.Snapshot()
@@ -369,13 +369,13 @@ func (s *Service) syncOnceDetached(ctx context.Context, store detachedSyncStore,
 				break
 			}
 			if seen[next] {
-				return ErrPageBound, started
+				return started, ErrPageBound
 			}
 			seen[next] = true
 			cursor = next
 		}
 		if !completed {
-			return ErrPageBound, started
+			return started, ErrPageBound
 		}
 		readbacks, err := store.commitSync(ctx, state, !incremental, pages, finalCursor)
 		if errors.Is(err, errSyncStateChanged) {
@@ -383,12 +383,12 @@ func (s *Service) syncOnceDetached(ctx context.Context, store detachedSyncStore,
 			continue
 		}
 		if err != nil {
-			return ErrUnavailable, started
+			return started, ErrUnavailable
 		}
 		summary.ReadbackRowsWritten = readbacks
-		return nil, started
+		return started, nil
 	}
-	return ErrUnavailable, started
+	return started, ErrUnavailable
 }
 func (s *Service) syncOnce(ctx context.Context, forceFull bool, fullInterval time.Duration, summary *SyncSummary, backoff *pageBackoff) error {
 	tx, err := s.store.BeginSync(ctx, s.binding)

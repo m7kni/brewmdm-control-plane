@@ -462,3 +462,88 @@ func TestTwoNodesSyncingSameServerApplyEachChangeOnce(t *testing.T) {
 		t.Fatalf("bridge assignment invalidated after two-node sync: receipt=%q err=%v", got.ReceiptID, err)
 	}
 }
+
+// Cancelling a started sync while Apple holds a page must still persist a
+// durable failed attempt so stale bridge evidence is invalidated; a context
+// cancelled before sync state is read must create neither state nor attempt.
+func TestADESyncCancellationRecordsDurableAttempt(t *testing.T) {
+	t.Parallel()
+	h, store := database(t)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	b := Binding{"server", "v1"}
+	seedRegistrationAssignment(ctx, t, store, b)
+
+	var beforeAttempts int
+	if err := h.ApplicationPool().QueryRow(ctx, `SELECT count(*) FROM mdm_ade_sync_attempts WHERE server_id=$1 AND credential_version=$2`, b.ServerID, b.CredentialVersion).Scan(&beforeAttempts); err != nil {
+		t.Fatal(err)
+	}
+
+	pageEntered := make(chan struct{})
+	var enterOnce sync.Once
+	s, err := New(wireClient(t, func(r *http.Request) (*http.Response, error) {
+		enterOnce.Do(func() { close(pageEntered) })
+		<-r.Context().Done()
+		return nil, r.Context().Err()
+	}), store, b, "https://control.example.invalid")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.now = func() time.Time { return fixtureNow }
+
+	syncCtx, stopSync := context.WithCancel(ctx)
+	defer stopSync()
+	syncDone := make(chan error, 1)
+	go func() {
+		_, err := s.SyncWithSummary(syncCtx)
+		syncDone <- err
+	}()
+	select {
+	case <-pageEntered:
+	case err := <-syncDone:
+		t.Fatalf("sync exited before Apple request: %v", err)
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	stopSync()
+	if err := <-syncDone; err == nil {
+		t.Fatal("cancelled sync unexpectedly succeeded")
+	}
+
+	var afterAttempts int
+	if err := h.ApplicationPool().QueryRow(ctx, `SELECT count(*) FROM mdm_ade_sync_attempts WHERE server_id=$1 AND credential_version=$2`, b.ServerID, b.CredentialVersion).Scan(&afterAttempts); err != nil {
+		t.Fatal(err)
+	}
+	if afterAttempts != beforeAttempts+1 {
+		t.Fatalf("attempts after mid-fetch cancel = %d, want %d", afterAttempts, beforeAttempts+1)
+	}
+	var saved string
+	if err := h.ApplicationPool().QueryRow(ctx, `SELECT cursor_value FROM mdm_ade_sync_state WHERE server_id=$1`, b.ServerID).Scan(&saved); err != nil || saved != "CHECKPOINT" {
+		t.Fatalf("cursor changed on cancelled sync: %q err=%v", saved, err)
+	}
+	tx, err := h.ApplicationPool().BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	if _, err := ReadBridgeAssignment(ctx, tx, b, "A", "profile"); !errors.Is(err, ErrBridgeAssignmentUnproven) {
+		t.Fatalf("cancelled started sync did not invalidate stale bridge assignment: %v", err)
+	}
+
+	// Pre-cancelled context must fail before starting and create no rows.
+	preCancelled, stopPre := context.WithCancel(ctx)
+	stopPre()
+	preSvc, err := New(wireClient(t, func(*http.Request) (*http.Response, error) {
+		return nil, errors.New("unexpected provider call on pre-cancelled context")
+	}), store, Binding{"pre-cancelled-server", "v1"}, "https://control.example.invalid")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := preSvc.SyncWithSummary(preCancelled); err == nil {
+		t.Fatal("pre-cancelled sync unexpectedly succeeded")
+	}
+	var orphan bool
+	if err := h.ApplicationPool().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM mdm_ade_sync_state WHERE server_id='pre-cancelled-server') OR EXISTS(SELECT 1 FROM mdm_ade_sync_attempts WHERE server_id='pre-cancelled-server')`).Scan(&orphan); err != nil || orphan {
+		t.Fatalf("pre-cancelled sync created state or attempt: orphan=%v err=%v", orphan, err)
+	}
+}

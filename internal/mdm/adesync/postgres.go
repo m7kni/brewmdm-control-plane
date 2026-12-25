@@ -245,43 +245,24 @@ func encodeDevices(dst []encodedDevice, devices []ade.Device, until time.Time) (
 
 func applyEncodedDevices(ctx context.Context, tx pgx.Tx, serverID, receiptID string, devices []encodedDevice) (int64, error) {
 	var readbackRows int64
-	const chunkSize = 500
-	for start := 0; start < len(devices); start += chunkSize {
-		end := min(start+chunkSize, len(devices))
-		var batch pgx.Batch
-		for _, d := range devices[start:end] {
-			if d.device.OpType != nil && d.device.OpDate != nil {
-				// The duplicate operation identity is exact UTC nanoseconds. The later
-				// appearance replaces its document, including across pages and sync runs.
-				batch.Queue(`INSERT INTO mdm_ade_device_operations(server_id,serial_number,op_type,op_date,document) VALUES($1,$2,$3,$4,$5) ON CONFLICT(server_id,serial_number,op_type,op_date) DO UPDATE SET document=EXCLUDED.document`, serverID, d.device.SerialNumber, string(*d.device.OpType), d.effective.UTC().Format(time.RFC3339Nano), d.raw)
-			}
-			batch.Queue(`INSERT INTO mdm_ade_bridge_observations(receipt_id,serial_number,deleted,profile_uuid,profile_status) VALUES($1,$2,$3,$4,$5)`, receiptID, d.device.SerialNumber, d.deleted, d.device.ProfileUUID, d.device.ProfileStatus)
-			// Chronology, not page order, chooses the serial projection. Equal dates
-			// intentionally accept the latest appearance (including a corrected repeat).
-			batch.Queue(`WITH applied AS (INSERT INTO mdm_ade_devices(server_id,serial_number,document,effective_second,effective_nanosecond,deleted) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(server_id,serial_number) DO UPDATE SET document=EXCLUDED.document,effective_second=EXCLUDED.effective_second,effective_nanosecond=EXCLUDED.effective_nanosecond,deleted=EXCLUDED.deleted WHERE (EXCLUDED.effective_second,EXCLUDED.effective_nanosecond)>=(mdm_ade_devices.effective_second,mdm_ade_devices.effective_nanosecond) RETURNING server_id,serial_number) INSERT INTO mdm_ade_bridge_readbacks(server_id,serial_number,receipt_id) SELECT server_id,serial_number,$7::uuid FROM applied ON CONFLICT(server_id,serial_number) DO UPDATE SET receipt_id=EXCLUDED.receipt_id`, serverID, d.device.SerialNumber, d.raw, d.effective.Unix(), d.effective.Nanosecond(), d.deleted, receiptID)
-		}
-		br := tx.SendBatch(ctx, &batch)
-		for _, d := range devices[start:end] {
-			if d.device.OpType != nil && d.device.OpDate != nil {
-				if _, err := br.Exec(); err != nil {
-					_ = br.Close()
-					return 0, ErrUnavailable
-				}
-			}
-			if _, err := br.Exec(); err != nil {
-				_ = br.Close()
+	for _, d := range devices {
+		if d.device.OpType != nil && d.device.OpDate != nil {
+			// The duplicate operation identity is exact UTC nanoseconds. The later
+			// appearance replaces its document, including across pages and sync runs.
+			if _, err := tx.Exec(ctx, `INSERT INTO mdm_ade_device_operations(server_id,serial_number,op_type,op_date,document) VALUES($1,$2,$3,$4,$5) ON CONFLICT(server_id,serial_number,op_type,op_date) DO UPDATE SET document=EXCLUDED.document`, serverID, d.device.SerialNumber, string(*d.device.OpType), d.effective.UTC().Format(time.RFC3339Nano), d.raw); err != nil {
 				return 0, ErrUnavailable
 			}
-			tag, err := br.Exec()
-			if err != nil {
-				_ = br.Close()
-				return 0, ErrUnavailable
-			}
-			readbackRows += tag.RowsAffected()
 		}
-		if err := br.Close(); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO mdm_ade_bridge_observations(receipt_id,serial_number,deleted,profile_uuid,profile_status) VALUES($1,$2,$3,$4,$5)`, receiptID, d.device.SerialNumber, d.deleted, d.device.ProfileUUID, d.device.ProfileStatus); err != nil {
 			return 0, ErrUnavailable
 		}
+		// Chronology, not page order, chooses the serial projection. Equal dates
+		// intentionally accept the latest appearance (including a corrected repeat).
+		tag, err := tx.Exec(ctx, `WITH applied AS (INSERT INTO mdm_ade_devices(server_id,serial_number,document,effective_second,effective_nanosecond,deleted) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(server_id,serial_number) DO UPDATE SET document=EXCLUDED.document,effective_second=EXCLUDED.effective_second,effective_nanosecond=EXCLUDED.effective_nanosecond,deleted=EXCLUDED.deleted WHERE (EXCLUDED.effective_second,EXCLUDED.effective_nanosecond)>=(mdm_ade_devices.effective_second,mdm_ade_devices.effective_nanosecond) RETURNING server_id,serial_number) INSERT INTO mdm_ade_bridge_readbacks(server_id,serial_number,receipt_id) SELECT server_id,serial_number,$7::uuid FROM applied ON CONFLICT(server_id,serial_number) DO UPDATE SET receipt_id=EXCLUDED.receipt_id`, serverID, d.device.SerialNumber, d.raw, d.effective.Unix(), d.effective.Nanosecond(), d.deleted, receiptID)
+		if err != nil {
+			return 0, ErrUnavailable
+		}
+		readbackRows += tag.RowsAffected()
 	}
 	return readbackRows, nil
 }
