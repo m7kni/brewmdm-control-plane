@@ -850,15 +850,14 @@ func (engine *PostgresEngine) status(ctx context.Context, input statusIngestion)
 			if conflicted {
 				replay = modelState.LastAppliedReportID.Valid && reportID.Valid && modelState.LastAppliedReportID.Bytes == reportID.Bytes
 			}
-			observedAtValue, err := queries.GetMDMDeclarationStatusObservedAt(ctx)
+			observedAt, err := queries.GetMDMDeclarationStatusObservedAt(ctx)
 			if err != nil {
 				return err
 			}
-			observedAtTime, ok := observedAtValue.(time.Time)
-			if !ok {
-				return errors.New("declarative status observation time has an invalid type")
+			if !observedAt.Valid {
+				return errors.New("declarative status observation time is missing")
 			}
-			observedAt := pgtype.Timestamptz{Time: observedAtTime, Valid: true}
+			observedAtTime := observedAt.Time
 			manifestRecomputeFailed, capabilitiesObserved := false, false
 			// Typed items outside the target's permitted set join the report's
 			// dropped tally; their names and values are not logged.
