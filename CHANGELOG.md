@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.1.1](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.0...v0.1.1) (2026-12-25)
+
+
+### Bug Fixes
+
+* **console:** keep every letter typed in search fields ([#115](https://github.com/m7kni/brewmdm-control-plane/issues/115)) ([395c6d8](https://github.com/m7kni/brewmdm-control-plane/commit/395c6d88a2ae0de219b88d13b517ff8c4763ab44))
+* **deps:** update module github.com/dlclark/regexp2/v2 to v2.16.2 ([#117](https://github.com/m7kni/brewmdm-control-plane/issues/117)) ([5ce78ff](https://github.com/m7kni/brewmdm-control-plane/commit/5ce78ffb17594727427020f2bb7a9e1ed1113f66))
+* **deps:** update module github.com/jackc/pgx/v5 to v5.14.0 ([#124](https://github.com/m7kni/brewmdm-control-plane/issues/124)) ([ad31b38](https://github.com/m7kni/brewmdm-control-plane/commit/ad31b388fef358ffd703e8658863d78deb168856))
+
 ## 0.1.0 (2026-12-24)
 
 
