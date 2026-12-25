@@ -32,7 +32,9 @@ const {
 )
 const {
   createCustomAttributes,
+  deviceAttributeObservations,
   importCustomAttributeValues,
+  listCustomAttributes,
   writeCustomAttributeValue,
 } = await server.ssrLoadModule(
   '/src/features/custom-attributes/custom-attributes-api.ts',
@@ -199,6 +201,51 @@ test('the CSV import sends quoted cells unchanged to the protected import route'
       'fixture',
       { csv },
     ])
+  } finally {
+    globalThis.fetch = realFetch
+    if (hadDocument) globalThis.document = realDocument
+    else delete globalThis.document
+  }
+})
+
+test('custom attributes reads keep Accept, CSRF, credentials, cache and signal options', async () => {
+  const calls = []
+  const realFetch = globalThis.fetch
+  const hadDocument = 'document' in globalThis
+  const realDocument = globalThis.document
+  globalThis.document = { cookie: '__Host-brewmdm-csrf=fixture' }
+  globalThis.fetch = async (path, init) => {
+    calls.push({ path, init })
+    return new Response(
+      JSON.stringify({
+        definitions: {
+          revision: 1,
+          issuedAt: '2026-01-01T00:00:00Z',
+          definitions: [],
+        },
+        values: [],
+      }),
+      { status: 200 },
+    )
+  }
+  try {
+    const controller = new AbortController()
+    await listCustomAttributes()
+    await deviceAttributeObservations(
+      '11111111-1111-4111-8111-111111111111',
+      controller.signal,
+    )
+    assert.equal(calls.length, 2)
+    for (const call of calls) {
+      assert.equal(call.init.method, undefined)
+      assert.equal(call.init.credentials, 'same-origin')
+      assert.equal(call.init.cache, undefined)
+      assert.deepEqual(call.init.headers, {
+        Accept: 'application/json',
+        'X-CSRF-Token': 'fixture',
+      })
+    }
+    assert.equal(calls[1].init.signal, controller.signal)
   } finally {
     globalThis.fetch = realFetch
     if (hadDocument) globalThis.document = realDocument

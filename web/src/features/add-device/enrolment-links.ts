@@ -1,7 +1,7 @@
 import limits from '../../../../internal/mdm/enrolmentlife/link-limits.v1.json' with { type: 'json' }
+import { apiRequest } from '../../lib/api-request'
 import { ConsoleAPIError } from '../../lib/console-api-error'
 import { consoleHref } from '../../lib/console-links'
-import { readCSRFCookie } from '../../lib/session-elevation'
 
 const resource = '/api/v1/mdm/enrolment-links'
 export const enrolmentLinksHref = `${consoleHref('mdm-enrolments')}?view=links`
@@ -234,38 +234,26 @@ export function enrolmentLinkFailure(
     : 'Revocation was not confirmed. Refresh the list and try again.'
 }
 
-async function request(
-  path: string,
-  mutation?: { readonly body: string; readonly key: string },
-) {
-  const csrf = readCSRFCookie(document.cookie)
-  if (csrf === null) throw ConsoleAPIError.fromHTTPStatus(401)
-  const headers = new Headers({ 'X-CSRF-Token': csrf })
-  if (mutation !== undefined) {
-    headers.set('Content-Type', 'application/json')
-    headers.set('Idempotency-Key', mutation.key)
-  }
-  const response = await fetch(path, {
-    credentials: 'same-origin',
-    cache: 'no-store',
-    headers,
-    ...(mutation === undefined ? {} : { method: 'POST', body: mutation.body }),
-  })
-  if (!response.ok) throw ConsoleAPIError.fromHTTPStatus(response.status)
-  return response
-}
-
 export async function listEnrolmentLinks(after: string | null) {
-  const response = await request(
+  const response = await apiRequest(
     after === null
       ? resource
       : `${resource}?after=${encodeURIComponent(after)}`,
+    { cache: 'no-store' },
   )
   return parseEnrolmentLinkPage(await response.json())
 }
 
 export async function createEnrolmentLink(body: string, key: string) {
-  const response = await request(resource, { body, key })
+  const response = await apiRequest(resource, {
+    method: 'POST',
+    cache: 'no-store',
+    headers: {
+      'Content-Type': 'application/json',
+      'Idempotency-Key': key,
+    },
+    body,
+  })
   const { link, shareUrl } = object(await response.json())
   const parsed = parseLink(link)
   if (shareUrl === null && response.status === 200)
@@ -286,8 +274,13 @@ export async function createEnrolmentLink(body: string, key: string) {
 }
 
 export async function revokeEnrolmentLink(link: EnrolmentLink) {
-  await request(`${resource}/${encodeURIComponent(link.id)}/revoke`, {
+  await apiRequest(`${resource}/${encodeURIComponent(link.id)}/revoke`, {
+    method: 'POST',
+    cache: 'no-store',
+    headers: {
+      'Content-Type': 'application/json',
+      'Idempotency-Key': crypto.randomUUID(),
+    },
     body: '{}',
-    key: crypto.randomUUID(),
   })
 }
