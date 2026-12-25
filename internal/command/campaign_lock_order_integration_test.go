@@ -185,7 +185,7 @@ func TestNextOfferReleasesCampaignLockBeforeSecondCampaign(t *testing.T) {
 		firstCampaign := seedCampaignForOperation(ctx, t, harness, ownerID, first.Request.OperationID, "homebrew-install", "homebrew/core/sl", []string{device.endpointID})
 		_ = seedCampaignForOperation(ctx, t, harness, ownerID, second.Request.OperationID, "homebrew-install", "homebrew/core/sl", []string{device.endpointID})
 
-		if _, err := harness.AdminPool().Exec(ctx, `UPDATE operations SET expires_at=clock_timestamp()-interval '1 minute' WHERE id=$1`, first.Request.OperationID); err != nil {
+		if _, err := harness.AdminPool().Exec(ctx, `UPDATE operations SET created_at=clock_timestamp()-interval '2 minutes',expires_at=clock_timestamp()-interval '1 minute' WHERE id=$1`, first.Request.OperationID); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := harness.AdminPool().Exec(ctx, `UPDATE operation_targets SET next_eligible_at=clock_timestamp()-interval '2 minutes' WHERE operation_id=$1 AND endpoint_id=$2`, first.Request.OperationID, device.endpointID); err != nil {
@@ -231,7 +231,7 @@ func TestNextOfferReleasesCampaignLockBeforeSecondCampaign(t *testing.T) {
 			t.Fatal("NextOffer still held the first campaign row lock while locking the second campaign")
 		}
 		if got.err != nil || got.offer.OperationID != second.Request.OperationID {
-			t.Fatalf("NextOffer = %+v, want offer for %s", got, second.Request.OperationID)
+			t.Fatalf("NextOffer offer=%s err=%v, want offer for %s", got.offer.OperationID, got.err, second.Request.OperationID)
 		}
 		var firstState string
 		if err := harness.ApplicationPool().QueryRow(ctx, `SELECT state FROM operation_targets WHERE operation_id=$1 AND endpoint_id=$2`, first.Request.OperationID, device.endpointID).Scan(&firstState); err != nil || firstState != "expired" {
@@ -250,16 +250,18 @@ func TestNextOfferReleasesCampaignLockBeforeSecondCampaign(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		second, err := f.create(ctx, ceilingUpgrade, "formula", "homebrew/core/wget")
+		// An uninstall is never held by version ceilings, while any outdated
+		// capped formula holds back every install or upgrade.
+		second, err := f.create(ctx, ceilingUninstall, "formula", "homebrew/core/wget")
 		if err != nil {
 			t.Fatal(err)
 		}
 		firstCampaign := seedCampaignForOperation(ctx, t, f.harness, f.ownerID, first.Request.OperationID, "homebrew-upgrade", ceilingCurl, []string{f.endpoint.endpointID})
-		_ = seedCampaignForOperation(ctx, t, f.harness, f.ownerID, second.Request.OperationID, "homebrew-upgrade", "homebrew/core/wget", []string{f.endpoint.endpointID})
+		_ = seedCampaignForOperation(ctx, t, f.harness, f.ownerID, second.Request.OperationID, "homebrew-uninstall", "homebrew/core/wget", []string{f.endpoint.endpointID})
 
 		f.exec(ctx, t, `UPDATE operation_targets SET next_eligible_at=clock_timestamp()-interval '2 minutes' WHERE operation_id=$1 AND endpoint_id=$2`, first.Request.OperationID, f.endpoint.endpointID)
 		f.exec(ctx, t, `UPDATE operation_targets SET next_eligible_at=clock_timestamp()-interval '1 minute' WHERE operation_id=$1 AND endpoint_id=$2`, second.Request.OperationID, f.endpoint.endpointID)
-		// Activate a ceiling that holds curl back (8.5 > 8.4) while admitting wget.
+		// Activate a ceiling that holds curl back (8.5 > 8.4) while admitting the uninstall.
 		f.policy(ctx, t, formulaCeiling(ceilingCurl, "8.4"))
 
 		// NextOffer locks campaign 1 before checking curl's ceiling (hit 1),
@@ -296,7 +298,7 @@ func TestNextOfferReleasesCampaignLockBeforeSecondCampaign(t *testing.T) {
 			t.Fatal("NextOffer still held the first campaign row lock after failing its target on a version ceiling")
 		}
 		if got.err != nil || got.offer.OperationID != second.Request.OperationID {
-			t.Fatalf("NextOffer = %+v, want offer for %s", got, second.Request.OperationID)
+			t.Fatalf("NextOffer offer=%s err=%v, want offer for %s", got.offer.OperationID, got.err, second.Request.OperationID)
 		}
 		state, disposition := f.target(ctx, t, first.Request.OperationID)
 		if state != "failed" || disposition != "policy-changed" {
@@ -343,7 +345,7 @@ func TestNextOfferTwoDevicesTwoCampaignsNoDeadlock(t *testing.T) {
 	_ = seedCampaignForOperation(ctx, t, harness, ownerID, op1.Request.OperationID, "homebrew-install", "homebrew/core/sl", targets)
 	_ = seedCampaignForOperation(ctx, t, harness, ownerID, op2.Request.OperationID, "homebrew-install", "homebrew/core/sl", targets)
 
-	if _, err := harness.AdminPool().Exec(ctx, `UPDATE operations SET expires_at=clock_timestamp()-interval '1 minute' WHERE id IN ($1,$2)`, op1.Request.OperationID, op2.Request.OperationID); err != nil {
+	if _, err := harness.AdminPool().Exec(ctx, `UPDATE operations SET created_at=clock_timestamp()-interval '2 minutes',expires_at=clock_timestamp()-interval '1 minute' WHERE id IN ($1,$2)`, op1.Request.OperationID, op2.Request.OperationID); err != nil {
 		t.Fatal(err)
 	}
 	// devA visits op1 then op2; devB visits op2 then op1.
