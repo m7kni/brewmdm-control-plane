@@ -159,7 +159,12 @@ export function ProfileDuplicateBuilder({
           {enrolmentId === '' ? null : draft.kind === 'pppc' ? (
             <PPPCEditor key={enrolmentId} {...editor} copy={draft.copy} />
           ) : draft.kind === 'filevault' ? (
-            <FileVaultEditor key={enrolmentId} {...editor} copy={draft.copy} />
+            <FileVaultEditor
+              key={enrolmentId}
+              {...editor}
+              onAnomalyResolved={async () => {}}
+              copy={draft.copy}
+            />
           ) : (
             <SystemExtensionsEditor
               key={enrolmentId}

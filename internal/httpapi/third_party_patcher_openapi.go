@@ -195,9 +195,9 @@ func addThirdPartyPatcherOpenAPI(document map[string]any) {
 	for _, domain := range command.HostedInstallErrorDomains() {
 		errorDomains = append(errorDomains, domain)
 	}
-	macRequired := []string{"enrolmentId", "state", "contentSha256", "rolloutState", "rolloutReason", "rolloutFailure", "observedInstallation", "installedBuild", "patcherLeftBehind", "definitionFiles", "definitionFilesObservedAt", "definitionFilesCurrent"}
+	macRequired := []string{"enrolmentId", "deviceName", "state", "contentSha256", "rolloutState", "rolloutReason", "rolloutFailure", "observedInstallation", "installedBuild", "patcherLeftBehind", "definitionFiles", "definitionFilesObservedAt", "definitionFilesCurrent"}
 	macProperties := map[string]any{
-		"enrolmentId": uuidText, "state": text, "contentSha256": text,
+		"enrolmentId": uuidText, "deviceName": text, "state": text, "contentSha256": text,
 		"rolloutState":  map[string]any{"type": "string", "enum": []string{"", "held", "unassigned", "eligible", "withdrawal-pending", "withdrawn"}},
 		"rolloutReason": text, "observedInstallation": map[string]any{"type": "string", "enum": []string{"", "unknown", "absent", "managed", "independent"}}, "installedBuild": text,
 		"rolloutFailure": map[string]any{"oneOf": []any{closedOpenAPIObject([]string{"domain", "code", "reason", "at"}, map[string]any{

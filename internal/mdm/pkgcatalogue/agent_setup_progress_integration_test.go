@@ -1,9 +1,12 @@
 package pkgcatalogue_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +21,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/httpapi"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/setupprogress"
+	"github.com/m7kni/brewmdm-control-plane/internal/obs"
 )
 
 type setupProgressReady struct{}
@@ -150,4 +154,46 @@ func TestAgentSetupProgressReadsOnlyTheCurrentEnrolledMac(t *testing.T) {
 	}
 	f.exec(t, `UPDATE device_sessions SET status='revoked', revoked_at=clock_timestamp() WHERE token_digest=$1`, replacementDigest)
 	refused(read(replacement, ""), http.StatusUnauthorized)
+}
+
+func TestAgentSetupProgressReadIsLockFreeUnderConcurrentSessionUpdates(t *testing.T) {
+	t.Parallel()
+	f := newSetupFixture(t)
+	e := f.mac(t, 8191)
+	digest, device := f.silentMac(t, e)
+
+	updater, err := f.h.ApplicationPool().Begin(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = updater.Rollback(context.Background()) }()
+	if _, err := updater.Exec(f.ctx, `UPDATE device_sessions SET last_seen_at=last_seen_at+interval '1 second' WHERE device_id=$1`, device); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := updater.Exec(f.ctx, `SELECT 1 FROM managed_endpoints WHERE id=$1 FOR UPDATE`, device); err != nil {
+		t.Fatal(err)
+	}
+
+	readCtx, cancel := context.WithTimeout(f.ctx, 2*time.Second)
+	defer cancel()
+	progress, err := f.setup.ForAgentSession(readCtx, digest)
+	if err != nil || len(progress.Tasks) != len(setupprogress.TaskNames()) {
+		t.Fatalf("ForAgentSession while writer held locks = (%d tasks, %v), want lock-free read", len(progress.Tasks), err)
+	}
+	if err := updater.Commit(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.setup.ForAgentSession(f.ctx, digest); err != nil {
+		t.Fatalf("ForAgentSession after commit = %v", err)
+	}
+
+	f.exec(t, `UPDATE device_sessions SET status='revoked', revoked_at=clock_timestamp() WHERE token_digest=$1`, digest)
+	var logs bytes.Buffer
+	logCtx := obs.WithLogger(f.ctx, slog.New(slog.NewJSONHandler(&logs, nil)))
+	if _, err := f.setup.ForAgentSession(logCtx, digest); !errors.Is(err, setupprogress.ErrForbidden) {
+		t.Fatalf("revoked session = %v, want ErrForbidden", err)
+	}
+	if strings.Contains(logs.String(), string(obs.EventTransactionFailed)) || logs.Len() != 0 {
+		t.Fatalf("expected rollback logged store failure: %s", logs.String())
+	}
 }

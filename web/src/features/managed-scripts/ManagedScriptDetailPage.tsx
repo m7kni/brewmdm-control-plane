@@ -996,7 +996,17 @@ function ScriptDetail({
         <ScriptRunsPanel
           scope={{ kind: 'script', scriptId: script.id }}
           client={client}
+          script={
+            archived
+              ? { ...script, archivedAt: script.archivedAt ?? 'archived' }
+              : script
+          }
+          canRun={runnable}
           refreshToken={runsRefresh}
+          onQueued={(message, requests) => {
+            setReceipts(requests)
+            setNotice(message)
+          }}
         />
 
         <CreateDialog

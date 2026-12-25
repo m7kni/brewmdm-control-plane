@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -42,6 +43,7 @@ import {
   type BuilderType,
 } from '../mdm-declarations/builder-api'
 import * as cohort from '../mdm-cohorts/cohort-api'
+import { FileVaultEditor } from '../mdm-profiles/FileVaultEditor'
 import { PPPCEditor } from '../mdm-profiles/PPPCEditor'
 import {
   listDeclarationAssignments,
@@ -177,6 +179,11 @@ import {
   osFloors,
 } from './schema-facts'
 
+import {
+  fileVaultPayloadType,
+  macStarters,
+  type ConfigurationStarter,
+} from './starters'
 import {
   configurationTypeLabel,
   taskName,
@@ -519,6 +526,8 @@ export function Picker({
   types,
   onPick,
   onPPPC,
+  onFileVault,
+  onStarter,
   view,
   onViewChange,
   canImport = true,
@@ -529,6 +538,8 @@ export function Picker({
   readonly types: readonly BuilderSummary[] | 'failed' | null
   readonly onPick: (type: BuilderSummary) => void
   readonly onPPPC: (type: BuilderSummary) => void
+  readonly onFileVault?: (type: BuilderSummary) => void
+  readonly onStarter?: (starter: ConfigurationStarter) => void
   readonly view: PickerView
   readonly onViewChange: (view: PickerView) => void
 }) {
@@ -606,6 +617,42 @@ export function Picker({
       : []
   return (
     <div className="flex flex-col gap-3 px-6 py-4">
+      {needle === '' ? (
+        <section
+          aria-labelledby="builder-starters"
+          className="flex flex-col gap-2 border-b border-border pb-4"
+        >
+          <div>
+            <h2 id="builder-starters" className="m-0 text-sm font-semibold">
+              Starting points
+            </h2>
+            <p className="m-0 text-sm text-ink-muted">
+              Open a reviewed Mac starting configuration in the editor before
+              saving or assigning it.
+            </p>
+          </div>
+          <div className="grid gap-3 md:grid-cols-2">
+            {macStarters.map((starter) => (
+              <div
+                key={starter.id}
+                className="flex flex-col items-start gap-1 border border-border p-3"
+              >
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => onStarter?.(starter)}
+                >
+                  {starter.title}
+                </Button>
+                <p className="m-0 text-sm text-ink-muted">{starter.summary}</p>
+                <code className="text-xs text-ink-muted">
+                  {starter.payloadType}
+                </code>
+              </div>
+            ))}
+          </div>
+        </section>
+      ) : null}
       <div className="flex flex-wrap items-center gap-3">
         <label htmlFor="builder-type-search">Search types</label>
         <Input
@@ -673,7 +720,10 @@ export function Picker({
                       onClick={() =>
                         t.payloadType === pppcPayloadType
                           ? onPPPC(t)
-                          : onPick(t)
+                          : t.payloadType === fileVaultPayloadType &&
+                              onFileVault !== undefined
+                            ? onFileVault(t)
+                            : onPick(t)
                       }
                     >
                       {taskName(t) === undefined
@@ -961,6 +1011,8 @@ function BuilderWorkspace({
   })
   const [type, setType] = useState<BuilderType | null>(null)
   const [pppc, setPPPC] = useState(false)
+  const [fileVault, setFileVault] = useState(false)
+  const [editorSaved, setEditorSaved] = useState(false)
   const [payload, setPayload] = useState<Record<string, unknown>>({})
   const [loaded, setLoaded] = useState<Record<string, unknown>>({})
   const [identifier, setIdentifier] = useState('')
@@ -1241,6 +1293,11 @@ function BuilderWorkspace({
     return () => controller.abort()
   }, [duplicateId])
 
+  const handleEditorSaved = useCallback(() => {
+    flushSync(() => setEditorSaved(true))
+    navigate('/library')
+  }, [navigate])
+
   const dataAsset = type?.payloadType === dataAssetType
   const publicAsset = dataAsset && isPublicDataAsset(payload)
   const incompletePublicAsset = publicAsset && !publicDataAssetReady(payload)
@@ -1259,6 +1316,8 @@ function BuilderWorkspace({
   const dirty =
     step !== 'pick' &&
     type !== null &&
+    !pppc &&
+    !editorSaved &&
     !busy &&
     (stagedRelay !== null || payloadDirty)
   useUnsavedChanges(
@@ -1279,9 +1338,21 @@ function BuilderWorkspace({
     onRelaySelected?.(isRelayConfiguration(draft))
   }
 
-  const pick = (summary: BuilderSummary, asPPPC: boolean) => {
+  const pick = (
+    summary: Pick<BuilderSummary, 'family' | 'schema' | 'payloadType'>,
+    options?: {
+      readonly asPPPC?: boolean
+      readonly asFileVault?: boolean
+      readonly payload?: Record<string, unknown>
+      readonly displayName?: string
+    },
+  ) => {
+    const asPPPC = options?.asPPPC === true
+    const asFileVault = options?.asFileVault === true
     if (
       !asPPPC &&
+      !asFileVault &&
+      options?.payload === undefined &&
       type?.family === summary.family &&
       type.schema === summary.schema &&
       type.payloadType === summary.payloadType
@@ -1316,12 +1387,19 @@ function BuilderWorkspace({
         setCredentialDraft(null)
         setRelayDraft(null)
         setTargetDraft(emptyTargetDraft)
+        setSaved(null)
+        setEditorSaved(false)
+        setIdentifier('')
+        setDisplayName(options?.displayName ?? '')
         setType(full)
         setPPPC(asPPPC)
+        setFileVault(asFileVault)
         setPayload(
-          full.payloadType === dataAssetType
-            ? {}
-            : initialPayload(full, organisation),
+          options?.payload !== undefined
+            ? structuredClone(options.payload)
+            : full.payloadType === dataAssetType
+              ? {}
+              : initialPayload(full, organisation),
         )
         setLoaded({})
         setStep('configure')
@@ -1339,6 +1417,20 @@ function BuilderWorkspace({
           )
       })
   }
+
+  const start = (starter: ConfigurationStarter) =>
+    pick(
+      {
+        family: starter.family,
+        schema: starter.schema,
+        payloadType: starter.payloadType,
+      },
+      {
+        asFileVault: starter.payloadType === fileVaultPayloadType,
+        payload: starter.payload,
+        displayName: starter.displayName,
+      },
+    )
 
   const family = type?.family ?? 'declaration'
   const declarationClass = declarationClasses.find((c) => c === type?.class)
@@ -1839,7 +1931,7 @@ function BuilderWorkspace({
           </Button>
         </Header>
         <Steps step="pick" />
-        {type !== null && !pppc ? (
+        {type !== null && !pppc && !fileVault ? (
           <div className="flex flex-wrap items-center gap-3 px-6 pt-3">
             <Button variant="secondary" onClick={() => resume(type)}>
               Resume draft
@@ -1859,8 +1951,10 @@ function BuilderWorkspace({
           types={types}
           view={pickerView}
           onViewChange={setPickerView}
-          onPick={(t) => pick(t, false)}
-          onPPPC={(t) => pick(t, true)}
+          onPick={(t) => pick(t)}
+          onPPPC={(t) => pick(t, { asPPPC: true })}
+          onFileVault={(t) => pick(t, { asFileVault: true })}
+          onStarter={start}
         />
       </div>
     )
@@ -1876,7 +1970,17 @@ function BuilderWorkspace({
     return (
       <PPPCStep
         onBack={() => setStep('pick')}
-        onSaved={() => navigate('/library')}
+        onSaved={handleEditorSaved}
+        failure={failure}
+        setFailure={setFailure}
+      />
+    )
+
+  if (fileVault)
+    return (
+      <FileVaultStep
+        onBack={() => setStep('pick')}
+        onSaved={handleEditorSaved}
         failure={failure}
         setFailure={setFailure}
       />
@@ -2501,16 +2605,30 @@ function DevicesTruncatedNote({ truncated }: { readonly truncated: boolean }) {
   ) : null
 }
 
-function PPPCStep({
+function DeviceEditorStep({
+  title,
+  note,
+  payloadType,
+  selectId,
+  summary,
   onBack,
-  onSaved,
   failure,
   setFailure,
+  children,
 }: {
+  readonly title: string
+  readonly note: string
+  readonly payloadType: string
+  readonly selectId: string
+  readonly summary?: ReactNode
   readonly onBack: () => void
-  readonly onSaved: () => void
   readonly failure: SaveFailure | null
   readonly setFailure: (failure: SaveFailure | null) => void
+  readonly children: (props: {
+    readonly enrolmentId: string
+    readonly busy: boolean
+    readonly setBusy: (busy: boolean) => void
+  }) => ReactNode
 }) {
   const { list: enrolments, truncated: enrolmentsTruncated } = useEnrolments()
   const [enrolmentId, setEnrolmentId] = useState('')
@@ -2523,28 +2641,25 @@ function PPPCStep({
             ‹ Choose type
           </Button>
         }
-        title="New privacy preferences profile"
+        title={title}
       />
       <Steps step="configure" />
       <div role="note" className="flex flex-wrap items-center gap-3 px-6 py-3">
         <StatusWord status="warn" />
-        <span>
-          Saving a privacy preferences profile needs a recent sign-in confirmed
-          with your identity provider. An API token or an older sign-in is not
-          enough.
-        </span>
+        <span>{note}</span>
       </div>
       {failure !== null ? (
         <FailureCard failure={failure} onRetry={() => setFailure(null)} />
       ) : null}
       <div className="flex flex-col gap-3 px-6 py-4">
-        <span className="font-mono">Profile, {pppcPayloadType}</span>
-        <label htmlFor="pppc-enrolment">Individual devices</label>
+        <span className="font-mono">Profile, {payloadType}</span>
+        {summary}
+        <label htmlFor={selectId}>Individual devices</label>
         {enrolments === 'failed' ? (
           <ErrorState message={devicesFailedMessage} />
         ) : null}
         <NativeSelect
-          id="pppc-enrolment"
+          id={selectId}
           selectClassName="font-mono"
           value={enrolmentId}
           disabled={busy || !Array.isArray(enrolments)}
@@ -2563,20 +2678,100 @@ function PPPCStep({
             : null}
         </NativeSelect>
         <DevicesTruncatedNote truncated={enrolmentsTruncated} />
-        {enrolmentId !== '' ? (
-          <PPPCEditor
-            key={enrolmentId}
-            enrolmentId={enrolmentId}
-            disabled={busy}
-            onBusyChange={setBusy}
-            onSaved={async () => onSaved()}
-            onError={(message) =>
-              setFailure(message === '' ? null : { kind: 'refused', message })
-            }
-          />
-        ) : null}
+        {enrolmentId !== '' ? children({ enrolmentId, busy, setBusy }) : null}
       </div>
     </div>
+  )
+}
+
+function PPPCStep({
+  onBack,
+  onSaved,
+  failure,
+  setFailure,
+}: {
+  readonly onBack: () => void
+  readonly onSaved: () => void
+  readonly failure: SaveFailure | null
+  readonly setFailure: (failure: SaveFailure | null) => void
+}) {
+  const handleSaved = useCallback(async () => onSaved(), [onSaved])
+  const handleError = useCallback(
+    (message: string) =>
+      setFailure(message === '' ? null : { kind: 'refused', message }),
+    [setFailure],
+  )
+  return (
+    <DeviceEditorStep
+      title="New privacy preferences profile"
+      note="Saving a privacy preferences profile needs a recent sign-in confirmed with your identity provider. An API token or an older sign-in is not enough."
+      payloadType={pppcPayloadType}
+      selectId="pppc-enrolment"
+      onBack={onBack}
+      failure={failure}
+      setFailure={setFailure}
+    >
+      {({ enrolmentId, busy, setBusy }) => (
+        <PPPCEditor
+          key={enrolmentId}
+          enrolmentId={enrolmentId}
+          disabled={busy}
+          onBusyChange={setBusy}
+          onSaved={handleSaved}
+          onError={handleError}
+        />
+      )}
+    </DeviceEditorStep>
+  )
+}
+
+function FileVaultStep({
+  onBack,
+  onSaved,
+  failure,
+  setFailure,
+}: {
+  readonly onBack: () => void
+  readonly onSaved: () => void
+  readonly failure: SaveFailure | null
+  readonly setFailure: (failure: SaveFailure | null) => void
+}) {
+  const handleSaved = useCallback(async () => onSaved(), [onSaved])
+  const handleAnomalyResolved = useCallback(async () => {}, [])
+  const handleError = useCallback(
+    (message: string) =>
+      setFailure(message === '' ? null : { kind: 'refused', message }),
+    [setFailure],
+  )
+  return (
+    <DeviceEditorStep
+      title="New FileVault profile"
+      note="Saving a FileVault profile requires Owner authority, a recent sign-in confirmed with your identity provider, and instance escrow custody."
+      payloadType={fileVaultPayloadType}
+      selectId="filevault-enrolment"
+      summary={
+        <p className="m-0 text-sm text-ink-muted">
+          Starting values: Enable On, Defer true, UseRecoveryKey true
+          (ForceEnableInSetupAssistant unset), with recovery-key escrow compiled
+          by the server when saved for a macOS device enrolment.
+        </p>
+      }
+      onBack={onBack}
+      failure={failure}
+      setFailure={setFailure}
+    >
+      {({ enrolmentId, busy, setBusy }) => (
+        <FileVaultEditor
+          key={enrolmentId}
+          enrolmentId={enrolmentId}
+          disabled={busy}
+          onBusyChange={setBusy}
+          onSaved={handleSaved}
+          onAnomalyResolved={handleAnomalyResolved}
+          onError={handleError}
+        />
+      )}
+    </DeviceEditorStep>
   )
 }
 

@@ -35,6 +35,7 @@ interface Props {
   readonly disabled: boolean
   readonly onBusyChange: (busy: boolean) => void
   readonly onSaved: () => Promise<void>
+  readonly onAnomalyResolved?: () => Promise<void>
   readonly onError: (message: string) => void
 }
 
@@ -45,6 +46,7 @@ export function FileVaultEditor({
   disabled,
   onBusyChange,
   onSaved,
+  onAnomalyResolved,
   onError,
 }: Props) {
   const [document, setDocument] = useState<FileVaultEditorDocument | null>(null)
@@ -164,7 +166,7 @@ export function FileVaultEditor({
           if (!current.anomalyAuditIds.includes(id)) {
             setMessage('This anomaly is no longer open.')
             try {
-              await onSaved()
+              await (onAnomalyResolved ?? onSaved)()
             } catch {
               onError(
                 'Anomaly is no longer open, but delivery history could not be refreshed.',
@@ -196,7 +198,7 @@ export function FileVaultEditor({
         'Anomaly resolved. Custody status was recomputed from current evidence.',
       )
       try {
-        await onSaved()
+        await (onAnomalyResolved ?? onSaved)()
       } catch {
         onError(
           'Anomaly resolved, but delivery history could not be refreshed.',

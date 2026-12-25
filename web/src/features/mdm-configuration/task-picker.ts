@@ -6,6 +6,8 @@ const tasks: Readonly<Record<string, string>> = {
   'com.apple.loginwindow': 'Customise sign-in',
   'com.apple.wifi.managed': 'Connect to Wi-Fi',
   'com.apple.MCX.FileVault2': 'Require disk encryption (FileVault)',
+  'com.apple.security.firewall': 'Turn on the firewall (Firewall)',
+  'com.apple.systempolicy.control': 'Require Gatekeeper assessment',
   'com.apple.configuration.passcode.settings': 'Require a passcode',
   'com.apple.mobiledevice.passwordpolicy': 'Require a passcode',
   'com.apple.configuration.softwareupdate.enforcement.specific':
@@ -23,6 +25,9 @@ const tasks: Readonly<Record<string, string>> = {
 const taskKeywords: Readonly<Partial<Record<string, string>>> = {
   'com.apple.loginwindow': 'login screen',
   'com.apple.wifi.managed': 'wifi wireless network',
+  'com.apple.MCX.FileVault2': 'filevault disk encryption',
+  'com.apple.security.firewall': 'firewall stealth incoming',
+  'com.apple.systempolicy.control': 'gatekeeper identified developers',
   'com.apple.configuration.softwareupdate.settings':
     'allow disallow beta enrolment enrollment',
 }

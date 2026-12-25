@@ -14,6 +14,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/appinstall"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/inventory"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue/observation"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 )
@@ -71,9 +72,10 @@ type macRequest struct {
 
 // MacRequest is one ask as the console lists it.
 type MacRequest struct {
-	ID            string       `json:"id"`
-	Kind          string       `json:"kind"`
-	EnrolmentID   string       `json:"enrolmentId"`
+	ID          string `json:"id"`
+	Kind        string `json:"kind"`
+	EnrolmentID string `json:"enrolmentId"`
+	*inventory.DeviceNames
 	RevisionID    string       `json:"revisionId"`
 	TargetVersion string       `json:"targetVersion"`
 	SelfService   bool         `json:"selfService"`
@@ -262,12 +264,34 @@ func (s *Service) ReadMacRequests(ctx context.Context, session auth.Session, ite
 			}
 			out.Items = append(out.Items, item)
 		}
-		return nil
+		return nameMacRequests(ctx, tx, out.Items)
 	})
 	if err != nil {
 		return MacRequests{}, err
 	}
 	return out, nil
+}
+
+func nameMacRequests(ctx context.Context, tx pgx.Tx, requests []MacRequest) error {
+	if len(requests) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(requests))
+	for _, request := range requests {
+		ids = append(ids, request.EnrolmentID)
+	}
+	slices.Sort(ids)
+	display, err := inventory.ReadEnrolmentDisplay(ctx, tx, slices.Compact(ids))
+	if err != nil {
+		return err
+	}
+	for i := range requests {
+		if identity, ok := display[requests[i].EnrolmentID]; ok {
+			names := identity.DeviceNames
+			requests[i].DeviceNames = &names
+		}
+	}
+	return nil
 }
 
 func (r macRequest) view(ctx context.Context, tx pgx.Tx, now time.Time, limits Limits) (MacRequest, error) {

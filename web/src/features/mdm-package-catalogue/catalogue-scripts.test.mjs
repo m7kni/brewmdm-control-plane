@@ -212,6 +212,22 @@ test(
     const asked = page.getByRole('table', {
       name: 'Example Tool: asked for on one Mac',
     })
+    await expect(
+      asked.getByRole('link', { name: 'Studio Mac', exact: true }),
+    ).toHaveAttribute(
+      'href',
+      '/devices/enrolments/fe955d74-3912-4495-b496-bd6331b75fd9',
+    )
+    await expect(asked).toContainText('SYNTH-MAC-106')
+    await expect(
+      asked.getByRole('link', {
+        name: 'Enrolment 88888888-8888-4888-8888-888888888888',
+        exact: true,
+      }),
+    ).toHaveAttribute(
+      'href',
+      '/devices/enrolments/88888888-8888-4888-8888-888888888888',
+    )
     await expect(asked).toContainText('from self-service')
     await expect(asked).toContainText('A script did not pass.')
     await expect(asked).toContainText('Before install: Failed (exit 1).')
@@ -221,6 +237,35 @@ test(
     await asked.getByRole('button', { name: /^View output/u }).click()
     await expect(
       page.getByRole('dialog', { name: /^Script output/u }),
+    ).toContainText('The app is still open')
+  },
+)
+
+test(
+  'a failed script output read offers a retry button without closing the dialog',
+  { timeout: 60_000 },
+  async (t) => {
+    const { page } = await openItem(t, 'stale=1&outputFailures=2')
+    const asked = page.getByRole('table', {
+      name: 'Example Tool: asked for on one Mac',
+    })
+    await asked.getByRole('button', { name: /^View output/u }).click()
+    const output = page.getByRole('dialog', { name: /^Script output/u })
+    await expect(output).toContainText(
+      'The output could not be read. Try again.',
+    )
+    const retry = output.getByRole('button', { name: 'Try again', exact: true })
+    await expect(retry).toBeVisible()
+    await retry.click()
+    await expect(output).toBeVisible()
+    await expect(output).toContainText(
+      'The output could not be read. Try again.',
+    )
+    await expect(retry).toBeVisible()
+    await retry.click()
+    await expect(output).toBeVisible()
+    await expect(
+      output.getByRole('region', { name: 'Standard error' }),
     ).toContainText('The app is still open')
   },
 )

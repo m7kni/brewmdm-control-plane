@@ -128,13 +128,13 @@ func TestMirrorMaterializationAdmissionRefusesSessionExpiredDuringLockWait(t *te
 			name:    "idle expiry during session lock",
 			expire:  `UPDATE device_sessions SET idle_expires_at=clock_timestamp()+interval '3 seconds' WHERE token_digest=$1 RETURNING idle_expires_at`,
 			lock:    `SELECT pg_backend_pid() FROM device_sessions WHERE token_digest=$1 FOR UPDATE`,
-			pattern: "%FOR UPDATE OF session_record%",
+			pattern: "%FROM device_sessions%FOR UPDATE%",
 		},
 		{
 			name:    "absolute expiry during session lock",
 			expire:  `UPDATE device_sessions SET idle_expires_at=clock_timestamp()+interval '3 seconds',absolute_expires_at=clock_timestamp()+interval '3 seconds' WHERE token_digest=$1 RETURNING absolute_expires_at`,
 			lock:    `SELECT pg_backend_pid() FROM device_sessions WHERE token_digest=$1 FOR UPDATE`,
-			pattern: "%FOR UPDATE OF session_record%",
+			pattern: "%FROM device_sessions%FOR UPDATE%",
 		},
 		{
 			name:    "idle expiry during operation target lock",

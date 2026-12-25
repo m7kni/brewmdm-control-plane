@@ -236,6 +236,7 @@ func TestThirdPartyPatcherOpenAPIMatchesTheServedShapes(t *testing.T) {
 		"ThirdPartyPatcherTitleV1": thirdpartypatcher.Title{}, "ThirdPartyPatcherIssueV1": thirdpartypatcher.Issue{},
 		"ThirdPartyPatcherPreviewV1": thirdpartypatcher.Preview{}, "ThirdPartyPatcherProfileV1": thirdpartypatcher.Profile{},
 		"ThirdPartyPatcherRevisionV1": thirdpartypatcher.Revision{}, "ThirdPartyPatcherPublicationV1": thirdpartypatcher.Publication{},
+		"AppAutoPatchAssignmentsV1": thirdpartypatcher.AssignmentSnapshot{}, "AppAutoPatchDeviceV1": thirdpartypatcher.DeviceStatus{},
 	} {
 		raw, err := json.Marshal(value)
 		if err != nil {
@@ -254,6 +255,39 @@ func TestThirdPartyPatcherOpenAPIMatchesTheServedShapes(t *testing.T) {
 		for member := range documented {
 			if _, found := served[member]; !found {
 				t.Errorf("%s documents %s, which is not served", name, member)
+			}
+		}
+	}
+	assignmentProperties := schemas["AppAutoPatchAssignmentsV1"].(map[string]any)["properties"].(map[string]any)
+	for label, pair := range map[string]struct {
+		value      any
+		documented map[string]any
+	}{
+		"AssignmentSummary": {
+			value:      thirdpartypatcher.AssignmentSummary{},
+			documented: assignmentProperties["assignments"].(map[string]any)["items"].(map[string]any)["properties"].(map[string]any),
+		},
+		"AssignmentMac": {
+			value:      thirdpartypatcher.AssignmentMac{},
+			documented: assignmentProperties["macs"].(map[string]any)["items"].(map[string]any)["properties"].(map[string]any),
+		},
+	} {
+		raw, err := json.Marshal(pair.value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var served map[string]any
+		if err := json.Unmarshal(raw, &served); err != nil {
+			t.Fatal(err)
+		}
+		for member := range served {
+			if pair.documented[member] == nil {
+				t.Errorf("%s serves %s, which is not documented", label, member)
+			}
+		}
+		for member := range pair.documented {
+			if _, found := served[member]; !found {
+				t.Errorf("%s documents %s, which is not served", label, member)
 			}
 		}
 	}

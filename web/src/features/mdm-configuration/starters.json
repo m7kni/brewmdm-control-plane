@@ -1,0 +1,56 @@
+[
+  {
+    "id": "filevault",
+    "title": "FileVault",
+    "summary": "Turn on disk encryption, defer to next sign-in and escrow a personal recovery key.",
+    "family": "profile",
+    "schema": "com.apple.MCX.FileVault2",
+    "payloadType": "com.apple.MCX.FileVault2",
+    "displayName": "FileVault recovery custody",
+    "payload": {
+      "Enable": "On",
+      "Defer": true,
+      "UseRecoveryKey": true
+    }
+  },
+  {
+    "id": "firewall",
+    "title": "Firewall",
+    "summary": "Turn on the macOS firewall with stealth mode off and incoming connections not blocked.",
+    "family": "profile",
+    "schema": "com.apple.security.firewall",
+    "payloadType": "com.apple.security.firewall",
+    "displayName": "Firewall",
+    "payload": {
+      "EnableFirewall": true,
+      "EnableStealthMode": false,
+      "BlockAllIncoming": false
+    }
+  },
+  {
+    "id": "gatekeeper",
+    "title": "Gatekeeper",
+    "summary": "Turn on Gatekeeper assessment and allow apps from identified developers.",
+    "family": "profile",
+    "schema": "com.apple.systempolicy.control",
+    "payloadType": "com.apple.systempolicy.control",
+    "displayName": "Gatekeeper",
+    "payload": {
+      "EnableAssessment": true,
+      "AllowIdentifiedDevelopers": true
+    }
+  },
+  {
+    "id": "passcode",
+    "title": "Passcode",
+    "summary": "Require a passcode of at least 8 characters with 15 minutes of inactivity, and no complexity rule, expiry or attempt limit.",
+    "family": "declaration",
+    "schema": "passcode.settings",
+    "payloadType": "com.apple.configuration.passcode.settings",
+    "payload": {
+      "RequirePasscode": true,
+      "MinimumLength": 8,
+      "MaximumInactivityInMinutes": 15
+    }
+  }
+]

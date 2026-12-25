@@ -7,6 +7,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -20,6 +21,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpointsecret"
+	"github.com/m7kni/brewmdm-control-plane/internal/obs"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 )
@@ -1204,5 +1206,18 @@ func TestTheRetentionLossSweepRunsWhilePausedAndIsBounded(t *testing.T) {
 	// The sweep looks at the head of the queue only, a bounded number of rows.
 	if sweepRows < 100 || sweepRows > 100000 {
 		t.Fatalf("sweepRows %d", sweepRows)
+	}
+}
+
+func TestServiceGetUnconfiguredIsExpectedRollback(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil)
+	var logs bytes.Buffer
+	ctx := obs.WithLogger(context.Background(), slog.New(slog.NewJSONHandler(&logs, nil)))
+	if _, err := f.service.Get(ctx); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("Get() unconfigured = %v, want ErrNotFound", err)
+	}
+	if strings.Contains(logs.String(), string(obs.EventTransactionFailed)) || logs.Len() != 0 {
+		t.Fatalf("expected rollback logged store failure: %s", logs.String())
 	}
 }

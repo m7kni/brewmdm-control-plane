@@ -11,6 +11,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/inventory"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/thirdpartypatcher/aaprelease"
 	"github.com/m7kni/brewmdm-control-plane/internal/runtimesettings"
 )
@@ -95,6 +96,11 @@ func (s *Service) DeviceStatus(ctx context.Context, session auth.Session, enrolm
 		if err := showDefinitionFiles(ctx, tx, macs, now); err != nil {
 			return err
 		}
+		display, err := inventory.ReadEnrolmentDisplay(ctx, tx, []string{id.String()})
+		if err != nil {
+			return err
+		}
+		macs[0].DeviceName = displayMacName(display[id.String()])
 		out.AssignmentMac = macs[0]
 		if pin := aaprelease.Pinned(); out.InstalledBuild == pin.Build {
 			out.InstalledRelease = pin.Version
