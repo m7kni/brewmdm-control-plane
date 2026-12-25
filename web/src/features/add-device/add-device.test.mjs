@@ -378,6 +378,10 @@ test('Mac and iPhone or iPad device enrolment link to the personal device list w
   )
   assert.doesNotMatch(
     render('?platform=mac&method=profile', ownerCapabilities),
+    /href="\/settings\/features/,
+  )
+  assert.doesNotMatch(
+    render('?platform=mac&method=profile', approverCapabilities),
     /href="\/settings\//,
   )
   assert.doesNotMatch(render('?platform=tv&method=profile'), personalDevices)
