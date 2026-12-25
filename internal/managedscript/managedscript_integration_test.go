@@ -752,36 +752,53 @@ func TestManagedScriptPreviousAssignmentsTrackPublishEndedBatch(t *testing.T) {
 		t.Fatalf("r3 = %+v, want 0 live assignments and 2 previous assignments", r3)
 	}
 
-	// Explicit Clear (SetAssignments nil) does NOT expose Clear rows or resurrect older publish rows.
+	// Explicit empty save directly after a publish (affecting zero live rows)
+	// invalidates the publish-ended batch so reloading does not offer it again.
+	if _, err := f.service.SetAssignments(ctx, f.owner, script.ID, nil); err != nil {
+		t.Fatalf("explicit empty Clear r3: %v", err)
+	}
+	clearedEmpty, err := f.service.Get(ctx, f.owner, script.ID)
+	if err != nil || len(clearedEmpty.PreviousAssignments) != 0 {
+		t.Fatalf("after explicit empty Clear PreviousAssignments = %+v, %v, want empty", clearedEmpty.PreviousAssignments, err)
+	}
+
+	// Publishing r4 after an empty Clear still sees empty PreviousAssignments.
+	draft.Body = "echo r4"
+	r4, err := f.service.Revise(ctx, f.owner, script.ID, draft)
+	if err != nil || len(r4.PreviousAssignments) != 0 {
+		t.Fatalf("r4 after explicit empty Clear PreviousAssignments = %+v, %v, want empty", r4.PreviousAssignments, err)
+	}
+
+	// Explicit Clear after live assignments (SetAssignments nil) does NOT expose Clear rows or resurrect older publish rows.
 	if _, err := f.service.SetAssignments(ctx, f.owner, script.ID, []AssignmentInput{
-		{ApprovedRevision: 3, GroupID: alpha.String(), Frequency: FrequencyOnDemand},
+		{ApprovedRevision: 4, GroupID: alpha.String(), Frequency: FrequencyOnDemand},
 	}); err != nil {
-		t.Fatalf("SetAssignments r3: %v", err)
+		t.Fatalf("SetAssignments r4: %v", err)
 	}
 	if _, err := f.service.SetAssignments(ctx, f.owner, script.ID, nil); err != nil {
-		t.Fatalf("Clear r3: %v", err)
+		t.Fatalf("Clear r4: %v", err)
 	}
 	cleared, err := f.service.Get(ctx, f.owner, script.ID)
 	if err != nil || len(cleared.PreviousAssignments) != 0 {
 		t.Fatalf("after Clear PreviousAssignments = %+v, %v, want empty", cleared.PreviousAssignments, err)
 	}
 
-	// Publishing r4 after Clear still sees empty PreviousAssignments (Clear rows are not publish-ended).
-	draft.Body = "echo r4"
-	r4, err := f.service.Revise(ctx, f.owner, script.ID, draft)
-	if err != nil || len(r4.PreviousAssignments) != 0 {
-		t.Fatalf("r4 after Clear PreviousAssignments = %+v, %v, want empty", r4.PreviousAssignments, err)
+	// Publishing r5 after Clear still sees empty PreviousAssignments (Clear rows are not publish-ended).
+	draft.Body = "echo r5"
+	r5, err := f.service.Revise(ctx, f.owner, script.ID, draft)
+	if err != nil || len(r5.PreviousAssignments) != 0 {
+		t.Fatalf("r5 after Clear PreviousAssignments = %+v, %v, want empty", r5.PreviousAssignments, err)
 	}
 
 	// Archiving clears PreviousAssignments even when the latest removal had been a publish.
 	if _, err := f.service.SetAssignments(ctx, f.owner, script.ID, []AssignmentInput{
-		{ApprovedRevision: 4, GroupID: alpha.String(), Frequency: FrequencyOnce},
+		{ApprovedRevision: 5, GroupID: alpha.String(), Frequency: FrequencyOnce},
 	}); err != nil {
-		t.Fatalf("SetAssignments r4: %v", err)
+		t.Fatalf("SetAssignments r5: %v", err)
 	}
-	draft.Body = "echo r5"
+	draft.Body = "echo r6"
 	if _, err := f.service.Revise(ctx, f.owner, script.ID, draft); err != nil {
-		t.Fatalf("Revise r5: %v", err)
+		t.Fatalf("Revise r6: %v", err)
 	}
 	if err := f.service.Archive(ctx, f.owner, script.ID); err != nil {
 		t.Fatalf("Archive: %v", err)

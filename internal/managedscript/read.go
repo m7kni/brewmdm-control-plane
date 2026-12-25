@@ -162,6 +162,13 @@ func (s *Service) get(ctx context.Context, session auth.Session, scriptID string
 						FROM managed_script_revisions r
 						WHERE r.script_id=$1 AND r.created_at = a.removed_at
 					  )
+					  AND NOT EXISTS (
+						SELECT 1
+						FROM audit_events e
+						WHERE e.subject_id=$1
+						  AND e.event_type='managed-script.assignment-changed'
+						  AND e.occurred_at > a.removed_at
+					  )
 				) END
 			FROM summary JOIN managed_script_revisions h ON h.script_id=summary.id
 			ORDER BY h.revision DESC`, id, targetplatform.SkipReasonPlatform)
