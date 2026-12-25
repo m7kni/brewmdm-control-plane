@@ -25,6 +25,8 @@ These SQL blocks describe the proposed migrations in the `public` schema. Each s
 
 ## 01 - Additive storage in A
 
+Migration 321 lands this additive storage together with step 14's three additive selected-token tables (`access_token_limits`, `access_token_actions` and `access_token_groups`) and their grants. Those three tables stay unused until step 14 ships.
+
 One confirmed plan per installation. Replace it atomically. Insert a placeholder empty object in the transaction, write mapping choices, then set snapshot from access_snapshot before commit. Compare typed JSON values including planned groups. Normalise timestamps to UTC. Exclude current_role_event_id from the plan since audit retention can clear it. Still copy and compare its live value during conversion. Recheck group eligibility when saving and converting. With any effective limit, confirm the snapshot. Only mappings for limited directory people require a scope choice. Show unaffected mappings as fleet-wide by default. Without any effective limit ignore dormant plans.
 
 ```sql
@@ -288,7 +290,7 @@ DROP TABLE user_device_group_scope_groups,user_device_group_scopes;
 
 ### Move the database guards before dropping user columns
 
-Keep the current Owner rule for reader withdrawal in B. Expand it only in 10. Rebind the emergency, first Owner, first use, directory audit and general session guards. Reconcile a directory role by stable assignment ID. Identical roles from different mappings share a row. Keep membership provenance by joining through the original directory keys.
+Release B (migration 323) moves step 10's widened `guard_reader_confirmation` role predicate (`owner` or `admin`) into this migration so step 10 needs no extra database migration; Go continues to restrict reader withdrawal to Owners until step 10 enables full Admin access. Rebind the emergency, first Owner, first use, directory audit and general session guards. Reconcile a directory role by stable assignment ID. Identical roles from different mappings share a row. Keep membership provenance by joining through the original directory keys.
 
 ```sql
 DROP TRIGGER users_reserved_emergency ON users;
@@ -433,7 +435,7 @@ ALTER TABLE users DROP COLUMN role,DROP COLUMN custom_role_id,DROP COLUMN role_s
 
 ## 10 - Reader withdrawal
 
-Only the role predicate changes. Keep the session or agent use, freshness and receipt checks.
+Only the role predicate changes. Keep the session or agent use, freshness and receipt checks. This trigger update lands in release B's migration (migration 323) rather than a separate migration; Go keeps reader withdrawal restricted to Owners until step 10 enables full Admin access.
 
 ```sql
 CREATE OR REPLACE FUNCTION public.guard_reader_confirmation() RETURNS trigger
@@ -469,7 +471,7 @@ $$;
 
 ## 14 - Selected API actions
 
-Write the parent, nonempty action set and groups atomically. Existing scope rows remain mandatory for legacy tokens. New selected tokens use only the following tables for authority. Treat mixed storage or no actions as invalid. Revocation uses api_tokens and keeps evidence.
+These three additive tables, their index and their grants land in migration 321 alongside step 01 and stay unused until step 14 ships. Write the parent, nonempty action set and groups atomically. Existing scope rows remain mandatory for legacy tokens. New selected tokens use only the following tables for authority. Treat mixed storage or no actions as invalid. Revocation uses api_tokens and keeps evidence.
 
 ```sql
 CREATE TABLE access_token_limits (

@@ -114,6 +114,9 @@ const (
 // reserves before anything records it belongs here too.
 func KnownFoundationEventNames() []string {
 	return []string{
+		"access.delivery.decision",
+		"access.plan.confirmed",
+		"access.release.gains",
 		string(CustomRoleCreated),
 		string(CustomRoleRetired),
 		string(CustomRoleUpdated),
@@ -239,6 +242,7 @@ func KnownFoundationEventNames() []string {
 		string(MDMDirectoryAssignmentEnded),
 		string(MDMDirectoryAssignmentSet),
 		string(MDMEnrolmentIssuerActivated),
+		string(MDMEnrolmentIssuerDiscarded),
 		string(MDMEnrolmentIssuerRetired),
 		string(MDMEnrolmentIssuerSaved),
 		string(MDMEnrolmentLinkCreated),

@@ -191,6 +191,8 @@ Prove on the same data with 10,000 devices, 200 groups and 20 role assignments f
 
 The [capabilities and routes](appendix-routes.md#roles-after-implementation) table shows the intended roles after every step. The step identifiers below stay the same throughout the appendices. Build in the order shown. Steps 11 to 13 may ship independently of release B once their prerequisites are in place. See the [storage design](appendix-schema.md) and [interfaces](appendix-interfaces.md). Pair each schema change with a migration and verify both fresh installations and upgrades.
 
+To reduce the chain of database migrations, migration 321 lands step 01's additive storage together with step 14's three additive token tables (`access_token_limits`, `access_token_actions` and `access_token_groups`), which remain unused until step 14 ships. Release B's migration (migration 323) also includes step 10's `guard_reader_confirmation` role predicate update, while Go continues to restrict reader withdrawal to Owners until step 10 enables full Admin access.
+
 | Build position | Step | Release | Depends on |
 | --- | --- | --- | --- |
 | 1 | 01 - Scope decisions | A | None |

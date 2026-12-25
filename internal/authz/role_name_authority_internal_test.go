@@ -195,6 +195,7 @@ var roleNameAllowlist = []roleNameSite{
 	{"db/schema/000000001694_delivery_evidence.sql", "<file>", 1, "reader confirmation withdrawal requires an active structural Owner for both session and agent attribution (section 2.3; #4134)"},
 	{episodeMaterialFragment, "<file>", 2, "not a role: configuration and activation declaration origins, both checked below"},
 	{custodyBatchAuditFragment, "<file>", 9, reasonAuditSchema + " (8, the same inherited invitation audit data predicates, not custody, token, lock, CA, unassignment, hold, scope or route authority); an Owner is always fleet-wide, so a device-group scope marker never restricts one (1, #2927)"},
+	{"db/schema/000000001786_access_foundation.sql", "<file>", 4, "release A upgrade snapshot and coverage views preserve the Owner fleet-wide scope invariant (2) and SCIM directory mapping precedence (2); replaced in release B"},
 
 	// Go, keyed by enclosing function.
 	{"internal/access/custom_role_change.go", "Service.changeToCustomRole", 1, reasonInvariant},
