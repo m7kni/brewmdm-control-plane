@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-func TestDecryptEnvelopedData(t *testing.T) {
+func TestParseAndDecryptWithAlarm(t *testing.T) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
@@ -45,21 +45,32 @@ func TestDecryptEnvelopedData(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fixture := buildFixture(t, issuer, big.NewInt(7), encryptedKey, iv, ciphertext, false)
-	got, reason := DecryptEnvelopedData(fixture, key, x509.Certificate{RawIssuer: issuer, SerialNumber: big.NewInt(7)})
-	if reason != "" || string(got) != string(plaintext) {
-		t.Fatalf("decrypt: %q %q", got, reason)
-	}
-	fixture = buildFixture(t, issuer, big.NewInt(7), encryptedKey, iv, ciphertext, true)
-	got, reason = DecryptEnvelopedData(fixture, key, x509.Certificate{RawIssuer: issuer, SerialNumber: big.NewInt(7)})
-	if reason != "" || string(got) != string(plaintext) {
-		t.Fatalf("indefinite BER: %q %q", got, reason)
+	cert := x509.Certificate{RawIssuer: issuer, SerialNumber: big.NewInt(7)}
+	for _, tc := range []struct {
+		name       string
+		indefinite bool
+	}{
+		{name: "definite DER", indefinite: false},
+		{name: "indefinite BER", indefinite: true},
+	} {
+		fixture := buildFixture(t, issuer, big.NewInt(7), encryptedKey, iv, ciphertext, tc.indefinite)
+		env, reason, panicked := ParseEnvelopeWithAlarm(fixture)
+		if panicked || reason != "" {
+			t.Fatalf("%s parse: reason=%q panicked=%t", tc.name, reason, panicked)
+		}
+		if !env.Matches(cert) {
+			t.Fatalf("%s did not match recipient cert", tc.name)
+		}
+		got, reason, panicked := env.DecryptWithAlarm(key)
+		if panicked || reason != "" || string(got) != string(plaintext) {
+			t.Fatalf("%s decrypt: %q %q panicked=%t", tc.name, got, reason, panicked)
+		}
 	}
 }
 
 func TestMalformedAndBounded(t *testing.T) {
 	for _, input := range [][]byte{nil, make([]byte, 16385), {0x30, 0x80, 0, 0}, {0x30, 0x83, 0xff, 0xff, 0xff}} {
-		_, reason := DecryptEnvelopedData(input, nil, x509.Certificate{})
+		_, reason, _ := ParseEnvelopeWithAlarm(input)
 		if reason == "" {
 			t.Fatalf("accepted malformed input of length %d", len(input))
 		}
@@ -77,9 +88,13 @@ func TestDecryptPanicHasSeparateInternalSignal(t *testing.T) {
 	// A structurally impossible envelope exercises the recovery boundary. A
 	// device cannot construct it after ParseEnvelope's checks, but future parser
 	// mistakes must still raise the internal alarm while keeping one reason.
-	_, reason, alarm := (Envelope{keyBytes: 16, blockBytes: 0, EncryptedContent: []byte{1}}).DecryptRecoveryKey(&rsa.PrivateKey{})
+	_, reason, alarm := (Envelope{keyBytes: 16, blockBytes: 0, EncryptedContent: []byte{1}}).DecryptWithAlarm(&rsa.PrivateKey{})
 	if reason != "decrypt_failed" || !alarm {
-		t.Fatalf("panic outcome = %q, alarm=%t", reason, alarm)
+		t.Fatalf("DecryptWithAlarm panic outcome = %q, alarm=%t", reason, alarm)
+	}
+	_, reason, alarm = (Envelope{keyBytes: 16, blockBytes: 0, EncryptedContent: []byte{1}}).DecryptRecoveryKey(&rsa.PrivateKey{})
+	if reason != "decrypt_failed" || !alarm {
+		t.Fatalf("DecryptRecoveryKey panic outcome = %q, alarm=%t", reason, alarm)
 	}
 }
 
@@ -90,7 +105,10 @@ func FuzzEnvelopedData(f *testing.F) {
 		if len(input) > 20000 {
 			return
 		}
-		_, _ = DecryptEnvelopedData(input, nil, x509.Certificate{})
+		e, reason, _ := ParseEnvelopeWithAlarm(input)
+		if reason == "" {
+			_, _, _ = e.DecryptWithAlarm(nil)
+		}
 	})
 }
 
