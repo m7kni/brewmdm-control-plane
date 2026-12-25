@@ -702,8 +702,11 @@ test(
           .getByRole('row')
           .filter({ hasText: /without BrewMDM's preferences/ }),
       ).toContainText(leftBehindMac)
+      const effectiveScope = appAutoPatch.getByRole('table', {
+        name: 'Effective scope by Mac',
+      })
       await expect(
-        appAutoPatch.getByRole('row').filter({ hasText: reviewMac }),
+        effectiveScope.getByRole('row').filter({ hasText: reviewMac }),
       ).toContainText('Held. The assignment needs a new review')
       await expect(appAutoPatch.getByText(/another manager/)).toHaveCount(0)
       expect(changes[0]).toEqual({
@@ -754,9 +757,6 @@ test(
         )
         .toBe('d'.repeat(64))
 
-      const effectiveScope = appAutoPatch.getByRole('table', {
-        name: 'Effective scope by Mac',
-      })
       await expect(
         effectiveScope.getByRole('link', {
           name: 'Named Scope Mac',
