@@ -105,7 +105,7 @@ func (service *Service) publishFleetTx(ctx context.Context, tx pgx.Tx, queries *
 		}
 		return nil
 	}
-	state, err := queries.LockPolicyState(ctx)
+	state, err := LockStateForUpdate(ctx, tx)
 	if err != nil || state.CurrentBaselineRevision < 0 || state.ActiveSigningEpoch < 0 {
 		return ActivationReceipt{}, publishFailure(err)
 	}

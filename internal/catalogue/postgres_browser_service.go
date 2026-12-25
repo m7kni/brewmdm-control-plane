@@ -764,6 +764,9 @@ func lockCurrentPolicyBaseline(ctx context.Context, tx pgx.Tx) (cataloguedb.Lock
 	if tx == nil {
 		return cataloguedb.LockCurrentCataloguePolicyBaselineRow{}, ErrUnavailable
 	}
+	if err := policy.EnterPolicyStateWrite(ctx, tx); err != nil {
+		return cataloguedb.LockCurrentCataloguePolicyBaselineRow{}, err
+	}
 	var row cataloguedb.LockCurrentCataloguePolicyBaselineRow
 	err := tx.QueryRow(ctx, `SELECT baseline.id, baseline.revision, baseline.canonical_payload,
        baseline.canonical_payload_digest

@@ -138,14 +138,14 @@ func CheckActiveSigningKey(ctx context.Context, tx pgx.Tx, keys WrappingKeyProvi
 // sealed rows stay, in case the right wrapping key turns up.
 func (service *Service) ChangeSigningKey(ctx context.Context, actor auth.Session, expectedEpoch int64, leftBehind *int64) error {
 	return service.changeKeys(ctx, actor, func(ctx context.Context, tx pgx.Tx, queries *policydb.Queries, who signingKeyActor) error {
-		state, err := queries.LockPolicyState(ctx)
+		state, err := LockStateForUpdate(ctx, tx)
 		if err != nil {
 			return err
 		}
 		if expectedEpoch <= 0 || state.ActiveSigningEpoch != expectedEpoch {
 			return ErrSigningKeyConflict
 		}
-		current, err := loadSigningRootIn(ctx, queries, who.instance, expectedEpoch, signingRootActive)
+		current, err := loadSigningRootForUpdate(ctx, queries, who.instance, expectedEpoch, signingRootActive)
 		if err != nil {
 			return err
 		}
@@ -236,7 +236,7 @@ func (service *Service) macsLeftBehind(ctx context.Context, queries *policydb.Qu
 // Mac holds it, no wrapping key makes it useful again.
 func (service *Service) RetireSigningKey(ctx context.Context, actor auth.Session, epoch int64) error {
 	return service.changeKeys(ctx, actor, func(ctx context.Context, tx pgx.Tx, queries *policydb.Queries, who signingKeyActor) error {
-		state, err := queries.LockPolicyState(ctx)
+		state, err := LockStateForUpdate(ctx, tx)
 		if err != nil {
 			return err
 		}

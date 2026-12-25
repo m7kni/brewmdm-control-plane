@@ -161,8 +161,7 @@ func (s *Store) Start(ctx context.Context, b DeviceBinding, in protocol.Operatio
 		// Lock policy_state, then endpoint, device key, session and target,
 		// matching policy fetch, operation start and tap creation so Start
 		// cannot invert against a fetch for the same device (#1417, #126).
-		var policySingleton bool
-		if e = tx.QueryRow(ctx, `SELECT singleton FROM policy_state WHERE singleton FOR UPDATE`).Scan(&policySingleton); e != nil || !policySingleton {
+		if _, e = policyservice.LockStateForUpdate(ctx, tx); e != nil {
 			return ErrUnavailable
 		}
 		if e = lockDeviceAuthority(ctx, tx, ep, key, sid, now); e != nil {

@@ -16,6 +16,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/deviceauthority"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
+	"github.com/m7kni/brewmdm-control-plane/internal/policy"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -152,8 +153,7 @@ func (ingress *Ingress) Accept(ctx context.Context, sessionToken endpoint.Sessio
 	var result Result
 	err = store.WithTx(ctx, ingress.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		// Match policy publication order: policy state before the endpoint.
-		var epoch int64
-		if err := tx.QueryRow(ctx, `SELECT active_signing_epoch FROM policy_state WHERE singleton FOR SHARE`).Scan(&epoch); err != nil {
+		if _, err := policy.LockStateForShare(ctx, tx); err != nil {
 			return ErrUnavailable
 		}
 		session, err := deviceauthority.ResolveActiveSession(ctx, tx, sessionToken)

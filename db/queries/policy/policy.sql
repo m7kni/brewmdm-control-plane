@@ -14,6 +14,17 @@ FROM policy_state
 WHERE singleton
 FOR UPDATE;
 
+-- name: LockPolicyStateShared :one
+SELECT current_baseline_revision, active_signing_epoch
+FROM policy_state
+WHERE singleton
+FOR SHARE;
+
+-- name: GetActivePolicySigningEpoch :one
+SELECT active_signing_epoch
+FROM policy_state
+WHERE singleton;
+
 -- name: LockPolicyOwnerAuthority :one
 SELECT session.fresh_at, session.idle_expires_at, session.absolute_expires_at, user_record.role
 FROM sessions AS session
@@ -37,6 +48,13 @@ SELECT epoch, instance_id, public_key, public_key_fingerprint, wrapping_key_vers
 FROM policy_signing_roots
 WHERE epoch = sqlc.arg(epoch) AND state IN ('active', 'retiring')
 FOR UPDATE;
+
+-- name: GetSigningPolicyRootShared :one
+SELECT epoch, instance_id, public_key, public_key_fingerprint, wrapping_key_version,
+       nonce, ciphertext, tag, state, created_at, retired_at
+FROM policy_signing_roots
+WHERE epoch = sqlc.arg(epoch) AND state IN ('active', 'retiring')
+FOR SHARE;
 
 -- name: GetPolicyDeviceSigningEpoch :one
 -- The key one Mac accepts: the one it enrolled with. A device from before that

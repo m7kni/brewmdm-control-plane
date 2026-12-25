@@ -629,12 +629,7 @@ func TestClaimCompletionRejectsAuthorityThatExpiresWhileWaitingForPolicyLock(t *
 		t.Fatalf("begin held policy transaction: %v", err)
 	}
 	defer func() { _ = policyLock.Rollback(ctx) }()
-	var activeEpoch int64
-	if err := policyLock.QueryRow(ctx, `
-		SELECT active_signing_epoch
-		FROM policy_state
-		WHERE singleton
-		FOR UPDATE`).Scan(&activeEpoch); err != nil {
+	if _, err := policy.LockStateForUpdate(ctx, policyLock); err != nil {
 		t.Fatalf("hold policy state lock: %v", err)
 	}
 
@@ -699,8 +694,7 @@ func TestClaimChallengeRejectsAuthorityThatExpiresWhileWaitingForPolicyLock(t *t
 		t.Fatalf("begin held policy transaction: %v", err)
 	}
 	defer func() { _ = policyLock.Rollback(ctx) }()
-	var activeEpoch int64
-	if err := policyLock.QueryRow(ctx, `SELECT active_signing_epoch FROM policy_state WHERE singleton FOR UPDATE`).Scan(&activeEpoch); err != nil {
+	if _, err := policy.LockStateForUpdate(ctx, policyLock); err != nil {
 		t.Fatalf("hold policy state lock: %v", err)
 	}
 	wrappingKey := sha256.Sum256([]byte("challenge-expiry-policy-lock"))

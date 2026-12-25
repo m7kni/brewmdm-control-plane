@@ -130,7 +130,7 @@ func (service *Service) explainTx(ctx context.Context, tx pgx.Tx, device uuid.UU
 		return ErrPolicyNotFound
 	}
 	queries := policydb.New(tx)
-	state, err := queries.LockPolicyState(ctx)
+	state, err := LockStateForShare(ctx, tx)
 	if err != nil || state.CurrentBaselineRevision < 0 || state.ActiveSigningEpoch <= 0 {
 		return ErrPolicyUnavailable
 	}

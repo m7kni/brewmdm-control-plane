@@ -20,6 +20,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/deviceauthority"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
+	"github.com/m7kni/brewmdm-control-plane/internal/policy"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/policydb"
 )
@@ -723,7 +724,7 @@ func (transaction *postgresTransaction) DatabaseNow(ctx context.Context) (time.T
 }
 
 func (transaction *postgresTransaction) LockPolicyState(ctx context.Context) error {
-	if _, err := policydb.New(transaction.tx).LockPolicyState(ctx); err != nil {
+	if _, err := policy.LockStateForUpdate(ctx, transaction.tx); err != nil {
 		return ErrUnavailable
 	}
 	return nil

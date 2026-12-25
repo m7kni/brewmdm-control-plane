@@ -139,7 +139,7 @@ func TestPortalConsumptionChallengeDoesNotReplaceSlotAfterPolicyLockExpiry(t *te
 		t.Fatalf("issue initial live challenge: %v", err)
 	}
 	fixture.expirePortalDeadlineDuringWait(t,
-		`SELECT singleton FROM policy_state WHERE singleton FOR UPDATE`, nil,
+		`SELECT pg_advisory_xact_lock(hashtextextended('brewmdm.policy_state/v1',0)), singleton FROM policy_state WHERE singleton FOR UPDATE`, nil,
 		`UPDATE preauthorized_enrollment_authorizations SET expires_at=clock_timestamp()+interval '8 seconds' WHERE user_sign_in_id=$1 RETURNING expires_at`, fixture.signIn,
 		func(ctx context.Context) error {
 			challenge, err := service.Issue(ctx, request)
