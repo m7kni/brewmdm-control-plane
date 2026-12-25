@@ -30,11 +30,14 @@ var ErrInvalid = errors.New("ADE sync input invalid")
 var ErrNonRemovableUnsupervised = fmt.Errorf("%w: is_mdm_removable false requires is_supervised true", ErrInvalid)
 var ErrUnavailable = errors.New("ADE sync storage unavailable")
 var ErrPageBound = errors.New("ADE sync page bound or cursor progress invalid")
+var errSyncStateChanged = errors.New("ADE sync state changed during fetch")
 
 const operationTimeout = 5 * time.Minute
 const maxPages = 1000
 const maxAssignAttempts = 3
 const maxRetryDelay = 60 * time.Second
+const maxSyncStateRestarts = 8
+const failedAttemptTimeout = 5 * time.Second
 
 type Binding struct{ ServerID, CredentialVersion string }
 
@@ -65,6 +68,31 @@ type SyncTransaction interface {
 	ReadbackRows() int64
 	Commit(context.Context, Cursor) error
 	Close(context.Context)
+}
+type syncPage struct {
+	devices []ade.Device
+	until   time.Time
+}
+type preparedSync struct {
+	binding           Binding
+	exists            bool
+	credentialVersion string
+	cursorValue       *string
+	cursorObservedAt  *time.Time
+	receiptID         *string
+	baselineID        *string
+	cursor            Cursor
+	lastFullSync      time.Time
+	startedAt         time.Time
+}
+
+// detachedSyncStore lets production PostgreSQL sync read state in a short
+// transaction, fetch Apple pages off-lock, and commit atomically under the
+// exclusive sync-state gate only if cursor and credential stayed unchanged.
+type detachedSyncStore interface {
+	prepareSync(context.Context, Binding) (preparedSync, error)
+	commitSync(context.Context, preparedSync, bool, []syncPage, Cursor) (int64, error)
+	recordFailedSyncAttempt(context.Context, Binding) error
 }
 type Service struct {
 	failureReporter *ScheduleRunner
@@ -245,6 +273,28 @@ func (s *Service) syncWithSummary(ctx context.Context, forceFull bool, fullInter
 		next:      time.Duration(s.syncLimits.PageRetryBaseSeconds) * time.Second,
 		maximum:   time.Duration(s.syncLimits.PageRetryMaximumSeconds) * time.Second,
 	}
+	if detached, ok := s.store.(detachedSyncStore); ok {
+		startedSync := false
+		for attempt := 0; attempt < 2; attempt++ {
+			summary.Pages = 0
+			summary.DevicesSeen = 0
+			summary.ReadbackRowsWritten = 0
+			var prepared bool
+			prepared, result = s.syncOnceDetached(ctx, detached, forceFull || attempt == 1, fullInterval, &summary, &backoff)
+			startedSync = startedSync || prepared
+			if attempt == 0 && summary.Mode == "incremental" && cursorRejected(result) {
+				summary.CursorResetRetry = true
+				continue
+			}
+			if result != nil && startedSync {
+				failCtx, failCancel := context.WithTimeout(context.WithoutCancel(ctx), failedAttemptTimeout)
+				_ = detached.recordFailedSyncAttempt(failCtx, s.binding)
+				failCancel()
+			}
+			return summary, result
+		}
+		return summary, ErrPageBound
+	}
 	for attempt := 0; attempt < 2; attempt++ {
 		summary.Pages = 0
 		summary.DevicesSeen = 0
@@ -258,6 +308,88 @@ func (s *Service) syncWithSummary(ctx context.Context, forceFull bool, fullInter
 	}
 	return summary, ErrPageBound
 }
+func (s *Service) isIncremental(forceFull bool, fullInterval time.Duration, checkpoint Cursor, lastFull time.Time) bool {
+	// The node's own clock against times another node may have stored. Skew
+	// moves a full sync earlier or later by the same amount, against intervals
+	// of hours and days, and a stored time ahead of this clock forces one.
+	now := s.now().UTC()
+	fullDue := fullInterval > 0 && (lastFull.IsZero() || lastFull.After(now) || now.Sub(lastFull) >= fullInterval)
+	maxCursorAge := time.Duration(s.syncLimits.CursorMaxAgeDays) * 24 * time.Hour
+	return !forceFull && !fullDue && checkpoint.Value != "" && !checkpoint.ObservedAt.IsZero() && !checkpoint.ObservedAt.After(now) && now.Sub(checkpoint.ObservedAt) < maxCursorAge
+}
+func (s *Service) syncOnceDetached(ctx context.Context, store detachedSyncStore, forceFull bool, fullInterval time.Duration, summary *SyncSummary, backoff *pageBackoff) (bool, error) {
+	started := false
+	for restart := 0; restart < maxSyncStateRestarts; restart++ {
+		summary.Pages = 0
+		summary.DevicesSeen = 0
+		summary.ReadbackRowsWritten = 0
+		state, err := store.prepareSync(ctx, s.binding)
+		if err != nil {
+			return started, ErrUnavailable
+		}
+		started = true
+		incremental := s.isIncremental(forceFull, fullInterval, state.cursor, state.lastFullSync)
+		summary.Mode = "full"
+		if incremental {
+			summary.Mode = "incremental"
+		}
+		cursor := state.cursor.Value
+		if !incremental {
+			cursor = ""
+		}
+		seen := map[string]bool{}
+		if cursor != "" {
+			seen[cursor] = true
+		}
+		var pages []syncPage
+		var finalCursor Cursor
+		completed := false
+		for n := 0; n < maxPages; n++ {
+			step := obs.StepADEFetchDevices
+			if incremental {
+				step = obs.StepADESyncDevices
+			}
+			fetchPage := s.api.FetchDevices
+			if incremental {
+				fetchPage = s.api.SyncDevices
+			}
+			p, err := s.readPage(ctx, step, fetchPage, cursor, backoff)
+			if err != nil {
+				return started, err
+			}
+			summary.Pages++
+			devices, next, until, more := p.Snapshot()
+			pages = append(pages, syncPage{devices: devices, until: until})
+			summary.DevicesSeen += len(devices)
+			// The final sync cursor may be unchanged for an empty incremental response;
+			// repeated cursors are forbidden only when a continuation is required.
+			if !more {
+				finalCursor = Cursor{Value: next, ObservedAt: s.now().UTC()}
+				completed = true
+				break
+			}
+			if seen[next] {
+				return started, ErrPageBound
+			}
+			seen[next] = true
+			cursor = next
+		}
+		if !completed {
+			return started, ErrPageBound
+		}
+		readbacks, err := store.commitSync(ctx, state, !incremental, pages, finalCursor)
+		if errors.Is(err, errSyncStateChanged) {
+			pages = nil
+			continue
+		}
+		if err != nil {
+			return started, ErrUnavailable
+		}
+		summary.ReadbackRowsWritten = readbacks
+		return started, nil
+	}
+	return started, ErrUnavailable
+}
 func (s *Service) syncOnce(ctx context.Context, forceFull bool, fullInterval time.Duration, summary *SyncSummary, backoff *pageBackoff) error {
 	tx, err := s.store.BeginSync(ctx, s.binding)
 	if err != nil {
@@ -265,14 +397,7 @@ func (s *Service) syncOnce(ctx context.Context, forceFull bool, fullInterval tim
 	}
 	defer tx.Close(ctx)
 	checkpoint := tx.Cursor()
-	// The node's own clock against times another node may have stored. Skew
-	// moves a full sync earlier or later by the same amount, against intervals
-	// of hours and days, and a stored time ahead of this clock forces one.
-	now := s.now().UTC()
-	lastFull := tx.LastFullSync()
-	fullDue := fullInterval > 0 && (lastFull.IsZero() || lastFull.After(now) || now.Sub(lastFull) >= fullInterval)
-	maxCursorAge := time.Duration(s.syncLimits.CursorMaxAgeDays) * 24 * time.Hour
-	incremental := !forceFull && !fullDue && checkpoint.Value != "" && !checkpoint.ObservedAt.IsZero() && !checkpoint.ObservedAt.After(now) && now.Sub(checkpoint.ObservedAt) < maxCursorAge
+	incremental := s.isIncremental(forceFull, fullInterval, checkpoint, tx.LastFullSync())
 	summary.Mode = "full"
 	if incremental {
 		summary.Mode = "incremental"
