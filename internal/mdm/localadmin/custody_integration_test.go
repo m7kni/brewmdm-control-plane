@@ -586,7 +586,7 @@ func TestFailedRotationKeepsTheWorkingAdministratorRecoverable(t *testing.T) {
 	status = x.status(t, owner, enrolment)
 	unanswered, _ := credentialState(status, second.CredentialID)
 	kept, _ = credentialState(status, first)
-	if unanswered.State != localadmin.StateUncertain || !unanswered.Revealable || kept.State != localadmin.StateCurrent || !kept.Revealable || status.RotationBlock != nil {
+	if unanswered.State != localadmin.StateUncertain || !unanswered.Revealable || kept.State != localadmin.StateUncertain || !kept.Revealable || status.CredentialID != nil || status.RotationBlock != nil {
 		t.Fatalf("unanswered rotation state %+v", status)
 	}
 	third, err := x.service.RequestRotation(ctx, owner, enrolment, "local-admin-"+uuid.NewString())
@@ -964,5 +964,110 @@ func TestClosedUnsentAdminChangeSettles(t *testing.T) {
 	}
 	if _, err := rotate(other); err != nil {
 		t.Fatalf("second change after unsent closure: %v", err)
+	}
+}
+
+func TestExpiredUnacknowledgedRotationMarksPriorPasswordUncertain(t *testing.T) {
+	t.Parallel()
+	x := newHarness(t)
+	owner := x.session(t, "owner")
+	ctx := t.Context()
+	enrolment, first := x.created(t, owner)
+	x.reportAccounts(t, enrolment, "fleetadmin")
+	original := x.reveal(t, owner, enrolment, first)
+	if original.State != localadmin.StateCurrent {
+		t.Fatalf("initial reveal state = %s, want %s", original.State, localadmin.StateCurrent)
+	}
+
+	// Control: an expired rotation that was never delivered failed before
+	// reaching the Mac, so the prior password stays confirmed current.
+	unsent, err := x.service.RequestRotation(ctx, owner, enrolment, "local-admin-"+uuid.NewString())
+	if err != nil {
+		t.Fatal(err)
+	}
+	x.exec(t, `UPDATE mdm_commands SET created_at=statement_timestamp()-interval '2 hours', expires_at=statement_timestamp()-interval '1 hour'
+WHERE id=(SELECT command_id FROM mdm_ade_local_admin_custody WHERE id=$1)`, unsent.CredentialID)
+	if _, err := x.queue.ParkExpired(ctx); err != nil {
+		t.Fatal(err)
+	}
+	status := x.status(t, owner, enrolment)
+	prior, _ := credentialState(status, first)
+	neverSent, _ := credentialState(status, unsent.CredentialID)
+	if status.CredentialID == nil || *status.CredentialID != first || prior.State != localadmin.StateCurrent || neverSent.State != localadmin.StateFailed {
+		t.Fatalf("unsent expired rotation changed current password: current=%v prior=%s unsent=%s", status.CredentialID, prior.State, neverSent.State)
+	}
+
+	// An ordinary sent rotation that expires without a reply leaves both
+	// passwords uncertain, clears currentCredentialId and audits reveals of
+	// the prior password as uncertain.
+	second, err := x.service.RequestRotation(ctx, owner, enrolment, "local-admin-"+uuid.NewString())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if x.deliver(t, enrolment).Command == nil {
+		t.Fatal("expected rotation command delivery")
+	}
+	x.exec(t, `UPDATE mdm_commands SET created_at=statement_timestamp()-interval '2 hours', expires_at=statement_timestamp()-interval '1 hour'
+WHERE id=(SELECT command_id FROM mdm_ade_local_admin_custody WHERE id=$1)`, second.CredentialID)
+	if _, err := x.queue.ParkExpired(ctx); err != nil {
+		t.Fatal(err)
+	}
+	countUncertainReveals := func() int {
+		t.Helper()
+		var n int
+		if err := x.h.MigrationPool().QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE event_type='mdm.local-admin.password-revealed' AND subject_id=$1 AND data->>'credentialId'=$2 AND data->>'credentialState'=$3`, enrolment, first.String(), localadmin.StateUncertain).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	checkUncertain := func(label string) {
+		t.Helper()
+		st := x.status(t, owner, enrolment)
+		gotPrior, okPrior := credentialState(st, first)
+		gotExpired, okExpired := credentialState(st, second.CredentialID)
+		if !okPrior || !okExpired || st.CredentialID != nil || gotPrior.State != localadmin.StateUncertain || !gotPrior.Revealable || gotExpired.State != localadmin.StateUncertain || !gotExpired.Revealable {
+			t.Fatalf("%s: status current=%v prior=%s(revealable=%v) expired=%s(revealable=%v), want current=<nil> and both uncertain",
+				label, st.CredentialID, gotPrior.State, gotPrior.Revealable, gotExpired.State, gotExpired.Revealable)
+		}
+		before := countUncertainReveals()
+		revealed := x.reveal(t, owner, enrolment, first)
+		if revealed.Password != original.Password || revealed.State != localadmin.StateUncertain || !revealed.GenerationCurrent {
+			t.Fatalf("%s: prior reveal state = %s, want %s", label, revealed.State, localadmin.StateUncertain)
+		}
+		if after := countUncertainReveals(); after != before+1 {
+			t.Fatalf("%s: uncertain reveal audits = %d, want %d", label, after, before+1)
+		}
+	}
+	checkUncertain("before settle")
+
+	// Queueing and failing a follow-up rotation settles the expired attempt
+	// to stored state 'uncertain'; the prior password must remain uncertain
+	// until a later change is acknowledged.
+	if _, err := x.service.RequestRotation(ctx, owner, enrolment, "local-admin-"+uuid.NewString()); err != nil {
+		t.Fatal(err)
+	}
+	var settledState string
+	if err := x.h.MigrationPool().QueryRow(ctx, `SELECT state FROM mdm_ade_local_admin_custody WHERE id=$1`, second.CredentialID).Scan(&settledState); err != nil || settledState != localadmin.StateUncertain {
+		t.Fatalf("settled state = %q (%v), want %q", settledState, err, localadmin.StateUncertain)
+	}
+	checkUncertain("settled while next rotation pending")
+	thirdDelivered := decode(t, x.deliver(t, enrolment).Body)
+	x.answer(t, enrolment, thirdDelivered.CommandUUID, "Error")
+	checkUncertain("settled after refused follow-up rotation")
+
+	// A later acknowledged rotation confirms a new current password and
+	// supersedes the uncertain versions.
+	fourth, err := x.service.RequestRotation(ctx, owner, enrolment, "local-admin-"+uuid.NewString())
+	if err != nil {
+		t.Fatal(err)
+	}
+	fourthDelivered := decode(t, x.deliver(t, enrolment).Body)
+	x.answer(t, enrolment, fourthDelivered.CommandUUID, "Acknowledged")
+	status = x.status(t, owner, enrolment)
+	confirmed, okConfirmed := credentialState(status, fourth.CredentialID)
+	priorAfter, _ := credentialState(status, first)
+	expiredAfter, _ := credentialState(status, second.CredentialID)
+	if !okConfirmed || status.CredentialID == nil || *status.CredentialID != fourth.CredentialID || confirmed.State != localadmin.StateCurrent || priorAfter.State != localadmin.StateSuperseded || expiredAfter.State != localadmin.StateSuperseded {
+		t.Fatalf("after acknowledged rotation: current=%v confirmed=%s prior=%s expired=%s", status.CredentialID, confirmed.State, priorAfter.State, expiredAfter.State)
 	}
 }

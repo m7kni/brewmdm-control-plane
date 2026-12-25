@@ -177,11 +177,11 @@ func TestAutomaticLocalAdminRotationUnconfirmed(t *testing.T) {
 			x.sweepAt(t, due, 1)
 			attempt := x.automaticAudit(t, enrolment, audit.LocalAdminAfterReveal)
 			d := decode(t, x.deliver(t, enrolment).Body)
-			wantState := localadmin.StateFailed
+			wantState, wantPriorState := localadmin.StateFailed, localadmin.StateCurrent
 			if outcome == "refused" {
 				x.answer(t, enrolment, d.CommandUUID, "Error")
 			} else {
-				wantState = localadmin.StateUncertain
+				wantState, wantPriorState = localadmin.StateUncertain, localadmin.StateUncertain
 				// Let the production queue park the elapsed command, with no reply.
 				x.exec(t, `UPDATE mdm_commands SET created_at=statement_timestamp()-interval '2 hours', expires_at=statement_timestamp()-interval '1 hour'
 WHERE id=(SELECT command_id FROM mdm_ade_local_admin_custody WHERE id=$1)`, attempt)
@@ -192,11 +192,14 @@ WHERE id=(SELECT command_id FROM mdm_ade_local_admin_custody WHERE id=$1)`, atte
 			x.sweepAt(t, due, 0)
 			status := x.status(t, owner, enrolment)
 			v, found := credentialState(status, attempt)
-			if status.RotationBlock == nil || *status.RotationBlock != localadmin.BlockedRotationNotConfirmed || status.CredentialID == nil || *status.CredentialID != first || !found || v.State != wantState || v.ResolvedAt == nil {
-				t.Fatal("an unconfirmed attempt did not retain the previous password and report a settled blocker")
+			prior, priorFound := credentialState(status, first)
+			currentOK := (outcome == "refused" && status.CredentialID != nil && *status.CredentialID == first) ||
+				(outcome == "unanswered" && status.CredentialID == nil)
+			if status.RotationBlock == nil || *status.RotationBlock != localadmin.BlockedRotationNotConfirmed || !currentOK || !found || v.State != wantState || v.ResolvedAt == nil || !priorFound || prior.State != wantPriorState || !prior.Revealable {
+				t.Fatal("an unconfirmed attempt did not report the expected prior password state and settled blocker")
 			}
-			if again := x.reveal(t, owner, enrolment, first); again.Password != original.Password {
-				t.Fatal("an unconfirmed rotation lost the previous password")
+			if again := x.reveal(t, owner, enrolment, first); again.Password != original.Password || again.State != wantPriorState {
+				t.Fatal("an unconfirmed rotation did not keep the previous password revealable in its expected state")
 			}
 			var resolved int
 			if err := x.app.QueryRow(t.Context(), `SELECT count(*) FROM audit_events WHERE event_type='mdm.local-admin.credential-resolved' AND subject_id=$1
