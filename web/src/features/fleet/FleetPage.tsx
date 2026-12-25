@@ -2083,9 +2083,6 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
           canReadReleases={canReadReleases}
           groups={shownSecondary.groupList}
           scopedGroup={scopedGroup?.group ?? null}
-          // Only before the first result: a control disabled during its own
-          // refresh loses focus, and with it the rest of what is being typed.
-          busy={loadState === 'loading' && deviceResult === null}
           onApply={(update) =>
             setSearchParameters((current) =>
               fleetFiltersToSearchParams(
@@ -2743,7 +2740,6 @@ function FleetFilters({
   canReadReleases,
   groups = [],
   scopedGroup = null,
-  busy,
   onApply,
 }: {
   readonly filters: FleetListFilters
@@ -2754,7 +2750,6 @@ function FleetFilters({
   readonly canReadReleases: boolean
   readonly groups?: readonly DeviceGroup[]
   readonly scopedGroup?: DeviceGroup | null
-  readonly busy: boolean
   readonly onApply: (
     update: (filters: FleetListFilters) => FleetListFilters,
   ) => void
@@ -2894,7 +2889,6 @@ function FleetFilters({
             id="fleet-search"
             type="search"
             value={search}
-            disabled={busy}
             onChange={(event) => updateSearch(event.target.value)}
             placeholder="Name, model, serial, ID, or device details"
           />
@@ -2910,7 +2904,6 @@ function FleetFilters({
               <NativeSelect
                 id="fleet-authority"
                 value={filters.authorityStatus ?? ''}
-                disabled={busy}
                 onChange={(event) =>
                   update(
                     'authorityStatus',
@@ -2930,7 +2923,6 @@ function FleetFilters({
               <NativeSelect
                 id="fleet-platform"
                 value={filters.platform ?? ''}
-                disabled={busy}
                 onChange={(event) =>
                   update(
                     'platform',
@@ -2955,7 +2947,6 @@ function FleetFilters({
                 <NativeSelect
                   id="fleet-management"
                   value={filters.management ?? ''}
-                  disabled={busy}
                   onChange={(event) =>
                     update(
                       'management',
@@ -2980,7 +2971,6 @@ function FleetFilters({
               <NativeSelect
                 id="fleet-liveness"
                 value={filters.liveness ?? ''}
-                disabled={busy}
                 onChange={(event) =>
                   update(
                     'liveness',
@@ -3005,7 +2995,6 @@ function FleetFilters({
               <FleetDraftInput
                 id="fleet-os-version"
                 applied={filters.osVersion}
-                disabled={busy}
                 onCommit={(value) => update('osVersion', value)}
               />
             </Field>
@@ -3014,7 +3003,6 @@ function FleetFilters({
                 <NativeSelect
                   id="fleet-supervised"
                   value={filters.supervised ?? ''}
-                  disabled={busy}
                   onChange={(event) =>
                     update(
                       'supervised',
@@ -3039,7 +3027,6 @@ function FleetFilters({
                 <NativeSelect
                   id="fleet-enrolment-type"
                   value={filters.enrolmentType ?? ''}
-                  disabled={busy}
                   onChange={(event) =>
                     update(
                       'enrolmentType',
@@ -3067,7 +3054,6 @@ function FleetFilters({
                 <NativeSelect
                   id="fleet-group"
                   value={filters.group ?? ''}
-                  disabled={busy}
                   onChange={(event) =>
                     update('group', event.target.value || undefined)
                   }
@@ -3086,7 +3072,6 @@ function FleetFilters({
                 <FleetDraftInput
                   id="fleet-user"
                   applied={filters.user}
-                  disabled={busy}
                   onCommit={(value) => update('user', value)}
                 />
               </Field>
@@ -3097,7 +3082,6 @@ function FleetFilters({
                   <FleetDraftInput
                     id="fleet-tag"
                     applied={filters.tag}
-                    disabled={busy}
                     onCommit={(value) => update('tag', value)}
                   />
                 </Field>
@@ -3105,7 +3089,6 @@ function FleetFilters({
                   <ExpiryWindowSelect
                     id="fleet-warranty-window"
                     value={filters.warrantyEndsWithinDays}
-                    disabled={busy}
                     onChange={(value) =>
                       update('warrantyEndsWithinDays', value)
                     }
@@ -3115,7 +3098,6 @@ function FleetFilters({
                   <ExpiryWindowSelect
                     id="fleet-lease-window"
                     value={filters.leaseEndsWithinDays}
-                    disabled={busy}
                     onChange={(value) => update('leaseEndsWithinDays', value)}
                   />
                 </Field>
@@ -3125,7 +3107,6 @@ function FleetFilters({
               <Input
                 id="fleet-placement"
                 value={placement}
-                disabled={busy}
                 onChange={(event) => updatePlacement(event.target.value)}
               />
             </Field>
@@ -3134,7 +3115,6 @@ function FleetFilters({
                 <NativeSelect
                   id="fleet-ring"
                   value={filters.ring ?? ''}
-                  disabled={busy}
                   onChange={(event) =>
                     update(
                       'ring',
@@ -3154,7 +3134,6 @@ function FleetFilters({
                 <input
                   type="checkbox"
                   checked={filters.agentReleaseMismatch === true}
-                  disabled={busy}
                   onChange={(event) =>
                     update(
                       'agentReleaseMismatch',
@@ -3169,7 +3148,6 @@ function FleetFilters({
               <input
                 type="checkbox"
                 checked={filters.policyDeviation === true}
-                disabled={busy}
                 onChange={(event) =>
                   update(
                     'policyDeviation',
@@ -3183,7 +3161,6 @@ function FleetFilters({
               <input
                 type="checkbox"
                 checked={filters.retired === true}
-                disabled={busy}
                 onChange={(event) =>
                   update('retired', event.target.checked ? true : undefined)
                 }
@@ -3214,12 +3191,10 @@ function expiryWindowLabel(days: string): string {
 function ExpiryWindowSelect({
   id,
   value,
-  disabled,
   onChange,
 }: {
   readonly id: string
   readonly value: string | undefined
-  readonly disabled: boolean
   readonly onChange: (value: string | undefined) => void
 }) {
   const options: readonly string[] =
@@ -3231,7 +3206,6 @@ function ExpiryWindowSelect({
     <NativeSelect
       id={id}
       value={value ?? ''}
-      disabled={disabled}
       onChange={(event) => onChange(event.target.value || undefined)}
     >
       <NativeSelectOption value="">Any time</NativeSelectOption>
@@ -3247,12 +3221,10 @@ function ExpiryWindowSelect({
 function FleetDraftInput({
   id,
   applied,
-  disabled,
   onCommit,
 }: {
   readonly id: string
   readonly applied: string | undefined
-  readonly disabled: boolean
   readonly onCommit: (value: string | undefined) => void
 }) {
   const [draft, setDraft] = useState(applied ?? '')
@@ -3271,7 +3243,6 @@ function FleetDraftInput({
     <Input
       id={id}
       value={draft}
-      disabled={disabled}
       onChange={(event) => {
         const value = event.target.value
         setDraft(value)
