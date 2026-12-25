@@ -135,7 +135,7 @@ func walkNonTestGo(t *testing.T, root, sub string, visit func(rel string, src []
 		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
 			return nil
 		}
-		src, err := os.ReadFile(path)
+		src, err := os.ReadFile(path) // #nosec G304 G122 -- repository source under a fixed root.
 		if err != nil {
 			return err
 		}

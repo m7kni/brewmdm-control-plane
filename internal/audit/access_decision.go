@@ -27,7 +27,7 @@ type AccessDeliveryDecisionReason string
 const (
 	AccessDeliveryAllowed         AccessDeliveryDecisionReason = "allowed"
 	AccessDeliveryScopeEnded      AccessDeliveryDecisionReason = "scope-ended"
-	AccessDeliveryCredentialEnded AccessDeliveryDecisionReason = "credential-ended"
+	AccessDeliveryCredentialEnded AccessDeliveryDecisionReason = "credential-ended" // #nosec G101 -- closed audit delivery reason, not a credential.
 	AccessDeliveryRequesterEnded  AccessDeliveryDecisionReason = "requester-ended"
 	AccessDeliveryApprovalEnded   AccessDeliveryDecisionReason = "approval-ended"
 	AccessDeliveryArchived        AccessDeliveryDecisionReason = "archived"
