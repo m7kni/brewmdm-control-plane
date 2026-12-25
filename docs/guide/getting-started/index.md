@@ -81,10 +81,10 @@ For [a Linux machine](#enrol-a-linux-machine), use the Linux agent. For Apple de
 
 | Method | Use it for |
 | --- | --- |
-| Manual MDM profile | A Mac, iPhone or iPad where someone can install the profile directly. |
-| Automated | Organisation-owned devices assigned to your MDM server in Apple Business. |
-| [Account-driven enrolment](../apple-mdm-onboarding/index.md#account-driven-enrolment) | Devices where the person signs in with a Managed Apple Account in Settings. |
-| [Mac enrolment page](../apple-mdm-onboarding/index.md#let-people-enrol-their-own-mac) | People who enrol their own Mac without an Owner downloading a profile. |
+| Manual MDM profile | A Mac, iPhone, iPad, Apple TV or Apple Vision where someone can install the profile directly. |
+| Automated | Organisation-owned Macs, iPhones and iPads assigned to your MDM server in Apple Business. |
+| [Account-driven enrolment](../apple-mdm-onboarding/index.md#account-driven-enrolment) | A Mac, iPhone or iPad where the person signs in with a Managed Apple Account in System Settings or Settings. |
+| [Sign-in page](../apple-mdm-onboarding/index.md#let-people-enrol-their-own-mac) | People who enrol their own Mac without an Owner downloading a profile. |
 | Agent | The BrewMDM agent on a Mac, as a separate channel for Homebrew management. |
 
 Agent enrolment and Apple MDM enrolment are separate. Installing or approving the agent does not enrol the Mac in Apple MDM, and installing an MDM profile does not enrol the agent. If a Mac needs Homebrew management, enrol it in both. For the agent, follow [enrol and approve a device](../../local-control-plane.md#3-enrol-and-approve-a-device).

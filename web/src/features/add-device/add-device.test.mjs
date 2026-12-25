@@ -76,15 +76,21 @@ test('the platforms are named in order, and each offers its own methods', () => 
     'agent',
     'profile',
     'portal',
+    'account-driven',
     'automated',
   ])
-  assert.deepEqual(methodsForPlatform('ios'), ['profile', 'automated'])
+  assert.deepEqual(methodsForPlatform('ios'), [
+    'profile',
+    'account-driven',
+    'automated',
+  ])
   assert.deepEqual(
     Object.entries(addDeviceMethods).map(([id, { label }]) => [id, label]),
     [
       ['agent', 'Agent'],
       ['profile', 'Manual MDM profile'],
       ['portal', 'Sign-in page'],
+      ['account-driven', 'Account-driven enrolment'],
       ['automated', 'Automated'],
     ],
   )
@@ -109,8 +115,10 @@ test('the address names the platform and method and round-trips', () => {
     { platform: 'mac', method: 'agent' },
     { platform: 'mac', method: 'profile' },
     { platform: 'mac', method: 'portal' },
+    { platform: 'mac', method: 'account-driven' },
     { platform: 'mac', method: 'automated' },
     { platform: 'ios', method: 'profile' },
+    { platform: 'ios', method: 'account-driven' },
     { platform: 'ios', method: 'automated' },
     { platform: 'tv', method: 'profile' },
     { platform: 'vision', method: 'profile' },
@@ -141,6 +149,14 @@ test('a platform without a usable method falls back to the manual profile, and j
   })
   assert.deepEqual(parse('platform=ios&method=portal'), {
     platform: 'ios',
+    method: 'profile',
+  })
+  assert.deepEqual(parse('platform=tv&method=account-driven'), {
+    platform: 'tv',
+    method: 'profile',
+  })
+  assert.deepEqual(parse('platform=vision&method=account-driven'), {
+    platform: 'vision',
     method: 'profile',
   })
   assert.deepEqual(parse('platform=windows&method=agent'), {})
@@ -180,6 +196,22 @@ test('choosing a platform keeps a method it has and otherwise opens the manual p
   assert.deepEqual(selectionForPlatform('mac', 'agent'), {
     platform: 'mac',
     method: 'agent',
+  })
+  assert.deepEqual(selectionForPlatform('mac', 'account-driven'), {
+    platform: 'mac',
+    method: 'account-driven',
+  })
+  assert.deepEqual(selectionForPlatform('ios', 'account-driven'), {
+    platform: 'ios',
+    method: 'account-driven',
+  })
+  assert.deepEqual(selectionForPlatform('tv', 'account-driven'), {
+    platform: 'tv',
+    method: 'profile',
+  })
+  assert.deepEqual(selectionForPlatform('vision', 'account-driven'), {
+    platform: 'vision',
+    method: 'profile',
   })
 })
 
@@ -230,13 +262,14 @@ test('enrolment work is reachable before choosing a platform, without widening a
   assert.deepEqual(links(['fleet.read']), expected.slice(0, 3))
 })
 
-test('choosing iPhone or iPad offers the manual profile and Automated, and the iPad download is on the screen', () => {
+test('choosing iPhone or iPad offers the manual profile, Account-driven enrolment and Automated, and the iPad download is on the screen', () => {
   const markup = render('?platform=ios')
   assert.match(markup, />Method<\/p>/)
   const links = choices(markup)
-  assert.equal(links.length, 7)
+  assert.equal(links.length, 8)
   assert.doesNotMatch(markup, />Agent</)
   assert.match(markup, />Manual MDM profile</)
+  assert.match(markup, />Account-driven enrolment</)
   assert.match(markup, />Automated</)
   // The platform and the unspecified method (the manual profile) are current.
   const current = links.filter((link) => /aria-current="true"/.test(link))
@@ -256,6 +289,7 @@ test('a Mac can enrol by the manual profile: the macOS download and its challeng
   assert.ok(markup.includes(expiry))
   assert.match(markup, />Agent</)
   assert.match(markup, />Manual MDM profile</)
+  assert.match(markup, />Account-driven enrolment</)
   assert.match(markup, />Automated</)
   // After installing, the Mac is found in the enrolled device list.
   assert.match(markup, /href="\/devices\/enrolment\/mdm"/)
@@ -288,6 +322,7 @@ for (const [platform, label, step] of [
     assert.match(markup, step)
     assert.ok(markup.includes(expiry))
     assert.doesNotMatch(markup, />Automated</)
+    assert.doesNotMatch(markup, />Account-driven enrolment</)
     assert.doesNotMatch(markup, />Agent</)
   })
 
@@ -307,6 +342,10 @@ test('the Mac sign-in method links to the standalone portal and respects Setting
   assert.match(
     markup,
     /href="\/settings\/features#setting-enrolmentPage\.enabled"/,
+  )
+  assert.match(
+    markup,
+    /href="\/settings\/features#setting-mdm\.accountDriven\.mac"/,
   )
   assert.match(markup, /href="\/settings\/organisation"/)
   assert.doesNotMatch(markup, /Download macOS enrolment profile/)
@@ -330,8 +369,93 @@ test('Mac and iPhone or iPad device enrolment link to the personal device list w
     assert.doesNotMatch(markup, /href="[^"]*com\.apple\.remotemanagement/)
     assert.doesNotMatch(render(search, ['device.approve']), personalDevices)
   }
+  assert.match(
+    render('?platform=mac&method=profile', [
+      ...ownerCapabilities,
+      'governance.read',
+    ]),
+    /href="\/settings\/features#setting-mdm\.accountDriven\.mac"/,
+  )
+  assert.doesNotMatch(
+    render('?platform=mac&method=profile', ownerCapabilities),
+    /href="\/settings\//,
+  )
   assert.doesNotMatch(render('?platform=tv&method=profile'), personalDevices)
   assert.doesNotMatch(render('?platform=mac&method=automated'), personalDevices)
+})
+
+test('Account-driven enrolment shows platform sign-in steps and matching setting links without linking to discovery or enrolment endpoints', () => {
+  const macQuery = '?platform=mac&method=account-driven'
+  const macWithSettings = render(macQuery, [
+    ...ownerCapabilities,
+    'governance.read',
+  ])
+  assert.match(macWithSettings, /Account-driven enrolment for a Mac/)
+  assert.match(macWithSettings, /System Settings › General › Device Management/)
+  assert.match(macWithSettings, /Sign In to Work or School Account/)
+  assert.doesNotMatch(macWithSettings, /VPN &amp; Device Management/)
+  assert.match(
+    macWithSettings,
+    /href="\/settings\/features#setting-mdm\.accountDriven\.mac"/,
+  )
+  assert.doesNotMatch(
+    macWithSettings,
+    /setting-mdm\.accountDriven\.(iphone|ipad)/,
+  )
+  assert.match(
+    macWithSettings,
+    /href="https:\/\/docs\.brewmdm\.app\/brewmdm-control-plane\/guide\/apple-mdm-onboarding\/#account-driven-enrolment"/,
+  )
+  assert.match(
+    macWithSettings,
+    /href="\/devices\?enrolmentType=user-enrollment-device"/,
+  )
+  assert.match(macWithSettings, /href="\/devices\/enrolment\/mdm"/)
+  assert.doesNotMatch(macWithSettings, /href="[^"]*\/mdm\/v1\/account-driven/)
+  assert.doesNotMatch(
+    macWithSettings,
+    /href="[^"]*com\.apple\.remotemanagement/,
+  )
+
+  const macWithoutSettings = render(macQuery, ownerCapabilities)
+  assert.doesNotMatch(macWithoutSettings, /href="\/settings\//)
+  assert.doesNotMatch(
+    render(macQuery, ['device.approve']),
+    /href="\/devices(\?enrolmentType=user-enrollment-device|\/enrolment\/mdm)"/,
+  )
+
+  const iosQuery = '?platform=ios&method=account-driven'
+  const iosWithSettings = render(iosQuery, [
+    ...ownerCapabilities,
+    'governance.read',
+  ])
+  assert.match(
+    iosWithSettings,
+    /Account-driven enrolment for an iPhone or iPad/,
+  )
+  assert.match(
+    iosWithSettings,
+    /Settings › General › VPN &amp; Device Management/,
+  )
+  assert.match(iosWithSettings, /Sign In to Work or School Account/)
+  assert.doesNotMatch(iosWithSettings, /System Settings ›/)
+  assert.match(
+    iosWithSettings,
+    /href="\/settings\/features#setting-mdm\.accountDriven\.iphone"/,
+  )
+  assert.match(
+    iosWithSettings,
+    /href="\/settings\/features#setting-mdm\.accountDriven\.ipad"/,
+  )
+  assert.doesNotMatch(iosWithSettings, /setting-mdm\.accountDriven\.mac/)
+  assert.doesNotMatch(iosWithSettings, /href="[^"]*\/mdm\/v1\/account-driven/)
+  assert.doesNotMatch(
+    iosWithSettings,
+    /href="[^"]*com\.apple\.remotemanagement/,
+  )
+
+  const iosWithoutSettings = render(iosQuery, ownerCapabilities)
+  assert.doesNotMatch(iosWithoutSettings, /href="\/settings\//)
 })
 
 test('the agent method hosts the claim queue and links to pre-authorisations', () => {

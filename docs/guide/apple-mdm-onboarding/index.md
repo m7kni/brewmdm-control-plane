@@ -77,9 +77,10 @@ or open [Enrolment links](#send-an-enrolment-link) to invite someone directly.
   approving the agent does not enrol the Mac in Apple MDM, and installing an
   MDM profile does not enrol the agent. To enrol it on managed Macs without
   approving each one, use [automatic agent rollout](#automatic-agent-rollout).
-- **Account-driven enrolment** starts in the Apple device's settings. The
-  person signs in with a Managed Apple Account. Choose the method for each
-  family before advertising discovery.
+- **Account-driven enrolment** is available for Mac and iPhone or iPad, and
+  starts in the Apple device's settings. The person signs in with a Managed
+  Apple Account. Choose the method for each family before advertising
+  discovery.
 
 ## Match an agent to an enrolled Mac
 
