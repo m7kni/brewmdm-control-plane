@@ -724,7 +724,7 @@ func (transaction *postgresTransaction) DatabaseNow(ctx context.Context) (time.T
 }
 
 func (transaction *postgresTransaction) LockPolicyState(ctx context.Context) error {
-	if _, err := policy.LockStateForUpdate(ctx, transaction.tx); err != nil {
+	if _, err := policy.LockStateForShare(ctx, transaction.tx); err != nil {
 		return ErrUnavailable
 	}
 	return nil

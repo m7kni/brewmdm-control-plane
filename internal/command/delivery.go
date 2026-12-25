@@ -64,9 +64,9 @@ func (service *Store) NextOffer(ctx context.Context, binding DeviceBinding) (pro
 		err = store.WithTx(ctx, service.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 			result, committedError, retryNextTx = protocol.OperationOfferV1{}, nil, false
 			// Match Start and policy activation: lock policy before the endpoint.
-			// Only one transaction holds that lock at a time, so a poll with nothing
-			// waiting goes without it, and then never offers: work that arrives
-			// during that poll is for the next one.
+			// A poll with nothing waiting skips policy_state so idle polls do
+			// not wait on a policy change, and then never offers: work that
+			// arrives during that poll is for the next one.
 			waiting, plannedLinux, err := workWaiting(ctx, tx, endpointID)
 			if err != nil {
 				return ErrUnavailable
@@ -237,7 +237,9 @@ func (service *Store) NextOffer(ctx context.Context, binding DeviceBinding) (pro
 					if allowed && target.commandKind == "homebrew-install" && !principal.Has(authz.SoftwareManage) {
 						if needsSoftware == nil {
 							// An older writer recorded the person but not the extra right.
-							adds, err := InstallAddsTap(ctx, tx, protocol.HomebrewPolicyOperationV1Install, protocol.HomebrewPackageReferenceV1{Identity: target.packageID}, []uuid.UUID{endpointID})
+							// Stay in shared policy_state mode so NextOffer never upgrades
+							// its FOR SHARE lock to FOR UPDATE in the same transaction (#126).
+							adds, err := InstallAddsTapShared(ctx, tx, protocol.HomebrewPolicyOperationV1Install, protocol.HomebrewPackageReferenceV1{Identity: target.packageID}, []uuid.UUID{endpointID})
 							if err != nil {
 								return ErrUnavailable
 							}
