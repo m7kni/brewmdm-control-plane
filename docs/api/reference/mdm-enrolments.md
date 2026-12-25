@@ -21,10 +21,10 @@ FleetRead is reauthorized in the page transaction. Device-channel enrolments wit
 
 Read an exact MDM device enrolment
 
-Exact enrolment UUID, never serial matching or agent ownership. FleetRead and strict browser GET rules match the list. Disabled/retired enrolments remain readable with actions disabled. Inventory requires exact current acknowledged queue/result ownership. UUID survives Authenticate, and retained typed DDM facts lack a provable generation witness, so declarativeStatus is unavailable with the unreported typed shape. Availability includes canonical generated schema, issued rights, fresh session and composed runtime. Mutations reauthorize their own guards. Generic iOS remote actions are unavailable; supervised Lost Mode actions are listed under lostMode and use their own routes.
+Exact enrolment UUID, never serial matching or agent ownership. FleetRead and strict browser GET rules match the list. Disabled/retired enrolments remain readable with actions disabled. Inventory requires exact current acknowledged queue/result ownership. UUID survives Authenticate, and retained typed DDM facts lack a provable generation witness, so declarativeStatus is unavailable with the unreported typed shape. Availability includes canonical generated schema, issued rights, fresh session and composed runtime. Mutations reauthorize their own guards. Generic iOS remote actions are unavailable; supervised Lost Mode actions are listed under lostMode and use their own routes. Pass view=eligibility to read only enrolment, actions and lostMode without inventory, certificates, command history or declarative evidence.
 
 - Agent credential: `fleet.read`.
-- Parameters: `Prefer` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `enrolmentId` (path, required).
+- Parameters: `Prefer` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `enrolmentId` (path, required), `view` (query).
 - Responses: 200 Authorized enrolment read; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 404 Enrolment not found; 409 Conflict; 429 Too Many Requests; 503 Unavailable or response budget exceeded.
 
 ## `GET /api/v1/mdm/enrolments/{enrolmentId}/activation-lock`

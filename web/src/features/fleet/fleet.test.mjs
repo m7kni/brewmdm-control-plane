@@ -7578,7 +7578,8 @@ test('bulk command review overlaps a bounded set of reads and stops scheduling w
     resultComplete: false,
     permissions: { restart: true, shutdown: false, lostMode: false },
     api: {
-      async getMDMEnrolment(id) {
+      async getMDMEnrolment(id, options) {
+        assert.deepEqual(options, { view: 'eligibility' })
         reads.push(id)
         await pending.promise
         return {
@@ -7637,7 +7638,8 @@ test('bulk Lost Mode reviews the complete result and links only queued command r
     resultComplete: false,
     permissions: { restart: false, shutdown: false, lostMode: true },
     api: {
-      async getMDMEnrolment(id) {
+      async getMDMEnrolment(id, options) {
+        assert.deepEqual(options, { view: 'eligibility' })
         if (id === extraPhones[0].enrolmentId)
           return {
             lostMode: {
@@ -7777,7 +7779,8 @@ test('bulk power commands keep the role split and stop after declined step-up', 
     resultComplete: false,
     permissions: { restart: true, shutdown: false, lostMode: false },
     api: {
-      async getMDMEnrolment(id) {
+      async getMDMEnrolment(id, options) {
+        assert.deepEqual(options, { view: 'eligibility' })
         reads.push(id)
         return {
           enrolment: { platform: 'macos' },
@@ -7895,7 +7898,8 @@ test('bulk restart queues only the confirmed mobile enrolments that the current 
     resultComplete: true,
     permissions: { restart: true, shutdown: false, lostMode: false },
     api: {
-      async getMDMEnrolment(id) {
+      async getMDMEnrolment(id, options) {
+        assert.deepEqual(options, { view: 'eligibility' })
         const available = receipts.has(id) || refusedNowEligible
         return {
           enrolment: { platform: 'ios' },
@@ -8234,7 +8238,8 @@ test('destructive dialogs require the displayed serial and post only to the revi
       rows,
       hasCapability: (capability) => capability === 'device.destructive',
       api: {
-        async getMDMEnrolment() {
+        async getMDMEnrolment(_id, options) {
+          assert.deepEqual(options, { view: 'eligibility' })
           return { enrolment: { ...iPhone, serialNumber: serial } }
         },
         async queueDestructiveCommand(id, { confirmationSerial, ...request }) {
@@ -8338,7 +8343,8 @@ test('a bulk destructive command takes one confirmation that states the count', 
     rows,
     hasCapability: (capability) => capability === 'device.destructive',
     api: {
-      async getMDMEnrolment(id) {
+      async getMDMEnrolment(id, options) {
+        assert.deepEqual(options, { view: 'eligibility' })
         detailReads.push(id)
         if (id === rows[0].mdm.enrolmentId) await firstRead.promise
         return {
@@ -8446,7 +8452,8 @@ test('bulk erase refuses the whole selection when a fresh serial is invalid', as
     rows,
     hasCapability: (capability) => capability === 'device.destructive',
     api: {
-      async getMDMEnrolment(id) {
+      async getMDMEnrolment(id, options) {
+        assert.deepEqual(options, { view: 'eligibility' })
         if (id === iPad.enrolmentId) await read.promise
         return {
           enrolment: {
@@ -8589,7 +8596,8 @@ test('a destructive review is discarded when its selection or permission is with
     hasCapability: (capability) =>
       hasInventory(capability) || capability === 'device.destructive',
     api: {
-      getMDMEnrolment: (id) => {
+      getMDMEnrolment: (id, options) => {
+        assert.deepEqual(options, { view: 'eligibility' })
         reads.push(id)
         return enrolmentRead
       },
@@ -10677,8 +10685,9 @@ test('Devices search lets a checked MDM review span platforms and pages', async 
     return review.render({
       ...bulk.props,
       api: {
-        async getMDMEnrolment(id) {
+        async getMDMEnrolment(id, options) {
           assert.equal(id, mac.enrolmentId)
+          assert.deepEqual(options, { view: 'eligibility' })
           return {
             enrolment: mac,
             actions: [{ action: 'shutdown', available: true }],
@@ -10845,6 +10854,69 @@ for (const [name, role, isOwner, grants, expectedControls] of [
     }
   })
 }
+
+test('FleetPage bulk MDM review requests ?view=eligibility through scopedReadAPI', async (t) => {
+  const phone = { ...enrolmentWire.enrolment, enrolmentId: iPhone.enrolmentId }
+  const requested = []
+  const render = mountReadPage(
+    t,
+    FleetPage,
+    '/devices',
+    {},
+    async (request) => {
+      const [path] = request.split('?')
+      switch (path) {
+        case '/api/v1/devices':
+          return defaultFleetPage([])
+        case '/api/v1/policy-assignment-state':
+          return Response.json({ items: [], noPolicyAssignedCount: 0 })
+        case '/api/v1/mdm/enrolments':
+          return Response.json({ enrolments: [phone], nextCursor: null })
+        case '/api/v1/mdm/ade-devices':
+          return emptyADEPage()
+        case `/api/v1/mdm/enrolments/${phone.enrolmentId}`:
+          requested.push(request)
+          return Response.json({
+            enrolment: phone,
+            actions: enrolmentWire.actions.map((item) =>
+              item.action === 'restart'
+                ? { ...item, available: true, reason: null }
+                : item,
+            ),
+            lostMode: enrolmentWire.lostMode,
+          })
+        default:
+          return new Response(null, { status: 404 })
+      }
+    },
+    '?management=mdm',
+    undefined,
+    'owner',
+    ['fleet.read', 'mdm.remote-operations'],
+    true,
+  )
+  await settleRead()
+  const bulk = findElement(
+    render(),
+    (node) => node.type === bulkBar.FleetMDMBulkActions,
+  )
+  const harness = createDeviceFactsHookHarness(bulk.type)
+  clickLabel(
+    harness.render(bulk.props),
+    'Review all 1 devices in the current filter result',
+  )
+  clickLabel(harness.render(bulk.props), 'Restart')
+  await settleRead()
+  assert.deepEqual(requested, [
+    `/api/v1/mdm/enrolments/${phone.enrolmentId}?view=eligibility`,
+  ])
+  const dialog = findElement(
+    harness.render(bulk.props),
+    (node) => node.props?.open && node.props?.actionLabel === 'Queue Restart',
+  )
+  assert.ok(dialog)
+  assert.match(dialog.props.blastRadius, /Eligible: 1\. Skipped: 0\./)
+})
 
 test('Fleet MDM channel failure retains stale rows and never implies an empty fleet', async (t) => {
   const refuse = () => new Response(null, { status: 503 })
