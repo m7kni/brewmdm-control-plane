@@ -1,6 +1,7 @@
 import { ConsoleAPIError } from '../../lib/console-api-error'
 import type { StatedRetentionPolicyModel } from './StatedRetentionPolicy'
 import { readCSRFCookie } from '../../lib/csrf-cookie'
+import { exactKeys } from '../../lib/wire-json'
 
 export interface StatedRetentionPolicyUpdate {
   readonly expectedRevision: number
@@ -94,7 +95,6 @@ function parseStatedRetentionPolicyView(
   value: unknown,
 ): StatedRetentionPolicyView {
   if (
-    !record(value) ||
     !exactKeys(value, ['policy', 'writeAvailable']) ||
     typeof value.writeAvailable !== 'boolean'
   )
@@ -108,14 +108,12 @@ function parseStatedRetentionPolicyView(
 export function parseStatedRetentionPolicyResponse(
   value: unknown,
 ): StatedRetentionPolicyModel {
-  if (!record(value) || !exactKeys(value, ['policy']))
-    throw ConsoleAPIError.invalidResponse()
+  if (!exactKeys(value, ['policy'])) throw ConsoleAPIError.invalidResponse()
   return parsePolicy(value.policy)
 }
 
 function parsePolicy(policy: unknown): StatedRetentionPolicyModel {
   if (
-    !record(policy) ||
     !exactKeys(policy, ['revision', 'items', 'updatedAt']) ||
     !positiveInteger(policy.revision) ||
     !Array.isArray(policy.items) ||
@@ -126,7 +124,6 @@ function parsePolicy(policy: unknown): StatedRetentionPolicyModel {
   const seen = new Set<string>()
   const items = policy.items.map((value) => {
     if (
-      !record(value) ||
       !exactKeys(value, [
         'class',
         'displayName',
@@ -167,20 +164,6 @@ function parsePolicy(policy: unknown): StatedRetentionPolicyModel {
     }
   })
   return { revision: policy.revision, items, updatedAt: policy.updatedAt }
-}
-
-function record(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-}
-
-function exactKeys(
-  value: Record<string, unknown>,
-  expected: readonly string[],
-): boolean {
-  const keys = Object.keys(value)
-  return (
-    keys.length === expected.length && expected.every((key) => key in value)
-  )
 }
 
 function positiveInteger(value: unknown): value is number {
