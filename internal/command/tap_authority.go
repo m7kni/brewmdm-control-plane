@@ -82,6 +82,17 @@ func tapAddress(ctx context.Context, tx pgx.Tx, identity string, exclude uuid.UU
 // InstallAddsTap checks what Homebrew would clone on a Mac without
 // the tap. A package install never establishes a fleet address.
 func InstallAddsTap(ctx context.Context, tx pgx.Tx, operation protocol.HomebrewPolicyOperationV1, target protocol.HomebrewPackageReferenceV1, endpoints []uuid.UUID) (bool, error) {
+	return installAddsTap(ctx, tx, operation, target, endpoints, false)
+}
+
+// InstallAddsTapShared is InstallAddsTap in shared policy_state mode, for
+// delivery-time callers (such as NextOffer) that already hold policy_state FOR
+// SHARE and must not upgrade to FOR UPDATE in the same transaction (#126).
+func InstallAddsTapShared(ctx context.Context, tx pgx.Tx, operation protocol.HomebrewPolicyOperationV1, target protocol.HomebrewPackageReferenceV1, endpoints []uuid.UUID) (bool, error) {
+	return installAddsTap(ctx, tx, operation, target, endpoints, true)
+}
+
+func installAddsTap(ctx context.Context, tx pgx.Tx, operation protocol.HomebrewPolicyOperationV1, target protocol.HomebrewPackageReferenceV1, endpoints []uuid.UUID, shared bool) (bool, error) {
 	if !namesTap(operation, target) {
 		return false, nil
 	}
@@ -121,7 +132,7 @@ AND NOT EXISTS (SELECT FROM tap_operation_targets t JOIN tap_operations o ON o.i
 		return true, nil
 	}
 	for _, candidate := range []string{remote, remote + ".git"} {
-		if trusted, err := policyTrustsTap(ctx, tx, identity, missing, candidate); err != nil || trusted {
+		if trusted, err := policyTrustsTap(ctx, tx, identity, missing, candidate, shared); err != nil || trusted {
 			return false, err
 		}
 	}
@@ -131,6 +142,17 @@ AND NOT EXISTS (SELECT FROM tap_operation_targets t JOIN tap_operations o ON o.i
 // TapSetUp checks a new request or reconstructs a previous writer's
 // decision at delivery. A pending request cannot approve its own address.
 func TapSetUp(ctx context.Context, tx pgx.Tx, name, remote string, endpoints []uuid.UUID, exclude uuid.UUID) (bool, error) {
+	return tapSetUp(ctx, tx, name, remote, endpoints, exclude, false)
+}
+
+// TapSetUpShared is TapSetUp in shared policy_state mode, for delivery-time
+// callers that hold policy_state FOR SHARE and must not upgrade to FOR UPDATE
+// in the same transaction (#126).
+func TapSetUpShared(ctx context.Context, tx pgx.Tx, name, remote string, endpoints []uuid.UUID, exclude uuid.UUID) (bool, error) {
+	return tapSetUp(ctx, tx, name, remote, endpoints, exclude, true)
+}
+
+func tapSetUp(ctx context.Context, tx pgx.Tx, name, remote string, endpoints []uuid.UUID, exclude uuid.UUID, shared bool) (bool, error) {
 	identity, ok := taptrust.CanonicalIdentity(name)
 	if !ok || len(endpoints) == 0 {
 		return false, nil
@@ -142,11 +164,17 @@ func TapSetUp(ctx context.Context, tx pgx.Tx, name, remote string, endpoints []u
 	if err != nil || configured == remote {
 		return err == nil, err
 	}
-	return policyTrustsTap(ctx, tx, identity, endpoints, remote)
+	return policyTrustsTap(ctx, tx, identity, endpoints, remote, shared)
 }
 
-func policyTrustsTap(ctx context.Context, tx pgx.Tx, identity string, endpoints []uuid.UUID, remote string) (bool, error) {
-	selected, err := policyservice.SelectedTapRemotes(ctx, tx, endpoints)
+func policyTrustsTap(ctx context.Context, tx pgx.Tx, identity string, endpoints []uuid.UUID, remote string, shared bool) (bool, error) {
+	var selected map[uuid.UUID]map[string]string
+	var err error
+	if shared {
+		selected, err = policyservice.SelectedTapRemotesShared(ctx, tx, endpoints)
+	} else {
+		selected, err = policyservice.SelectedTapRemotes(ctx, tx, endpoints)
+	}
 	if errors.Is(err, policyservice.ErrPolicyNotFound) || errors.Is(err, policyservice.ErrPolicyUnavailable) {
 		return false, nil
 	}

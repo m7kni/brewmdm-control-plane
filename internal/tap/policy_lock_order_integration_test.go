@@ -3,6 +3,7 @@ package tap
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -302,4 +303,76 @@ type testdbHarnessRef struct {
 	harness *testdb.Harness
 	keys    policy.WrappingKeyProvider
 	audit   AuditRecorder
+}
+
+// Regression for #126: tap.Store.NextOffer's legacy requires_software_manage IS
+// NULL fallback must lock policy_state in shared mode before managed_endpoints
+// and stay strictly shared so it neither blocks against concurrent shared
+// readers nor inverts lock order against policy writers.
+func TestTapNextOfferLegacyFallbackStaysShared(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	harness := startTapSchema(t)
+	if _, err := harness.MigrationPool().Exec(ctx, `UPDATE brewmdm_instance_identity SET public_origin='https://control.example.test' WHERE singleton`); err != nil {
+		t.Fatal(err)
+	}
+	ownerID, ownerSessionID := seedTapOwner(ctx, t, harness)
+	endpointID, keyID, deviceSessionID := seedTapEndpoint(ctx, t, harness, ownerID)
+	material := sha256.Sum256([]byte("tap legacy fallback shared policy wrapping material"))
+	keys, err := policy.NewStaticWrappingKeyProvider(1, material[:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := protocol.EffectivePolicySectionV2{Admission: protocol.EffectivePolicyAdmissionV2Open}
+	input, err := policy.NewAuthoringInput(open, open)
+	if err != nil {
+		t.Fatal(err)
+	}
+	activation, err := policy.NewActivationRequest(ownerID, ownerSessionID, 0, endpoint.IdempotencyDigest(testDigest("tap-legacy-fallback-activation")), endpoint.RequestFingerprint(testDigest("tap-legacy-fallback-activation-fp")), input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if receipt, err := policy.NewService(harness.ApplicationPool(), keys, audit.NewPostgresAppender()).Activate(ctx, activation); err != nil || receipt.Revision != 1 {
+		t.Fatalf("activate policy = %#v, %v", receipt, err)
+	}
+	auditRecorder, err := NewPostgresAuditRecorder(audit.NewPostgresAppender())
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := NewStore(harness.ApplicationPool(), auditRecorder, 16)
+	created, err := store.Create(ctx, CreateInput{
+		OwnerUserID: ownerID, SessionID: ownerSessionID,
+		IdempotencyDigest: testDigest("tap-legacy-fallback-create"), RequestFingerprint: testDigest("tap-legacy-fallback-create-fp"),
+		TapName: "owner/tools", GitRemoteURL: "https://git.example.com/owner/tools.git", TargetEndpointIDs: []string{endpointID},
+	})
+	if err != nil {
+		t.Fatalf("Create() error = %v", err)
+	}
+	if _, err := harness.AdminPool().Exec(ctx, `UPDATE users SET role='operator' WHERE id=$1`, ownerID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := harness.AdminPool().Exec(ctx, `UPDATE tap_operations SET requires_software_manage=NULL WHERE id=$1`, created.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	sharedTx, err := harness.ApplicationPool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sharedTx.Rollback(context.Background()) })
+	if _, err := policy.LockStateForShare(ctx, sharedTx); err != nil {
+		t.Fatal(err)
+	}
+
+	pollCtx, pollCancel := context.WithTimeout(ctx, 5*time.Second)
+	defer pollCancel()
+	binding := DeviceBinding{EndpointID: endpointID, KeyID: keyID, SessionID: deviceSessionID}
+	if _, err := store.NextOffer(pollCtx, binding); !errors.Is(err, ErrNotFound) || pollCtx.Err() != nil {
+		t.Fatalf("tap NextOffer() on legacy row with concurrent shared policy reader = %v (ctx=%v), want %v within 5s", err, pollCtx.Err(), ErrNotFound)
+	}
+	var closedReason *string
+	if err := harness.ApplicationPool().QueryRow(ctx, `SELECT closed_reason FROM tap_operation_targets WHERE operation_id=$1 AND endpoint_id=$2`, created.ID, endpointID).Scan(&closedReason); err != nil || closedReason == nil || *closedReason != "requester-ended" {
+		t.Fatalf("legacy tap target closed_reason = %v, err=%v; want requester-ended", closedReason, err)
+	}
 }

@@ -393,20 +393,13 @@ func (service *PostgresAgentStore) CreateRequest(ctx context.Context, token endp
 	return result, nil
 }
 
-// resolveAgentSession takes policy_state before it locks the endpoint, device
-// key and session, as the policy fetch and device self-service do. Locking the
-// device rows first and policy_state later (in loadActiveCataloguePolicy)
-// deadlocks with a fetch for the same device (#1417).
+// resolveAgentSession takes policy_state in shared mode before it locks the
+// endpoint, device key and session, as the policy fetch and device
+// self-service do. Locking the device rows first and policy_state later (in
+// loadActiveCataloguePolicy) deadlocks with a fetch for the same device (#1417, #126).
 func resolveAgentSession(ctx context.Context, tx pgx.Tx, token endpoint.SessionTokenDigest) (device.Session, error) {
-	if err := policyservice.EnterPolicyStateWrite(ctx, tx); err != nil {
+	if _, err := policyservice.LockStateForShare(ctx, tx); err != nil {
 		return device.Session{}, err
-	}
-	var policySingleton bool
-	if err := tx.QueryRow(ctx, `SELECT singleton FROM policy_state WHERE singleton FOR UPDATE`).Scan(&policySingleton); err != nil {
-		return device.Session{}, err
-	}
-	if !policySingleton {
-		return device.Session{}, ErrUnavailable
 	}
 	session, err := device.ResolveActiveSession(ctx, tx, token)
 	if errors.Is(err, device.ErrSessionRetriable) {

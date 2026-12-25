@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	policyservice "github.com/m7kni/brewmdm-control-plane/internal/policy"
 	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
 )
 
@@ -402,4 +403,43 @@ func TestConcurrentPollsAndStartsDoNotQueueBehindPolicyLock(t *testing.T) {
 			t.Fatalf("Start() after writer release = %+v, err=%v; want running", gotW.receipt, gotW.err)
 		}
 	})
+}
+
+// Regression for #126 (hazard 1): NextOffer holds policy_state in shared mode
+// before evaluating a legacy target whose requires_software_manage is NULL.
+// Calling exclusive InstallAddsTap would attempt to upgrade FOR SHARE to FOR
+// UPDATE in the same transaction, blocking against any concurrent shared reader
+// (or deadlocking 40P01 with a second upgrader). InstallAddsTapShared keeps the
+// entire NextOffer transaction in shared mode.
+func TestNextOfferLegacyTapAuthorityStaysShared(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	f := newCeilingFixture(ctx, t)
+	device := f.binding(ctx, t)
+	created, err := f.create(ctx, ceilingInstall, "formula", "owner/tools/widget")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.exec(ctx, t, `UPDATE users SET role='operator' WHERE id=$1`, f.ownerID)
+	f.exec(ctx, t, `UPDATE operation_targets SET requires_software_manage=NULL WHERE operation_id=$1`, created.Request.OperationID)
+
+	sharedTx, err := f.harness.ApplicationPool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = sharedTx.Rollback(context.Background()) })
+	if _, err := policyservice.LockStateForShare(ctx, sharedTx); err != nil {
+		t.Fatal(err)
+	}
+
+	pollCtx, pollCancel := context.WithTimeout(ctx, 5*time.Second)
+	defer pollCancel()
+	if _, err := f.service.NextOffer(pollCtx, device); !errors.Is(err, ErrNotFound) || pollCtx.Err() != nil {
+		t.Fatalf("NextOffer() on legacy tap target with concurrent shared policy reader = %v (ctx=%v), want %v within 5s", err, pollCtx.Err(), ErrNotFound)
+	}
+	state, disposition := f.target(ctx, t, created.Request.OperationID)
+	if state != "target-authority-revoked" || disposition != "requester-ended" {
+		t.Fatalf("legacy target state=%q disposition=%q, want target-authority-revoked/requester-ended", state, disposition)
+	}
 }
