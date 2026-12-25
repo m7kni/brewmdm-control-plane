@@ -930,7 +930,7 @@ func RequireAssignmentScope(ctx context.Context, tx pgx.Tx, session auth.Session
 	if err != nil {
 		return err
 	}
-	decision, err := auth.Decide(ctx, tx, actor, auth.CapabilityOperation("mdm.profiles.assign", authz.OperationsCreate),
+	decision, err := auth.Decide(ctx, tx, actor, auth.OperationFor("mdm.profiles.assign", authz.OperationsCreate),
 		devicescope.Target{Kind: devicescope.TargetEnrolment, ID: enrolment})
 	if err != nil {
 		return err

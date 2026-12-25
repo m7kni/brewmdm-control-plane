@@ -151,7 +151,7 @@ func (service *Service) FleetCertificates(ctx context.Context, session auth.Sess
 			}
 			return ErrUnavailable
 		}
-		qualified, err := auth.QualifyForList(ctx, tx, actor, auth.CapabilityOperation("mdm.deviceread.fleet-certificates", authz.FleetRead))
+		qualified, err := auth.QualifyForList(ctx, tx, actor, auth.OperationFor("mdm.deviceread.fleet-certificates", authz.FleetRead))
 		if err != nil {
 			return ErrForbidden
 		}

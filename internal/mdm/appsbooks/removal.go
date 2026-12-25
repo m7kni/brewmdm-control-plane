@@ -345,7 +345,7 @@ func (s *CatalogueService) ReadRemoval(ctx context.Context, session auth.Session
 		if err != nil {
 			return err
 		}
-		qualified, err := auth.QualifyForList(ctx, tx, resolvedActor, auth.CapabilityOperation("mdm.appsbooks.removal.read", authz.FleetRead))
+		qualified, err := auth.QualifyForList(ctx, tx, resolvedActor, auth.OperationFor("mdm.appsbooks.removal.read", authz.FleetRead))
 		if err != nil {
 			return ErrAssignmentForbidden
 		}

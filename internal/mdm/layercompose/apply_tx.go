@@ -153,7 +153,7 @@ func requireApplyAuthor(ctx context.Context, tx pgx.Tx, actor uuid.UUID) error {
 	if err != nil {
 		return err
 	}
-	decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, auth.CapabilityOperation("mdm.layercompose.apply", authz.OperationsCreate, authz.FleetRead))
+	decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, auth.OperationFor("mdm.layercompose.apply", authz.OperationsCreate, authz.FleetRead))
 	if err != nil {
 		return err
 	}

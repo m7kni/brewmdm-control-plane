@@ -29,20 +29,20 @@ func installSyntheticAccessCoverage(ctx context.Context, t *testing.T, harness *
 	pool := harness.MigrationPool()
 	for _, stmt := range []string{
 		`CREATE TABLE IF NOT EXISTS public.synthetic_access_coverage (
-			person_id uuid NOT NULL,
+			user_id uuid NOT NULL,
 			assignment_id uuid NOT NULL,
-			fleet boolean NOT NULL,
+			limited boolean NOT NULL,
 			group_id uuid
 		)`,
 		`GRANT SELECT ON public.synthetic_access_coverage TO brewmdm_app`,
 		`CREATE OR REPLACE VIEW public.access_coverage AS
-			SELECT u.id AS person_id, u.id AS assignment_id, (s.user_id IS NULL) AS fleet, g.group_id
+			SELECT u.id AS user_id, u.id AS assignment_id, (s.user_id IS NOT NULL) AS limited, g.group_id
 			FROM public.users u
 			LEFT JOIN public.user_device_group_scopes s ON s.user_id = u.id AND u.role <> 'owner'
 			LEFT JOIN public.user_device_group_scope_groups g ON g.user_id = s.user_id
-			WHERE u.state = 'active' AND u.removed_at IS NULL AND u.role IS NOT NULL
+			WHERE u.role IS NOT NULL AND u.state = 'active' AND u.removed_at IS NULL
 			UNION ALL
-			SELECT person_id, assignment_id, fleet, group_id
+			SELECT user_id, assignment_id, limited, group_id
 			FROM public.synthetic_access_coverage`,
 		`GRANT SELECT ON public.access_coverage TO brewmdm_app`,
 	} {
@@ -55,8 +55,8 @@ func installSyntheticAccessCoverage(ctx context.Context, t *testing.T, harness *
 		if row.groupID.Valid {
 			group = row.groupID.UUID
 		}
-		if _, err := pool.Exec(ctx, `INSERT INTO public.synthetic_access_coverage (person_id, assignment_id, fleet, group_id) VALUES ($1, $2, $3, $4)`,
-			row.personID, row.assignmentID, row.fleet, group); err != nil {
+		if _, err := pool.Exec(ctx, `INSERT INTO public.synthetic_access_coverage (user_id, assignment_id, limited, group_id) VALUES ($1, $2, $3, $4)`,
+			row.personID, row.assignmentID, !row.fleet, group); err != nil {
 			t.Fatalf("insert synthetic access_coverage row: %v", err)
 		}
 	}
@@ -106,7 +106,7 @@ func TestDecideRequiresOneCompleteAssignmentAndSupportsPerTargetAssignments(t *t
 	hiddenTarget := devicescope.Target{Kind: devicescope.TargetEndpoint, ID: hiddenDevice}
 	missingTarget := devicescope.Target{Kind: devicescope.TargetEndpoint, ID: uuid.New()}
 
-	opCreate := CapabilityOperation("POST /api/v1/operations", authz.OperationsCreate)
+	opCreate := OperationFor("POST /api/v1/operations", authz.OperationsCreate)
 
 	// AC3: Different complete role assignments cover different targets in one batch.
 	batchDecision, err := Decide(ctx, tx, labAndOfficeActor, opCreate, labTarget, officeTarget)
@@ -210,7 +210,7 @@ func TestDecideRequiresOneCompleteAssignmentAndSupportsPerTargetAssignments(t *t
 	}
 	emptyTokenLimit := fleetAuditorLabOperator
 	emptyTokenLimit.TokenGroups = []uuid.UUID{}
-	if d, err := Decide(ctx, tx, emptyTokenLimit, CapabilityOperation("test.read", authz.FleetRead), labTarget); err != nil || d.Result != Invisible {
+	if d, err := Decide(ctx, tx, emptyTokenLimit, OperationFor("test.read", authz.FleetRead), labTarget); err != nil || d.Result != Invisible {
 		t.Fatalf("empty token group limit = %+v, %v, want Invisible", d, err)
 	}
 	if restricted, err := AccessRestricted(ctx, tx, emptyTokenLimit, []uuid.UUID{auditorAssignment}); err != nil || !restricted {

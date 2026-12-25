@@ -50,10 +50,16 @@ func (service *Service) ListCustomRolesForConsole(ctx context.Context, session a
 			if err != nil {
 				return ErrForbidden
 			}
-			for _, assignment := range principal.Assignments {
-				if assignment.ID != uuid.Nil && !assignment.Limited && assignment.Capabilities.Has(authz.AccessMutate) {
-					held, assigner = assignment.Capabilities, true
-					break
+			decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, auth.OperationFor("accessread.custom-roles.assignable", authz.AccessMutate))
+			if err != nil {
+				return ErrUnavailable
+			}
+			if decision.Result == auth.Permit {
+				for _, assignment := range principal.Assignments {
+					if assignment.ID != uuid.Nil && assignment.Capabilities.Has(authz.AccessMutate) {
+						held, assigner = assignment.Capabilities, true
+						break
+					}
 				}
 			}
 		}

@@ -216,7 +216,7 @@ func requireNativeMetadataScope(ctx context.Context, tx pgx.Tx, session auth.Ses
 	if err != nil {
 		return ErrUnavailable
 	}
-	decision, err := auth.Decide(ctx, tx, actor, auth.CapabilityOperation(opKey, capability),
+	decision, err := auth.Decide(ctx, tx, actor, auth.OperationFor(opKey, capability),
 		devicescope.Target{Kind: devicescope.TargetEnrolment, ID: target})
 	if err != nil {
 		return ErrUnavailable

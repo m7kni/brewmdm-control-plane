@@ -110,7 +110,7 @@ func checkAssignmentScope(ctx context.Context, tx pgx.Tx, user, unit uuid.UUID, 
 	if err != nil {
 		return ErrAssignmentUnavailable
 	}
-	qualified, err := auth.QualifyForList(ctx, tx, auth.Actor{Principal: principal}, auth.CapabilityOperation("mdm.appsbooks.group-assignment", authz.OperationsCreate))
+	qualified, err := auth.QualifyForList(ctx, tx, auth.Actor{Principal: principal}, auth.OperationFor("mdm.appsbooks.group-assignment", authz.OperationsCreate))
 	if err != nil {
 		return ErrAssignmentForbidden
 	}

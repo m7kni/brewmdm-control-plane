@@ -119,7 +119,7 @@ func (s *Service) Create(ctx context.Context, session auth.Session, expectedRevi
 		if err != nil {
 			return ErrForbidden
 		}
-		publishOp := auth.CapabilityOperation("custom-attributes.publish", authz.CustomAttributesManage)
+		publishOp := auth.OperationFor("custom-attributes.publish", authz.CustomAttributesManage)
 		prePrincipal, err := auth.ResolveActiveUserPrincipal(ctx, tx, user, auth.LockNone)
 		if err != nil {
 			if errors.Is(err, auth.ErrSessionUnavailable) {

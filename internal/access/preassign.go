@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 	"unicode/utf8"
 
@@ -285,7 +286,7 @@ func requireGlobalAccessMutate(ctx context.Context, tx pgx.Tx, session auth.Sess
 	decision, err := auth.Decide(ctx, tx, auth.Actor{
 		Principal: principal,
 		TokenUse:  session.AgentUseID(),
-	}, auth.CapabilityOperation("access.mutate", authz.AccessMutate))
+	}, auth.OperationFor("access.mutate", authz.AccessMutate))
 	if err != nil {
 		return "", authz.CapabilitySet{}, ErrUnavailable
 	}
@@ -298,7 +299,7 @@ func requireGlobalAccessMutate(ctx context.Context, tx pgx.Tx, session auth.Sess
 		}
 	}
 	for _, assignment := range principal.Assignments {
-		if assignment.Capabilities.Has(authz.AccessMutate) && !assignment.Limited {
+		if assignment.Capabilities.Has(authz.AccessMutate) && slices.Contains(decision.Qualified, assignment.ID) {
 			return assignment.Role, assignment.Capabilities, nil
 		}
 	}

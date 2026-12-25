@@ -197,7 +197,7 @@ func (service *Service) DeviceWithActions(ctx context.Context, session auth.Sess
 			}
 			return ErrUnavailable
 		}
-		decision, err := auth.Decide(ctx, tx, actor, auth.CapabilityOperation("mdm.deviceread.device", authz.FleetRead),
+		decision, err := auth.Decide(ctx, tx, actor, auth.OperationFor("mdm.deviceread.device", authz.FleetRead),
 			devicescope.Target{Kind: devicescope.TargetEndpoint, ID: device})
 		if err != nil {
 			return ErrUnavailable

@@ -79,7 +79,7 @@ func TestDeviceGroupScopeVerdictFollowsCurrentGroupMembership(t *testing.T) {
 	}
 	verdict := func(token []byte, target devicescope.Target) devicescope.Verdict {
 		t.Helper()
-		got, err := store.DeviceGroupScope(ctx, token, CapabilityOperation("test.scope", authz.OperationsCreate), target)
+		got, err := store.DeviceGroupScope(ctx, token, OperationFor("test.scope", authz.OperationsCreate), target)
 		if err != nil {
 			t.Fatalf("DeviceGroupScope: %v", err)
 		}
@@ -144,7 +144,7 @@ func TestDeviceGroupScopeBulkTargetsAndGroupRevisions(t *testing.T) {
 	}
 	check := func(token []byte, targets ...devicescope.Target) devicescope.Verdict {
 		t.Helper()
-		got, err := store.DeviceGroupScope(ctx, token, CapabilityOperation("test.scope", authz.OperationsCreate), targets...)
+		got, err := store.DeviceGroupScope(ctx, token, OperationFor("test.scope", authz.OperationsCreate), targets...)
 		if err != nil {
 			t.Fatalf("DeviceGroupScope: %v", err)
 		}
@@ -282,7 +282,7 @@ func TestDeviceGroupScopeMultiAssignmentRequiresOneCompleteAssignment(t *testing
 	labTarget := devicescope.Target{Kind: devicescope.TargetEndpoint, ID: labDevice}
 
 	// Fleet-wide Auditor covers fleet.read on the office device.
-	readVerdict, err := deviceGroupScopeForPrincipal(ctx, tx, principal, CapabilityOperation("GET /api/v1/devices/{deviceId}", authz.FleetRead), officeTarget)
+	readVerdict, err := deviceGroupScopeForPrincipal(ctx, tx, principal, OperationFor("GET /api/v1/devices/{deviceId}", authz.FleetRead), officeTarget)
 	if err != nil {
 		t.Fatalf("read verdict: %v", err)
 	}
@@ -291,7 +291,7 @@ func TestDeviceGroupScopeMultiAssignmentRequiresOneCompleteAssignment(t *testing
 	}
 
 	// Lab Operator covers operations.create on the lab device.
-	labWriteVerdict, err := deviceGroupScopeForPrincipal(ctx, tx, principal, CapabilityOperation("POST /api/v1/operations", authz.OperationsCreate), labTarget)
+	labWriteVerdict, err := deviceGroupScopeForPrincipal(ctx, tx, principal, OperationFor("POST /api/v1/operations", authz.OperationsCreate), labTarget)
 	if err != nil {
 		t.Fatalf("lab write verdict: %v", err)
 	}
@@ -302,7 +302,7 @@ func TestDeviceGroupScopeMultiAssignmentRequiresOneCompleteAssignment(t *testing
 	// Neither single assignment holds both operations.create and office coverage.
 	// Because Fleet-wide Auditor can read officeTarget, Forbidden must be true
 	// (403) rather than hiding the device (404).
-	officeWriteVerdict, err := deviceGroupScopeForPrincipal(ctx, tx, principal, CapabilityOperation("POST /api/v1/operations", authz.OperationsCreate), officeTarget)
+	officeWriteVerdict, err := deviceGroupScopeForPrincipal(ctx, tx, principal, OperationFor("POST /api/v1/operations", authz.OperationsCreate), officeTarget)
 	if err != nil {
 		t.Fatalf("office write verdict: %v", err)
 	}

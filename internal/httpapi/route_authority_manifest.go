@@ -13,6 +13,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/apitoken"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 )
 
 // routeAuthorityKind classifies who may reach a route.
@@ -488,7 +489,7 @@ func validateManifestDeclaration(key string, decl routeAuthority, allowPublic bo
 				if len(clause.All) == 0 && len(clause.Presets) == 0 {
 					return fmt.Errorf("%s: withAnyOf clause %d is empty", key, idx)
 				}
-				if decl.kind == routeStructural && len(clause.Presets) == 0 {
+				if decl.kind == routeStructural && len(decl.capabilities) == 0 && len(clause.Presets) == 0 {
 					return fmt.Errorf("%s: structural route withAnyOf clause %d must name presets", key, idx)
 				}
 				for _, capability := range clause.All {
@@ -728,7 +729,21 @@ func routeAuthorityBoundary(routes chi.Routes, registry *routeAuthorityRegistry)
 			}
 			ctx := context.WithValue(withRouteAuthority(request.Context(), entry), routeMatchContextKey{}, probe)
 			if entry.operation.Key != "" {
-				ctx = auth.WithOperation(ctx, entry.operation)
+				plan := devicescope.PlanRoute(devicescope.Route{
+					Key:      entry.key,
+					Governed: entry.kind == routeCapability || entry.kind == routeStructural,
+					Param:    probe.URLParam,
+				})
+				switch {
+				case plan.Target.Kind != devicescope.TargetNone:
+					ctx = auth.WithOperation(ctx, entry.operation, plan.Target)
+				case plan.Outcome == devicescope.CheckBody || plan.Outcome == devicescope.Narrow:
+					// Body-targeted and narrowed list routes attach targets or
+					// narrowing at deviceGroupScopeBoundary and check targets in
+					// the service; do not treat them as global before decoding.
+				default:
+					ctx = auth.WithOperation(ctx, entry.operation)
+				}
 			}
 			next.ServeHTTP(writer, request.WithContext(ctx))
 		})

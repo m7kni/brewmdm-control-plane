@@ -43,7 +43,7 @@ func (s *Service) ClosedRequests(ctx context.Context, session auth.Session, filt
 		if err != nil {
 			return ErrForbidden
 		}
-		qualified, err := auth.QualifyForList(ctx, tx, actor, auth.CapabilityOperation("managedscript.closed-requests", authz.ScriptsRun))
+		qualified, err := auth.QualifyForList(ctx, tx, actor, auth.OperationFor("managedscript.closed-requests", authz.ScriptsRun))
 		if err != nil {
 			return ErrForbidden
 		}

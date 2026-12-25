@@ -570,7 +570,7 @@ func requireRuntimePolicySessionCapability(ctx context.Context, tx pgx.Tx, userI
 	if err != nil {
 		return ErrRuntimePolicyForbidden
 	}
-	decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, auth.CapabilityOperation("retention.runtime-policy."+string(capability), capability))
+	decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, auth.OperationFor("retention.runtime-policy."+string(capability), capability))
 	if err != nil || decision.Result != auth.Permit {
 		return ErrRuntimePolicyForbidden
 	}
@@ -597,7 +597,7 @@ func GovernanceWriteAvailable(ctx context.Context, tx pgx.Tx, session auth.Sessi
 	if err != nil {
 		return false
 	}
-	decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal, TokenUse: session.AgentUseID()}, auth.CapabilityOperation("retention.governance.write", authz.GovernanceMutate))
+	decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal, TokenUse: session.AgentUseID()}, auth.OperationFor("retention.governance.write", authz.GovernanceMutate))
 	return err == nil && decision.Result == auth.Permit
 }
 
@@ -612,7 +612,7 @@ func checkFreshGovernanceMutation(ctx context.Context, tx pgx.Tx, userID, sessio
 	if err != nil {
 		return ErrRuntimePolicyForbidden
 	}
-	decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, auth.CapabilityOperation("retention.governance.write", authz.GovernanceMutate))
+	decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, auth.OperationFor("retention.governance.write", authz.GovernanceMutate))
 	if err != nil || decision.Result != auth.Permit {
 		return ErrRuntimePolicyForbidden
 	}

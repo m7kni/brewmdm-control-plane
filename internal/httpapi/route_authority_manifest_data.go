@@ -239,7 +239,7 @@ var routeAuthorityManifest = map[string]routeAuthority{
 	"GET /api/v1/devices/{deviceId}/details":                                                              needs(authz.FleetMetadataRead),
 	"POST /api/v1/devices/{deviceId}/details":                                                             needs(authz.FleetMetadataManage).withAgentCapability(authz.FleetMetadataManage),
 	"POST /api/v1/devices/{deviceId}/directory":                                                           needs(authz.FleetMetadataManage),
-	"POST /api/v1/devices/{deviceId}/erase":                                                               ownerOnly(), // built-in Owner or Admin with fresh OIDC proof, or a live Owner agent grant
+	"POST /api/v1/devices/{deviceId}/erase":                                                               ownerOnly().withAnyOf(reqPresets(authz.AdministrativePresets())), // built-in Owner or Admin with fresh OIDC proof, or a live Owner agent grant
 	"POST /api/v1/directory-users/search":                                                                 needs(authz.FleetMetadataRead),
 	"GET /api/v1/directory-users/{directoryUserId}":                                                       needs(authz.FleetMetadataRead),
 	"DELETE /api/v1/devices/{deviceId}/diagnostics-levels":                                                needs(authz.DiagnosticsManage),
@@ -593,16 +593,16 @@ var routeAuthorityManifest = map[string]routeAuthority{
 	"POST /api/v1/mdm/onboarding/start":                                                       ownerOnly(),
 	"GET /api/v1/mdm/onboarding/status":                                                       ownerOnly().withAgentCapability(authz.OperationsRead),
 	"POST /api/v1/mdm/onboarding/{id}/certificate":                                            ownerOnly(),
-	"POST /api/v1/mdm/profile-editors/custom-preferences":                                     ownerOnly(authz.OperationsCreate, authz.SoftwareManage).withAnyOf(reqPresets(authz.StructuralOwnerPresets(), authz.OperationsCreate, authz.SoftwareManage)), // always checks software.manage
+	"POST /api/v1/mdm/profile-editors/custom-preferences":                                     ownerOnly(authz.OperationsCreate, authz.SoftwareManage).withAnyOf(reqAll(authz.OperationsCreate, authz.SoftwareManage)), // always checks software.manage
 	"POST /api/v1/mdm/profile-editors/filevault":                                              ownerOnly(authz.OperationsCreate),
 	"GET /api/v1/mdm/profile-editors/filevault/schema":                                        needs(authz.OperationsRead),
 	"GET /api/v1/mdm/profile-editors/filevault/{documentId}":                                  needs(authz.OperationsRead),
 	"PUT /api/v1/mdm/profile-editors/filevault/{documentId}/rotation-schedule":                ownerOnly(authz.OperationsCreate), // fresh native Owner, re-proved before commit
-	"POST /api/v1/mdm/profile-editors/pppc":                                                   ownerOnly(authz.OperationsCreate),
-	"POST /api/v1/mdm/profile-editors/pppc/restore/{enrolmentId}":                             ownerOnly(authz.OperationsCreate),
+	"POST /api/v1/mdm/profile-editors/pppc":                                                   ownerOnly(authz.OperationsCreate).withAnyOf(reqAll(authz.OperationsCreate)),
+	"POST /api/v1/mdm/profile-editors/pppc/restore/{enrolmentId}":                             ownerOnly(authz.OperationsCreate).withAnyOf(reqAll(authz.OperationsCreate)),
 	"GET /api/v1/mdm/profile-editors/pppc/schema":                                             needs(authz.OperationsRead),
 	"GET /api/v1/mdm/profile-editors/pppc/{documentId}":                                       needs(authz.OperationsRead),
-	"POST /api/v1/mdm/profile-editors/sysext":                                                 ownerOnly(authz.OperationsCreate),
+	"POST /api/v1/mdm/profile-editors/sysext":                                                 ownerOnly(authz.OperationsCreate).withAnyOf(reqAll(authz.OperationsCreate)),
 	"GET /api/v1/mdm/profile-editors/sysext/schema":                                           needs(authz.OperationsRead),
 	"GET /api/v1/mdm/profile-editors/sysext/{documentId}":                                     needs(authz.OperationsRead),
 	"POST /api/v1/mdm/profiles":                                                               needs(authz.OperationsCreate, authz.SoftwareManage).withAnyOf(reqAll(authz.OperationsCreate), reqAll(authz.OperationsCreate, authz.SoftwareManage)), // operations.create; software.manage too for a custom profile
@@ -617,8 +617,8 @@ var routeAuthorityManifest = map[string]routeAuthority{
 	"GET " + mdmSystemExtensionsRevisionDownloadPath:                                          needs(authz.OperationsRead),
 	"GET " + mdmProfileDeliveryIssuesPath:                                                     needs(authz.OperationsRead),
 	"POST " + mdmProfileDeliveryRetryPath:                                                     needs(authz.OperationsCreate),
-	"POST /api/v1/mdm/profiles/removals":                                                      ownerOnly(authz.OperationsCreate),
-	"POST /api/v1/mdm/profiles/restore/{enrolmentId}":                                         ownerOnly(authz.OperationsCreate, authz.SoftwareManage).withAnyOf(reqPresets(authz.StructuralOwnerPresets(), authz.OperationsCreate, authz.SoftwareManage)), // always checks software.manage
+	"POST /api/v1/mdm/profiles/removals":                                                      ownerOnly(authz.OperationsCreate).withAnyOf(reqAll(authz.OperationsCreate)),
+	"POST /api/v1/mdm/profiles/restore/{enrolmentId}":                                         ownerOnly(authz.OperationsCreate, authz.SoftwareManage).withAnyOf(reqAll(authz.OperationsCreate, authz.SoftwareManage)), // always checks software.manage
 	"GET /api/v1/mdm/uncorrelated-enrolments":                                                 needs(authz.FleetRead),
 	"GET /api/v1/notifications/events":                                                        needs(authz.NotificationsManage),
 	"GET /api/v1/notifications/sinks":                                                         needs(authz.NotificationsManage),

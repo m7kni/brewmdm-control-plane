@@ -45,13 +45,11 @@ func (store *Store) DeviceGroupScope(ctx context.Context, sessionToken []byte, o
 	var role authz.Role
 	var customID uuid.NullUUID
 	var custom customRole
-	var limited bool
 	err = tx.QueryRow(ctx, `SELECT u.id, u.role, u.custom_role_id,
 	COALESCE(cr.revision, 0), COALESCE(cr.retired_at IS NOT NULL, false),
 	CASE WHEN u.role = 'custom' THEN
 		ARRAY(SELECT g.capability FROM custom_role_capabilities AS g WHERE g.role_id = cr.id)
-	ELSE ARRAY[]::text[] END,
-	EXISTS (SELECT 1 FROM user_device_group_scopes AS sc WHERE sc.user_id = u.id)
+	ELSE ARRAY[]::text[] END
 FROM sessions AS session
 JOIN users AS u ON u.id = session.user_id
 LEFT JOIN custom_roles AS cr ON cr.id = u.custom_role_id
@@ -60,7 +58,7 @@ WHERE session.token_digest = $1 AND session.scope = 'general'
   AND session.idle_expires_at > clock_timestamp()
   AND session.absolute_expires_at > clock_timestamp()
   AND u.state = 'active' AND u.removed_at IS NULL AND u.role IS NOT NULL`, digest[:]).Scan(
-		&userID, &role, &customID, &custom.revision, &custom.retired, &custom.stored, &limited)
+		&userID, &role, &customID, &custom.revision, &custom.retired, &custom.stored)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return devicescope.Verdict{}, nil
 	}
@@ -70,7 +68,7 @@ WHERE session.token_digest = $1 AND session.scope = 'general'
 	if customID.Valid {
 		custom.id = customID.UUID
 	}
-	principal, err := resolvedPrincipal(userID, role, custom, limited)
+	principal, err := resolvedPrincipal(userID, role, custom)
 	if err != nil {
 		return devicescope.Verdict{}, nil
 	}

@@ -58,7 +58,7 @@ func (a ApplyActor) Require(ctx context.Context, tx pgx.Tx, capabilities ...auth
 	decision, err := auth.Decide(ctx, tx, auth.Actor{
 		Principal: principal,
 		TokenUse:  tokenUse,
-	}, auth.CapabilityOperation("codeownership.apply", capabilities...))
+	}, auth.OperationFor("codeownership.apply", capabilities...))
 	if err != nil {
 		return err
 	}

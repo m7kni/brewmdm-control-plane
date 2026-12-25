@@ -151,7 +151,7 @@ func requireDynamicRemovalActor(ctx context.Context, tx pgx.Tx, user uuid.UUID, 
 		return auth.Actor{}, err
 	}
 	actor := auth.Actor{Principal: principal, TokenUse: tokenUse}
-	decision, err := auth.Decide(ctx, tx, actor, auth.CapabilityOperation("mdm.dynamic-app-removal", authz.DeviceGroupsManage, authz.DeviceDestructive))
+	decision, err := auth.Decide(ctx, tx, actor, auth.OperationFor("mdm.dynamic-app-removal", authz.DeviceGroupsManage, authz.DeviceDestructive))
 	if err != nil {
 		return auth.Actor{}, err
 	}
@@ -210,7 +210,7 @@ func (queue *PostgresQueue) checkStoredRemovalCoverage(ctx context.Context, tx p
 	if err != nil {
 		return err
 	}
-	op := auth.CapabilityOperation("mdm.dynamic-app-removal", authz.DeviceGroupsManage, authz.DeviceDestructive)
+	op := auth.OperationFor("mdm.dynamic-app-removal", authz.DeviceGroupsManage, authz.DeviceDestructive)
 	if actor.SystemJob {
 		op = auth.Operation{Key: auth.OpKeyDynamicAppRemoval}
 	}

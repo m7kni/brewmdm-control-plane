@@ -138,7 +138,7 @@ func (s *CatalogueService) ReadAssignmentView(ctx context.Context, session auth.
 			if err != nil {
 				return deviceAssignmentAuthorityError(err)
 			}
-			qualifiedConfig, err = auth.QualifyForList(ctx, tx, actor, auth.CapabilityOperation("mdm.appsbooks.group-configuration.read", authz.FleetRead, authz.OperationsCreate))
+			qualifiedConfig, err = auth.QualifyForList(ctx, tx, actor, auth.OperationFor("mdm.appsbooks.group-configuration.read", authz.FleetRead, authz.OperationsCreate))
 			if err != nil {
 				return deviceAssignmentAuthorityError(err)
 			}

@@ -393,8 +393,8 @@ func (service *Service) ListDevices(ctx context.Context, session auth.Session, c
 		return DevicePage{}, ErrInvalidInput
 	}
 	var result DevicePage
-	err = service.withAuthorizedCapabilities(ctx, session, authz.FleetRead, func(tx pgx.Tx, capabilities authz.CapabilitySet) error {
-		scope, err := resolveDeviceListScope(ctx, tx, session)
+	err = service.withAuthorizedActor(ctx, session, authz.FleetRead, func(tx pgx.Tx, actor auth.Actor, capabilities authz.CapabilitySet) error {
+		scope, err := resolveDeviceListScope(ctx, tx, actor)
 		if err != nil {
 			return err
 		}
@@ -483,8 +483,8 @@ func (service *Service) ListDevicesQuery(ctx context.Context, session auth.Sessi
 		return DevicePage{}, ErrInvalidInput
 	}
 	var result DevicePage
-	err = service.withAuthorizedCapabilities(ctx, session, authz.FleetRead, func(tx pgx.Tx, capabilities authz.CapabilitySet) error {
-		scope, err := resolveDeviceListScope(ctx, tx, session)
+	err = service.withAuthorizedActor(ctx, session, authz.FleetRead, func(tx pgx.Tx, actor auth.Actor, capabilities authz.CapabilitySet) error {
+		scope, err := resolveDeviceListScope(ctx, tx, actor)
 		if err != nil {
 			return err
 		}
@@ -855,16 +855,8 @@ type deviceListScope struct {
 	restricted bool
 }
 
-func resolveDeviceListScope(ctx context.Context, tx pgx.Tx, session auth.Session) (deviceListScope, error) {
-	now, err := store.DatabaseNow(ctx, tx)
-	if err != nil {
-		return deviceListScope{}, ErrUnavailable
-	}
-	actor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.FleetRead, auth.LockNone)
-	if err != nil {
-		return deviceListScope{}, readAuthorityError(err)
-	}
-	qualified, err := auth.QualifyForList(ctx, tx, actor, auth.CapabilityOperation("ownerread.devices.list", authz.FleetRead))
+func resolveDeviceListScope(ctx context.Context, tx pgx.Tx, actor auth.Actor) (deviceListScope, error) {
+	qualified, err := auth.QualifyForList(ctx, tx, actor, auth.OperationFor("ownerread.devices.list", authz.FleetRead))
 	if err != nil {
 		return deviceListScope{}, readAuthorityError(err)
 	}
@@ -875,8 +867,11 @@ func resolveDeviceListScope(ctx context.Context, tx pgx.Tx, session auth.Session
 	return deviceListScope{user: actor.Principal.UserID, qualified: qualified, restricted: restricted}, nil
 }
 
-// cte evaluates access_rows once outside the device loop.
+// cte evaluates access_rows once outside the device loop when restricted.
 func (scope deviceListScope) cte(personParam, idsParam string) string {
+	if !scope.restricted {
+		return ""
+	}
 	return `WITH access_scope AS MATERIALIZED (
 		SELECT fleet, group_id
 		FROM public.access_rows(` + personParam + `::uuid, ` + idsParam + `::uuid[], false, NULL::uuid[])
@@ -885,6 +880,9 @@ func (scope deviceListScope) cte(personParam, idsParam string) string {
 
 // filter checks fleet-wide access or current published group membership via EXISTS.
 func (scope deviceListScope) filter() string {
+	if !scope.restricted {
+		return ""
+	}
 	return `AND (
 		EXISTS (SELECT 1 FROM access_scope WHERE fleet)
 		OR EXISTS (
@@ -900,10 +898,16 @@ func (scope deviceListScope) filter() string {
 
 // slots is the number of arguments args adds after the list arguments.
 func (scope deviceListScope) slots() int {
+	if !scope.restricted {
+		return 0
+	}
 	return 2
 }
 
 func (scope deviceListScope) args(values ...any) []any {
+	if !scope.restricted {
+		return values
+	}
 	return append(values, scope.user, scope.qualified)
 }
 
@@ -1014,16 +1018,8 @@ func (service *Service) Device(ctx context.Context, session auth.Session, device
 		return Device{}, ErrInvalidInput
 	}
 	var result Device
-	err = service.withAuthorizedCapabilities(ctx, session, authz.FleetRead, func(tx pgx.Tx, capabilities authz.CapabilitySet) error {
-		now, err := store.DatabaseNow(ctx, tx)
-		if err != nil {
-			return ErrUnavailable
-		}
-		actor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.FleetRead, auth.LockNone)
-		if err != nil {
-			return readAuthorityError(err)
-		}
-		decision, err := auth.Decide(ctx, tx, actor, auth.CapabilityOperation("ownerread.device", authz.FleetRead),
+	err = service.withAuthorizedActor(ctx, session, authz.FleetRead, func(tx pgx.Tx, actor auth.Actor, capabilities authz.CapabilitySet) error {
+		decision, err := auth.Decide(ctx, tx, actor, auth.OperationFor("ownerread.device", authz.FleetRead),
 			devicescope.Target{Kind: devicescope.TargetEndpoint, ID: id})
 		if err != nil {
 			return ErrUnavailable
@@ -2412,6 +2408,52 @@ func (service *Service) withAuthorized(ctx context.Context, session auth.Session
 		return ErrForbidden
 	}
 	return service.withAuthorizedCapabilities(ctx, session, capability, func(tx pgx.Tx, _ authz.CapabilitySet) error { return operation(tx) })
+}
+
+func (service *Service) withAuthorizedActor(ctx context.Context, session auth.Session, capability authz.Capability, operation func(pgx.Tx, auth.Actor, authz.CapabilitySet) error) error {
+	if service == nil || service.pool == nil || service.pageItems == 0 || service.pageItems >= uint64(math.MaxInt64) || service.responseBytes == 0 || service.responseBytes >= uint64(math.MaxInt64) || ctx == nil || operation == nil {
+		return ErrForbidden
+	}
+	var notFound bool
+	err := store.WithTx(ctx, service.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		now, err := store.DatabaseNow(ctx, tx)
+		if err != nil {
+			return ErrForbidden
+		}
+		actor, err := auth.ResolveActorForSession(ctx, tx, session, now, capability, auth.LockNone)
+		if err != nil {
+			return ErrForbidden
+		}
+		var capabilities authz.CapabilitySet
+		if session.ReadGrant != nil || session.AgentGrant != nil {
+			capabilities = authz.SingleCapability(capability)
+		} else {
+			found := false
+			for _, assignment := range actor.Principal.Assignments {
+				if assignment.ID != uuid.Nil && assignment.Capabilities.Has(capability) {
+					capabilities = assignment.Capabilities
+					found = true
+					break
+				}
+			}
+			if !found {
+				return ErrForbidden
+			}
+		}
+		operationErr := operation(tx, actor, capabilities)
+		if errors.Is(operationErr, ErrNotFound) {
+			notFound = true
+			return nil
+		}
+		return operationErr
+	})
+	if err != nil {
+		return err
+	}
+	if notFound {
+		return ErrNotFound
+	}
+	return nil
 }
 
 func (service *Service) withAuthorizedCapabilities(ctx context.Context, session auth.Session, capability authz.Capability, operation func(pgx.Tx, authz.CapabilitySet) error) error {

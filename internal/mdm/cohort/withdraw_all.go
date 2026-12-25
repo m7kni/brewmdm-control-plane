@@ -432,7 +432,7 @@ func (w *Withdrawer) WithdrawAll(ctx context.Context, session auth.Session, requ
 			for i, id := range enrolments {
 				targets[i] = devicescope.Target{Kind: devicescope.TargetEnrolment, ID: id}
 			}
-			decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal, TokenUse: session.AgentUseID()}, auth.CapabilityOperation("cohort.withdraw.profile", authz.OperationsCreate), targets...)
+			decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal, TokenUse: session.AgentUseID()}, auth.OperationFor("cohort.withdraw.profile", authz.OperationsCreate), targets...)
 			if err != nil {
 				return err
 			}

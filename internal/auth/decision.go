@@ -176,8 +176,38 @@ func Decide(ctx context.Context, tx pgx.Tx, actor Actor, op Operation, targets .
 	return decideQualified(ctx, tx, actor, personArg, idsArg, qualified, tokenGroupsArg, targets...)
 }
 
+func qualifyingStructuralOwner(principal Principal, qualified []uuid.UUID) (uuid.UUID, bool) {
+	var best uuid.UUID
+	found := false
+	for _, assignment := range principal.Assignments {
+		if !authz.IsStructuralOwner(assignment.Role) || !slices.Contains(qualified, assignment.ID) {
+			continue
+		}
+		if !found || compareUUID(assignment.ID, best) < 0 {
+			best = assignment.ID
+			found = true
+		}
+	}
+	return best, found
+}
+
 func decideQualified(ctx context.Context, tx pgx.Tx, actor Actor, personArg, idsArg any, qualified []uuid.UUID, tokenGroupsArg any, targets ...devicescope.Target) (Decision, error) {
+	ownerAssignmentID, isFleetOwner := uuid.Nil, false
+	if !actor.SystemJob && actor.TokenGroups == nil {
+		ownerAssignmentID, isFleetOwner = qualifyingStructuralOwner(actor.Principal, qualified)
+	}
 	if len(targets) == 0 || (len(targets) == 1 && targets[0].Kind == devicescope.TargetNone) {
+		if isFleetOwner {
+			return Decision{
+				Result:    Permit,
+				Qualified: qualified,
+				Evidence: []Evidence{{
+					Target:     devicescope.Target{Kind: devicescope.TargetNone},
+					Assignment: uuid.NullUUID{UUID: ownerAssignmentID, Valid: true},
+					TokenUse:   actor.TokenUse,
+				}},
+			}, nil
+		}
 		var assignmentID uuid.NullUUID
 		err := tx.QueryRow(ctx, `SELECT a.assignment_id
 FROM public.access_rows($1::uuid, $2::uuid[], $3::boolean, $4::uuid[]) AS a
@@ -204,14 +234,29 @@ LIMIT 1`, personArg, idsArg, actor.SystemJob, tokenGroupsArg).Scan(&assignmentID
 	kinds := make([]string, len(targets))
 	ids := make([]uuid.UUID, len(targets))
 	revisions := make([]int64, len(targets))
+	hasGroupTarget := false
 	for i, target := range targets {
 		rev, ok := validTarget(target)
 		if !ok {
 			return Decision{Result: Deny, Qualified: qualified}, nil
 		}
+		if target.Kind == devicescope.TargetGroup || target.Kind == devicescope.TargetGroupRevision {
+			hasGroupTarget = true
+		}
 		kinds[i] = string(target.Kind)
 		ids[i] = target.ID
 		revisions[i] = rev
+	}
+	if isFleetOwner && !hasGroupTarget {
+		evidence := make([]Evidence, len(targets))
+		for i, target := range targets {
+			evidence[i] = Evidence{
+				Target:     target,
+				Assignment: uuid.NullUUID{UUID: ownerAssignmentID, Valid: true},
+				TokenUse:   actor.TokenUse,
+			}
+		}
+		return Decision{Result: Permit, Qualified: qualified, Evidence: evidence}, nil
 	}
 
 	rows, err := tx.Query(ctx, `SELECT
@@ -325,7 +370,7 @@ func ReadableTargets(ctx context.Context, tx pgx.Tx, actor Actor, targets ...dev
 	if tx == nil || len(targets) == 0 {
 		return false, nil
 	}
-	readOp := CapabilityOperation("access.readable-target", authz.FleetRead)
+	readOp := OperationFor("access.readable-target", authz.FleetRead)
 	qualified := qualifyAssignments(ctx, actor, readOp, false)
 	if len(qualified) == 0 {
 		return false, nil
@@ -406,6 +451,11 @@ func AccessRestricted(ctx context.Context, tx pgx.Tx, actor Actor, qualified []u
 	if actor.Principal.UserID == uuid.Nil || len(qualified) == 0 {
 		return true, nil
 	}
+	if actor.TokenGroups == nil {
+		if _, ok := qualifyingStructuralOwner(actor.Principal, qualified); ok {
+			return false, nil
+		}
+	}
 	tokenGroupsArg, ok := normalizeTokenGroups(actor.TokenGroups)
 	if !ok {
 		return true, nil
@@ -473,10 +523,10 @@ func ResolveActorForSession(ctx context.Context, tx pgx.Tx, session Session, now
 	return Actor{Principal: principal}, nil
 }
 
-// combineCapabilityOperation intersects a context-carried Operation with an
+// combineOperationFor intersects a context-carried Operation with an
 // explicitly required capability from a Require* helper so a caller never drops
 // either the route's operation clauses or the service's capability requirement.
-func combineCapabilityOperation(ctx context.Context, capability authz.Capability, fresh bool) (Operation, []devicescope.Target, bool) {
+func combineOperationFor(ctx context.Context, capability authz.Capability, fresh bool) (Operation, []devicescope.Target, bool) {
 	op, targets, hasOp := OperationFromContext(ctx)
 	if !hasOp || op.Key == "" || len(op.AnyOf) == 0 {
 		return Operation{
@@ -502,7 +552,7 @@ func combineCapabilityOperation(ctx context.Context, capability authz.Capability
 
 func decidePrincipalCapability(ctx context.Context, tx pgx.Tx, principal Principal, tokenUse uuid.NullUUID, capability authz.Capability, fresh bool) (bool, error) {
 	actor := Actor{Principal: principal, TokenUse: tokenUse}
-	op, targets, hasOp := combineCapabilityOperation(ctx, capability, fresh)
+	op, targets, hasOp := combineOperationFor(ctx, capability, fresh)
 	if hasOp {
 		if len(targets) == 0 && devicescope.Narrowed(ctx) {
 			_, err := QualifyForList(ctx, tx, actor, op)

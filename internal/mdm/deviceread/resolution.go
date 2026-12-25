@@ -195,7 +195,7 @@ func (service *Service) resolveOnce(ctx context.Context, session auth.Session, d
 			return err
 		}
 		accessActor := auth.Actor{Principal: principal, TokenUse: session.AgentUseID()}
-		qualified, err := auth.QualifyForList(ctx, tx, accessActor, auth.CapabilityOperation("deviceread.correlation.resolve", authz.DeviceGroupsManage))
+		qualified, err := auth.QualifyForList(ctx, tx, accessActor, auth.OperationFor("deviceread.correlation.resolve", authz.DeviceGroupsManage))
 		if err != nil {
 			return ErrForbidden
 		}

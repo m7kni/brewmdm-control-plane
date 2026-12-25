@@ -73,8 +73,8 @@ func (service *Service) DownloadDelivery(ctx context.Context, session auth.Sessi
 // dispatchAccess requires a current operational reader in the target scope.
 // Its result grants the wider admin view for this transaction only.
 func dispatchAccess(ctx context.Context, tx pgx.Tx, session auth.Session, enrolment uuid.UUID, audited bool) (bool, error) {
-	if err := requireCapability(ctx, tx, session, authz.OperationsRead, false); err != nil {
-		return false, err
+	if session.ReadGrant != nil {
+		return false, ErrForbidden
 	}
 	now, err := storepkg.DatabaseNow(ctx, tx)
 	if err != nil {
@@ -87,7 +87,11 @@ func dispatchAccess(ctx context.Context, tx pgx.Tx, session auth.Session, enrolm
 	if err != nil {
 		return false, err
 	}
-	decision, err := auth.Decide(ctx, tx, actor, auth.CapabilityOperation("mdm.profiles.download", authz.OperationsRead),
+	op := auth.OperationFor("mdm.profiles.download", authz.OperationsRead)
+	if _, err := auth.QualifyForList(ctx, tx, actor, op); err != nil {
+		return false, ErrForbidden
+	}
+	decision, err := auth.Decide(ctx, tx, actor, op,
 		devicescope.Target{Kind: devicescope.TargetEnrolment, ID: enrolment})
 	if err != nil {
 		return false, err
@@ -102,7 +106,7 @@ func dispatchAccess(ctx context.Context, tx pgx.Tx, session auth.Session, enrolm
 		}
 		return err == nil, err
 	}
-	secretDecision, err := auth.Decide(ctx, tx, actor, auth.CapabilityOperation("mdm.profiles.download.secrets", authz.OperationsRead, authz.DeviceSecretsReveal),
+	secretDecision, err := auth.Decide(ctx, tx, actor, auth.OperationFor("mdm.profiles.download.secrets", authz.OperationsRead, authz.DeviceSecretsReveal),
 		devicescope.Target{Kind: devicescope.TargetEnrolment, ID: enrolment})
 	if err != nil {
 		return false, err

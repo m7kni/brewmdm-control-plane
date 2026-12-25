@@ -52,7 +52,7 @@ func requireComplianceExport(ctx context.Context, tx pgx.Tx, userID string, muta
 	if err != nil {
 		return err
 	}
-	decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, auth.CapabilityOperation("export.compliance", authz.FleetRead, authz.ReportsRead))
+	decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, auth.OperationFor("export.compliance", authz.FleetRead, authz.ReportsRead))
 	if err != nil {
 		return err
 	}

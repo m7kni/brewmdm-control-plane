@@ -95,7 +95,7 @@ func applyAssignment(ctx context.Context, tx pgx.Tx, actor auth.Session, user, s
 	if kind == "group" {
 		target = devicescope.Target{Kind: devicescope.TargetGroup, ID: id}
 	}
-	decision, err := auth.Decide(ctx, tx, resolvedActor, auth.CapabilityOperation("mdm.appconfig.assign", authz.OperationsCreate), target)
+	decision, err := auth.Decide(ctx, tx, resolvedActor, auth.OperationFor("mdm.appconfig.assign", authz.OperationsCreate), target)
 	if err != nil {
 		return err
 	}

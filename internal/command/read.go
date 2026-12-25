@@ -309,7 +309,7 @@ func (service *Store) List(ctx context.Context, input ListInput) (ListResult, er
 			}
 			return ErrUnavailable
 		}
-		qualified, err := auth.QualifyForList(ctx, tx, accessActor, auth.CapabilityOperation("operations.list", authz.OperationsRead))
+		qualified, err := auth.QualifyForList(ctx, tx, accessActor, auth.OperationFor("operations.list", authz.OperationsRead))
 		if err != nil {
 			return ErrForbidden
 		}

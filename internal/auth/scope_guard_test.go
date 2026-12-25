@@ -62,8 +62,6 @@ func TestDirectPersonalScopeReadsAreAllowlisted(t *testing.T) {
 	allowlist := map[string]string{
 		"internal/access/device_scope.go":          "release A personal scope writer and readback",
 		"internal/accessread/service.go":           "release A Access user list scope projection",
-		"internal/auth/device_group_scope.go":      "release A session principal loader (limited flag)",
-		"internal/auth/principal.go":               "release A principal loader (limited flag)",
 		"internal/command/command_lifecycle.go":    "delivery-time check migrated in step 06",
 		"internal/command/delivery.go":             "delivery-time check migrated in step 06",
 		"internal/groups/secret_targets.go":        "secret-target group protection migrated in step 06",

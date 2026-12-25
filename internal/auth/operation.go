@@ -157,9 +157,9 @@ func (p Principal) NavigationCapabilities() []authz.Capability {
 	return out
 }
 
-// CapabilityOperation builds an Operation requiring all listed capabilities on
+// OperationFor builds an Operation requiring all listed capabilities on
 // one complete role assignment.
-func CapabilityOperation(key string, capabilities ...authz.Capability) Operation {
+func OperationFor(key string, capabilities ...authz.Capability) Operation {
 	if len(capabilities) == 0 {
 		return Operation{Key: key}
 	}

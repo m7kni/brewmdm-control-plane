@@ -438,7 +438,7 @@ func (service *Service) SearchEnrolments(ctx context.Context, session auth.Sessi
 			}
 			return ErrUnavailable
 		}
-		qualified, err := auth.QualifyForList(ctx, tx, actor, auth.CapabilityOperation("mdm.deviceread.enrolments.list", authz.FleetRead))
+		qualified, err := auth.QualifyForList(ctx, tx, actor, auth.OperationFor("mdm.deviceread.enrolments.list", authz.FleetRead))
 		if err != nil {
 			return ErrForbidden
 		}
@@ -619,7 +619,7 @@ func readEnrolmentBase(ctx context.Context, tx pgx.Tx, session auth.Session, id 
 		}
 		return mdminventory.IssuedRights{}, mdmschema.Target{}, ErrUnavailable
 	}
-	decision, err := auth.Decide(ctx, tx, actor, auth.CapabilityOperation("mdm.deviceread.enrolment", authz.FleetRead),
+	decision, err := auth.Decide(ctx, tx, actor, auth.OperationFor("mdm.deviceread.enrolment", authz.FleetRead),
 		devicescope.Target{Kind: devicescope.TargetEnrolment, ID: id})
 	if err != nil {
 		return mdminventory.IssuedRights{}, mdmschema.Target{}, ErrUnavailable

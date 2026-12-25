@@ -185,7 +185,7 @@ func (service *Service) requireDefaultWriter(ctx context.Context, session *auth.
 		if err != nil {
 			return refusal
 		}
-		decision, err := auth.Decide(ctx, tx.tx, auth.Actor{Principal: principal}, auth.CapabilityOperation("fleetconfig.git-plan.ade", adeprofile.WriteCapability))
+		decision, err := auth.Decide(ctx, tx.tx, auth.Actor{Principal: principal}, auth.OperationFor("fleetconfig.git-plan.ade", adeprofile.WriteCapability))
 		if err != nil || decision.Result != auth.Permit {
 			return refusal
 		}

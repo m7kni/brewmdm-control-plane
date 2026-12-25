@@ -169,8 +169,8 @@ func TestEveryGovernedRouteCompilesExplicitOperation(t *testing.T) {
 	if err := validateManifestDeclaration("POST /api/v1/example", needs(authz.OperationsCreate, authz.SoftwareManage), false); err == nil {
 		t.Fatal("validateManifestDeclaration accepted a multi-capability route without explicit withAnyOf")
 	}
-	// A structural route with a preset-less withAnyOf clause must fail.
-	if err := validateManifestDeclaration("POST /api/v1/example", ownerOnly(authz.OperationsCreate).withAnyOf(reqAll(authz.OperationsCreate)), false); err == nil {
+	// A capability-less structural route with a preset-less withAnyOf clause must fail.
+	if err := validateManifestDeclaration("POST /api/v1/example", ownerOnly().withAnyOf(reqAll(authz.OperationsCreate)), false); err == nil {
 		t.Fatal("validateManifestDeclaration accepted a structural route withAnyOf clause lacking presets")
 	}
 }

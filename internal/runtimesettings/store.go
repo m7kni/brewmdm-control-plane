@@ -463,7 +463,7 @@ func writeAvailable(ctx context.Context, tx pgx.Tx, session auth.Session, now ti
 	if err != nil {
 		return false
 	}
-	decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal, TokenUse: session.AgentUseID()}, auth.CapabilityOperation("runtimesettings.write", WriteCapability))
+	decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal, TokenUse: session.AgentUseID()}, auth.OperationFor("runtimesettings.write", WriteCapability))
 	return err == nil && decision.Result == auth.Permit
 }
 

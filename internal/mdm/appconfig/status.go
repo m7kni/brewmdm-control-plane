@@ -50,7 +50,7 @@ func (s *Service) Targets(ctx context.Context, actor auth.Session, bundle, view 
 		if err != nil {
 			return authorityError(err)
 		}
-		qualified, err := auth.QualifyForList(ctx, tx, resolvedActor, auth.CapabilityOperation("mdm.appconfig.targets", authz.OperationsCreate))
+		qualified, err := auth.QualifyForList(ctx, tx, resolvedActor, auth.OperationFor("mdm.appconfig.targets", authz.OperationsCreate))
 		if err != nil {
 			return authorityError(err)
 		}

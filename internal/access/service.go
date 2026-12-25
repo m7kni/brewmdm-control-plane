@@ -157,10 +157,6 @@ func (service *Service) Mutate(ctx context.Context, session auth.Session, subjec
 		} else if err != nil {
 			return ErrUnavailable
 		}
-		actorRole, _, err := requireGlobalAccessMutate(ctx, tx, session, principal)
-		if err != nil {
-			return err
-		}
 		var subjectRole authz.Role
 		var subjectState string
 		var subjectRemoved bool
@@ -168,6 +164,10 @@ func (service *Service) Mutate(ctx context.Context, session auth.Session, subjec
 			return ErrInvalidInput
 		} else if err != nil {
 			return ErrUnavailable
+		}
+		actorRole, _, err := requireGlobalAccessMutate(ctx, tx, session, principal)
+		if err != nil {
+			return err
 		}
 		if !authorized(actorRole, subjectRole, actorID == subjectID, action, requestedRole) {
 			return ErrForbidden

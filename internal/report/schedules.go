@@ -595,7 +595,7 @@ func (s *ScheduleService) authorizeIn(ctx context.Context, tx pgx.Tx, u, session
 	if err != nil {
 		return ErrForbidden
 	}
-	decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, auth.CapabilityOperation("report.schedules."+string(capability), capability))
+	decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, auth.OperationFor("report.schedules."+string(capability), capability))
 	if err != nil || decision.Result != auth.Permit {
 		return ErrForbidden
 	}

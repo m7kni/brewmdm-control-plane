@@ -62,14 +62,14 @@ func rightsOf(ctx context.Context, tx pgx.Tx, device uuid.UUID, request openRequ
 	}
 	actor := auth.Actor{Principal: principal, TokenUse: request.agentUse}
 	target := devicescope.Target{Kind: devicescope.TargetEndpoint, ID: device}
-	runDecision, err := auth.Decide(ctx, tx, actor, auth.CapabilityOperation("managedscript.run-now.deliver", authz.ScriptsRun), target)
+	runDecision, err := auth.Decide(ctx, tx, actor, auth.OperationFor("managedscript.run-now.deliver", authz.ScriptsRun), target)
 	if err != nil {
 		return requesterRights{}, ErrUnavailable
 	}
 	if runDecision.Result != auth.Permit {
 		return requesterRights{}, nil
 	}
-	manageDecision, err := auth.Decide(ctx, tx, actor, auth.CapabilityOperation("managedscript.run-now.manage-deliver", authz.ScriptsRun, authz.ScriptsManage), target)
+	manageDecision, err := auth.Decide(ctx, tx, actor, auth.OperationFor("managedscript.run-now.manage-deliver", authz.ScriptsRun, authz.ScriptsManage), target)
 	if err != nil {
 		return requesterRights{}, ErrUnavailable
 	}

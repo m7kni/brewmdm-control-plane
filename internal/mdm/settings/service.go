@@ -457,7 +457,7 @@ func (s *Service) Enqueue(ctx context.Context, session auth.Session, enrolment u
 			}
 			var op auth.Operation
 			if useCapability && target.OS == "iOS" {
-				op = auth.CapabilityOperation("mdm.settings.rename", authz.MDMRemoteOperations)
+				op = auth.OperationFor("mdm.settings.rename", authz.MDMRemoteOperations)
 			} else {
 				op = auth.Operation{
 					Key:   "mdm.settings.rename.owner",

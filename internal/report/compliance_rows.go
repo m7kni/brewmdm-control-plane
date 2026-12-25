@@ -110,7 +110,7 @@ func canReadDevicePosture(ctx context.Context, tx pgx.Tx, session auth.Session) 
 	if err != nil {
 		return false, err
 	}
-	decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, auth.CapabilityOperation("report.compliance-rows", authz.ReportsRead, authz.FleetRead))
+	decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, auth.OperationFor("report.compliance-rows", authz.ReportsRead, authz.FleetRead))
 	return err == nil && decision.Result == auth.Permit, err
 }
 

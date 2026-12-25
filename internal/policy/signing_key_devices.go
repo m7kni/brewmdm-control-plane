@@ -59,7 +59,7 @@ func (service *Service) SigningKeyDevices(ctx context.Context, actor auth.Sessio
 		decision, err := auth.Decide(ctx, tx, auth.Actor{
 			Principal: principal,
 			TokenUse:  actor.AgentUseID(),
-		}, auth.CapabilityOperation("policy.signing-key.devices", authz.PolicyRead, authz.PolicyActivate))
+		}, auth.OperationFor("policy.signing-key.devices", authz.PolicyRead, authz.PolicyActivate))
 		if err != nil {
 			return err
 		}

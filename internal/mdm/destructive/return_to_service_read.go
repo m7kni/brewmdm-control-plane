@@ -167,7 +167,7 @@ func readReturnTarget(ctx context.Context, tx pgx.Tx, session auth.Session, enro
 	if err := auth.RequireActorSecondaryRead(ctx, tx, session, now, authz.FleetRead, authz.DeviceDestructive, false); err != nil {
 		return "", nil, nil, ErrForbidden
 	}
-	decision, err := auth.Decide(ctx, tx, actor, auth.CapabilityOperation("mdm.return-to-service.read", authz.FleetRead, authz.DeviceDestructive),
+	decision, err := auth.Decide(ctx, tx, actor, auth.OperationFor("mdm.return-to-service.read", authz.FleetRead, authz.DeviceDestructive),
 		devicescope.Target{Kind: devicescope.TargetEnrolment, ID: enrolment})
 	if err != nil {
 		return "", nil, nil, err

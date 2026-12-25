@@ -84,7 +84,7 @@ func (sessions *ReportBrowserSessions) authorizeCapability(ctx context.Context, 
 		if err != nil {
 			return err
 		}
-		decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, auth.CapabilityOperation("report.session."+string(capability), capability))
+		decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, auth.OperationFor("report.session."+string(capability), capability))
 		if err != nil {
 			return err
 		}

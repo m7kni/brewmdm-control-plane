@@ -29,7 +29,7 @@ func customAttributeReport(ctx context.Context, tx pgx.Tx) (rowSource, error) {
 		if err != nil {
 			return nil, err
 		}
-		decision, err := auth.Decide(ctx, tx, actor, auth.CapabilityOperation("report.custom-attributes", authz.ReportsRead, authz.CustomAttributesRead))
+		decision, err := auth.Decide(ctx, tx, actor, auth.OperationFor("report.custom-attributes", authz.ReportsRead, authz.CustomAttributesRead))
 		if err != nil {
 			return nil, err
 		}
