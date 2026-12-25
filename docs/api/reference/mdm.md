@@ -606,10 +606,10 @@ Requires the existing operations.read capability, reauthorized in the page trans
 
 Read self-service requests
 
-Requires a browser session holding fleet.read. Requests from Macs for signed packages, at most 50 per page, each with its state, when it began and why it failed or was rejected: those awaiting approval first, then the rest, newest first in each, so every request still to be decided is reached. Pass deviceId or enrolmentId to read one Mac's requests, and repeat it with each cursor. Follow nextCursor until it is null. A newer request never moves a later page; a request decided between two pages may be read again with its new state. A confirmed request has current evidence of the expected item and version.
+Requires a browser session holding fleet.read. Requests from Macs for signed packages, at most 50 per page, each with its state, when it began and why it failed or was rejected: those awaiting approval first, then the rest, newest first in each, so every request still to be decided is reached. Pass deviceId or enrolmentId to read one Mac's requests, search to match app or Mac name, and state to narrow to awaiting-approval or other requests, repeating them with each cursor. Follow nextCursor until it is null. A newer request never moves a later page; a request decided between two pages may be read again with its new state. A confirmed request has current evidence of the expected item and version.
 
 - Agent credential: `fleet.read`.
-- Parameters: `X-CSRF-Token` (header), `cursor` (query), `deviceId` (query), `enrolmentId` (query).
+- Parameters: `X-CSRF-Token` (header), `cursor` (query), `deviceId` (query), `enrolmentId` (query), `search` (query), `state` (query).
 - Responses: 200 Requests; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 404 Not Found; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
 
 ## `POST /api/v1/mdm/self-service/requests/{requestId}/approval`
@@ -638,10 +638,10 @@ Requires a browser session holding operations.create or an agent credential admi
 
 Read App Store requests
 
-Requires fleet.read. Requests from Macs for licensed App Store apps that a group assignment makes optional, newest first, at most 50 per page, each with its state, when it began and why it is held or failed. They need no approval. Pass deviceId or enrolmentId to read one Mac's requests, and repeat it with each cursor. Follow nextCursor until it is null.
+Requires fleet.read. Requests from Macs for licensed App Store apps that a group assignment makes optional, newest first, at most 50 per page, each with its state, when it began and why it is held or failed. They need no approval. Pass deviceId or enrolmentId to read one Mac's requests, and search to match app or Mac name, repeating them with each cursor. Follow nextCursor until it is null.
 
 - Agent credential: `fleet.read`.
-- Parameters: `X-CSRF-Token` (header), `cursor` (query), `deviceId` (query), `enrolmentId` (query).
+- Parameters: `X-CSRF-Token` (header), `cursor` (query), `deviceId` (query), `enrolmentId` (query), `search` (query).
 - Responses: 200 Requests; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 404 Not Found; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
 
 ## `GET /api/v1/mdm/service-ca`

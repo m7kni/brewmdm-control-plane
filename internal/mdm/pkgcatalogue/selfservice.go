@@ -87,6 +87,9 @@ const (
 	ReasonAwaitingInventory = "awaiting-inventory" // no fresh inventory answer decides a delivery to the Mac (see inventoryFresh)
 	ReasonAskAgain          = "ask-again"          // the Mac has answered since; the same local user's next submission decides the delivery
 	ReasonAwaitingScript    = "awaiting-script"    // queued, and the package is not sent until the pre-install script has passed
+
+	RequestStateFilterAwaitingApproval = "awaiting-approval"
+	RequestStateFilterOther            = "other"
 )
 
 // ErrDeviceRetry means the device session or its correlation changed while the
@@ -155,23 +158,24 @@ type Offers struct {
 // StateAt is when the state began: the request, the decision, the queueing,
 // the acknowledgement, the confirming answer, or the failure.
 type SelfServiceRequest struct {
-	ID              string    `json:"id"`
-	Source          string    `json:"source"`
-	ItemID          string    `json:"itemId"`
-	ItemDisplayName string    `json:"itemDisplayName"`
-	OfferID         string    `json:"offerId"`
-	RevisionID      string    `json:"revisionId"`
-	TargetVersion   string    `json:"targetVersion"`
-	DeviceID        string    `json:"deviceId"`
-	EnrolmentID     string    `json:"enrolmentId"`
-	LocalUID        uint64    `json:"localUid"`
-	Approval        string    `json:"approval"`
-	RequestedAt     time.Time `json:"requestedAt"`
-	State           string    `json:"state"`
-	StateAt         time.Time `json:"stateAt"`
-	Reason          *string   `json:"reason"`
-	DecidedByUserID *string   `json:"decidedByUserId"`
-	DeliveryID      *string   `json:"deliveryId"`
+	ID                string    `json:"id"`
+	Source            string    `json:"source"`
+	ItemID            string    `json:"itemId"`
+	ItemDisplayName   string    `json:"itemDisplayName"`
+	OfferID           string    `json:"offerId"`
+	RevisionID        string    `json:"revisionId"`
+	TargetVersion     string    `json:"targetVersion"`
+	DeviceID          string    `json:"deviceId"`
+	DeviceDisplayName *string   `json:"deviceDisplayName"`
+	EnrolmentID       string    `json:"enrolmentId"`
+	LocalUID          uint64    `json:"localUid"`
+	Approval          string    `json:"approval"`
+	RequestedAt       time.Time `json:"requestedAt"`
+	State             string    `json:"state"`
+	StateAt           time.Time `json:"stateAt"`
+	Reason            *string   `json:"reason"`
+	DecidedByUserID   *string   `json:"decidedByUserId"`
+	DeliveryID        *string   `json:"deliveryId"`
 	// Only populated for a pending request in the browser list read.
 	CorrelationAuthor *secrettarget.CorrelationAuthor `json:"correlationAuthor,omitempty"`
 }
@@ -810,7 +814,7 @@ func (s *Service) SubmitSelfServiceRequest(ctx context.Context, token endpoint.S
 				row.offer != input.OfferID || row.revision != input.RevisionID || row.localUID != input.LocalUser.UID {
 				return ErrConflict
 			}
-			out, err = readRequestState(ctx, tx, row)
+			out, err = s.readBrowserRequest(ctx, tx, row)
 			return err
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
@@ -1414,9 +1418,22 @@ func (r requestRow) pending() bool {
 // requestOrder continues a run of requests after the place $1, $2, newest first.
 const requestOrder = ` AND (r.requested_at, r.id) < ($1, $2) ORDER BY r.requested_at DESC, r.id DESC LIMIT $3`
 
-func requestPage(ctx context.Context, tx pgx.Tx, query string, before pgtype.Timestamptz, last uuid.UUID, limit int, scope SelfServiceRequestScope) ([]requestRow, error) {
+const requestSearchFilter = ` AND (strpos(lower(i.display_name), lower($6)) > 0
+  OR strpos(lower(COALESCE(names.device_name, '')), lower($6)) > 0
+  OR strpos(lower(COALESCE(names.logical_name, '')), lower($6)) > 0
+  OR r.device_id::text = lower($6)
+  OR r.enrolment_id::text = lower($6))`
+
+func requestPage(ctx context.Context, tx pgx.Tx, where string, before pgtype.Timestamptz, last uuid.UUID, limit int, scope SelfServiceRequestScope, search string) ([]requestRow, error) {
 	device, enrolment := scope.args()
-	rows, err := tx.Query(ctx, query, before, last, limit, device, enrolment)
+	query := requestSelect
+	args := []any{before, last, limit, device, enrolment}
+	if search != "" {
+		query += inventory.EnrolmentNames("r.enrolment_id")
+		where += requestSearchFilter
+		args = append(args, search)
+	}
+	rows, err := tx.Query(ctx, query+where+requestOrder, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -1429,6 +1446,8 @@ type requestPlace struct {
 	Pending     bool   `json:"pending"`
 	RequestedAt string `json:"requestedAt"`
 	ID          string `json:"id"`
+	Search      string `json:"search,omitempty"`
+	State       string `json:"state,omitempty"`
 }
 
 func (p requestPlace) cursor() (string, error) {
@@ -1462,15 +1481,89 @@ func parseRequestCursor(value string) (place requestPlace, at time.Time, id uuid
 	return place, at, id, nil
 }
 
-// SelfServiceRequestScope narrows the requests list to one Mac, by its agent
-// device or its MDM enrolment. The zero value reads every request.
-type SelfServiceRequestScope struct{ DeviceID, EnrolmentID uuid.UUID }
+// SelfServiceRequestScope narrows the requests list by Mac (agent device or
+// MDM enrolment), search term, or approval queue state. The zero value reads
+// every request.
+type SelfServiceRequestScope struct {
+	DeviceID, EnrolmentID uuid.UUID
+	Search                string
+	State                 string
+}
 
 // requestScope narrows a requests query to the scope in $4 and $5.
 const requestScope = ` AND ($4::uuid IS NULL OR r.device_id = $4) AND ($5::uuid IS NULL OR r.enrolment_id = $5)`
 
 func (s SelfServiceRequestScope) args() (device, enrolment pgtype.UUID) {
 	return pgtype.UUID{Bytes: s.DeviceID, Valid: s.DeviceID != uuid.Nil}, pgtype.UUID{Bytes: s.EnrolmentID, Valid: s.EnrolmentID != uuid.Nil}
+}
+
+func validateRequestSearch(search string) (string, error) {
+	if search == "" {
+		return "", nil
+	}
+	limits, err := adminapi.LimitsV1()
+	if err != nil {
+		return "", err
+	}
+	if uint64(len(search)) > limits.CursorUTF8Bytes || !utf8.ValidString(search) || strings.ContainsRune(search, '\x00') {
+		return "", ErrInvalid
+	}
+	return strings.TrimSpace(search), nil
+}
+
+func resolveEnrolmentDisplayName(display inventory.EnrolmentDisplay) *string {
+	for _, candidate := range []*string{display.DeviceName, display.LogicalName} {
+		if candidate == nil {
+			continue
+		}
+		trimmed := strings.TrimSpace(*candidate)
+		if trimmed != "" {
+			return &trimmed
+		}
+	}
+	return nil
+}
+
+func readEnrolmentDisplayNames(ctx context.Context, tx pgx.Tx, enrolmentIDs []string) (map[string]*string, error) {
+	seen := make(map[string]struct{}, len(enrolmentIDs))
+	unique := make([]string, 0, len(enrolmentIDs))
+	for _, id := range enrolmentIDs {
+		if id == "" {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		unique = append(unique, id)
+	}
+	display, err := inventory.ReadEnrolmentDisplay(ctx, tx, unique)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]*string, len(display))
+	for id, entry := range display {
+		out[id] = resolveEnrolmentDisplayName(entry)
+	}
+	return out, nil
+}
+
+func enrichRequestDeviceDisplay(ctx context.Context, tx pgx.Tx, items []SelfServiceRequest) error {
+	if len(items) == 0 {
+		return nil
+	}
+	ids := make([]string, len(items))
+	for i := range items {
+		ids[i] = items[i].EnrolmentID
+	}
+	names, err := readEnrolmentDisplayNames(ctx, tx, ids)
+	if err != nil {
+		return err
+	}
+	for i := range items {
+		items[i].DeviceDisplayName = names[items[i].EnrolmentID]
+	}
+	return nil
 }
 
 // ReadSelfServiceRequests is one page of the requests in scope, at most the published
@@ -1486,17 +1579,29 @@ func (s *Service) ReadSelfServiceRequests(ctx context.Context, session auth.Sess
 	if err != nil {
 		return SelfServiceRequests{}, err
 	}
+	if scope.State != "" && scope.State != RequestStateFilterAwaitingApproval && scope.State != RequestStateFilterOther {
+		return SelfServiceRequests{}, ErrInvalid
+	}
+	search, err := validateRequestSearch(scope.Search)
+	if err != nil {
+		return SelfServiceRequests{}, err
+	}
 	pageItems, err := pageBound()
 	if err != nil {
 		return SelfServiceRequests{}, err
 	}
 	// Every request is before this place: requested_at is always finite.
 	first := pgtype.Timestamptz{InfinityModifier: pgtype.Infinity, Valid: true}
-	pendingRun, before, last := true, first, uuid.Max
+	pendingRun, before, last := scope.State != RequestStateFilterOther, first, uuid.Max
 	if cursor != "" {
 		place, at, id, err := parseRequestCursor(cursor)
 		if err != nil {
 			return SelfServiceRequests{}, err
+		}
+		if place.Search != search || place.State != scope.State ||
+			(scope.State == RequestStateFilterAwaitingApproval && !place.Pending) ||
+			(scope.State == RequestStateFilterOther && place.Pending) {
+			return SelfServiceRequests{}, ErrInvalid
 		}
 		pendingRun, before, last = place.Pending, pgtype.Timestamptz{Time: at, Valid: true}, id
 	}
@@ -1508,9 +1613,11 @@ func (s *Service) ReadSelfServiceRequests(ctx context.Context, session auth.Sess
 		if cursor != "" {
 			// A request listed as pending may since have been decided or its offer
 			// withdrawn; one listed after those is never pending again.
+			device, enrolment := scope.args()
 			var listed bool
 			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM mdm_self_service_requests r`+requestOfferJoin+` WHERE r.id = $1 AND r.requested_at = $2
- AND CASE WHEN $3 THEN r.approval = 'required' ELSE NOT `+requestPending+` END)`, last, before, pendingRun).Scan(&listed); err != nil {
+ AND ($4::uuid IS NULL OR r.device_id = $4) AND ($5::uuid IS NULL OR r.enrolment_id = $5)
+ AND CASE WHEN $3 THEN r.approval = 'required' ELSE NOT `+requestPending+` END)`, last, before, pendingRun, device, enrolment).Scan(&listed); err != nil {
 				return err
 			}
 			if !listed {
@@ -1520,13 +1627,13 @@ func (s *Service) ReadSelfServiceRequests(ctx context.Context, session auth.Sess
 		var page []requestRow
 		if pendingRun {
 			var err error
-			if page, err = requestPage(ctx, tx, requestSelect+` WHERE `+requestPending+requestScope+requestOrder, before, last, pageItems+1, scope); err != nil {
+			if page, err = requestPage(ctx, tx, ` WHERE `+requestPending+requestScope, before, last, pageItems+1, scope, search); err != nil {
 				return err
 			}
 			before, last = first, uuid.Max
 		}
-		if len(page) <= pageItems {
-			rest, err := requestPage(ctx, tx, requestSelect+` WHERE NOT `+requestPending+requestScope+requestOrder, before, last, pageItems+1-len(page), scope)
+		if len(page) <= pageItems && scope.State != RequestStateFilterAwaitingApproval {
+			rest, err := requestPage(ctx, tx, ` WHERE NOT `+requestPending+requestScope, before, last, pageItems+1-len(page), scope, search)
 			if err != nil {
 				return err
 			}
@@ -1535,7 +1642,7 @@ func (s *Service) ReadSelfServiceRequests(ctx context.Context, session auth.Sess
 		if len(page) > pageItems {
 			page = page[:pageItems]
 			end := page[pageItems-1]
-			next, err := requestPlace{Pending: end.pending(), RequestedAt: end.requestedAt.UTC().Format(time.RFC3339Nano), ID: end.id.String()}.cursor()
+			next, err := requestPlace{Pending: end.pending(), RequestedAt: end.requestedAt.UTC().Format(time.RFC3339Nano), ID: end.id.String(), Search: search, State: scope.State}.cursor()
 			if err != nil {
 				return err
 			}
@@ -1560,7 +1667,7 @@ func (s *Service) ReadSelfServiceRequests(ctx context.Context, session auth.Sess
 			}
 			out.Items = append(out.Items, request)
 		}
-		return nil
+		return enrichRequestDeviceDisplay(ctx, tx, out.Items)
 	})
 	if err != nil {
 		return SelfServiceRequests{}, err
@@ -1651,7 +1758,7 @@ func (s *Service) decide(ctx context.Context, session auth.Session, requestID uu
 				}
 				return errAlreadyApproved
 			}
-			out, err = readRequestState(ctx, tx, row)
+			out, err = s.readBrowserRequest(ctx, tx, row)
 			return err
 		}
 		if row.approval != ApprovalRequired {
@@ -1703,7 +1810,7 @@ func (s *Service) decide(ctx context.Context, session auth.Session, requestID uu
 				if err := auth.RecordAgentResource(ctx, tx, requestID.String()); err != nil {
 					return err
 				}
-				out, err = readRequestState(ctx, tx, row)
+				out, err = s.readBrowserRequest(ctx, tx, row)
 				return err
 			}
 			if err != nil {
@@ -1729,13 +1836,25 @@ func (s *Service) decide(ctx context.Context, session auth.Session, requestID uu
 		if err != nil {
 			return err
 		}
-		out, err = readRequestState(ctx, tx, row)
+		out, err = s.readBrowserRequest(ctx, tx, row)
 		return err
 	})
 	if err != nil {
 		return SelfServiceRequest{}, err
 	}
 	return out, nil
+}
+
+func (s *Service) readBrowserRequest(ctx context.Context, tx pgx.Tx, row requestRow) (SelfServiceRequest, error) {
+	out, err := readRequestState(ctx, tx, row)
+	if err != nil {
+		return SelfServiceRequest{}, err
+	}
+	items := []SelfServiceRequest{out}
+	if err := enrichRequestDeviceDisplay(ctx, tx, items); err != nil {
+		return SelfServiceRequest{}, err
+	}
+	return items[0], nil
 }
 
 func (s *Service) appendSelfService(ctx context.Context, tx pgx.Tx, fact audit.MDMSelfService) error {
