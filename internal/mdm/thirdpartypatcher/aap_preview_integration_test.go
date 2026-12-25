@@ -572,6 +572,93 @@ WHERE operation='use' AND actor_token_id=$1 AND request_operation=$2`, admitted.
 			}
 			write(withdraw(target, consent), 200)
 		})
+
+		t.Run("AssignmentsIncludeMacNames", func(t *testing.T) {
+			enrolment := `"targetKind":"enrolment","targetId":"` + selected[0].String() + `"`
+			direct := `{` + enrolment + `,"effect":"include","review":` + valid + `,"contentSha256":"` + got.ContentSHA256 + `"}`
+			directID := write(direct, 200)
+			groupID := write(include, 200)
+
+			unnamed := decodePatcherHTTP[thirdpartypatcher.AssignmentSnapshot](t, settingRequest(http.MethodGet, path, "", "", &owner), 200)
+			if len(unnamed.Assignments) != 2 || len(unnamed.Macs) != 2 {
+				t.Fatalf("unexpected snapshot without names: %+v", unnamed)
+			}
+			for _, a := range unnamed.Assignments {
+				if a.TargetKind == "enrolment" && a.Name != "" {
+					t.Fatalf("unnamed direct assignment got name %q", a.Name)
+				}
+			}
+			for _, mac := range unnamed.Macs {
+				if mac.DeviceName != "" {
+					t.Fatalf("unnamed scope Mac %s got name %q", mac.EnrolmentID, mac.DeviceName)
+				}
+			}
+
+			seedName := func(enrolmentID uuid.UUID, name string) {
+				t.Helper()
+				commandID, queueID := uuid.New(), uuid.New()
+				if _, err := h.MigrationPool().Exec(ctx, `INSERT INTO mdm_commands(id,command_uuid,request_type,raw_payload,expires_at)
+ VALUES($1,$2,'DeviceInformation','command',clock_timestamp()+interval '1 hour')`, commandID, uuid.NewString()); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := h.MigrationPool().Exec(ctx, `INSERT INTO mdm_enrolment_queue(id,enrolment_id,command_id,queue_position,state,sent_at)
+ VALUES($1,$2,$3,1,'acknowledged',clock_timestamp())`, queueID, enrolmentID, commandID); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := h.MigrationPool().Exec(ctx, `INSERT INTO mdm_command_results(queue_id,enrolment_id,command_id,status,raw_payload,received_at)
+ VALUES($1,$2,$3,'Acknowledged','result',clock_timestamp())`, queueID, enrolmentID, commandID); err != nil {
+					t.Fatal(err)
+				}
+				if _, err := h.MigrationPool().Exec(ctx, `INSERT INTO mdm_inventory_facts(enrolment_id,command_id,request_type,path,value,observed_at)
+ VALUES($1,$2,'DeviceInformation','DeviceInformation/QueryResponses/DeviceName',to_jsonb($3::text),clock_timestamp())`, enrolmentID, commandID, name); err != nil {
+					t.Fatal(err)
+				}
+			}
+			wantNames := map[string]string{
+				selected[0].String(): "Direct Fixture Mac",
+				selected[1].String(): "Scoped Fixture Mac",
+			}
+			for idText, name := range wantNames {
+				seedName(uuid.MustParse(idText), name)
+			}
+
+			named := decodePatcherHTTP[thirdpartypatcher.AssignmentSnapshot](t, settingRequest(http.MethodGet, path, "", "", &owner), 200)
+			if len(named.Assignments) != 2 || len(named.Macs) != 2 {
+				t.Fatalf("unexpected named snapshot: %+v", named)
+			}
+			seenDirect := false
+			for _, a := range named.Assignments {
+				if a.TargetKind == "enrolment" && a.TargetID == selected[0].String() {
+					seenDirect = true
+					if a.Name != wantNames[selected[0].String()] {
+						t.Fatalf("direct Mac assignment name = %q, want %q", a.Name, wantNames[selected[0].String()])
+					}
+				}
+				if a.TargetKind == "group" && a.Name != "Preview fixture group" {
+					t.Fatalf("group assignment name = %q, want Preview fixture group", a.Name)
+				}
+			}
+			if !seenDirect {
+				t.Fatalf("missing direct Mac assignment in %+v", named.Assignments)
+			}
+			seenMacs := map[string]string{}
+			for _, mac := range named.Macs {
+				seenMacs[mac.EnrolmentID] = mac.DeviceName
+			}
+			for idText, wantName := range wantNames {
+				if seenMacs[idText] != wantName {
+					t.Fatalf("scope Mac %s deviceName = %q, want %q (all %v)", idText, seenMacs[idText], wantName, seenMacs)
+				}
+			}
+
+			deviceStatus := decodePatcherHTTP[thirdpartypatcher.DeviceStatus](t, settingRequest(http.MethodGet, "/api/v1/mdm/enrolments/"+selected[0].String()+"/app-auto-patch", "", "", &owner), 200)
+			if deviceStatus.DeviceName != wantNames[selected[0].String()] {
+				t.Fatalf("device status deviceName = %q, want %q", deviceStatus.DeviceName, wantNames[selected[0].String()])
+			}
+
+			write(withdraw(enrolment, directID), 200)
+			write(withdraw(target, groupID), 200)
+		})
 	})
 }
 

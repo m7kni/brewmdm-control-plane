@@ -225,6 +225,7 @@ export interface AssignmentSnapshot {
 
 export interface AssignmentMac {
   readonly enrolmentId: string
+  readonly deviceName: string
   readonly state: string
   readonly contentSha256: string
   /** The server's last rollout decision, empty before its first visit. */
@@ -315,6 +316,7 @@ function parseRolloutFailure(value: unknown): AssignmentMac['rolloutFailure'] {
 function parseAssignmentMac(mac: Record<string, unknown>): AssignmentMac {
   return {
     enrolmentId: assignmentId(mac.enrolmentId),
+    deviceName: text(mac.deviceName),
     state: oneOf(mac.state, [
       'excluded',
       'assigned',
