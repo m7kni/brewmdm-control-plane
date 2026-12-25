@@ -223,6 +223,18 @@ function AgentMethod({ client }: { readonly client: AuthClient }) {
   )
 }
 
+function agentInstallerNote() {
+  return (
+    <p>
+      The Mac installer for the BrewMDM agent is on the{' '}
+      <a className="ui-inline-link" href={enrolPagePath}>
+        Mac enrolment page
+      </a>
+      . The download appears after sign-in when the page offers it.
+    </p>
+  )
+}
+
 function agentEnrollmentIntroduction(mode: AgentEnrollmentMode | undefined) {
   if (mode === 'interactive')
     return (
@@ -243,6 +255,7 @@ function agentEnrollmentIntroduction(mode: AgentEnrollmentMode | undefined) {
           </EnrolmentWorkLink>
           .
         </p>
+        {agentInstallerNote()}
         <h3>Waiting for approval</h3>
         <p>
           Macs that completed enrolment proof and are waiting for a name and
@@ -283,6 +296,7 @@ function agentEnrollmentIntroduction(mode: AgentEnrollmentMode | undefined) {
           )}
         </>
       )}
+      {agentInstallerNote()}
       <h3>Review existing claims</h3>
       <p>Macs that completed enrolment proof can still be reviewed below.</p>
     </>

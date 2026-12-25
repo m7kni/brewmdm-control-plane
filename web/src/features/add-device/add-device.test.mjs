@@ -462,10 +462,13 @@ test('Account-driven enrolment shows platform sign-in steps and matching setting
   assert.doesNotMatch(iosWithoutSettings, /href="\/settings\//)
 })
 
-test('the agent method hosts the claim queue and links to pre-authorisations', () => {
+test('the agent method hosts the claim queue, links to pre-authorisations and points to the Mac installer on the enrolment page', () => {
   const markup = render('?platform=mac&method=agent')
   assert.match(markup, /Macs that completed enrolment proof/)
   assert.match(markup, /href="\/devices\/enrolment\/pre-authorisations"/)
+  assert.match(markup, /href="\/enrol"/)
+  assert.match(markup, /Mac installer for the BrewMDM agent/)
+  assert.match(markup, /after sign-in when the page offers it/)
   assert.doesNotMatch(markup, /Download macOS enrolment profile/)
 })
 

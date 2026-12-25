@@ -6,6 +6,48 @@ import { readCSRFCookie } from '../../lib/session-elevation'
 const resource = '/api/v1/mdm/enrolment-links'
 export const enrolmentLinksHref = `${consoleHref('mdm-enrolments')}?view=links`
 
+// Keep the longest preset just inside the server's clock-checked maximum so
+// small browser-to-database clock skew does not reject a 30-day selection.
+const clockSkewBufferSeconds = 60
+
+export const enrolmentExpiryPresets = (
+  [
+    { id: '1h', label: '1 hour', seconds: 3600 },
+    { id: '24h', label: '24 hours', seconds: 86400 },
+    { id: '7d', label: '7 days', seconds: 7 * 86400 },
+    {
+      id: '30d',
+      label: '30 days',
+      seconds: Math.max(
+        1,
+        Math.min(30 * 86400, limits.maximumLifetimeSeconds) -
+          clockSkewBufferSeconds,
+      ),
+    },
+  ] as const
+).filter((preset) => preset.seconds <= limits.maximumLifetimeSeconds)
+
+export type EnrolmentExpiryChoice =
+  (typeof enrolmentExpiryPresets)[number]['id'] | 'custom'
+
+export const defaultEnrolmentExpiryChoice: EnrolmentExpiryChoice = '24h'
+
+export function resolveEnrolmentExpiry(
+  choice: string,
+  customValue: string,
+  now = Date.now(),
+): Date | null {
+  if (choice === 'custom') {
+    const expiry = new Date(customValue)
+    return Number.isFinite(expiry.getTime()) && expiry.getTime() > now
+      ? expiry
+      : null
+  }
+  const preset = enrolmentExpiryPresets.find((item) => item.id === choice)
+  if (preset === undefined) return null
+  return new Date(now + preset.seconds * 1000)
+}
+
 export interface EnrolmentLink {
   readonly id: string
   readonly platform: 'iOS' | 'macOS'

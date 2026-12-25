@@ -1,3 +1,4 @@
+import limits from '../../../../internal/mdm/enrolmentlife/link-limits.v1.json' with { type: 'json' }
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createServer } from 'vite'
@@ -7,8 +8,13 @@ const server = await createServer({
   server: { hmr: false, middlewareMode: true },
 })
 test.after(() => server.close())
-const { enrolmentInvitation, enrolmentLinkState, parseEnrolmentLinkPage } =
-  await server.ssrLoadModule('/src/features/add-device/enrolment-links.ts')
+const {
+  enrolmentExpiryPresets,
+  enrolmentInvitation,
+  enrolmentLinkState,
+  parseEnrolmentLinkPage,
+  resolveEnrolmentExpiry,
+} = await server.ssrLoadModule('/src/features/add-device/enrolment-links.ts')
 const observedAt = '2026-01-01T15:00:00Z'
 const current = {
   id: '11111111-1111-4111-8111-111111111111',
@@ -82,4 +88,27 @@ test('invitation text names the device, link, expiry and sign-in, and builds a m
   assert.match(mac.body, /work account/)
   assert.ok(mac.mailto.startsWith('mailto:?subject='))
   assert.ok(mac.mailto.includes(encodeURIComponent(url)))
+})
+
+test('expiry presets stay within the 30-day limit and custom expiry requires a future timestamp', () => {
+  const now = Date.parse('2026-01-01T15:00:00Z')
+  assert.ok(enrolmentExpiryPresets.length >= 3)
+  for (const preset of enrolmentExpiryPresets) {
+    assert.ok(preset.seconds > 0)
+    assert.ok(preset.seconds <= limits.maximumLifetimeSeconds)
+    const resolved = resolveEnrolmentExpiry(preset.id, '', now)
+    assert.ok(resolved instanceof Date)
+    assert.equal(resolved.getTime(), now + preset.seconds * 1000)
+  }
+  const customFuture = '2026-01-02T15:00:00Z'
+  assert.equal(
+    resolveEnrolmentExpiry('custom', customFuture, now)?.toISOString(),
+    '2026-01-02T15:00:00.000Z',
+  )
+  assert.equal(
+    resolveEnrolmentExpiry('custom', '2026-01-01T15:00:00Z', now),
+    null,
+  )
+  assert.equal(resolveEnrolmentExpiry('custom', '', now), null)
+  assert.equal(resolveEnrolmentExpiry('unknown-preset', '', now), null)
 })
