@@ -118,7 +118,7 @@ func (service *Service) Get(ctx context.Context) (View, error) {
 	err := store.WithTx(ctx, service.pool, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 		current, err := scanRow(tx.QueryRow(ctx, "SELECT "+rowColumns+" FROM audit_stream_destinations WHERE singleton"))
 		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrNotFound
+			return store.ExpectedRollback(ErrNotFound)
 		}
 		if err != nil {
 			return err

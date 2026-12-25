@@ -36,13 +36,16 @@ func (s *Service) ReadPendingNativeUpdates(ctx context.Context, token endpoint.S
 		var err error
 		active, err = deviceauthority.ReadActiveDeviceID(ctx, tx, token)
 		if err != nil {
+			if errors.Is(err, deviceauthority.ErrUnauthorized) {
+				return storepkg.ExpectedRollback(ErrForbidden)
+			}
 			return err
 		}
 		if active == uuid.Nil {
-			return ErrForbidden
+			return storepkg.ExpectedRollback(ErrForbidden)
 		}
 		if !s.deliveryEnabled() {
-			return ErrDeliveryUnavailable
+			return storepkg.ExpectedRollback(ErrDeliveryUnavailable)
 		}
 		enrolment, err := deviceEnrolment(ctx, tx, active)
 		if err != nil {

@@ -891,6 +891,44 @@ func profileSchemaSource(t *testing.T) appschema.Source {
 	return source
 }
 
+func TestPostgresStoreDirectRemovalRefusesOutOfScopeOperator(t *testing.T) {
+	t.Parallel()
+	harness := startProfileSchema(t)
+	ctx := context.Background()
+	owner := seedProfileOwner(ctx, t, harness)
+	scopedOperator := seedProfileOwnerWithRole(ctx, t, harness, "operator")
+	inScopeOperator := seedProfileOwnerWithRole(ctx, t, harness, "operator")
+	enrolmentID := seedProfileDeliveryTarget(ctx, t, harness)
+	service, err := NewService(NewPostgresStore(harness.ApplicationPool(), audit.NewPostgresAppender()), fixtureValidator(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	delivery, err := service.Upload(ctx, owner, enrolmentID.String(), []byte(validProfileXML()), "scope-direct-removal-upload")
+	if err != nil {
+		t.Fatalf("seed assigned profile: %v", err)
+	}
+	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO user_device_group_scopes(user_id, set_by_user_id, set_at) VALUES($1, $2, clock_timestamp())`, scopedOperator.UserID, owner.UserID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Remove(ctx, scopedOperator, enrolmentID.String(), delivery.ProfileIdentifier, "out-of-scope-direct-removal"); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("out-of-scope operator Remove() = %v, want ErrForbidden", err)
+	}
+	var desiredPresent bool
+	var removals, receipts int
+	if err := harness.ApplicationPool().QueryRow(ctx, `SELECT a.desired_present,
+ (SELECT count(*) FROM mdm_commands WHERE request_type='RemoveProfile'),
+ (SELECT count(*) FROM mdm_profile_removal_receipts)
+FROM mdm_profile_assignments a WHERE a.id=$1`, delivery.AssignmentID).Scan(&desiredPresent, &removals, &receipts); err != nil {
+		t.Fatal(err)
+	}
+	if !desiredPresent || removals != 0 || receipts != 0 {
+		t.Fatalf("out-of-scope refusal mutated state: desiredPresent=%t removals=%d receipts=%d", desiredPresent, removals, receipts)
+	}
+	if _, err := service.Remove(ctx, inScopeOperator, enrolmentID.String(), delivery.ProfileIdentifier, "in-scope-direct-removal"); err != nil {
+		t.Fatalf("in-scope operator Remove() = %v", err)
+	}
+}
+
 // startProfileSchema returns a harness whose database already holds the current
 // schema, applied from profileSchemaSource.
 func startProfileSchema(t *testing.T) *testdb.Harness {

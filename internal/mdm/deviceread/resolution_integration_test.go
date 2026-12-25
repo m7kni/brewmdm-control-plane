@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 )
 
@@ -303,5 +304,45 @@ func TestAccessGroupCorrelation(t *testing.T) {
 	}
 	if _, err := service.ResolveCorrelation(ctx, admin, "correlation-a", nil, uuid.NewString()); !errors.Is(err, ErrForbidden) {
 		t.Errorf("limited unlink: %v", err)
+	}
+}
+
+func TestCorrelationBrowserResolutionHonoursGroupLease(t *testing.T) {
+	t.Parallel()
+	h := startDeviceReadHarness(t)
+	ctx := t.Context()
+	admin := resolutionSession(t, h, "admin")
+	agent := resolutionAgent(t, h, admin.UserID)
+	const channel = "correlation-lease"
+	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO mdm_devices(device_channel_id,serial_number,model_identifier,operating_system,os_version) VALUES($1,'SERIAL','Mac1','macOS','14.0')`, channel); err != nil {
+		t.Fatal(err)
+	}
+	service, err := NewService(h.ApplicationPool(), ProfileIdentity{Identifier: "app.brewmdm.enrollment", UUID: uuid.NewString()}, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	writer, err := h.ApplicationPool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = writer.Rollback(context.Background()) }()
+	if err := secrettarget.LockGroupWriter(ctx, writer); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.ResolveCorrelation(ctx, admin, channel, &agent, "correlation-lease-held-key"); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("ResolveCorrelation while LockGroupWriter held = %v, want ErrUnavailable", err)
+	}
+	var correlations int
+	if err := h.ApplicationPool().QueryRow(ctx, `SELECT count(*) FROM mdm_agent_device_correlations WHERE device_channel_id=$1`, channel).Scan(&correlations); err != nil || correlations != 0 {
+		t.Fatalf("correlation written while group lease held: count=%d err=%v", correlations, err)
+	}
+	if err := writer.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	bound, err := service.ResolveCorrelation(ctx, admin, channel, &agent, "correlation-lease-released-key")
+	if err != nil || bound.Status != "verified" {
+		t.Fatalf("ResolveCorrelation after lease released = (%#v, %v), want verified", bound, err)
 	}
 }
