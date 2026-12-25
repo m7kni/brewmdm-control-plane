@@ -13,7 +13,7 @@ readonly GO_VERSION="1.27.5"
 readonly NODE_VERSION="26.10.0"
 readonly JUST_VERSION="1.58.0"
 readonly GOLANGCI_LINT_VERSION="v2.16.0"
-readonly SQLC_VERSION="v1.31.1"
+readonly SQLC_VERSION="v1.32.0"
 readonly ACTIONLINT_VERSION="v1.7.12"
 
 export DEBIAN_FRONTEND=noninteractive

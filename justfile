@@ -109,7 +109,7 @@ go_shard_serial_factor := "2.6"
 # renovate: datasource=go depName=github.com/golangci/golangci-lint/v2
 golangci_version := "v2.16.0"
 # renovate: datasource=go depName=github.com/sqlc-dev/sqlc
-sqlc_version := "v1.31.1"
+sqlc_version := "v1.32.0"
 # renovate: datasource=go depName=github.com/rhysd/actionlint
 actionlint_version := "v1.7.12"
 # just: the runner image carries it and is the only pin CI checks (workflows assert that just is

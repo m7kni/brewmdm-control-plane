@@ -114,7 +114,7 @@ runs:
       if: ${{ inputs.test-runtime == 'true' }}
       shell: bash
       env:
-        SQLC_SHA256: 497ae4fcdfa64c5b0c311ffe4c2bd991e43991e82e5367792ed78bc2dca27354
+        SQLC_SHA256: 5e7d5d0b13627b92b57f742a7ffeec3bcbf55ffbd99d7df3b70db4a38546fd91
       run: |
         set -euo pipefail
         if command -v sqlc >/dev/null 2>&1; then exit 0; fi
