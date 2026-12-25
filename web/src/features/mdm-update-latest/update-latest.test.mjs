@@ -1129,6 +1129,9 @@ test(
       consolePage.setDefaultTimeout(10_000)
       await consolePage.goto(`${origin}/compliance/os-updates`)
 
+      await consolePage
+        .getByRole('button', { name: 'About this page', exact: true })
+        .click()
       const introLink = consolePage.getByRole('link', {
         name: 'Group assignments',
         exact: true,
@@ -1140,6 +1143,7 @@ test(
       await expect(
         consolePage.getByRole('link', { name: 'Cohorts', exact: true }),
       ).toHaveCount(0)
+      await consolePage.keyboard.press('Escape')
 
       await consolePage
         .getByRole('button', { name: 'Review Laptops', exact: true })
