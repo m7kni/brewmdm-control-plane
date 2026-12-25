@@ -333,7 +333,7 @@ func lockGroupMappingTargets(ctx context.Context, tx pgx.Tx, connectionID uuid.U
 		}
 	}
 	// Lock the agent token before users, as revocation does. The authority
-	// check after the user locks rechecks the admitted use and its Owner.
+	// check after the user locks rechecks the admitted use and its issuer.
 	if grant != nil {
 		if _, err := tx.Exec(ctx, `SELECT id FROM api_tokens WHERE id=$1 FOR SHARE`, grant.TokenID); err != nil {
 			return ErrUnavailable

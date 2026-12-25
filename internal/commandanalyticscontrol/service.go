@@ -87,7 +87,7 @@ func delegated(ctx context.Context) bool {
 // issued by that Owner (no session ID), rechecked in this transaction.
 func requireOwner(ctx context.Context, tx pgx.Tx, userID, sessionID string, capability authz.Capability, mutation bool) error {
 	if actor, ok := auth.AdmittedAgent(ctx); ok {
-		if sessionID != "" || actor.UserID != userID || auth.RequireAgentGrant(ctx, tx, actor, capability, mutation) != nil {
+		if sessionID != "" || actor.UserID != userID || auth.RequireAgentOwnerGrant(ctx, tx, actor, capability, mutation) != nil {
 			return auth.ErrOwnerSessionForbidden
 		}
 		return nil

@@ -84,10 +84,17 @@ Choose a credential in **Settings > API tokens** according to the job.
   for the scopes each tool needs.
 - For [fleet configuration](../../configuration-from-git.md), choose **New API token**
   and select the operations the job needs.
-- For administration, **New agent credential** delegates the issuing Owner's
-  authority. It can issue other tokens and send destructive commands. Read
-  [agent credentials](../../agent-credentials.md) before granting it.
+- For administration, **New agent credential** delegates the issuing Owner or Admin's
+  current authority and limits. Moving between Owner and Admin keeps the credential and
+  changes its rights in either direction. Losing both roles or disabling the issuer
+  revokes it permanently, and restoring the role does not revive it. It can issue other
+  tokens for its issuer without passing on optional permissions, and send destructive
+  commands. Read [agent credentials](../../agent-credentials.md) before granting it.
 
 Check the method and path in the [route inventory](../../agent-credential-routes.csv).
-Some actions need a person. An agent credential cannot complete a browser
-confirmation or approve its own request to reveal a FileVault recovery key.
+Some actions stay with a person: binding the emergency Owner or the identity provider,
+changing sign-in admission, rotating the directory provisioning secret, completing a
+browser confirmation, adding optional agent permissions and approving a credential's
+request to reveal a FileVault recovery key. Existing read-only API tokens stay usable
+while their issuer keeps the required capability and fleet-wide scope, including through
+a custom role.

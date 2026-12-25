@@ -92,10 +92,12 @@ func TestGroupSettingOverlapsRefuseBearerCredentialsWithoutGroupAuthority(t *tes
 	if _, err := service.GroupOverlaps(kit.ctx, scoped, query); !errors.Is(err, layerread.ErrForbidden) {
 		t.Errorf("read-scoped token at the service: %v", err)
 	}
-	if _, err := kit.h.MigrationPool().Exec(kit.ctx, `UPDATE users SET role='admin' WHERE id=$1`, kit.owner.UserID); err != nil {
+	// Issue #89 (07-credential-lifecycle.md): losing both Owner and Admin
+	// roles ends the agent grant.
+	if _, err := kit.h.MigrationPool().Exec(kit.ctx, `UPDATE users SET role='operator' WHERE id=$1`, kit.owner.UserID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := service.GroupOverlaps(ctx, agent, query); !errors.Is(err, layerread.ErrForbidden) {
-		t.Errorf("agent whose issuer is no longer an Owner: %v", err)
+		t.Errorf("agent whose issuer is no longer an Owner or Admin: %v", err)
 	}
 }

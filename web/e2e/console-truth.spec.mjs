@@ -498,3 +498,64 @@ test('group delivery matches a reported phone name to its enrolment', async ({
   await expect(dialog).toContainText('effective')
   await expect(dialog).toContainText('Pilot phone')
 })
+
+test('API tokens navigation offers agent credentials to Admin without Owner-only opt-ins and refuses Auditor', async ({
+  page,
+}) => {
+  let currentRole = 'admin'
+  let tokenListRequests = 0
+  await page.route('**/api/v1/session', (route) =>
+    route.fulfill({
+      headers: {
+        'Set-Cookie':
+          '__Host-brewmdm-csrf=synthetic; Path=/; Secure; SameSite=Strict',
+      },
+      json: {
+        authenticated: true,
+        userId: '33333333-3333-4333-8333-333333333333',
+        displayName: 'Fixture caller',
+        role: currentRole,
+        ownerAuthority: false,
+        scope: 'general',
+        capabilities: roles[currentRole],
+        idleExpiresAt: '2099-12-10T12:00:00Z',
+        absoluteExpiresAt: '2099-12-10T12:00:00Z',
+      },
+    }),
+  )
+  await page.route('**/api/v1/access/api-tokens', (route) => {
+    tokenListRequests += 1
+    if (currentRole === 'auditor')
+      return route.fulfill({ status: 403, json: { error: 'forbidden' } })
+    return route.fulfill({ json: { items: [] } })
+  })
+
+  await page.goto('/settings')
+  await page.getByRole('link', { name: 'API tokens', exact: true }).click()
+  await expect(page).toHaveURL(/\/settings\/api-tokens$/u)
+  await expect(
+    page.getByRole('button', { name: 'New agent credential' }),
+  ).toBeVisible()
+  await page.getByRole('button', { name: 'New agent credential' }).click()
+  const drawer = page.getByRole('dialog', { name: 'New agent credential' })
+  await expect(drawer).toContainText('agent:operations')
+  await expect(drawer).toContainText('agent:device-secrets')
+  await expect(drawer).not.toContainText('agent:enrolment-profiles')
+  await expect(drawer).not.toContainText('agent:enrolment-preauthorizations')
+
+  currentRole = 'auditor'
+  const beforeAuditor = tokenListRequests
+  await page.goto('/settings')
+  await page.getByRole('link', { name: 'API tokens', exact: true }).click()
+  await expect(page).toHaveURL(/\/settings\/api-tokens$/u)
+  await expect(page.getByRole('status')).toContainText('access.mutate')
+  await expect(
+    page.getByRole('button', { name: 'New agent credential' }),
+  ).toHaveCount(0)
+  expect(tokenListRequests).toBe(beforeAuditor)
+  const directStatus = await page.evaluate(async () => {
+    const response = await fetch('/api/v1/access/api-tokens')
+    return response.status
+  })
+  expect(directStatus).toBe(403)
+})

@@ -550,8 +550,6 @@ func (s *Store) write(ctx context.Context, session auth.Session, key string, val
 			return ErrUnavailable
 		}
 		if session.AgentGrant != nil {
-			// A grant always rechecks exact Owner authority, including for the
-			// signing endpoint below. It has no browser step-up to verify.
 			err = auth.RequireAgentGrant(ctx, tx, session, WriteCapability, true)
 		} else {
 			err = auth.RequireSessionCapability(ctx, tx, userID, sessionID, now, WriteCapability)
@@ -570,17 +568,27 @@ func (s *Store) write(ctx context.Context, session auth.Session, key string, val
 				return err
 			}
 		}
-		if definition == MDMPushSigningEndpoint.Definition() && session.AgentGrant == nil {
+		if definition == MDMPushSigningEndpoint.Definition() {
 			// Governance mutation alone also admits Admins. Only a confirmed
-			// Owner may change where the deployment sends its signing bearer.
-			if err := auth.RequireOwnerSession(ctx, tx, session.UserID, session.ID); err != nil {
-				if errors.Is(err, auth.ErrOwnerSessionForbidden) || errors.Is(err, auth.ErrOwnerSessionUnavailable) {
+			// Owner (or an Owner's agent credential) may change where the
+			// deployment sends its signing bearer.
+			if session.AgentGrant != nil {
+				if err := auth.RequireAgentOwnerGrant(ctx, tx, session, WriteCapability, true); err != nil {
+					if errors.Is(err, auth.ErrSessionUnavailable) {
+						return ErrForbidden
+					}
+					return ErrUnavailable
+				}
+			} else {
+				if err := auth.RequireOwnerSession(ctx, tx, session.UserID, session.ID); err != nil {
+					if errors.Is(err, auth.ErrOwnerSessionForbidden) || errors.Is(err, auth.ErrOwnerSessionUnavailable) {
+						return ErrForbidden
+					}
+					return ErrUnavailable
+				}
+				if err := auth.RequireFreshGeneralSession(ctx, tx, userID, sessionID, now); err != nil {
 					return ErrForbidden
 				}
-				return ErrUnavailable
-			}
-			if err := auth.RequireFreshGeneralSession(ctx, tx, userID, sessionID, now); err != nil {
-				return ErrForbidden
 			}
 		}
 		if err := codeownership.RequireBrowserMutableTx(ctx, tx, SettingResourceClass, SettingResourceID(key)); err != nil {

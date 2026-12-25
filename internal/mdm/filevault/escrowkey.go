@@ -91,7 +91,7 @@ func RequireEditorOwner(ctx context.Context, tx pgx.Tx, session auth.Session) er
 		return auth.ErrSessionUnavailable
 	}
 	if session.AgentGrant != nil {
-		return auth.RequireAgentGrant(ctx, tx, session, authz.OperationsCreate, true)
+		return auth.RequireAgentOwnerGrant(ctx, tx, session, authz.OperationsCreate, true)
 	}
 	return auth.RequireFreshNativeOwnerSession(ctx, tx, actor, sid, time.Now().UTC())
 }
@@ -108,7 +108,7 @@ func (service *EscrowKeyService) InstallFirstForEditor(ctx context.Context, tx p
 	}
 	ctx = audit.WithAgentUse(ctx, session.AgentGrant.UseID)
 	return service.installFirst(ctx, tx, prepared, actor, func() error {
-		return auth.RequireAgentGrant(ctx, tx, session, authz.OperationsCreate, true)
+		return auth.RequireAgentOwnerGrant(ctx, tx, session, authz.OperationsCreate, true)
 	})
 }
 

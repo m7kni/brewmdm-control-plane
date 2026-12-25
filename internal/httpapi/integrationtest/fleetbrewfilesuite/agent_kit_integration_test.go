@@ -198,12 +198,12 @@ func (kit *agentKit) revoke() {
 	}
 }
 
-// lostOwnerGrants returns grants whose issuing Owner was then disabled or
-// demoted to Admin, in that order.
+// lostOwnerGrants returns grants whose issuer was then disabled or demoted
+// below Admin (issue #89, 07-credential-lifecycle.md), in that order.
 func (kit *agentKit) lostOwnerGrants() []apitoken.Minted {
 	kit.t.Helper()
 	var lost []apitoken.Minted
-	for _, loss := range []string{"UPDATE users SET state='disabled' WHERE id=$1", "UPDATE users SET role='admin' WHERE id=$1"} {
+	for _, loss := range []string{"UPDATE users SET state='disabled' WHERE id=$1", "UPDATE users SET role='operator' WHERE id=$1"} {
 		issuer := seedAPITokenBrowserSession(kit.ctx, kit.t, kit.h, authz.Owner)
 		minted := kit.mint(issuer)
 		if _, err := kit.h.MigrationPool().Exec(kit.ctx, loss, issuer.UserID); err != nil {

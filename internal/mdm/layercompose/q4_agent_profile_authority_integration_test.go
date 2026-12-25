@@ -168,8 +168,9 @@ func TestAgentProfileAuthorityRefusesNarrowerCredentials(t *testing.T) {
 				t.Fatal(err)
 			}
 		}},
-		{"owner-demoted", func(t *testing.T, f agentProfileFixture, owner auth.Session, _ apitoken.Actor) {
-			if _, err := f.h.MigrationPool().Exec(t.Context(), `UPDATE users SET role='admin' WHERE id=$1`, owner.UserID); err != nil {
+		{"issuer-demoted-below-admin", func(t *testing.T, f agentProfileFixture, owner auth.Session, _ apitoken.Actor) {
+			// Issue #89 (07-credential-lifecycle.md): losing both Owner and Admin ends the grant.
+			if _, err := f.h.MigrationPool().Exec(t.Context(), `UPDATE users SET role='operator' WHERE id=$1`, owner.UserID); err != nil {
 				t.Fatal(err)
 			}
 		}},

@@ -79,8 +79,8 @@ func TestMdmcatAgentGrantProfileEditors(t *testing.T) {
 				t.Fatalf("revoked grant changed rows: %s -> %s", before, after)
 			}
 
-			// A demoted or disabled issuer ends the grant.
-			for _, loss := range []string{"UPDATE users SET role='admin' WHERE id=$1", "UPDATE users SET state='disabled' WHERE id=$1"} {
+			// A demoted (below Admin) or disabled issuer ends the grant (issue #89).
+			for _, loss := range []string{"UPDATE users SET role='operator' WHERE id=$1", "UPDATE users SET state='disabled' WHERE id=$1"} {
 				issuer := layerSession(t, f.h, "owner")
 				lostCtx, lostSession, _ := f.admit(t, issuer)
 				if _, err := f.h.MigrationPool().Exec(ctx, loss, issuer.UserID); err != nil {
