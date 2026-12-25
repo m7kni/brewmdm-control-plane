@@ -423,6 +423,11 @@ export interface MDMFleetEnrolmentDetail {
   // never authority and never depends on escrow state.
   readonly fileVaultReveal?: MDMFileVaultRevealLocator
 }
+export interface MDMFleetEnrolmentEligibility {
+  readonly enrolment: MDMFleetEnrolment
+  readonly actions: MDMFleetEnrolmentDetail['actions']
+  readonly lostMode: MDMFleetEnrolmentDetail['lostMode']
+}
 export interface MDMFileVaultRevealLocator {
   readonly deviceChannelId: string
   readonly agentRevealApprovalAvailable?: boolean
@@ -1931,6 +1936,7 @@ export interface OwnerApiClient {
   getMDMEnrolments(
     query?: MDMFleetEnrolmentListQuery, options?: ConsoleReadOptions,
   ): Promise<MDMFleetEnrolmentPage>
+  getMDMEnrolment(enrolmentId: string, options: ConsoleReadOptions & { readonly view: 'eligibility'; readonly signal?: AbortSignal }): Promise<MDMFleetEnrolmentEligibility>
   getMDMEnrolment(enrolmentId: string, options?: ConsoleReadOptions & { readonly returnToServiceChoices?: true; readonly signal?: AbortSignal }): Promise<MDMFleetEnrolmentDetail>
   getMDMCommandHistory(enrolmentId: string, query?: { cursor: string } | { commandUuid: string }, options?: ConsoleReadOptions): Promise<MDMCommandHistoryPage>
   getMDMDeclarationDrift(cursor?: string): Promise<MDMDeclarationDriftPage>
@@ -2212,6 +2218,27 @@ export function createOwnerApiClient(options: OwnerApiOptions = {}): OwnerApiCli
     }
   }
 
+  function getMDMEnrolment(enrolmentId: string, options: ConsoleReadOptions & { readonly view: 'eligibility'; readonly signal?: AbortSignal }): Promise<MDMFleetEnrolmentEligibility>
+  function getMDMEnrolment(enrolmentId: string, options?: ConsoleReadOptions & { readonly returnToServiceChoices?: true; readonly signal?: AbortSignal }): Promise<MDMFleetEnrolmentDetail>
+  function getMDMEnrolment(
+    enrolmentId: string,
+    options?: ConsoleReadOptions & { readonly view?: 'eligibility'; readonly returnToServiceChoices?: true; readonly signal?: AbortSignal },
+  ): Promise<MDMFleetEnrolmentDetail | MDMFleetEnrolmentEligibility> {
+    if (options?.view === 'eligibility') {
+      return request<MDMFleetEnrolmentEligibility>(
+        `/api/v1/mdm/enrolments/${encodeURIComponent(enrolmentId)}?view=eligibility`,
+        { background: options?.background, signal: options?.signal },
+        (value) => parseMDMFleetEnrolmentEligibility(value, enrolmentId),
+      )
+    }
+    const choiceRead = options?.returnToServiceChoices === true
+    return request<MDMFleetEnrolmentDetail>(
+      `/api/v1/mdm/enrolments/${encodeURIComponent(enrolmentId)}`,
+      choiceRead ? { prefer: returnToServiceChoicesPreference, signal: options?.signal } : { background: options?.background, signal: options?.signal },
+      (value) => parseMDMFleetEnrolmentDetail(value, enrolmentId, choiceRead),
+    )
+  }
+
   return {
     ade: createADEAPI(
       path => request(path),
@@ -2336,14 +2363,7 @@ export function createOwnerApiClient(options: OwnerApiOptions = {}): OwnerApiCli
         (value) => parseMDMEnrolmentRebindRefusals(value, cursor),
       )
     },
-    getMDMEnrolment(enrolmentId, options) {
-      const choiceRead = options?.returnToServiceChoices === true
-      return request<MDMFleetEnrolmentDetail>(
-        `/api/v1/mdm/enrolments/${encodeURIComponent(enrolmentId)}`,
-        choiceRead ? { prefer: returnToServiceChoicesPreference, signal: options?.signal } : { background: options?.background },
-        (value) => parseMDMFleetEnrolmentDetail(value, enrolmentId, choiceRead),
-      )
-    },
+    getMDMEnrolment,
     getMDMCommandHistory(enrolmentId, query, options) {
       const search = query === undefined ? '' : `?${new URLSearchParams(query)}`
       return request<MDMCommandHistoryPage>(
@@ -3173,8 +3193,43 @@ function parseMDMFleetEnrolmentDetail(value: unknown, expected: string, choiceRe
       throw ConsoleAPIError.invalidResponse()
     names.add(item.name)
   }
+  parseMDMFleetEnrolmentActions(detail.actions, enrolment.state, enrolment.platform, choiceRead)
+  if (
+    detail.declarativeStatus === 'unavailable' &&
+    (detail.deviceFacts as MDMTypedDeviceFacts).items.some(
+      (item) =>
+        item.state !== 'unreported' ||
+        item.observedAt !== null ||
+        item.reportId !== null ||
+        item.value !== null,
+    )
+  )
+    throw ConsoleAPIError.invalidResponse()
+  if (inventory.status === 'unavailable' && inventory.items.length !== 0)
+    throw ConsoleAPIError.invalidResponse()
+  if (detail.lostMode !== null) parseMDMFleetLostMode(detail.lostMode, enrolment.state)
+  if (detail.settingsCommands !== null) {
+    if (enrolment.platform !== 'ios' && enrolment.platform !== 'macos' && enrolment.platform !== 'tvos' && enrolment.platform !== 'visionos') throw ConsoleAPIError.invalidResponse()
+    parseMDMFleetSettingsCommands(detail.settingsCommands, enrolment.state, enrolment.platform)
+  }
+  parseMDMFleetChannelHold(detail.channelHold, enrolment.state)
+  // Every platform but the Mac reports its apps in the installed-apps envelope.
+  if ((detail.installedApplications === null) !== (enrolment.platform === null || enrolment.platform === 'macos')) throw ConsoleAPIError.invalidResponse()
+  if (detail.installedApplications !== null) parseMDMInstalledApplications(detail.installedApplications)
+  parseMDMDeviceCertificates(detail.certificates)
+  // The reveal locator exists only for a Mac device enrolment.
+  if ('fileVaultReveal' in detail) {
+    const locator = responseRecord(detail.fileVaultReveal, ['deviceChannelId'], ['agentRevealApprovalAvailable'])
+    if (enrolment.platform !== 'macos' || detail.personallyOwned !== false || !validFileVaultRevealLocator(locator.deviceChannelId) ||
+      ('agentRevealApprovalAvailable' in locator && typeof locator.agentRevealApprovalAvailable !== 'boolean')) throw ConsoleAPIError.invalidResponse()
+  }
+  return detail as unknown as MDMFleetEnrolmentDetail
+}
+
+function parseMDMFleetEnrolmentActions(rawActions: unknown, state: string, platform: MDMFleetEnrolment['platform'], choiceRead: boolean): void {
+  if (!Array.isArray(rawActions)) throw ConsoleAPIError.invalidResponse()
   const actions = new Set<string>()
-  for (const value of detail.actions) {
+  for (const value of rawActions) {
     const choiceKeys = ['wifiProfiles', 'profileWifiProfiles'] as const
     const item = responseRecord(value, ['action', 'available', 'reason'], choiceRead ? choiceKeys : [])
     if (
@@ -3194,7 +3249,7 @@ function parseMDMFleetEnrolmentDetail(value: unknown, expected: string, choiceRe
       (item.available
         ? item.reason !== null
         : typeof item.reason !== 'string' || item.reason === '') ||
-      (enrolment.state !== 'active' && item.available)
+      (state !== 'active' && item.available)
     )
       throw ConsoleAPIError.invalidResponse()
     for (const field of choiceKeys) {
@@ -3212,44 +3267,24 @@ function parseMDMFleetEnrolmentDetail(value: unknown, expected: string, choiceRe
     }
     actions.add(item.action)
   }
-  if (
-    detail.declarativeStatus === 'unavailable' &&
-    (detail.deviceFacts as MDMTypedDeviceFacts).items.some(
-      (item) =>
-        item.state !== 'unreported' ||
-        item.observedAt !== null ||
-        item.reportId !== null ||
-        item.value !== null,
-    )
-  )
-    throw ConsoleAPIError.invalidResponse()
   // lock, erase and clear-passcode are present only for a role holding
   // device.destructive, and clear-passcode only for an iPhone or iPad; every
   // other action is always listed.
   if (
     !['inventory', 'declarative-sync', 'restart', 'shutdown', 'return-to-service'].every((action) => actions.has(action)) ||
     actions.has('lock') !== actions.has('erase') ||
-    (actions.has('clear-passcode') && (enrolment.platform !== 'ios' || !actions.has('lock'))) ||
-    (inventory.status === 'unavailable' && inventory.items.length !== 0)
+    (actions.has('clear-passcode') && (platform !== 'ios' || !actions.has('lock')))
   )
     throw ConsoleAPIError.invalidResponse()
+}
+
+function parseMDMFleetEnrolmentEligibility(value: unknown, expected: string): MDMFleetEnrolmentEligibility {
+  const detail = exactResponseRecord(value, ['enrolment', 'actions', 'lostMode'])
+  const enrolment = parseMDMFleetEnrolment(detail.enrolment)
+  if (enrolment.enrolmentId !== expected) throw ConsoleAPIError.invalidResponse()
+  parseMDMFleetEnrolmentActions(detail.actions, enrolment.state, enrolment.platform, false)
   if (detail.lostMode !== null) parseMDMFleetLostMode(detail.lostMode, enrolment.state)
-  if (detail.settingsCommands !== null) {
-    if (enrolment.platform !== 'ios' && enrolment.platform !== 'macos' && enrolment.platform !== 'tvos' && enrolment.platform !== 'visionos') throw ConsoleAPIError.invalidResponse()
-    parseMDMFleetSettingsCommands(detail.settingsCommands, enrolment.state, enrolment.platform)
-  }
-  parseMDMFleetChannelHold(detail.channelHold, enrolment.state)
-  // Every platform but the Mac reports its apps in the installed-apps envelope.
-  if ((detail.installedApplications === null) !== (enrolment.platform === null || enrolment.platform === 'macos')) throw ConsoleAPIError.invalidResponse()
-  if (detail.installedApplications !== null) parseMDMInstalledApplications(detail.installedApplications)
-  parseMDMDeviceCertificates(detail.certificates)
-  // The reveal locator exists only for a Mac device enrolment.
-  if ('fileVaultReveal' in detail) {
-    const locator = responseRecord(detail.fileVaultReveal, ['deviceChannelId'], ['agentRevealApprovalAvailable'])
-    if (enrolment.platform !== 'macos' || detail.personallyOwned !== false || !validFileVaultRevealLocator(locator.deviceChannelId) ||
-      ('agentRevealApprovalAvailable' in locator && typeof locator.agentRevealApprovalAvailable !== 'boolean')) throw ConsoleAPIError.invalidResponse()
-  }
-  return detail as unknown as MDMFleetEnrolmentDetail
+  return detail as unknown as MDMFleetEnrolmentEligibility
 }
 
 function isUint64DecimalString(value: unknown): value is string {
@@ -5416,6 +5451,7 @@ export interface OwnerApiOperationResponseParserDeclarations {
  readonly parseMDMEnrolmentRebindRefusals: typeof parseMDMEnrolmentRebindRefusals
  readonly parseMDMFleetEnrolments: typeof parseMDMFleetEnrolments
  readonly parseMDMFleetEnrolmentDetail: typeof parseMDMFleetEnrolmentDetail
+ readonly parseMDMFleetEnrolmentEligibility: typeof parseMDMFleetEnrolmentEligibility
   readonly parseCommandPage: typeof parseCommandPage
   readonly parseCommandInvocation: typeof parseCommandInvocation
   readonly parseDeviceList: typeof parseDeviceList

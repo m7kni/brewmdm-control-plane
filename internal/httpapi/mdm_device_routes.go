@@ -197,7 +197,8 @@ func (routes mdmDeviceRoutes) enrolments(writer http.ResponseWriter, request *ht
 }
 func (routes mdmDeviceRoutes) enrolment(writer http.ResponseWriter, request *http.Request) {
 	id := chi.URLParam(request, "enrolmentId")
-	if !routes.validGET(request) || !canonicalUUID(id) {
+	eligibilityOnly, valid := routes.enrolmentDetailQuery(request)
+	if !valid || !canonicalUUID(id) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -208,6 +209,24 @@ func (routes mdmDeviceRoutes) enrolment(writer http.ResponseWriter, request *htt
 	service, ok := routes.config.Service.(MDMEnrolmentReadService)
 	if !ok {
 		routes.failure(writer, deviceread.ErrUnavailable)
+		return
+	}
+	if eligibilityOnly {
+		eligibilityService, ok := service.(interface {
+			EnrolmentEligibilityWithRuntime(context.Context, auth.Session, string, deviceread.EnrolmentRuntime) (deviceread.EnrolmentEligibility, error)
+		})
+		if !ok {
+			routes.failure(writer, deviceread.ErrUnavailable)
+			return
+		}
+		result, err := eligibilityService.EnrolmentEligibilityWithRuntime(request.Context(), session, id, deviceread.EnrolmentRuntime{
+			RemoteOperations: routes.config.SetupAssistantReleaseEnabled,
+		})
+		if err != nil {
+			routes.failure(writer, err)
+			return
+		}
+		routes.writeJSON(writer, result)
 		return
 	}
 	var result deviceread.EnrolmentDetail
@@ -243,6 +262,33 @@ func (routes mdmDeviceRoutes) enrolment(writer http.ResponseWriter, request *htt
 
 // Keep the no-preference detail shape compatible with strict readers.
 const returnToServiceChoicesPreference = "return-to-service-choices"
+
+// enrolmentDetailQuery accepts an optional view=eligibility query parameter,
+// keeping all strict GET headers and body rules intact.
+func (routes mdmDeviceRoutes) enrolmentDetailQuery(request *http.Request) (bool, bool) {
+	if request == nil {
+		return false, false
+	}
+	copyRequest := request.Clone(request.Context())
+	copyURL := *request.URL
+	copyURL.RawQuery = ""
+	copyURL.ForceQuery = false
+	copyRequest.URL = &copyURL
+	if !routes.validGET(copyRequest) || request.URL.ForceQuery ||
+		uint64(len(request.URL.RawQuery)) > uint64(len("view=eligibility")) {
+		return false, false
+	}
+	values, err := url.ParseQuery(request.URL.RawQuery)
+	if err != nil || (request.URL.RawQuery != "" && len(values) == 0) {
+		return false, false
+	}
+	for name, list := range values {
+		if name != "view" || len(list) != 1 || list[0] != "eligibility" {
+			return false, false
+		}
+	}
+	return values.Has("view"), true
+}
 
 // enrolmentListQuery accepts an optional cursor, state and literal search, each
 // at most once. An absent state means active.

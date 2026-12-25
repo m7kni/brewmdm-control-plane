@@ -22,7 +22,13 @@ export const ownerApiExactKeyParserRegistry = [
     exactCalls: 2,
     responseCalls: 0,
   },
-  { parser: 'parseMDMFleetEnrolmentDetail', exactCalls: 9, responseCalls: 7 },
+  { parser: 'parseMDMFleetEnrolmentDetail', exactCalls: 9, responseCalls: 6 },
+  { parser: 'parseMDMFleetEnrolmentActions', exactCalls: 0, responseCalls: 1 },
+  {
+    parser: 'parseMDMFleetEnrolmentEligibility',
+    exactCalls: 1,
+    responseCalls: 0,
+  },
   {
     parser: 'parseMDMFileVaultRecoveryKeyReveal',
     exactCalls: 1,

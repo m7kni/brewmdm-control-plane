@@ -132,7 +132,9 @@ async function readFleetCommandTarget(
   const kind = command.command
   if (kind === 'EnableLostMode' || kind === 'DisableLostMode') {
     try {
-      const detail = await api.getMDMEnrolment(target.enrolmentId)
+      const detail = await api.getMDMEnrolment(target.enrolmentId, {
+        view: 'eligibility',
+      })
       const action = detail.lostMode?.actions.find(
         ({ action }) =>
           action ===
@@ -147,7 +149,9 @@ async function readFleetCommandTarget(
     }
   } else {
     try {
-      const detail = await api.getMDMEnrolment(target.enrolmentId)
+      const detail = await api.getMDMEnrolment(target.enrolmentId, {
+        view: 'eligibility',
+      })
       const action = detail.actions.find(
         ({ action }) =>
           action === (kind === 'RestartDevice' ? 'restart' : 'shutdown'),
@@ -873,7 +877,9 @@ export function DevicesBulkBar({
       const verified = await readMDMInBatches(
         fresh.targets,
         async (item): Promise<BulkDestructiveTarget> => {
-          const { enrolment } = await api.getMDMEnrolment(item.enrolmentId)
+          const { enrolment } = await api.getMDMEnrolment(item.enrolmentId, {
+            view: 'eligibility',
+          })
           const serial = enrolment.serialNumber
           if (
             item.platform === null ||
@@ -922,7 +928,9 @@ export function DevicesBulkBar({
       const fresh = await resolveMDMTargets(api, rows)
       if (fresh.targets[0]?.enrolmentId !== target.enrolmentId)
         throw new Error('Enrolment selection changed')
-      const { enrolment } = await api.getMDMEnrolment(target.enrolmentId)
+      const { enrolment } = await api.getMDMEnrolment(target.enrolmentId, {
+        view: 'eligibility',
+      })
       if (
         enrolment.enrolmentId !== target.enrolmentId ||
         enrolment.state !== 'active' ||

@@ -587,8 +587,92 @@ func boundEnrolmentPage(page *EnrolmentPage, maximum uint64) error {
 	}
 }
 
+// EnrolmentEligibility is the lighter read of an enrolment's identity and
+// action availability (including Lost Mode actions), without inventory,
+// certificates, command history or declarative evidence.
+type EnrolmentEligibility struct {
+	Enrolment EnrolmentSummary   `json:"enrolment"`
+	Actions   []EnrolmentAction  `json:"actions"`
+	LostMode  *EnrolmentLostMode `json:"lostMode"`
+}
+
 func (service *Service) Enrolment(ctx context.Context, session auth.Session, enrolmentID string) (EnrolmentDetail, error) {
 	return service.EnrolmentWithRuntime(ctx, session, enrolmentID, EnrolmentRuntime{})
+}
+
+func (service *Service) EnrolmentEligibility(ctx context.Context, session auth.Session, enrolmentID string) (EnrolmentEligibility, error) {
+	return service.EnrolmentEligibilityWithRuntime(ctx, session, enrolmentID, EnrolmentRuntime{})
+}
+
+func readEnrolmentBase(ctx context.Context, tx pgx.Tx, session auth.Session, id uuid.UUID, summary *EnrolmentSummary) (mdminventory.IssuedRights, mdmschema.Target, error) {
+	// Read current group membership in the same snapshot as the detail.
+	// Always resolve the explicit actor (browser, agent issuer or read
+	// token issuer) rather than passing NULL to SQL predicates.
+	now, err := store.DatabaseNow(ctx, tx)
+	if err != nil {
+		return mdminventory.IssuedRights{}, mdmschema.Target{}, ErrUnavailable
+	}
+	actor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.FleetRead, auth.LockNone)
+	if err != nil {
+		if errors.Is(err, auth.ErrSessionUnavailable) {
+			return mdminventory.IssuedRights{}, mdmschema.Target{}, ErrForbidden
+		}
+		return mdminventory.IssuedRights{}, mdmschema.Target{}, ErrUnavailable
+	}
+	decision, err := auth.Decide(ctx, tx, actor, auth.CapabilityOperation("mdm.deviceread.enrolment", authz.FleetRead),
+		devicescope.Target{Kind: devicescope.TargetEnrolment, ID: id})
+	if err != nil {
+		return mdminventory.IssuedRights{}, mdmschema.Target{}, ErrUnavailable
+	}
+	if decision.Result == auth.Invisible {
+		return mdminventory.IssuedRights{}, mdmschema.Target{}, ErrNotFound
+	}
+	if decision.Result != auth.Permit {
+		return mdminventory.IssuedRights{}, mdmschema.Target{}, ErrForbidden
+	}
+	err = summary.scan(tx.QueryRow(ctx, `SELECT `+enrolmentSummaryColumns+` FROM mdm_enrolments e`+enrolmentSummaryJoins+`
+ WHERE e.id=$1 AND e.user_channel_id IS NULL`, id), false)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return mdminventory.IssuedRights{}, mdmschema.Target{}, ErrNotFound
+	}
+	if err != nil {
+		return mdminventory.IssuedRights{}, mdmschema.Target{}, ErrUnavailable
+	}
+	var issued mdminventory.IssuedRights
+	if err := tx.QueryRow(ctx, `SELECT rights_kind,rights_mask FROM mdm_issued_access_rights WHERE enrolment_id=$1`, id).Scan(&issued.Kind, &issued.Mask); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return mdminventory.IssuedRights{}, mdmschema.Target{}, ErrUnavailable
+	}
+	target, err := validationtarget.Read(ctx, mdmdb.New(tx), id)
+	if err != nil {
+		return mdminventory.IssuedRights{}, mdmschema.Target{}, ErrUnavailable
+	}
+	return issued, target, nil
+}
+
+// EnrolmentEligibilityWithRuntime reads only the enrolment identity and
+// action availability, applying the same device scope and eligibility rules as
+// EnrolmentWithRuntime while skipping inventory, history, certificates and
+// declarative evidence.
+func (service *Service) EnrolmentEligibilityWithRuntime(ctx context.Context, session auth.Session, enrolmentID string, runtime EnrolmentRuntime) (EnrolmentEligibility, error) {
+	id, err := parseUUID(enrolmentID)
+	if err != nil {
+		return EnrolmentEligibility{}, err
+	}
+	result := EnrolmentEligibility{Actions: []EnrolmentAction{}}
+	err = service.withFleetRead(ctx, session, func(tx pgx.Tx) error {
+		issued, target, err := readEnrolmentBase(ctx, tx, session, id, &result.Enrolment)
+		if err != nil {
+			return err
+		}
+		eligibilityRuntime := EnrolmentRuntime{RemoteOperations: runtime.RemoteOperations}
+		result.Actions, err = service.enrolmentActions(ctx, tx, session, id, result.Enrolment.State, target, issued, eligibilityRuntime)
+		if err != nil {
+			return err
+		}
+		result.LostMode, err = service.enrolmentLostMode(ctx, tx, session, id, result.Enrolment.State, target, issued.Mask, false)
+		return err
+	})
+	return result, err
 }
 
 // EnrolmentWithRuntime reads the enrolment record with the optional routes the
@@ -604,52 +688,15 @@ func (service *Service) EnrolmentWithRuntime(ctx context.Context, session auth.S
 	}
 	result := EnrolmentDetail{Inventory: EnrolmentInventory{Status: "unavailable", Items: []EnrolmentInventoryItem{}}, DeclarativeStatus: "unavailable", DeviceFacts: statusfacts.Unreported(), Actions: []EnrolmentAction{}, Certificates: unavailableCertificates()}
 	err = service.withFleetRead(ctx, session, func(tx pgx.Tx) error {
-		// Read current group membership in the same snapshot as the detail.
-		// Always resolve the explicit actor (browser, agent issuer or read
-		// token issuer) rather than passing NULL to SQL predicates.
-		now, err := store.DatabaseNow(ctx, tx)
+		issued, target, err := readEnrolmentBase(ctx, tx, session, id, &result.Enrolment)
 		if err != nil {
-			return ErrUnavailable
-		}
-		actor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.FleetRead, auth.LockNone)
-		if err != nil {
-			if errors.Is(err, auth.ErrSessionUnavailable) {
-				return ErrForbidden
-			}
-			return ErrUnavailable
-		}
-		decision, err := auth.Decide(ctx, tx, actor, auth.CapabilityOperation("mdm.deviceread.enrolment", authz.FleetRead),
-			devicescope.Target{Kind: devicescope.TargetEnrolment, ID: id})
-		if err != nil {
-			return ErrUnavailable
-		}
-		if decision.Result == auth.Invisible {
-			return ErrNotFound
-		}
-		if decision.Result != auth.Permit {
-			return ErrForbidden
-		}
-		err = result.Enrolment.scan(tx.QueryRow(ctx, `SELECT `+enrolmentSummaryColumns+` FROM mdm_enrolments e`+enrolmentSummaryJoins+`
- WHERE e.id=$1 AND e.user_channel_id IS NULL`, id), false)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrNotFound
-		}
-		if err != nil {
-			return ErrUnavailable
+			return err
 		}
 		result.History, result.HistoryTruncated, err = readEnrolmentHistory(ctx, tx, id, limits.PageItems)
 		if err != nil {
 			return err
 		}
-		var issued mdminventory.IssuedRights
-		if err := tx.QueryRow(ctx, `SELECT rights_kind,rights_mask FROM mdm_issued_access_rights WHERE enrolment_id=$1`, id).Scan(&issued.Kind, &issued.Mask); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return ErrUnavailable
-		}
 		rights := issued.Mask
-		target, err := validationtarget.Read(ctx, mdmdb.New(tx), id)
-		if err != nil {
-			return ErrUnavailable
-		}
 		if rights != nil && result.Enrolment.State == "active" {
 			if target.ADE {
 				template := runtimesettings.ADEDeviceNameTemplate.GetOrDefault(ctx, runtimesettings.NewStore(service.pool, runtimesettings.Shipped).InTx(tx))
@@ -741,7 +788,7 @@ func (service *Service) EnrolmentWithRuntime(ctx context.Context, session auth.S
 				result.RemoveManagement = &status
 			}
 		}
-		result.LostMode, err = service.enrolmentLostMode(ctx, tx, session, id, result.Enrolment.State, target, rights)
+		result.LostMode, err = service.enrolmentLostMode(ctx, tx, session, id, result.Enrolment.State, target, rights, true)
 		if err != nil {
 			return err
 		}
@@ -955,7 +1002,7 @@ func (service *Service) enrolmentActions(ctx context.Context, tx pgx.Tx, session
 	return actions, nil
 }
 
-func (service *Service) enrolmentLostMode(ctx context.Context, tx pgx.Tx, session auth.Session, id uuid.UUID, state string, target mdmschema.Target, rights *int64) (*EnrolmentLostMode, error) {
+func (service *Service) enrolmentLostMode(ctx context.Context, tx pgx.Tx, session auth.Session, id uuid.UUID, state string, target mdmschema.Target, rights *int64, includeParked bool) (*EnrolmentLostMode, error) {
 	if session.ReadGrant != nil || !service.lostModeRuntime || target.OS != "iOS" {
 		return nil, nil
 	}
@@ -1003,6 +1050,9 @@ func (service *Service) enrolmentLostMode(ctx context.Context, tx pgx.Tx, sessio
 			action.Reason = &reason
 		}
 		result.Actions = append(result.Actions, action)
+	}
+	if !includeParked {
+		return result, nil
 	}
 	rows, err := tx.Query(ctx, `SELECT command.command_uuid,command.request_type,q.parked_at FROM mdm_enrolment_queue q JOIN mdm_commands command ON command.id=q.command_id
  WHERE q.enrolment_id=$1 AND q.state='parked' AND q.park_reason='lost-mode' ORDER BY q.parked_at DESC, command.command_uuid LIMIT $2`, id, service.maximumItems)
