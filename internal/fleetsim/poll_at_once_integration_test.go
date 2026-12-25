@@ -192,8 +192,8 @@ func TestDevicesThatFetchPolicyAtOnceAllGetTheirPolicy(t *testing.T) {
 			FROM unnest($1::uuid[],$2::uuid[],$3::bytea[]) AS k(id,device_id,public_key)`, keyIDs, deviceIDs, publicKeys); err != nil {
 			return fmt.Errorf("seed device_keys: %w", err)
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO device_authentication_challenges(id,device_id,key_id,challenge_digest,body_digest,platform,homebrew_prefix,purpose,status,issued_at,expires_at)
-			SELECT c.id,c.device_id,c.key_id,c.challenge_digest,c.body_digest,'macos','/opt/homebrew','device-session','consumed',clock_timestamp(),clock_timestamp()+interval '1 hour'
+		if _, err := tx.Exec(ctx, `INSERT INTO device_authentication_challenges(id,device_id,key_id,challenge_digest,body_digest,purpose,status,issued_at,expires_at)
+			SELECT c.id,c.device_id,c.key_id,c.challenge_digest,c.body_digest,'device-session','consumed',clock_timestamp(),clock_timestamp()+interval '1 hour'
 			FROM unnest($1::uuid[],$2::uuid[],$3::uuid[],$4::bytea[],$5::bytea[]) AS c(id,device_id,key_id,challenge_digest,body_digest)`,
 			challengeIDs, deviceIDs, keyIDs, challengeDigests, bodyDigests); err != nil {
 			return fmt.Errorf("seed device_authentication_challenges: %w", err)
