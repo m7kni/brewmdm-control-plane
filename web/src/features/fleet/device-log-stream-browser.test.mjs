@@ -150,6 +150,9 @@ async function openAttributes(t, capabilities, handlers = {}) {
       }
       recordQueries.push(query)
       if (method !== 'GET') return route.fulfill({ status: 405 })
+      if (handlers.onQueryRoute !== undefined) {
+        return handlers.onQueryRoute(route, query)
+      }
       return route.fulfill({
         json: handlers.onQuery?.(query) ?? { records: [], truncated: false },
       })
@@ -427,5 +430,64 @@ test(
     })
     await expect(table).toContainText('endpoint-update-poll-failed')
     await expect(table).toContainText('Executed with permitted divergence')
+  },
+)
+
+test(
+  'refreshing stream state while a record query is in flight keeps the query active and clears busy on completion',
+  timeout,
+  async (t) => {
+    let pendingQuery = null
+    const { main, streamRequests, recordQueries } = await openAttributes(
+      t,
+      ['fleet.read', 'diagnostics.manage'],
+      {
+        onQueryRoute(route) {
+          pendingQuery = route
+        },
+      },
+    )
+
+    const readButton = main.getByRole('button', {
+      name: 'Read records',
+      exact: true,
+    })
+    const refreshButton = main.getByRole('button', {
+      name: 'Refresh stream state',
+      exact: true,
+    })
+
+    await readButton.click()
+    await expect.poll(() => pendingQuery !== null).toBe(true)
+    await expect(readButton).toBeDisabled()
+    await expect(main.getByText('Reading device log records...')).toBeVisible()
+
+    await refreshButton.click()
+    await expect.poll(() => streamRequests.length).toBe(2)
+    await expect(refreshButton).toBeEnabled()
+    await expect(readButton).toBeDisabled()
+
+    await pendingQuery.fulfill({
+      json: {
+        records: [
+          {
+            deviceId: device.id,
+            occurredAt: '2026-08-02T12:00:00Z',
+            component: 'daemon',
+            event: 'daemon-started',
+          },
+        ],
+        truncated: false,
+      },
+    })
+
+    await expect(readButton).toBeEnabled()
+    await expect(
+      main.getByRole('table', {
+        name: 'Device log stream records',
+        exact: true,
+      }),
+    ).toContainText('daemon-started')
+    assert.equal(recordQueries.length, 1)
   },
 )

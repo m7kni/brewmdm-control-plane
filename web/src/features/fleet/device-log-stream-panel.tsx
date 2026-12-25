@@ -146,13 +146,17 @@ export function DeviceLogStreamPanel({
     readonly deviceId: string
     readonly configuration: DeviceLogStreamConfiguration
   } | null>(null)
-  const [refreshing, setRefreshing] = useState(false)
+  const [refreshingDeviceId, setRefreshingDeviceId] = useState<string | null>(
+    null,
+  )
   const [loadErrorState, setLoadErrorState] = useState<{
     readonly deviceId: string
     readonly failure: ConsoleAPIError | undefined
     readonly message: string
   } | null>(null)
-  const [configBusy, setConfigBusy] = useState(false)
+  const [configBusyDeviceId, setConfigBusyDeviceId] = useState<string | null>(
+    null,
+  )
   const [expiresInSeconds, setExpiresInSeconds] = useState('3600')
   const [configFeedbackState, setConfigFeedbackState] = useState<{
     readonly deviceId: string
@@ -170,7 +174,9 @@ export function DeviceLogStreamPanel({
   const [stageFilter, setStageFilter] = useState('')
   const [causeFilter, setCauseFilter] = useState('')
   const [dispositionFilter, setDispositionFilter] = useState('')
-  const [queryBusy, setQueryBusy] = useState(false)
+  const [queryBusyDeviceId, setQueryBusyDeviceId] = useState<string | null>(
+    null,
+  )
   const [queryValidationError, setQueryValidationError] = useState('')
   const [queryState, setQueryState] = useState<{
     readonly deviceId: string
@@ -184,11 +190,14 @@ export function DeviceLogStreamPanel({
     exactCause: false,
   })
 
-  const activeScope = useRef({ active: true })
+  const lifecycleScope = useRef({ active: true })
   const configGeneration = useRef(0)
   const writeInFlight = useRef(false)
   const queryGeneration = useRef(0)
 
+  const refreshing = refreshingDeviceId === deviceId
+  const configBusy = configBusyDeviceId === deviceId
+  const queryBusy = queryBusyDeviceId === deviceId
   const configuration =
     configState?.deviceId === deviceId ? configState.configuration : null
   const loadError =
@@ -206,7 +215,14 @@ export function DeviceLogStreamPanel({
 
   useEffect(() => {
     const scope = { active: true }
-    activeScope.current = scope
+    lifecycleScope.current = scope
+    return () => {
+      scope.active = false
+    }
+  }, [api, deviceId])
+
+  useEffect(() => {
+    const scope = { active: true }
     if (writeInFlight.current)
       return () => {
         scope.active = false
@@ -242,7 +258,9 @@ export function DeviceLogStreamPanel({
         })
       } finally {
         if (scope.active && generation === configGeneration.current) {
-          setRefreshing(false)
+          setRefreshingDeviceId((current) =>
+            current === deviceId ? null : current,
+          )
         }
       }
     })()
@@ -253,7 +271,7 @@ export function DeviceLogStreamPanel({
 
   function refreshConfiguration() {
     if (writeInFlight.current) return
-    setRefreshing(true)
+    setRefreshingDeviceId(deviceId)
     setLoadErrorState(null)
     setRefreshNonce((current) => current + 1)
   }
@@ -263,13 +281,13 @@ export function DeviceLogStreamPanel({
     lifetimeSeconds: number,
   ) {
     if (configuration === null || writeInFlight.current) return
-    const scope = activeScope.current
+    const scope = lifecycleScope.current
     const priorState = configuration.state
     const expectedRevision = configuration.revision
     writeInFlight.current = true
     const generation = ++configGeneration.current
-    setRefreshing(false)
-    setConfigBusy(true)
+    setRefreshingDeviceId((current) => (current === deviceId ? null : current))
+    setConfigBusyDeviceId(deviceId)
     setConfigFeedbackState(null)
     try {
       const updated = await api.setConfiguration(deviceId, {
@@ -325,7 +343,9 @@ export function DeviceLogStreamPanel({
     } finally {
       writeInFlight.current = false
       if (scope.active && generation === configGeneration.current) {
-        setConfigBusy(false)
+        setConfigBusyDeviceId((current) =>
+          current === deviceId ? null : current,
+        )
       }
     }
   }
@@ -398,10 +418,10 @@ export function DeviceLogStreamPanel({
     const window = resolveQueryWindow()
     if (window === null) return
 
-    const scope = activeScope.current
+    const scope = lifecycleScope.current
     const generation = ++queryGeneration.current
     const exactCause = isExactResolveCause(causeFilter)
-    setQueryBusy(true)
+    setQueryBusyDeviceId(deviceId)
     setQueryState((current) => ({
       deviceId,
       result: current.deviceId === deviceId ? current.result : null,
@@ -430,7 +450,9 @@ export function DeviceLogStreamPanel({
       }))
     } finally {
       if (scope.active && generation === queryGeneration.current) {
-        setQueryBusy(false)
+        setQueryBusyDeviceId((current) =>
+          current === deviceId ? null : current,
+        )
       }
     }
   }
