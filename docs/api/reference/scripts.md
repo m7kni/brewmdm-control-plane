@@ -26,7 +26,7 @@ Create a script and its first immutable revision, up to the request bound in the
 
 ## `GET /api/v1/scripts/{scriptId}`
 
-Read a script with its revisions and assignments
+Read a script with its revisions, live assignments and any most recent publish-ended assignments (previousAssignments)
 
 - Agent credential: `scripts.run`.
 - Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `scriptId` (path, required).
@@ -52,7 +52,7 @@ Replace group assignments. Set approvedRevision to the current revision on each 
 
 ## `POST /api/v1/scripts/{scriptId}/revisions`
 
-Add an immutable revision and clear the script's assignments, because approval never carries over
+Add an immutable revision and clear the script's assignments, because approval never carries over; previousAssignments holds the ended batch for review
 
 - Agent credential: `scripts.manage`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `scriptId` (path, required).

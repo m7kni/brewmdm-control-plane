@@ -93,6 +93,11 @@ export interface ManagedScriptSummary {
 export interface ManagedScriptDetail extends ManagedScriptSummary {
   readonly revisions: readonly ManagedScriptRevision[]
   readonly assignmentList: readonly ManagedScriptAssignment[]
+  /**
+   * Most recent batch of assignments ended by publishing a revision, while
+   * no live assignments exist and no later edit or archive replaced them.
+   */
+  readonly previousAssignments?: readonly ManagedScriptAssignment[]
   /** Assigned Macs whose agent has not reported a script runner. */
   readonly agentUpdateNeeded: number
   /** Assigned Macs whose work was full, so this script was left out. */

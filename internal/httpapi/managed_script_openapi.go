@@ -72,8 +72,8 @@ func addManagedScriptOpenAPI(document map[string]any, owner *ManagedScriptRoutes
 			"get":  ownerOperation("List the script library with each script's latest revision, assignment count and whether that revision is approved (latestRevisionApproved)", "200", library),
 			"post": draftBody(ownerOperation("Create a script and its first immutable revision, up to the request bound in the managed script limits", "201", nil), true),
 		}
-		paths["/api/v1/scripts/{scriptId}"] = map[string]any{"get": byScript(ownerOperation("Read a script with its revisions and assignments", "200", nil, "404"))}
-		paths["/api/v1/scripts/{scriptId}/revisions"] = map[string]any{"post": draftBody(byScript(ownerOperation("Add an immutable revision and clear the script's assignments, because approval never carries over", "201", nil, "404")), false)}
+		paths["/api/v1/scripts/{scriptId}"] = map[string]any{"get": byScript(ownerOperation("Read a script with its revisions, live assignments and any most recent publish-ended assignments (previousAssignments)", "200", nil, "404"))}
+		paths["/api/v1/scripts/{scriptId}/revisions"] = map[string]any{"post": draftBody(byScript(ownerOperation("Add an immutable revision and clear the script's assignments, because approval never carries over; previousAssignments holds the ended batch for review", "201", nil, "404")), false)}
 		paths["/api/v1/scripts/{scriptId}/archive"] = map[string]any{"post": body(byScript(ownerOperation("Archive a script so that it is no longer delivered", "204", nil, "404")))}
 		assignments := byScript(ownerOperation("Replace group assignments. Set approvedRevision to the current revision on each one. Any other revision is refused.", "200", nil, "404"))
 		assignments["x-maxItems"] = limits.AssignmentGroups

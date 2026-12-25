@@ -140,9 +140,10 @@ func TestManagedScriptOwnerRoutesContracts(t *testing.T) {
 	svc := &stubManagedScriptService{
 		listItems: []managedscript.Summary{{ID: scriptID, Name: "Check disk", LatestRevision: 1, Interpreter: "zsh", ExecutionContext: managedscript.ContextRoot, CreatedAt: now}},
 		script: managedscript.Script{
-			Summary:        managedscript.Summary{ID: scriptID, Name: "Check disk", LatestRevision: 1, Interpreter: "zsh", ExecutionContext: managedscript.ContextRoot, CreatedAt: now},
-			Revisions:      []managedscript.Revision{},
-			AssignmentList: []managedscript.Assignment{},
+			Summary:             managedscript.Summary{ID: scriptID, Name: "Check disk", LatestRevision: 1, Interpreter: "zsh", ExecutionContext: managedscript.ContextRoot, CreatedAt: now},
+			Revisions:           []managedscript.Revision{},
+			AssignmentList:      []managedscript.Assignment{},
+			PreviousAssignments: []managedscript.Assignment{{ID: "44444444-4444-4444-8444-444444444444", GroupID: groupID, GroupName: "Canary Macs", Frequency: managedscript.FrequencyOnce, RetryCount: 1, AssignedAt: now}},
 		},
 		assignments: []managedscript.Assignment{{ID: "44444444-4444-4444-8444-444444444444", GroupID: groupID, GroupName: "Canary Macs", Frequency: managedscript.FrequencyOnce, RetryCount: 1, AssignedAt: now}},
 		runRequests: []managedscript.RunRequest{{ID: "55555555-5555-4555-8555-555555555555", DeviceID: deviceID, ScriptRevision: 1, ExpiresAt: now.Add(time.Hour)}},
@@ -172,11 +173,18 @@ func TestManagedScriptOwnerRoutesContracts(t *testing.T) {
 		t.Fatalf("revise with name = %d, want 400", resp.Code)
 	}
 
+	// Get includes previousAssignments
+	resp = httptest.NewRecorder()
+	router.ServeHTTP(resp, ownerScriptRequest(http.MethodGet, "/api/v1/scripts/"+scriptID, ""))
+	if resp.Code != http.StatusOK || !strings.Contains(resp.Body.String(), `"previousAssignments":[`) || !strings.Contains(resp.Body.String(), `"Canary Macs"`) {
+		t.Fatalf("get = %d %s", resp.Code, resp.Body.String())
+	}
+
 	// Revise accepts Draft
 	reviseBody := `{"interpreter":"zsh","executionContext":"root","body":"df -h","parameters":[],"timeoutMilliseconds":10000,"outputBytesPerStream":4096}`
 	resp = httptest.NewRecorder()
 	router.ServeHTTP(resp, ownerScriptRequest(http.MethodPost, "/api/v1/scripts/"+scriptID+"/revisions", reviseBody))
-	if resp.Code != http.StatusCreated || svc.lastRevise.ExecutionContext != managedscript.ContextRoot {
+	if resp.Code != http.StatusCreated || svc.lastRevise.ExecutionContext != managedscript.ContextRoot || !strings.Contains(resp.Body.String(), `"previousAssignments":[`) {
 		t.Fatalf("revise = %d %s", resp.Code, resp.Body.String())
 	}
 
