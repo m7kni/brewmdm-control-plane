@@ -25,9 +25,9 @@ List API tokens without bearer material
 
 ## `POST /api/v1/access/api-tokens`
 
-Issue an API token or an Owner agent credential
+Issue an API token or agent credential
 
-Requires access.mutate and the capability of each requested scope; an agent credential can be issued only by an Owner. A browser session confirms in place. An Owner's agent credential may call this route: the new token belongs to the same Owner, cannot expire after the credential that issued it, and cannot carry agent:device-secrets, agent:enrolment-profiles or agent:enrolment-preauthorizations, which only an Owner session can give. Revoking the issuing credential does not revoke tokens it issued; the token audit events name it as the issuer.
+Requires fleet-wide access.mutate and the capability for each requested scope. Issuing an agent credential requires a fleet-wide Owner or Admin and the agent:operations scope. A browser session confirms in place. A confirmed Owner or Admin session with device-secrets.reveal can add agent:device-secrets. Only a confirmed Owner session with the required capability can add agent:enrolment-profiles or agent:enrolment-preauthorizations. The latter also requires preauthorizationGrant. An agent credential of a fleet-wide Owner or Admin can issue a new token for the same person, but cannot pass on any opt-ins or give the new token a later expiry than its own. Revoking the issuing credential does not revoke tokens it issued. The token audit events name it as the issuer.
 
 - Agent credential: `access.mutate`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
@@ -38,7 +38,7 @@ Requires access.mutate and the capability of each requested scope; an agent cred
 
 Revoke an API token or agent credential
 
-Requires access.mutate, and the Owner role to revoke an agent credential. An Owner's agent credential may revoke any token its Owner can, itself included. No step-up is required. The console asks for confirmation before submitting.
+Requires fleet-wide access.mutate and, to revoke an agent credential, the Owner or Admin role. An agent credential of a fleet-wide Owner or Admin may revoke any token its issuer can, including itself. No step-up is required. The console asks for confirmation before submitting.
 
 - Agent credential: `access.mutate`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `tokenId` (path, required).
@@ -46,9 +46,9 @@ Requires access.mutate, and the Owner role to revoke an agent credential. An Own
 
 ## `POST /api/v1/access/api-tokens/{tokenId}/rotate`
 
-Rotate an API token issued by the signed-in user
+Rotate an API token as its issuer
 
-Requires the issuer's mint authority for the stored scopes, which a browser session confirms in place. An Owner's agent credential may call this route for a token of the same Owner. The replacement then cannot expire after that credential. A token with an opt-in agent permission can be rotated by its issuer in the browser or by the token itself. Takes no request body. The replacement keeps the name and scopes. The old token retains its earlier expiry or at most one day of overlap, and can be revoked sooner.
+Requires the issuer's current mint authority for the stored scopes. A browser session confirms in place. An agent credential of a fleet-wide Owner or Admin may call this route for a token issued by the same person. The replacement then cannot expire after the calling credential. A token with an opt-in agent permission can be rotated by its issuer in the browser or by the token itself. Takes no request body. The replacement keeps the name and scopes. The old token retains its earlier expiry or at most one day of overlap, and can be revoked sooner.
 
 - Agent credential: `access.mutate`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `tokenId` (path, required).
