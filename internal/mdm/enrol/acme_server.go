@@ -299,8 +299,9 @@ func (s *ACMEIssuer) newAccount(ctx context.Context, w http.ResponseWriter, key 
 			return
 		}
 	}
-	w.Header().Set("Location", s.base+"account/"+id.String())
-	acmeReply(w, code, acmeJSON{"status": "valid"})
+	accountURL := s.base + "account/" + id.String()
+	w.Header().Set("Location", accountURL)
+	acmeReply(w, code, acmeJSON{"status": "valid", "orders": accountURL + "/orders"})
 }
 
 type acmeOrder struct {
@@ -381,19 +382,64 @@ func (s *ACMEIssuer) newOrder(ctx context.Context, w http.ResponseWriter, accoun
 	o.reply(w, s.base, 201)
 }
 
+func (s *ACMEIssuer) accountOrders(ctx context.Context, account uuid.UUID) ([]string, error) {
+	var rows pgx.Rows
+	var err error
+	if s.serviceIssue != nil {
+		rows, err = serviceAccountOrders(ctx, s.pool, account)
+	} else {
+		rows, err = s.pool.Query(ctx, `SELECT id FROM mdm_acme_orders
+ WHERE account_id=$1 AND expires_at>clock_timestamp()
+ ORDER BY expires_at DESC, id DESC LIMIT $2`, account, acmeIngressLimits.AccountOrdersLimit)
+	}
+	if err != nil {
+		return nil, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return nil, err
+	}
+	urls := make([]string, len(ids))
+	for i, id := range ids {
+		urls[i] = s.base + "order/" + id.String()
+	}
+	return urls, nil
+}
+
 func (s *ACMEIssuer) resource(ctx context.Context, w http.ResponseWriter, account uuid.UUID, endpoint string, payload []byte) {
 	kind, tail, _ := strings.Cut(endpoint, "/")
-	if kind == "order" && strings.HasSuffix(tail, "/finalize") {
+	switch {
+	case kind == "order" && strings.HasSuffix(tail, "/finalize"):
 		kind = "finalize"
 		tail = strings.TrimSuffix(tail, "/finalize")
+	case kind == "account" && strings.HasSuffix(tail, "/orders"):
+		kind = "orders"
+		tail = strings.TrimSuffix(tail, "/orders")
 	}
 	id, err := canonicalid.Read(tail)
 	if err != nil {
 		acmeProblem(w, "malformed")
 		return
 	}
-	if kind == "account" && id == account && len(payload) == 0 {
-		acmeReply(w, 200, acmeJSON{"status": "valid"})
+	if kind == "account" || kind == "orders" {
+		if id != account {
+			acmeProblem(w, "unauthorized")
+			return
+		}
+		if len(payload) != 0 {
+			acmeProblem(w, "malformed")
+			return
+		}
+		if kind == "account" {
+			acmeReply(w, 200, acmeJSON{"status": "valid", "orders": s.base + "account/" + account.String() + "/orders"})
+			return
+		}
+		orders, err := s.accountOrders(ctx, account)
+		if err != nil {
+			acmeProblem(w, "serverInternal")
+			return
+		}
+		acmeReply(w, 200, acmeJSON{"orders": orders})
 		return
 	}
 	var o acmeOrder

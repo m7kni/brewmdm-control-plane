@@ -486,6 +486,11 @@
     },
     {
       "method": "POST",
+      "route": "/mdm/v1/acme/account/{acmeId}/orders",
+      "path": "/mdm/v1/acme/account/8a3c9d4e-1f2b-4c5d-9e6f-7a8b9c0d1e2f/orders"
+    },
+    {
+      "method": "POST",
       "route": "/mdm/v1/acme/authz/{acmeId}",
       "path": "/mdm/v1/acme/authz/8a3c9d4e-1f2b-4c5d-9e6f-7a8b9c0d1e2f"
     },
@@ -533,6 +538,11 @@
       "method": "POST",
       "route": "/mdm/v1/service-ca/acme/account/{acmeId}",
       "path": "/mdm/v1/service-ca/acme/account/8a3c9d4e-1f2b-4c5d-9e6f-7a8b9c0d1e2f"
+    },
+    {
+      "method": "POST",
+      "route": "/mdm/v1/service-ca/acme/account/{acmeId}/orders",
+      "path": "/mdm/v1/service-ca/acme/account/8a3c9d4e-1f2b-4c5d-9e6f-7a8b9c0d1e2f/orders"
     },
     {
       "method": "POST",

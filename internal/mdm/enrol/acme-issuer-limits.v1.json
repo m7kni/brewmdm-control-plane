@@ -9,6 +9,7 @@
   "nonceLifetimeMinutes": 10,
   "attestationMinChainCertificates": 2,
   "openOrdersPerAccount": 5,
+  "accountOrdersLimit": 100,
   "unusedAccountMinutes": 60,
   "unprovenAccounts": 10000
 }
