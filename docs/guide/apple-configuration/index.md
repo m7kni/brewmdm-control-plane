@@ -22,6 +22,11 @@ reviewed Mac configurations for FileVault, Firewall, Gatekeeper and Passcode.
 Each opens in its editor for you to review before saving or assigning it.
 The Passcode starting point is a declaration; the others are profiles.
 
+On an eligible profile's detail page, choose **Save as a new item for my
+groups** to create a profile with a new identifier for selected static groups.
+BrewMDM treats it as a new profile for delivery to eligible devices, so there is
+no reinstall choice. The original profile and its assignments stay unchanged.
+
 A profile is still a profile when delivered through Declarative Device
 Management (DDM). The server chooses between the imperative command and a
 managed declaration pair from the target, DDM capability and profile host
