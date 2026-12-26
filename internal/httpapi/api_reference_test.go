@@ -67,6 +67,28 @@ func TestAPIReferenceMatchesServedDocument(t *testing.T) {
 	}
 }
 
+func TestAPIReferenceAgentCredentialPresets(t *testing.T) {
+	t.Parallel()
+	const revoke = "/api/v1/devices/{deviceId}/revoke"
+	paths := map[string]any{revoke: map[string]any{"post": map[string]any{}}}
+	document := map[string]any{"paths": paths}
+	addDeviceErasureOpenAPI(document)
+	agent := map[string]any{"POST " + deviceErasurePath: "", "POST " + revoke: ""}
+	for path, want := range map[string]string{deviceErasurePath: "Owner or Admin", revoke: "Owner"} {
+		var page strings.Builder
+		body := apiReferenceMap(apiReferenceMap(paths[path])["post"])
+		renderAPIReferenceOperation(&page, document, agent, apiReferenceOperation{"POST", path, body})
+		if !strings.Contains(page.String(), "Agent credential: any "+want+" credential.") {
+			t.Errorf("POST %s: want %s credential, got %s", path, want, page.String())
+		}
+		_, after, _ := strings.Cut(page.String(), "Bearer requests")
+		bearer, _, _ := strings.Cut(after, ".")
+		if path == deviceErasurePath && !strings.Contains(bearer, "Owner or Admin") {
+			t.Error("device erasure must describe the issuer's current Owner or Admin authority")
+		}
+	}
+}
+
 type apiReferenceOperation struct {
 	method, path string
 	body         map[string]any
