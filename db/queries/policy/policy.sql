@@ -26,14 +26,16 @@ FROM policy_state
 WHERE singleton;
 
 -- name: LockPolicyOwnerAuthority :one
-SELECT session.fresh_at, session.idle_expires_at, session.absolute_expires_at, user_record.role
+SELECT session.fresh_at, session.idle_expires_at, session.absolute_expires_at, assignment.role
 FROM sessions AS session
 JOIN users AS user_record ON user_record.id = session.user_id
+LEFT JOIN access_assignments assignment ON assignment.user_id = user_record.id
 WHERE session.id = sqlc.arg(session_id)
   AND session.user_id = sqlc.arg(user_id)
   AND session.scope = 'general'
   AND session.revoked_at IS NULL
-  AND user_record.state = 'active'
+  AND user_record.state = 'active' AND user_record.removed_at IS NULL
+  AND assignment.role IS NOT NULL
 FOR UPDATE OF session, user_record;
 
 -- name: GetPolicyActivationReceipt :one
@@ -252,16 +254,18 @@ FROM policy_baselines
 WHERE revision = sqlc.arg(revision);
 
 -- name: GetPolicyReadAuthority :one
-SELECT user_record.role
+SELECT assignment.role
 FROM sessions AS session_record
 JOIN users AS user_record ON user_record.id = session_record.user_id
+LEFT JOIN access_assignments assignment ON assignment.user_id = user_record.id
 WHERE session_record.id = sqlc.arg(session_id)
   AND session_record.user_id = sqlc.arg(user_id)
   AND session_record.scope = 'general'
   AND session_record.revoked_at IS NULL
   AND session_record.idle_expires_at > clock_timestamp()
   AND session_record.absolute_expires_at > clock_timestamp()
-  AND user_record.state = 'active';
+  AND user_record.state = 'active' AND user_record.removed_at IS NULL
+  AND assignment.role IS NOT NULL;
 
 -- name: GetCurrentPolicyReadBaseline :one
 SELECT baseline.id, baseline.revision, baseline.activated_by_owner_user_id,
