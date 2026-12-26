@@ -207,7 +207,8 @@ func TestMDMNamingFollowsEnrolmentMetadata(t *testing.T) {
 	edit("details", `{"assetTag":"Lab7"}`)
 	for _, name := range []string{"first", "second"} {
 		user := uuid.NewString()
-		exec(`INSERT INTO users(id,role,state) VALUES($1,'operator','active')`, user)
+		exec(`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'operator',false FROM person`, user)
 		identity := testdb.EnsureIdentity(f.ctx, t, pool, user)
 		exec(`INSERT INTO scim_identities(id,external_id,user_name,user_id,oidc_identity_id,oidc_issuer,oidc_subject,active,created_at,updated_at)
  SELECT gen_random_uuid(),$1,$1,user_id,id,issuer,subject,true,clock_timestamp(),clock_timestamp() FROM oidc_identities WHERE id=$2`, name, identity)

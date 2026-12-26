@@ -356,7 +356,7 @@ func TestFileVaultDuplicateDraftContainsOnlyEditableSettings(t *testing.T) {
 	}
 	// Give the source a real schedule row without starting a rotation worker.
 	tag, err := h.ApplicationPool().Exec(context.Background(), `INSERT INTO mdm_filevault_rotation_schedules(document_id,interval_months,set_by_user_id,set_at)
-		SELECT $1,3,id,clock_timestamp() FROM users WHERE role='owner'`, doc.ID)
+		SELECT $1,3,user_id,clock_timestamp() FROM access_assignments WHERE role='owner'`, doc.ID)
 	if err != nil || tag.RowsAffected() != 1 {
 		t.Fatal("could not attach the synthetic rotation schedule to the source document")
 	}

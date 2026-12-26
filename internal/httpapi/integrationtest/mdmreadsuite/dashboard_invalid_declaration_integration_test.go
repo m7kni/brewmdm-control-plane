@@ -31,7 +31,7 @@ func TestDashboardInvalidDeclarationEvidenceRoundTrip(t *testing.T) {
 	exec(`INSERT INTO custom_roles(id,name,revision,created_by_user_id,created_at,updated_by_user_id,updated_at)
 VALUES($1,'Declaration reader',1,$2,now(),$2,now())`, role, f.session.UserID)
 	exec(`INSERT INTO custom_role_capabilities(role_id,capability) VALUES($1,'fleet.read')`, role)
-	exec(`UPDATE users SET role='custom',custom_role_id=$2 WHERE id=$1`, f.session.UserID, role)
+	exec(`UPDATE access_assignments SET role='custom',custom_role_id=$2 WHERE user_id=$1`, f.session.UserID, role)
 
 	const target = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
 	const channel = "declaration-evidence-fixture"

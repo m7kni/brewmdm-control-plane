@@ -296,7 +296,7 @@ func TestStoredMDMProfileDownloadHTTP(t *testing.T) {
 	t.Run("admin access follows the exact dispatch and current scope", func(t *testing.T) {
 		changeRole := func(role string) {
 			t.Helper()
-			if _, err := h.MigrationPool().Exec(t.Context(), `UPDATE users SET role=$1 WHERE id=(SELECT user_id FROM sessions WHERE token_digest=$2)`, role, digest[:]); err != nil {
+			if _, err := h.MigrationPool().Exec(t.Context(), `UPDATE access_assignments SET role=$1 WHERE user_id=(SELECT user_id FROM sessions WHERE token_digest=$2)`, role, digest[:]); err != nil {
 				t.Fatal("set fixture role")
 			}
 		}
@@ -336,15 +336,26 @@ func TestStoredMDMProfileDownloadHTTP(t *testing.T) {
 		refuse(path(uuid.NewString(), secretUpload))
 		refuse("/api/v1/mdm/profiles/revisions/" + secretProfile.String() + "/mobileconfig")
 		owner := uuid.New()
-		exec(`INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, owner)
-		exec(`INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) SELECT user_id,$1,clock_timestamp() FROM sessions WHERE token_digest=$2`, owner, digest[:])
-		defer exec(`DELETE FROM user_device_group_scopes WHERE set_by_user_id=$1`, owner)
+		exec(`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, owner)
+		// Use a grant that can reveal the same secret with and without a group limit.
+		role := uuid.New()
+		exec(`INSERT INTO custom_roles(id,name,revision,created_by_user_id,created_at,updated_by_user_id,updated_at)
+			VALUES($1,'Delivery reader',1,$2,now(),$2,now())`, role, owner)
+		exec(`INSERT INTO custom_role_capabilities(role_id,capability) VALUES($1,'fleet.read'),($1,'operations.read'),($1,'device-secrets.reveal')`, role)
+		exec(`UPDATE access_assignments SET role='custom',custom_role_id=$1 WHERE user_id=(SELECT user_id FROM sessions WHERE token_digest=$2)`, role, digest[:])
+		defer exec(`UPDATE access_assignments SET role='admin',custom_role_id=NULL,limited=false,set_by_user_id=NULL,set_at=NULL WHERE custom_role_id=$1`, role)
+		exec(`UPDATE access_assignments SET limited=true,set_by_user_id=$1,set_at=clock_timestamp() WHERE custom_role_id=$2`, owner, role)
 		refuse(path(enrolment, secretUpload))
 		if err := pool.QueryRow(t.Context(), `SELECT count(*),bool_and(e.actor_user_id=s.user_id AND e.data=jsonb_build_object('schemaVersion',1,'source','delivery','signed',false,
 			'profileId',$2::uuid,'enrolmentId',$3::uuid,'deliveryId',$4::uuid,'sessionId',s.id))
 			FROM audit_events e CROSS JOIN sessions s WHERE s.token_digest=$1 AND e.subject_id=$2 AND e.event_type='mdm.profile.downloaded'`,
 			digest[:], secretProfile, enrolment, secretUpload).Scan(&count, &exact); err != nil || count != 1 || !exact {
 			t.Error("expected one attributed admin download with metadata only")
+		}
+		exec(`UPDATE access_assignments SET limited=false,set_by_user_id=NULL,set_at=NULL WHERE custom_role_id=$1`, role)
+		if res := get(path(enrolment, secretUpload), true); res.Code != http.StatusOK || !bytes.Equal(res.Body.Bytes(), withSecret) {
+			t.Fatalf("fleet-wide custom reader download = %d, want exact attachment", res.Code)
 		}
 	})
 
@@ -358,7 +369,8 @@ func TestStoredMDMProfileDownloadHTTP(t *testing.T) {
 			t.Fatal(err)
 		}
 		owner := uuid.New()
-		exec(`INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, owner)
+		exec(`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, owner)
 		testdb.EnsureIdentity(t.Context(), t, pool, owner)
 		for _, full := range []bool{true, false} {
 			credential, use := uuid.New(), uuid.New()
@@ -432,7 +444,7 @@ func TestStoredMDMProfileDownloadHTTP(t *testing.T) {
 		migrate(`INSERT INTO custom_roles(id,name,revision,created_by_user_id,created_at,updated_by_user_id,updated_at)
 SELECT $1,'Profile metadata reader',1,user_id,now(),user_id,now() FROM sessions WHERE token_digest=$2`, role, digest[:])
 		migrate(`INSERT INTO custom_role_capabilities(role_id,capability) VALUES($1,'fleet.read')`, role)
-		migrate(`UPDATE users SET role='custom',custom_role_id=$1 WHERE id=(SELECT user_id FROM sessions WHERE token_digest=$2)`, role, digest[:])
+		migrate(`UPDATE access_assignments SET role='custom',custom_role_id=$1 WHERE user_id=(SELECT user_id FROM sessions WHERE token_digest=$2)`, role, digest[:])
 		checkRefusal(target, true, http.StatusForbidden)
 		checkRefusal(path(enrolment, sent), true, http.StatusForbidden)
 
@@ -623,7 +635,7 @@ WHERE s.token_digest=$1 AND e.event_type='mdm.profile.downloaded' AND e.subject_
 	t.Run("assignment access requires current authority and intact command", func(t *testing.T) {
 		digest := profileRemovalHTTPDigest("brewmdm.session-token/v1", token)
 		for _, role := range []string{"auditor", "admin"} {
-			if _, err := h.MigrationPool().Exec(ctx, `UPDATE users SET role=$1 WHERE id=(SELECT user_id FROM sessions WHERE token_digest=$2)`, role, digest[:]); err != nil {
+			if _, err := h.MigrationPool().Exec(ctx, `UPDATE access_assignments SET role=$1 WHERE user_id=(SELECT user_id FROM sessions WHERE token_digest=$2)`, role, digest[:]); err != nil {
 				t.Fatal(err)
 			}
 			if role == "auditor" {
