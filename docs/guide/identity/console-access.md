@@ -94,6 +94,8 @@ trend, licences and policy revision exports, report recipients, report
 schedules, external delivery, fleet audit and connections remain fleet-wide.
 Saved export downloads recheck current group membership on access and refuse
 snapshots that include devices outside the reader's current scope.
+See [reports and saved exports](../fleet-assurance/index.md#capture-a-report-or-schedule-a-digest)
+for the supporting permissions and download behaviour.
 
 The role must have the permissions required for the action and cover its
 targets. A fleet-wide action needs a fleet-wide role. A bulk action is refused
