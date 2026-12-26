@@ -27,6 +27,9 @@ func TestServingOIDCCustomRoleLifecycle(t *testing.T) {
 	defer cancel()
 	harness := startLedgerSchemaHarness(t)
 	pool := harness.ApplicationPool()
+	if err := access.ApplyReleaseGains(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
 	idp := newFixtureIdentityProvider(t)
 	idp.claims = map[string]map[string]any{oidcOnlySubject: {oidcOnlyClaim: true}}
 	limits, err := adminapi.LimitsV1()
@@ -78,8 +81,9 @@ func TestServingOIDCCustomRoleLifecycle(t *testing.T) {
 		}
 	}
 	decode(preview, &gains)
-	if len(gains.Releases) != 1 || gains.Releases[0].Release != "09" || string(gains.Releases[0].RecordedAt) != "null" || gains.Releases[0].Gains == nil || len(gains.Releases[0].Gains) != 0 {
-		t.Fatal("fresh console did not expose an empty, unapplied release preview")
+	if len(gains.Releases) != 2 || gains.Releases[0].Release != "09" || string(gains.Releases[0].RecordedAt) == "null" || gains.Releases[0].Gains == nil || len(gains.Releases[0].Gains) != 0 ||
+		gains.Releases[1].Release != "10" || string(gains.Releases[1].RecordedAt) != "null" || gains.Releases[1].Gains == nil || len(gains.Releases[1].Gains) != 0 {
+		t.Fatal("fresh console did not expose recorded and projected release gains")
 	}
 
 	const path = "/api/v1/access/custom-roles"
