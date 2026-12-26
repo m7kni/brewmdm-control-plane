@@ -225,7 +225,10 @@ test('Owner session fixtures match the exact OIDC-only projection for each Linux
     if (raw === adeSession) {
       members.push('assignments')
       assert.equal(raw.assignments.length, 1)
-      assert.equal(raw.assignments[0].id, '33333333-3333-4333-8333-333333333333')
+      assert.equal(
+        raw.assignments[0].id,
+        '33333333-3333-4333-8333-333333333333',
+      )
       assert.equal(raw.assignments[0].role, 'owner')
       assert.equal(raw.assignments[0].limited, false)
     }
