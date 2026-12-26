@@ -9,7 +9,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/m7kni/brewmdm-control-plane/internal/access"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 )
@@ -63,7 +62,7 @@ func TestRoleFirstUseReplacementAndWithdrawal(t *testing.T) {
 	const subject = "edited-assignment"
 	assigned := h.preassign(subject, authz.Operator)
 	finish := h.beginSignIn(subject)
-	if err := h.access.Mutate(h.ctx, h.owner.session, assigned.UserID, access.ChangeRole, authz.Auditor); err != nil {
+	if err := changePreset(h.ctx, h.db.ApplicationPool(), h.access, h.owner.session, assigned.UserID, authz.Auditor); err != nil {
 		t.Fatal(err)
 	}
 	if response := finish(); response.Code != http.StatusSeeOther || sessionCookie(response) == "" {
@@ -79,7 +78,7 @@ func TestRoleFirstUseReplacementAndWithdrawal(t *testing.T) {
 	if response := finish(); response.Code != http.StatusUnauthorized || sessionCookie(response) != "" || h.liveSessions(id) != 0 {
 		t.Fatal("withdrawn mapping admitted a session")
 	}
-	if h.count(`SELECT count(*) FROM users WHERE id=$1 AND current_role_event_id IS NULL AND role IS NULL`, id) != 1 {
+	if h.count(`SELECT count(*) FROM users WHERE id=$1 AND NOT EXISTS(SELECT FROM access_assignments WHERE user_id=$1)`, id) != 1 {
 		t.Fatal("withdrawal retained an assignment")
 	}
 	h.members("auditors", directory.ID)
@@ -136,7 +135,7 @@ func TestRoleFirstUseConflictingSelector(t *testing.T) {
  FROM oidc_identities WHERE user_id=$1 RETURNING id`, assigned.UserID, h.owner.session.UserID, authz.Operator).Scan(&pending); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.db.AdminPool().Exec(h.ctx, `UPDATE users SET current_role_event_id=$2 WHERE id=$1`, assigned.UserID, pending); err != nil {
+	if _, err := h.db.AdminPool().Exec(h.ctx, `UPDATE access_assignments SET current_role_event_id=$2 WHERE user_id=$1`, assigned.UserID, pending); err != nil {
 		t.Fatal(err)
 	}
 	h.refused("conflicting selector", subject)
@@ -182,7 +181,7 @@ func TestRoleFirstUseOrdersConcurrentAssignerEdit(t *testing.T) {
 	t.Parallel()
 	h := newDirectoryHarness(t)
 	const subject = "custom-before-edit"
-	assigned, err := h.access.Preassign(h.ctx, h.owner.session, access.PreassignRequest{Subject: subject, CustomRoleID: h.firstUseCustomRole(t).String()})
+	assigned, err := h.access.Preassign(h.ctx, h.owner.session, fleetPreassignment(t, subject, "", "", h.firstUseCustomRole(t).String()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +194,7 @@ func TestRoleFirstUseOrdersConcurrentAssignerEdit(t *testing.T) {
 	})
 	edited := make(chan error, 1)
 	go func() {
-		edited <- h.access.Mutate(h.ctx, h.owner.session, assigned.UserID, access.ChangeRole, authz.Operator)
+		edited <- changePreset(h.ctx, h.db.ApplicationPool(), h.access, h.owner.session, assigned.UserID, authz.Operator)
 	}()
 	h.waitBlocked(1)
 	signedIn := make(chan *httptest.ResponseRecorder, 1)
@@ -225,7 +224,7 @@ func TestRoleFirstUseCustomGrant(t *testing.T) {
 	role := h.firstUseCustomRole(t)
 	admin := h.seedSession(string(authz.Admin), true)
 	assign := func(subject string) string {
-		got, err := h.access.Preassign(h.ctx, admin.session, access.PreassignRequest{Subject: subject, CustomRoleID: role.String()})
+		got, err := h.access.Preassign(h.ctx, admin.session, fleetPreassignment(t, subject, "", "", role.String()))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -237,7 +236,7 @@ func TestRoleFirstUseCustomGrant(t *testing.T) {
 	if h.count(`SELECT count(*) FROM audit_events a JOIN audit_events f ON f.data->>'assignmentEventId'=a.id::text WHERE a.subject_id=$1 AND a.actor_user_id=$2 AND a.data->>'customRoleId'=$3 AND a.data->>'source'='explicit' AND f.event_type='oidc.role-first-used'`, used, admin.session.UserID, role.String()) != 1 {
 		t.Fatal("missing current custom role assignment")
 	}
-	if err := h.access.Mutate(h.ctx, h.owner.session, admin.session.UserID, access.Disable, ""); err != nil {
+	if err := h.access.ChangeLifecycle(h.ctx, h.owner.session, admin.session.UserID, "disable"); err != nil {
 		t.Fatal(err)
 	}
 	h.refused("stale custom preassignment", "pending-custom")

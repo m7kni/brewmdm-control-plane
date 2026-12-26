@@ -31,7 +31,8 @@ func TestChecklistReadsRealStateAndDismissesAtomicallyWithAudit(t *testing.T) {
 	}
 	harness := testdb.StartWithSchema(t, source)
 	ownerID := uuid.New()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id,role,state) VALUES ($1,'owner','active')`, ownerID); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id) VALUES ($1) RETURNING id)
+INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, ownerID); err != nil {
 		t.Fatal(err)
 	}
 	service := NewService(harness.ApplicationPool(), audit.NewPostgresAppender())

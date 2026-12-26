@@ -11,7 +11,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/m7kni/brewmdm-control-plane/internal/access"
 	authpkg "github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/scim"
@@ -94,7 +93,7 @@ func (h *directoryHarness) wantOneDirectoryActor(subject string, usersBefore int
 		h.t.Fatal("the race did not converge on one actor, one identity and one SCIM identity")
 	}
 	id, role, source := h.userFor(subject)
-	if role != "" || source != "scim" {
+	if role != "" || source != "" || h.count(`SELECT count(*) FROM scim_identities WHERE user_id=$1`, id) != 1 {
 		h.t.Fatalf("raced actor role %q source %q, want no role from the directory", role, source)
 	}
 	if h.count(`SELECT count(*) FROM scim_identities WHERE external_id = $1 AND user_id = $2`, subject, id) != 1 {
@@ -197,7 +196,7 @@ func TestSCIMCreateRacesTheFirstSignIn(t *testing.T) {
 func TestSCIMCreateRacesALocalDisable(t *testing.T) {
 	t.Parallel()
 	disable := func(h *directoryHarness, user string) error {
-		return h.access.Mutate(h.ctx, h.owner.session, user, access.Disable, "")
+		return h.access.ChangeLifecycle(h.ctx, h.owner.session, user, "disable")
 	}
 	wantContained := func(h *directoryHarness, user uuid.UUID, subject string) {
 		h.t.Helper()

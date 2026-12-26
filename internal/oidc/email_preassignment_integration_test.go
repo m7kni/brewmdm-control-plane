@@ -30,7 +30,7 @@ func TestEmailPreassignmentBindsOnlyVerifiedCurrentIssuerAndCannotReplay(t *test
 	}
 	const address = "pending.person@fixture.example.test"
 	var request access.PreassignRequest
-	if err := json.Unmarshal([]byte(`{"email":"`+address+`","role":"operator"}`), &request); err != nil {
+	if err := json.Unmarshal([]byte(`{"email":"`+address+`","role":"operator","scope":{"kind":"fleet"}}`), &request); err != nil {
 		t.Fatal(err)
 	}
 	assigned, err := lifecycle.Preassign(h.ctx, owner.session, request)
@@ -79,7 +79,7 @@ func TestEmailPreassignmentBindsOnlyVerifiedCurrentIssuerAndCannotReplay(t *test
 	if duplicate, err := lifecycle.Preassign(h.ctx, owner.session, request); err != nil || duplicate.Created || duplicate.UserID != assigned.UserID {
 		t.Fatalf("identical pending assignment did not return the same user: %v", err)
 	}
-	if err := lifecycle.Mutate(h.ctx, owner.session, assigned.UserID, access.ChangeRole, authz.Owner); !errors.Is(err, access.ErrConflict) {
+	if err := replacePreset(h.ctx, lifecycle, owner.session, assigned.UserID, authz.Owner, before.Version); !errors.Is(err, access.ErrConflict) {
 		t.Fatalf("promoting a pending assignment to Owner: %v", err)
 	}
 	refuse := func(t *testing.T, claims map[string]any) {
@@ -116,11 +116,11 @@ func TestEmailPreassignmentBindsOnlyVerifiedCurrentIssuerAndCannotReplay(t *test
 	changeIssuer("https://elsewhere.example.test")
 	refuse(t, claims)
 	changeIssuer(h.idp.issuer())
-	if err := lifecycle.Mutate(h.ctx, owner.session, assigned.UserID, access.Disable, ""); err != nil {
+	if err := lifecycle.ChangeLifecycle(h.ctx, owner.session, assigned.UserID, "disable"); err != nil {
 		t.Fatal(err)
 	}
 	refuse(t, claims)
-	if err := lifecycle.Mutate(h.ctx, owner.session, assigned.UserID, access.Reinstate, ""); err != nil {
+	if err := lifecycle.ChangeLifecycle(h.ctx, owner.session, assigned.UserID, "reinstate"); err != nil {
 		t.Fatal(err)
 	}
 
@@ -132,7 +132,7 @@ func TestEmailPreassignmentBindsOnlyVerifiedCurrentIssuerAndCannotReplay(t *test
 	if result := h.complete(attempt, emergencyTestClient, claims, nil); result.Code != http.StatusSeeOther || sessionCookie(result) == "" {
 		t.Fatalf("verified pending assignment did not sign in: %d", result.Code)
 	}
-	if h.count(`SELECT count(*) FROM oidc_identities i JOIN oidc_connections c ON c.id=i.connection_id AND c.issuer=i.issuer JOIN users u ON u.id=i.user_id WHERE i.user_id=$1 AND i.subject=$2 AND u.role=$3 AND u.role_source='local'`, userID, subject, authz.Operator) != 1 || h.liveSessions(userID) != 1 {
+	if h.count(`SELECT count(*) FROM oidc_identities i JOIN oidc_connections c ON c.id=i.connection_id AND c.issuer=i.issuer JOIN access_assignments a ON a.user_id=i.user_id WHERE i.user_id=$1 AND i.subject=$2 AND a.role=$3 AND a.role_source='local' AND NOT a.limited`, userID, subject, authz.Operator) != 1 || h.liveSessions(userID) != 1 {
 		t.Fatal("first verified sign-in failed to bind exactly the assigned user in the current namespace")
 	}
 	if h.count(`SELECT count(*) FROM audit_events a JOIN audit_events f ON f.data->>'assignmentEventId'=a.id::text JOIN oidc_identities i ON i.user_id=a.subject_id
@@ -167,15 +167,15 @@ AND f.event_type='oidc.role-first-used' AND f.data=jsonb_build_object('assignmen
 		t.Fatalf("seed a custom role: %v", err)
 	}
 	const customAddress = "pending.custom@fixture.example.test"
-	custom, err := lifecycle.Preassign(h.ctx, admin.session, access.PreassignRequest{Email: customAddress, CustomRoleID: role.String()})
+	custom, err := lifecycle.Preassign(h.ctx, admin.session, fleetPreassignment(t, "", customAddress, "", role.String()))
 	if err != nil || !custom.Created {
 		t.Fatalf("Admin could not queue the custom email assignment: %v", err)
 	}
 	if response := h.signIn(map[string]any{"sub": "custom-email-subject", "email": customAddress, "email_verified": true}); response.Code != http.StatusSeeOther || sessionCookie(response) == "" {
 		t.Fatalf("verified custom assignment did not sign in: %d", response.Code)
 	}
-	if h.count(`SELECT count(*) FROM oidc_identities i JOIN users u ON u.id=i.user_id
-		WHERE u.id=$1 AND i.subject='custom-email-subject' AND u.role='custom' AND u.custom_role_id=$2 AND u.role_source='local'`, custom.UserID, role) != 1 ||
+	if h.count(`SELECT count(*) FROM oidc_identities i JOIN access_assignments a ON a.user_id=i.user_id
+		WHERE a.user_id=$1 AND i.subject='custom-email-subject' AND a.role='custom' AND a.custom_role_id=$2 AND a.role_source='local' AND NOT a.limited`, custom.UserID, role) != 1 ||
 		h.count(`SELECT count(*) FROM oidc_email_preassignments WHERE user_id=$1`, custom.UserID) != 0 {
 		t.Fatal("verified sign-in did not consume and bind the Admin's exact custom assignment")
 	}

@@ -47,7 +47,8 @@ func insertJITUser(ctx context.Context, tx pgx.Tx, id uuid.UUID, startupBound bo
 		userID = id
 	}
 	if startupBound {
-		return tx.QueryRow(ctx, `INSERT INTO users (id, role, role_source) VALUES (COALESCE($1::uuid, gen_random_uuid()), $2, $3) RETURNING id`, userID, string(authz.Auditor), roleSourceJIT)
+		return tx.QueryRow(ctx, `WITH person AS (INSERT INTO users (id) VALUES (COALESCE($1::uuid, gen_random_uuid())) RETURNING id)
+INSERT INTO access_assignments (user_id,role,role_source,limited) SELECT id,$2,$3,false FROM person RETURNING user_id`, userID, string(authz.Auditor), roleSourceJIT)
 	}
 	return tx.QueryRow(ctx, `INSERT INTO users (id) VALUES (COALESCE($1::uuid, gen_random_uuid())) RETURNING id`, userID)
 }

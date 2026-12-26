@@ -139,7 +139,7 @@ func signInForStepUp(t *testing.T, harness *testdb.Harness, service *Service, pr
 	if _, err := service.CompleteAuthorization(ctx, rolelessQuery.Get("state"), "authorization-code", roleless.BrowserCorrelation); !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("role-less first sign-in = %v, want ErrUnavailable", err)
 	}
-	if _, err := harness.AdminPool().Exec(ctx, `UPDATE users SET role = 'auditor' WHERE id = (SELECT user_id FROM oidc_identities WHERE subject = 'provider-subject')`); err != nil {
+	if _, err := harness.AdminPool().Exec(ctx, `INSERT INTO access_assignments(user_id,role,limited) SELECT user_id,'auditor',false FROM oidc_identities WHERE subject='provider-subject'`); err != nil {
 		t.Fatal(err)
 	}
 	initiation, err := service.BeginAuthorization(ctx)
@@ -228,7 +228,7 @@ func TestIdentityProviderStepUpRefreshesTheSameSessionOnlyForAFreshReauthenticat
 	// A user whose console role was removed after the attempt began (an
 	// Owner's change or a SCIM unmapping) cannot step up.
 	rolelessQuery, rolelessCorrelation, _ := begin()
-	if _, err := harness.AdminPool().Exec(ctx, `UPDATE users SET role = NULL WHERE id = $1`, session.UserID); err != nil {
+	if _, err := harness.AdminPool().Exec(ctx, `DELETE FROM access_assignments WHERE user_id=$1`, session.UserID); err != nil {
 		t.Fatal(err)
 	}
 	if err := service.CompleteStepUp(ctx, session.ID, rolelessQuery.Get("state"), "step-up-fresh", rolelessCorrelation); !errors.Is(err, ErrUnavailable) {
@@ -237,7 +237,7 @@ func TestIdentityProviderStepUpRefreshesTheSameSessionOnlyForAFreshReauthenticat
 	if age := stepUpProofAge(t, harness, session.ID); age < 50*time.Minute {
 		t.Fatalf("role-less step-up moved the proof (age %s)", age)
 	}
-	if _, err := harness.AdminPool().Exec(ctx, `UPDATE users SET role = 'auditor' WHERE id = $1`, session.UserID); err != nil {
+	if _, err := harness.AdminPool().Exec(ctx, `INSERT INTO access_assignments(user_id,role,limited) VALUES ($1,'auditor',false)`, session.UserID); err != nil {
 		t.Fatal(err)
 	}
 

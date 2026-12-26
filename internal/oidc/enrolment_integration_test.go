@@ -80,7 +80,7 @@ func bindStartupEnrolmentFixture(t *testing.T, harness *testdb.Harness, service 
 func seedRolelessEnrolmentIdentity(t *testing.T, harness *testdb.Harness, service *Service) EnrolmentIdentity {
 	t.Helper()
 	person := EnrolmentIdentity{UserID: uuid.New(), IdentityID: uuid.New()}
-	if _, err := harness.MigrationPool().Exec(t.Context(), `INSERT INTO users(id,role,state) VALUES($1,NULL,'active')`, person.UserID); err != nil {
+	if _, err := harness.MigrationPool().Exec(t.Context(), `INSERT INTO users(id,state) VALUES($1,'active')`, person.UserID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := harness.MigrationPool().Exec(t.Context(), `INSERT INTO oidc_identities(id,connection_id,issuer,subject,user_id) VALUES($1,$2,$3,'provider-subject',$4)`, person.IdentityID, service.startupBinding.connectionID, service.binding.Issuer, person.UserID); err != nil {
@@ -204,7 +204,7 @@ func TestEnrolmentSignInProvesAPersonWithoutAConsoleSession(t *testing.T) {
 	}
 	var user, identity uuid.UUID
 	var role *string
-	if err := harness.AdminPool().QueryRow(ctx, "SELECT person.id, identity.id, person.role FROM oidc_identities AS identity JOIN users AS person ON person.id = identity.user_id WHERE identity.subject = 'provider-subject'").Scan(&user, &identity, &role); err != nil {
+	if err := harness.AdminPool().QueryRow(ctx, "SELECT person.id, identity.id, a.role FROM oidc_identities AS identity JOIN users AS person ON person.id = identity.user_id LEFT JOIN access_assignments a ON a.user_id=person.id WHERE identity.subject = 'provider-subject'").Scan(&user, &identity, &role); err != nil {
 		t.Fatal(err)
 	}
 	proof := enrolmentAuthorityDigest(service.startupBinding, connection, user, identity, "provider-subject")

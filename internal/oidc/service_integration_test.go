@@ -348,7 +348,7 @@ func TestCompleteAuthorizationVerifiesTokenAndCreatesOnlyARolelessUser(t *testin
 	var jitRole *string
 	var jitUsers, jitSessions, jitAudits int
 	if err := harness.ApplicationPool().QueryRow(ctx, `
-		SELECT (SELECT user_record.role FROM users AS user_record JOIN oidc_identities AS identity ON identity.user_id = user_record.id WHERE identity.subject = 'provider-subject'),
+		SELECT (SELECT a.role FROM access_assignments a JOIN oidc_identities AS identity ON identity.user_id = a.user_id WHERE identity.subject = 'provider-subject'),
 		       (SELECT count(*) FROM oidc_identities WHERE subject = 'provider-subject'),
 		       (SELECT count(*) FROM sessions),
 		       (SELECT count(*) FROM audit_events WHERE event_type = 'user.authenticated')`).Scan(&jitRole, &jitUsers, &jitSessions, &jitAudits); err != nil {
@@ -359,7 +359,7 @@ func TestCompleteAuthorizationVerifiesTokenAndCreatesOnlyARolelessUser(t *testin
 	}
 	// Assigning a role (an Owner's role change or a SCIM mapping) lets the same
 	// identity sign in.
-	if _, err := harness.ApplicationPool().Exec(ctx, `UPDATE users SET role = 'auditor' WHERE id = (SELECT user_id FROM oidc_identities WHERE subject = 'provider-subject')`); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO access_assignments(user_id,role,limited) SELECT user_id,'auditor',false FROM oidc_identities WHERE subject='provider-subject'`); err != nil {
 		t.Fatalf("assign role: %v", err)
 	}
 	initiation, err := service.BeginAuthorization(ctx)
@@ -383,8 +383,8 @@ func TestCompleteAuthorizationVerifiesTokenAndCreatesOnlyARolelessUser(t *testin
 
 	var role, issuerRead, subject string
 	if err := harness.ApplicationPool().QueryRow(ctx, `
-		SELECT user_record.role, identity.issuer, identity.subject
-		FROM users AS user_record
+		SELECT a.role, identity.issuer, identity.subject
+		FROM users AS user_record JOIN access_assignments a ON a.user_id=user_record.id
 		JOIN oidc_identities AS identity ON identity.user_id = user_record.id
 		WHERE user_record.id = $1`, session.UserID).Scan(&role, &issuerRead, &subject); err != nil {
 		t.Fatalf("read JIT identity: %v", err)
@@ -563,7 +563,8 @@ RETURNING id`, connection.Issuer, connection.ClientID, connection.ClientSecretRe
 		connection.ConfigRevision, connection.ConfigDigest[:]).Scan(&connectionID); err != nil {
 		t.Fatalf("insert OIDC connection: %v", err)
 	}
-	if err := harness.ApplicationPool().QueryRow(ctx, `INSERT INTO users (role) VALUES ('auditor') RETURNING id`).Scan(&userID); err != nil {
+	if err := harness.ApplicationPool().QueryRow(ctx, `WITH person AS (INSERT INTO users DEFAULT VALUES RETURNING id)
+INSERT INTO access_assignments(user_id,role,limited) SELECT id,'auditor',false FROM person RETURNING user_id`).Scan(&userID); err != nil {
 		t.Fatalf("insert OIDC user: %v", err)
 	}
 	if _, err := harness.ApplicationPool().Exec(ctx, `

@@ -37,12 +37,12 @@ func TestFirstEverydayOwnerDoesNotRearmAfterAccessDemotion(t *testing.T) {
 
 	lifecycle := access.NewService(h.db.ApplicationPool(), audit.NewPostgresAppender())
 	const subject = "assigned-everyday-owner"
-	assigned, err := lifecycle.Preassign(h.ctx, session, access.PreassignRequest{Subject: subject, Role: authz.Auditor})
+	assigned, err := lifecycle.Preassign(h.ctx, session, fleetPreassignment(t, subject, "", authz.Auditor, ""))
 	if err != nil || !assigned.Created {
 		t.Fatalf("ordinary preassignment = %+v, %v", assigned, err)
 	}
 	assertInstallState("after ordinary Auditor preassignment", "pending")
-	if err := lifecycle.Mutate(h.ctx, session, assigned.UserID, access.ChangeRole, authz.Owner); err != nil {
+	if err := changePreset(h.ctx, h.db.ApplicationPool(), lifecycle, session, assigned.UserID, authz.Owner); err != nil {
 		t.Fatalf("promote assigned ordinary user: %v", err)
 	}
 	assertInstallState("immediately after ordinary Owner promotion", "closed")
@@ -50,18 +50,19 @@ func TestFirstEverydayOwnerDoesNotRearmAfterAccessDemotion(t *testing.T) {
 		t.Fatalf("established ordinary Owner sign-in = %d, want a session", ordinary.Code)
 	}
 	if h.count(`SELECT count(*) FROM users u JOIN oidc_identities i ON i.user_id = u.id
-WHERE u.id = $1 AND u.role = $2 AND u.state = 'active' AND u.role_source = $3
+JOIN access_assignments a ON a.user_id=u.id
+WHERE u.id=$1 AND a.role=$2 AND u.state='active' AND a.role_source=$3 AND NOT a.limited
   AND i.subject = $4 AND i.connection_id = $5 AND i.state = 'active'`,
 		assigned.UserID, authz.Owner, access.RoleSourceLocal, subject, connection) != 1 {
 		t.Fatal("the assigned subject was not established as an active ordinary Owner on the current binding")
 	}
 
 	// Demotion leaves no ordinary Owner row to mask a loss of setup history.
-	if err := lifecycle.Mutate(h.ctx, session, assigned.UserID, access.ChangeRole, authz.Auditor); err != nil {
+	if err := changePreset(h.ctx, h.db.ApplicationPool(), lifecycle, session, assigned.UserID, authz.Auditor); err != nil {
 		t.Fatalf("demote established ordinary Owner: %v", err)
 	}
-	if h.count(`SELECT count(*) FROM users WHERE id = $1 AND role = $2 AND state = 'active'`, assigned.UserID, authz.Auditor) != 1 ||
-		h.count(`SELECT count(*) FROM users WHERE role = $1 AND id <> $2`, authz.Owner, actor.user) != 0 {
+	if h.count(`SELECT count(*) FROM users u JOIN access_assignments a ON a.user_id=u.id WHERE u.id=$1 AND a.role=$2 AND u.state='active'`, assigned.UserID, authz.Auditor) != 1 ||
+		h.count(`SELECT count(*) FROM access_assignments WHERE role=$1 AND user_id<>$2`, authz.Owner, actor.user) != 0 {
 		t.Fatal("the lifecycle did not leave the emergency Owner as the only Owner")
 	}
 	assertInstallState("after demotion", "closed")
@@ -107,11 +108,11 @@ func TestFirstEverydayOwnerDoesNotRearmAfterGrantedOwnerLifecycle(t *testing.T) 
 	t.Parallel()
 	for _, tc := range []struct {
 		name    string
-		action  access.Action
+		action  string
 		removed bool
 	}{
-		{name: "disable", action: access.Disable},
-		{name: "remove", action: access.Remove, removed: true},
+		{name: "disable", action: "disable"},
+		{name: "remove", action: "remove", removed: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := &elevationHarness{emergencyHarness: newEmergencyHarness(t)}
@@ -137,8 +138,9 @@ func TestFirstEverydayOwnerDoesNotRearmAfterGrantedOwnerLifecycle(t *testing.T) 
 			app := h.db.ApplicationPool()
 			var owner, identity uuid.UUID
 			if err := app.QueryRow(h.ctx, `SELECT u.id, i.id FROM users u JOIN oidc_identities i ON i.user_id = u.id
-WHERE i.connection_id = $1 AND i.subject = $2 AND i.state = 'active'
-  AND u.role = $3 AND u.role_source = $4 AND u.state = 'active'`,
+JOIN access_assignments a ON a.user_id=u.id
+WHERE i.connection_id=$1 AND i.subject=$2 AND i.state='active'
+  AND a.role=$3 AND a.role_source=$4 AND u.state='active'`,
 				connection, firstOwnerTestSubject, authz.Owner, access.RoleSourceLocal).Scan(&owner, &identity); err != nil {
 				t.Fatalf("read the granted ordinary Owner: %v", err)
 			}
@@ -146,15 +148,16 @@ WHERE i.connection_id = $1 AND i.subject = $2 AND i.state = 'active'
 			// A separate stepped-up Owner can make either real Access transition.
 			session, actor := h.firstOwnerLifecycleActor(emergencyClaims(emergencyTestSubject, true))
 			lifecycle := access.NewService(app, audit.NewPostgresAppender())
-			if err := lifecycle.Mutate(h.ctx, session, owner.String(), tc.action, ""); err != nil {
+			if err := lifecycle.ChangeLifecycle(h.ctx, session, owner.String(), tc.action); err != nil {
 				t.Fatalf("%s granted ordinary Owner: %v", tc.action, err)
 			}
 			// Access removal is a terminal tombstone, not deletion of the identity or account.
 			assertInactive := func(stage string) {
 				t.Helper()
 				if h.count(`SELECT count(*) FROM users u JOIN oidc_identities i ON i.user_id = u.id
-WHERE u.id = $1 AND i.id = $2 AND i.state = 'active'
-  AND u.role = $3 AND u.state = 'disabled' AND (u.removed_at IS NOT NULL) = $4`, owner, identity, authz.Owner, tc.removed) != 1 ||
+LEFT JOIN access_assignments a ON a.user_id=u.id
+WHERE u.id=$1 AND i.id=$2 AND i.state='active'
+  AND CASE WHEN $4 THEN a.id IS NULL ELSE a.role=$3 END AND u.state='disabled' AND (u.removed_at IS NOT NULL)=$4`, owner, identity, authz.Owner, tc.removed) != 1 ||
 					h.liveSessions(owner) != 0 {
 					t.Fatalf("granted ordinary Owner %s: want retained inactive account and binding, removed=%t, without a live session", stage, tc.removed)
 				}
@@ -190,7 +193,7 @@ WHERE u.id = $1 AND i.id = $2 AND i.state = 'active'
 			if h.auditCount(firstOwnerGrantedEvent) != 1 {
 				t.Fatal("inactive Owner sign-in changed the one grant audit")
 			}
-			if h.count(`SELECT count(*) FROM users WHERE role = $1 AND id NOT IN ($2, $3)`, authz.Owner, owner, actor.user) != 0 {
+			if h.count(`SELECT count(*) FROM access_assignments WHERE role=$1 AND user_id NOT IN ($2,$3)`, authz.Owner, owner, actor.user) != 0 {
 				t.Fatal("inactive Owner sign-in created another Owner")
 			}
 		})

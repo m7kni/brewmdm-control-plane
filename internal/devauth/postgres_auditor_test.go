@@ -78,7 +78,8 @@ func TestPostgresAuditorPersistsOnlyBoundAcceptedAndRefusedFacts(t *testing.T) {
 	harness := startDevelopmentAuditSchema(t)
 	ctx := context.Background()
 	var ownerID string
-	if err := harness.ApplicationPool().QueryRow(ctx, `INSERT INTO users (role, state) VALUES ('owner', 'active') RETURNING id`).Scan(&ownerID); err != nil {
+	if err := harness.ApplicationPool().QueryRow(ctx, `WITH person AS (INSERT INTO users DEFAULT VALUES RETURNING id)
+INSERT INTO access_assignments (user_id,role,limited) SELECT id,'owner',false FROM person RETURNING user_id`).Scan(&ownerID); err != nil {
 		t.Fatalf("create Owner: %v", err)
 	}
 	auditor, err := devauth.NewPostgresAuditor(harness.ApplicationPool(), audit.NewPostgresAppender(), ownerID)

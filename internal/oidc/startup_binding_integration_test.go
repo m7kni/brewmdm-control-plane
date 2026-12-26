@@ -421,7 +421,8 @@ func TestStartupBindingRestartsDuringOutageAndRefusesChangedTrust(t *testing.T) 
 func TestStartupBindingRefusesPopulatedDatabaseWithoutApply(t *testing.T) {
 	t.Parallel()
 	h := newEmergencyHarness(t)
-	if _, err := h.db.AdminPool().Exec(h.ctx, `INSERT INTO users (role) VALUES ('owner')`); err != nil {
+	if _, err := h.db.AdminPool().Exec(h.ctx, `WITH person AS (INSERT INTO users DEFAULT VALUES RETURNING id)
+INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.boot(startupTrustFor(t, h.idp, nil)); !errors.Is(err, ErrStartupBindingRequiresApply) {
@@ -471,7 +472,8 @@ func (h *emergencyHarness) tokenRevoked(id uuid.UUID) bool {
 func (h *emergencyHarness) ordinaryUser(subject, role string) uuid.UUID {
 	h.t.Helper()
 	var user uuid.UUID
-	if err := h.db.AdminPool().QueryRow(h.ctx, `INSERT INTO users (role) VALUES ($1) RETURNING id`, role).Scan(&user); err != nil {
+	if err := h.db.AdminPool().QueryRow(h.ctx, `WITH person AS (INSERT INTO users DEFAULT VALUES RETURNING id)
+INSERT INTO access_assignments(user_id,role,limited) SELECT id,$1,false FROM person RETURNING user_id`, role).Scan(&user); err != nil {
 		h.t.Fatal(err)
 	}
 	if _, err := h.db.AdminPool().Exec(h.ctx, `INSERT INTO oidc_identities (connection_id, issuer, subject, user_id) SELECT id, issuer, $1, $2 FROM oidc_connections WHERE state = 'active'`, subject, user); err != nil {
@@ -547,7 +549,7 @@ func TestEmergencyOwnerBootstrapsThroughTheCallback(t *testing.T) {
 		t.Fatalf("qualifying first sign-in = %d", first.Code)
 	}
 	owner := h.protectedOwner()
-	if h.count(`SELECT count(*) FROM users WHERE id = $1 AND role = 'owner' AND state = 'active'`, owner) != 1 ||
+	if h.count(`SELECT count(*) FROM users u JOIN access_assignments a ON a.user_id=u.id WHERE u.id=$1 AND a.role='owner' AND a.role_source='emergency' AND u.state='active'`, owner) != 1 ||
 		h.count(`SELECT count(*) FROM users`) != 1 || h.count(`SELECT count(*) FROM oidc_identities WHERE user_id = $1 AND subject = $2`, owner, emergencyTestSubject) != 1 {
 		t.Fatal("first qualifying sign-in did not create exactly one protected Owner and identity")
 	}
@@ -580,7 +582,7 @@ func TestEmergencyOwnerBootstrapsThroughTheCallback(t *testing.T) {
 		t.Fatal("a verified missing entitlement did not end the emergency sessions and grants and advance the generation")
 	}
 	if h.count(`SELECT count(*) FROM audit_events WHERE event_type = 'oidc.emergency.denied' AND actor_user_id = $1 AND data->>'outcome' = 'entitlement-missing'`, owner) != 1 ||
-		h.count(`SELECT count(*) FROM users WHERE id = $1 AND state = 'active' AND role = 'owner'`, owner) != 1 {
+		h.count(`SELECT count(*) FROM users u JOIN access_assignments a ON a.user_id=u.id WHERE u.id=$1 AND u.state='active' AND a.role='owner' AND NOT a.limited`, owner) != 1 {
 		t.Fatal("the attributable denial or the protected actor itself is wrong")
 	}
 	if again := h.signIn(emergencyClaims(emergencyTestSubject, true)); again.Code != http.StatusSeeOther || h.protectedOwner() != owner {
@@ -729,7 +731,7 @@ func TestEmergencyReservedSubjectRefusesOrdinaryWriters(t *testing.T) {
 	identity := *h.selector().protectedIdentityID
 	// SCIM's deactivation, role recompute and correlation writes.
 	refusedWrite("SCIM deactivation", `UPDATE users SET state = 'disabled', disabled_at = clock_timestamp() WHERE id = $1`, owner)
-	refusedWrite("SCIM role recompute", `UPDATE users SET role = 'admin', custom_role_id = NULL WHERE id = $1`, owner)
+	refusedWrite("SCIM role recompute", `UPDATE access_assignments SET role='admin',custom_role_id=NULL WHERE user_id=$1`, owner)
 	refusedWrite("SCIM identity deactivation", `UPDATE oidc_identities SET state = 'disabled', disabled_at = clock_timestamp() WHERE id = $1`, identity)
 	refusedWrite("SCIM correlation", `INSERT INTO scim_identities (id, external_id, user_name, user_id, oidc_identity_id, active, created_at, updated_at) VALUES ($1, $2, 'directory-user', $3, $4, true, clock_timestamp(), clock_timestamp())`, uuid.New(), emergencyTestSubject, owner, identity)
 
@@ -752,21 +754,21 @@ func TestEmergencyReservedSubjectRefusesOrdinaryWriters(t *testing.T) {
 		t.Fatal(err)
 	}
 	lifecycle := access.NewService(app, audit.NewPostgresAppender())
-	for _, action := range []access.Action{access.Disable, access.Remove} {
-		if err := lifecycle.Mutate(h.ctx, session, owner.String(), action, ""); err == nil {
+	for _, action := range []string{"disable", "remove"} {
+		if err := lifecycle.ChangeLifecycle(h.ctx, session, owner.String(), action); err == nil {
 			t.Fatalf("Access %v of the protected Owner succeeded", action)
 		}
 	}
-	if err := lifecycle.Mutate(h.ctx, session, owner.String(), access.ChangeRole, "admin"); err == nil {
+	if err := changePreset(h.ctx, app, lifecycle, session, owner.String(), authz.Admin); err == nil {
 		t.Fatal("Access role change of the protected Owner succeeded")
 	}
-	if h.count(`SELECT count(*) FROM users WHERE id = $1 AND role = 'owner' AND state = 'active'`, owner) != 1 ||
+	if h.count(`SELECT count(*) FROM users u JOIN access_assignments a ON a.user_id=u.id WHERE u.id=$1 AND a.role='owner' AND a.role_source='emergency' AND u.state='active'`, owner) != 1 ||
 		h.count(`SELECT count(*) FROM oidc_identities WHERE id = $1 AND state = 'active'`, identity) != 1 {
 		t.Fatal("an ordinary writer changed the protected Owner")
 	}
 	// Control: the same Access lifecycle still changes an ordinary user.
 	ordinary := h.ordinaryUser("ordinary-subject", "auditor")
-	if err := lifecycle.Mutate(h.ctx, session, ordinary.String(), access.Disable, ""); err != nil {
+	if err := lifecycle.ChangeLifecycle(h.ctx, session, ordinary.String(), "disable"); err != nil {
 		t.Fatalf("Access disable of an ordinary user: %v", err)
 	}
 }
@@ -1029,7 +1031,8 @@ func TestDeploymentApplyUpgradesAPopulatedDatabase(t *testing.T) {
 		t.Fatal(err)
 	}
 	var nativeOwner uuid.UUID
-	if err := app.QueryRow(h.ctx, `INSERT INTO users (role) VALUES ('owner') RETURNING id`).Scan(&nativeOwner); err != nil {
+	if err := app.QueryRow(h.ctx, `WITH person AS (INSERT INTO users DEFAULT VALUES RETURNING id)
+INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person RETURNING user_id`).Scan(&nativeOwner); err != nil {
 		t.Fatal(err)
 	}
 	nativeToken := h.mintToken(nativeOwner)
@@ -1300,7 +1303,7 @@ func TestEmergencyFirstOwnerWithDisplayClaimsAndJITOff(t *testing.T) {
 		t.Fatalf("emergency first sign-in with display claims and JIT off: %v", err)
 	}
 	var role string
-	if err := app.QueryRow(f.ctx, `SELECT u.role FROM users u JOIN oidc_emergency_selectors s ON s.protected_user_id = u.id WHERE u.id = $1`, session.UserID).Scan(&role); err != nil || role != "owner" {
+	if err := app.QueryRow(f.ctx, `SELECT a.role FROM access_assignments a JOIN oidc_emergency_selectors s ON s.protected_user_id=a.user_id WHERE a.user_id=$1 AND a.role_source='emergency' AND NOT a.limited`, session.UserID).Scan(&role); err != nil || role != "owner" {
 		t.Fatalf("protected Owner = %q, %v", role, err)
 	}
 	f.assertDisplay(t, session, `{"name":"Synthetic Display","email":"Display@fixture.example.test","emailVerified":true}`)
@@ -1337,7 +1340,8 @@ func TestOrdinaryCompositionNeverSignsInTheProtectedOwner(t *testing.T) {
 	owner, identity := uuid.New(), uuid.New()
 	if err := pgx.BeginFunc(h.ctx, h.db.ApplicationPool(), func(tx pgx.Tx) error {
 		return withEmergencyWriter(h.ctx, tx, func() error {
-			if _, err := tx.Exec(h.ctx, `INSERT INTO users (id, role) VALUES ($1, 'owner')`, owner); err != nil {
+			if _, err := tx.Exec(h.ctx, `WITH person AS (INSERT INTO users(id) VALUES($1) RETURNING id)
+INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, owner); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(h.ctx, `INSERT INTO oidc_identities (id, connection_id, issuer, subject, user_id) SELECT $1, id, issuer, $2, $3 FROM oidc_connections WHERE state = 'active'`, identity, emergencyTestSubject, owner); err != nil {

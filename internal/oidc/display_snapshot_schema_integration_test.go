@@ -93,7 +93,8 @@ SELECT NOT EXISTS (SELECT FROM oidc_display_snapshots), NOT EXISTS (
 		t.Fatal("display table was backfilled or does not have the required app-only fixture access")
 	}
 	var otherUser uuid.UUID
-	if err := app.QueryRow(f.ctx, `INSERT INTO users (role) VALUES ('auditor') RETURNING id`).Scan(&otherUser); err != nil {
+	if err := app.QueryRow(f.ctx, `WITH person AS (INSERT INTO users DEFAULT VALUES RETURNING id)
+INSERT INTO access_assignments(user_id,role,limited) SELECT id,'auditor',false FROM person RETURNING user_id`).Scan(&otherUser); err != nil {
 		t.Fatal("insert unrelated fixture user", err)
 	}
 	p := oidcdb.ReplaceOIDCDisplaySnapshotParams{
