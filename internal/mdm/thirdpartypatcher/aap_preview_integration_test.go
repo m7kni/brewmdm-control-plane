@@ -237,7 +237,7 @@ WHERE operation='use' AND actor_token_id=$1 AND request_operation=$2`, admitted.
 		if _, err := tx.Exec(ctx, `INSERT INTO custom_role_capabilities(role_id,capability) VALUES($1,'operations.read'),($1,'fleet.read')`, role); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `UPDATE users SET role='custom',custom_role_id=$1 WHERE id=$2`, role, reader.Session.UserID)
+		_, err := tx.Exec(ctx, `UPDATE access_assignments SET role='custom',custom_role_id=$1 WHERE user_id=$2`, role, reader.Session.UserID)
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -252,7 +252,7 @@ WHERE operation='use' AND actor_token_id=$1 AND request_operation=$2`, admitted.
 	// A catalogue selection is a fleet read even when no group was selected.
 	titleRequest := strings.TrimSuffix(valid, "}") + `,"titles":[{"itemId":"` + uuid.NewString() + `","patcherLabel":"fixture-tool"}]}`
 	decodePatcherHTTP[map[string]json.RawMessage](t, post(previewPath, titleRequest, ""), http.StatusUnprocessableEntity)
-	if tag, err := h.MigrationPool().Exec(ctx, `DELETE FROM custom_role_capabilities WHERE capability='fleet.read' AND role_id=(SELECT custom_role_id FROM users WHERE id=$1)`, reader.Session.UserID); err != nil || tag.RowsAffected() != 1 {
+	if tag, err := h.MigrationPool().Exec(ctx, `DELETE FROM custom_role_capabilities WHERE capability='fleet.read' AND role_id=(SELECT custom_role_id FROM access_assignments WHERE user_id=$1)`, reader.Session.UserID); err != nil || tag.RowsAffected() != 1 {
 		t.Fatalf("remove catalogue read from preview fixture: %v", err)
 	}
 	deniedTitle := decodePatcherHTTP[map[string]json.RawMessage](t, post(previewPath, titleRequest, ""), http.StatusForbidden)

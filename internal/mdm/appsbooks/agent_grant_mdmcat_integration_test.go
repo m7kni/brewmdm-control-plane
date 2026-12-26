@@ -80,7 +80,7 @@ func TestMdmcatAgentGrantReplacesAssignment(t *testing.T) {
 	}
 
 	// A demoted (below Admin) or disabled issuer ends the grant (issue #89).
-	for _, loss := range []string{"UPDATE users SET role='operator' WHERE id=$1", "UPDATE users SET state='disabled' WHERE id=$1"} {
+	for _, loss := range []string{"UPDATE access_assignments SET role='operator' WHERE user_id=$1", "UPDATE users SET state='disabled' WHERE id=$1"} {
 		other := newCatalogueStoreFixture(t)
 		other.freshen(t)
 		otherTokens, err := apitoken.NewService(other.h.ApplicationPool())

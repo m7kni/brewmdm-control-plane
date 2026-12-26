@@ -1410,7 +1410,7 @@ func TestSelfServiceOfferOutlivesItsCreatorUntilWithdrawn(t *testing.T) {
 		token, _ := f.agentMac(t, e)
 		return token, e, f.groupOf(t, e)
 	}
-	for _, loss := range []string{`UPDATE users SET role='auditor' WHERE id=$1`, `UPDATE users SET state='disabled' WHERE id=$1`} {
+	for _, loss := range []string{`UPDATE access_assignments SET role='auditor' WHERE user_id=$1`, `UPDATE users SET state='disabled' WHERE id=$1`} {
 		creator := session(f.ctx, t, f.h, "owner")
 		token, e, group := asks()
 		offer, _, err := f.service.SetSelfServiceOffer(f.ctx, creator, f.item, pkgcatalogue.OfferInput{GroupID: group.String(), VersionPolicy: pkgcatalogue.PolicyFixed, RevisionID: f.first.ID, Approval: pkgcatalogue.ApprovalNotRequired})

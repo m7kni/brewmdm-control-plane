@@ -125,7 +125,8 @@ func newProvRig(t *testing.T) *provRig {
 	mux.Handle(mdmboundary.ConnectPath, command.NewHandler(command.HandlerConfig{Verifier: verifier, Service: rig.queue}))
 	rig.server = httptest.NewServer(mux)
 	t.Cleanup(rig.server.Close)
-	rig.exec(`INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, rig.owner)
+	rig.exec(`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, rig.owner)
 	session := uuid.New()
 	rig.session = session
 	rig.token, rig.csrf = bytes.Repeat([]byte{0x71}, 32), bytes.Repeat([]byte{0x72}, 32)

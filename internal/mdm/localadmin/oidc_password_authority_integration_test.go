@@ -114,7 +114,7 @@ func TestOIDCLocalAdminPasswordAuthority(t *testing.T) {
 			})
 
 			if role == "admin" && !t.Failed() {
-				x.exec(t, `UPDATE users SET role='operator' WHERE id=$1`, actor.UserID)
+				x.exec(t, `UPDATE access_assignments SET role='operator' WHERE user_id=$1`, actor.UserID)
 				assertLocalAdminRefusal(t, post(path+"/reveal", revealBody, ""), http.StatusForbidden, false)
 				assertLocalAdminRefusal(t, post(path+"/rotations", `{}`, rotationKey), http.StatusForbidden, false)
 			}
@@ -231,9 +231,10 @@ func TestCustomRoleLocalAdminRevealRespectsGroupScopeAndFreshness(t *testing.T) 
 	roleID, userID, sid := uuid.New(), uuid.New(), uuid.New()
 	x.exec(t, `INSERT INTO custom_roles(id,name,revision,created_by_user_id,created_at,updated_by_user_id,updated_at) VALUES($1,'Scoped local admin desk',1,$2,clock_timestamp(),$2,clock_timestamp())`, roleID, owner.UserID)
 	x.exec(t, `INSERT INTO custom_role_capabilities(role_id,capability) VALUES($1,'fleet.read'),($1,'device-secrets.reveal')`, roleID)
-	x.exec(t, `INSERT INTO users(id,role,state,custom_role_id) VALUES($1,$2,'active',$3)`, userID, string(authz.Custom), roleID)
-	x.exec(t, `INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,clock_timestamp())`, userID, owner.UserID)
-	x.exec(t, `INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, userID, groupID)
+	x.exec(t, `WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited,custom_role_id) SELECT id,$2,false,$3 FROM person`, userID, string(authz.Custom), roleID)
+	x.exec(t, `UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=clock_timestamp() WHERE user_id=$1`, userID, owner.UserID)
+	x.exec(t, `INSERT INTO access_assignment_groups(assignment_id,group_id) VALUES((SELECT id FROM access_assignments WHERE user_id=$1),$2)`, userID, groupID)
 	tok := sha256.Sum256([]byte("token" + sid.String()))
 	csrf := sha256.Sum256([]byte("csrf" + sid.String()))
 	x.exec(t, `INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour')`, sid, userID, tok[:], csrf[:])

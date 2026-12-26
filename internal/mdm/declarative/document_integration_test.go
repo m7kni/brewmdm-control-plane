@@ -50,11 +50,11 @@ func TestProductivityDocumentReopensPersistedCurrentRevision(t *testing.T) {
 	}
 	before := operatorEffects(t, f)
 	for _, change := range []struct{ name, query string }{
-		{"operations-capable admin", `UPDATE users SET role='admin' WHERE id=(SELECT user_id FROM sessions WHERE id=$1)`},
+		{"operations-capable admin", `UPDATE access_assignments SET role='admin' WHERE user_id=(SELECT user_id FROM sessions WHERE id=$1)`},
 		{"session without an identity", `UPDATE sessions SET oidc_identity_id=NULL WHERE id=$1`},
 	} {
 		t.Run(change.name, func(t *testing.T) {
-			if _, err := f.harness.AdminPool().Exec(ctx, `UPDATE users SET role='owner'`); err != nil {
+			if _, err := f.harness.AdminPool().Exec(ctx, `UPDATE access_assignments SET role='owner'`); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := f.harness.AdminPool().Exec(ctx, change.query, f.session.ID); err != nil {

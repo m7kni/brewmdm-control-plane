@@ -1253,7 +1253,7 @@ func TestReconcileContinuesAfterRequesterEndedDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, role := range []string{"auditor", "owner"} {
-		if _, err := f.h.MigrationPool().Exec(f.ctx, `UPDATE users SET role=$2 WHERE id=$1`, f.owner.UserID, role); err != nil {
+		if _, err := f.h.MigrationPool().Exec(f.ctx, `UPDATE access_assignments SET role=$2 WHERE user_id=$1`, f.owner.UserID, role); err != nil {
 			t.Fatal(err)
 		}
 		if role == "auditor" {

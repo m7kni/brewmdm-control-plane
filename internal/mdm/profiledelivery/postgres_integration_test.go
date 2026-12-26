@@ -110,7 +110,8 @@ INSERT INTO mdm_profile_route_actions(id,assignment_id,generation,action,profile
 	lineage := sha256.Sum256([]byte("profile-delivery-lineage-fixture"))
 	receiptDigest := sha256.Sum256(retirement[:])
 	migration := harness.MigrationPool()
-	if _, err := migration.Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'owner','active');
+	if _, err := migration.Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person;
 INSERT INTO mdm_enrolment_retirement_receipts(id,idempotency_digest,actor_user_id,request_fingerprint,target_enrolment_id,device_channel_id,retired_at,enrolment_count,identity_count,lineage_count,parked_command_count) VALUES($2,$7,$1,$7,$3,$4,clock_timestamp(),1,1,1,0);
 INSERT INTO mdm_scep_challenges(digest,expires_at,consumed_at) VALUES($5,clock_timestamp()+interval '15 minutes',clock_timestamp());
 INSERT INTO mdm_issued_profile_rights(challenge_sha256,rights_mask) VALUES($5,8191);

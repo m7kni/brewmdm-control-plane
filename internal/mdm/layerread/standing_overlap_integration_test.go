@@ -19,6 +19,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/layerread"
 	appschema "github.com/m7kni/brewmdm-control-plane/internal/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb/rolefixture"
 )
 
 var (
@@ -59,7 +60,7 @@ func layerReadOwnerSession(t *testing.T, h *testdb.Harness) auth.Session {
 	user, identity, sid := uuid.New(), uuid.New(), uuid.New()
 	digest := sha256.Sum256([]byte(sid.String()))
 	csrf := sha256.Sum256([]byte("csrf-" + sid.String()))
-	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, user); err != nil {
+	if _, err := rolefixture.Create(ctx, h.ApplicationPool(), rolefixture.RoleSpec{UserID: user, Role: "owner"}); err != nil {
 		t.Fatal(err)
 	}
 	testdb.SeedStartupBoundIdentity(ctx, t, h.ApplicationPool(), identity, user)

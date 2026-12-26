@@ -248,7 +248,7 @@ func TestReviewedReleaseCheckReadsMetadataWithoutFetchingOrStaging(t *testing.T)
 			}
 			// Commit a current demotion while the metadata response is still held.
 			// A lock held across that read would prevent this update from finishing.
-			changed, err := pool.Exec(ctx, `UPDATE users SET role='auditor' WHERE id=$1 AND role='operator'`, operator.UserID)
+			changed, err := pool.Exec(ctx, `UPDATE access_assignments SET role='auditor' WHERE user_id=(SELECT id FROM users WHERE id=$1 FOR UPDATE) AND role='operator'`, operator.UserID)
 			if err != nil || changed.RowsAffected() != 1 {
 				t.Fatalf("demote operator while metadata is held: changed=%d err=%v", changed.RowsAffected(), err)
 			}
