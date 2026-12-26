@@ -140,7 +140,8 @@ func TestUpgradePlanReadAuthorityAndReadOnly(t *testing.T) {
 	groupLab := seedScopeGroup(ctx, t, h, owner.UserID)
 	// Seed a dormant limit on Owner, a dormant empty limit on roleless user,
 	// and a limited Admin.
-	seedDirectScopeRow(ctx, t, h, owner.UserID, owner.UserID, groupLab)
+	setter := seedLifecycleSession(ctx, t, h, authz.Owner)
+	seedDirectScopeRow(ctx, t, h, owner.UserID, setter.UserID, groupLab)
 	seedDirectScopeRow(ctx, t, h, roleless, owner.UserID)
 	svc := NewService(h.ApplicationPool(), audit.NewPostgresAppender())
 	empty, err := svc.ReadUpgradePlan(ctx, owner)

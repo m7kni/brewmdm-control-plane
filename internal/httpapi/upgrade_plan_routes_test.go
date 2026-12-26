@@ -104,7 +104,8 @@ func TestUpgradePlanRoutesAuthorityStrictJSONAndConflict(t *testing.T) {
 			t.Fatal(err)
 		}
 		scimID := uuid.New()
-		if _, err := pool.Exec(ctx, `INSERT INTO scim_identities(id,connection_id,external_id,user_name,user_id,oidc_identity_id,active,created_at,updated_at) VALUES($1,$2,$3,$4,$5,$6,true,clock_timestamp(),clock_timestamp())`, scimID, connID, item.ext, item.uname, item.uid, oidcID); err != nil {
+		if _, err := pool.Exec(ctx, `INSERT INTO scim_identities(id,connection_id,external_id,user_name,user_id,oidc_identity_id,oidc_issuer,oidc_subject,active,created_at,updated_at)
+			SELECT $1,$2,$3,$4,$5,id,issuer,subject,true,clock_timestamp(),clock_timestamp() FROM oidc_identities WHERE id=$6`, scimID, connID, item.ext, item.uname, item.uid, oidcID); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := pool.Exec(ctx, `INSERT INTO scim_group_memberships(connection_id,external_group_id,scim_identity_id,created_at) VALUES($1,'shared-ops',$2,clock_timestamp())`, connID, scimID); err != nil {
