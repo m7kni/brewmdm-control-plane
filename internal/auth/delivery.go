@@ -177,12 +177,18 @@ func checkDeliveryAttempt(ctx context.Context, tx pgx.Tx, p Pending, deadline ti
 	if budgetMS <= 0 {
 		return rollbackDefer(obs.DeliveryDeferredTimeout, false)
 	}
-	// Both timeout queries take only text. Send each in one exchange even
-	// on a cold connection, without a separate prepare/describe round trip.
-	if err := sp.QueryRow(ctx, `WITH prior AS MATERIALIZED (SELECT current_setting('statement_timeout') AS timeout)
-		SELECT timeout, clock_timestamp(), set_config('statement_timeout', $1, true) FROM prior`, pgx.QueryExecModeExec, fmt.Sprintf("%dms", budgetMS)).Scan(&prevTimeout, &dbNow, nil); err != nil {
-		return classifyErr(err)
-	}
+	// Install the budget before the lock statements in the same exchange.
+	// Each statement still gets a fresh read-committed snapshot.
+	var batch pgx.Batch
+	batch.Queue(`WITH prior AS MATERIALIZED (SELECT current_setting('statement_timeout') AS timeout)
+		SELECT timeout, clock_timestamp(), set_config('statement_timeout', $1, true) FROM prior`, fmt.Sprintf("%dms", budgetMS)).QueryRow(func(row pgx.Row) error {
+		var at time.Time
+		if err := row.Scan(&prevTimeout, &at, nil); err != nil {
+			return err
+		}
+		dbNow = at
+		return nil
+	})
 
 	commitDecision := func(d Delivery) (Delivery, obs.DeliveryDeferralReason, bool, error) {
 		if time.Until(deadline) <= 0 {
@@ -201,21 +207,11 @@ func checkDeliveryAttempt(ctx context.Context, tx pgx.Tx, p Pending, deadline ti
 		return d, "", false, nil
 	}
 
-	if !p.ExpiresAt.IsZero() && !p.ExpiresAt.After(dbNow) {
-		return commitDecision(Delivery{
-			Result:   Close,
-			Reason:   string(audit.AccessDeliveryExpired),
-			Evidence: Evidence{Target: p.Target, TokenUse: p.TokenUse},
-		})
-	}
-
-	// Pipeline ordered reads instead of spending the budget on one round trip
-	// per lock. Decide reads membership in a later statement under the lease.
+	// Decide reads membership in a later statement under the lease.
 	var rawRole pgtype.Text
 	var customRoleID uuid.NullUUID
 	var state string
 	var removed, activeIdentity bool
-	var batch pgx.Batch
 	batch.Queue(`SELECT singleton FROM group_protected_target_lease WHERE singleton FOR SHARE NOWAIT`).QueryRow(func(row pgx.Row) error {
 		return row.Scan(nil)
 	})
@@ -239,8 +235,25 @@ func checkDeliveryAttempt(ctx context.Context, tx pgx.Tx, p Pending, deadline ti
 			return row.Scan(&activeIdentity)
 		})
 	}
-	if err := sp.SendBatch(ctx, &batch).Close(); err != nil {
-		return classifyErr(err)
+	batchErr := sp.SendBatch(ctx, &batch).Close()
+	// The first result can prove expiry even when a later NOWAIT lock
+	// failed. Roll back the speculative reads, locks and timeout before
+	// reporting expiry; a failed rollback must still abort the fetch.
+	if !dbNow.IsZero() && !p.ExpiresAt.IsZero() && !p.ExpiresAt.After(dbNow) {
+		if time.Until(deadline) <= 0 {
+			return rollbackDefer(obs.DeliveryDeferredTimeout, false)
+		}
+		if err := sp.Rollback(ctx); err != nil {
+			return Delivery{}, obs.DeliveryDeferredUnavailable, false, err
+		}
+		return Delivery{
+			Result:   Close,
+			Reason:   string(audit.AccessDeliveryExpired),
+			Evidence: Evidence{Target: p.Target, TokenUse: p.TokenUse},
+		}, "", false, nil
+	}
+	if batchErr != nil {
+		return classifyErr(batchErr)
 	}
 
 	var actor Actor

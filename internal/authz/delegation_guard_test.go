@@ -71,7 +71,7 @@ var softwareManageCodeInventory = []softwareManageSite{
 	{"internal/command/tap_authority.go", "requireTapSoftwareAuthority", 2, softwareDelegable, "direct tap creation or change requires fleet-wide software.manage alone"},
 	{"internal/command/tap_authority.go", "requireInstallSoftwareAuthority", 2, softwareDelegable, "install introducing a tap requires fleet-wide software.manage alongside operations.create"},
 	{"internal/command/delivery.go", "Store.NextOffer", 1, softwareDelegable, "deferred homebrew-install delivery fleet-wide software.manage recheck when adding a tap"},
-	{"internal/schedule/service.go", "Service.RunNextDue", 1, softwareDelegable, "scheduled install materialisation fleet-wide software.manage recheck when InstallAddsTap"},
+	{"internal/schedule/service.go", "Service.runDueAfter", 1, softwareDelegable, "scheduled install materialisation fleet-wide software.manage recheck when InstallAddsTap"},
 	{"internal/tap/types.go", "Store.NextOffer", 3, softwareDelegable, "deferred tap operation delivery fleet-wide software.manage recheck"},
 
 	// Reserved: profile imports, custom profiles, protected replacements, reusable data files and code-bearing declarations.
