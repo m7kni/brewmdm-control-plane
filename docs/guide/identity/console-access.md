@@ -107,9 +107,10 @@ and other revisions while keeping static form schemas and configuration type
 catalogues readable whenever the caller holds the matching read capability.
 In-place edits to a library profile require every current and proposed
 assignment to target named groups covered by the caller's editing assignment;
-shared, unassigned or fleet-wide items require fleet-wide editing rights, or a
-scoped caller can use **Save as a new item for my groups** to create a separate
-identifier assigned only to their authorised groups.
+unassigned, device-targeted or fleet-wide items and items assigned outside that scope require fleet-wide editing
+rights. A scoped caller can use **Save as a new item for my groups** to create a separate
+identifier assigned only to their authorised groups. A custom source profile
+still requires the authority reserved for protected profile replacements.
 
 Dynamic groups whose rules depend on device-reported facts, directly or through
 another group, display a warning in the group rule editor and in the scope

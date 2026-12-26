@@ -69,7 +69,9 @@ replacing a library profile with a new file through
 by a raw upload, direct or layered, is a numbered library revision, so it can be
 replaced from its profile page or by an agent.
 
-The same rule covers direct and layered assignments. Editor-owned assignments
+The same content-based rule covers direct and layered assignments: a file that
+matches a settings form can use `operations.create` within the caller's scope;
+a custom file needs the extra authority above. Editor-owned assignments
 cannot be replaced through raw upload. Raw upload, from an Owner or an agent,
 excludes the FileVault escrow, recovery redirect and enablement payloads
 (`com.apple.security.FDERecoveryKeyEscrow`,

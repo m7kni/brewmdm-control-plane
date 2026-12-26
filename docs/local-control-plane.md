@@ -167,10 +167,12 @@ mirror gets no new tap. An install, a campaign or a schedule that names a packag
 unless the tap is set up or already on the Mac. The capability must be fleet-wide, in addition to `operations.create`. A schedule checks again when it runs. Installing one package does not set the tap up for other Macs.
 
 A custom profile is any profile that the settings forms could not have made. The forms make a profile with one payload
-of a type that Apple documents. These always count as custom: a file that has several payloads, the custom preferences
-editor, managed preferences (`com.apple.ManagedClient.preferences`), login and logout scripts
-(`com.apple.mcxloginscripts`), a file imported to the library, a restored file and a profile offered as an optional
-install. A benchmark that BrewMDM ships is not custom, so an Operator can assign it. An Operator cannot replace a custom profile from a settings form.
+of a type that Apple documents. A file with several payloads, managed preferences
+(`com.apple.ManagedClient.preferences`) or login and logout scripts (`com.apple.mcxloginscripts`) is custom.
+Library imports, protected replacements and optional profile offers also require Owner or Admin authority.
+The typed custom preferences editor uses `operations.create` within the caller's scope. Restoration also uses that
+authority when the restored profile and any latest stored revision under its identifier match the settings forms.
+A benchmark that BrewMDM ships is not custom, so an Operator can assign it. An Operator cannot replace a custom profile from a settings form.
 
 A custom role with `operations.create` can perform operations permitted by that capability within its scope.
 Approved publishers are a setting, so changing them needs `governance.mutate`.
