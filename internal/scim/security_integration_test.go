@@ -759,10 +759,9 @@ func TestUpsertAndDeactivateShareOneLockOrder(t *testing.T) {
 	}
 }
 
-// TestConcurrentFirstProvisioningConverges pins the retry the SCIM-first lock
-// order needs: two first upserts of one external identifier both find no SCIM
-// row, queue on the OIDC identity, and the second must neither fail on the
-// unique external identifier nor lock the new row out of order.
+// TestConcurrentFirstProvisioningConverges holds the first upsert at the OIDC
+// identity until the second queues on its roster lease. Only the first sees a
+// missing SCIM row; both must return the identity that it creates.
 func TestConcurrentFirstProvisioningConverges(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -795,7 +794,16 @@ func TestConcurrentFirstProvisioningConverges(t *testing.T) {
 			results <- result{saved.ID, err}
 		}()
 	}
-	waitForLockWaiters(ctx, t, harness, "oidc_identities", 2)
+	// Require both edges of the blocking chain, not just two busy backends.
+	waitForBlockedBackends(ctx, t, harness, "OIDC identity then roster lease", 2, `
+SELECT count(DISTINCT waiter.pid)
+FROM pg_stat_activity first_upsert
+JOIN pg_stat_activity second_upsert ON first_upsert.pid=ANY(pg_blocking_pids(second_upsert.pid))
+CROSS JOIN LATERAL (VALUES (first_upsert.pid), (second_upsert.pid)) AS waiter(pid)
+WHERE first_upsert.datname=current_database() AND second_upsert.datname=current_database()
+  AND first_upsert.wait_event_type='Lock' AND second_upsert.wait_event_type='Lock'
+  AND first_upsert.query ~ 'oidc_identities' AND $1=ANY(pg_blocking_pids(first_upsert.pid))
+  AND second_upsert.query ~ 'group_protected_target_lease'`, witness.Conn().PgConn().PID())
 	if err := witness.Rollback(ctx); err != nil {
 		t.Fatalf("release provisioning witness: %v", err)
 	}
@@ -828,29 +836,33 @@ func waitForSCIMLockWaiters(ctx context.Context, t *testing.T, harness *testdb.H
 
 // waitForLockWaiters polls pg_stat_activity until want backends wait on a
 // heavyweight lock in a statement naming table, or on the Owner invariant
-// advisory lock every SCIM mutation takes first (#1667): a mutation queued
-// behind another holder of that outer lock is waiting too.
+// advisory lock held by another mutation.
 func waitForLockWaiters(ctx context.Context, t *testing.T, harness *testdb.Harness, table string, want int) {
+	t.Helper()
+	waitForBlockedBackends(ctx, t, harness, table, want, `
+SELECT count(*)
+FROM pg_stat_activity
+WHERE datname=current_database()
+  AND pid <> pg_backend_pid()
+  AND wait_event_type='Lock'
+  AND query ~ $1`, table+`|pg_advisory_xact_lock`)
+}
+
+func waitForBlockedBackends(ctx context.Context, t *testing.T, harness *testdb.Harness, locks string, want int, query string, arg any) {
 	t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	ticker := time.NewTicker(10 * time.Millisecond)
 	defer ticker.Stop()
 	for {
 		var waiting int
-		if err := harness.ApplicationPool().QueryRow(ctx, `
-SELECT count(*)
-FROM pg_stat_activity
-WHERE datname=current_database()
-  AND pid <> pg_backend_pid()
-  AND wait_event_type='Lock'
-  AND query ~ $1`, table+`|pg_advisory_xact_lock`).Scan(&waiting); err != nil {
-			t.Fatalf("observe %s lock waiters: %v", table, err)
+		if err := harness.ApplicationPool().QueryRow(ctx, query, arg).Scan(&waiting); err != nil {
+			t.Fatalf("observe %s lock waiters: %v", locks, err)
 		}
 		if waiting >= want {
 			return
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("%d backends waiting on %s, want %d", waiting, table, want)
+			t.Fatalf("%d backends waiting on %s, want %d", waiting, locks, want)
 		}
 		select {
 		case <-ticker.C:
