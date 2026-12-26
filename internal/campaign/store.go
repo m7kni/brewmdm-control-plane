@@ -155,7 +155,7 @@ func (store *Store) Read(ctx context.Context, ownerIDText, sessionIDText, campai
 		if err != nil {
 			return ErrUnavailable
 		}
-		result, err = loadViewTx(ctx, tx, campaignID, targetplatform.VisibleGroupSkips(accessActor.Principal.UserID, qualified))
+		result, err = loadViewTx(ctx, tx, campaignID, targetplatform.VisibleGroup(accessActor.Principal.UserID, qualified))
 		if err != nil {
 			return err
 		}
@@ -288,12 +288,12 @@ func (store *Store) Promote(ctx context.Context, input MutationInput) (View, err
 		if err != nil {
 			return err
 		}
-		skips, err := requireStoredCampaignScope(ctx, tx, input.Agent, ownerID, sessionID, now, campaignID, auth.OperationFor("operation-campaigns.promote", authz.OperationsCreate))
+		project, err := requireStoredCampaignScope(ctx, tx, input.Agent, ownerID, sessionID, now, campaignID, auth.OperationFor("operation-campaigns.promote", authz.OperationsCreate))
 		if err != nil {
 			return err
 		}
 		if found {
-			result, err = loadViewTx(ctx, tx, replayed, skips)
+			result, err = loadViewTx(ctx, tx, replayed, project)
 			result.Replayed = err == nil
 			return err
 		}
@@ -327,7 +327,7 @@ func (store *Store) Promote(ctx context.Context, input MutationInput) (View, err
 		if state != "awaiting-promotion" || currentStage <= 0 || currentStage >= stageCount {
 			return ErrConflict
 		}
-		view, err := loadViewTx(ctx, tx, campaignID, skips)
+		view, err := loadViewTx(ctx, tx, campaignID, project)
 		if err != nil {
 			return err
 		}
@@ -375,7 +375,7 @@ func (store *Store) Promote(ctx context.Context, input MutationInput) (View, err
 			campaignID, next, now); err != nil {
 			return ErrUnavailable
 		}
-		result, err = loadViewTx(ctx, tx, campaignID, skips)
+		result, err = loadViewTx(ctx, tx, campaignID, project)
 		if err != nil {
 			return err
 		}
@@ -417,12 +417,12 @@ func (store *Store) Cancel(ctx context.Context, input MutationInput) (View, erro
 		if err != nil {
 			return err
 		}
-		skips, err := requireStoredCampaignScope(ctx, tx, input.Agent, ownerID, sessionID, now, campaignID, auth.OperationFor("operation-campaigns.cancel", authz.OperationsCancel))
+		project, err := requireStoredCampaignScope(ctx, tx, input.Agent, ownerID, sessionID, now, campaignID, auth.OperationFor("operation-campaigns.cancel", authz.OperationsCancel))
 		if err != nil {
 			return err
 		}
 		if found {
-			result, err = loadViewTx(ctx, tx, replayed, skips)
+			result, err = loadViewTx(ctx, tx, replayed, project)
 			result.Replayed = err == nil
 			return err
 		}
@@ -489,7 +489,7 @@ func (store *Store) Cancel(ctx context.Context, input MutationInput) (View, erro
 			campaignID, currentStage, now); err != nil {
 			return ErrUnavailable
 		}
-		result, err = loadViewTx(ctx, tx, campaignID, skips)
+		result, err = loadViewTx(ctx, tx, campaignID, project)
 		if err != nil {
 			return err
 		}
@@ -600,11 +600,11 @@ func (store *Store) create(ctx context.Context, input CreateInput, resolver Targ
 			if storedAction != "create" || !bytes.Equal(storedFingerprint, input.RequestFingerprint) {
 				return ErrConflict
 			}
-			skips, err := requireStoredCampaignScope(ctx, tx, input.Agent, ownerID, sessionID, now, storedCampaign, auth.OperationFor("operation-campaigns.create", authz.OperationsCreate))
+			project, err := requireStoredCampaignScope(ctx, tx, input.Agent, ownerID, sessionID, now, storedCampaign, auth.OperationFor("operation-campaigns.create", authz.OperationsCreate))
 			if err != nil {
 				return err
 			}
-			result, err = loadViewTx(ctx, tx, storedCampaign, skips)
+			result, err = loadViewTx(ctx, tx, storedCampaign, project)
 			result.Replayed = err == nil
 			return err
 		}
@@ -680,7 +680,7 @@ func (store *Store) create(ctx context.Context, input CreateInput, resolver Targ
 		if err := insertCreateReceipt(ctx, tx, now, campaignID, input); err != nil {
 			return err
 		}
-		result, err = loadViewTx(ctx, tx, campaignID, targetplatform.SkippedInGroup)
+		result, err = loadViewTx(ctx, tx, campaignID, targetplatform.FullGroup)
 		if err != nil {
 			return err
 		}
@@ -806,7 +806,7 @@ func (store *Store) materializeStage(ctx context.Context, tx pgx.Tx, now time.Ti
 	return nil
 }
 
-func loadViewTx(ctx context.Context, tx pgx.Tx, campaignID uuid.UUID, skips targetplatform.GroupSkips) (View, error) {
+func loadViewTx(ctx context.Context, tx pgx.Tx, campaignID uuid.UUID, project targetplatform.GroupProjection) (View, error) {
 	result := View{Targets: []Target{}}
 	var commandKind, packageKind string
 	var currentStage, stageCount int64
@@ -921,10 +921,13 @@ func loadViewTx(ctx context.Context, tx pgx.Tx, campaignID uuid.UUID, skips targ
 		if revision <= 0 || len(digest) != sha256.Size {
 			return View{}, ErrUnavailable
 		}
-		result.Group = &GroupProvenance{GroupID: groupID.String(), Revision: uint64(revision), Name: name,
-			MembershipDigest: campaignEncodeDigest(digest)}
-		if result.Group.Skipped, err = skips(ctx, tx, result.Group.GroupID, result.Group.Revision); err != nil {
+		skipped, visible, err := project(ctx, tx, groupID.String(), uint64(revision))
+		if err != nil {
 			return View{}, ErrUnavailable
+		}
+		if visible {
+			result.Group = &GroupProvenance{GroupID: groupID.String(), Revision: uint64(revision), Name: name,
+				MembershipDigest: campaignEncodeDigest(digest), Skipped: skipped}
 		}
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return View{}, ErrUnavailable
@@ -983,7 +986,7 @@ func requireCampaignCreateTargetScope(ctx context.Context, tx pgx.Tx, agent *aut
 
 // requireStoredCampaignScope resolves campaignID to every stored target and
 // requires op to cover all affected devices before mutating the campaign.
-func requireStoredCampaignScope(ctx context.Context, tx pgx.Tx, agent *auth.Session, owner, session uuid.UUID, now time.Time, campaignID uuid.UUID, op auth.Operation) (targetplatform.GroupSkips, error) {
+func requireStoredCampaignScope(ctx context.Context, tx pgx.Tx, agent *auth.Session, owner, session uuid.UUID, now time.Time, campaignID uuid.UUID, op auth.Operation) (targetplatform.GroupProjection, error) {
 	actor, err := resolveCampaignActor(ctx, tx, agent, owner, session, now)
 	if err != nil {
 		return nil, err
@@ -1007,7 +1010,7 @@ func requireStoredCampaignScope(ctx context.Context, tx pgx.Tx, agent *auth.Sess
 		return nil, ErrUnavailable
 	}
 	if decision.Result == auth.Permit {
-		return targetplatform.VisibleGroupSkips(owner, decision.Qualified), nil
+		return targetplatform.VisibleGroup(owner, decision.Qualified), nil
 	}
 	anyVisible, err := auth.AnyReadableTargets(ctx, tx, actor, targets...)
 	if err != nil {
@@ -1021,7 +1024,7 @@ func requireStoredCampaignScope(ctx context.Context, tx pgx.Tx, agent *auth.Sess
 
 // filterCampaignView narrows a verified campaign projection to the caller's
 // permitted targets, recomputing target and child counts from only visible
-// rows and omitting any group provenance outside the caller's scope.
+// rows. loadViewTx has already projected group provenance.
 func filterCampaignView(ctx context.Context, tx pgx.Tx, campaignID uuid.UUID, view *View, userID uuid.UUID, qualified []uuid.UUID) error {
 	rows, err := tx.Query(ctx, `WITH access_scope AS MATERIALIZED (
 	SELECT fleet, group_id FROM public.access_rows($2::uuid, $3::uuid[], false, NULL::uuid[])
@@ -1107,21 +1110,6 @@ ORDER BY child.stage_number, child.batch_number`, campaignID, permittedIDs)
 	if view.State == "cancelled" {
 		view.Counts.Cancelled += view.Counts.Pending
 		view.Counts.Pending = 0
-	}
-	if view.Group != nil {
-		groupID, err := campaignUUID(view.Group.GroupID)
-		if err != nil {
-			view.Group = nil
-		} else {
-			var groupVisible bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM public.access_rows($1::uuid, $2::uuid[], false, NULL::uuid[]) a WHERE a.fleet OR a.group_id = $3)`,
-				userID, qualified, groupID).Scan(&groupVisible); err != nil {
-				return ErrUnavailable
-			}
-			if !groupVisible {
-				view.Group = nil
-			}
-		}
 	}
 	return nil
 }

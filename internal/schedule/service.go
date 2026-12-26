@@ -261,11 +261,11 @@ func (service *Service) Create(ctx context.Context, input CreateInput) (Schedule
 			if !bytes.Equal(prior, fingerprint[:]) {
 				return ErrConflict
 			}
-			skips, err := requireStoredScheduleScope(ctx, tx, agent, userID, sessionID, now, existing, auth.OperationFor("operation-schedules.create", authz.OperationsCreate))
+			project, err := requireStoredScheduleScope(ctx, tx, agent, userID, sessionID, now, existing, auth.OperationFor("operation-schedules.create", authz.OperationsCreate))
 			if err != nil {
 				return err
 			}
-			result, err = loadScheduleWithSkips(ctx, tx, existing, skips)
+			result, err = loadScheduleForView(ctx, tx, existing, project)
 			if err == nil {
 				result.Replayed = true
 			}
@@ -461,12 +461,12 @@ func (service *Service) Cancel(ctx context.Context, session auth.Session, schedu
 			return ErrUnavailable
 		}
 		replayed := err == nil
-		skips, err := requireStoredScheduleScope(ctx, tx, agent, userID, sessionID, now, parsed, auth.OperationFor("operation-schedules.cancel", authz.OperationsCancel))
+		project, err := requireStoredScheduleScope(ctx, tx, agent, userID, sessionID, now, parsed, auth.OperationFor("operation-schedules.cancel", authz.OperationsCancel))
 		if err != nil {
 			return err
 		}
 		if replayed {
-			result, err = loadScheduleWithSkips(ctx, tx, parsed, skips)
+			result, err = loadScheduleForView(ctx, tx, parsed, project)
 			result.Replayed = err == nil
 			return err
 		}
@@ -493,7 +493,7 @@ func (service *Service) Cancel(ctx context.Context, session auth.Session, schedu
 		if err := auth.RecordAgentResource(ctx, tx, parsed.String()); err != nil {
 			return ErrUnavailable
 		}
-		result, err = loadScheduleWithSkips(ctx, tx, parsed, skips)
+		result, err = loadScheduleForView(ctx, tx, parsed, project)
 		return err
 	})
 	if err != nil {
@@ -662,7 +662,7 @@ func (service *Service) RunNextDue(ctx context.Context) (bool, error) {
 				}
 			}
 		}
-		group, err := loadGroupProvenance(ctx, tx, id, targetplatform.SkippedInGroup)
+		group, err := loadGroupProvenance(ctx, tx, id, targetplatform.FullGroup)
 		if err != nil {
 			return err
 		}
@@ -912,10 +912,10 @@ func scheduleTerminalAuditCoordinates(state, reason string) (audit.OperationSche
 }
 
 func loadSchedule(ctx context.Context, tx pgx.Tx, id uuid.UUID) (Schedule, error) {
-	return loadScheduleWithSkips(ctx, tx, id, targetplatform.SkippedInGroup)
+	return loadScheduleForView(ctx, tx, id, targetplatform.FullGroup)
 }
 
-func loadScheduleWithSkips(ctx context.Context, tx pgx.Tx, id uuid.UUID, skips targetplatform.GroupSkips) (Schedule, error) {
+func loadScheduleForView(ctx context.Context, tx pgx.Tx, id uuid.UUID, project targetplatform.GroupProjection) (Schedule, error) {
 	stored, err := scheduledb.New(tx).GetOperationSchedule(ctx, pgtype.UUID{Bytes: id, Valid: true})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Schedule{}, ErrNotFound
@@ -987,7 +987,7 @@ func loadScheduleWithSkips(ctx context.Context, tx pgx.Tx, id uuid.UUID, skips t
 	if rows.Err() != nil {
 		return Schedule{}, ErrUnavailable
 	}
-	result.Group, err = loadGroupProvenance(ctx, tx, id, skips)
+	result.Group, err = loadGroupProvenance(ctx, tx, id, project)
 	if err != nil {
 		return Schedule{}, err
 	}
@@ -1009,7 +1009,7 @@ func scheduleTextPointer(value pgtype.Text) *string {
 	return &result
 }
 
-func loadGroupProvenance(ctx context.Context, tx pgx.Tx, scheduleID uuid.UUID, skips targetplatform.GroupSkips) (*GroupProvenance, error) {
+func loadGroupProvenance(ctx context.Context, tx pgx.Tx, scheduleID uuid.UUID, project targetplatform.GroupProjection) (*GroupProvenance, error) {
 	var groupID uuid.UUID
 	var revision int64
 	var name string
@@ -1021,9 +1021,12 @@ func loadGroupProvenance(ctx context.Context, tx pgx.Tx, scheduleID uuid.UUID, s
 	if err != nil || revision <= 0 || len(digest) != sha256.Size {
 		return nil, ErrUnavailable
 	}
-	skipped, err := skips(ctx, tx, groupID.String(), uint64(revision))
+	skipped, visible, err := project(ctx, tx, groupID.String(), uint64(revision))
 	if err != nil {
 		return nil, ErrUnavailable
+	}
+	if !visible {
+		return nil, nil
 	}
 	return &GroupProvenance{GroupID: groupID.String(), Revision: uint64(revision), Name: name, MembershipDigest: base64.RawURLEncoding.EncodeToString(digest), Skipped: skipped}, nil
 }
@@ -1168,7 +1171,7 @@ func requireScheduleCreateTargetScope(ctx context.Context, tx pgx.Tx, agent *aut
 // requireStoredScheduleScope resolves scheduleID to every affected target and
 // requires op to cover all of them before mutating the schedule. A schedule
 // with zero readable targets hides as ErrNotFound.
-func requireStoredScheduleScope(ctx context.Context, tx pgx.Tx, agent *auth.Session, owner, session uuid.UUID, now time.Time, scheduleID uuid.UUID, op auth.Operation) (targetplatform.GroupSkips, error) {
+func requireStoredScheduleScope(ctx context.Context, tx pgx.Tx, agent *auth.Session, owner, session uuid.UUID, now time.Time, scheduleID uuid.UUID, op auth.Operation) (targetplatform.GroupProjection, error) {
 	actor, err := resolveScheduleActor(ctx, tx, agent, owner, session, now)
 	if err != nil {
 		return nil, err
@@ -1192,7 +1195,7 @@ func requireStoredScheduleScope(ctx context.Context, tx pgx.Tx, agent *auth.Sess
 		return nil, ErrUnavailable
 	}
 	if decision.Result == auth.Permit {
-		return targetplatform.VisibleGroupSkips(owner, decision.Qualified), nil
+		return targetplatform.VisibleGroup(owner, decision.Qualified), nil
 	}
 	anyVisible, err := auth.AnyReadableTargets(ctx, tx, actor, targets...)
 	if err != nil {

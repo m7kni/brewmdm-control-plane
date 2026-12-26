@@ -2,6 +2,7 @@ package targetplatform
 
 import (
 	"context"
+	"errors"
 	"slices"
 
 	"github.com/google/uuid"
@@ -32,24 +33,40 @@ func DropLinux(ctx context.Context, tx pgx.Tx, targets []string) ([]string, erro
 	return kept, nil
 }
 
-// GroupSkips reads the skipped endpoints to include with group provenance.
-type GroupSkips func(context.Context, pgx.Tx, string, uint64) ([]Skipped, error)
+// GroupProjection reports whether a response may include the original group
+// and, if so, which skipped members of its frozen revision are still visible.
+type GroupProjection func(context.Context, pgx.Tx, string, uint64) (skipped []Skipped, visible bool, err error)
 
 const skippedMembers = `SELECT member.endpoint_id::text FROM device_group_memberships AS member
 	JOIN managed_endpoints AS endpoint ON endpoint.id=member.endpoint_id AND endpoint.platform='linux'
 	WHERE member.group_id=$1 AND member.revision=$2`
 
-// VisibleGroupSkips intersects the original revision with the caller's current
-// endpoint access, including access through other qualifying groups.
-func VisibleGroupSkips(userID uuid.UUID, qualified []uuid.UUID) GroupSkips {
-	return func(ctx context.Context, tx pgx.Tx, groupID string, revision uint64) ([]Skipped, error) {
-		return platformSkips(queryIDs(ctx, tx, skippedMembers+`
+// VisibleGroup checks the source group independently of the operation's
+// targets: another group can cover every device without covering the source.
+func VisibleGroup(userID uuid.UUID, qualified []uuid.UUID) GroupProjection {
+	return func(ctx context.Context, tx pgx.Tx, groupID string, revision uint64) ([]Skipped, bool, error) {
+		var linux []string
+		err := tx.QueryRow(ctx, `SELECT ARRAY(`+skippedMembers+`
 			AND public.access_endpoint($3::uuid,$4::uuid[],false,NULL::uuid[],member.endpoint_id)
-			ORDER BY member.endpoint_id`, groupID, revision, userID, qualified))
+			ORDER BY member.endpoint_id)
+			WHERE EXISTS (SELECT FROM public.access_rows($3::uuid,$4::uuid[],false,NULL::uuid[]) a
+				WHERE a.fleet OR a.group_id=$1)`, groupID, revision, userID, qualified).Scan(&linux)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, false, nil
+		}
+		skipped, err := platformSkips(linux, err)
+		return skipped, err == nil, err
 	}
 }
 
-// SkippedInGroup names all Linux members of the revision. Use VisibleGroupSkips
+// FullGroup is for internal materialisation or a caller already authorised
+// for the group and every member of its pinned revision.
+func FullGroup(ctx context.Context, tx pgx.Tx, groupID string, revision uint64) ([]Skipped, bool, error) {
+	skipped, err := SkippedInGroup(ctx, tx, groupID, revision)
+	return skipped, err == nil, err
+}
+
+// SkippedInGroup names all Linux members of the revision. Use VisibleGroup
 // for a caller who may not have access to every historical member.
 func SkippedInGroup(ctx context.Context, tx pgx.Tx, groupID string, revision uint64) ([]Skipped, error) {
 	return platformSkips(queryIDs(ctx, tx, skippedMembers+` ORDER BY member.endpoint_id`, groupID, revision))

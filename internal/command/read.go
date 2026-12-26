@@ -70,9 +70,13 @@ func (service *Store) Read(ctx context.Context, input ReadInput) (OperationView,
 			return err
 		}
 		if result.Group != nil {
-			skips := targetplatform.VisibleGroupSkips(accessActor.Principal.UserID, qualified)
-			if result.Group.Skipped, err = skips(ctx, tx, result.Group.GroupID, result.Group.Revision); err != nil {
+			project := targetplatform.VisibleGroup(accessActor.Principal.UserID, qualified)
+			var visible bool
+			if result.Group.Skipped, visible, err = project(ctx, tx, result.Group.GroupID, result.Group.Revision); err != nil {
 				return ErrUnavailable
+			}
+			if !visible {
+				result.Group = nil
 			}
 		}
 		if err := PageOperationTargets(&result, input.Targets, input.PageItems); err != nil {
@@ -1022,15 +1026,7 @@ WHERE target.operation_id = $1
 		return OperationView{}, ErrNotFound
 	}
 	var group *operationsdb.GetOperationGroupProvenanceRow
-	var groupRow operationsdb.GetOperationGroupProvenanceRow
-	err = tx.QueryRow(ctx, `WITH access_scope AS MATERIALIZED (
-	SELECT fleet, group_id FROM public.access_rows($2::uuid, $3::uuid[], false, NULL::uuid[])
-)
-SELECT p.group_id, p.revision, p.name_snapshot, p.membership_digest, p.membership_count
-FROM operation_device_group_provenance AS p
-WHERE p.operation_id = $1
-  AND EXISTS (SELECT 1 FROM access_scope sc WHERE sc.fleet OR sc.group_id = p.group_id)`, operationID, userID, qualified).Scan(
-		&groupRow.GroupID, &groupRow.Revision, &groupRow.NameSnapshot, &groupRow.MembershipDigest, &groupRow.MembershipCount)
+	groupRow, err := queries.GetOperationGroupProvenance(ctx, operationPGUUID(operationID))
 	if err == nil {
 		group = &groupRow
 	} else if !errors.Is(err, pgx.ErrNoRows) {

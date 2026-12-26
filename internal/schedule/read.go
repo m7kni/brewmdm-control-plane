@@ -63,7 +63,7 @@ func (service *Service) Read(ctx context.Context, session auth.Session, schedule
 		if err != nil {
 			return ErrUnavailable
 		}
-		result, err = loadScheduleWithSkips(ctx, tx, id, targetplatform.VisibleGroupSkips(accessActor.Principal.UserID, qualified))
+		result, err = loadScheduleForView(ctx, tx, id, targetplatform.VisibleGroup(accessActor.Principal.UserID, qualified))
 		if err != nil {
 			return err
 		}
@@ -343,11 +343,15 @@ SELECT schedule.id,schedule.creator_user_id,schedule.command_kind,schedule.packa
 	if rows.Err() != nil {
 		return nil, ErrUnavailable
 	}
-	skips := targetplatform.VisibleGroupSkips(userID, qualified)
+	project := targetplatform.VisibleGroup(userID, qualified)
 	for index := range items {
 		if group := items[index].Group; group != nil {
-			if group.Skipped, err = skips(ctx, tx, group.GroupID, group.Revision); err != nil {
+			var visible bool
+			if group.Skipped, visible, err = project(ctx, tx, group.GroupID, group.Revision); err != nil {
 				return nil, ErrUnavailable
+			}
+			if !visible {
+				items[index].Group = nil
 			}
 		}
 	}
@@ -379,21 +383,6 @@ ORDER BY t.endpoint_id`, scheduleID, userID, qualified)
 		return ErrNotFound
 	}
 	view.EndpointIDs = permitted
-	if view.Group != nil {
-		groupID, err := canonicalUUID(view.Group.GroupID)
-		if err != nil {
-			view.Group = nil
-		} else {
-			var groupVisible bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM public.access_rows($1::uuid, $2::uuid[], false, NULL::uuid[]) a WHERE a.fleet OR a.group_id = $3)`,
-				userID, qualified, groupID).Scan(&groupVisible); err != nil {
-				return ErrUnavailable
-			}
-			if !groupVisible {
-				view.Group = nil
-			}
-		}
-	}
 	return nil
 }
 
