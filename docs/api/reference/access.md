@@ -27,11 +27,11 @@ List API tokens without bearer material
 
 Issue an API token or agent credential
 
-Requires fleet-wide access.mutate and the capability for each requested scope. Issuing an agent credential requires a fleet-wide Owner or Admin and the agent:operations scope. A browser session confirms in place. A confirmed Owner or Admin session with device-secrets.reveal can add agent:device-secrets. Only a confirmed Owner or Admin session with the required capability can add agent:enrolment-profiles or agent:enrolment-preauthorizations. The latter also requires preauthorizationGrant. An agent credential of a fleet-wide Owner or Admin can issue a new token for the same person, but cannot pass on any opt-ins or give the new token a later expiry than its own. Revoking the issuing credential does not revoke tokens it issued. The token audit events name it as the issuer.
+Requires fleet-wide access.mutate and the capability for each requested scope or action. Use either scopes or actions with scope. Only a freshly confirmed Owner or Admin or a full agent acting for that issuer may select actions. Opt-ins are unavailable for selected tokens. Issuing an agent credential requires a fleet-wide Owner or Admin and the agent:operations scope. A browser session confirms in place. A confirmed Owner or Admin session with device-secrets.reveal can add agent:device-secrets. Only a confirmed Owner or Admin session with the required capability can add agent:enrolment-profiles or agent:enrolment-preauthorizations. The latter also requires preauthorizationGrant. An agent credential of a fleet-wide Owner or Admin can issue a new token for the same person, but cannot pass on any opt-ins or give the new token a later expiry than its own. Revoking the issuing credential does not revoke tokens it issued. The token audit events name it as the issuer.
 
 - Agent credential: `access.mutate`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
-- Request body: `application/json` with `expiresAt` (required), `name` (required), `scopes` (required), `preauthorizationGrant`.
+- Request body: `application/json` with `expiresAt` (required), `name` (required), `actions`, `preauthorizationGrant`, `scope`, `scopes`.
 - Responses: 201 Minted token; secret is returned once; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 404 Not Found; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
 
 ## `DELETE /api/v1/access/api-tokens/{tokenId}`
@@ -48,7 +48,7 @@ Requires fleet-wide access.mutate and, to revoke an agent credential, the Owner 
 
 Rotate an API token as its issuer
 
-Requires the issuer's current mint authority for the stored scopes. A browser session confirms in place. An agent credential of a fleet-wide Owner or Admin may call this route for a token issued by the same person. The replacement then cannot expire after the calling credential. A token with an opt-in agent permission can be rotated by its issuer in the browser or by the token itself. Takes no request body. The replacement keeps the name and scopes. The old token retains its earlier expiry or at most one day of overlap, and can be revoked sooner.
+Requires the issuer's current mint authority for the stored scopes or selected actions. A browser session confirms in place. An agent credential of a fleet-wide Owner or Admin may call this route for a token issued by the same person. The replacement then cannot expire after the calling credential. A token with an opt-in agent permission can be rotated by its issuer in the browser or by the token itself. Takes no request body. The replacement keeps the name and scopes or the exact selected actions and device scope. The old token retains its earlier expiry or at most one day of overlap, and can be revoked sooner.
 
 - Agent credential: `access.mutate`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `tokenId` (path, required).
