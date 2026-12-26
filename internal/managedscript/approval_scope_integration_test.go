@@ -355,6 +355,20 @@ func entryIDs(payload protocol.ScriptWorkPayloadV1) []string {
 	return ids
 }
 
+// The meter provider is process-wide, so callers must not run in parallel.
+func trackDeliveryDeferrals(t *testing.T) *sdkmetric.ManualReader {
+	t.Helper()
+	reader := sdkmetric.NewManualReader()
+	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	prevProvider := otel.GetMeterProvider()
+	otel.SetMeterProvider(provider)
+	t.Cleanup(func() {
+		otel.SetMeterProvider(prevProvider)
+		_ = provider.Shutdown(context.Background())
+	})
+	return reader
+}
+
 func collectDeliveryDeferredCounts(t *testing.T, reader *sdkmetric.ManualReader) map[string]int64 {
 	t.Helper()
 	var rm metricdata.ResourceMetrics
@@ -389,7 +403,7 @@ func collectDeliveryDeferredCounts(t *testing.T, reader *sdkmetric.ManualReader)
 // of last approval, independent surviving requester, scheduled/retry group
 // isolation, and late receipt without restoring access.
 func TestManagedScriptApprovalScopeDeliveryAuditAndRecheck(t *testing.T) {
-	t.Parallel()
+	reader := trackDeliveryDeferrals(t)
 	f := startApprovalScopeFixture(t)
 
 	labMac, labToken := f.mac("Lab Mac")
@@ -628,8 +642,20 @@ func TestManagedScriptApprovalScopeDeliveryAuditAndRecheck(t *testing.T) {
 	}
 	agentReqID := reqsAgent[0].ID
 	f.ageDocument(officeMac)
-	if p := f.fetchWork(officeToken); !slices.Contains(entryIDs(p), agentReqID) {
-		t.Fatalf("expected agentReqID %s before credential expiry", agentReqID)
+	before := collectDeliveryDeferredCounts(t, reader)
+	agentPayload := f.fetchWork(officeToken)
+	after := collectDeliveryDeferredCounts(t, reader)
+	if !slices.Equal(entryIDs(agentPayload), []string{agentReqID}) {
+		t.Fatalf("expected agentReqID %s before credential expiry, got %v; deferrals before=%v after=%v, audits=%+v", agentReqID, entryIDs(agentPayload), before, after, f.deliveryAudits(agentReqID))
+	}
+	agentAudits := f.deliveryAudits(agentReqID)
+	if len(agentAudits) != 2 {
+		t.Fatalf("expected queue and delivery audits before credential expiry, got %+v", agentAudits)
+	}
+	for _, a := range agentAudits {
+		if a.Reason != "allowed" || a.TokenUse != admitted.UseID.String() || a.Target != officeMac.String() {
+			t.Fatalf("unexpected agent audit before credential expiry: %+v", a)
+		}
 	}
 	if _, err := f.harness.AdminPool().Exec(f.ctx, `UPDATE api_tokens SET created_at=clock_timestamp()-interval '2 minutes', expires_at=clock_timestamp()-interval '1 second' WHERE id=$1`, minted.Token.ID); err != nil {
 		t.Fatalf("expire agent token: %v", err)
@@ -649,14 +675,7 @@ func TestManagedScriptApprovalScopeDeliveryAuditAndRecheck(t *testing.T) {
 // entry 1 (counting exactly one busy deferral) and lets entry 2 proceed in the
 // same fetch; releasing the lock lets entry 1 deliver on the next check-in.
 func TestManagedScriptDeliveryContentionDefersOneEntryAndLetsNextProceed(t *testing.T) {
-	reader := sdkmetric.NewManualReader()
-	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
-	prevProvider := otel.GetMeterProvider()
-	otel.SetMeterProvider(provider)
-	t.Cleanup(func() {
-		otel.SetMeterProvider(prevProvider)
-		_ = provider.Shutdown(context.Background())
-	})
+	reader := trackDeliveryDeferrals(t)
 
 	f := startApprovalScopeFixture(t)
 	labMac, _ := f.mac("Contention Lab Mac")
