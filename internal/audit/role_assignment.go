@@ -36,8 +36,13 @@ func (*roleAssignmentEntry) auditEntry() {}
 // AppendRoleAssignment returns the database-generated event key so the writer
 // can bind it to the locked user without guessing from audit order.
 func AppendRoleAssignment(ctx context.Context, tx pgx.Tx, appender Appender, fact RoleAssignment) (uuid.UUID, error) {
-	use, _ := ctx.Value(agentUseKey{}).(uuid.UUID)
-	entry := &roleAssignmentEntry{fact: fact, use: use}
+	entry := &roleAssignmentEntry{fact: fact}
+	// A mapping edit can be delegated, but the resulting grant comes from
+	// the directory. Keep the context so the appender still links both
+	// events to the use without treating the grant as a personal edit.
+	if fact.Source != "directory" {
+		entry.use, _ = ctx.Value(agentUseKey{}).(uuid.UUID)
+	}
 	if err := appender.Append(ctx, tx, entry); err != nil {
 		return uuid.Nil, err
 	}
