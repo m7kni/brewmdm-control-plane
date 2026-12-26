@@ -541,14 +541,16 @@ func (service *Service) ListDevicesQuery(ctx context.Context, session auth.Sessi
 		}
 		detailFilterSQL, detailFilterArgs := deviceDetailFilterSQL(query.Filters, 29+scope.slots())
 		keyset, keyArgs := deviceKeyset(query, cursor)
-		// With no filters or scope restriction, seek before joining facts and
-		// names. When many devices were created at once, a sort above the joins
-		// can otherwise consume every device after the cursor.
+		// Without search or filters, seek a page of visible devices before
+		// joining facts. Apply scope before LIMIT so hidden devices never
+		// consume page slots, even when creation times tie.
 		endpointSource := "managed_endpoints"
-		if query.Sort == "createdAt" && search == "" && (len(query.Filters) == 0 || (roster && len(query.Filters) == 1)) && !scope.restricted {
+		scopeFilter := scope.filter()
+		if query.Sort == "createdAt" && search == "" && (len(query.Filters) == 0 || (roster && len(query.Filters) == 1)) {
 			endpointSource = `(SELECT * FROM managed_endpoints AS endpoint
-				WHERE endpoint.platform IS NOT NULL ` + keyset + `
+				WHERE endpoint.platform IS NOT NULL ` + keyset + ` ` + scopeFilter + `
 				ORDER BY ` + order + ` LIMIT $19)`
+			scopeFilter = ""
 		}
 		// Display names are loaded for the selected page below. Only a text
 		// search needs those joins while selecting candidates.
@@ -635,7 +637,7 @@ func (service *Service) ListDevicesQuery(ctx context.Context, session auth.Sessi
 			       END = $9
 			  ))
 			  AND ($11::boolean IS NULL OR endpoint.id = ANY($20::uuid[]))
-			  `+scope.filter()+`
+			  `+scopeFilter+`
 			  AND ($12::boolean IS NULL OR (endpoint.status = 'active' AND EXISTS (
 			       SELECT 1
 			       FROM device_homebrew_compliance_state AS dashboard_compliance
@@ -878,20 +880,20 @@ func (scope deviceListScope) cte(personParam, idsParam string) string {
 	) `
 }
 
-// filter checks fleet-wide access or current published group membership via EXISTS.
+// filter keeps the published membership query independent of the candidate
+// endpoint so PostgreSQL can hash the visible IDs once for the page.
 func (scope deviceListScope) filter() string {
 	if !scope.restricted {
 		return ""
 	}
 	return `AND (
 		EXISTS (SELECT 1 FROM access_scope WHERE fleet)
-		OR EXISTS (
-			SELECT 1
+		OR endpoint.id IN (
+			SELECT member.endpoint_id
 			FROM access_scope AS scope
 			JOIN device_groups AS scope_group ON scope_group.id = scope.group_id
 			JOIN device_group_memberships AS member
 			  ON member.group_id = scope_group.id AND member.revision = scope_group.current_revision
-			WHERE member.endpoint_id = endpoint.id
 		)
 	)`
 }
