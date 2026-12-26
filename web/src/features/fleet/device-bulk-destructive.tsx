@@ -9,8 +9,8 @@ import { ConfirmWithBlastRadius } from '../../components'
 import { ConsoleAPIError } from '../../lib/console-api-error'
 import { deviceCountText } from '../../lib/device-count-text'
 import { stepUpRequiredCode } from '../../lib/step-up'
-import { MDMCommandReceiptLink } from '../mdm-enrolments/MDMCommandHistory'
 import type { DestructiveAction } from '../mdm-enrolments/destructive-commands'
+import { BulkCommandDeliveryList } from './bulk-command-delivery'
 
 /** One verified enrolment: the serial is the one the server will compare. */
 export interface BulkDestructiveTarget {
@@ -60,7 +60,10 @@ export function BulkDestructiveDialog({
 }: {
   readonly action: DestructiveAction
   readonly targets: readonly BulkDestructiveTarget[]
-  readonly api: Pick<OwnerApiClient, 'queueDestructiveCommand'>
+  readonly api: Pick<
+    OwnerApiClient,
+    'queueDestructiveCommand' | 'getMDMCommandHistory'
+  >
   readonly busy: boolean
   readonly setBusy: (busy: boolean) => void
   readonly onClose: () => void
@@ -72,6 +75,7 @@ export function BulkDestructiveDialog({
   const [pin, setPin] = useState('')
   const [preserveDataPlan, setPreserveDataPlan] = useState(false)
   const [disallowProximitySetup, setDisallowProximitySetup] = useState(false)
+  const [processed, setProcessed] = useState(0)
   // One key per target for this opened dialog, so a retry replays a receipt.
   const keys = useRef(new Map<string, string>())
   const running = useRef(false)
@@ -166,6 +170,8 @@ export function BulkDestructiveDialog({
             refused.push(target.name)
             stopped = true
           } else unknown.push(target.name)
+        } finally {
+          if (active.current) setProcessed((count) => count + 1)
         }
       }
     } finally {
@@ -184,17 +190,16 @@ export function BulkDestructiveDialog({
           ? ''
           : ` Queue outcome unknown for ${unknown.length} (${unknown.join(', ')}). Check before resending.`),
       queued.length === 0 ? undefined : (
-        <ul aria-label="Queued command receipts">
-          {queued.map(({ target, commandUuid }) => (
-            <li key={target.enrolmentId}>
-              {target.name}:{' '}
-              <MDMCommandReceiptLink
-                enrolmentId={target.enrolmentId}
-                commandUuid={commandUuid}
-              />
-            </li>
-          ))}
-        </ul>
+        <BulkCommandDeliveryList
+          api={api}
+          items={queued.map(
+            ({ target: { enrolmentId, name }, commandUuid }) => ({
+              key: enrolmentId,
+              content: `${name}:`,
+              receipt: { enrolmentId, commandUuid },
+            }),
+          )}
+        />
       ),
     )
   }
@@ -235,7 +240,14 @@ export function BulkDestructiveDialog({
       }}
       onConfirm={() => void confirm()}
     >
-      <ul aria-label="Exact MDM devices for this command">
+      {busy ? (
+        <p role="status">{`Sending MDM commands: ${processed} of ${count} devices processed.`}</p>
+      ) : null}
+      <ul
+        className="fleet-bulk-targets"
+        aria-label="Exact MDM devices for this command"
+        tabIndex={0}
+      >
         {targets.map((item) => (
           <li key={item.enrolmentId}>
             {item.name} <code>{item.serialNumber}</code>

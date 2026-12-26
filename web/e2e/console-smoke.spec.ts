@@ -9717,10 +9717,14 @@ test('single-device and bulk inventory actions send the same refresh request', a
   const deliveryReads: string[] = []
   await page.route(
     (url) =>
-      url.pathname === `/api/v1/mdm/enrolments/${secondEnrolmentId}/commands` &&
-      url.searchParams.get('commandUuid') === commandUuid,
+      [enrolmentId, secondEnrolmentId].some(
+        (id) => url.pathname === `/api/v1/mdm/enrolments/${id}/commands`,
+      ) && url.searchParams.get('commandUuid') === commandUuid,
     (route) => {
-      deliveryReads.push(route.request().url())
+      const { pathname } = new URL(route.request().url())
+      const id = pathname.split('/').at(-2)!
+      deliveryReads.push(id)
+      if (id === enrolmentId) return route.fulfill({ status: 503 })
       return route.fulfill({
         json: {
           commands: [
@@ -9876,8 +9880,23 @@ test('single-device and bulk inventory actions send the same refresh request', a
   await expect(receipt).toBeVisible()
   await receipt.getByRole('button', { name: 'Refresh delivery' }).click()
   await expect(receipt).toContainText('Acknowledged')
-  expect(deliveryReads).toHaveLength(1)
+  expect(deliveryReads).toEqual([secondEnrolmentId])
   await expect(bulkActions).toHaveCount(0)
+
+  const refreshAll = page.getByRole('button', {
+    name: 'Refresh all delivery statuses',
+  })
+  await expect(
+    refreshAll,
+    'one action refreshes the whole receipt list',
+  ).toBeVisible()
+  await refreshAll.click()
+  await expect(
+    receipts.getByRole('listitem').filter({ hasText: enrolmentId }),
+  ).toContainText('Delivery status unavailable.')
+  await expect(refreshAll).toBeEnabled()
+  await expect(receipt).toContainText('Acknowledged')
+  expect(deliveryReads.slice(1).sort()).toEqual([...bulkIds].sort())
   const bulkRequests = inventoryRequests.slice(1)
   expect(bulkRequests).toHaveLength(2)
   expect(bulkRequests).toEqual(
@@ -9910,6 +9929,195 @@ function mobilePowerDetail() {
       }),
   }
 }
+
+function holdBulkFixtureReply() {
+  let resolve!: () => void
+  const promise = new Promise<void>((release) => {
+    resolve = release
+  })
+  return { promise, resolve }
+}
+
+async function selectBulkPhoneFixture(
+  page: Page,
+  count: number,
+  beforeEligibility: (index: number) => Promise<void>,
+) {
+  await installConsole(page, { signedInOwner: true })
+  const base = mdmDetailFixture
+  const enrolments = Array.from({ length: count }, (_, index) => ({
+    ...base.enrolment,
+    enrolmentId: `30303030-3030-4030-8030-${String(index).padStart(12, '0')}`,
+    serialNumber: `BULK-FIXTURE-${String(index).padStart(2, '0')}`,
+    lastSeenAt: new Date().toISOString(),
+  }))
+  await page.route(
+    (url) => url.pathname === '/api/v1/mdm/enrolments',
+    (route) => route.fulfill({ json: { enrolments, nextCursor: null } }),
+  )
+  await page.route(
+    (url) =>
+      url.pathname.startsWith('/api/v1/mdm/enrolments/') &&
+      url.searchParams.get('view') === 'eligibility',
+    async (route) => {
+      const id = new URL(route.request().url()).pathname.split('/').at(-1)
+      const index = enrolments.findIndex(
+        ({ enrolmentId }) => enrolmentId === id,
+      )
+      if (index === -1) return route.fallback()
+      await beforeEligibility(index)
+      return route.fulfill({
+        json: {
+          enrolment: enrolments[index],
+          actions: base.actions.map((item) =>
+            item.action === 'restart'
+              ? { ...item, available: true, reason: null }
+              : item,
+          ),
+          lostMode: null,
+        },
+      })
+    },
+  )
+  await page.goto('/')
+  await openConsoleSection(page, 'Devices')
+  const rows = page.getByRole('table', { name: 'All devices' }).getByRole('row')
+  for (const { enrolmentId } of enrolments) {
+    await rows
+      .filter({
+        has: page.locator(`a[href="/devices/enrolments/${enrolmentId}"]`),
+      })
+      .getByRole('checkbox')
+      .check()
+  }
+}
+
+test('bulk restart shows review and sending progress from Devices', async ({
+  page,
+}) => {
+  const firstReview = holdBulkFixtureReply()
+  const secondReview = holdBulkFixtureReply()
+  const firstSend = holdBulkFixtureReply()
+  const secondSend = holdBulkFixtureReply()
+  const requests: string[] = []
+  await selectBulkPhoneFixture(page, 2, (index) =>
+    index === 0 ? firstReview.promise : secondReview.promise,
+  )
+  await page.route(
+    '**/api/v1/mdm/enrolments/*/remote-operations',
+    async (route) => {
+      const path = new URL(route.request().url()).pathname
+      const enrolmentId = path.split('/').at(-2)!
+      requests.push(enrolmentId)
+      await (requests.length === 1 ? firstSend.promise : secondSend.promise)
+      return route.fulfill({
+        status: 202,
+        json: {
+          enrolmentId,
+          commandUuid: enrolmentId,
+          command: 'RestartDevice',
+          state: 'queued',
+          requestedAt: activationAt,
+        },
+      })
+    },
+  )
+  const bulk = page.getByRole('region', { name: 'Bulk MDM actions' })
+  try {
+    await bulk.getByRole('button', { name: 'Review 2 checked devices' }).click()
+    await bulk.getByRole('button', { name: 'Restart', exact: true }).click()
+    await expect(
+      bulk.getByRole('status'),
+      'review shows how many devices were checked',
+    ).toContainText('0 of 2')
+    firstReview.resolve()
+    await expect(bulk.getByRole('status')).toContainText('1 of 2')
+    secondReview.resolve()
+    const review = page.getByRole('dialog', {
+      name: 'Restart on multiple devices?',
+    })
+    await expect(review).toBeVisible()
+    expect(requests).toEqual([])
+    await review.getByRole('button', { name: 'Queue Restart' }).click()
+    await expect(bulk.getByRole('status')).toContainText('0 of 2')
+    await expect.poll(() => requests.length).toBe(1)
+    firstSend.resolve()
+    await expect(bulk.getByRole('status')).toContainText('1 of 2')
+    await expect.poll(() => requests.length).toBe(2)
+    secondSend.resolve()
+    await expect(
+      bulk.getByRole('link', { name: 'View queued command' }),
+    ).toHaveCount(2)
+  } finally {
+    firstReview.resolve()
+    secondReview.resolve()
+    firstSend.resolve()
+    secondSend.resolve()
+  }
+})
+
+test('bulk lock shows verification and keeps a long target list scrollable', async ({
+  page,
+}) => {
+  const verification = holdBulkFixtureReply()
+  const count = 14
+  await selectBulkPhoneFixture(page, count, () => verification.promise)
+  const writes: string[] = []
+  await page.route(
+    '**/api/v1/mdm/enrolments/*/destructive-commands',
+    (route) => {
+      writes.push(route.request().url())
+      return route.fulfill({ status: 400 })
+    },
+  )
+  const bulk = page.getByRole('region', {
+    name: 'Bulk actions for checked devices',
+  })
+  const dialog = page.getByRole('dialog', { name: `Lock ${count} devices?` })
+  try {
+    await bulk
+      .getByRole('button', { name: 'Send MDM command', exact: true })
+      .click()
+    await bulk.getByRole('button', { name: 'Lock', exact: true }).click()
+    await expect(
+      bulk.getByRole('status').filter({ hasText: 'Verifying' }),
+      'verification is visible before confirmation',
+    ).toContainText(`0 of ${count}`)
+    await expect(dialog).toHaveCount(0)
+    verification.resolve()
+    await expect(dialog).toBeVisible()
+    const list = dialog.getByRole('list', {
+      name: 'Exact MDM devices for this command',
+    })
+    await expect(list.getByRole('listitem')).toHaveCount(count)
+    expect(
+      await list.evaluate((node) => {
+        node.scrollTop = node.scrollHeight
+        return node.scrollTop > 0
+      }),
+    ).toBe(true)
+    await expect(
+      dialog.getByLabel('Confirmation', { exact: true }),
+    ).toBeInViewport()
+    await expect(
+      dialog.getByRole('button', {
+        name: `Lock ${count} devices`,
+        exact: true,
+      }),
+    ).toBeInViewport()
+    await expect(
+      dialog.getByRole('button', {
+        name: `Lock ${count} devices`,
+        exact: true,
+      }),
+    ).toBeDisabled()
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(dialog).toHaveCount(0)
+    expect(writes).toEqual([])
+  } finally {
+    verification.resolve()
+  }
+})
 
 test('Shared iPad analytics actions are reachable and send explicit booleans', async ({
   page,
