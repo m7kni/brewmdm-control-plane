@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { chromium, expect } from '@playwright/test'
 import { createServer } from 'vite'
+import managedRequests from '../../../internal/httpapi/testdata/mdm-package-catalogue/self-service-requests.json' with { type: 'json' }
 import { browserLaunchOptions } from '../../e2e/fixtures/browser-network-isolation.ts'
 import ownerFixture from '../../e2e/fixtures/owner-device-fixture.json' with { type: 'json' }
 
@@ -69,6 +70,7 @@ test(
         document.cookie = '__Host-brewmdm-csrf=fixture-csrf; Path=/; Secure'
       })
       const reads = []
+      let pending = false
       await page.route('**/api/v1/**', async (route) => {
         const request = route.request()
         const path = new URL(request.url()).pathname
@@ -77,12 +79,37 @@ test(
           method: request.method(),
           headers: request.headers(),
         })
+        if (path === '/api/v1/mdm/self-service/requests') {
+          pending = !pending
+          if (pending)
+            return route.fulfill({
+              json: {
+                items: [
+                  {
+                    ...managedRequests.items[0],
+                    state: 'awaiting-approval',
+                    deliveryId: null,
+                    decidedByUserId: null,
+                  },
+                ],
+                nextCursor: null,
+              },
+            })
+        }
         await route.fulfill({ json: responses.get(path) ?? {} })
       })
       const checkReads = async (background) => {
         await expect
           .poll(() => reads.map(({ path }) => path).sort())
           .toEqual(paths)
+        // An intercepted request can still be in flight. Wait for the dashboard
+        // to consume its reply before advancing the clock or resuming the tab.
+        await expect(
+          page.getByRole('link', {
+            name: /Software requests awaiting approval/,
+          }),
+        ).toHaveCount(pending ? 1 : 0)
+        assert.deepEqual(reads.map(({ path }) => path).sort(), paths)
         for (const { path, method, headers } of reads) {
           assert.equal(method, 'GET', path)
           assert.equal(headers['x-csrf-token'], 'fixture-csrf', path)
