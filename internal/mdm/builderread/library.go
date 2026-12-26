@@ -164,6 +164,19 @@ var reportedSQL = `SELECT DISTINCT ON (f.enrolment_id, k.report_key, e.item->>'i
       AND ` + statusfacts.UsableStatusFactPredicate("f") + `
     ORDER BY f.enrolment_id, k.report_key, e.item->>'identifier', e.ordinal DESC`
 
+var scopedDeclarationTargetsSQL = `SELECT h.id, ` + DeclarationStateSQL(`h.declaration_class`) + ` AS state,
+  (h.declaration_class = 'configuration' AND NOT EXISTS (
+    SELECT 1 FROM mdm_declaration_assignments act
+    JOIN mdm_declarations activation ON activation.id = act.declaration_id AND activation.declaration_class = 'activation'
+    JOIN mdm_declaration_revisions activation_revision ON activation_revision.id = activation.current_revision_id AND activation_revision.declaration_id = activation.id
+    WHERE act.enrolment_id = a.enrolment_id
+      AND jsonb_typeof(activation_revision.payload -> 'StandardConfigurations') = 'array'
+      AND activation_revision.payload -> 'StandardConfigurations' ? h.identifier)) AS unactivated
+  FROM heads h
+  JOIN scoped_intended a ON a.declaration_id = h.id
+  LEFT JOIN mdm_declaration_assignments materialised USING (declaration_id,enrolment_id)
+  LEFT JOIN reported rep ON materialised.id IS NOT NULL AND rep.enrolment_id = a.enrolment_id AND rep.report_key = h.report_key AND rep.identifier = h.identifier`
+
 // declarationTargetsSQL classifies each assignment against its enrolment's
 // expanded report, exactly as the device Declarations tab classifies drift.
 var declarationTargetsSQL = `SELECT h.id, ` + DeclarationStateSQL(`h.declaration_class`) + ` AS state,
@@ -219,33 +232,53 @@ func operatorDeclarationPredicate() string { return `d.origin = 'operator' AND d
 
 const reportKeySQL = DeclarationReportKeySQL
 
+// Scope narrows library, search and revision reads to profiles, declarations
+// and revisions assigned to at least one visible device when Restricted is true.
+type Scope struct {
+	Restricted bool
+	UserID     uuid.UUID
+	Qualified  []uuid.UUID
+}
+
 // ReadLibrary returns the library without group names in the caller's read-only transaction.
 func ReadLibrary(ctx context.Context, tx pgx.Tx, now time.Time) (Library, error) {
-	return readLibrary(ctx, tx, now, false, "", nil)
+	return readLibrary(ctx, tx, now, false, "", nil, Scope{})
 }
 
 // ReadLibraryWithGroupNames additionally projects group names. The caller must
 // have verified the browser's group read capability in the same transaction.
 func ReadLibraryWithGroupNames(ctx context.Context, tx pgx.Tx, now time.Time) (Library, error) {
-	return readLibrary(ctx, tx, now, true, "", nil)
+	return readLibrary(ctx, tx, now, true, "", nil, Scope{})
 }
 
 // ReadLibraryEntry returns the current entry by ID, even outside the browse cap.
 // The caller must separately authorise inclusion of group names.
 func ReadLibraryEntry(ctx context.Context, tx pgx.Tx, now time.Time, includeGroupNames bool, id string) (Library, error) {
-	return readLibrary(ctx, tx, now, includeGroupNames, id, nil)
+	return readLibrary(ctx, tx, now, includeGroupNames, id, nil, Scope{})
 }
 
 // ReadLibraryWithStandingAudience includes intended standing declaration targets
 // using the manifest's admission reader in the same installation snapshot.
 func ReadLibraryWithStandingAudience(ctx context.Context, tx pgx.Tx, now time.Time, includeGroupNames bool, id string, audience func(context.Context, pgx.Tx, string) (map[uuid.UUID][]uuid.UUID, error)) (Library, error) {
-	return readLibrary(ctx, tx, now, includeGroupNames, id, audience)
+	return readLibrary(ctx, tx, now, includeGroupNames, id, audience, Scope{})
 }
 
-func readLibrary(ctx context.Context, tx pgx.Tx, now time.Time, includeGroupNames bool, id string, audience func(context.Context, pgx.Tx, string) (map[uuid.UUID][]uuid.UUID, error)) (Library, error) {
+// ReadLibraryScoped is ReadLibraryWithStandingAudience filtered to items and
+// counts visible under scope.
+func ReadLibraryScoped(ctx context.Context, tx pgx.Tx, now time.Time, includeGroupNames bool, id string, audience func(context.Context, pgx.Tx, string) (map[uuid.UUID][]uuid.UUID, error), scope Scope) (Library, error) {
+	return readLibrary(ctx, tx, now, includeGroupNames, id, audience, scope)
+}
+
+func readLibrary(ctx context.Context, tx pgx.Tx, now time.Time, includeGroupNames bool, id string, audience func(context.Context, pgx.Tx, string) (map[uuid.UUID][]uuid.UUID, error), scope Scope) (Library, error) {
 	var entryID any
 	if id != "" {
 		entryID = id
+	}
+	var scopeUser any
+	var scopeQualified any
+	if scope.Restricted {
+		scopeUser = scope.UserID
+		scopeQualified = scope.Qualified
 	}
 	var standingDeclarations, standingEnrolments []uuid.UUID
 	if audience != nil {
@@ -262,14 +295,29 @@ func readLibrary(ctx context.Context, tx pgx.Tx, now time.Time, includeGroupName
 	}
 	result := Library{Status: "empty", ReadAt: now.UTC(), Items: []LibraryItem{}}
 	partial := false
-	declarations, err := tx.Query(ctx, `WITH heads AS (
+	declarations, err := tx.Query(ctx, `WITH access_scope AS MATERIALIZED (
+    SELECT fleet, group_id FROM public.access_rows($6::uuid, $7::uuid[], false, NULL::uuid[]) WHERE $8::boolean
+  ), visible_enrolments AS MATERIALIZED (
+    SELECT DISTINCT e.id
+    FROM mdm_enrolments e
+    WHERE $8::boolean AND e.enabled AND NOT e.checked_out AND e.user_channel_id IS NULL AND e.enrolment_type='device'
+      AND NOT EXISTS (SELECT 1 FROM mdm_retired_device_channels r WHERE r.device_channel_id=e.device_channel_id)
+      AND (
+        EXISTS (SELECT 1 FROM access_scope WHERE fleet)
+        OR EXISTS (SELECT 1 FROM access_scope sc JOIN device_groups dg ON dg.id=sc.group_id JOIN device_group_enrolment_memberships dm ON dm.group_id=dg.id AND dm.revision=dg.current_revision WHERE dm.enrolment_id=e.id)
+        OR EXISTS (SELECT 1 FROM mdm_agent_device_correlations corr JOIN access_scope sc ON NOT sc.fleet JOIN device_groups dg ON dg.id=sc.group_id JOIN device_group_memberships dm ON dm.group_id=dg.id AND dm.revision=dg.current_revision WHERE corr.device_channel_id=e.device_channel_id AND corr.status='verified' AND dm.endpoint_id=corr.agent_device_id)
+      )
+  ), heads AS (
     SELECT d.id, d.identifier, d.display_name, d.declaration_class, d.declaration_type, r.id AS revision_id, r.server_token, r.created_at,
       (SELECT count(*) FROM mdm_declaration_revisions x WHERE x.declaration_id = d.id) AS revision_count,
       `+reportKeySQL+` AS report_key
     FROM mdm_declarations d
     JOIN mdm_declaration_revisions r ON r.id = d.current_revision_id AND r.declaration_id = d.id
     WHERE `+operatorDeclarationPredicate()+` AND ($2::uuid IS NULL OR d.id = $2)
-  )`+declarationIntentSQL+`, reported AS MATERIALIZED (`+reportedSQL+`), targets AS (`+declarationTargetsSQL+`), rolled AS (
+  )`+declarationIntentSQL+`, scoped_intended AS (
+    SELECT declaration_id, enrolment_id FROM intended
+    WHERE NOT $8::boolean OR enrolment_id IN (SELECT id FROM visible_enrolments)
+  ), reported AS MATERIALIZED (`+reportedSQL+`), targets AS (`+scopedDeclarationTargetsSQL+`), rolled AS (
     SELECT h.id, h.identifier, h.display_name, h.declaration_class, h.declaration_type, h.revision_id, h.created_at, h.revision_count,
       count(t.id) AS total, count(t.id) FILTER (WHERE t.state = 'matched') AS ok,
       count(t.id) FILTER (WHERE t.state IN ('pending', 'stale-token', 'inactive')) AS warn,
@@ -280,7 +328,9 @@ func readLibrary(ctx context.Context, tx pgx.Tx, now time.Time, includeGroupName
   )
   SELECT id::text, identifier, display_name, declaration_class, declaration_type, revision_id::text, created_at, revision_count, total, ok, warn, fail, unactivated,
     (SELECT array_agg(DISTINCT COALESCE(s.selector_platform,'supported') ORDER BY COALESCE(s.selector_platform,'supported')) FROM standing s WHERE s.declaration_id=rolled.id)
-  FROM rolled ORDER BY `+declarationRankSQL+`, identifier, id LIMIT $1`, MaximumLibraryItems+1, entryID, standingDeclarations, standingEnrolments, audience != nil)
+  FROM rolled
+  WHERE NOT $8::boolean OR total > 0
+  ORDER BY `+declarationRankSQL+`, identifier, id LIMIT $1`, MaximumLibraryItems+1, entryID, standingDeclarations, standingEnrolments, audience != nil, scopeUser, scopeQualified, scope.Restricted)
 	if err != nil {
 		return Library{}, ErrUnavailable
 	}
@@ -306,7 +356,9 @@ func readLibrary(ctx context.Context, tx pgx.Tx, now time.Time, includeGroupName
 	}
 	declarationCount := len(result.Items)
 
-	profiles, err := tx.Query(ctx, `WITH heads AS (
+	var profiles pgx.Rows
+	if !scope.Restricted {
+		profiles, err = tx.Query(ctx, `WITH heads AS (
     SELECT DISTINCT ON (p.profile_identifier) p.id, p.profile_identifier, p.display_name, p.payload_types, p.created_at,
       CASE p.source WHEN 'editor_pppc' THEN 'pppc' WHEN 'editor_filevault' THEN 'filevault' WHEN 'editor_sysext' THEN 'sysext' ELSE '' END AS editor_kind,
       library.revision::bigint AS library_revision
@@ -321,6 +373,14 @@ func readLibrary(ctx context.Context, tx pgx.Tx, now time.Time, includeGroupName
   SELECT id::text, profile_identifier, display_name, payload_types, created_at, editor_kind, revision_count, library_revision,
     total, ok, warn, fail, withdrawing, ever_assigned, layer_groups, layer_devices, group_names, group_ids, standing_platforms
   FROM projected ORDER BY `+profileRankSQL+`, profile_identifier, id LIMIT $1`, MaximumLibraryItems+1, includeGroupNames, entryID, standingMacPayloadExclusions, standingIOSPayloadExclusions)
+	} else {
+		profiles, err = tx.Query(ctx, scopedProfilesLibrarySQL+`
+  SELECT id::text, profile_identifier, display_name, payload_types, created_at, editor_kind, revision_count, library_revision,
+    total, ok, warn, fail, withdrawing, ever_assigned, layer_groups, layer_devices, group_names, group_ids, standing_platforms
+  FROM projected
+  WHERE total > 0
+  ORDER BY `+profileRankSQL+`, profile_identifier, id LIMIT $1`, MaximumLibraryItems+1, includeGroupNames, entryID, standingMacPayloadExclusions, standingIOSPayloadExclusions, scopeUser, scopeQualified)
+	}
 	if err != nil {
 		return Library{}, ErrUnavailable
 	}

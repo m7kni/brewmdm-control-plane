@@ -179,6 +179,49 @@ func addMDMProfileUploadOpenAPI(document map[string]any) {
 			"503": map[string]any{"description": "Dependency unavailable"},
 		},
 	}}
+	schemas["MDMProfileFormRevisionSettings"] = closedOpenAPIObject([]string{"displayName", "payloadType", "payload"}, map[string]any{
+		"displayName":  map[string]any{"type": "string", "minLength": 1, "maxLength": 1024},
+		"payloadType":  map[string]any{"type": "string", "description": "Generated Apple profile payload type outside ManagedClient.preferences, login scripts and FileVault."},
+		"payloadScope": map[string]any{"type": "string", "enum": []string{"System", "User"}},
+		"payload":      map[string]any{"type": "object", "description": "Structured settings validated and rendered on the server into an unsigned configuration profile."},
+	})
+	schemas["MDMProfileFormRevisionRequest"] = closedOpenAPIObject([]string{"expectedRevision", "settings", "reinstall", "groupIds", "copy"}, map[string]any{
+		"expectedRevision": map[string]any{"type": "integer", "minimum": 0, "description": "Current revision number for an in-place edit (minimum 1 when copy is false)."},
+		"settings":         map[string]any{"$ref": "#/components/schemas/MDMProfileFormRevisionSettings"},
+		"reinstall":        map[string]any{"type": "boolean"},
+		"groupIds":         idList("Named device groups to cover and assign. Required non-empty when copy is true."),
+		"copy":             map[string]any{"type": "boolean", "description": "When true, creates a distinct profile identifier assigned to groupIds while preserving the original item."},
+	})
+	schemas["MDMProfileFormRevisionResult"] = closedOpenAPIObject([]string{"profileId", "revision", "profileIdentifier", "reinstall", "assignmentIds"}, map[string]any{
+		"profileId":         map[string]any{"type": "string", "format": "uuid"},
+		"revision":          map[string]any{"type": "integer", "minimum": 1},
+		"profileIdentifier": map[string]any{"type": "string"},
+		"reinstall":         map[string]any{"type": "boolean"},
+		"assignmentIds":     idList("Group layer assignment identifiers created or advanced for groupIds."),
+	})
+	paths[mdmProfileLibraryFormRevisionsPath] = map[string]any{"post": map[string]any{
+		"summary":     "Save a server-rendered settings-form revision or local copy of a library profile",
+		"description": "Requires operations.create. Validates and renders settings on the server with no raw file input. When copy is false, a limited caller may edit only when at least one current assignment exists and every current and proposed assignment targets a named group covered by a complete role assignment; shared, unassigned and fleet-wide items require fleet-wide operations.create. When copy is true, creates a distinct identifier and authorised group assignments together while preserving the original and all import restrictions.",
+		"security":    []map[string]any{{"BrowserSessionCookie": []string{}, "BrowserCSRFCookie": []string{}}, {"AgentCredentialBearer": []string{}}},
+		"parameters": agentOmitsBrowserHeaders([]map[string]any{
+			{"name": "profileId", "in": "path", "required": true, "schema": map[string]any{"type": "string", "format": "uuid"}},
+			{"name": "Idempotency-Key", "in": "header", "required": true, "schema": mdmIdempotencyKeySchema()},
+			{"name": "Origin", "in": "header", "required": true, "schema": map[string]any{"type": "string", "format": "uri"}},
+			{"name": "X-CSRF-Token", "in": "header", "required": true, "schema": map[string]any{"type": "string"}},
+			{"name": "Sec-Fetch-Site", "in": "header", "required": true, "schema": map[string]any{"const": "same-origin"}},
+			{"name": "Sec-Fetch-Mode", "in": "header", "required": true, "schema": map[string]any{"const": "cors"}},
+		}),
+		"requestBody": map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": map[string]any{"$ref": "#/components/schemas/MDMProfileFormRevisionRequest"}}}},
+		"responses": map[string]any{
+			"201": pppcJSONResponse("Form revision or local copy stored.", "MDMProfileFormRevisionResult"),
+			"400": map[string]any{"description": "Invalid request or settings"},
+			"401": map[string]any{"description": "Unauthorized"},
+			"403": map[string]any{"description": "Forbidden"},
+			"404": map[string]any{"description": "Profile not found or not visible"},
+			"409": map[string]any{"description": "Conflict: stale expectedRevision, archived profile, identical content or missing group layer priority."},
+			"503": map[string]any{"description": "Dependency unavailable"},
+		},
+	}}
 	list := map[string]any{
 		"summary":     "List profile deliveries for an enrolment",
 		"description": "Requires operations.read. Match a layer upload by layerAssignmentId and layerRevision. evaluation_withheld means the latest layer evaluation considered that revision but a conflict blocked it; layerConflict names the first blocking key and its claimants. evaluation_selected means the accepted layer generation contains the revision, not that the device applied it. evaluation_pending does not establish selection or delivery. Rejected means the compiler refused the exact current revision for this device without replacing the accepted generation. rejectionReason distinguishes UUID reuse, failed target validation and potential overlap with an interactive offer. The list includes rejected standing profile revisions as well as device-scoped assignments. Mutation receipts still report evaluation_pending.",
@@ -243,7 +286,7 @@ func addMDMProfileBackupOpenAPI(paths, schemas map[string]any) {
 	responses["409"] = map[string]any{"description": "Conflict. The destination already has this profile's assignment identity, current or retracted, so restore does not replace it; or the exported profile has masked values (cause " + mdmProfileBackupMaskedCause + "). Enter the masked values in the profile and upload it with the ordinary upload route."}
 	paths[mdmProfileBackupRestorePath] = map[string]any{"post": map[string]any{
 		"summary":     "Restore an uploaded profile from a fleet export to an enrolment",
-		"description": "Requires a fleet-wide Owner or Admin session holding operations.create and software.manage (never a delegated custom role) with browser session and CSRF cookies, or a full-access Owner agent credential. Send one exported MDMProfile resource file, not the fleet root or transport envelope. The path enrolment is the destination; the resource's source enrolments and groups are references only and are never applied. The profile passes the same validation as an ordinary upload. Restore is create-only. A 202 reports evaluation_pending, not installation: read the enrolment's profile list for its evaluation.",
+		"description": "Requires operations.create covering the destination enrolment when both the restored profile and any latest stored revision under its identifier pass FromSettingsForm; otherwise requires a fleet-wide Owner or Admin session holding operations.create and software.manage (never a delegated custom role) or a full-access Owner agent credential. Send one exported MDMProfile resource file, not the fleet root or transport envelope. The path enrolment is the destination; the resource's source enrolments and groups are references only and are never applied. The profile passes the same validation as an ordinary upload. Restore is create-only. A 202 reports evaluation_pending, not installation: read the enrolment's profile list for its evaluation.",
 		"security":    upload["security"], "parameters": parameters,
 		"requestBody": map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": map[string]any{"$ref": "#/components/schemas/MDMProfileBackupRestoreRequest"}}}},
 		"responses":   responses,

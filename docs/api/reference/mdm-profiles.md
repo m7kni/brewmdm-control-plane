@@ -69,6 +69,17 @@ Requires fresh operations.create. The command UUID must match the current failed
 - Request body: `application/json` with `failedCommandUuid` (required).
 - Responses: 202 Retry requested. The delivery worker will recheck the current assignment before sending another command; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 404 Not Found; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
 
+## `POST /api/v1/mdm/profiles/library/{profileId}/form-revisions`
+
+Save a server-rendered settings-form revision or local copy of a library profile
+
+Requires operations.create. Validates and renders settings on the server with no raw file input. When copy is false, a limited caller may edit only when at least one current assignment exists and every current and proposed assignment targets a named group covered by a complete role assignment; shared, unassigned and fleet-wide items require fleet-wide operations.create. When copy is true, creates a distinct identifier and authorised group assignments together while preserving the original and all import restrictions.
+
+- Agent credential: `operations.create`.
+- Parameters: `Idempotency-Key` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `profileId` (path, required).
+- Request body: `application/json` with `copy` (required), `expectedRevision` (required), `groupIds` (required), `reinstall` (required), `settings` (required).
+- Responses: 201 Form revision or local copy stored; 400 Invalid request or settings; 401 Unauthorized; 403 Forbidden; 404 Profile not found or not visible; 409 Conflict: stale expectedRevision, archived profile, identical content or missing group layer priority; 429 Too Many Requests; 503 Dependency unavailable.
+
 ## `POST /api/v1/mdm/profiles/library/{profileId}/revisions`
 
 Replace a library profile with a new file
@@ -95,7 +106,7 @@ Removing a BrewMDM-assigned profile requires operations.create authority. Removi
 
 Restore an uploaded profile from a fleet export to an enrolment
 
-Requires a fleet-wide Owner or Admin session holding operations.create and software.manage (never a delegated custom role) with browser session and CSRF cookies, or a full-access Owner agent credential. Send one exported MDMProfile resource file, not the fleet root or transport envelope. The path enrolment is the destination; the resource's source enrolments and groups are references only and are never applied. The profile passes the same validation as an ordinary upload. Restore is create-only. A 202 reports evaluation_pending, not installation: read the enrolment's profile list for its evaluation.
+Requires operations.create covering the destination enrolment when both the restored profile and any latest stored revision under its identifier pass FromSettingsForm; otherwise requires a fleet-wide Owner or Admin session holding operations.create and software.manage (never a delegated custom role) or a full-access Owner agent credential. Send one exported MDMProfile resource file, not the fleet root or transport envelope. The path enrolment is the destination; the resource's source enrolments and groups are references only and are never applied. The profile passes the same validation as an ordinary upload. Restore is create-only. A 202 reports evaluation_pending, not installation: read the enrolment's profile list for its evaluation.
 
 - Agent credential: `operations.create`.
 - Parameters: `Idempotency-Key` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `enrolmentId` (path, required).

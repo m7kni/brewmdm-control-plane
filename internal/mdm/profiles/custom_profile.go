@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -45,6 +46,43 @@ func FromSettingsForm(raw []byte) bool {
 	return payloadType != managedPreferencesType && payloadType != loginScriptsType && custompref.IsGeneratedProfileType(payloadType)
 }
 
+// isTypedCustomPreferenceProfile reports whether raw matches the exact profile
+// shape built by custompref.Build (SaveCustomPreference): one third-party
+// preference-domain payload in the plain settings-form envelope carrying the
+// deterministic profile/payload UUIDs and ".preferences" suffix derived from
+// the profile identifier. FromSettingsForm deliberately stays false for this
+// shape so raw uploads cannot bypass custom profile authority, and arbitrary
+// custom profiles uploaded under the same identifier never match this check.
+func isTypedCustomPreferenceProfile(raw []byte) bool {
+	container, err := parseProfilePlist(raw)
+	if err != nil || len(container.payloads) != 1 {
+		return false
+	}
+	for _, key := range container.topLevelKeys {
+		if !slices.Contains(settingsFormEnvelope, key) {
+			return false
+		}
+	}
+	payload := container.payloads[0]
+	if payload.payloadType == managedPreferencesType || payload.payloadType == loginScriptsType || custompref.IsGeneratedProfileType(payload.payloadType) {
+		return false
+	}
+	wantProfileUUID := uuid.NewSHA1(uuid.NameSpaceOID, []byte("brewmdm.custompref.profile.v1\x00"+container.identifier)).String()
+	wantPayloadUUID := uuid.NewSHA1(uuid.NameSpaceOID, []byte("brewmdm.custompref.payload.v1\x00"+container.identifier)).String()
+	payloadUUID, _ := stringField(payload.value, "PayloadUUID")
+	payloadID, _ := stringField(payload.value, "PayloadIdentifier")
+	return strings.EqualFold(container.uuid, wantProfileUUID) &&
+		strings.EqualFold(payloadUUID, wantPayloadUUID) &&
+		payloadID == container.identifier+".preferences"
+}
+
+// LockLibraryIdentifier takes the transaction-scoped advisory lock that
+// serialises library revision numbering, replacement checks and local-item
+// assignment checks for one PayloadIdentifier.
+func LockLibraryIdentifier(ctx context.Context, tx pgx.Tx, identifier string) error {
+	return lockProfileDigest(ctx, tx, profileDeliveryDigest("brewmdm.mdm-library-profile-identifier/v1", []byte(identifier)))
+}
+
 // RequireCustomProfileAuthority reserves profile imports, custom profiles,
 // protected replacements and layer file claims to built-in Owner and Admin
 // presets holding operations.create and software.manage fleet-wide. Custom
@@ -65,12 +103,24 @@ func RequireCustomProfileAuthority(ctx context.Context, tx pgx.Tx, session auth.
 }
 
 // RequireReplaceAuthority requires that authority when the newest library
-// revision under an identifier is a custom profile. An upload under a known
-// identifier becomes that profile's next revision, so a settings form could
-// otherwise replace a custom profile. The lock is the one that numbers library
-// revisions, held until tx ends.
+// revision (or newest stored profile if unnumbered) under an identifier is a
+// custom profile. An upload under a known identifier becomes that profile's
+// next revision, so a settings form could otherwise replace a custom profile.
+// The lock is the one that numbers library revisions, held until tx ends.
 func RequireReplaceAuthority(ctx context.Context, tx pgx.Tx, session auth.Session, identifier string) error {
-	if err := lockProfileDigest(ctx, tx, profileDeliveryDigest("brewmdm.mdm-library-profile-identifier/v1", []byte(identifier))); err != nil {
+	return requireReplaceAuthority(ctx, tx, session, identifier, false)
+}
+
+// RequireReplaceAuthorityForCustomPreference is RequireReplaceAuthority for
+// the validated typed custom-preference editor: later typed edits on a
+// managed-preferences profile stay on operations.create while any other custom
+// profile (such as login scripts or multi-payload uploads) remains protected.
+func RequireReplaceAuthorityForCustomPreference(ctx context.Context, tx pgx.Tx, session auth.Session, identifier string) error {
+	return requireReplaceAuthority(ctx, tx, session, identifier, true)
+}
+
+func requireReplaceAuthority(ctx context.Context, tx pgx.Tx, session auth.Session, identifier string, allowTypedManagedPreferences bool) error {
+	if err := LockLibraryIdentifier(ctx, tx, identifier); err != nil {
 		return err
 	}
 	var newest []byte
@@ -78,12 +128,17 @@ func RequireReplaceAuthority(ctx context.Context, tx pgx.Tx, session auth.Sessio
 JOIN mdm_profiles profile ON profile.id=revision.profile_id
 WHERE revision.profile_identifier=$1 ORDER BY revision.revision DESC LIMIT 1`, identifier).Scan(&newest)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil
+		err = tx.QueryRow(ctx, `SELECT raw_profile FROM mdm_profiles
+WHERE profile_identifier=$1 AND source<>'layer_compiled'
+ORDER BY created_at DESC, id DESC LIMIT 1`, identifier).Scan(&newest)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
 	}
 	if err != nil {
 		return err
 	}
-	if FromSettingsForm(newest) {
+	if FromSettingsForm(newest) || (allowTypedManagedPreferences && isTypedCustomPreferenceProfile(newest)) {
 		return nil
 	}
 	return RequireCustomProfileAuthority(ctx, tx, session)

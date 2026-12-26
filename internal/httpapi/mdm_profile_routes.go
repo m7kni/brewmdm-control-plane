@@ -42,6 +42,12 @@ type mdmProfileReplaceService interface {
 	Replace(context.Context, auth.Session, string, []byte, int, bool, string) (profiles.LibraryReplacement, error)
 }
 
+// mdmProfileFormRevisionService stores a server-rendered form revision or
+// local group copy of a library profile.
+type mdmProfileFormRevisionService interface {
+	SaveFormRevision(context.Context, auth.Session, string, profiles.FormRevisionRequest, string) (profiles.FormRevisionResult, error)
+}
+
 type mdmFileVaultEditorService interface {
 	FileVaultAnomalies(context.Context, auth.Session, string) (profiles.FileVaultAnomalies, error)
 	FileVaultEditorSchema(context.Context, auth.Session, string) (map[string]any, error)
@@ -88,6 +94,7 @@ func MountMDMProfileRoutes(router chi.Router, config MDMProfileRoutesConfig) err
 	router.Method(http.MethodPost, "/api/v1/mdm/profiles", agentOperation{authz.OperationsCreate, routes.upload})
 	router.Method(http.MethodPost, "/api/v1/mdm/profiles/removals", agentOperation{authz.OperationsCreate, routes.remove})
 	router.Method(http.MethodPost, mdmProfileLibraryRevisionsPath, agentOperation{authz.OperationsCreate, routes.replaceLibraryProfile})
+	router.Method(http.MethodPost, mdmProfileLibraryFormRevisionsPath, agentOperation{authz.OperationsCreate, routes.saveLibraryFormRevision})
 	router.Method(http.MethodGet, "/api/v1/mdm/profiles/enrolments/{enrolmentId}", agentOperation{authz.OperationsRead, routes.list})
 	router.Method(http.MethodGet, mdmAssignmentDownloadPath, agentOperation{authz.OperationsRead, routes.downloadAssignment})
 	router.Method(http.MethodGet, mdmProfileDownloadPath, agentOperation{authz.OperationsRead, routes.downloadDelivery})
@@ -129,12 +136,13 @@ func MountMDMProfileRoutes(router chi.Router, config MDMProfileRoutesConfig) err
 }
 
 const (
-	mdmPPPCEditorPath              = "/api/v1/mdm/profile-editors/pppc"
-	mdmProfileLibraryRevisionsPath = "/api/v1/mdm/profiles/library/{profileId}/revisions"
-	rawCompiledProfileCause        = "server-compiled-profile"
-	payloadEnabledCause            = "payload-enabled-not-true"
-	reservedPatcherDomainCause     = "reserved-patcher-domain"
-	reservedPatcherDomainGuidance  = "Use the App Auto-Patch settings in Settings, Third-Party-Patcher instead."
+	mdmPPPCEditorPath                  = "/api/v1/mdm/profile-editors/pppc"
+	mdmProfileLibraryRevisionsPath     = "/api/v1/mdm/profiles/library/{profileId}/revisions"
+	mdmProfileLibraryFormRevisionsPath = "/api/v1/mdm/profiles/library/{profileId}/form-revisions"
+	rawCompiledProfileCause            = "server-compiled-profile"
+	payloadEnabledCause                = "payload-enabled-not-true"
+	reservedPatcherDomainCause         = "reserved-patcher-domain"
+	reservedPatcherDomainGuidance      = "Use the App Auto-Patch settings in Settings, Third-Party-Patcher instead."
 )
 
 type mdmProfileRoutes struct {
@@ -156,6 +164,21 @@ var mdmProfileLibraryRevisionSchema = strictObject{fields: map[string]strictRule
 	"expectedRevision": {kind: strictNumber},
 	"reinstall":        {kind: strictBoolean},
 }, required: required("profile", "expectedRevision", "reinstall")}
+
+var mdmProfileFormRevisionSettingsSchema = strictObject{fields: map[string]strictRule{
+	"displayName":  {kind: strictString},
+	"payloadType":  {kind: strictString},
+	"payloadScope": {kind: strictString},
+	"payload":      {kind: strictJSONObject},
+}, required: required("displayName", "payloadType", "payload")}
+
+var mdmProfileLibraryFormRevisionSchema = strictObject{fields: map[string]strictRule{
+	"expectedRevision": {kind: strictNumber},
+	"settings":         {kind: strictObjectKind, object: mdmProfileFormRevisionSettingsSchema},
+	"reinstall":        {kind: strictBoolean},
+	"groupIds":         {kind: strictStringArray},
+	"copy":             {kind: strictBoolean},
+}, required: required("expectedRevision", "settings", "reinstall", "groupIds", "copy")}
 
 var mdmProfileRemovalSchema = strictObject{fields: map[string]strictRule{
 	"enrolmentId":       {kind: strictString},
@@ -191,8 +214,8 @@ func (routes mdmProfileRoutes) editorSchema(writer http.ResponseWriter, request 
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
-	values := request.URL.Query()
-	if len(values) != 1 || len(values["enrolmentId"]) != 1 || !canonicalUUID(values.Get("enrolmentId")) {
+	enrolmentID, ok := optionalEditorSchemaEnrolmentID(request)
+	if !ok {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -200,12 +223,26 @@ func (routes mdmProfileRoutes) editorSchema(writer http.ResponseWriter, request 
 	if !ok {
 		return
 	}
-	result, err := routes.config.Service.(mdmProfileEditorService).PPPCEditorSchema(request.Context(), session, values.Get("enrolmentId"))
+	result, err := routes.config.Service.(mdmProfileEditorService).PPPCEditorSchema(request.Context(), session, enrolmentID)
 	if err != nil {
 		routes.writeFailure(writer, err)
 		return
 	}
 	writeNoStoreJSON(writer, http.StatusOK, result)
+}
+
+func optionalEditorSchemaEnrolmentID(request *http.Request) (string, bool) {
+	if request.URL.ForceQuery {
+		return "", false
+	}
+	values := request.URL.Query()
+	if len(values) == 0 {
+		return "", true
+	}
+	if len(values) != 1 || len(values["enrolmentId"]) != 1 || !canonicalUUID(values.Get("enrolmentId")) {
+		return "", false
+	}
+	return values.Get("enrolmentId"), true
 }
 
 func (routes mdmProfileRoutes) editorDocument(writer http.ResponseWriter, request *http.Request) {
@@ -219,6 +256,10 @@ func (routes mdmProfileRoutes) editorDocument(writer http.ResponseWriter, reques
 	}
 	result, err := routes.config.Service.(mdmProfileEditorService).GetPPPCEditor(request.Context(), session, chi.URLParam(request, "documentId"))
 	if err != nil {
+		if errors.Is(err, profiles.ErrNotFound) {
+			writeFailure(writer, FailureSet{Resource: err})
+			return
+		}
 		routes.writeFailure(writer, err)
 		return
 	}
@@ -287,7 +328,12 @@ func (routes mdmProfileRoutes) fileVaultAnomalies(w http.ResponseWriter, r *http
 	writeNoStoreJSON(w, http.StatusOK, result)
 }
 func (routes mdmProfileRoutes) fileVaultSchema(w http.ResponseWriter, r *http.Request) {
-	if !routes.validRead(r) || len(r.URL.Query()) != 1 || !canonicalUUID(r.URL.Query().Get("enrolmentId")) {
+	if !routes.validRead(r) {
+		writeFailure(w, FailureSet{Schema: errInvalidRequest})
+		return
+	}
+	enrolmentID, ok := optionalEditorSchemaEnrolmentID(r)
+	if !ok {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -295,7 +341,7 @@ func (routes mdmProfileRoutes) fileVaultSchema(w http.ResponseWriter, r *http.Re
 	if !ok {
 		return
 	}
-	result, err := routes.config.Service.(mdmFileVaultEditorService).FileVaultEditorSchema(r.Context(), session, r.URL.Query().Get("enrolmentId"))
+	result, err := routes.config.Service.(mdmFileVaultEditorService).FileVaultEditorSchema(r.Context(), session, enrolmentID)
 	if err != nil {
 		routes.writeFailure(w, err)
 		return
@@ -313,6 +359,10 @@ func (routes mdmProfileRoutes) fileVaultDocument(w http.ResponseWriter, r *http.
 	}
 	result, err := routes.config.Service.(mdmFileVaultEditorService).GetFileVaultEditor(r.Context(), session, chi.URLParam(r, "documentId"))
 	if err != nil {
+		if errors.Is(err, profiles.ErrNotFound) {
+			writeFailure(w, FailureSet{Resource: err})
+			return
+		}
 		routes.writeFailure(w, err)
 		return
 	}
@@ -474,8 +524,8 @@ func (routes mdmProfileRoutes) systemExtensionsEditorSchema(writer http.Response
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
-	values := request.URL.Query()
-	if len(values) != 1 || len(values["enrolmentId"]) != 1 || !canonicalUUID(values.Get("enrolmentId")) {
+	enrolmentID, ok := optionalEditorSchemaEnrolmentID(request)
+	if !ok {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -483,7 +533,7 @@ func (routes mdmProfileRoutes) systemExtensionsEditorSchema(writer http.Response
 	if !ok {
 		return
 	}
-	result, err := routes.config.Service.(mdmSystemExtensionsEditorService).SystemExtensionsEditorSchema(request.Context(), session, values.Get("enrolmentId"))
+	result, err := routes.config.Service.(mdmSystemExtensionsEditorService).SystemExtensionsEditorSchema(request.Context(), session, enrolmentID)
 	if err != nil {
 		routes.writeFailure(writer, err)
 		return
@@ -502,6 +552,10 @@ func (routes mdmProfileRoutes) systemExtensionsEditorDocument(writer http.Respon
 	}
 	result, err := routes.config.Service.(mdmSystemExtensionsEditorService).GetSystemExtensionsEditor(request.Context(), session, chi.URLParam(request, "documentId"))
 	if err != nil {
+		if errors.Is(err, profiles.ErrNotFound) {
+			writeFailure(writer, FailureSet{Resource: err})
+			return
+		}
 		routes.writeFailure(writer, err)
 		return
 	}
@@ -708,6 +762,93 @@ func (routes mdmProfileRoutes) replaceLibraryProfile(writer http.ResponseWriter,
 		return
 	}
 	result, err := replacer.Replace(request.Context(), session, profileID, raw, expected, string(fields["reinstall"]) == "true", key)
+	switch {
+	case errors.Is(err, profiles.ErrNotFound):
+		writeNoStoreJSON(writer, http.StatusNotFound, map[string]string{"error": "not-found"})
+		return
+	case err != nil:
+		routes.writeFailure(writer, err)
+		return
+	}
+	writeNoStoreJSON(writer, http.StatusCreated, result)
+}
+
+// saveLibraryFormRevision renders validated settings on the server and saves
+// either a new revision of a local form profile or a distinct copy assigned to
+// the caller's authorised named groups.
+func (routes mdmProfileRoutes) saveLibraryFormRevision(writer http.ResponseWriter, request *http.Request) {
+	profileID := chi.URLParam(request, "profileId")
+	key, keyOK := exactNonEmptyVisibleHeader(request, "Idempotency-Key")
+	if !routes.validMutation(request) || !canonicalUUID(profileID) || !keyOK || !adminapi.MDMIdempotencyKeyLengthOK(len(key)) {
+		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
+		return
+	}
+	session, ok := routes.browser.authorizeRequest(writer, request)
+	if !ok {
+		return
+	}
+	saver, ok := routes.config.Service.(mdmProfileFormRevisionService)
+	if !ok {
+		writeFailure(writer, FailureSet{Dependency: errors.New("profile form revision unavailable")})
+		return
+	}
+	fields, ok := routes.browser.strictBody(writer, request, mdmProfileLibraryFormRevisionSchema)
+	if !ok {
+		return
+	}
+	var expected int
+	if json.Unmarshal(fields["expectedRevision"], &expected) != nil || expected < 0 {
+		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
+		return
+	}
+	settingsFields, err := decodeStrictObject(fields["settings"], mdmProfileFormRevisionSettingsSchema)
+	if err != nil {
+		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
+		return
+	}
+	displayName, nameOK := decodeJSONString(settingsFields["displayName"])
+	payloadType, typeOK := decodeJSONString(settingsFields["payloadType"])
+	payloadScope := ""
+	if rawScope, hasScope := settingsFields["payloadScope"]; hasScope {
+		var scopeOK bool
+		payloadScope, scopeOK = decodeJSONString(rawScope)
+		if !scopeOK {
+			writeFailure(writer, FailureSet{Schema: errInvalidRequest})
+			return
+		}
+	}
+	if !nameOK || !typeOK || !validMDMDeclarationPayloadJSON(settingsFields["payload"]) {
+		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
+		return
+	}
+	var groupIDs []string
+	if json.Unmarshal(fields["groupIds"], &groupIDs) != nil {
+		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
+		return
+	}
+	for _, id := range groupIDs {
+		if !canonicalUUID(id) {
+			writeFailure(writer, FailureSet{Schema: errInvalidRequest})
+			return
+		}
+	}
+	input := profiles.FormRevisionRequest{
+		ExpectedRevision: expected,
+		Settings: profiles.FormRevisionSettings{
+			DisplayName:  displayName,
+			PayloadType:  payloadType,
+			PayloadScope: payloadScope,
+			Payload:      append([]byte(nil), settingsFields["payload"]...),
+		},
+		Reinstall: string(fields["reinstall"]) == "true",
+		GroupIDs:  groupIDs,
+		Copy:      string(fields["copy"]) == "true",
+	}
+	if !input.Copy && input.ExpectedRevision < 1 {
+		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
+		return
+	}
+	result, err := saver.SaveFormRevision(request.Context(), session, profileID, input, key)
 	switch {
 	case errors.Is(err, profiles.ErrNotFound):
 		writeNoStoreJSON(writer, http.StatusNotFound, map[string]string{"error": "not-found"})

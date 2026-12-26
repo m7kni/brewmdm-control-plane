@@ -242,7 +242,7 @@ func TestPostureMacOSCurrencyWithUnreadableStatusIsAnEvaluationError(t *testing.
 	}
 }
 
-func TestPostureMacOSUpdateDelayIsAnOwnerOnlyBoundedAuditedValueFreeSetting(t *testing.T) {
+func TestPostureMacOSUpdateDelayRequiresFreshFleetOperationsCreateAndIsBoundedAuditedValueFree(t *testing.T) {
 	t.Parallel()
 	p := startPosture(t)
 	ctx := context.Background()
@@ -254,11 +254,17 @@ func TestPostureMacOSUpdateDelayIsAnOwnerOnlyBoundedAuditedValueFreeSetting(t *t
 	if got := view.MacOSUpdateDelay; got.DelayDays != nil || got.ChangedBy != nil || got.ChangedAt != nil || got.MaximumDays != maximum {
 		t.Fatalf("initial setting = %+v", got)
 	}
-	if _, err := p.service.SetMacOSUpdateDelay(ctx, p.reader, 7); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("operator set = %v", err)
+	// Issue #93 AC2: update delay requires fresh fleet-wide operations.create.
+	if _, err := p.service.SetMacOSUpdateDelay(ctx, p.session("auditor"), 7); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("auditor set = %v", err)
 	}
-	if _, err := p.service.SetMacOSUpdateDelay(ctx, p.session("admin"), 7); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("Admin set = %v", err)
+	staleOperator := p.session("operator")
+	p.exec(`UPDATE sessions SET fresh_at = clock_timestamp() - interval '2 hours' WHERE id = $1`, staleOperator.ID)
+	if _, err := p.service.SetMacOSUpdateDelay(ctx, staleOperator, 7); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("stale operator set = %v", err)
+	}
+	if _, err := p.service.SetMacOSUpdateDelay(ctx, p.scopedOperator(), 7); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("scoped operator set = %v", err)
 	}
 	for _, days := range []int{-1, maximum + 1, 1 << 30} {
 		if _, err := p.service.SetMacOSUpdateDelay(ctx, p.owner, days); !errors.Is(err, ErrInvalidInput) {
@@ -268,17 +274,18 @@ func TestPostureMacOSUpdateDelayIsAnOwnerOnlyBoundedAuditedValueFreeSetting(t *t
 	if n := p.count(`SELECT count(*) FROM audit_events WHERE event_type = 'posture.macos-update-delay.set'`) + p.count(`SELECT count(*) FROM posture_macos_update_settings WHERE delay_days IS NOT NULL`); n != 0 {
 		t.Fatalf("refused sets wrote %d rows", n)
 	}
-	result, err := p.service.SetMacOSUpdateDelay(ctx, p.owner, 7)
-	if err != nil || result.DelayDays == nil || *result.DelayDays != 7 || result.ChangedBy == nil || *result.ChangedBy != p.owner.UserID || result.ChangedAt == nil || result.MaximumDays != maximum {
-		t.Fatalf("set 7 = %+v, %v", result, err)
+	result, err := p.service.SetMacOSUpdateDelay(ctx, p.reader, 7)
+	if err != nil || result.DelayDays == nil || *result.DelayDays != 7 || result.ChangedBy == nil || *result.ChangedBy != p.reader.UserID || result.ChangedAt == nil || result.MaximumDays != maximum {
+		t.Fatalf("operator set 7 = %+v, %v", result, err)
 	}
 	if _, err := p.service.SetMacOSUpdateDelay(ctx, p.owner, 7); !errors.Is(err, ErrConflict) {
 		t.Fatalf("repeat = %v", err)
 	}
-	for _, days := range []int{0, maximum} {
-		if _, err := p.service.SetMacOSUpdateDelay(ctx, p.owner, days); err != nil {
-			t.Fatalf("delay %d: %v", days, err)
-		}
+	if _, err := p.service.SetMacOSUpdateDelay(ctx, p.session("admin"), 0); err != nil {
+		t.Fatalf("admin delay 0: %v", err)
+	}
+	if _, err := p.service.SetMacOSUpdateDelay(ctx, p.owner, maximum); err != nil {
+		t.Fatalf("owner delay %d: %v", maximum, err)
 	}
 	if n := p.count(`SELECT count(*) FROM audit_events WHERE event_type = 'posture.macos-update-delay.set'`); n != 3 {
 		t.Fatalf("audited changes = %d, want 3", n)
@@ -289,10 +296,10 @@ func TestPostureMacOSUpdateDelayIsAnOwnerOnlyBoundedAuditedValueFreeSetting(t *t
 	}
 	var actor, data string
 	var subjectSet bool
-	if err := p.h.MigrationPool().QueryRow(ctx, `SELECT actor_user_id::text, subject_id IS NOT NULL, data::text FROM audit_events WHERE event_type = 'posture.macos-update-delay.set' ORDER BY id LIMIT 1`).Scan(&actor, &subjectSet, &data); err != nil {
+	if err := p.h.MigrationPool().QueryRow(ctx, `SELECT actor_user_id::text, subject_id IS NOT NULL, data::text FROM audit_events WHERE event_type = 'posture.macos-update-delay.set' AND actor_user_id = $1 LIMIT 1`, p.reader.UserID).Scan(&actor, &subjectSet, &data); err != nil {
 		t.Fatal(err)
 	}
-	if actor != p.owner.UserID || subjectSet || data != `{"schemaVersion": 1}` {
+	if actor != p.reader.UserID || subjectSet || data != `{"schemaVersion": 1}` {
 		t.Fatalf("delay audit = actor %s subject %v data %s", actor, subjectSet, data)
 	}
 }

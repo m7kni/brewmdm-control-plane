@@ -48,9 +48,15 @@ Homebrew taps), device secret reveals (`device-secrets.reveal`, requiring
 follow device scope while FileVault recovery key reveal remains fleet-wide),
 pending MDM command cancellation (`device.commands.cancel`, requiring
 `fleet.read`), and diagnostics level changes (`diagnostics.manage`, requiring
-`fleet.read`; fleet defaults remain global). Profile imports, protected profile
-replacements, reusable data files, and code-bearing declarations stay reserved
-to Owners and Admins. Attaching scripts to a catalogue package requires both
+`fleet.read`; fleet defaults remain global). Operators and other callers with
+`operations.create` can author and restore settings-form profiles (including
+typed custom preferences, privacy preferences, system extensions, FileVault
+and FileVault rotation schedules) within their authorised scope, and fleet-wide
+callers with `operations.create` can set the iOS and macOS update delays with
+recent confirmation. Raw profile imports, custom uploads, protected profile
+replacements and custom restores stay reserved to fleet-wide Owners and Admins
+with `software.manage`, alongside reusable data files and code-bearing
+declarations. Attaching scripts to a catalogue package requires both
 `software.manage` and `scripts.manage`. Referenced custom roles can be renamed
 but their capabilities remain immutable while in use.
 
@@ -92,6 +98,16 @@ identify the targets outside the action scope.
 For a group-limited API caller, `GET /api/v1/custom-attributes` requires the
 sole query parameter `deviceId` with a canonical device UUID. The unfiltered
 collection remains fleet-wide.
+
+Scoped profile reads show only profiles, revisions and saved editor documents
+assigned to at least one visible device, hiding unrelated group names, drafts
+and other revisions while keeping static form schemas and configuration type
+catalogues readable whenever the caller holds the matching read capability.
+In-place edits to a library profile require every current and proposed
+assignment to target named groups covered by the caller's editing assignment;
+shared, unassigned or fleet-wide items require fleet-wide editing rights, or a
+scoped caller can use **Save as a new item for my groups** to create a separate
+identifier assigned only to their authorised groups.
 
 Dynamic groups whose rules depend on device-reported facts, directly or through
 another group, display a warning in the group rule editor and in the scope

@@ -17,7 +17,7 @@ export interface SystemExtensionsEditorField {
 export interface SystemExtensionsEditorSchema {
   readonly appleRevision: string
   readonly payloadType: string
-  readonly target: {
+  readonly target?: {
     readonly OS: string
     readonly OSVersion: string
     readonly Channel: string

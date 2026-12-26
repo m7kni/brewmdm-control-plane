@@ -104,6 +104,9 @@ func (a *Authoring) PreviewStandingMobile(ctx context.Context, session auth.Sess
 		if err := checkStandingExclusionGroups(ctx, tx, session, exclusions, false); err != nil {
 			return err
 		}
+		if err := requireLayerScopeTx(ctx, tx, session, "all-devices", uuid.Nil, uuid.Nil, exclusions); err != nil {
+			return err
+		}
 		raw, err := a.readStandingLibraryProfile(ctx, tx, profile)
 		if err != nil {
 			return err

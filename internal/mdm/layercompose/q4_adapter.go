@@ -35,6 +35,17 @@ func q4AssignmentID(enrolment uuid.UUID, identifier string) uuid.UUID {
 }
 
 func (a *Authoring) UpsertProfile(ctx context.Context, session auth.Session, enrolmentID string, raw []byte, source, key, fingerprintExtra string, finish func(pgx.Tx, profiles.Delivery, bool) error) (profiles.Delivery, error) {
+	return a.upsertProfile(ctx, session, enrolmentID, raw, source, key, fingerprintExtra, false, finish)
+}
+
+// UpsertCustomPreference persists a server-validated typed custom preference
+// profile on operations.create without broadening FromSettingsForm for raw
+// profile uploads.
+func (a *Authoring) UpsertCustomPreference(ctx context.Context, session auth.Session, enrolmentID string, raw []byte, key string) (profiles.Delivery, error) {
+	return a.upsertProfile(ctx, session, enrolmentID, raw, "raw_upload", key, "", true, nil)
+}
+
+func (a *Authoring) upsertProfile(ctx context.Context, session auth.Session, enrolmentID string, raw []byte, source, key, fingerprintExtra string, typedCustomPreference bool, finish func(pgx.Tx, profiles.Delivery, bool) error) (profiles.Delivery, error) {
 	var result profiles.Delivery
 	enrolment, err := canonicalid.Read(enrolmentID)
 	if a == nil || a.pool == nil || a.validator == nil || err != nil || !validKey(key) || (source != "raw_upload" && source != "editor_pppc" && source != "editor_filevault" && source != "editor_sysext") || len(raw) == 0 {
@@ -71,8 +82,10 @@ func (a *Authoring) UpsertProfile(ctx context.Context, session auth.Session, enr
 	if err != nil {
 		return result, profiles.ErrInvalidDelivery
 	}
-	// A restored backup is a file, whatever it holds.
-	custom := source == "raw_upload" && (fingerprintExtra == "restore-backup" || !profiles.FromSettingsForm(raw))
+	// Raw saves and restores follow FromSettingsForm regardless of origin.
+	// Typed custom preferences stay on operations.create through their own
+	// validated server path.
+	custom := source == "raw_upload" && !typedCustomPreference && !profiles.FromSettingsForm(raw)
 	requireUpload := func(tx pgx.Tx) error {
 		if custom {
 			return profiles.RequireCustomProfileAuthority(ctx, tx, session)
@@ -113,7 +126,7 @@ func (a *Authoring) UpsertProfile(ctx context.Context, session auth.Session, enr
 			}
 		}
 		if source == "editor_filevault" {
-			if err := requireFileVaultEditorAuthor(ctx, tx, session, actor, sessionID); err != nil {
+			if err := requireFileVaultEditorAuthor(ctx, tx, session); err != nil {
 				return profileAdapterError(err)
 			}
 			if err := guardFileVaultSingletonTx(ctx, tx, enrolment, q4AssignmentID(enrolment, profile.ProfileIdentifier)); err != nil {
@@ -209,9 +222,20 @@ WHERE enrolment.id=$1 AND enrolment.enabled AND NOT enrolment.checked_out FOR UP
 			return profileAdapterError(err)
 		}
 		if source == "raw_upload" && !custom {
-			if err := profiles.RequireReplaceAuthority(ctx, tx, session, profile.ProfileIdentifier); err != nil {
+			if typedCustomPreference {
+				if err := profiles.RequireReplaceAuthorityForCustomPreference(ctx, tx, session, profile.ProfileIdentifier); err != nil {
+					return err
+				}
+			} else if err := profiles.RequireReplaceAuthority(ctx, tx, session, profile.ProfileIdentifier); err != nil {
 				return err
 			}
+		} else {
+			if err := profiles.LockLibraryIdentifier(ctx, tx, profile.ProfileIdentifier); err != nil {
+				return err
+			}
+		}
+		if err := profiles.RequireLocalDeviceProfileEditAuthorityTx(ctx, tx, session, profile.ProfileIdentifier, enrolment); err != nil {
+			return err
 		}
 		if current > 0 {
 			// Only a receipt replay can reuse a restore destination. An
@@ -732,8 +756,8 @@ func (a *Authoring) ExcludeFileVault(ctx context.Context, session auth.Session, 
 	}
 	err = store.WithTx(ctx, a.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		// FileVault exclusion uses the same authority-before-target prefix; the
-		// repeated Owner check below must still observe expiry during a wait.
-		if err := requireFileVaultEditorAuthor(ctx, tx, session, actor, sessionID); err != nil {
+		// repeated confirmation check must still observe expiry during a wait.
+		if err := requireFileVaultEditorAuthor(ctx, tx, session); err != nil {
 			return profileAdapterError(err)
 		}
 		if _, err := mdm.LockTargetMutationScope(ctx, tx, mdm.TargetMutationPlan{EnrolmentIDs: []uuid.UUID{enrolment}}); errors.Is(err, pgx.ErrNoRows) {
@@ -741,7 +765,7 @@ func (a *Authoring) ExcludeFileVault(ctx context.Context, session auth.Session, 
 		} else if err != nil {
 			return err
 		}
-		if err := requireFileVaultEditorAuthor(ctx, tx, session, actor, sessionID); err != nil {
+		if err := requireFileVaultEditorAuthor(ctx, tx, session); err != nil {
 			return err
 		}
 		if err := profiles.RequireAssignmentScope(ctx, tx, session, enrolment); err != nil {
@@ -840,10 +864,7 @@ func (a *Authoring) ExcludeFileVault(ctx context.Context, session auth.Session, 
 	return result, profileAdapterError(err)
 }
 
-func requireFileVaultEditorAuthor(ctx context.Context, tx pgx.Tx, session auth.Session, actor, sid uuid.UUID) error {
-	if session.AgentGrant == nil {
-		return requireFileVaultOwnerTx(ctx, tx, actor, sid)
-	}
+func requireFileVaultEditorAuthor(ctx context.Context, tx pgx.Tx, session auth.Session) error {
 	err := filevault.RequireEditorOwner(ctx, tx, session)
 	if errors.Is(err, auth.ErrSessionUnavailable) {
 		return ErrForbidden

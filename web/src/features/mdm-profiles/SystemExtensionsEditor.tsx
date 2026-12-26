@@ -49,7 +49,7 @@ export interface SystemExtensionsEditorSaveRequest {
 // This component does not invent routes, CSRF handling or save authority.
 export interface SystemExtensionsEditorAPI {
   readonly schema: (
-    enrolmentId: string,
+    enrolmentId?: string,
   ) => Promise<SystemExtensionsEditorSchema>
   readonly document: (
     documentId: string,
@@ -126,16 +126,18 @@ export function SystemExtensionsEditor({
     }
   }, [])
   const load = useCallback(async () => {
-    if (!live.current || !enrolmentId || inFlight.current) return
+    if (!live.current || inFlight.current) return
+    const targetId = enrolmentId.trim()
+    if (documentId && !targetId) return
     working(true)
     errorCallback.current('')
     try {
       const [schema, current] = await Promise.all([
-        api.schema(enrolmentId),
+        api.schema(targetId || undefined),
         documentId ? api.document(documentId) : Promise.resolve(null),
       ])
       if (!live.current) return
-      if (current && current.enrolmentId !== enrolmentId)
+      if (current && targetId !== '' && current.enrolmentId !== targetId)
         throw ConsoleAPIError.invalidResponse()
       setDescriptor(schema)
       setDocument(current)
@@ -197,6 +199,7 @@ export function SystemExtensionsEditor({
       disabled ||
       inFlight.current ||
       !dirty ||
+      !enrolmentId.trim() ||
       !name.trim() ||
       !identifier.trim() ||
       mapped.errors.length
@@ -271,7 +274,7 @@ export function SystemExtensionsEditor({
       {!descriptor ? (
         <Button
           variant="secondary"
-          disabled={locked || !enrolmentId}
+          disabled={locked || (Boolean(documentId) && !enrolmentId)}
           onClick={() => void load()}
         >
           Load system extensions editor
@@ -280,8 +283,15 @@ export function SystemExtensionsEditor({
         <>
           <p>
             Apple schema revision: <code>{descriptor.appleRevision}</code>.
-            Target: {descriptor.target.OS} {descriptor.target.OSVersion},{' '}
-            {descriptor.target.Channel} channel.
+            {descriptor.target ? (
+              <>
+                {' '}
+                Target: {descriptor.target.OS} {descriptor.target.OSVersion},{' '}
+                {descriptor.target.Channel} channel.
+              </>
+            ) : (
+              ' Choose a device enrolment before saving.'
+            )}
           </p>
           <Field id="sysext-display-name" label="Profile name">
             <input
@@ -452,9 +462,15 @@ export function SystemExtensionsEditor({
             disabled={
               locked ||
               !dirty ||
+              !enrolmentId.trim() ||
               !name.trim() ||
               !identifier.trim() ||
               mapped.errors.length > 0
+            }
+            disabledReason={
+              !enrolmentId.trim()
+                ? 'Choose a device enrolment to save this policy.'
+                : undefined
             }
             onClick={() => void save()}
           >

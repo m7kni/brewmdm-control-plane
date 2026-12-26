@@ -82,14 +82,39 @@ type Plan struct {
 	Target  Target
 }
 
-// scopedLists are the device and permitted-group collections whose queries
-// filter to the scope themselves, so search and export through them are
-// filtered too.
+// scopedLists are the device, group, builder and profile routes whose
+// services enforce scope or static-definition admission inside their own
+// database transactions (see WithNarrowed).
 var scopedLists = map[string]bool{
-	"GET /api/v1/devices":                                 true,
-	"GET /api/v1/mdm/enrolments":                          true,
-	"GET /api/v1/mdm/apps-catalogue/removals/{removalId}": true,
-	"GET /api/v1/device-groups":                           true,
+	"GET /api/v1/devices":                                                                        true,
+	"GET /api/v1/mdm/enrolments":                                                                 true,
+	"GET /api/v1/mdm/apps-catalogue/removals/{removalId}":                                        true,
+	"GET /api/v1/device-groups":                                                                  true,
+	"GET /api/v1/mdm/builder/types":                                                              true,
+	"GET /api/v1/mdm/builder/types/{family}/{schema}":                                            true,
+	"GET /api/v1/mdm/builder/library":                                                            true,
+	"POST /api/v1/mdm/builder/library/search":                                                    true,
+	"GET /api/v1/mdm/builder/profiles/{profileId}/revisions":                                     true,
+	"GET /api/v1/mdm/profile-targets/{profileId}":                                                true,
+	"GET /api/v1/mdm/layer-assignments":                                                          true,
+	"GET /api/v1/mdm/layer-assignments/{assignmentId}":                                           true,
+	"GET /api/v1/mdm/layer-assignments/{assignmentId}/members":                                   true,
+	"POST /api/v1/mdm/layer-assignments":                                                         true,
+	"POST /api/v1/mdm/layer-assignments/group-preview":                                           true,
+	"POST /api/v1/mdm/layer-assignments/mobile-preview":                                          true,
+	"POST /api/v1/mdm/layer-assignments/{assignmentId}/revisions":                                true,
+	"GET /api/v1/mdm/profile-editors/filevault/schema":                                           true,
+	"GET /api/v1/mdm/profile-editors/filevault/{documentId}":                                     true,
+	"PUT /api/v1/mdm/profile-editors/filevault/{documentId}/rotation-schedule":                   true,
+	"GET /api/v1/mdm/profile-editors/pppc/schema":                                                true,
+	"GET /api/v1/mdm/profile-editors/pppc/{documentId}":                                          true,
+	"GET /api/v1/mdm/profile-editors/sysext/schema":                                              true,
+	"GET /api/v1/mdm/profile-editors/sysext/{documentId}":                                        true,
+	"GET /api/v1/mdm/profiles/revisions/{profileId}/mobileconfig":                                true,
+	"GET /api/v1/mdm/profile-editors/pppc/{documentId}/revisions/{revisionId}/mobileconfig":      true,
+	"GET /api/v1/mdm/profile-editors/filevault/{documentId}/revisions/{revisionId}/mobileconfig": true,
+	"GET /api/v1/mdm/profile-editors/sysext/{documentId}/revisions/{revisionId}/mobileconfig":    true,
+	"POST /api/v1/mdm/profiles/library/{profileId}/form-revisions":                               true,
 }
 
 // scopedGroupReads are read-only group summary routes keyed by {groupId}.
@@ -155,6 +180,11 @@ var bodyTargetedActions = map[string]bodyTargetMode{
 	"POST /api/v1/commands":                                     bodyEndpointsOrGroupRevision,
 	"POST /api/v1/mdm/inventory-queries":                        bodyEnrolmentID,
 	"POST /api/v1/mdm/package-catalogue/items/{itemId}/install": bodyEnrolmentID,
+	"POST /api/v1/mdm/profiles":                                 bodyEnrolmentID,
+	"POST /api/v1/mdm/profile-editors/custom-preferences":       bodyEnrolmentID,
+	"POST /api/v1/mdm/profile-editors/filevault":                bodyEnrolmentID,
+	"POST /api/v1/mdm/profile-editors/pppc":                     bodyEnrolmentID,
+	"POST /api/v1/mdm/profile-editors/sysext":                   bodyEnrolmentID,
 	"POST /api/v1/mdm/apps-catalogue/removals":                  bodyAppRemovalTarget,
 	"PUT /api/v1/custom-attributes/values":                      bodyCustomAttributeTarget,
 }

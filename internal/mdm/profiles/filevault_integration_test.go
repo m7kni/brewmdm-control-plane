@@ -118,9 +118,11 @@ func testFileVaultEditorCertificate(t *testing.T, migrated bool) {
 	if ref != first.Document.CertificateUUID {
 		t.Fatalf("escrow reference %q != %q", ref, first.Document.CertificateUUID)
 	}
-	operator := seedProfileOwnerWithRole(ctx, t, h, "operator")
-	if _, err = service.SaveFileVaultEditor(ctx, operator, request, "filevault-operator-denied"); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("operator save = %v", err)
+	// Issue #93 AC1/AC2: FileVault editor requires fresh operations.create; an
+	// Auditor is refused while an Operator with fresh confirmation is allowed.
+	auditor := seedProfileOwnerWithRole(ctx, t, h, "auditor")
+	if _, err = service.SaveFileVaultEditor(ctx, auditor, request, "filevault-auditor-denied"); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("auditor save = %v", err)
 	}
 	if _, err = h.AdminPool().Exec(ctx, `UPDATE sessions SET fresh_at=clock_timestamp()-interval '6 minutes' WHERE id=$1`, owner.ID); err != nil {
 		t.Fatal(err)

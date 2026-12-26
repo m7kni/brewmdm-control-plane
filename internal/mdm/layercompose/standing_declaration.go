@@ -59,6 +59,9 @@ func (a *Authoring) CreateStandingDeclaration(ctx context.Context, session auth.
 		if err := requireAuthor(ctx, tx, session, actor, sessionID); err != nil {
 			return err
 		}
+		if err := requireLayerScopeTx(ctx, tx, session, "all-devices", uuid.Nil, uuid.Nil, input.ExcludeGroupIDs); err != nil {
+			return err
+		}
 		if err := lockDigest(ctx, tx, digest); err != nil {
 			return err
 		}
@@ -125,6 +128,9 @@ func (a *Authoring) retractStandingDeclarationTx(ctx context.Context, tx pgx.Tx,
 		return AssignmentRevision{}, err
 	}
 	if err := requireAuthor(ctx, tx, session, actor, sessionID); err != nil {
+		return AssignmentRevision{}, err
+	}
+	if err := requireLayerScopeTx(ctx, tx, session, "all-devices", uuid.Nil, uuid.Nil, nil); err != nil {
 		return AssignmentRevision{}, err
 	}
 	if err := lockDigest(ctx, tx, digest); err != nil {

@@ -24,11 +24,12 @@ type FileVaultRotationSchedule struct {
 }
 
 // SetFileVaultRotationSchedule sets or clears the rotation interval, in whole
-// months bounded by the limits file, of one FileVault document. Only a fresh
-// native Owner may, re-proved before commit, because the server then rotates
-// the document's devices' keys on its own. An exclusion document carries no
-// schedule. Setting the interval it already has writes nothing; every change
-// writes one value-free mdm.filevault.rotation-schedule-set fact.
+// months bounded by the limits file, of one FileVault document. It requires
+// fresh operations.create authority covering the document's target, re-proved
+// before commit, because the server then rotates the document's devices' keys
+// on its own. An exclusion document carries no schedule. Setting the interval
+// it already has writes nothing; every change writes one value-free
+// mdm.filevault.rotation-schedule-set fact.
 func (service *Service) SetFileVaultRotationSchedule(ctx context.Context, session auth.Session, documentID string, months *int) (FileVaultRotationSchedule, error) {
 	store, ok := service.store.(*PostgresStore)
 	if !ok || !canonicalUUID(documentID) {
@@ -49,16 +50,55 @@ func (service *Service) SetFileVaultRotationSchedule(ctx context.Context, sessio
 	document := mustUUID(documentID)
 	result := FileVaultRotationSchedule{DocumentID: documentID}
 	err = storepkg.WithTx(ctx, store.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
-		if err := requireFreshFileVaultOwnerTx(ctx, tx, owner, sessionID); err != nil {
+		if err := requireFreshFileVaultScheduleAuthorityTx(ctx, tx, session, owner, sessionID); err != nil {
 			return err
 		}
-		var mode string
-		err := tx.QueryRow(ctx, `SELECT COALESCE(r.canonical_payload->>'mode','') FROM mdm_profile_documents d JOIN mdm_profile_document_revisions r ON r.id=d.current_revision_id AND r.document_id=d.id WHERE d.id=$1 AND d.editor_kind='filevault' FOR UPDATE OF d`, document).Scan(&mode)
+		var mode, identifier string
+		var enrolmentID uuid.UUID
+		err := tx.QueryRow(ctx, `SELECT COALESCE(r.canonical_payload->>'mode',''), d.enrolment_id, d.profile_identifier FROM mdm_profile_documents d JOIN mdm_profile_document_revisions r ON r.id=d.current_revision_id AND r.document_id=d.id WHERE d.id=$1 AND d.editor_kind='filevault' FOR UPDATE OF d`, document).Scan(&mode, &enrolmentID, &identifier)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
 		if err != nil {
 			return err
+		}
+		now, err := storepkg.DatabaseNow(ctx, tx)
+		if err != nil {
+			return err
+		}
+		actor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.OperationsCreate, auth.LockNone)
+		if errors.Is(err, auth.ErrSessionUnavailable) {
+			return ErrForbidden
+		}
+		if err != nil {
+			return err
+		}
+		op := auth.OperationFor("mdm.filevault.rotation-schedule.set", authz.OperationsCreate)
+		qualified, err := auth.QualifyForList(ctx, tx, actor, op)
+		if errors.Is(err, auth.ErrSessionUnavailable) {
+			return ErrForbidden
+		}
+		if err != nil {
+			return err
+		}
+		restricted, err := auth.AccessRestricted(ctx, tx, actor, qualified)
+		if err != nil {
+			return err
+		}
+		if restricted {
+			visible, err := DocumentVisibleTx(ctx, tx, actor.Principal.UserID, qualified, document)
+			if err != nil {
+				return err
+			}
+			if !visible {
+				return ErrNotFound
+			}
+			if err := LockLibraryIdentifier(ctx, tx, identifier); err != nil {
+				return err
+			}
+			if err := RequireLocalDeviceProfileEditAuthorityTx(ctx, tx, session, identifier, enrolmentID); err != nil {
+				return err
+			}
 		}
 		if months != nil && mode == "exclude" {
 			return ErrConflict
@@ -70,9 +110,9 @@ func (service *Service) SetFileVaultRotationSchedule(ctx context.Context, sessio
 		}
 		result.IntervalMonths = months
 		if (current == nil && months == nil) || (current != nil && months != nil && *current == *months) {
-			return requireFreshFileVaultOwnerTx(ctx, tx, owner, sessionID)
+			return requireFreshFileVaultScheduleAuthorityTx(ctx, tx, session, owner, sessionID)
 		}
-		now, err := storepkg.DatabaseNow(ctx, tx)
+		now, err = storepkg.DatabaseNow(ctx, tx)
 		if err != nil {
 			return err
 		}
@@ -94,7 +134,7 @@ func (service *Service) SetFileVaultRotationSchedule(ctx context.Context, sessio
 			return err
 		}
 		// Row locks may outlast the freshness window: re-prove before commit.
-		return requireFreshFileVaultOwnerTx(ctx, tx, owner, sessionID)
+		return requireFreshFileVaultScheduleAuthorityTx(ctx, tx, session, owner, sessionID)
 	})
 	if err != nil {
 		return FileVaultRotationSchedule{}, err
@@ -102,9 +142,9 @@ func (service *Service) SetFileVaultRotationSchedule(ctx context.Context, sessio
 	return result, nil
 }
 
-func requireFreshFileVaultOwnerTx(ctx context.Context, tx pgx.Tx, owner, session uuid.UUID) error {
-	if session == uuid.Nil {
-		err := auth.RequireAgentOwnerOperation(ctx, tx, owner, authz.OperationsCreate, false)
+func requireFreshFileVaultScheduleAuthorityTx(ctx context.Context, tx pgx.Tx, session auth.Session, owner, sid uuid.UUID) error {
+	if session.AgentGrant != nil {
+		err := auth.RequireAgentGrant(ctx, tx, session, authz.OperationsCreate, true)
 		if errors.Is(err, auth.ErrSessionUnavailable) {
 			return ErrForbidden
 		}
@@ -114,7 +154,7 @@ func requireFreshFileVaultOwnerTx(ctx context.Context, tx pgx.Tx, owner, session
 	if err != nil {
 		return err
 	}
-	if auth.RequireFreshNativeOwnerSession(ctx, tx, owner, session, now) != nil {
+	if auth.RequireFreshSessionCapability(ctx, tx, owner, sid, now, authz.OperationsCreate) != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return ctxErr
 		}
