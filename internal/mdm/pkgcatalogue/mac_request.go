@@ -468,12 +468,15 @@ func (p *requestProgress) next(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	fetchDeadline, _ := ctx.Deadline()
 	var checked *macDeliveryOutcome
 	if len(p.steps) > 0 && p.steps[0].reason == "" {
 		open := &p.steps[0]
 		if !open.issued {
-			outcome, err := p.r.checkDelivery(ctx, p.tx, p.sent != nil, fetchDeadline)
+			expires := p.r.scriptDeadline(open.stage, p.sent)
+			if expires.IsZero() {
+				return MacRequestChanged, nil
+			}
+			outcome, err := p.r.checkDelivery(ctx, p.tx, p.sent != nil, expires)
 			if err != nil {
 				return "", err
 			}
@@ -585,10 +588,29 @@ func askAllowed(ctx context.Context, tx pgx.Tx, item catalogueItem, r macRequest
 	return observation.OfferCovers(ctx, tx, r.offer.Bytes, r.device, r.enrolment)
 }
 
+// scriptDeadline recovers the same window that runScript used when it queued
+// the step. Requeueing an uncollected script never starts another window.
+func (r macRequest) scriptDeadline(stage string, sent *appinstall.DeliveryStatus) time.Time {
+	if stage != StagePostInstall {
+		return r.createdAt.Add(requestWindow)
+	}
+	if sent == nil {
+		return time.Time{}
+	}
+	outcome, at := attemptOutcome(*sent, nil)
+	if outcome != "verified" && outcome != "not-verified" {
+		return time.Time{}
+	}
+	if at != nil {
+		return at.Add(requestWindow)
+	}
+	return sent.Queued.At.Add(requestWindow)
+}
+
 // stepAllowed adds the Mac that would run the script, which must still be the one that
 // was asked, on the same enrolment, and runs the shared non-blocking handoff check
 // for personal requests.
-func (r macRequest) stepAllowed(ctx context.Context, tx pgx.Tx, item catalogueItem, sent bool, deadline time.Time) (bool, error) {
+func (r macRequest) stepAllowed(ctx context.Context, tx pgx.Tx, item catalogueItem, sent bool, expires time.Time) (bool, error) {
 	mac, err := observation.ReadReportingDevice(ctx, tx, r.enrolment)
 	if err != nil || mac.ID != r.device {
 		return false, err
@@ -596,7 +618,7 @@ func (r macRequest) stepAllowed(ctx context.Context, tx pgx.Tx, item catalogueIt
 	if allowed, err := askAllowed(ctx, tx, item, r, sent); err != nil || !allowed {
 		return false, err
 	}
-	outcome, err := r.checkDelivery(ctx, tx, sent, deadline)
+	outcome, err := r.checkDelivery(ctx, tx, sent, expires)
 	if err != nil {
 		return false, err
 	}
@@ -607,8 +629,15 @@ func (r macRequest) stepAllowed(ctx context.Context, tx pgx.Tx, item catalogueIt
 // (for limited callers before the package is sent) live approved offer or
 // assignment coverage inside one non-blocking savepoint via auth.CheckDeliveryWith.
 // A device self-service request without an approver is authorised by its offer.
-func (r macRequest) checkDelivery(ctx context.Context, tx pgx.Tx, sent bool, deadline time.Time) (macDeliveryOutcome, error) {
+func (r macRequest) checkDelivery(ctx context.Context, tx pgx.Tx, sent bool, expires time.Time) (macDeliveryOutcome, error) {
 	if !r.user.Valid && !r.agentUse.Valid {
+		now, err := storepkg.DatabaseNow(ctx, tx)
+		if err != nil {
+			return macDeliveryOutcome{}, err
+		}
+		if !expires.After(now) {
+			return macDeliveryOutcome{delivery: auth.Delivery{Result: auth.Close, Reason: string(audit.AccessDeliveryExpired)}}, nil
+		}
 		return macDeliveryOutcome{
 			delivery: auth.Delivery{Result: auth.Allow, Reason: string(audit.AccessDeliveryAllowed)},
 			personal: false,
@@ -664,9 +693,10 @@ func (r macRequest) checkDelivery(ctx context.Context, tx pgx.Tx, sent bool, dea
 		Operation:       op,
 		FleetCapability: fleet,
 		Target:          target,
-		ExpiresAt:       r.createdAt.Add(requestWindow),
+		ExpiresAt:       expires,
 	}
-	delivery, err := auth.CheckDeliveryWith(ctx, tx, pending, deadline, extra)
+	fetchDeadline, _ := ctx.Deadline()
+	delivery, err := auth.CheckDeliveryWith(ctx, tx, pending, fetchDeadline, extra)
 	if err != nil {
 		return macDeliveryOutcome{}, err
 	}
@@ -694,8 +724,7 @@ func (p *requestProgress) install(ctx context.Context, attached *ItemScripts, pr
 	if prior != nil {
 		outcome = *prior
 	} else {
-		fetchDeadline, _ := ctx.Deadline()
-		outcome, err = p.r.checkDelivery(ctx, p.tx, false, fetchDeadline)
+		outcome, err = p.r.checkDelivery(ctx, p.tx, false, p.r.createdAt.Add(requestWindow))
 		if err != nil {
 			return "", err
 		}
@@ -812,8 +841,7 @@ func (p *requestProgress) runScript(ctx context.Context, stage string, script *I
 			return step, "", nil
 		}
 	}
-	fetchDeadline, _ := ctx.Deadline()
-	outcome, err := p.r.checkDelivery(ctx, p.tx, p.sent != nil, fetchDeadline)
+	outcome, err := p.r.checkDelivery(ctx, p.tx, p.sent != nil, since.Add(requestWindow))
 	if err != nil {
 		return nil, "", err
 	}
