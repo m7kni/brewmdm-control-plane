@@ -1261,7 +1261,21 @@ test('scoped auditor uses reports, exports, vulnerabilities and conformance whil
   await expect(nav).not.toContainText('Settings')
   await expect(nav).not.toContainText('Library')
 
-  await page.locator('a[href="/activity/reports"]').first().click()
+  // The auditor can read operations, so Activity opens there first.
+  await page.route(
+    (url) => url.pathname === '/api/v1/operations',
+    (route) =>
+      route.fulfill({
+        json: { schemaVersion: 1, items: [], nextCursor: null },
+      }),
+  )
+  await page.getByRole('link', { name: 'Activity', exact: true }).click()
+  await expect(page).toHaveURL(/\/activity$/u)
+  await page
+    .getByRole('navigation', { name: 'Activity navigation' })
+    .getByRole('link', { name: 'Reports', exact: true })
+    .click()
+  await expect(page).toHaveURL(/\/activity\/reports$/u)
   await expect(page.locator('body')).toContainText(
     'Report schedules, recipients and external delivery require fleet-wide access',
   )
