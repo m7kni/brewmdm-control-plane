@@ -21,7 +21,7 @@ concurrency:
 jobs:
   worker-check:
     name: Worker typecheck
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - name: Check out source
@@ -54,7 +54,7 @@ jobs:
 
   worker-test:
     name: Worker test
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     steps:
       - name: Check out source
@@ -87,7 +87,7 @@ jobs:
     name: Worker deploy
     needs: [worker-check, worker-test]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions:
       contents: read

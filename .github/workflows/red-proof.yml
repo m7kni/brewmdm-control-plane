@@ -35,7 +35,7 @@ concurrency:
 jobs:
   red-proof:
     name: Focused Go race test
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     # Room for 20 repeats at their 15 minute limit. The test step's own limit keeps
     # a single run short.
     timeout-minutes: 345

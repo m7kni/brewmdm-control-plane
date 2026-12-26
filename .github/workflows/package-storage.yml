@@ -25,7 +25,7 @@ concurrency:
 jobs:
   build:
     name: Compile the package store tests
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 25
     permissions:
       contents: read
@@ -66,7 +66,7 @@ jobs:
   nfs:
     name: Package stores on NFS
     needs: build
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 15
     permissions: {}
     steps:

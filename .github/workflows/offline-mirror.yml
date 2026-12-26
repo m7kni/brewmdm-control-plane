@@ -27,7 +27,7 @@ concurrency:
 jobs:
   offline-mirror:
     name: Offline mirror install with no network
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
       contents: read
