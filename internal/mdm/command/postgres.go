@@ -148,12 +148,13 @@ const liveQueueHeadSQL = `SELECT q.id, q.state, q.created_at ` + liveQueueCandid
 // Its issuer must still be an Owner. Missing use evidence grants nothing.
 const lockNextCommandSQL = `SELECT q.id,q.enrolment_id,q.state,q.attempts,c.id,c.command_uuid,c.request_type,c.raw_payload,c.expires_at,
  COALESCE(c.request_authority,CASE WHEN c.agent_use_id IS NOT NULL THEN 'native_owner' END),
- c.agent_use_id IS NOT NULL, requester.user_id IS NULL OR device_scope_admits_enrolment(requester.user_id,q.enrolment_id),
- device_scope_restricts(requester.user_id),
+ c.agent_use_id IS NOT NULL, public.access_enrolment(requester.user_id,ARRAY[grant_row.id],false,NULL::uuid[],q.enrolment_id),
+ public.access_restricted(requester.user_id,ARRAY[grant_row.id],false,NULL::uuid[]),
  ` + auth.DeliveryPrincipalSQL + " " + liveQueueTablesSQL + `
  CROSS JOIN LATERAL (SELECT COALESCE(c.requested_by_user_id,
      (SELECT actor_user_id FROM api_token_audit_events WHERE id=c.agent_use_id AND operation='use')) AS user_id,
-     c.agent_use_id, COALESCE(c.request_authority IN ('secret-owner','device-secrets.reveal'),false) AS secrets) requester ` +
+     c.agent_use_id, COALESCE(c.request_authority IN ('secret-owner','device-secrets.reveal'),false) AS secrets) requester
+ LEFT JOIN access_assignments grant_row ON grant_row.user_id=requester.user_id ` +
 	liveQueueFilterSQL + ` AND q.id <> ALL($5::uuid[])` + liveQueuePrioritySQL + ` FOR UPDATE OF q`
 
 func lockNextCommand(ctx context.Context, tx pgx.Tx, enrolment uuid.UUID, now time.Time, held []uuid.UUID, access *deliveryAccess) (next mdmdb.LockNextMDMCommandForEnrolmentRow, err error) {
