@@ -11,7 +11,7 @@ import (
 // rewriting a missed Allows(role,c) as Preset(role).Has(c) cannot hide it.
 var retainedPresetConstruction = []roleNameSite{
 	{"internal/auth/principal.go", "presetPrincipal", 1, "canonical preset Principal construction"},
-	{"internal/apitoken/service.go", "roleRetainsScopes", 1, "prospective remaining-role policy, never current actor/minter authority"},
+	{"internal/apitoken/service.go", "roleRetainsTerms", 1, "prospective remaining-role policy, never current actor/minter authority"},
 }
 
 func TestDirectRoleCapabilityAuthorityUsesPrincipal(t *testing.T) {

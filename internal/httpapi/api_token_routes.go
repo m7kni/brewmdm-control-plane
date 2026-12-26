@@ -138,8 +138,12 @@ func (routes apiTokenRoutes) mint(writer http.ResponseWriter, request *http.Requ
 		}
 	} else {
 		var scope apitoken.ActionScope
-		if fields["preauthorizationGrant"] != nil || json.Unmarshal(fields["actions"], &input.Actions) != nil || len(input.Actions) == 0 || json.Unmarshal(fields["scope"], &scope) != nil ||
-			!(scope.Kind == "fleet" && scope.DeviceGroupIDs == nil || scope.Kind == "groups" && len(scope.DeviceGroupIDs) > 0) {
+		if fields["preauthorizationGrant"] != nil || json.Unmarshal(fields["actions"], &input.Actions) != nil || len(input.Actions) == 0 || json.Unmarshal(fields["scope"], &scope) != nil {
+			writeFailure(writer, FailureSet{Schema: errInvalidRequest})
+			return
+		}
+		validScope := (scope.Kind == "fleet" && scope.DeviceGroupIDs == nil) || (scope.Kind == "groups" && len(scope.DeviceGroupIDs) > 0)
+		if !validScope {
 			writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 			return
 		}

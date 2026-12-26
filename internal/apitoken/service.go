@@ -1163,11 +1163,7 @@ func revokeMintedTokens(ctx context.Context, tx pgx.Tx, by revoker, minterID uui
 		if remaining == "" || limited {
 			return false, nil
 		}
-		if terms.scope != nil {
-			caps, ok := selectedCapabilities(terms.actions, terms.scope)
-			return ok && slices.Contains(authz.AdministrativePresets(), remaining) && authz.Preset(remaining).HasAll(caps...), nil
-		}
-		return roleRetainsScopes(remaining, terms.scopes), nil
+		return roleRetainsTerms(remaining, terms), nil
 	})
 }
 
@@ -1236,26 +1232,37 @@ func principalRetainsScopesInTx(ctx context.Context, tx pgx.Tx, principal auth.P
 	return principal.HasPreset(authz.AdministrativePresets(), caps...), nil
 }
 
-// roleRetainsScopes checks the proposed preset, not the current role. The
+// roleRetainsTerms checks the proposed preset, not the current role. The
 // caller separately checks for exactly one unrestricted stored assignment.
-func roleRetainsScopes(role authz.Role, scopes []Scope) bool {
-	if !authz.ValidRole(role) || len(scopes) == 0 {
-		return false
-	}
-	if slices.Contains(scopes, AgentOperations) && !authz.CanIssueAgentGrant(role) {
-		return false
-	}
-	if !hasReadScope(scopes) && !slices.Contains(authz.AdministrativePresets(), role) {
+func roleRetainsTerms(role authz.Role, terms tokenTerms) bool {
+	if !authz.ValidRole(role) {
 		return false
 	}
 	held := authz.Preset(role)
-	for _, scope := range scopes {
+	if terms.scope != nil {
+		caps, ok := selectedCapabilities(terms.actions, terms.scope)
+		return ok && slices.Contains(authz.AdministrativePresets(), role) && held.HasAll(caps...)
+	}
+	if len(terms.scopes) == 0 {
+		return false
+	}
+	if slices.Contains(terms.scopes, AgentOperations) && !authz.CanIssueAgentGrant(role) {
+		return false
+	}
+	if !hasReadScope(terms.scopes) && !slices.Contains(authz.AdministrativePresets(), role) {
+		return false
+	}
+	for _, scope := range terms.scopes {
 		capability, ok := CapabilityForScope(scope)
 		if !ok || !held.Has(capability) {
 			return false
 		}
 	}
 	return true
+}
+
+func roleRetainsScopes(role authz.Role, scopes []Scope) bool {
+	return roleRetainsTerms(role, tokenTerms{scopes: scopes})
 }
 
 // tokenUseFailure preserves concurrent-write aborts across the authority seam.

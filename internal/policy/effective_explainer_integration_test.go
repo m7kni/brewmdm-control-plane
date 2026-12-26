@@ -125,7 +125,7 @@ func TestExplainUsesTheSameSelectedBaselineAsSignedPolicyAndAttributesIt(t *test
 		}
 		reads := policyread.NewService(harness.ApplicationPool(), limits.PageItems, limits.ResponseBytes)
 		page, err := reads.ListRevisions(ctx, session, "")
-		if err != nil || len(page.Items) == 0 || page.Items[0].Policy.Revision == 0 {
+		if err != nil || len(page.Items) == 0 || page.Items[0].Revision == 0 {
 			t.Fatalf("missing fleet policy revisions: %v", err)
 		}
 	})
