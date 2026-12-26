@@ -360,6 +360,8 @@ for (const colorScheme of ['light', 'dark']) {
               : route.fulfill({ json: snapshot })
           case '/api/v1/mdm/credential-alarms':
             return route.fulfill({ json: { asOf: now, alarms: [] } })
+          case managedRequests:
+            return route.fulfill({ json: { items: [], nextCursor: null } })
           case '/api/v1/posture/devices':
             return route.fulfill({ json: postureFixture })
           default:
