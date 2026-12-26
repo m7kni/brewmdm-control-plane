@@ -123,6 +123,14 @@ func TestCheckDeliveryContentionNeighbourRetryExpiryAndAudit(t *testing.T) {
 		Target:    devicescope.Target{Kind: devicescope.TargetEndpoint, ID: endpointA},
 		ExpiresAt: future,
 	}
+	// Expiry precedes even a contended authority read. The same transaction
+	// must still be usable for the live entry, with no extra busy deferral.
+	expiredBusy := pendingA
+	expiredBusy.RequestID = uuid.New()
+	expiredBusy.ExpiresAt = time.Now().UTC().Add(-time.Hour)
+	if expired, err := CheckDelivery(ctx, fetchTx, expiredBusy, time.Now().Add(time.Second)); err != nil || expired.Result != Close || expired.Reason != "expired" {
+		t.Fatalf("expired under group contention = %+v (%v), want expired", expired, err)
+	}
 	start := time.Now()
 	got, err := CheckDelivery(ctx, fetchTx, pendingA, time.Now().Add(time.Second))
 	elapsed := time.Since(start)

@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
@@ -132,6 +134,40 @@ func TestScheduleDispatchChecksEveryStoredEndpointTogether(t *testing.T) {
 	}
 }
 
+// Count delivery budgets on both pgx paths. A budget sent separately costs
+// an extra exchange inside the bounded authority check.
+type dispatchTrace struct {
+	budgets, pipelined atomic.Int64
+}
+
+const deliveryBudgetSQL = "current_setting('statement_timeout')"
+
+func (trace *dispatchTrace) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	if strings.Contains(data.SQL, deliveryBudgetSQL) {
+		trace.budgets.Add(1)
+	}
+	return ctx
+}
+
+func (*dispatchTrace) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+func (trace *dispatchTrace) TraceBatchStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceBatchStartData) context.Context {
+	budget := false
+	for _, query := range data.Batch.QueuedQueries {
+		if strings.Contains(query.SQL, deliveryBudgetSQL) {
+			trace.budgets.Add(1)
+			budget = true
+		}
+		if budget && strings.Contains(query.SQL, "group_protected_target_lease") {
+			trace.pipelined.Add(1)
+		}
+	}
+	return ctx
+}
+
+func (*dispatchTrace) TraceBatchQuery(context.Context, *pgx.Conn, pgx.TraceBatchQueryData) {}
+func (*dispatchTrace) TraceBatchEnd(context.Context, *pgx.Conn, pgx.TraceBatchEndData)     {}
+
 // A schedule for more Macs than one operation may name starts work once on each
 // of them, also when two servers find it due together (#4803).
 func TestScheduleReachesAWholeFleetOnce(t *testing.T) {
@@ -141,9 +177,14 @@ func TestScheduleReachesAWholeFleetOnce(t *testing.T) {
 	harness := startScheduleSchema(t)
 	service, owner, created, groupID := dueFleetSchedule(ctx, t, harness)
 
-	pool, checks := testdb.TraceQueries(t, harness.ApplicationPool(), func(sql string) bool {
-		return strings.Contains(sql, "current_setting('statement_timeout')")
-	})
+	checks := &dispatchTrace{}
+	config := harness.ApplicationPool().Config()
+	config.ConnConfig.Tracer = checks
+	pool, err := pgxpool.NewWithConfig(ctx, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
 	worked := testdb.RaceTwoNodes(ctx, t, harness, pool, "operation_schedule_materialization_receipts", func(ctx context.Context, _ int, pool *pgxpool.Pool) (bool, error) {
 		node, _, err := newFleetScheduleService(pool)
 		if err != nil {
@@ -154,8 +195,11 @@ func TestScheduleReachesAWholeFleetOnce(t *testing.T) {
 	if worked[0] == worked[1] {
 		t.Fatalf("servers that started the schedule = %v, want one", worked)
 	}
-	if calls, _ := checks.Take(); calls != 1 {
+	if calls := checks.budgets.Load(); calls != 1 {
 		t.Fatalf("%d delivery budgets for one schedule of %d Macs, want one", calls, fleetTargets)
+	}
+	if calls := checks.pipelined.Load(); calls != 1 {
+		t.Fatalf("delivery budgets sent with the lease check = %d, want one", calls)
 	}
 	if again, err := service.RunNextDue(ctx); err != nil || again {
 		t.Fatalf("a later run = (%t, %v), want no work", again, err)
