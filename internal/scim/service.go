@@ -1023,7 +1023,10 @@ func (service *Service) recomputeRoles(ctx context.Context, tx pgx.Tx, targets [
 		return ErrUnavailable
 	}
 	for i, m := range members {
-		item := targets[i]
+		if i >= len(targets) {
+			return ErrUnavailable
+		}
+		item := &targets[i]
 		if item.user != m.User {
 			return ErrConflict
 		}
@@ -1044,7 +1047,7 @@ func (service *Service) recomputeRoles(ctx context.Context, tx pgx.Tx, targets [
 			continue
 		}
 		userID := m.User.String()
-		targets[i].changed = true
+		item.changed = true
 		changed := !slices.EqualFunc(m.Current, next, directoryAssignment.sameRole)
 		if err := service.applyAssignments(ctx, tx, m, connection, next, now); err != nil {
 			return err

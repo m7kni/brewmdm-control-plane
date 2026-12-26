@@ -70,20 +70,20 @@ func ReadNameProtection(ctx context.Context, tx pgx.Tx) (NameProtection, error) 
 // CloseNewlyProtectedRenames checks rule and template changes. Every
 // limited requester sees the same union of protected facts. These edits
 // leave the requester set and the published device rosters unchanged.
-func (before NameProtection) CloseNewlyProtectedRenames(ctx context.Context, tx pgx.Tx, actor uuid.UUID, at time.Time) error {
-	return before.closeRenames(ctx, tx, actor, at, uuid.Nil)
+func (p NameProtection) CloseNewlyProtectedRenames(ctx context.Context, tx pgx.Tx, actor uuid.UUID, at time.Time) error {
+	return p.closeRenames(ctx, tx, actor, at, uuid.Nil)
 }
 
 // CloseRenamesAfterScopeChange always rechecks the person whose scope was
 // assigned, even when every fact was already protected for other people.
 // The caller holds the group writer lease and the subject's user row.
-func (before NameProtection) CloseRenamesAfterScopeChange(ctx context.Context, tx pgx.Tx, actor, subject uuid.UUID, at time.Time) error {
-	return before.closeRenames(ctx, tx, actor, at, subject)
+func (p NameProtection) CloseRenamesAfterScopeChange(ctx context.Context, tx pgx.Tx, actor, subject uuid.UUID, at time.Time) error {
+	return p.closeRenames(ctx, tx, actor, at, subject)
 }
 
 // Match Settings.Enqueue: only iPhone and iPad delegate the rename.
 // Both protected name inputs require fleet-wide remote operations in AccessFacts.
-func (after NameProtection) permitsRename(ctx context.Context, tx pgx.Tx, principal auth.Principal, os string, enrolment uuid.UUID) (bool, error) {
+func (p NameProtection) permitsRename(ctx context.Context, tx pgx.Tx, principal auth.Principal, os string, enrolment uuid.UUID) (bool, error) {
 	op := auth.OperationFor("mdm.settings.rename", authz.MDMRemoteOperations)
 	if os != "iOS" {
 		op = auth.Operation{
@@ -95,20 +95,20 @@ func (after NameProtection) permitsRename(ctx context.Context, tx pgx.Tx, princi
 	if err != nil || decision.Result != auth.Permit {
 		return false, err
 	}
-	if nameRestricted(after.inputs, os == "macOS") {
+	if nameRestricted(p.inputs, os == "macOS") {
 		return auth.HasFleetCapability(ctx, tx, principal, authz.MDMRemoteOperations)
 	}
 	return true, nil
 }
 
-func (before NameProtection) closeRenames(ctx context.Context, tx pgx.Tx, actor uuid.UUID, at time.Time, subject uuid.UUID) error {
+func (p NameProtection) closeRenames(ctx context.Context, tx pgx.Tx, actor uuid.UUID, at time.Time, subject uuid.UUID) error {
 	after, err := ReadNameProtection(ctx, tx)
 	if err != nil {
 		return err
 	}
 	var activated bool
 	for input, active := range after.inputs {
-		if active && !before.inputs[input] {
+		if active && !p.inputs[input] {
 			activated = true
 			break
 		}

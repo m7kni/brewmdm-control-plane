@@ -194,8 +194,8 @@ func (member directoryMember) projected(group string, choice GroupMappingChoice)
 	return next, nil
 }
 
-func (m directoryMember) changed(next []directoryAssignment) bool {
-	return !slices.EqualFunc(m.Current, next, directoryAssignment.equal)
+func (member directoryMember) changed(next []directoryAssignment) bool {
+	return !slices.EqualFunc(member.Current, next, directoryAssignment.equal)
 }
 
 func readMapping(ctx context.Context, tx pgx.Tx, connection uuid.UUID, group string) (GroupMappingChoice, error) {

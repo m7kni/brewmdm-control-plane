@@ -32,7 +32,9 @@ func TestDirectoryAssignmentsAtSessionRefreshAndHandoff(t *testing.T) {
 			t.Fatalf("session: %+v, %v", view, err)
 		}
 		for _, a := range view.Assignments {
-			if !(a.ID == operator && a.Role == authz.Operator && a.Limited || a.ID == auditor && a.Role == authz.Auditor && !a.Limited) {
+			okOperator := a.ID == operator && a.Role == authz.Operator && a.Limited
+			okAuditor := a.ID == auditor && a.Role == authz.Auditor && !a.Limited
+			if !okOperator && !okAuditor {
 				t.Fatalf("wrong assignment: %+v", a)
 			}
 		}
