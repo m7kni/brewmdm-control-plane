@@ -25,6 +25,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/codeownership"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/benchmark"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/layering"
@@ -186,8 +187,13 @@ func (a *Authoring) createTx(ctx context.Context, tx pgx.Tx, scope *mdm.TargetMu
 			if len(accepted) != 1 || accepted[0].Require(tx, scope, "profile") != nil {
 				return ErrForbidden
 			}
-		} else if err := requireClaimAuthor(ctx, tx, session, actor, sessionID, input.ProfileRaw); err != nil {
-			return err
+		} else {
+			if err := requireClaimAuthor(ctx, tx, session, actor, sessionID, input.ProfileRaw); err != nil {
+				return err
+			}
+			if err := requireLayerScopeTx(ctx, tx, session, input.SelectorKind, input.EnrolmentID, input.GroupID, input.ExcludeGroupIDs); err != nil {
+				return err
+			}
 		}
 		if err := a.refuseRawFileVaultProfile(input.ProfileRaw); err != nil {
 			return err
@@ -254,13 +260,26 @@ func (a *Authoring) createTx(ctx context.Context, tx pgx.Tx, scope *mdm.TargetMu
 		}
 		var profileID *uuid.UUID
 		if input.LibraryProfileID != nil {
-			_, err = a.readLayerLibraryProfile(ctx, tx, *input.LibraryProfileID, input.GroupID)
+			rawLib, readErr := a.readLayerLibraryProfile(ctx, tx, *input.LibraryProfileID, input.GroupID)
+			if readErr != nil {
+				return readErr
+			}
+			if len(accepted) == 0 {
+				if err := a.requireLayerLibraryAuthorityTx(ctx, tx, session, *input.LibraryProfileID, rawLib, input.SelectorKind, input.GroupID); err != nil {
+					return err
+				}
+			}
 			profileID = input.LibraryProfileID
 		} else {
+			if len(accepted) == 0 && len(input.ProfileRaw) > 0 && profiles.FromSettingsForm(input.ProfileRaw) {
+				if err := a.requireLayerFormRawAuthorityTx(ctx, tx, session, input.ProfileRaw, input.SelectorKind, input.EnrolmentID, input.GroupID, true); err != nil {
+					return err
+				}
+			}
 			profileID, err = a.insertProfile(ctx, tx, input.ProfileRaw, input.ProfileDocumentID, input.EnrolmentID, input.GroupID, actor, len(accepted) == 0)
-		}
-		if err != nil {
-			return err
+			if err != nil {
+				return err
+			}
 		}
 		if input.SelectorKind == "device" {
 			if err := guardDeviceIdentity(ctx, tx, input.EnrolmentID, profileID, input.AbsentKeys, uuid.Nil); err != nil {
@@ -475,6 +494,18 @@ func (a *Authoring) reviseClaimTx(ctx context.Context, tx pgx.Tx, scope *mdm.Tar
 				return err
 			}
 		}
+		if len(accepted) == 0 {
+			var targetEnrolment, targetGroup uuid.UUID
+			if enrolment != nil {
+				targetEnrolment = *enrolment
+			}
+			if group != nil {
+				targetGroup = *group
+			}
+			if err := requireLayerScopeTx(ctx, tx, session, selector, targetEnrolment, targetGroup, nil); err != nil {
+				return err
+			}
+		}
 		// Only MaterialiseCohortTx supplies accepted authority. It already
 		// binds the prior assignment to the same workload and enrolment.
 		if len(accepted) == 0 {
@@ -544,17 +575,31 @@ WHERE r.assignment_id=$1 AND r.revision=$2 AND r.state='claim')`, id, revision).
 			if err := requireLibraryRead(ctx, tx, session); err != nil {
 				return err
 			}
+			var rawLib []byte
 			if selector == "group" {
-				_, err = a.readLayerLibraryProfile(ctx, tx, *input.LibraryProfileID, groupID)
+				rawLib, err = a.readLayerLibraryProfile(ctx, tx, *input.LibraryProfileID, groupID)
 			} else {
-				_, err = a.readStandingLibraryProfile(ctx, tx, *input.LibraryProfileID)
+				rawLib, err = a.readStandingLibraryProfile(ctx, tx, *input.LibraryProfileID)
 			}
 			if err != nil {
 				return err
 			}
+			if len(accepted) == 0 {
+				if err := a.requireLayerLibraryAuthorityTx(ctx, tx, session, *input.LibraryProfileID, rawLib, selector, groupID); err != nil {
+					return err
+				}
+			}
 			profileID = input.LibraryProfileID
-		} else if profileID, err = a.insertProfile(ctx, tx, input.ProfileRaw, input.ProfileDocumentID, enrolmentID, groupID, actor, len(accepted) == 0); err != nil {
-			return err
+		} else {
+			if len(accepted) == 0 && len(input.ProfileRaw) > 0 && profiles.FromSettingsForm(input.ProfileRaw) {
+				if err := a.requireLayerFormRawAuthorityTx(ctx, tx, session, input.ProfileRaw, selector, enrolmentID, groupID, false); err != nil {
+					return err
+				}
+			}
+			profileID, err = a.insertProfile(ctx, tx, input.ProfileRaw, input.ProfileDocumentID, enrolmentID, groupID, actor, len(accepted) == 0)
+			if err != nil {
+				return err
+			}
 		}
 		if enrolmentID != uuid.Nil && input.State == "claim" {
 			if err := guardDeviceIdentity(ctx, tx, enrolmentID, profileID, input.AbsentKeys, id); err != nil {
@@ -671,7 +716,7 @@ func requireFileVaultOwnerTx(ctx context.Context, tx pgx.Tx, actor, session uuid
 	if err != nil {
 		return err
 	}
-	// FileVault custody (recovery key escrow) is step-up (#1550).
+	// Generic claims and retractions are not settings-form saves.
 	id := ""
 	if session != uuid.Nil {
 		id = session.String()
@@ -1383,9 +1428,8 @@ func (a *Authoring) Read(ctx context.Context, session auth.Session, id uuid.UUID
 		if err != nil {
 			return err
 		}
-		if err := auth.RequireActorCapabilityRead(ctx, tx, session, now, authz.OperationsRead); errors.Is(err, auth.ErrSessionUnavailable) {
-			return ErrForbidden
-		} else if err != nil {
+		actor, qualified, restricted, err := resolveLayerReadScopeTx(ctx, tx, session, now)
+		if err != nil {
 			return err
 		}
 		err = tx.QueryRow(ctx, `SELECT a.id,a.authoring_kind,a.selector_kind,a.enrolment_id,a.group_id,a.display_name,a.current_revision,a.selector_platform,
@@ -1397,7 +1441,24 @@ func (a *Authoring) Read(ctx context.Context, session auth.Session, id uuid.UUID
 		if err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT revision,state,profile_id,declaration_revision_id,absent_keys,created_at FROM mdm_layer_assignment_revisions WHERE assignment_id=$1 ORDER BY revision`, id)
+		if restricted {
+			visible, permittedExclusions, err := layerAssignmentVisibleTx(ctx, tx, actor.Principal.UserID, qualified, result)
+			if err != nil {
+				return err
+			}
+			if !visible {
+				return ErrNotFound
+			}
+			result.ExcludeGroupIDs = permittedExclusions
+		}
+		revQuery := `SELECT revision,state,profile_id,declaration_revision_id,absent_keys,created_at FROM mdm_layer_assignment_revisions WHERE assignment_id=$1`
+		revArgs := []any{id}
+		if restricted {
+			revQuery += ` AND revision=$2`
+			revArgs = append(revArgs, result.CurrentRevision)
+		}
+		revQuery += ` ORDER BY revision`
+		rows, err := tx.Query(ctx, revQuery, revArgs...)
 		if err != nil {
 			return err
 		}
@@ -1476,9 +1537,8 @@ func (a *Authoring) ListMembers(ctx context.Context, session auth.Session, id uu
 		if err != nil {
 			return err
 		}
-		if err := auth.RequireActorCapabilityRead(ctx, tx, session, now, authz.OperationsRead); errors.Is(err, auth.ErrSessionUnavailable) {
-			return ErrForbidden
-		} else if err != nil {
+		actor, qualified, restricted, err := resolveLayerReadScopeTx(ctx, tx, session, now)
+		if err != nil {
 			return err
 		}
 		var kind string
@@ -1491,6 +1551,15 @@ func (a *Authoring) ListMembers(ctx context.Context, session auth.Session, id uu
 		if err != nil {
 			return err
 		}
+		if restricted {
+			visible, err := groupAssignmentVisibleTx(ctx, tx, actor.Principal.UserID, qualified, *group)
+			if err != nil {
+				return err
+			}
+			if !visible {
+				return ErrNotFound
+			}
+		}
 		var hasProfile bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM mdm_layer_assignment_revisions WHERE assignment_id=$1 AND profile_id IS NOT NULL)`, id).Scan(&hasProfile); err != nil {
 			return err
@@ -1498,7 +1567,15 @@ func (a *Authoring) ListMembers(ctx context.Context, session auth.Session, id uu
 		if !hasProfile {
 			return nil
 		}
-		rows, err := tx.Query(ctx, `WITH member_sources AS (
+		var scopeUser any
+		var scopeQualified any
+		if restricted {
+			scopeUser = actor.Principal.UserID
+			scopeQualified = qualified
+		}
+		rows, err := tx.Query(ctx, `WITH access_scope AS MATERIALIZED (
+ SELECT fleet, group_id FROM public.access_rows($10::uuid, $11::uuid[], false, NULL::uuid[]) WHERE $12::boolean
+), member_sources AS (
  SELECT enrolment.id AS enrolment_id,endpoint.name AS device_name,true AS from_endpoint
  FROM device_groups grp
  JOIN device_group_memberships membership ON membership.group_id=grp.id AND membership.revision=grp.current_revision
@@ -1559,7 +1636,25 @@ LEFT JOIN LATERAL (
  ORDER BY CASE state WHEN 'parked' THEN 0 WHEN 'failed' THEN 1 WHEN 'pending' THEN 2 ELSE 3 END,received_at DESC,action_id LIMIT 1
 ) issue ON true
 WHERE roster.enrolment_id>$3
-ORDER BY roster.enrolment_id LIMIT $4`, *group, id, after, bound, session.ReadGrant == nil, revision, profiles.ProfileUUIDReusedCause, profiles.ProfileInvalidForTargetCause, profiles.InteractiveProfileOverlapCause)
+ AND (
+   NOT $12::boolean
+   OR EXISTS (SELECT 1 FROM access_scope WHERE fleet)
+   OR EXISTS (
+     SELECT 1 FROM access_scope sc
+     JOIN device_groups dg ON dg.id=sc.group_id
+     JOIN device_group_enrolment_memberships dm ON dm.group_id=dg.id AND dm.revision=dg.current_revision
+     WHERE dm.enrolment_id=roster.enrolment_id
+   )
+   OR EXISTS (
+     SELECT 1 FROM mdm_enrolments e
+     JOIN mdm_agent_device_correlations corr ON corr.device_channel_id=e.device_channel_id AND corr.status='verified'
+     JOIN access_scope sc ON NOT sc.fleet
+     JOIN device_groups dg ON dg.id=sc.group_id
+     JOIN device_group_memberships dm ON dm.group_id=dg.id AND dm.revision=dg.current_revision
+     WHERE e.id=roster.enrolment_id AND dm.endpoint_id=corr.agent_device_id
+   )
+ )
+ORDER BY roster.enrolment_id LIMIT $4`, *group, id, after, bound, session.ReadGrant == nil, revision, profiles.ProfileUUIDReusedCause, profiles.ProfileInvalidForTargetCause, profiles.InteractiveProfileOverlapCause, scopeUser, scopeQualified, restricted)
 		if err != nil {
 			return err
 		}
@@ -1641,17 +1736,49 @@ func (a *Authoring) ListGroupAssignments(ctx context.Context, session auth.Sessi
 		if err != nil {
 			return err
 		}
-		if err := auth.RequireActorCapabilityRead(ctx, tx, session, now, authz.OperationsRead); errors.Is(err, auth.ErrSessionUnavailable) {
-			return ErrForbidden
-		} else if err != nil {
+		actor, qualified, restricted, err := resolveLayerReadScopeTx(ctx, tx, session, now)
+		if err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT assignment.id,assignment.group_id,grp.name,assignment.display_name,assignment.current_revision
+		var scopeUser any
+		var scopeQualified any
+		if restricted {
+			scopeUser = actor.Principal.UserID
+			scopeQualified = qualified
+		}
+		rows, err := tx.Query(ctx, `WITH access_scope AS MATERIALIZED (
+ SELECT fleet, group_id FROM public.access_rows($3::uuid, $4::uuid[], false, NULL::uuid[]) WHERE $5::boolean
+)
+SELECT assignment.id,assignment.group_id,grp.name,assignment.display_name,assignment.current_revision
 FROM mdm_layer_assignments assignment
 JOIN device_groups grp ON grp.id=assignment.group_id
 JOIN mdm_layer_assignment_revisions revision ON revision.assignment_id=assignment.id AND revision.revision=assignment.current_revision
 WHERE assignment.selector_kind='group' AND assignment.authoring_kind='profile' AND revision.state='claim' AND assignment.id>$1
-ORDER BY assignment.id LIMIT $2`, after, bound)
+ AND (
+   NOT $5::boolean
+   OR EXISTS (SELECT 1 FROM access_scope WHERE fleet)
+   OR (
+     EXISTS (SELECT 1 FROM access_scope sc WHERE sc.group_id=grp.id)
+     AND (
+       EXISTS (
+         SELECT 1 FROM device_group_enrolment_memberships m
+         JOIN mdm_enrolments e ON e.id=m.enrolment_id
+         WHERE m.group_id=grp.id AND m.revision=grp.current_revision
+           AND e.enabled AND NOT e.checked_out AND e.user_channel_id IS NULL AND e.enrolment_type='device'
+           AND NOT EXISTS (SELECT 1 FROM mdm_retired_device_channels r WHERE r.device_channel_id=e.device_channel_id)
+       )
+       OR EXISTS (
+         SELECT 1 FROM device_group_memberships m
+         JOIN mdm_agent_device_correlations corr ON corr.agent_device_id=m.endpoint_id AND corr.status='verified'
+         JOIN mdm_enrolments e ON e.device_channel_id=corr.device_channel_id
+         WHERE m.group_id=grp.id AND m.revision=grp.current_revision
+           AND e.enabled AND NOT e.checked_out AND e.user_channel_id IS NULL AND e.enrolment_type='device'
+           AND NOT EXISTS (SELECT 1 FROM mdm_retired_device_channels r WHERE r.device_channel_id=e.device_channel_id)
+       )
+     )
+   )
+ )
+ORDER BY assignment.id LIMIT $2`, after, bound, scopeUser, scopeQualified, restricted)
 		if err != nil {
 			return err
 		}
@@ -1725,11 +1852,13 @@ func requireAuthor(ctx context.Context, tx pgx.Tx, session auth.Session, actor, 
 }
 
 // requireClaimAuthor is the authority to write a claim. One that carries a
-// profile file adds a custom profile as it assigns it. A claim that names a
-// stored profile only assigns it, and so does one with a benchmark that BrewMDM
-// ships.
+// custom profile file adds a custom profile as it assigns it and requires a
+// fleet-wide Owner or Admin with software.manage. A claim that names a stored
+// profile, a shipped benchmark or a recognised settings-form profile uses
+// operations.create (with local-item and replace checks under the identifier
+// lock).
 func requireClaimAuthor(ctx context.Context, tx pgx.Tx, session auth.Session, actor, sessionID uuid.UUID, raw []byte) error {
-	if len(raw) == 0 || benchmark.IsShippedProfile(raw) {
+	if len(raw) == 0 || benchmark.IsShippedProfile(raw) || profiles.FromSettingsForm(raw) {
 		return requireAuthor(ctx, tx, session, actor, sessionID)
 	}
 	err := profiles.RequireCustomProfileAuthority(ctx, tx, session)
@@ -1737,6 +1866,233 @@ func requireClaimAuthor(ctx context.Context, tx pgx.Tx, session auth.Session, ac
 		return ErrForbidden
 	}
 	return err
+}
+
+func requireLayerScopeTx(ctx context.Context, tx pgx.Tx, session auth.Session, selectorKind string, enrolmentID, groupID uuid.UUID, excludeGroupIDs []uuid.UUID) error {
+	now, err := store.DatabaseNow(ctx, tx)
+	if err != nil {
+		return err
+	}
+	actor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.OperationsCreate, auth.LockNone)
+	if errors.Is(err, auth.ErrSessionUnavailable) {
+		return ErrForbidden
+	}
+	if err != nil {
+		return err
+	}
+	op := auth.OperationFor("mdm.layer.author", authz.OperationsCreate)
+	var targets []devicescope.Target
+	switch selectorKind {
+	case "device":
+		targets = append(targets, devicescope.Target{Kind: devicescope.TargetEnrolment, ID: enrolmentID})
+	case "group":
+		targets = append(targets, devicescope.Target{Kind: devicescope.TargetGroup, ID: groupID})
+	case "all-devices":
+		// No targets -> fleet-wide check.
+	default:
+		return ErrInvalid
+	}
+	for _, excluded := range excludeGroupIDs {
+		targets = append(targets, devicescope.Target{Kind: devicescope.TargetGroup, ID: excluded})
+	}
+	decision, err := auth.Decide(ctx, tx, actor, op, targets...)
+	if err != nil {
+		return err
+	}
+	if decision.Result != auth.Permit {
+		return ErrForbidden
+	}
+	return nil
+}
+
+func (a *Authoring) requireLayerLibraryAuthorityTx(ctx context.Context, tx pgx.Tx, session auth.Session, libraryProfileID uuid.UUID, raw []byte, selectorKind string, groupID uuid.UUID) error {
+	if a.validator == nil {
+		return ErrInvalid
+	}
+	profile, err := a.validator.ValidateForLayer(raw)
+	if err != nil {
+		return ErrInvalid
+	}
+	if err := profiles.LockLibraryIdentifier(ctx, tx, profile.ProfileIdentifier); err != nil {
+		return err
+	}
+	now, err := store.DatabaseNow(ctx, tx)
+	if err != nil {
+		return err
+	}
+	actor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.OperationsCreate, auth.LockNone)
+	if errors.Is(err, auth.ErrSessionUnavailable) {
+		return ErrForbidden
+	}
+	if err != nil {
+		return err
+	}
+	op := auth.OperationFor("mdm.layer.library.author", authz.OperationsCreate)
+	qualified, err := auth.QualifyForList(ctx, tx, actor, op)
+	if errors.Is(err, auth.ErrSessionUnavailable) {
+		return ErrForbidden
+	}
+	if err != nil {
+		return err
+	}
+	restricted, err := auth.AccessRestricted(ctx, tx, actor, qualified)
+	if err != nil {
+		return err
+	}
+	if !restricted {
+		return nil
+	}
+	visible, err := profiles.ProfileVisibleTx(ctx, tx, actor.Principal.UserID, qualified, libraryProfileID)
+	if err != nil {
+		return err
+	}
+	if !visible {
+		return ErrNotFound
+	}
+	var proposed []uuid.UUID
+	if selectorKind == "group" && groupID != uuid.Nil {
+		proposed = []uuid.UUID{groupID}
+	}
+	return profileAdapterError(profiles.RequireLocalProfileEditAuthorityTx(ctx, tx, session, profile.ProfileIdentifier, proposed, false))
+}
+
+func (a *Authoring) requireLayerFormRawAuthorityTx(ctx context.Context, tx pgx.Tx, session auth.Session, raw []byte, selectorKind string, enrolmentID, groupID uuid.UUID, allowNew bool) error {
+	if a.validator == nil {
+		return ErrInvalid
+	}
+	profile, err := a.validator.ValidateForLayer(raw)
+	if err != nil {
+		return ErrInvalid
+	}
+	if err := profiles.RequireReplaceAuthority(ctx, tx, session, profile.ProfileIdentifier); err != nil {
+		return profileAdapterError(err)
+	}
+	switch selectorKind {
+	case "device":
+		return profileAdapterError(profiles.RequireLocalDeviceProfileEditAuthorityTx(ctx, tx, session, profile.ProfileIdentifier, enrolmentID))
+	case "group":
+		return profileAdapterError(profiles.RequireLocalProfileEditAuthorityTx(ctx, tx, session, profile.ProfileIdentifier, []uuid.UUID{groupID}, allowNew))
+	default:
+		return profileAdapterError(profiles.RequireLocalProfileEditAuthorityTx(ctx, tx, session, profile.ProfileIdentifier, nil, false))
+	}
+}
+
+func resolveLayerReadScopeTx(ctx context.Context, tx pgx.Tx, session auth.Session, now time.Time) (auth.Actor, []uuid.UUID, bool, error) {
+	actor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.OperationsRead, auth.LockNone)
+	if errors.Is(err, auth.ErrSessionUnavailable) {
+		return auth.Actor{}, nil, false, ErrForbidden
+	}
+	if err != nil {
+		return auth.Actor{}, nil, false, err
+	}
+	qualified, err := auth.QualifyForList(ctx, tx, actor, auth.OperationFor("mdm.layer.read", authz.OperationsRead))
+	if errors.Is(err, auth.ErrSessionUnavailable) {
+		return auth.Actor{}, nil, false, ErrForbidden
+	}
+	if err != nil {
+		return auth.Actor{}, nil, false, err
+	}
+	restricted, err := auth.AccessRestricted(ctx, tx, actor, qualified)
+	if err != nil {
+		return auth.Actor{}, nil, false, err
+	}
+	return actor, qualified, restricted, nil
+}
+
+func groupAssignmentVisibleTx(ctx context.Context, tx pgx.Tx, userID uuid.UUID, qualified []uuid.UUID, groupID uuid.UUID) (bool, error) {
+	var visible bool
+	err := tx.QueryRow(ctx, `WITH access_scope AS MATERIALIZED (
+ SELECT fleet, group_id FROM public.access_rows($1::uuid, $2::uuid[], false, NULL::uuid[])
+)
+SELECT EXISTS (SELECT 1 FROM access_scope WHERE fleet)
+ OR (
+   EXISTS (SELECT 1 FROM access_scope sc WHERE sc.group_id=$3)
+   AND (
+     EXISTS (
+       SELECT 1 FROM device_groups grp
+       JOIN device_group_enrolment_memberships m ON m.group_id=grp.id AND m.revision=grp.current_revision
+       JOIN mdm_enrolments e ON e.id=m.enrolment_id
+       WHERE grp.id=$3 AND e.enabled AND NOT e.checked_out AND e.user_channel_id IS NULL AND e.enrolment_type='device'
+         AND NOT EXISTS (SELECT 1 FROM mdm_retired_device_channels r WHERE r.device_channel_id=e.device_channel_id)
+     )
+     OR EXISTS (
+       SELECT 1 FROM device_groups grp
+       JOIN device_group_memberships m ON m.group_id=grp.id AND m.revision=grp.current_revision
+       JOIN mdm_agent_device_correlations corr ON corr.agent_device_id=m.endpoint_id AND corr.status='verified'
+       JOIN mdm_enrolments e ON e.device_channel_id=corr.device_channel_id
+       WHERE grp.id=$3 AND e.enabled AND NOT e.checked_out AND e.user_channel_id IS NULL AND e.enrolment_type='device'
+         AND NOT EXISTS (SELECT 1 FROM mdm_retired_device_channels r WHERE r.device_channel_id=e.device_channel_id)
+     )
+   )
+ )`, userID, qualified, groupID).Scan(&visible)
+	return visible, err
+}
+
+func layerAssignmentVisibleTx(ctx context.Context, tx pgx.Tx, userID uuid.UUID, qualified []uuid.UUID, detail AssignmentDetail) (bool, []uuid.UUID, error) {
+	switch detail.SelectorKind {
+	case "device":
+		if detail.EnrolmentID == nil || *detail.EnrolmentID == uuid.Nil {
+			return false, nil, nil
+		}
+		var visible bool
+		err := tx.QueryRow(ctx, `SELECT public.access_enrolment($1::uuid, $2::uuid[], false, NULL::uuid[], $3::uuid)`, userID, qualified, *detail.EnrolmentID).Scan(&visible)
+		return visible, nil, err
+	case "group":
+		if detail.GroupID == nil || *detail.GroupID == uuid.Nil {
+			return false, nil, nil
+		}
+		visible, err := groupAssignmentVisibleTx(ctx, tx, userID, qualified, *detail.GroupID)
+		return visible, nil, err
+	case "all-devices":
+		var visible bool
+		err := tx.QueryRow(ctx, `WITH access_scope AS MATERIALIZED (
+ SELECT fleet, group_id FROM public.access_rows($1::uuid, $2::uuid[], false, NULL::uuid[])
+), visible_enrolments AS MATERIALIZED (
+ SELECT DISTINCT e.id, d.platform
+ FROM mdm_enrolments e
+ JOIN mdm_devices d USING (device_channel_id)
+ WHERE e.enabled AND NOT e.checked_out AND e.user_channel_id IS NULL AND e.enrolment_type='device'
+   AND NOT EXISTS (SELECT 1 FROM mdm_retired_device_channels r WHERE r.device_channel_id=e.device_channel_id)
+   AND (
+     EXISTS (SELECT 1 FROM access_scope WHERE fleet)
+     OR EXISTS (
+       SELECT 1 FROM access_scope sc
+       JOIN device_groups dg ON dg.id=sc.group_id
+       JOIN device_group_enrolment_memberships dm ON dm.group_id=dg.id AND dm.revision=dg.current_revision
+       WHERE dm.enrolment_id=e.id
+     )
+     OR EXISTS (
+       SELECT 1 FROM mdm_agent_device_correlations corr
+       JOIN access_scope sc ON NOT sc.fleet
+       JOIN device_groups dg ON dg.id=sc.group_id
+       JOIN device_group_memberships dm ON dm.group_id=dg.id AND dm.revision=dg.current_revision
+       WHERE corr.device_channel_id=e.device_channel_id AND corr.status='verified' AND dm.endpoint_id=corr.agent_device_id
+     )
+   )
+)
+SELECT EXISTS (
+ SELECT 1 FROM visible_enrolments ve
+ WHERE ve.platform IN ('macos','ios') AND ($3::text IS NULL OR $3::text=ve.platform)
+   AND ($3::text IS DISTINCT FROM 'ios' OR NOT mdm_profile_matches_excluded_group(ve.id,
+     ARRAY(SELECT x.group_id FROM mdm_standing_profile_exclusions x WHERE x.assignment_id=$4)))
+)`, userID, qualified, detail.Platform, detail.ID).Scan(&visible)
+		if err != nil || !visible {
+			return false, nil, err
+		}
+		if len(detail.ExcludeGroupIDs) == 0 {
+			return true, nil, nil
+		}
+		rows, err := tx.Query(ctx, `SELECT x.group_id FROM mdm_standing_profile_exclusions x
+WHERE x.assignment_id=$1 AND x.group_id IN (SELECT group_id FROM public.access_rows($2::uuid, $3::uuid[], false, NULL::uuid[]) WHERE NOT fleet)
+ORDER BY x.group_id`, detail.ID, userID, qualified)
+		if err != nil {
+			return false, nil, err
+		}
+		filtered, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+		return true, filtered, err
+	default:
+		return false, nil, nil
+	}
 }
 
 // insertAuthoredRevision writes a browser revision with its session, or an

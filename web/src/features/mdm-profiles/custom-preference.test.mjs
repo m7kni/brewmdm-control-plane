@@ -253,7 +253,7 @@ test('an Apple domain refusal reads as a sentence', async () => {
   }
 })
 
-test('the custom preference editor is reachable for an Owner or Admin and hidden from everyone else', () => {
+test('the custom preference editor is reachable with operations.create and hidden from read-only roles (#93 AC2)', () => {
   for (const [role, ownerAuthority] of [
     ['owner', true],
     ['admin', false],
@@ -279,12 +279,12 @@ test('the custom preference editor is reachable for an Owner or Admin and hidden
     )
     assert.equal(
       markup.includes('Custom preference domain'),
-      role === 'owner' || role === 'admin',
+      role !== 'viewer',
       role,
     )
     assert.equal(
       markup.includes('Preference values (JSON)'),
-      role === 'owner' || role === 'admin',
+      role !== 'viewer',
       role,
     )
   }

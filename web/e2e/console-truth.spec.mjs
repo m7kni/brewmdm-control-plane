@@ -905,3 +905,282 @@ test('scoped operator sees only permitted groups and devices and refreshes after
   await expect(page.locator('body')).not.toContainText('Hidden Mac')
   await expect(page.locator('body')).toContainText(/not found|could not/i)
 })
+
+test('limited operator opens static editor forms and builder types with zero visible devices and sees Save as a new item for my groups (#93 AC1/AC5/AC6/AC7)', async ({
+  page,
+}) => {
+  const profileId = '55555555-5555-4555-8555-555555555551'
+  const staticSchemaRequests = []
+  let builderTypesFetched = false
+  await page.route('**/api/v1/session', (route) =>
+    route.fulfill({
+      headers: {
+        'Set-Cookie':
+          '__Host-brewmdm-csrf=synthetic; Path=/; Secure; SameSite=Strict',
+      },
+      json: {
+        authenticated: true,
+        userId: '33333333-3333-4333-8333-333333333344',
+        displayName: 'Scoped Operator',
+        role: 'operator',
+        ownerAuthority: false,
+        deviceGroupScoped: true,
+        scope: 'general',
+        capabilities: [
+          'fleet.read',
+          'operations.read',
+          'operations.create',
+          'device-groups.read',
+        ],
+        idleExpiresAt: '2099-12-10T12:00:00Z',
+        absoluteExpiresAt: '2099-12-10T12:00:00Z',
+      },
+    }),
+  )
+  await page.route('**/api/v1/mdm/enrolments*', (route) =>
+    route.fulfill({ json: { enrolments: [], nextCursor: null } }),
+  )
+  await page.route('**/api/v1/device-groups*', (route) =>
+    route.fulfill({ json: { items: [], nextCursor: null } }),
+  )
+  await page.route('**/api/v1/mdm/layer-assignments*', (route) =>
+    route.fulfill({ json: { assignments: [], nextCursor: null } }),
+  )
+  await page.route('**/api/v1/mdm/profile-editors/*/schema*', (route) => {
+    const url = new URL(route.request().url())
+    staticSchemaRequests.push(`${url.pathname}${url.search}`)
+    if (url.pathname.endsWith('/pppc/schema')) {
+      return route.fulfill({
+        json: {
+          appleRevision: 'a'.repeat(40),
+          payloadType: 'com.apple.TCC.configuration-profile-policy',
+          fields: [],
+        },
+      })
+    }
+    if (url.pathname.endsWith('/sysext/schema')) {
+      return route.fulfill({
+        json: {
+          appleRevision: 'a'.repeat(40),
+          payloadType: 'com.apple.system-extension-policy',
+          fields: [],
+        },
+      })
+    }
+    return route.fulfill({
+      json: {
+        appleRevision: 'a'.repeat(40),
+        payloadTypes: [
+          'com.apple.MCX.FileVault2',
+          'com.apple.security.FDERecoveryKeyEscrow',
+          'com.apple.security.pkcs1',
+        ],
+        mode: ['enforce', 'escrow_only', 'exclude'],
+        fields: [
+          {
+            inputKey: 'location',
+            payloadType: 'com.apple.security.FDERecoveryKeyEscrow',
+            path: 'Location',
+            wireKey: 'Location',
+            title: 'Location',
+            help: 'Escrow location',
+            valueType: 'string',
+            required: true,
+            support: [
+              {
+                OS: 'macOS',
+                Introduced: '10.13',
+                Deprecated: '',
+                Removed: '',
+                DeviceChannel: true,
+                UserChannel: false,
+                UserEnrollmentMode: 'forbidden',
+                AllowedEnrollments: null,
+                AllowedScopes: null,
+                AccessRight: '',
+                Supervised: null,
+                RequiresADE: false,
+                SharedIPadMode: '',
+                SharedIPadDeviceChannel: null,
+                SharedIPadUserChannel: null,
+                SharedIPadAllowedScopes: null,
+              },
+            ],
+            available: true,
+          },
+          {
+            inputKey: 'deferForceAtUserLoginMaxBypassAttempts',
+            payloadType: 'com.apple.MCX.FileVault2',
+            path: 'DeferForceAtUserLoginMaxBypassAttempts',
+            wireKey: 'DeferForceAtUserLoginMaxBypassAttempts',
+            title: 'Maximum bypass attempts',
+            help: 'Bypass attempts',
+            valueType: 'integer',
+            required: false,
+            default: '0',
+            minimum: '-1',
+            maximum: '9999',
+            support: [
+              {
+                OS: 'macOS',
+                Introduced: '10.13',
+                Deprecated: '',
+                Removed: '',
+                DeviceChannel: true,
+                UserChannel: false,
+                UserEnrollmentMode: 'forbidden',
+                AllowedEnrollments: null,
+                AllowedScopes: null,
+                AccessRight: '',
+                Supervised: null,
+                RequiresADE: false,
+                SharedIPadMode: '',
+                SharedIPadDeviceChannel: null,
+                SharedIPadUserChannel: null,
+                SharedIPadAllowedScopes: null,
+              },
+            ],
+            available: true,
+          },
+          {
+            inputKey: 'deferDontAskAtUserLogout',
+            payloadType: 'com.apple.MCX.FileVault2',
+            path: 'DeferDontAskAtUserLogout',
+            wireKey: 'DeferDontAskAtUserLogout',
+            title: 'Defer at logout',
+            help: 'Defer at logout',
+            valueType: 'boolean',
+            required: false,
+            default: 'false',
+            support: [
+              {
+                OS: 'macOS',
+                Introduced: '10.13',
+                Deprecated: '',
+                Removed: '',
+                DeviceChannel: true,
+                UserChannel: false,
+                UserEnrollmentMode: 'forbidden',
+                AllowedEnrollments: null,
+                AllowedScopes: null,
+                AccessRight: '',
+                Supervised: null,
+                RequiresADE: false,
+                SharedIPadMode: '',
+                SharedIPadDeviceChannel: null,
+                SharedIPadUserChannel: null,
+                SharedIPadAllowedScopes: null,
+              },
+            ],
+            available: true,
+          },
+          {
+            inputKey: 'showRecoveryKey',
+            payloadType: 'com.apple.MCX.FileVault2',
+            path: 'ShowRecoveryKey',
+            wireKey: 'ShowRecoveryKey',
+            title: 'Show recovery key',
+            help: 'Show key',
+            valueType: 'boolean',
+            required: false,
+            default: 'false',
+            support: [
+              {
+                OS: 'macOS',
+                Introduced: '10.13',
+                Deprecated: '',
+                Removed: '',
+                DeviceChannel: true,
+                UserChannel: false,
+                UserEnrollmentMode: 'forbidden',
+                AllowedEnrollments: null,
+                AllowedScopes: null,
+                AccessRight: '',
+                Supervised: null,
+                RequiresADE: false,
+                SharedIPadMode: '',
+                SharedIPadDeviceChannel: null,
+                SharedIPadUserChannel: null,
+                SharedIPadAllowedScopes: null,
+              },
+            ],
+            available: true,
+          },
+        ],
+      },
+    })
+  })
+  await page.route('**/api/v1/mdm/builder/types', (route) => {
+    builderTypesFetched = true
+    return route.fulfill({ json: consoleAnswer('/api/v1/mdm/builder/types') })
+  })
+  await page.route('**/api/v1/mdm/builder/library*', (route) =>
+    route.fulfill({
+      json: {
+        status: 'complete',
+        readAt: '2026-10-18T21:42:55Z',
+        items: [
+          {
+            kind: 'profile',
+            id: profileId,
+            identifier: 'com.example.firewall.shared',
+            name: 'Shared Firewall',
+            class: 'configuration',
+            type: null,
+            payloadTypes: ['com.apple.security.firewall'],
+            revisionId: profileId,
+            revisionCount: 1,
+            libraryRevision: 1,
+            updatedAt: '2026-10-18T21:42:55Z',
+            targets: {
+              total: 1,
+              ok: 1,
+              warn: 0,
+              fail: 0,
+              withdrawing: 0,
+              unactivated: 0,
+            },
+            layerAssignments: {
+              groups: 1,
+              devices: 0,
+              groupNames: ['London team'],
+            },
+            worst: 'OK',
+          },
+        ],
+      },
+    }),
+  )
+
+  await page.goto('/library/profiles')
+  await expect(
+    page.getByRole('button', { name: 'Import profile' }),
+  ).toHaveCount(0)
+  await page.getByRole('button', { name: 'New policy' }).click()
+  await page.getByRole('button', { name: 'Load editor' }).click()
+  await page.getByRole('button', { name: 'New FileVault policy' }).click()
+  await page
+    .getByRole('button', { name: 'New system extensions policy' })
+    .click()
+  await page
+    .getByRole('button', { name: 'Load system extensions editor' })
+    .click()
+  expect(staticSchemaRequests).toContain(
+    '/api/v1/mdm/profile-editors/pppc/schema',
+  )
+  expect(staticSchemaRequests).toContain(
+    '/api/v1/mdm/profile-editors/filevault/schema',
+  )
+  expect(staticSchemaRequests).toContain(
+    '/api/v1/mdm/profile-editors/sysext/schema',
+  )
+
+  await page.goto('/library/configuration/new')
+  await expect(page.getByLabel('Search types')).toBeVisible()
+  expect(builderTypesFetched).toBe(true)
+
+  await page.goto(`/library/configuration/profile/${profileId}`)
+  await expect(
+    page.getByRole('button', { name: 'Save as a new item for my groups' }),
+  ).toBeVisible()
+})

@@ -123,10 +123,18 @@ func (store *PostgresStore) StoreAndEnqueue(ctx context.Context, session auth.Se
 }
 
 func (store *PostgresStore) storeAndEnqueue(ctx context.Context, session auth.Session, validator *Validator, raw []byte, enrolmentID, commandUUID string, payload []byte, idempotencyKey, source, operation string, finish ...func(pgx.Tx, Delivery, bool) error) (Delivery, error) {
-	return store.storeProfile(ctx, session, validator, raw, enrolmentID, commandUUID, payload, idempotencyKey, source, operation, "", finish...)
+	return store.storeProfileWithMode(ctx, session, validator, raw, enrolmentID, commandUUID, payload, idempotencyKey, source, operation, "", false, finish...)
+}
+
+func (store *PostgresStore) storeCustomPreference(ctx context.Context, session auth.Session, validator *Validator, raw []byte, enrolmentID, commandUUID string, payload []byte, idempotencyKey string) (Delivery, error) {
+	return store.storeProfileWithMode(ctx, session, validator, raw, enrolmentID, commandUUID, payload, idempotencyKey, "raw_upload", "upload", "", true)
 }
 
 func (store *PostgresStore) storeProfile(ctx context.Context, session auth.Session, validator *Validator, raw []byte, enrolmentID, commandUUID string, payload []byte, idempotencyKey, source, operation, visibleName string, finish ...func(pgx.Tx, Delivery, bool) error) (Delivery, error) {
+	return store.storeProfileWithMode(ctx, session, validator, raw, enrolmentID, commandUUID, payload, idempotencyKey, source, operation, visibleName, false, finish...)
+}
+
+func (store *PostgresStore) storeProfileWithMode(ctx context.Context, session auth.Session, validator *Validator, raw []byte, enrolmentID, commandUUID string, payload []byte, idempotencyKey, source, operation, visibleName string, typedCustomPreference bool, finish ...func(pgx.Tx, Delivery, bool) error) (Delivery, error) {
 	if store == nil || store.pool == nil || validator == nil || !canonicalUUID(enrolmentID) || !canonicalUUID(commandUUID) || len(raw) == 0 || len(payload) == 0 || !adminapi.MDMIdempotencyKeyLongEnough(len(idempotencyKey)) || (source != "raw_upload" && source != "editor_pppc" && source != "editor_filevault" && source != "editor_sysext") {
 		return Delivery{}, ErrInvalidDelivery
 	}
@@ -134,7 +142,7 @@ func (store *PostgresStore) storeProfile(ctx context.Context, session auth.Sessi
 	if session.AgentGrant != nil {
 		idempotencyKey = session.AgentGrant.TokenID.String() + "\x00" + idempotencyKey
 	}
-	custom := source == "raw_upload" && (visibleName != "" || !FromSettingsForm(raw))
+	custom := source == "raw_upload" && !typedCustomPreference && (visibleName != "" || !FromSettingsForm(raw))
 	requireUpload := func(tx pgx.Tx) error {
 		if custom {
 			return RequireCustomProfileAuthority(ctx, tx, session)
@@ -170,6 +178,9 @@ func (store *PostgresStore) storeProfile(ctx context.Context, session auth.Sessi
 			return err
 		}
 		if err := requireUpload(tx); err != nil {
+			return err
+		}
+		if err := RequireAssignmentScope(ctx, tx, session, enrolment); err != nil {
 			return err
 		}
 		if source == "editor_filevault" {
@@ -267,9 +278,16 @@ WHERE enrolment.id=$1 AND enrolment.enabled AND NOT enrolment.checked_out
 		}
 		if source == "raw_upload" {
 			if !custom {
-				if err := RequireReplaceAuthority(ctx, tx, session, profile.ProfileIdentifier); err != nil {
+				if typedCustomPreference {
+					if err := RequireReplaceAuthorityForCustomPreference(ctx, tx, session, profile.ProfileIdentifier); err != nil {
+						return err
+					}
+				} else if err := RequireReplaceAuthority(ctx, tx, session, profile.ProfileIdentifier); err != nil {
 					return err
 				}
+			}
+			if err := RequireLocalDeviceProfileEditAuthorityTx(ctx, tx, session, profile.ProfileIdentifier, enrolment); err != nil {
+				return err
 			}
 			var editorOwned bool
 			if err := tx.QueryRow(ctx, `SELECT EXISTS(

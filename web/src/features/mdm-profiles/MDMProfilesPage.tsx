@@ -71,7 +71,6 @@ const systemExtensionsAPI = {
 export function MDMProfilesPage() {
   const {
     hasCapability,
-    ownerAuthority,
     administrativeAuthority,
     deviceGroupScoped,
     sessionIdentity,
@@ -95,9 +94,10 @@ export function MDMProfilesPage() {
     [sessionIdentity],
   )
   const canUpload = hasCapability('operations.create')
-  const canEdit = canUpload && ownerAuthority
-  // A file and the custom preferences editor take content of the author's own,
-  // reserved to fleet-wide Owners and Admins with software.manage.
+  const canEdit = canUpload
+  // Importing raw profile files is reserved to fleet-wide Owners and Admins
+  // with software.manage. Typed settings forms (including FileVault and custom
+  // preferences) use operations.create.
   const canAddCustom =
     administrativeAuthority &&
     hasCapability('software.manage') &&
@@ -724,7 +724,7 @@ export function MDMProfilesPage() {
               <div className="console-list-page__actions">
                 <Button
                   variant="secondary"
-                  disabled={locked || !enrolmentId.trim()}
+                  disabled={locked}
                   onClick={() => {
                     setDocumentId(undefined)
                     setEditorVersion((value) => value + 1)
@@ -736,7 +736,7 @@ export function MDMProfilesPage() {
                 {canEdit ? (
                   <Button
                     variant="secondary"
-                    disabled={locked || !enrolmentId.trim()}
+                    disabled={locked}
                     onClick={() => {
                       setFileVaultDocumentId(undefined)
                       setFileVaultVersion((value) => value + 1)
@@ -748,7 +748,7 @@ export function MDMProfilesPage() {
                 ) : null}
                 <Button
                   variant="secondary"
-                  disabled={locked || !enrolmentId.trim()}
+                  disabled={locked}
                   onClick={() => {
                     setSystemExtensionsDocumentId(undefined)
                     setSystemExtensionsVersion((value) => value + 1)
@@ -757,18 +757,16 @@ export function MDMProfilesPage() {
                 >
                   New system extensions policy
                 </Button>
-                {canAddCustom ? (
-                  <Button
-                    variant="secondary"
-                    disabled={locked || !enrolmentId.trim()}
-                    onClick={() => {
-                      setCustomPreferenceVersion((value) => value + 1)
-                      setActiveEditor('custom-preference')
-                    }}
-                  >
-                    New custom preference domain
-                  </Button>
-                ) : null}
+                <Button
+                  variant="secondary"
+                  disabled={locked || !enrolmentId.trim()}
+                  onClick={() => {
+                    setCustomPreferenceVersion((value) => value + 1)
+                    setActiveEditor('custom-preference')
+                  }}
+                >
+                  New custom preference domain
+                </Button>
                 {baselineKinds.map((kind) => (
                   <Button
                     key={kind}
@@ -828,6 +826,7 @@ export function MDMProfilesPage() {
                   key={`filevault:${enrolmentId.trim()}:${fileVaultDocumentId ?? 'new'}:${fileVaultVersion}`}
                   enrolmentId={enrolmentId.trim()}
                   documentId={fileVaultDocumentId}
+                  active={drawerOpen && activeEditor === 'filevault'}
                   disabled={
                     busy ||
                     systemExtensionsBusy ||
@@ -860,7 +859,7 @@ export function MDMProfilesPage() {
                 />
               </div>
             ) : null}
-            {canAddCustom ? (
+            {canUpload ? (
               <div hidden={activeEditor !== 'custom-preference'}>
                 <CustomPreferenceEditor
                   key={`custom-preference:${enrolmentId.trim()}:${customPreferenceVersion}`}

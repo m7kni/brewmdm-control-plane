@@ -48,6 +48,30 @@ func (a *Authoring) PreviewGroupProfile(ctx context.Context, session auth.Sessio
 		if err := checkStandingExclusionGroups(ctx, tx, session, []uuid.UUID{group}, false); err != nil {
 			return err
 		}
+		if err := requireLayerScopeTx(ctx, tx, session, "group", uuid.Nil, group, nil); err != nil {
+			return err
+		}
+		actor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.OperationsCreate, auth.LockNone)
+		if err != nil {
+			return standingReadFailure(err)
+		}
+		qualified, err := auth.QualifyForList(ctx, tx, actor, auth.OperationFor("mdm.layer.group-preview", authz.OperationsCreate))
+		if err != nil {
+			return standingReadFailure(err)
+		}
+		restricted, err := auth.AccessRestricted(ctx, tx, actor, qualified)
+		if err != nil {
+			return err
+		}
+		if restricted {
+			visible, err := profiles.ProfileVisibleTx(ctx, tx, actor.Principal.UserID, qualified, profile)
+			if err != nil {
+				return err
+			}
+			if !visible {
+				return ErrNotFound
+			}
+		}
 		var dynamic bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM device_group_rules WHERE group_id=$1)`, group).Scan(&dynamic); err != nil {
 			return err

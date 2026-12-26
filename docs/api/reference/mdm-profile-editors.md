@@ -11,7 +11,7 @@ Generated from the served OpenAPI document. See the [API reference](index.md) fo
 
 Author a third-party managed preference domain and persist its route intent
 
-Requires a fleet-wide Owner or Admin session holding operations.create and software.manage (never a delegated custom role) revalidated inside one locked transaction. The server validates the domain and typed dictionary, serialises an unsigned profile with one payload typed by the domain and queues it through the profile intent route, which selects the imperative or declarative legacy-profile route. macOS targets only. The App Auto-Patch and patcher domains are refused with 400 (reserved-patcher-domain): use the App Auto-Patch settings instead. Acceptance does not establish device effect.
+Requires operations.create covering the target enrolment and any existing assignments of the identifier, revalidated inside one locked transaction. The server validates the domain and typed dictionary, serialises an unsigned profile with one payload typed by the domain and queues it through the profile intent route, which selects the imperative or declarative legacy-profile route. macOS targets only. The App Auto-Patch and patcher domains are refused with 400 (reserved-patcher-domain): use the App Auto-Patch settings instead. Acceptance does not establish device effect.
 
 - Agent credential: `operations.create`.
 - Parameters: `Idempotency-Key` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
@@ -22,20 +22,20 @@ Requires a fleet-wide Owner or Admin session holding operations.create and softw
 
 Save FileVault document under instance escrow custody
 
-Requires a stepped-up native Owner browser session or an issued live Owner agent grant. The first qualifying save may set up escrow through the existing custody service. The document and setup audit commit together. The editor does not reveal a recovery key or replace an escrow epoch.
+Requires fresh operations.create confirmation on a browser session covering the target enrolment or a live agent credential with operations.create. The first qualifying save may set up escrow through the existing custody service. The document and setup audit commit together. The editor does not reveal a recovery key or replace an escrow epoch.
 
 - Agent credential: `operations.create`.
 - Parameters: `Idempotency-Key` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
 - Request body: `application/json` with `displayName` (required), `enrolmentId` (required), `payload` (required), `profileIdentifier` (required), `documentId`.
-- Responses: 202 FileVault document and assignment saved; device effect not established; 400 Invalid request; 401 Unauthorized; 403 Fresh native Owner required for mutations; 409 Conflicting source, changed held count, or an ineligible or busy rotation target; 429 Too Many Requests; 503 Dependency unavailable.
+- Responses: 202 FileVault document and assignment saved; device effect not established; 400 Invalid request; 401 Unauthorized; 403 Fresh operations.create or Owner authority required for mutations; 409 Conflicting source, changed held count, or an ineligible or busy rotation target; 429 Too Many Requests; 503 Dependency unavailable.
 
 ## `GET /api/v1/mdm/profile-editors/filevault/schema`
 
-Read the generated FileVault profile fields and target availability
+Read the generated FileVault profile fields, optionally evaluated for an enrolment
 
 - Agent credential: `operations.read`.
-- Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `enrolmentId` (query, required).
-- Responses: 200 Generated field support for a macOS device enrolment; 400 Invalid request; 401 Unauthorized; 403 Fresh native Owner required for mutations; 409 Conflicting source, changed held count, or an ineligible or busy rotation target; 429 Too Many Requests; 503 Dependency unavailable.
+- Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `enrolmentId` (query).
+- Responses: 200 Generated field support; omits target when enrolmentId is not supplied; 400 Invalid request; 401 Unauthorized; 403 Fresh operations.create or Owner authority required for mutations; 409 Conflicting source, changed held count, or an ineligible or busy rotation target; 429 Too Many Requests; 503 Dependency unavailable.
 
 ## `GET /api/v1/mdm/profile-editors/filevault/{documentId}`
 
@@ -43,7 +43,7 @@ Read a FileVault editor document without certificate bytes
 
 - Agent credential: `operations.read`.
 - Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `documentId` (path, required).
-- Responses: 200 Current editor document; 400 Invalid request; 401 Unauthorized; 403 Fresh native Owner required for mutations; 409 Conflicting source, changed held count, or an ineligible or busy rotation target; 429 Too Many Requests; 503 Dependency unavailable.
+- Responses: 200 Current editor document; 400 Invalid request; 401 Unauthorized; 403 Fresh operations.create or Owner authority required for mutations; 404 Document not found or not visible; 409 Conflicting source, changed held count, or an ineligible or busy rotation target; 429 Too Many Requests; 503 Dependency unavailable.
 
 ## `GET /api/v1/mdm/profile-editors/filevault/{documentId}/revisions/{revisionId}/mobileconfig`
 
@@ -57,14 +57,14 @@ Requires operations.read. Returns the original unsigned authoring bytes for the 
 
 ## `PUT /api/v1/mdm/profile-editors/filevault/{documentId}/rotation-schedule`
 
-Set or clear the scheduled FileVault personal recovery key rotation interval of one FileVault document as fresh native Owner
+Set or clear the scheduled FileVault personal recovery key rotation interval of one FileVault document
 
-Owner only: requires a fresh native Owner session, double-submit CSRF and canonical same-origin JSON; no Idempotency-Key, since setting the interval it already has changes nothing. Published only while FileVault escrow is enabled. intervalMonths sets the interval in whole months within the fileVaultRotationInterval bounds of api/admin-api-limits.v1.json; an empty object clears it. An exclusion document cannot carry one. The server then queues RotateFileVaultKey through the on-demand rotation custody for each device whose effective FileVault document this is, once its current escrowed key is that many calendar months old (UTC), retrying a failed attempt once a retry spacing, and raises one mdm.filevault.rotation-alarm notification per due cycle for a failed attempt and one for a rotation still not done after the overdue grace. Each change writes one mdm.filevault.rotation-schedule-set audit event (document id and interval only).
+Requires fresh operations.create confirmation covering the document's target, double-submit CSRF and canonical same-origin JSON; no Idempotency-Key, since setting the interval it already has changes nothing. Published only while FileVault escrow is enabled. intervalMonths sets the interval in whole months within the fileVaultRotationInterval bounds of api/admin-api-limits.v1.json; an empty object clears it. An exclusion document cannot carry one. The server then queues RotateFileVaultKey through the on-demand rotation custody for each device whose effective FileVault document this is, once its current escrowed key is that many calendar months old (UTC), retrying a failed attempt once a retry spacing, and raises one mdm.filevault.rotation-alarm notification per due cycle for a failed attempt and one for a rotation still not done after the overdue grace. Each change writes one mdm.filevault.rotation-schedule-set audit event (document id and interval only).
 
 - Agent credential: `operations.create`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `documentId` (path, required).
 - Request body: `application/json` with `intervalMonths`.
-- Responses: 200 The document's rotation interval; 400 Invalid request; 401 Unauthorized; 403 Fresh native Owner required for mutations; 409 Conflicting source, changed held count, or an ineligible or busy rotation target; 429 Too Many Requests; 503 Dependency unavailable.
+- Responses: 200 The document's rotation interval; 400 Invalid request; 401 Unauthorized; 403 Fresh operations.create or Owner authority required for mutations; 409 Conflicting source, changed held count, or an ineligible or busy rotation target; 429 Too Many Requests; 503 Dependency unavailable.
 
 ## `POST /api/v1/mdm/profile-editors/pppc`
 
@@ -90,13 +90,13 @@ Requires fresh operations.create authority with browser session and CSRF cookies
 
 ## `GET /api/v1/mdm/profile-editors/pppc/schema`
 
-Read the generated PPPC editor descriptor for an enrolment
+Read the generated PPPC editor descriptor, optionally evaluated for an enrolment
 
 Requires operations.read. Use a browser session with CSRF, or an Owner-issued agent:operations credential. For bearer requests omit browser headers and cookies. Content-Type and a request body are forbidden.
 
 - Agent credential: `operations.read`.
-- Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `enrolmentId` (query, required).
-- Responses: 200 Generated descriptor and target availability; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 409 Identity or idempotency conflict; 429 Too Many Requests; 503 Dependency unavailable.
+- Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `enrolmentId` (query).
+- Responses: 200 Generated descriptor and optional target availability; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 409 Identity or idempotency conflict; 429 Too Many Requests; 503 Dependency unavailable.
 
 ## `GET /api/v1/mdm/profile-editors/pppc/{documentId}`
 
@@ -106,7 +106,7 @@ Requires operations.read and the paired browser session and CSRF cookies. Conten
 
 - Agent credential: `operations.read`.
 - Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `documentId` (path, required).
-- Responses: 200 Current PPPC document with immutable revision history; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 409 Identity or idempotency conflict; 429 Too Many Requests; 503 Dependency unavailable.
+- Responses: 200 Current PPPC document with immutable revision history; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 404 Document not found or not visible; 409 Identity or idempotency conflict; 429 Too Many Requests; 503 Dependency unavailable.
 
 ## `GET /api/v1/mdm/profile-editors/pppc/{documentId}/revisions/{revisionId}/mobileconfig`
 
@@ -131,13 +131,13 @@ Requires fresh operations.create authority revalidated inside one locked transac
 
 ## `GET /api/v1/mdm/profile-editors/sysext/schema`
 
-Read the generated system-extensions editor descriptor for an enrolment
+Read the generated system-extensions editor descriptor, optionally evaluated for an enrolment
 
 Requires operations.read and the paired browser session and CSRF cookies. Content-Type and a request body are forbidden.
 
 - Agent credential: `operations.read`.
-- Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `enrolmentId` (query, required).
-- Responses: 200 Generated descriptor and target availability; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 409 Identity or idempotency conflict; 429 Too Many Requests; 503 Dependency unavailable.
+- Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `enrolmentId` (query).
+- Responses: 200 Generated descriptor and optional target availability; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 409 Identity or idempotency conflict; 429 Too Many Requests; 503 Dependency unavailable.
 
 ## `GET /api/v1/mdm/profile-editors/sysext/{documentId}`
 
@@ -147,7 +147,7 @@ Requires operations.read and the paired browser session and CSRF cookies. Conten
 
 - Agent credential: `operations.read`.
 - Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `documentId` (path, required).
-- Responses: 200 Current system-extensions document and revision history; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 409 Identity or idempotency conflict; 429 Too Many Requests; 503 Dependency unavailable.
+- Responses: 200 Current system-extensions document and revision history; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 404 Document not found or not visible; 409 Identity or idempotency conflict; 429 Too Many Requests; 503 Dependency unavailable.
 
 ## `GET /api/v1/mdm/profile-editors/sysext/{documentId}/revisions/{revisionId}/mobileconfig`
 

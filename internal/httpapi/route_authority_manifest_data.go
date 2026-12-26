@@ -474,8 +474,8 @@ var routeAuthorityManifest = map[string]routeAuthority{
 	"POST /api/v1/posture/devices/{enrolmentId}/exceptions":                                                      ownerOnly(authz.IdentityManage),
 	"POST /api/v1/posture/devices/{enrolmentId}/exceptions/{exceptionId}/revoke":                                 ownerOnly(authz.IdentityManage),
 	"POST /api/v1/posture/policies/{policyId}/rules/{ruleId}/switch":                                             ownerOnly(authz.IdentityManage),
-	"POST /api/v1/posture/ios-update-delay":                                                                      ownerOnly(authz.IdentityManage),
-	"POST /api/v1/posture/macos-update-delay":                                                                    ownerOnly(authz.IdentityManage),
+	"POST /api/v1/posture/ios-update-delay":                                                                      needs(authz.OperationsCreate),
+	"POST /api/v1/posture/macos-update-delay":                                                                    needs(authz.OperationsCreate),
 	"POST /api/v1/posture/cohort-exceptions":                                                                     ownerOnly(authz.IdentityManage),
 	"POST /api/v1/posture/cohort-exceptions/{exceptionId}/revoke":                                                ownerOnly(authz.IdentityManage),
 	"POST /api/v1/mdm/update-latest/{role}/groups/{groupKey}/publications":                                       needs(authz.OperationsCreate),
@@ -594,21 +594,22 @@ var routeAuthorityManifest = map[string]routeAuthority{
 	"POST /api/v1/mdm/onboarding/start":                                                       ownerOnly(),
 	"GET /api/v1/mdm/onboarding/status":                                                       ownerOnly().withAgentCapability(authz.OperationsRead),
 	"POST /api/v1/mdm/onboarding/{id}/certificate":                                            ownerOnly(),
-	"POST /api/v1/mdm/profile-editors/custom-preferences":                                     ownerOnly(authz.OperationsCreate, authz.SoftwareManage).withAnyOf(reqPresets(authz.AdministrativePresets(), authz.OperationsCreate, authz.SoftwareManage)), // Owner/Admin with software.manage
-	"POST /api/v1/mdm/profile-editors/filevault":                                              ownerOnly(authz.OperationsCreate),
+	"POST /api/v1/mdm/profile-editors/custom-preferences":                                     needs(authz.OperationsCreate),
+	"POST /api/v1/mdm/profile-editors/filevault":                                              needs(authz.OperationsCreate),
 	"GET /api/v1/mdm/profile-editors/filevault/schema":                                        needs(authz.OperationsRead),
 	"GET /api/v1/mdm/profile-editors/filevault/{documentId}":                                  needs(authz.OperationsRead),
-	"PUT /api/v1/mdm/profile-editors/filevault/{documentId}/rotation-schedule":                ownerOnly(authz.OperationsCreate), // fresh native Owner, re-proved before commit
-	"POST /api/v1/mdm/profile-editors/pppc":                                                   ownerOnly(authz.OperationsCreate).withAnyOf(reqAll(authz.OperationsCreate)),
-	"POST /api/v1/mdm/profile-editors/pppc/restore/{enrolmentId}":                             ownerOnly(authz.OperationsCreate).withAnyOf(reqAll(authz.OperationsCreate)),
+	"PUT /api/v1/mdm/profile-editors/filevault/{documentId}/rotation-schedule":                needs(authz.OperationsCreate),
+	"POST /api/v1/mdm/profile-editors/pppc":                                                   needs(authz.OperationsCreate),
+	"POST /api/v1/mdm/profile-editors/pppc/restore/{enrolmentId}":                             needs(authz.OperationsCreate),
 	"GET /api/v1/mdm/profile-editors/pppc/schema":                                             needs(authz.OperationsRead),
 	"GET /api/v1/mdm/profile-editors/pppc/{documentId}":                                       needs(authz.OperationsRead),
-	"POST /api/v1/mdm/profile-editors/sysext":                                                 ownerOnly(authz.OperationsCreate).withAnyOf(reqAll(authz.OperationsCreate)),
+	"POST /api/v1/mdm/profile-editors/sysext":                                                 needs(authz.OperationsCreate),
 	"GET /api/v1/mdm/profile-editors/sysext/schema":                                           needs(authz.OperationsRead),
 	"GET /api/v1/mdm/profile-editors/sysext/{documentId}":                                     needs(authz.OperationsRead),
 	"POST /api/v1/mdm/profiles":                                                               needs(authz.OperationsCreate, authz.SoftwareManage).withAnyOf(reqAll(authz.OperationsCreate), reqPresets(authz.AdministrativePresets(), authz.OperationsCreate, authz.SoftwareManage)), // operations.create; Owner/Admin with software.manage for a custom profile
 	"GET /api/v1/mdm/profile-targets/{profileId}":                                             needs(authz.OperationsRead),
 	"POST /api/v1/mdm/profiles/library/{profileId}/revisions":                                 needs(authz.OperationsCreate, authz.SoftwareManage).withAnyOf(reqPresets(authz.AdministrativePresets(), authz.OperationsCreate, authz.SoftwareManage)), // Owner/Admin with software.manage
+	"POST /api/v1/mdm/profiles/library/{profileId}/form-revisions":                            needs(authz.OperationsCreate),
 	"GET /api/v1/mdm/profiles/enrolments/{enrolmentId}":                                       needs(authz.OperationsRead),
 	"GET " + mdmAssignmentDownloadPath:                                                        needs(authz.OperationsRead),
 	"GET " + mdmProfileDownloadPath:                                                           needs(authz.OperationsRead),
@@ -619,7 +620,7 @@ var routeAuthorityManifest = map[string]routeAuthority{
 	"GET " + mdmProfileDeliveryIssuesPath:                                                     needs(authz.OperationsRead),
 	"POST " + mdmProfileDeliveryRetryPath:                                                     needs(authz.OperationsCreate),
 	"POST /api/v1/mdm/profiles/removals":                                                      ownerOnly(authz.OperationsCreate).withAnyOf(reqAll(authz.OperationsCreate)),
-	"POST /api/v1/mdm/profiles/restore/{enrolmentId}":                                         ownerOnly(authz.OperationsCreate, authz.SoftwareManage).withAnyOf(reqPresets(authz.AdministrativePresets(), authz.OperationsCreate, authz.SoftwareManage)), // Owner/Admin with software.manage
+	"POST /api/v1/mdm/profiles/restore/{enrolmentId}":                                         needs(authz.OperationsCreate, authz.SoftwareManage).withAnyOf(reqAll(authz.OperationsCreate), reqPresets(authz.AdministrativePresets(), authz.OperationsCreate, authz.SoftwareManage)), // operations.create for form-shaped profiles; Owner/Admin with software.manage when either revision is custom
 	"GET /api/v1/mdm/uncorrelated-enrolments":                                                 needs(authz.FleetRead),
 	"GET /api/v1/notifications/events":                                                        needs(authz.NotificationsManage),
 	"GET /api/v1/notifications/sinks":                                                         needs(authz.NotificationsManage),

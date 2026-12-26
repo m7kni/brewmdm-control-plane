@@ -93,16 +93,18 @@ export function PPPCEditor({
     setMessage('')
   }
   const load = useCallback(async () => {
-    if (!live.current || !enrolmentId || inFlight.current) return
+    if (!live.current || inFlight.current) return
+    const targetId = enrolmentId.trim()
+    if (documentId && !targetId) return
     setWorking(true)
     errorCallback.current('')
     try {
       const [next, current] = await Promise.all([
-        getPPPCEditorSchema(enrolmentId),
+        getPPPCEditorSchema(targetId || undefined),
         documentId ? getPPPCEditorDocument(documentId) : Promise.resolve(null),
       ])
       if (!live.current) return
-      if (current && current.enrolmentId !== enrolmentId)
+      if (current && targetId !== '' && current.enrolmentId !== targetId)
         throw ConsoleAPIError.invalidResponse()
       setDescriptor(next)
       setDocument(current)
@@ -142,6 +144,7 @@ export function PPPCEditor({
       disabled ||
       inFlight.current ||
       !dirty ||
+      !enrolmentId.trim() ||
       !profileIdentifier.trim() ||
       !displayName.trim() ||
       pppcErrors(descriptor, payload).length
@@ -230,11 +233,13 @@ export function PPPCEditor({
       {!descriptor ? (
         <Button
           variant="secondary"
-          disabled={locked || !enrolmentId}
+          disabled={locked || (Boolean(documentId) && !enrolmentId)}
           disabledReason={
             locked
               ? 'Wait for the current profile operation to finish.'
-              : 'Enter an enrolment ID to load the editor.'
+              : documentId && !enrolmentId
+                ? 'Enter an enrolment ID to load a saved policy.'
+                : undefined
           }
           onClick={() => void load()}
         >
@@ -244,8 +249,15 @@ export function PPPCEditor({
         <>
           <p>
             Apple schema revision: <code>{descriptor.appleRevision}</code>.
-            Target: {descriptor.target.OS} {descriptor.target.OSVersion},{' '}
-            {descriptor.target.Channel} channel.
+            {descriptor.target ? (
+              <>
+                {' '}
+                Target: {descriptor.target.OS} {descriptor.target.OSVersion},{' '}
+                {descriptor.target.Channel} channel.
+              </>
+            ) : (
+              ' Choose a device enrolment before saving.'
+            )}
           </p>
           <Field id="pppc-display-name" label="Profile name">
             <input
@@ -375,9 +387,15 @@ export function PPPCEditor({
             disabled={
               locked ||
               !dirty ||
+              !enrolmentId.trim() ||
               !displayName.trim() ||
               !profileIdentifier.trim() ||
               errors.length > 0
+            }
+            disabledReason={
+              !enrolmentId.trim()
+                ? 'Choose a device enrolment to save this policy.'
+                : undefined
             }
             onClick={() => void save()}
           >

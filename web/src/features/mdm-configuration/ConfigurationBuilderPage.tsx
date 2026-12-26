@@ -2687,7 +2687,7 @@ function DeviceEditorStep({
             : null}
         </NativeSelect>
         <DevicesTruncatedNote truncated={enrolmentsTruncated} />
-        {enrolmentId !== '' ? children({ enrolmentId, busy, setBusy }) : null}
+        {children({ enrolmentId, busy, setBusy })}
       </div>
     </div>
   )
@@ -2755,7 +2755,7 @@ function FileVaultStep({
   return (
     <DeviceEditorStep
       title="New FileVault profile"
-      note="Saving a FileVault profile requires Owner authority, a recent sign-in confirmed with your identity provider, and instance escrow custody."
+      note="Saving a FileVault profile requires a recent sign-in confirmed with your identity provider and instance escrow custody."
       payloadType={fileVaultPayloadType}
       selectId="filevault-enrolment"
       summary={

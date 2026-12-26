@@ -580,10 +580,14 @@ export async function setFileVaultRotationSchedule(
 }
 
 export async function getFileVaultEditorSchema(
-  enrolmentId: string,
+  enrolmentId?: string,
 ): Promise<FileVaultEditorSchema> {
+  const query =
+    enrolmentId && enrolmentId.trim() !== ''
+      ? `?enrolmentId=${encodeURIComponent(enrolmentId.trim())}`
+      : ''
   const response = await fetch(
-    `/api/v1/mdm/profile-editors/filevault/schema?enrolmentId=${encodeURIComponent(enrolmentId)}`,
+    `/api/v1/mdm/profile-editors/filevault/schema${query}`,
     { headers: readHeaders(), credentials: 'same-origin', redirect: 'error' },
   )
   if (!response.ok) throw await ConsoleAPIError.fromHTTPResponse(response)
@@ -594,20 +598,21 @@ export async function getFileVaultEditorSchema(
 export function parseFileVaultEditorSchema(
   value: unknown,
 ): FileVaultEditorSchema {
-  const record = object(value, [
-    'appleRevision',
-    'target',
-    'payloadTypes',
-    'mode',
-    'fields',
-  ])
-  const target = object(record.target, [
-    'OS',
-    'OSVersion',
-    'Channel',
-    'Enrollment',
-    'Scope',
-  ])
+  const record = object(
+    value,
+    ['appleRevision', 'payloadTypes', 'mode', 'fields'],
+    ['target'],
+  )
+  const target =
+    record.target === undefined
+      ? undefined
+      : object(record.target, [
+          'OS',
+          'OSVersion',
+          'Channel',
+          'Enrollment',
+          'Scope',
+        ])
   const payloadTypes = [
     'com.apple.security.pkcs1',
     'com.apple.security.FDERecoveryKeyEscrow',
@@ -616,13 +621,14 @@ export function parseFileVaultEditorSchema(
   if (
     typeof record.appleRevision !== 'string' ||
     !/^[0-9a-f]{40}$/u.test(record.appleRevision) ||
-    Object.values(target).some(
-      (entry) => typeof entry !== 'string' || entry === '',
-    ) ||
-    target.OS !== 'macOS' ||
-    target.Channel !== 'device' ||
-    target.Scope !== 'system' ||
-    target.Enrollment === 'user' ||
+    (target !== undefined &&
+      (Object.values(target).some(
+        (entry) => typeof entry !== 'string' || entry === '',
+      ) ||
+        target.OS !== 'macOS' ||
+        target.Channel !== 'device' ||
+        target.Scope !== 'system' ||
+        target.Enrollment === 'user')) ||
     !strings(record.payloadTypes) ||
     record.payloadTypes.length !== payloadTypes.length ||
     !payloadTypes.every((name) =>
@@ -705,7 +711,11 @@ export function parseFileVaultEditorSchema(
       support: field.support.map(parseSupport),
     } as unknown as FileVaultEditorField
   })
-  return { ...record, target, fields } as unknown as FileVaultEditorSchema
+  return {
+    ...record,
+    ...(target === undefined ? {} : { target }),
+    fields,
+  } as unknown as FileVaultEditorSchema
 }
 export async function getFileVaultEditorDocument(
   id: string,
@@ -771,26 +781,29 @@ export async function saveFileVaultEditor(
 export function parseSystemExtensionsEditorSchema(
   value: unknown,
 ): SystemExtensionsEditorSchema {
-  const record = object(value, [
-    'appleRevision',
-    'payloadType',
-    'target',
-    'fields',
-  ])
-  const target = object(record.target, [
-    'OS',
-    'OSVersion',
-    'Channel',
-    'Enrollment',
-    'Scope',
-  ])
+  const record = object(
+    value,
+    ['appleRevision', 'payloadType', 'fields'],
+    ['target'],
+  )
+  const target =
+    record.target === undefined
+      ? undefined
+      : object(record.target, [
+          'OS',
+          'OSVersion',
+          'Channel',
+          'Enrollment',
+          'Scope',
+        ])
   if (
     typeof record.appleRevision !== 'string' ||
     !/^[0-9a-f]{40}$/u.test(record.appleRevision) ||
     record.payloadType !== systemExtensionsPayloadType ||
-    Object.values(target).some(
-      (value) => typeof value !== 'string' || value === '',
-    ) ||
+    (target !== undefined &&
+      Object.values(target).some(
+        (value) => typeof value !== 'string' || value === '',
+      )) ||
     !Array.isArray(record.fields) ||
     record.fields.length === 0
   )
@@ -840,7 +853,13 @@ export function parseSystemExtensionsEditorSchema(
   return {
     appleRevision: record.appleRevision,
     payloadType: record.payloadType,
-    target: target as unknown as SystemExtensionsEditorSchema['target'],
+    ...(target === undefined
+      ? {}
+      : {
+          target: target as unknown as NonNullable<
+            SystemExtensionsEditorSchema['target']
+          >,
+        }),
     fields,
   }
 }
@@ -923,10 +942,14 @@ export function parseSystemExtensionsPayload(
 }
 
 export async function getSystemExtensionsEditorSchema(
-  enrolmentId: string,
+  enrolmentId?: string,
 ): Promise<SystemExtensionsEditorSchema> {
+  const query =
+    enrolmentId && enrolmentId.trim() !== ''
+      ? `?enrolmentId=${encodeURIComponent(enrolmentId.trim())}`
+      : ''
   const response = await fetch(
-    `/api/v1/mdm/profile-editors/sysext/schema?enrolmentId=${encodeURIComponent(enrolmentId)}`,
+    `/api/v1/mdm/profile-editors/sysext/schema${query}`,
     { credentials: 'same-origin', redirect: 'error', headers: readHeaders() },
   )
   if (!response.ok) throw await ConsoleAPIError.fromHTTPResponse(response)
@@ -1057,7 +1080,7 @@ export interface PPPCEditorSchema {
   readonly appleRevision: string
   readonly payloadType: string
   readonly fields: readonly PPPCEditorField[]
-  readonly target: {
+  readonly target?: {
     readonly OS: string
     readonly OSVersion: string
     readonly Channel: string
@@ -1170,26 +1193,29 @@ function parseSupport(value: unknown): PPPCSupport {
 }
 
 export function parsePPPCEditorSchema(value: unknown): PPPCEditorSchema {
-  const record = object(value, [
-    'appleRevision',
-    'payloadType',
-    'target',
-    'fields',
-  ])
-  const target = object(record.target, [
-    'OS',
-    'OSVersion',
-    'Channel',
-    'Enrollment',
-    'Scope',
-  ])
+  const record = object(
+    value,
+    ['appleRevision', 'payloadType', 'fields'],
+    ['target'],
+  )
+  const target =
+    record.target === undefined
+      ? undefined
+      : object(record.target, [
+          'OS',
+          'OSVersion',
+          'Channel',
+          'Enrollment',
+          'Scope',
+        ])
   if (
     typeof record.appleRevision !== 'string' ||
     !/^[0-9a-f]{40}$/u.test(record.appleRevision) ||
     record.payloadType !== 'com.apple.TCC.configuration-profile-policy' ||
-    Object.values(target).some(
-      (value) => typeof value !== 'string' || value === '',
-    ) ||
+    (target !== undefined &&
+      Object.values(target).some(
+        (value) => typeof value !== 'string' || value === '',
+      )) ||
     !Array.isArray(record.fields) ||
     record.fields.length === 0
   )
@@ -1234,7 +1260,11 @@ export function parsePPPCEditorSchema(value: unknown): PPPCEditorSchema {
   return {
     appleRevision: record.appleRevision,
     payloadType: record.payloadType,
-    target: target as unknown as PPPCEditorSchema['target'],
+    ...(target === undefined
+      ? {}
+      : {
+          target: target as unknown as NonNullable<PPPCEditorSchema['target']>,
+        }),
     fields,
   }
 }
@@ -1340,10 +1370,14 @@ export async function getPPPCEditorDocument(
 }
 
 export async function getPPPCEditorSchema(
-  enrolmentId: string,
+  enrolmentId?: string,
 ): Promise<PPPCEditorSchema> {
+  const query =
+    enrolmentId && enrolmentId.trim() !== ''
+      ? `?enrolmentId=${encodeURIComponent(enrolmentId.trim())}`
+      : ''
   const response = await fetch(
-    `/api/v1/mdm/profile-editors/pppc/schema?enrolmentId=${encodeURIComponent(enrolmentId)}`,
+    `/api/v1/mdm/profile-editors/pppc/schema${query}`,
     { credentials: 'same-origin', redirect: 'error', headers: readHeaders() },
   )
   if (!response.ok) throw await ConsoleAPIError.fromHTTPResponse(response)
@@ -2438,4 +2472,71 @@ export async function readProfileTargets(
     throw ConsoleAPIError.invalidResponse()
   }
   return page
+}
+
+export interface LibraryProfileFormRevisionRequest {
+  readonly expectedRevision: number
+  readonly settings: {
+    readonly displayName: string
+    readonly payloadType: string
+    readonly payloadScope?: 'System' | 'User'
+    readonly payload: Readonly<Record<string, unknown>>
+  }
+  readonly reinstall: boolean
+  readonly groupIds: readonly string[]
+  readonly copy: boolean
+}
+
+export interface LibraryProfileFormRevisionResult {
+  readonly profileId: string
+  readonly revision: number
+  readonly profileIdentifier: string
+  readonly reinstall: boolean
+  readonly assignmentIds: readonly string[]
+}
+
+export async function saveLibraryProfileFormRevision(
+  profileId: string,
+  input: LibraryProfileFormRevisionRequest,
+  idempotencyKey: string,
+): Promise<LibraryProfileFormRevisionResult> {
+  if (!isUUID(profileId)) throw ConsoleAPIError.fromHTTPStatus(400)
+  const response = await fetch(
+    `/api/v1/mdm/profiles/library/${encodeURIComponent(profileId)}/form-revisions`,
+    {
+      method: 'POST',
+      credentials: 'same-origin',
+      redirect: 'error',
+      headers: mutationHeaders(idempotencyKey),
+      body: JSON.stringify(input),
+    },
+  )
+  if (!response.ok) throw await ConsoleAPIError.fromHTTPResponse(response)
+  if (response.status !== 201) throw ConsoleAPIError.invalidResponse()
+  const record = object(await response.json(), [
+    'profileId',
+    'revision',
+    'profileIdentifier',
+    'reinstall',
+    'assignmentIds',
+  ])
+  if (
+    !isUUID(record.profileId) ||
+    typeof record.revision !== 'number' ||
+    !Number.isSafeInteger(record.revision) ||
+    record.revision < 1 ||
+    typeof record.profileIdentifier !== 'string' ||
+    record.profileIdentifier === '' ||
+    typeof record.reinstall !== 'boolean' ||
+    !Array.isArray(record.assignmentIds) ||
+    !record.assignmentIds.every((id) => isUUID(id))
+  )
+    throw ConsoleAPIError.invalidResponse()
+  return {
+    profileId: record.profileId,
+    revision: record.revision,
+    profileIdentifier: record.profileIdentifier,
+    reinstall: record.reinstall,
+    assignmentIds: record.assignmentIds as string[],
+  }
 }

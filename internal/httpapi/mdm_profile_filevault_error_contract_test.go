@@ -160,7 +160,13 @@ func TestMDMFileVaultEditorErrorBodiesMatchPublishedContract(t *testing.T) {
 				t.Run(operation.name+"/"+tc.name, func(t *testing.T) {
 					response := httptest.NewRecorder()
 					fileVaultContractRouter(t, tc.err, true).ServeHTTP(response, operation.request(true))
-					value := check(t, operation, response, tc.status, tc.code)
+					wantStatus, wantCode := tc.status, tc.code
+					// Issue #93 AC6: saved document GET denies unrelated or missing
+					// documents with 404 Not Found.
+					if operation.name == "document" && errors.Is(tc.err, profiles.ErrNotFound) {
+						wantStatus, wantCode = http.StatusNotFound, "not-found"
+					}
+					value := check(t, operation, response, wantStatus, wantCode)
 					if tc.parameter == "" {
 						if _, present := value["parameter"]; present {
 							t.Fatalf("parameter present for an unnamed or unsafe field: %s", response.Body)

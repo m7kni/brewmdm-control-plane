@@ -8,7 +8,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
-	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -22,13 +21,14 @@ func (service *Service) DownloadSavedProfile(ctx context.Context, session auth.S
 	profile := mustUUID(profileID)
 	var download Download
 	err := storepkg.WithTx(ctx, store.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, func(tx pgx.Tx) error {
-		if err := requireCapability(ctx, tx, session, authz.OperationsRead, false); err != nil {
+		actor, qualified, restricted, err := requireEditorSchemaReadTx(ctx, tx, session)
+		if err != nil {
 			return err
 		}
 		var source, identifier, name string
 		var raw, digest []byte
 		var document, revision pgtype.UUID
-		err := tx.QueryRow(ctx, `SELECT p.source,p.profile_identifier,p.display_name,
+		err = tx.QueryRow(ctx, `SELECT p.source,p.profile_identifier,p.display_name,
  CASE WHEN p.source='raw_upload' THEN p.raw_profile END,p.raw_sha256,authoring.document_id,authoring.id
 FROM mdm_profiles p
 LEFT JOIN LATERAL (
@@ -51,6 +51,15 @@ WHERE p.id=$1 AND p.source IN ('raw_upload','editor_pppc','editor_sysext','edito
 			}
 			download, err = service.downloadEditorRevisionTx(ctx, tx, store, session, source[len("editor_"):], fromPGUUID(document), fromPGUUID(revision))
 			return err
+		}
+		if restricted {
+			visible, err := ProfileVisibleTx(ctx, tx, actor.Principal.UserID, qualified, profile)
+			if err != nil {
+				return err
+			}
+			if !visible {
+				return ErrNotFound
+			}
 		}
 		if !matchesProfileDigest(raw, digest) || !downloadableRawProfile(raw, identifier) {
 			return ErrNotFound
