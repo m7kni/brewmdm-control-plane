@@ -40,9 +40,9 @@ func recordOwnership(ctx context.Context, tx pgx.Tx, receiptID uuid.UUID, bundle
 	return nil
 }
 
-// needsOwner returns the refusal of anybody but an Owner when recording this
-// apply would give Git something only an Owner may hand over: a platform default
-// it does not hold now, or a setting or default an Owner has suspended. An
+// needsOwner returns a refusal for callers without administrative authority
+// when Git would take over a platform default it does not hold now, or
+// resume management of a suspended setting or default. An
 // unchanged document does this too. It returns nil when anybody may apply.
 func needsOwner(bundle ValidatedBundle, live map[string]LiveResource) (refusal, err error) {
 	for _, d := range bundle.Documents {
@@ -62,7 +62,7 @@ func needsOwner(bundle ValidatedBundle, live map[string]LiveResource) (refusal, 
 	return nil, nil
 }
 
-// OwnerRequired refuses something only an Owner may apply, with a reason that
+// OwnerRequired refuses something only an Owner or Admin may apply, with a reason that
 // names it. It is an ErrForbidden.
 type OwnerRequired struct{ cause string }
 
@@ -70,8 +70,7 @@ func (r OwnerRequired) Error() string { return r.cause }
 
 func (OwnerRequired) Is(target error) bool { return target == ErrForbidden }
 
-// ownerRefusal names the setting or platform default that only an Owner may
-// apply, and says why.
+// ownerRefusal explains why a setting or platform default needs administrative access.
 func ownerRefusal(resource Resource, suspended bool) error {
 	var name string
 	if resource.Kind == gitPlatformDefault {
@@ -87,11 +86,11 @@ func ownerRefusal(resource Resource, suspended bool) error {
 		}
 		name = "Setting " + spec.Setting
 	}
-	cause := "only an Owner may change it"
+	cause := "only an Owner or Admin may change it"
 	if suspended {
-		cause = "an Owner suspended its management in Git, so only an Owner may resume it"
+		cause = "management in Git is suspended, so only an Owner or Admin may resume it"
 	}
-	return OwnerRequired{cause: name + ": " + cause + ". Plan and apply as an Owner, or with an Owner's credential."}
+	return OwnerRequired{cause: name + ": " + cause + ". Plan and apply as an Owner or Admin, or with their credential."}
 }
 
 // loadOwnership binds state/version/receipt into observed-state evidence. A

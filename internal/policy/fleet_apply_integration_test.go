@@ -68,7 +68,7 @@ func fleetApplyActivation(t *testing.T, tokenID, minter, label string) FleetAppl
 }
 
 // The publish half is transaction-scoped, and its single apply entry point
-// accepts only a live, gated apply token minted by an Owner with a live provider identity.
+// accepts only a live, gated apply token minted by an Owner or Admin with a live provider identity.
 func TestPublishForFleetApplyTxIsTransactionScopedAndTokenAuthorized(t *testing.T) {
 	t.Parallel()
 	harness := startCompletePolicySchema(t)
@@ -100,7 +100,7 @@ func TestPublishForFleetApplyTxIsTransactionScopedAndTokenAuthorized(t *testing.
 		return receipt, inside, err
 	}
 	// The minter's own browser session is stale, so the console path refuses;
-	// the apply entry needs no session, only the token and the live Owner.
+	// the apply entry needs no session, only the token and its live issuer.
 	if _, err := service.Activate(ctx, testActivationRequest(t, owner, 0, "stale-console", testAuthoringInput(t, protocol.EffectivePolicyAdmissionV2Allowlist))); !errors.Is(err, ErrActivationForbidden) {
 		t.Fatalf("stale console activation = %v, want forbidden", err)
 	}
@@ -114,6 +114,11 @@ func TestPublishForFleetApplyTxIsTransactionScopedAndTokenAuthorized(t *testing.
 	other := seedPolicyOwner(ctx, t, harness, "owner", "general", true, true)
 	unsigned := seedPolicyOwner(ctx, t, harness, "owner", "general", true, false)
 	admin := seedPolicyOwner(ctx, t, harness, "admin", "general", true, true)
+	adminToken := seedApplyToken(ctx, t, harness, admin.userID, true, "fleet-config:apply")
+	if got, rows, err := publish(fleetApplyActivation(t, adminToken, admin.userID, "admin")); err != nil || got.Status != ActivationStatusActivated || got.ActivatedByOwnerUserID != admin.userID || rows != 1 {
+		t.Fatalf("Admin publication = %#v, rows=%d, err=%v", got, rows, err)
+	}
+	operator := seedPolicyOwner(ctx, t, harness, "operator", "general", true, true)
 	revoked := seedApplyToken(ctx, t, harness, owner.userID, true, "fleet-config:apply")
 	if _, err := harness.ApplicationPool().Exec(ctx, `UPDATE api_tokens SET revoked_at=clock_timestamp(),revoked_by_user_id=created_by_user_id WHERE id=$1`, revoked); err != nil {
 		t.Fatal(err)
@@ -127,7 +132,7 @@ func TestPublishForFleetApplyTxIsTransactionScopedAndTokenAuthorized(t *testing.
 		{"revoked token", revoked, owner.userID},
 		{"token minted by another user", token, other.userID},
 		{"minter with no provider identity", seedApplyToken(ctx, t, harness, unsigned.userID, true, "fleet-config:apply"), unsigned.userID},
-		{"minter not an Owner", seedApplyToken(ctx, t, harness, admin.userID, true, "fleet-config:apply"), admin.userID},
+		{"minter not an administrator", seedApplyToken(ctx, t, harness, operator.userID, true, "fleet-config:apply"), operator.userID},
 		{"unknown token", uuid.NewString(), owner.userID},
 	} {
 		if _, _, err := publish(fleetApplyActivation(t, test.token, test.minter, test.name)); !errors.Is(err, ErrActivationForbidden) {

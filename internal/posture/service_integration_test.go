@@ -354,11 +354,11 @@ func TestPostureExceptionsAreOwnerOnlyBoundedAuditedAndOneWay(t *testing.T) {
 	grant := GrantRequest{EnrolmentID: enrolment.String(), RuleID: "storage-encryption", ExpiresAt: now.Add(30 * 24 * time.Hour)}
 
 	if _, err := p.service.Grant(ctx, p.reader, grant); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("a non-Owner grant = %v, want forbidden", err)
+		t.Fatalf("an Operator grant = %v, want forbidden", err)
 	}
 	admin := p.session("admin")
-	if _, err := p.service.Grant(ctx, admin, grant); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("an Admin grant = %v, want forbidden", err)
+	if _, err := p.service.Grant(ctx, p.unsignedSession("admin"), grant); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("an unsigned Admin grant = %v, want forbidden", err)
 	}
 	for name, request := range map[string]GrantRequest{
 		"unknown rule":      {EnrolmentID: enrolment.String(), RuleID: "kernel-extensions", ExpiresAt: grant.ExpiresAt},
@@ -381,8 +381,8 @@ func TestPostureExceptionsAreOwnerOnlyBoundedAuditedAndOneWay(t *testing.T) {
 	if _, err := p.service.Grant(ctx, p.owner, GrantRequest{EnrolmentID: enrolment.String(), RuleID: "passcode-required", ExpiresAt: grant.ExpiresAt}); !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("an iOS rule on a Mac = %v, want invalid", err)
 	}
-	phoneGrant, err := p.service.Grant(ctx, p.owner, GrantRequest{EnrolmentID: phone.String(), RuleID: "os-current", ExpiresAt: grant.ExpiresAt})
-	if err != nil || phoneGrant.PolicyID != "ios" {
+	phoneGrant, err := p.service.Grant(ctx, admin, GrantRequest{EnrolmentID: phone.String(), RuleID: "os-current", ExpiresAt: grant.ExpiresAt})
+	if err != nil || phoneGrant.PolicyID != "ios" || phoneGrant.GrantedBy != admin.UserID {
 		t.Fatalf("an iOS grant = %+v, %v", phoneGrant, err)
 	}
 	phoneView, err := p.service.Device(ctx, p.reader, phone.String())

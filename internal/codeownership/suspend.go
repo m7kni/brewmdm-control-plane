@@ -72,7 +72,7 @@ func (s *Service) Suspend(ctx context.Context, input SuspendInput) (*Metadata, e
 			if delegated {
 				return auth.RequireAgentGrant(ctx, tx, agent, "", true)
 			}
-			return auth.RequireNativeOwnerSession(ctx, tx, user, session.UUID, now)
+			return auth.RequireNativeAdministrativeSession(ctx, tx, user, session.UUID, now)
 		}
 		now, err := store.DatabaseNow(ctx, tx)
 		if err != nil {

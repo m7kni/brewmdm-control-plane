@@ -12,7 +12,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 )
 
-func TestAcceptRiskRequiresOwnerAndKeepsExactPackageAndGroupScope(t *testing.T) {
+func TestAcceptRiskRequiresAdministrativeAccessAndKeepsExactPackageAndGroupScope(t *testing.T) {
 	t.Parallel()
 	h := startAdvisoryReadSchema(t)
 	ctx := context.Background()
@@ -29,7 +29,7 @@ func TestAcceptRiskRequiresOwnerAndKeepsExactPackageAndGroupScope(t *testing.T) 
 	}
 	adminID, adminSession, groupID := uuid.NewString(), uuid.NewString(), uuid.NewString()
 	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
-		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'admin',false FROM person`, adminID); err != nil {
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'operator',false FROM person`, adminID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO sessions (id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at)
@@ -50,14 +50,17 @@ SELECT id,1,'Fixture group',decode(repeat('12',32),'hex'),$2,statement_timestamp
 	request := RiskAcceptance{AdvisoryID: cve, PackageKind: "formula", PackageIdentity: "homebrew/core/curl", GroupID: groupID, Reason: "Fixture reason", ExpiresAt: time.Now().Add(time.Hour)}
 	admin := auth.Session{ID: adminSession, UserID: adminID, Scope: auth.GeneralSession}
 	if _, err := service.AcceptRisk(ctx, admin, request); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("Admin acceptance = %v, want forbidden", err)
+		t.Fatalf("Operator acceptance = %v, want forbidden", err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE access_assignments SET role='admin' WHERE user_id=$1`, adminID); err != nil {
+		t.Fatal(err)
 	}
 	wrong := request
 	wrong.PackageIdentity = "other/tap/curl"
 	if _, err := service.AcceptRisk(ctx, owner, wrong); !errors.Is(err, ErrRiskScope) {
 		t.Fatalf("other tap acceptance = %v, want unmatched scope", err)
 	}
-	id, err := service.AcceptRisk(ctx, owner, request)
+	id, err := service.AcceptRisk(ctx, admin, request)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +68,7 @@ SELECT id,1,'Fixture group',decode(repeat('12',32),'hex'),$2,statement_timestamp
 	if err := pool.QueryRow(ctx, `SELECT event.actor_user_id::text,event.data->>'sessionId',grant_row.reason
 FROM audit_events event JOIN advisory_risk_acceptances grant_row ON grant_row.id=event.subject_id
 WHERE event.event_type='vulnerability.risk-accepted' AND event.subject_id=$1`, id).Scan(&actor, &session, &reason); err != nil ||
-		actor != owner.UserID || session != owner.ID || reason != request.Reason {
+		actor != admin.UserID || session != admin.ID || reason != request.Reason {
 		t.Fatalf("audit actor = %q, session = %q, reason = %q, err = %v", actor, session, reason, err)
 	}
 	page, err := NewReadService(pool, 10).PackageFindings(ctx, owner)

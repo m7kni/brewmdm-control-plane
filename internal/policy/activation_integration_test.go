@@ -112,7 +112,7 @@ func TestActivateCommitsSignedBaselineAndReplaysWithoutDuplicateEvidence(t *test
 	}
 }
 
-func TestActivateRejectsNonOwnerRestrictedStaleAndCredentiallessAuthority(t *testing.T) {
+func TestActivateRejectsNonAdministrativeRestrictedStaleAndCredentiallessAuthority(t *testing.T) {
 	t.Parallel()
 	harness := startPolicySchema(t)
 	ctx := context.Background()
@@ -122,7 +122,7 @@ func TestActivateRejectsNonOwnerRestrictedStaleAndCredentiallessAuthority(t *tes
 		name  string
 		owner policyOwnerFixture
 	}{
-		{name: "admin role", owner: seedPolicyOwner(ctx, t, harness, "admin", "general", true, true)},
+		{name: "operator role", owner: seedPolicyOwner(ctx, t, harness, "operator", "general", true, true)},
 		{name: "recovery session", owner: seedPolicyOwner(ctx, t, harness, "owner", "recovery", true, true)},
 		{name: "no proof time", owner: seedPolicyOwner(ctx, t, harness, "owner", "general", false, true)},
 		{name: "session with no provider identity", owner: seedPolicyOwner(ctx, t, harness, "owner", "general", true, false)},

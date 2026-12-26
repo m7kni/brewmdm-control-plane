@@ -279,8 +279,8 @@ func (who signingKeyActor) fact(epoch int64, fingerprint []byte, macs int64) aud
 	return audit.PolicySigningKey{Actor: who.user, Session: who.session, AgentCredential: who.agentCredential, Epoch: epoch, Fingerprint: fingerprint, DevicesLeft: macs, At: who.now}
 }
 
-// changeKeys runs one change of the keys for an Owner. A person needs a recent
-// confirmation; an Owner's agent credential needs only its grant.
+// changeKeys runs one change of the keys for an Owner or Admin. A person needs
+// recent confirmation; an agent credential needs only its grant.
 func (service *Service) changeKeys(ctx context.Context, actor auth.Session, change func(context.Context, pgx.Tx, *policydb.Queries, signingKeyActor) error) error {
 	if service == nil || service.pool == nil || service.keys == nil || service.appender == nil || ctx == nil {
 		return ErrPolicyUnavailable
@@ -309,7 +309,7 @@ func (service *Service) changeKeys(ctx context.Context, actor auth.Session, chan
 			if who.now, err = store.DatabaseNow(ctx, tx); err != nil {
 				return err
 			}
-			if err := auth.RequireFreshNativeOwnerSession(ctx, tx, user, session, who.now); err != nil {
+			if err := auth.RequireFreshNativeAdministrativeSession(ctx, tx, user, session, who.now); err != nil {
 				return err
 			}
 		}

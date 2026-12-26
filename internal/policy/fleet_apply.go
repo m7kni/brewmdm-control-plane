@@ -66,8 +66,8 @@ func (service *Service) PublishForFleetApplyTx(ctx context.Context, tx pgx.Tx, a
 // lockFleetApplyAuthority takes the instance lock first, as the browser half
 // does, then re-checks live in this transaction: the token is unrevoked,
 // unexpired, apply-scoped, minted through the fresh-capability gate by this
-// user; the minter is an active Owner allowed apply with a native credential,
-// or under OIDC session authority with an active OIDC identity instead.
+// user; the minter is an active Owner or Admin allowed to apply and has
+// an active identity with the bound provider.
 func lockFleetApplyAuthority(ctx context.Context, tx pgx.Tx, queries *policydb.Queries, tokenID, minter uuid.UUID) (uuid.UUID, error) {
 	instanceRow, err := queries.LockPolicyInstance(ctx)
 	if err != nil {
@@ -98,7 +98,7 @@ func lockFleetApplyAuthority(ctx context.Context, tx pgx.Tx, queries *policydb.Q
 	}
 	// This entry also requires the minter's active OIDC identity.
 	principal, err := auth.ResolveActiveUserPrincipal(ctx, tx, minter, auth.LockShare)
-	if errors.Is(err, auth.ErrSessionUnavailable) || (err == nil && !principal.HasPreset([]authz.Role{authz.Owner}, authz.FleetConfigApply)) {
+	if errors.Is(err, auth.ErrSessionUnavailable) || (err == nil && !principal.HasPreset(authz.AdministrativePresets(), authz.FleetConfigApply)) {
 		return uuid.Nil, ErrActivationForbidden
 	} else if err != nil {
 		return uuid.Nil, publishFailure(err)

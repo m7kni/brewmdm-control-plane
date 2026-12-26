@@ -253,7 +253,7 @@ func (service *ApplyService) ApplyConsole(ctx context.Context, session auth.Sess
 			if err := tx.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
 				return applyActor{}, transactionFailure(err)
 			}
-			err = auth.RequireFreshSessionCapability(ctx, tx, user, actor.session, now, authz.FleetConfigApply)
+			err = auth.RequireFleetAdministrativeCapability(ctx, tx, user, actor.session, now, true, authz.FleetConfigApply)
 		}
 		if errors.Is(err, auth.ErrSessionUnavailable) {
 			return applyActor{}, ErrForbidden

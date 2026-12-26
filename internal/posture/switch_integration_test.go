@@ -34,7 +34,7 @@ func ruleOf(t *testing.T, device Device, id string) RuleResult {
 	return ruleResult(t, device.Verdict, id)
 }
 
-func TestPostureRuleSwitchIsOwnerOnlyAuditedValueFreeAndPolicyWide(t *testing.T) {
+func TestPostureRuleSwitchIsAdministrativeAuditedValueFreeAndPolicyWide(t *testing.T) {
 	t.Parallel()
 	p := startPosture(t)
 	ctx := context.Background()
@@ -42,13 +42,13 @@ func TestPostureRuleSwitchIsOwnerOnlyAuditedValueFreeAndPolicyWide(t *testing.T)
 	second := p.device(deviceSeed{platform: "macos", family: "Mac", lastSeen: time.Minute, factAge: time.Hour, facts: goodMacFacts("true")})
 	phone := p.device(deviceSeed{platform: "ios", family: "iPhone", lastSeen: time.Minute})
 
-	// Only an Owner session may move a switch.
+	// Only an administrative session may move a switch.
 	const check = "firewall"
 	if _, err := p.service.SetRuleSwitch(ctx, p.reader, "macos", check, true); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("operator switch = %v", err)
 	}
-	if _, err := p.service.SetRuleSwitch(ctx, p.session("admin"), "macos", check, true); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("Admin switch = %v", err)
+	if _, err := p.service.SetRuleSwitch(ctx, p.unsignedSession("admin"), "macos", check, true); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("unsigned Admin switch = %v", err)
 	}
 	for name, ids := range map[string][2]string{"unknown policy": {"windows", "firewall"}, "unknown rule": {"macos", "passcode-required"}, "other platform rule": {"ios", "firewall"}} {
 		if _, err := p.service.SetRuleSwitch(ctx, p.owner, ids[0], ids[1], true); !errors.Is(err, ErrNotFound) {
@@ -66,8 +66,9 @@ func TestPostureRuleSwitchIsOwnerOnlyAuditedValueFreeAndPolicyWide(t *testing.T)
 		t.Fatalf("switching an on rule on = %v", err)
 	}
 
-	result, err := p.service.SetRuleSwitch(ctx, p.owner, "macos", check, true)
-	if err != nil || !result.SwitchedOff || result.PolicyID != "macos" || result.RuleID != check || result.ChangedBy != p.owner.UserID || result.ChangedAt.IsZero() {
+	admin := p.session("admin")
+	result, err := p.service.SetRuleSwitch(ctx, admin, "macos", check, true)
+	if err != nil || !result.SwitchedOff || result.PolicyID != "macos" || result.RuleID != check || result.ChangedBy != admin.UserID || result.ChangedAt.IsZero() {
 		t.Fatalf("switch off = %+v, %v", result, err)
 	}
 	if _, err := p.service.SetRuleSwitch(ctx, p.owner, "macos", check, true); !errors.Is(err, ErrConflict) {
@@ -78,7 +79,7 @@ func TestPostureRuleSwitchIsOwnerOnlyAuditedValueFreeAndPolicyWide(t *testing.T)
 	if err := p.h.MigrationPool().QueryRow(ctx, `SELECT actor_user_id::text, subject_id IS NOT NULL, data::text FROM audit_events WHERE event_type = 'posture.rule.switched-off'`).Scan(&actor, &subjectSet, &data); err != nil {
 		t.Fatal(err)
 	}
-	if actor != p.owner.UserID || subjectSet || data != `{"ruleId": "firewall", "policyId": "macos", "schemaVersion": 1}` {
+	if actor != admin.UserID || subjectSet || data != `{"ruleId": "firewall", "policyId": "macos", "schemaVersion": 1}` {
 		t.Fatalf("switch audit = actor %s subject %v data %s", actor, subjectSet, data)
 	}
 

@@ -21,9 +21,9 @@ import (
 // (#2297) because it carries no fresh browser authority.
 //
 // A group that a live self-service offer without approval targets (#1573) also
-// follows ordinary group management. An agent grant has its Owner's authority
+// follows ordinary group management. An agent grant has its issuer's authority
 // over both kinds of group: device-groups.manage is the control, and each change
-// is audited against the credential and its Owner.
+// is audited against the credential and its issuer.
 
 // requireEligibleGrantTargets keeps already configured device-scope grants
 // and unattended offers on an eligible roster. Their native and read-only
@@ -155,8 +155,8 @@ func requireCheckPolicyAuthority(ctx context.Context, tx pgx.Tx, groupID, userID
 		return ErrUnavailable
 	}
 	// The policy's membership chooses which devices a (possibly reduced) check set
-	// applies to. An agent grant writes a policy with its Owner's identity.manage
-	// and no step-up, and a browser with a fresh native Owner session holding it.
+	// applies to. An agent grant writes a policy with its issuer's identity.manage
+	// and no step-up, and a browser with a fresh administrative session holding it.
 	if sessionID == uuid.Nil {
 		if err := auth.RequireAgentOperation(ctx, tx, userID, authz.DeviceGroupsManage, false, authz.IdentityManage); err != nil {
 			return refused(err)
@@ -170,7 +170,7 @@ func requireCheckPolicyAuthority(ctx context.Context, tx pgx.Tx, groupID, userID
 	if err := auth.RequireFreshSessionCapability(ctx, tx, userID, sessionID, now, authz.IdentityManage); err != nil {
 		return refused(err)
 	}
-	if err := auth.RequireFreshNativeOwnerSession(ctx, tx, userID, sessionID, now); err != nil {
+	if err := auth.RequireFreshNativeAdministrativeSession(ctx, tx, userID, sessionID, now); err != nil {
 		return refused(err)
 	}
 	return nil

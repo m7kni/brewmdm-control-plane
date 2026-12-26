@@ -27,7 +27,7 @@ func TestOwnerControlAuthorityAndDeniedMutation(t *testing.T) {
 	seedControlUserOrigin(ctx, t, h, device)
 	service := NewService(h.ApplicationPool())
 
-	for _, role := range []string{"admin", "operator", "auditor"} {
+	for _, role := range []string{"operator", "auditor"} {
 		candidate := seedControlSession(ctx, t, h, role, "general", "active", false, false)
 		if err := service.SetUserOriginEnabled(ctx, false, candidate.user, candidate.session); !errors.Is(err, auth.ErrOwnerSessionForbidden) {
 			t.Fatalf("%s: %v", role, err)
@@ -51,8 +51,8 @@ func TestOwnerControlAuthorityAndDeniedMutation(t *testing.T) {
 		}
 	}
 
-	owner := seedControlSession(ctx, t, h, "owner", "general", "active", false, false)
-	if err := service.SetUserOriginEnabled(ctx, false, owner.user, owner.session); err != nil {
+	admin := seedControlSession(ctx, t, h, "admin", "general", "active", false, false)
+	if err := service.SetUserOriginEnabled(ctx, false, admin.user, admin.session); err != nil {
 		t.Fatal(err)
 	}
 	assertControlState(ctx, t, h, false, 0, 0, 0)
@@ -63,9 +63,9 @@ func TestOwnerControlReadUsesPersistedStateAndCurrentAuthority(t *testing.T) {
 	ctx := context.Background()
 	service := NewService(h.ApplicationPool())
 	owner := seedControlSession(ctx, t, h, "owner", "general", "active", false, false)
-	other := seedControlSession(ctx, t, h, "admin", "general", "active", false, false)
+	other := seedControlSession(ctx, t, h, "operator", "general", "active", false, false)
 	if _, err := service.UserOriginEnabled(ctx, other.user, other.session); !errors.Is(err, auth.ErrOwnerSessionForbidden) {
-		t.Fatalf("non-owner read=%v", err)
+		t.Fatalf("operator read=%v", err)
 	}
 	for _, expected := range []bool{true, false} {
 		if _, err := h.ApplicationPool().Exec(ctx, `UPDATE command_analytics_user_origin_control SET enabled=$1 WHERE singleton`, expected); err != nil {
@@ -79,6 +79,12 @@ func TestOwnerControlReadUsesPersistedStateAndCurrentAuthority(t *testing.T) {
 	if _, err := h.ApplicationPool().Exec(ctx, `UPDATE access_assignments SET role='admin' WHERE user_id=$1`, owner.user); err != nil {
 		t.Fatal(err)
 	}
+	if enabled, err := service.UserOriginEnabled(ctx, owner.user, owner.session); err != nil || enabled {
+		t.Fatalf("Admin read after role change: enabled=%t err=%v", enabled, err)
+	}
+	if _, err := h.ApplicationPool().Exec(ctx, `UPDATE access_assignments SET role='operator' WHERE user_id=$1`, owner.user); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := service.UserOriginEnabled(ctx, owner.user, owner.session); !errors.Is(err, auth.ErrOwnerSessionForbidden) {
 		t.Fatalf("demoted owner read=%v", err)
 	}
@@ -90,7 +96,7 @@ func TestAuthorityChangeBeforeControlFailsClosed(t *testing.T) {
 	device := seedControlDevice(ctx, t, h)
 	seedControlUserOrigin(ctx, t, h, device)
 	owner := seedControlSession(ctx, t, h, "owner", "general", "active", false, false)
-	if _, err := h.ApplicationPool().Exec(ctx, `UPDATE access_assignments SET role='admin' WHERE user_id=$1`, owner.user); err != nil {
+	if _, err := h.ApplicationPool().Exec(ctx, `UPDATE access_assignments SET role='operator' WHERE user_id=$1`, owner.user); err != nil {
 		t.Fatal(err)
 	}
 	if err := NewService(h.ApplicationPool()).SetUserOriginEnabled(ctx, false, owner.user, owner.session); !errors.Is(err, auth.ErrOwnerSessionForbidden) {
