@@ -36,11 +36,11 @@ jobs:
         with:
           persist-credentials: false
       - name: Set up the Go test environment
-        id: go-test-env
         timeout-minutes: 8
         uses: ./.github/actions/go-test-env
         with:
           cache-mode: none
+          test-runtime: 'false'
       - name: Compile static test binaries
         env:
           CGO_ENABLED: '0'
@@ -56,12 +56,6 @@ jobs:
           path: ${{ runner.temp }}/package-storage/
           if-no-files-found: error
           retention-days: 1
-      - name: Clean up Go test containers
-        if: ${{ always() && steps.go-test-env.outputs.testcontainers-session-id != '' }}
-        timeout-minutes: 1
-        uses: ./.github/actions/go-test-cleanup
-        with:
-          testcontainers-session-id: ${{ steps.go-test-env.outputs.testcontainers-session-id }}
 
   nfs:
     name: Package stores on NFS
