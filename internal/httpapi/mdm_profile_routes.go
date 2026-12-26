@@ -16,6 +16,7 @@ import (
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/codeownership"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/custompref"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/filevault"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/filevault/rotation"
@@ -943,7 +944,7 @@ func writePublishedProfileConflict(writer http.ResponseWriter, err error) bool {
 }
 
 func (routes mdmProfileRoutes) writeFailure(writer http.ResponseWriter, err error) {
-	if writePublishedProfileConflict(writer, err) {
+	if writePublishedProfileConflict(writer, err) || codeownership.WriteConflict(writer, err) {
 		return
 	}
 	var refused *profiles.ErrRefusedPayloadType

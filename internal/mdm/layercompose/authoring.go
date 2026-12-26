@@ -449,7 +449,7 @@ func (a *Authoring) reviseClaimTx(ctx context.Context, tx pgx.Tx, scope *mdm.Tar
 		// A replay must not suggest that an edit made before Git took the
 		// assignment still holds.
 		if prelockSelector == "group" {
-			if err := refuseCodeOwned(ctx, tx, id); err != nil {
+			if err := profiles.RequireMutableGroupPinTx(ctx, tx, id); err != nil {
 				return err
 			}
 		}
@@ -460,6 +460,11 @@ func (a *Authoring) reviseClaimTx(ctx context.Context, tx pgx.Tx, scope *mdm.Tar
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return err
+		}
+		if prelockSelector == "group" && len(accepted) == 0 {
+			if err := a.lockIncomingGroupIdentifier(ctx, tx, input); err != nil {
+				return err
+			}
 		}
 		if checkedPin {
 			// As on create, take the group's key lock before the assignment
@@ -490,7 +495,7 @@ func (a *Authoring) reviseClaimTx(ctx context.Context, tx pgx.Tx, scope *mdm.Tar
 		if selector == "group" {
 			// Apply and suspension take this same row lock, so the answer holds
 			// until this change commits.
-			if err := refuseCodeOwned(ctx, tx, id); err != nil {
+			if err := profiles.RequireMutableGroupPinTx(ctx, tx, id); err != nil {
 				return err
 			}
 		}
@@ -990,35 +995,43 @@ WHERE assignment.selector_kind='device' AND assignment.enrolment_id=$1 AND assig
 	return nil
 }
 
-// Only writers that can add the identity take this lock. The lookup must not
-// lock competing assignments: revise already holds its own assignment, and a
-// withdrawal can retract several assignments in one transaction.
+// lockIncomingGroupIdentifier follows the form writer's lock order. Only
+// inspect the immutable source here; repeat all authority and claim checks
+// against the locked assignment before writing.
+func (a *Authoring) lockIncomingGroupIdentifier(ctx context.Context, tx pgx.Tx, input RevisionInput) error {
+	var identifier string
+	switch {
+	case input.LibraryProfileID != nil:
+		err := tx.QueryRow(ctx, `SELECT profile_identifier FROM mdm_profiles WHERE id=$1`, *input.LibraryProfileID).Scan(&identifier)
+		if errors.Is(err, pgx.ErrNoRows) {
+			// Leave a missing source to the authorised library lookup.
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	case len(input.ProfileRaw) > 0:
+		profile, err := a.validator.ValidateForLayer(input.ProfileRaw)
+		if err != nil {
+			return ErrInvalid
+		}
+		identifier = profile.ProfileIdentifier
+	default:
+		return nil
+	}
+	return profiles.LockLibraryIdentifier(ctx, tx, identifier)
+}
+
 func guardGroupProfileIdentity(ctx context.Context, tx pgx.Tx, groupID, profileID, exclude uuid.UUID) error {
 	var identifier string
 	if err := tx.QueryRow(ctx, `SELECT profile_identifier FROM mdm_profiles WHERE id=$1`, profileID).Scan(&identifier); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, "brewmdm.layer.group-profile-identity.v1:"+groupID.String()+":"+identifier); err != nil {
-		return err
-	}
-	// The separate statement sees the preceding lock holder's commit under
-	// READ COMMITTED. Historical revisions and absence-only claims do not own
-	// an imported profile's identity.
-	var collision bool
-	err := tx.QueryRow(ctx, `SELECT EXISTS(
-SELECT 1 FROM mdm_layer_assignments assignment
-JOIN mdm_layer_assignment_revisions revision ON revision.assignment_id=assignment.id AND revision.revision=assignment.current_revision
-JOIN mdm_profiles profile ON profile.id=revision.profile_id
-WHERE assignment.selector_kind='group' AND assignment.group_id=$1 AND assignment.authoring_kind='profile'
-AND assignment.id<>$2 AND revision.state='claim' AND profile.profile_identifier=$3
-)`, groupID, exclude, identifier).Scan(&collision)
-	if err != nil {
-		return err
-	}
-	if collision {
+	err := profiles.GuardGroupProfileIdentityTx(ctx, tx, groupID, identifier, exclude)
+	if errors.Is(err, profiles.ErrConflict) {
 		return ErrConflict
 	}
-	return nil
+	return err
 }
 
 func (a *Authoring) insertProfile(ctx context.Context, tx pgx.Tx, raw []byte, documentID, enrolmentID, groupID, author uuid.UUID, recordLibrary bool) (*uuid.UUID, error) {

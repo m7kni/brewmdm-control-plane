@@ -78,7 +78,7 @@ Requires operations.create. Validates and renders settings on the server with no
 - Agent credential: `operations.create`.
 - Parameters: `Idempotency-Key` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `profileId` (path, required).
 - Request body: `application/json` with `copy` (required), `expectedRevision` (required), `groupIds` (required), `reinstall` (required), `settings` (required).
-- Responses: 201 Form revision or local copy stored; 400 Invalid request or settings; 401 Unauthorized; 403 Forbidden; 404 Profile not found or not visible; 409 Conflict: stale expectedRevision, archived profile, identical content or missing group layer priority; 429 Too Many Requests; 503 Dependency unavailable.
+- Responses: 201 Form revision or local copy stored; 400 Invalid request or settings; 401 Unauthorized; 403 Forbidden; 404 Profile not found or not visible; 409 Conflict: stale expectedRevision, archived profile, identical content, missing group layer priority or a Git-owned assignment. A code-owned response identifies the resource key and source revision; 429 Too Many Requests; 503 Dependency unavailable.
 
 ## `POST /api/v1/mdm/profiles/library/{profileId}/revisions`
 

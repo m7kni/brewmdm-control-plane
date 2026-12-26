@@ -130,7 +130,7 @@ func (routes mdmBuilderRoutes) searchLibrary(w http.ResponseWriter, r *http.Requ
 	var result builderread.SearchPage
 	err = routes.withScopedFleetRead(r.Context(), session, func(ctx context.Context, tx pgx.Tx, _ time.Time, scope builderread.Scope) error {
 		var err error
-		result, err = builderread.SearchLibraryScoped(ctx, tx, strings.TrimSpace(raw), limits.PageItems, scope)
+		result, err = builderread.SearchLibraryScoped(ctx, tx, strings.TrimSpace(raw), limits.PageItems, scope, declarative.ReadStandingAudienceTx)
 		return err
 	})
 	switch {

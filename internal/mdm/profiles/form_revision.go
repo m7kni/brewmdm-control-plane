@@ -815,9 +815,6 @@ func lockStaticGroupsForFormRevisionTx(ctx context.Context, tx pgx.Tx, groupIDs 
 func upsertFormRevisionGroupAssignmentsTx(ctx context.Context, tx pgx.Tx, session auth.Session, actorID, sessionID, profileID uuid.UUID, identifier, displayName string, groupIDs []uuid.UUID, now time.Time, baseDigest [32]byte) ([]string, error) {
 	assignmentIDs := make([]string, 0, len(groupIDs))
 	for _, groupID := range groupIDs {
-		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, "brewmdm.layer.group-profile-identity.v1:"+groupID.String()+":"+identifier); err != nil {
-			return nil, err
-		}
 		var existingID uuid.UUID
 		var existingRev int64
 		err := tx.QueryRow(ctx, `SELECT a.id, a.current_revision
@@ -827,6 +824,17 @@ JOIN mdm_profiles p ON p.id=r.profile_id
 WHERE a.selector_kind='group' AND a.group_id=$1 AND a.authoring_kind='profile'
   AND r.state='claim' AND p.profile_identifier=$2
 ORDER BY a.id LIMIT 1 FOR UPDATE OF a`, groupID, identifier).Scan(&existingID, &existingRev)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return nil, err
+		}
+		if err == nil {
+			if err := RequireMutableGroupPinTx(ctx, tx, existingID); err != nil {
+				return nil, err
+			}
+		}
+		if err := GuardGroupProfileIdentityTx(ctx, tx, groupID, identifier, existingID); err != nil {
+			return nil, err
+		}
 		revDigest := profileDeliveryDigest("brewmdm.mdm-library-profile-form-revision-group/v1", append(append([]byte{}, baseDigest[:]...), groupID[:]...))
 		revFingerprint := profileDeliveryDigest("brewmdm.mdm-library-profile-form-revision-group-fp/v1", append(append([]byte{}, profileID[:]...), groupID[:]...))
 		if err == nil {
@@ -842,9 +850,6 @@ ORDER BY a.id LIMIT 1 FOR UPDATE OF a`, groupID, identifier).Scan(&existingID, &
 			}
 			assignmentIDs = append(assignmentIDs, existingID.String())
 			continue
-		}
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return nil, err
 		}
 		assignmentID := uuid.New()
 		if _, err := tx.Exec(ctx, `INSERT INTO mdm_layer_assignments(id,authoring_kind,selector_kind,group_id,display_name,current_revision,created_by_user_id,created_at)

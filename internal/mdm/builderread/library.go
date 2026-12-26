@@ -189,7 +189,11 @@ const declarationIntentSQL = `
     SELECT e.id, d.platform, d.authentication_generation FROM mdm_enrolments e JOIN mdm_devices d USING(device_channel_id)
     WHERE e.enabled AND NOT e.checked_out AND e.user_channel_id IS NULL AND e.enrolment_type='device'
       AND NOT EXISTS (SELECT 1 FROM mdm_retired_device_channels retired WHERE retired.device_channel_id=e.device_channel_id)
-  ), intended AS (
+  )` + intendedDeclarationsSQL
+
+// Both library and palette reads use the current manifest audience ($3/$4)
+// instead of materialised standing rows whenever the reader is supplied ($5).
+const intendedDeclarationsSQL = `, intended AS (
     SELECT a.declaration_id, a.enrolment_id FROM mdm_declaration_assignments a JOIN heads h ON h.id=a.declaration_id
     WHERE NOT $5::boolean OR a.standing_assignment_id IS NULL
     UNION
@@ -242,19 +246,41 @@ func ReadLibraryEntry(ctx context.Context, tx pgx.Tx, now time.Time, includeGrou
 	return readLibrary(ctx, tx, now, includeGroupNames, id, nil, Scope{})
 }
 
+// StandingAudience reads the manifest's eligible declaration targets without
+// materialising assignments. It must use the caller's transaction.
+type StandingAudience func(context.Context, pgx.Tx, string) (map[uuid.UUID][]uuid.UUID, error)
+
+func standingPairs(ctx context.Context, tx pgx.Tx, id string, audience StandingAudience) ([]uuid.UUID, []uuid.UUID, error) {
+	if audience == nil {
+		return nil, nil, nil
+	}
+	admitted, err := audience(ctx, tx, id)
+	if err != nil {
+		return nil, nil, ErrUnavailable
+	}
+	var declarations, enrolments []uuid.UUID
+	for declaration, targets := range admitted {
+		for _, target := range targets {
+			declarations = append(declarations, declaration)
+			enrolments = append(enrolments, target)
+		}
+	}
+	return declarations, enrolments, nil
+}
+
 // ReadLibraryWithStandingAudience includes intended standing declaration targets
 // using the manifest's admission reader in the same installation snapshot.
-func ReadLibraryWithStandingAudience(ctx context.Context, tx pgx.Tx, now time.Time, includeGroupNames bool, id string, audience func(context.Context, pgx.Tx, string) (map[uuid.UUID][]uuid.UUID, error)) (Library, error) {
+func ReadLibraryWithStandingAudience(ctx context.Context, tx pgx.Tx, now time.Time, includeGroupNames bool, id string, audience StandingAudience) (Library, error) {
 	return readLibrary(ctx, tx, now, includeGroupNames, id, audience, Scope{})
 }
 
 // ReadLibraryScoped is ReadLibraryWithStandingAudience filtered to items and
 // counts visible under scope.
-func ReadLibraryScoped(ctx context.Context, tx pgx.Tx, now time.Time, includeGroupNames bool, id string, audience func(context.Context, pgx.Tx, string) (map[uuid.UUID][]uuid.UUID, error), scope Scope) (Library, error) {
+func ReadLibraryScoped(ctx context.Context, tx pgx.Tx, now time.Time, includeGroupNames bool, id string, audience StandingAudience, scope Scope) (Library, error) {
 	return readLibrary(ctx, tx, now, includeGroupNames, id, audience, scope)
 }
 
-func readLibrary(ctx context.Context, tx pgx.Tx, now time.Time, includeGroupNames bool, id string, audience func(context.Context, pgx.Tx, string) (map[uuid.UUID][]uuid.UUID, error), scope Scope) (Library, error) {
+func readLibrary(ctx context.Context, tx pgx.Tx, now time.Time, includeGroupNames bool, id string, audience StandingAudience, scope Scope) (Library, error) {
 	var entryID any
 	if id != "" {
 		entryID = id
@@ -265,18 +291,9 @@ func readLibrary(ctx context.Context, tx pgx.Tx, now time.Time, includeGroupName
 		scopeUser = scope.UserID
 		scopeQualified = scope.Qualified
 	}
-	var standingDeclarations, standingEnrolments []uuid.UUID
-	if audience != nil {
-		admitted, err := audience(ctx, tx, id)
-		if err != nil {
-			return Library{}, ErrUnavailable
-		}
-		for declaration, enrolments := range admitted {
-			for _, enrolment := range enrolments {
-				standingDeclarations = append(standingDeclarations, declaration)
-				standingEnrolments = append(standingEnrolments, enrolment)
-			}
-		}
+	standingDeclarations, standingEnrolments, err := standingPairs(ctx, tx, id, audience)
+	if err != nil {
+		return Library{}, err
 	}
 	result := Library{Status: "empty", ReadAt: now.UTC(), Items: []LibraryItem{}}
 	partial := false

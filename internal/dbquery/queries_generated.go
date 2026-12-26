@@ -1845,7 +1845,7 @@ var handwritten = map[digest]Metadata{
 	{0x512dd94da8a9f6f3, 0xe53ca4d27f171f38}: {Name: "enrol.PostgresIdentityStore.RecordRenewedCertificate", Operation: "SELECT"},
 	{0x5132ecea19972218, 0x2f48b8946b1abfda}: {Name: "checkin.completeProfileReturn#2", Operation: "UPDATE"},
 	{0x5139edef94e06a64, 0x254f6225db509e0a}: {Name: "layercompose.guardDeviceIdentity", Operation: "SELECT"},
-	{0x5149702b245015bb, 0x9d7db89ab534718a}: {Name: "layercompose.guardGroupProfileIdentity", Operation: "SELECT"},
+	{0x5149702b245015bb, 0x9d7db89ab534718a}: {Name: "profiles.GuardGroupProfileIdentityTx", Operation: "SELECT"},
 	{0x514a125896f8b3d9, 0xe8201603448d8e77}: {Name: "oidc.PostgresAdmission.Set", Operation: "SELECT"},
 	{0x515066325603ad21, 0x9717225ab0e13850}: {Name: "thirdpartypatcher.Service.publishLockedReview#3", Operation: "INSERT"},
 	{0x5152ac7679d31266, 0x6d83d83f976d18da}: {Name: "adoption.CaptureOperationResult", Operation: "INSERT"},

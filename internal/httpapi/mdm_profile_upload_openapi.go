@@ -218,7 +218,7 @@ func addMDMProfileUploadOpenAPI(document map[string]any) {
 			"401": map[string]any{"description": "Unauthorized"},
 			"403": map[string]any{"description": "Forbidden"},
 			"404": map[string]any{"description": "Profile not found or not visible"},
-			"409": map[string]any{"description": "Conflict: stale expectedRevision, archived profile, identical content or missing group layer priority."},
+			"409": map[string]any{"description": "Conflict: stale expectedRevision, archived profile, identical content, missing group layer priority or a Git-owned assignment. A code-owned response identifies the resource key and source revision."},
 			"503": map[string]any{"description": "Dependency unavailable"},
 		},
 	}}

@@ -10,12 +10,6 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/codeownership"
 )
 
-// refuseCodeOwned refuses a console or agent change to an assignment that a
-// fleet configuration apply owns. Only group assignments can be owned.
-func refuseCodeOwned(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
-	return codeownership.RequireBrowserMutableTx(ctx, tx, "profile_assignment", id)
-}
-
 // ownedPrioritySQL finds a group whose layer priority Git sets now. Git leaves
 // the priority to the console when the group's document has none, and while an
 // Owner has suspended Git's ownership.
