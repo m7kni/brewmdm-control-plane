@@ -74,26 +74,39 @@ export function ReleaseGainsPanel({
                 No additional access {recordedAt ? 'recorded' : 'projected'}.
               </p>
             ) : (
-              gains.map(({ userId, assignments, capabilities }) => (
-                <div key={userId} className="ui-long-value">
-                  <strong>
-                    {people.find((person) => person.id === userId)
-                      ?.displayName ?? 'Person'}
-                  </strong>{' '}
-                  {userId}
-                  <ul>
-                    {capabilities?.map((capability) => (
-                      <li key={capability}>{capability}</li>
-                    ))}
-                    {assignments.map((assignment) => (
-                      <li key={assignment.id}>
-                        {assignment.role ?? assignment.customRoleId}:{' '}
-                        {deviceGroupScopeLabel(assignment.scope)}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))
+              gains.map(
+                ({
+                  userId,
+                  assignments,
+                  addedCapabilities,
+                  agentCredentialCount,
+                }) => (
+                  <div key={userId} className="ui-long-value">
+                    <strong>
+                      {people.find((person) => person.id === userId)
+                        ?.displayName ?? 'Person'}
+                    </strong>{' '}
+                    {userId}
+                    {agentCredentialCount !== undefined && (
+                      <p>
+                        Full-access agent credentials affected:{' '}
+                        {agentCredentialCount}
+                      </p>
+                    )}
+                    <ul>
+                      {addedCapabilities?.map((capability) => (
+                        <li key={capability}>{capability}</li>
+                      ))}
+                      {assignments.map((assignment) => (
+                        <li key={assignment.id}>
+                          {assignment.role ?? assignment.customRoleId}:{' '}
+                          {deviceGroupScopeLabel(assignment.scope)}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ),
+              )
             )}
           </div>
         ))

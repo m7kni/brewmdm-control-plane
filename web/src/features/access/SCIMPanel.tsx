@@ -1,10 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router'
-import {
-  humanRoles,
-  type AssignmentScope,
-  type RoleAssignment,
-} from '../../auth-client'
+import { humanRoles, type AssignmentScope } from '../../auth-client'
 import {
   ScopeFields,
   deviceGroupScopeLabel,
@@ -38,6 +34,7 @@ import {
   type SCIMMapping,
   type SCIMPreview,
   type SCIMChoice,
+  type MappingAssignment,
   type SCIMStatus,
 } from './scim-api'
 
@@ -120,7 +117,7 @@ type MappingReview = {
 }
 
 function accessLabel(
-  { role, source, scope, customRoleId }: RoleAssignment,
+  { role, source, scope, customRoleId }: MappingAssignment,
   customRoles: readonly CustomRole[],
 ) {
   const origin =
@@ -150,17 +147,17 @@ const changeColumns = (
     render: (person) => (person.active ? 'Active' : 'Disabled'),
   },
   {
-    key: 'before',
+    key: 'currentAssignments',
     header: 'Current access',
     render: (person) =>
-      person.before.map((a) => accessLabel(a, roles)).join('; ') ||
+      person.currentAssignments.map((a) => accessLabel(a, roles)).join('; ') ||
       'No console role',
   },
   {
-    key: 'after',
+    key: 'nextAssignments',
     header: 'Access after saving',
     render: (person) =>
-      person.after.map((a) => accessLabel(a, roles)).join('; ') ||
+      person.nextAssignments.map((a) => accessLabel(a, roles)).join('; ') ||
       'No console role',
   },
 ]

@@ -617,7 +617,7 @@ test('Owner edits just the lab Operator scope from People and roles and keeps th
             protectedOwner: false,
             ownerProtectionReasons: [],
             lifecycle: {
-              changeRoleOptions: ['admin'],
+              changeRoleOptions: ['owner', 'admin', 'operator', 'auditor'],
               disable: { allowed: true, reasons: [] },
               remove: { allowed: true, reasons: [] },
               reinstate: { allowed: false, reasons: ['invalid-state'] },
@@ -629,9 +629,6 @@ test('Owner edits just the lab Operator scope from People and roles and keeps th
             ...(writes.length
               ? after
               : { assignments: [auditor, operator], version }),
-            deviceGroupScope: writes.length
-              ? []
-              : [{ id: groupId, name: 'Lab' }],
             deviceGroupScopeEditable: true,
             directoryManaged: false,
             removedAt: null,
@@ -658,7 +655,7 @@ test('Owner edits just the lab Operator scope from People and roles and keeps th
     .getByRole('link', { name: 'People and roles', exact: true })
     .click()
   const row = page.getByRole('row').filter({ hasText: 'Lab reviewer' })
-  await expect(row).toContainText('Operator: Lab')
+  await expect(row).toContainText(`Operator: ${groupId}`)
   await expect(row).toContainText('Auditor: All devices')
   await row.getByRole('button', { name: 'Scope for Operator' }).click()
   const scope = page.getByRole('dialog', {
@@ -720,8 +717,19 @@ test('Owner navigates People and roles > Release gains read-only while Admin can
             gains: [
               {
                 userId: '55555555-5555-4555-8555-555555555555',
-                assignments: [],
-                capabilities: ['identity.manage'],
+                assignments: [
+                  {
+                    id: '66666666-6666-4666-8666-666666666666',
+                    source: 'local',
+                    role: 'admin',
+                    scope: { kind: 'fleet' },
+                  },
+                ],
+                addedCapabilities: [
+                  'identity.manage',
+                  'approve_device_enrollment',
+                ],
+                agentCredentialCount: 2,
               },
             ],
           },
@@ -747,6 +755,11 @@ test('Owner navigates People and roles > Release gains read-only while Admin can
     page.getByRole('heading', { name: 'Release 10: projected' }),
   ).toBeVisible()
   await expect(page.getByText('identity.manage', { exact: true })).toBeVisible()
+  await expect(
+    page.getByText('Full-access agent credentials affected: 2', {
+      exact: true,
+    }),
+  ).toBeVisible()
   expect(gainsRequests).toBeGreaterThan(0)
   expect(writes).toEqual([])
 
@@ -829,7 +842,8 @@ test('fleet Auditor navigation keeps Operator and diagnostics writes group-limit
         authenticated: true,
         userId: '44444444-4444-4444-8444-444444444444',
         displayName: 'Mixed roles',
-        role: 'auditor',
+        role: 'operator',
+        deviceGroupScoped: true,
         ownerAuthority: false,
         scope: 'general',
         assignments,

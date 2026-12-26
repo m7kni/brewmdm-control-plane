@@ -212,6 +212,8 @@ export function DeviceGroupScopeDialog({
     >
       <div className="flex flex-col gap-4">
         <p className={accessCopyClassName}>
+          {assignment.source === 'scim' &&
+            'Saving replaces the previous directory connection’s assignments with local roles. '}
           {roleLabel}: {deviceGroupScopeLabel(current, user.deviceGroupScope)}{' '}
           to {deviceGroupScopeLabel(scope, user.deviceGroupScope)}. Other roles
           keep their scopes. A narrower scope can revoke API tokens that need

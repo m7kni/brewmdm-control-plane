@@ -90,7 +90,8 @@ export type ReleaseGains = {
     readonly gains: readonly {
       readonly userId: string
       readonly assignments: readonly RoleAssignment[]
-      readonly capabilities?: readonly string[]
+      readonly addedCapabilities?: readonly string[]
+      readonly agentCredentialCount?: number
     }[]
   }[]
 }
@@ -394,16 +395,26 @@ export function createAccessApiClient(
         for (const item of projection.gains) {
           const gain = exactRecord(
             item,
-            ['userId', 'assignments'],
-            ['capabilities'],
+            index === 0
+              ? ['userId', 'assignments']
+              : [
+                  'userId',
+                  'assignments',
+                  'addedCapabilities',
+                  'agentCredentialCount',
+                ],
           )
           if (
             !isUUID(gain.userId) ||
             seen.has(gain.userId) ||
             !validAssignments(gain.assignments) ||
-            ('capabilities' in gain &&
-              (!Array.isArray(gain.capabilities) ||
-                !gain.capabilities.every(isCatalogueCapability)))
+            gain.assignments.length === 0 ||
+            (index === 1 &&
+              (!Array.isArray(gain.addedCapabilities) ||
+                !gain.addedCapabilities.every(isCatalogueCapability) ||
+                typeof gain.agentCredentialCount !== 'number' ||
+                !Number.isSafeInteger(gain.agentCredentialCount) ||
+                gain.agentCredentialCount < 0))
           )
             throw ConsoleAPIError.invalidResponse()
           seen.add(gain.userId)
@@ -446,7 +457,10 @@ export function createAccessApiClient(
         !validAssignments(projection.assignments) ||
         projection.assignments.length !== assignments.length ||
         projection.assignments.some(
-          ({ source }) => source === 'scim' || source === 'emergency',
+          (a) =>
+            a.source === 'scim' ||
+            a.source === 'emergency' ||
+            !assignments.some((choice) => sameChoice(a, choice)),
         )
       )
         throw ConsoleAPIError.invalidResponse()
@@ -637,7 +651,18 @@ function validateSSOProfile(value: unknown): void {
     throw ConsoleAPIError.invalidResponse()
 }
 
-function distinctRoles(choices: readonly RoleChoice[]): boolean {
+function sameChoice(a: RoleChoice, b: RoleChoice): boolean {
+  if (a.role !== b.role || a.customRoleId !== b.customRoleId) return false
+  if (a.scope.kind === 'fleet' || b.scope.kind === 'fleet')
+    return a.scope.kind === b.scope.kind
+  const expected = new Set(b.scope.deviceGroupIds)
+  return (
+    expected.size === a.scope.deviceGroupIds.length &&
+    a.scope.deviceGroupIds.every((id) => expected.has(id))
+  )
+}
+
+export function distinctRoles(choices: readonly RoleChoice[]): boolean {
   return (
     new Set(choices.map((choice) => choice.role ?? choice.customRoleId))
       .size === choices.length
@@ -747,11 +772,8 @@ function parseUser(value: unknown): AccessUser {
   const assignments = record.assignments
   const assignment = assignments.length === 1 ? assignments.at(0) : undefined
   const role = assignment ? (assignment.role ?? 'custom') : null
-  const limited = assignments.flatMap(({ scope }) =>
-    scope.kind === 'groups' ? [scope.deviceGroupIds] : [],
-  )
-  if (limited.length) {
-    const ids = new Set(limited.flat())
+  if (assignment?.scope.kind === 'groups') {
+    const ids = new Set(assignment.scope.deviceGroupIds)
     if (!Array.isArray(record.deviceGroupScope))
       throw ConsoleAPIError.invalidResponse()
     for (const entry of record.deviceGroupScope) {

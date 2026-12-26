@@ -75,7 +75,22 @@ function SessionPalette({
   storage: storageOverride,
 }: GlobalSearchPaletteProps = {}) {
   const routerNavigate = useNavigate()
-  const { capabilities, deviceGroupScoped, sessionIdentity } = useCapabilities()
+  const {
+    capabilities: navigation,
+    hasCapability,
+    deviceGroupScoped: scopedOnly,
+    sessionIdentity,
+  } = useCapabilities()
+  const deviceGroupScoped =
+    scopedOnly ||
+    (hasCapability('fleet.read') && !hasCapability('fleet.read', 'fleet'))
+  const capabilities = useMemo(
+    () =>
+      deviceGroupScoped
+        ? navigation
+        : navigation.filter((key) => hasCapability(key, 'fleet')),
+    [deviceGroupScoped, navigation, hasCapability],
+  )
   const operator = operatorPreferenceKey(sessionIdentity)
   const [open, setOpen] = useState(initiallyOpen)
   const [query, setQuery] = useState('')

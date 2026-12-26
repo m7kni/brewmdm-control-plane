@@ -4,7 +4,7 @@ import {
   type AssignmentScope,
   type RoleAssignment,
 } from '../../auth-client'
-import { validAssignments } from './access-api'
+import { distinctRoles } from './access-api'
 import { ConsoleAPIError } from '../../lib/console-api-error'
 import { readCSRFCookie } from '../../lib/session-elevation'
 
@@ -47,6 +47,31 @@ export type SCIMChoice = { readonly scope: AssignmentScope } & (
 )
 export type SCIMMapping = SCIMChoice & { readonly externalGroupId: string }
 
+export type MappingAssignment = SCIMChoice & {
+  readonly source: Exclude<RoleAssignment['source'], 'emergency'>
+}
+
+function validPreviewAssignments(value: unknown): value is MappingAssignment[] {
+  return (
+    Array.isArray(value) &&
+    value.every((entry) => {
+      if (!entry || typeof entry !== 'object') return false
+      const { source, ...choice } = entry
+      return (
+        (source === null ||
+          source === 'local' ||
+          source === 'scim' ||
+          source === 'jit') &&
+        isRoleChoice(choice) &&
+        choice.role !== humanRoles.Owner
+      )
+    }) &&
+    distinctRoles(value) &&
+    (!value.some((a) => a.source === 'scim') ||
+      value.every((a) => a.source === 'scim'))
+  )
+}
+
 export type SCIMPreview = {
   readonly version: string
   readonly observedAt: string
@@ -55,8 +80,8 @@ export type SCIMPreview = {
     readonly userName: string
     readonly displayName: string | null
     readonly active: boolean
-    readonly before: readonly RoleAssignment[]
-    readonly after: readonly RoleAssignment[]
+    readonly currentAssignments: readonly MappingAssignment[]
+    readonly nextAssignments: readonly MappingAssignment[]
   }[]
 }
 
@@ -153,9 +178,11 @@ export function createSCIMClient(
             typeof person.active === 'boolean' &&
             typeof person.userId === 'string' &&
             typeof person.userName === 'string' &&
-            validAssignments(person.before) &&
-            validAssignments(person.after) &&
-            person.after.every((a: RoleAssignment) => a.source === 'scim'),
+            validPreviewAssignments(person.currentAssignments) &&
+            validPreviewAssignments(person.nextAssignments) &&
+            person.nextAssignments.every(
+              (a: MappingAssignment) => a.source === 'scim',
+            ),
         ) ||
         typeof body.observedAt !== 'string'
       )

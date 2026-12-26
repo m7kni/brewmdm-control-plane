@@ -346,7 +346,7 @@ export function AccessPage({
   }, [])
 
   useEffect(() => {
-    if (hasCapability('access.read') && settledQueryKey === queryKey)
+    if (hasCapability('access.read', 'fleet') && settledQueryKey === queryKey)
       void loadRef.current?.(true)
     const loadGuard = loadRequestGuard.current
     const usersGuard = usersRequestGuard.current
@@ -360,7 +360,7 @@ export function AccessPage({
     preserveCurrent = false,
     requireUsersOnly = false,
   ): Promise<boolean> {
-    if (!hasCapability('access.read')) return false
+    if (!hasCapability('access.read', 'fleet')) return false
     const retainExisting =
       preserveCurrent && (users !== null || oidc !== undefined)
     const loadRequest = loadRequestGuard.current.begin()
@@ -506,7 +506,7 @@ export function AccessPage({
     [section, canReviewReleaseGains],
   )
 
-  if (!hasCapability('access.read')) {
+  if (!hasCapability('access.read', 'fleet')) {
     return <PermissionState capability="access.read" />
   }
 
@@ -1603,6 +1603,13 @@ export function UsersPanel({
         }}
       >
         {pending?.action === 'change-role' &&
+          subject?.assignments.some((a) => a.source === 'scim') && (
+            <p>
+              Saving replaces the previous directory connection’s assignments
+              with local roles.
+            </p>
+          )}
+        {pending?.action === 'change-role' &&
         canReadGroups &&
         pending.choice &&
         !isAdministrativeRole(pending.choice.role ?? 'custom') ? (
@@ -1738,13 +1745,13 @@ function customRoleOptionValue(id: string): string {
 
 function canEditRole(user: AccessUser): boolean {
   return (
-    !user.assignments.some(
-      (a) => a.source === 'scim' || a.source === 'emergency',
-    ) &&
+    !user.directoryManaged &&
+    user.state === 'active' &&
+    user.removedAt === null &&
+    !user.assignments.some((a) => a.source === 'emergency') &&
     !user.protectedOwner &&
     !user.lifecycle.disable.reasons.includes('self') &&
-    (user.lifecycle.changeRoleOptions.length > 0 ||
-      (user.assignments.length > 1 && user.deviceGroupScopeEditable === true))
+    user.lifecycle.changeRoleOptions.length > 0
   )
 }
 
@@ -1765,13 +1772,7 @@ export function offersCustomRoles(
   user: AccessUser,
   customRoles: readonly CustomRole[],
 ): boolean {
-  return (
-    customRoles.length > 0 &&
-    canEditRole(user) &&
-    !user.directoryManaged &&
-    user.state === 'active' &&
-    user.removedAt === null
-  )
+  return customRoles.length > 0 && canEditRole(user)
 }
 
 function choiceLabel(

@@ -84,7 +84,7 @@ export function EnrolmentGroups({
   if (!hasCapability('device-groups.read')) return null
   const canManage =
     !deviceGroupScoped &&
-    hasCapability('device-groups.manage') &&
+    hasCapability('device-groups.manage', 'fleet') &&
     detail.state === 'active' &&
     detail.correlation !== 'verified'
   return (

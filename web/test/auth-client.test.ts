@@ -932,11 +932,27 @@ test('a session keeps operation grants separate and rejects contradictory role o
   }
   const mixed = {
     ...session,
-    deviceGroupScoped: undefined,
     assignments: [auditor, assignment],
     capabilities: ['fleet.read', 'audit.read', 'operations.create'],
   }
   assert.deepEqual((await read(mixed)).assignments, [auditor, assignment])
+  assert.equal((await read(mixed)).deviceGroupScoped, true)
+  await assert.rejects(
+    read({ ...mixed, deviceGroupScoped: undefined }),
+    AuthClientError,
+  )
+  const owner = {
+    ...mixed,
+    role: 'owner',
+    ownerAuthority: true,
+    deviceGroupScoped: undefined,
+    assignments: [assignment, { ...auditor, role: 'owner' }],
+  }
+  assert.equal((await read(owner)).ownerAuthority, true)
+  await assert.rejects(
+    read({ ...owner, deviceGroupScoped: true }),
+    AuthClientError,
+  )
   await assert.rejects(
     read({
       ...mixed,

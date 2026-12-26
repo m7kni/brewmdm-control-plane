@@ -185,9 +185,8 @@ export interface SessionView {
   readonly linuxEnrolmentDisabled?: true
   // A display hint from the protected writer, not an authorization grant.
   readonly protectedRelayWriteEligible?: true
-  // Present and true only when this session's role assignment is scoped to
-  // device groups (#2927). The console hides fleet-wide navigation on this
-  // flag; the server enforces the boundary on every request.
+  // A non-Owner has at least one limited assignment. Other assignments may
+  // still grant fleet-wide access for a different operation.
   readonly deviceGroupScoped?: true
   // Present only on an anonymous view whose presented session ended on its
   // own: an idle timeout or the absolute lifetime (#1567).
@@ -535,7 +534,8 @@ function parseSessionView(value: unknown): SessionView {
         (!assignments.some((a) => (a.role ?? 'custom') === record.role) ||
           assignments.some((a) => a.role === humanRoles.Owner) !==
             record.ownerAuthority ||
-          assignments.every((a) => a.limited) !== hasDeviceGroupScope))
+          (assignments.some((a) => a.limited) && !record.ownerAuthority) !==
+            hasDeviceGroupScope))
     )
       throw new Error('invalid session assignments')
     const union = new Set(assignments.flatMap((a) => a.capabilities))

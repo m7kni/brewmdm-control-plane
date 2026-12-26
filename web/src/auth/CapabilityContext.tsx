@@ -23,8 +23,8 @@ export interface CapabilityContextValue {
   // deviceDataErasureAuthority): true for built-in Owner or Admin OIDC
   // sessions when the erasure route is served, never custom roles.
   readonly deviceDataErasureAuthority: boolean
-  // Server-issued device-group scope flag. Gate scoped console
-  // visibility on this, never on `role`.
+  // Shell fallback for sessions without any fleet-wide grant. For a specific
+  // operation use hasFleetCapability, not the session's mixed-scope warning.
   readonly deviceGroupScoped: boolean
   readonly appleMDMDisabled: boolean
   readonly linuxEnrolmentDisabled: boolean
@@ -114,7 +114,7 @@ export function CapabilityProvider({
         (a) => isAdministrativeRole(a.role ?? 'custom') && !a.limited,
       ),
       deviceDataErasureAuthority: resolvedDeviceDataErasureAuthority,
-      deviceGroupScoped: deviceGroupScoped && !ownerAuthority,
+      deviceGroupScoped: grants.every((a) => a.limited) && !ownerAuthority,
       appleMDMDisabled,
       linuxEnrolmentDisabled,
       sessionIdentity,

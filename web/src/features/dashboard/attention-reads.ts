@@ -97,12 +97,14 @@ export function useDashboardAttentionReads() {
   } = useCapabilities()
   const catalogue = useAttentionRead(
     sessionIdentity,
-    !deviceGroupScoped && hasCapability('catalogue.requests.read'),
+    !deviceGroupScoped && hasCapability('catalogue.requests.read', 'fleet'),
     readCataloguePending,
   )
   const managedApps = useAttentionRead(
     sessionIdentity,
-    !deviceGroupScoped && !appleMDMDisabled && hasCapability('fleet.read'),
+    !deviceGroupScoped &&
+      !appleMDMDisabled &&
+      hasCapability('fleet.read', 'fleet'),
     readManagedAppsPending,
   )
   const remediation = useAttentionRead(
