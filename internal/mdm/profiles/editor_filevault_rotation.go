@@ -53,9 +53,22 @@ func (service *Service) SetFileVaultRotationSchedule(ctx context.Context, sessio
 		if err := requireFreshFileVaultScheduleAuthorityTx(ctx, tx, session, owner, sessionID); err != nil {
 			return err
 		}
-		var mode, identifier string
+		// Read only the immutable identity before taking the same lock as
+		// direct, layered and exclusion saves. Read the live mode afterwards.
+		var identifier string
+		err := tx.QueryRow(ctx, `SELECT profile_identifier FROM mdm_profile_documents WHERE id=$1 AND editor_kind='filevault'`, document).Scan(&identifier)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		if err := LockLibraryIdentifier(ctx, tx, identifier); err != nil {
+			return err
+		}
+		var mode string
 		var enrolmentID uuid.UUID
-		err := tx.QueryRow(ctx, `SELECT COALESCE(r.canonical_payload->>'mode',''), d.enrolment_id, d.profile_identifier FROM mdm_profile_documents d JOIN mdm_profile_document_revisions r ON r.id=d.current_revision_id AND r.document_id=d.id WHERE d.id=$1 AND d.editor_kind='filevault' FOR UPDATE OF d`, document).Scan(&mode, &enrolmentID, &identifier)
+		err = tx.QueryRow(ctx, `SELECT COALESCE(r.canonical_payload->>'mode',''), d.enrolment_id FROM mdm_profile_documents d JOIN mdm_profile_document_revisions r ON r.id=d.current_revision_id AND r.document_id=d.id WHERE d.id=$1 AND d.editor_kind='filevault' AND d.profile_identifier=$2 FOR UPDATE OF d`, document, identifier).Scan(&mode, &enrolmentID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -92,9 +105,6 @@ func (service *Service) SetFileVaultRotationSchedule(ctx context.Context, sessio
 			}
 			if !visible {
 				return ErrNotFound
-			}
-			if err := LockLibraryIdentifier(ctx, tx, identifier); err != nil {
-				return err
 			}
 			if err := RequireLocalDeviceProfileEditAuthorityTx(ctx, tx, session, identifier, enrolmentID); err != nil {
 				return err

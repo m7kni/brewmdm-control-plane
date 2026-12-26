@@ -270,6 +270,11 @@ WHERE enrolment.id=$1 AND enrolment.enabled AND NOT enrolment.checked_out
 		if profile.patcherPayload {
 			return ErrInvalidProfile
 		}
+		// lockProfileAuthorityRows includes the editor document. Schedules and
+		// layered edits take the identifier before that row too.
+		if err := LockLibraryIdentifier(ctx, tx, profile.ProfileIdentifier); err != nil {
+			return err
+		}
 		if err := lockProfileAuthorityRows(ctx, tx, enrolment, profile.ProfileIdentifier); err != nil {
 			return err
 		}

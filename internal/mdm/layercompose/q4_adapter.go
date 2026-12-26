@@ -164,6 +164,12 @@ WHERE enrolment.id=$1 AND enrolment.enabled AND NOT enrolment.checked_out FOR UP
 		if err := lockDigest(ctx, tx, digest); err != nil {
 			return err
 		}
+		if err := profiles.LockLibraryIdentifier(ctx, tx, profile.ProfileIdentifier); err != nil {
+			return err
+		}
+		if err := profiles.RequireLocalDeviceProfileEditAuthorityTx(ctx, tx, session, profile.ProfileIdentifier, enrolment); err != nil {
+			return err
+		}
 		id := q4AssignmentID(enrolment, profile.ProfileIdentifier)
 		var current int64
 		err = tx.QueryRow(ctx, `SELECT current_revision FROM mdm_layer_assignments WHERE id=$1 AND authoring_kind='profile' AND selector_kind='device' AND enrolment_id=$2 FOR UPDATE`, id, enrolment).Scan(&current)
@@ -229,13 +235,6 @@ WHERE enrolment.id=$1 AND enrolment.enabled AND NOT enrolment.checked_out FOR UP
 			} else if err := profiles.RequireReplaceAuthority(ctx, tx, session, profile.ProfileIdentifier); err != nil {
 				return err
 			}
-		} else {
-			if err := profiles.LockLibraryIdentifier(ctx, tx, profile.ProfileIdentifier); err != nil {
-				return err
-			}
-		}
-		if err := profiles.RequireLocalDeviceProfileEditAuthorityTx(ctx, tx, session, profile.ProfileIdentifier, enrolment); err != nil {
-			return err
 		}
 		if current > 0 {
 			// Only a receipt replay can reuse a restore destination. An
@@ -800,6 +799,12 @@ func (a *Authoring) ExcludeFileVault(ctx context.Context, session auth.Session, 
 			return err
 		}
 		if err := lockDigest(ctx, tx, digest); err != nil {
+			return err
+		}
+		if err := profiles.LockLibraryIdentifier(ctx, tx, identifier); err != nil {
+			return err
+		}
+		if err := profiles.RequireLocalDeviceProfileEditAuthorityTx(ctx, tx, session, identifier, enrolment); err != nil {
 			return err
 		}
 		var current int64

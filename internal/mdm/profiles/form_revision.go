@@ -23,6 +23,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
+	"github.com/m7kni/brewmdm-control-plane/internal/codeownership"
 	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/custompref"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/schema"
@@ -502,14 +503,18 @@ func (service *Service) SaveFormRevision(ctx context.Context, session auth.Sessi
 		return FormRevisionResult{}, ErrForbidden
 	}
 
-	mode := "revise"
-	if request.Copy {
-		mode = "copy"
-		// Copies start at revision one. Compare retries against the stored first-install policy.
-		request.Reinstall = true
+	// Keep the existing per-mode row IDs, but a key belongs to the route,
+	// not the mode. The source identifier lock serialises both modes.
+	keyDigest := func(mode string) [32]byte {
+		return profileDeliveryDigest("brewmdm.mdm-library-profile-form-revision/v1", []byte(session.UserID+"\x00"+sourceID.String()+"\x00"+mode+"\x00"+libraryOperationKey(session, idempotencyKey)))
 	}
-	digest := profileDeliveryDigest("brewmdm.mdm-library-profile-form-revision/v1", []byte(session.UserID+"\x00"+sourceID.String()+"\x00"+mode+"\x00"+libraryOperationKey(session, idempotencyKey)))
+	digest, other := keyDigest("revise"), keyDigest("copy")
+	if request.Copy {
+		digest, other = other, digest
+	}
+	reinstall := request.Copy || request.Reinstall
 	newProfileID := uuid.NewSHA1(uuid.NameSpaceOID, digest[:])
+	otherModeID := uuid.NewSHA1(uuid.NameSpaceOID, other[:])
 	profileUUID := uuid.NewSHA1(newProfileID, []byte("profile"))
 	payloadUUID := uuid.NewSHA1(newProfileID, []byte("payload"))
 
@@ -599,7 +604,50 @@ ORDER BY r.revision DESC LIMIT 1`, sourceIdentifier).Scan(&currentRevision, &new
 			return err
 		}
 
-		// Idempotency replay check before state comparisons.
+		// Reapply current authority before reading a receipt. A prior success
+		// is not a grant to see a source or edit a now-shared item.
+		var targetExists bool
+		if request.Copy {
+			if err := LockLibraryIdentifier(ctx, tx, targetIdentifier); err != nil {
+				return err
+			}
+			if err := requireOpsCreate(tx); err != nil {
+				return err
+			}
+			if restricted {
+				visible, err := ProfileVisibleTx(ctx, tx, actor.Principal.UserID, qualified, sourceID)
+				if err != nil {
+					return err
+				}
+				if !visible {
+					return ErrNotFound
+				}
+			}
+			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM mdm_profiles WHERE profile_identifier=$1)`, targetIdentifier).Scan(&targetExists); err != nil {
+				return err
+			}
+		}
+		if err := RequireLocalProfileEditAuthorityTx(ctx, tx, session, targetIdentifier, groupIDs, request.Copy && !targetExists); err != nil {
+			return err
+		}
+		var archived bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM mdm_profiles WHERE profile_identifier IN ($1,$2) AND archived_at IS NOT NULL)`, sourceIdentifier, targetIdentifier).Scan(&archived); err != nil {
+			return err
+		}
+		if archived {
+			return ErrConflict
+		}
+		intent, err := json.Marshal(struct {
+			Source           uuid.UUID
+			ExpectedRevision int
+			Copy, Reinstall  bool
+			Groups           []uuid.UUID
+			Rendered         [32]byte
+		}{sourceID, request.ExpectedRevision, request.Copy, request.Reinstall, groupIDs, profile.RawSHA256})
+		if err != nil {
+			return err
+		}
+		receipt := formGroupReceipt{digest: digest, fingerprint: profileDeliveryDigest("brewmdm.mdm-library-profile-form-revision-group-fp/v2", intent)}
 		var existingRaw []byte
 		var existingIdentifier string
 		var existingRevision int
@@ -607,12 +655,14 @@ ORDER BY r.revision DESC LIMIT 1`, sourceIdentifier).Scan(&currentRevision, &new
 		replayErr := tx.QueryRow(ctx, `SELECT p.raw_profile, p.profile_identifier, r.revision, r.reinstall
 FROM mdm_profiles p
 JOIN mdm_profile_library_revisions r ON r.profile_id=p.id
-WHERE p.id=$1`, newProfileID).Scan(&existingRaw, &existingIdentifier, &existingRevision, &existingReinstall)
+WHERE p.id IN ($1,$2) ORDER BY p.id=$1 LIMIT 1`, newProfileID, otherModeID).Scan(&existingRaw, &existingIdentifier, &existingRevision, &existingReinstall)
 		if replayErr == nil {
-			if !bytes.Equal(existingRaw, profile.Raw) || existingIdentifier != targetIdentifier || existingReinstall != request.Reinstall {
+			// A revision without group writes has no layer receipt. Its immutable
+			// revision number records the expected predecessor exactly.
+			if !bytes.Equal(existingRaw, profile.Raw) || existingIdentifier != targetIdentifier || existingReinstall != reinstall || (!request.Copy && request.ExpectedRevision != existingRevision-1) {
 				return ErrConflict
 			}
-			assignmentIDs, err := readFormRevisionAssignmentsTx(ctx, tx, newProfileID)
+			assignmentIDs, err := receipt.readAssignmentsTx(ctx, tx, newProfileID, groupIDs)
 			if err != nil {
 				return err
 			}
@@ -623,52 +673,14 @@ WHERE p.id=$1`, newProfileID).Scan(&existingRaw, &existingIdentifier, &existingR
 				Reinstall:         existingReinstall,
 				AssignmentIDs:     assignmentIDs,
 			}
-			return nil
+			return requireOpsCreate(tx)
 		}
 		if !errors.Is(replayErr, pgx.ErrNoRows) {
 			return replayErr
 		}
 
-		var archived bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM mdm_profiles WHERE profile_identifier=$1 AND archived_at IS NOT NULL)`, sourceIdentifier).Scan(&archived); err != nil {
-			return err
-		}
-		if archived {
-			return ErrConflict
-		}
-
 		if request.Copy {
-			// A limited caller can copy only an item visible through at least
-			// one visible device, and only into groups covered by their role
-			// assignment.
-			if restricted {
-				visible, err := ProfileVisibleTx(ctx, tx, actor.Principal.UserID, qualified, sourceID)
-				if err != nil {
-					return err
-				}
-				if !visible {
-					return ErrNotFound
-				}
-				targets := make([]devicescope.Target, len(groupIDs))
-				for i, g := range groupIDs {
-					targets[i] = devicescope.Target{Kind: devicescope.TargetGroup, ID: g}
-				}
-				decision, err := auth.Decide(ctx, tx, actor, op, targets...)
-				if err != nil {
-					return err
-				}
-				if decision.Result != auth.Permit {
-					return ErrForbidden
-				}
-			}
-			if err := LockLibraryIdentifier(ctx, tx, targetIdentifier); err != nil {
-				return err
-			}
-			var exists bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM mdm_profiles WHERE profile_identifier=$1)`, targetIdentifier).Scan(&exists); err != nil {
-				return err
-			}
-			if exists {
+			if targetExists {
 				return ErrConflict
 			}
 			if err := lockStaticGroupsForFormRevisionTx(ctx, tx, groupIDs); err != nil {
@@ -679,10 +691,10 @@ VALUES($1,$2,$3,$4,$5,$6,$7,'raw_upload',$8)`, newProfileID, profile.ProfileIden
 				return err
 			}
 			if _, err := tx.Exec(ctx, `INSERT INTO mdm_profile_library_revisions(profile_id,profile_identifier,revision,reinstall,author_user_id)
-VALUES($1,$2,1,$3,$4)`, newProfileID, targetIdentifier, request.Reinstall, actorID); err != nil {
+VALUES($1,$2,1,$3,$4)`, newProfileID, targetIdentifier, reinstall, actorID); err != nil {
 				return err
 			}
-			assignmentIDs, err := upsertFormRevisionGroupAssignmentsTx(ctx, tx, session, actorID, sessionID, newProfileID, targetIdentifier, profile.DisplayName, groupIDs, now, digest)
+			assignmentIDs, err := upsertFormRevisionGroupAssignmentsTx(ctx, tx, session, actorID, sessionID, newProfileID, targetIdentifier, profile.DisplayName, groupIDs, now, receipt)
 			if err != nil {
 				return err
 			}
@@ -690,17 +702,12 @@ VALUES($1,$2,1,$3,$4)`, newProfileID, targetIdentifier, request.Reinstall, actor
 				ProfileID:         newProfileID.String(),
 				Revision:          1,
 				ProfileIdentifier: targetIdentifier,
-				Reinstall:         request.Reinstall,
+				Reinstall:         reinstall,
 				AssignmentIDs:     assignmentIDs,
 			}
 			return auth.RecordAgentResource(ctx, tx, newProfileID.String())
 		}
 
-		// In-place edit (copy == false): enforce AC4 local item rule under the
-		// identifier lock before checking revision staleness or writing anything.
-		if err := RequireLocalProfileEditAuthorityTx(ctx, tx, session, sourceIdentifier, groupIDs, false); err != nil {
-			return err
-		}
 		if currentRevision != request.ExpectedRevision || bytes.Equal(currentDigest, profile.RawSHA256[:]) {
 			return ErrConflict
 		}
@@ -725,7 +732,7 @@ VALUES($1,$2,$3,$4,$5,$6,$7,'raw_upload',$8)`, newProfileID, profile.ProfileIden
 VALUES($1,$2,$3,$4,$5)`, newProfileID, sourceIdentifier, nextRevision, request.Reinstall, actorID); err != nil {
 			return err
 		}
-		assignmentIDs, err := upsertFormRevisionGroupAssignmentsTx(ctx, tx, session, actorID, sessionID, newProfileID, sourceIdentifier, profile.DisplayName, groupIDs, now, digest)
+		assignmentIDs, err := upsertFormRevisionGroupAssignmentsTx(ctx, tx, session, actorID, sessionID, newProfileID, sourceIdentifier, profile.DisplayName, groupIDs, now, receipt)
 		if err != nil {
 			return err
 		}
@@ -812,7 +819,17 @@ func lockStaticGroupsForFormRevisionTx(ctx context.Context, tx pgx.Tx, groupIDs 
 	return nil
 }
 
-func upsertFormRevisionGroupAssignmentsTx(ctx context.Context, tx pgx.Tx, session auth.Session, actorID, sessionID, profileID uuid.UUID, identifier, displayName string, groupIDs []uuid.UUID, now time.Time, baseDigest [32]byte) ([]string, error) {
+// Each immutable layer revision stores the full intent fingerprint and an
+// operation-specific digest identifying the group written by this save.
+type formGroupReceipt struct {
+	digest, fingerprint [32]byte
+}
+
+func (receipt formGroupReceipt) groupDigest(groupID uuid.UUID) [32]byte {
+	return profileDeliveryDigest("brewmdm.mdm-library-profile-form-revision-group/v1", append(receipt.digest[:], groupID[:]...))
+}
+
+func upsertFormRevisionGroupAssignmentsTx(ctx context.Context, tx pgx.Tx, session auth.Session, actorID, sessionID, profileID uuid.UUID, identifier, displayName string, groupIDs []uuid.UUID, now time.Time, receipt formGroupReceipt) ([]string, error) {
 	assignmentIDs := make([]string, 0, len(groupIDs))
 	for _, groupID := range groupIDs {
 		var existingID uuid.UUID
@@ -835,11 +852,10 @@ ORDER BY a.id LIMIT 1 FOR UPDATE OF a`, groupID, identifier).Scan(&existingID, &
 		if err := GuardGroupProfileIdentityTx(ctx, tx, groupID, identifier, existingID); err != nil {
 			return nil, err
 		}
-		revDigest := profileDeliveryDigest("brewmdm.mdm-library-profile-form-revision-group/v1", append(append([]byte{}, baseDigest[:]...), groupID[:]...))
-		revFingerprint := profileDeliveryDigest("brewmdm.mdm-library-profile-form-revision-group-fp/v1", append(append([]byte{}, profileID[:]...), groupID[:]...))
+		revDigest := receipt.groupDigest(groupID)
 		if err == nil {
 			nextRev := existingRev + 1
-			if err := insertLayerRevisionRowTx(ctx, tx, session, existingID, nextRev, profileID, actorID, sessionID, revDigest, revFingerprint, now); err != nil {
+			if err := insertLayerRevisionRowTx(ctx, tx, session, existingID, nextRev, profileID, actorID, sessionID, revDigest, receipt.fingerprint, now); err != nil {
 				return nil, err
 			}
 			if _, err := tx.Exec(ctx, `UPDATE mdm_layer_assignments SET current_revision=$2 WHERE id=$1`, existingID, nextRev); err != nil {
@@ -856,7 +872,7 @@ ORDER BY a.id LIMIT 1 FOR UPDATE OF a`, groupID, identifier).Scan(&existingID, &
 VALUES($1,'profile','group',$2,$3,1,$4,$5)`, assignmentID, groupID, displayName, actorID, now); err != nil {
 			return nil, err
 		}
-		if err := insertLayerRevisionRowTx(ctx, tx, session, assignmentID, 1, profileID, actorID, sessionID, revDigest, revFingerprint, now); err != nil {
+		if err := insertLayerRevisionRowTx(ctx, tx, session, assignmentID, 1, profileID, actorID, sessionID, revDigest, receipt.fingerprint, now); err != nil {
 			return nil, err
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO mdm_layer_triggers(kind,group_id,assignment_id) VALUES('assignment',$1,$2)`, groupID, assignmentID); err != nil {
@@ -878,21 +894,45 @@ VALUES($1,$2,'claim',$3,'{}',$4,$5,$6,$7,$8)`, assignmentID, revision, profileID
 	return err
 }
 
-func readFormRevisionAssignmentsTx(ctx context.Context, tx pgx.Tx, profileID uuid.UUID) ([]string, error) {
-	rows, err := tx.Query(ctx, `SELECT a.id::text
-FROM mdm_layer_assignments a
-JOIN mdm_layer_assignment_revisions r ON r.assignment_id=a.id AND r.revision=a.current_revision
+func (receipt formGroupReceipt) readAssignmentsTx(ctx context.Context, tx pgx.Tx, profileID uuid.UUID, groups []uuid.UUID) ([]string, error) {
+	// A later edit can advance these assignments, and unrelated pins can
+	// reference the same profile. Match the original operation, not the heads.
+	rows, err := tx.Query(ctx, `SELECT a.id, a.group_id, r.idempotency_digest, r.request_fingerprint
+FROM mdm_layer_assignment_revisions r JOIN mdm_layer_assignments a ON a.id=r.assignment_id
 WHERE a.authoring_kind='profile' AND a.selector_kind='group' AND r.state='claim' AND r.profile_id=$1
 ORDER BY a.group_id, a.id`, profileID)
 	if err != nil {
 		return nil, err
 	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
+	defer rows.Close()
+	pins := make([]uuid.UUID, 0, len(groups))
+	ids := make([]string, 0, len(groups))
+	for rows.Next() {
+		var id, group uuid.UUID
+		var digest, fingerprint []byte
+		if err := rows.Scan(&id, &group, &digest, &fingerprint); err != nil {
+			return nil, err
+		}
+		want := receipt.groupDigest(group)
+		if !bytes.Equal(digest, want[:]) {
+			continue
+		}
+		if len(ids) >= len(groups) || group != groups[len(ids)] || !bytes.Equal(fingerprint, receipt.fingerprint[:]) {
+			return nil, ErrConflict
+		}
+		pins = append(pins, id)
+		ids = append(ids, id.String())
+	}
+	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	if ids == nil {
-		ids = []string{}
+	if len(ids) != len(groups) {
+		return nil, ErrConflict
+	}
+	if len(pins) > 0 {
+		if err := codeownership.RequireAllBrowserMutableTx(ctx, tx, "profile_assignment", pins); err != nil {
+			return nil, err
+		}
 	}
 	return ids, nil
 }
