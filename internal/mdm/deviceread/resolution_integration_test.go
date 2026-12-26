@@ -297,6 +297,15 @@ func TestAccessGroupCorrelation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := service.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if view, err := service.Device(ctx, owner, agent.String()); err != nil || view.MDM.Correlation == nil || view.MDM.Correlation.Status != "high" {
+		t.Fatalf("Owner did not see the tentative correlation: %+v, %v", view.MDM, err)
+	}
+	if view, err := service.Device(ctx, admin, agent.String()); err != nil || view.Agent == nil || view.MDM.Correlation != nil {
+		t.Fatalf("scoped reader did not get agent facts without the tentative correlation: %+v, %v", view.MDM, err)
+	}
 	if _, err := service.ResolveCorrelation(ctx, admin, "correlation-a", &agent, uuid.NewString()); !errors.Is(err, ErrForbidden) {
 		t.Errorf("limited link: %v", err)
 	}
@@ -305,6 +314,9 @@ func TestAccessGroupCorrelation(t *testing.T) {
 	}
 	if _, err := service.ResolveCorrelation(ctx, admin, "correlation-a", nil, uuid.NewString()); !errors.Is(err, ErrForbidden) {
 		t.Errorf("limited unlink: %v", err)
+	}
+	if view, err := service.Device(ctx, admin, agent.String()); err != nil || view.MDM.Correlation == nil || view.MDM.Correlation.Status != "verified" {
+		t.Fatalf("scoped reader did not see the verified correlation after the refused unlink: %+v, %v", view.MDM, err)
 	}
 }
 

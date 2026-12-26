@@ -62,6 +62,10 @@ func TestDeviceReadsSharedMembersFromMacFactsHeads(t *testing.T) {
 			if profiles := view.Agent.Profiles; profiles.Status != ProfileCollectionObserved || len(profiles.Items) != 1 || profiles.Items[0].Identifier != "test.example.profile" {
 				t.Fatalf("Device().Agent.Profiles = %#v", profiles)
 			}
+			var unchanged bool
+			if err := db.QueryRow(ctx, `SELECT facts = $2::jsonb FROM device_fact_observations WHERE id = $1`, observationID, fixture.facts).Scan(&unchanged); err != nil || !unchanged {
+				t.Fatalf("stored facts were not preserved: unchanged=%t, err=%v", unchanged, err)
+			}
 		})
 	}
 }
