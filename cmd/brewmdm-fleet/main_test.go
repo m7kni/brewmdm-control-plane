@@ -103,7 +103,8 @@ func TestFleetCLITransactionalRoundTrip(t *testing.T) {
 			t.Fatal(e)
 		}
 	}
-	mustExec(`INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, userID)
+	mustExec(`INSERT INTO users(id,state) VALUES($1,'active')`, userID)
+	mustExec(`INSERT INTO access_assignments(user_id,role,role_source,limited) VALUES($1,'owner','local',false)`, userID)
 	testdb.SeedStartupBoundIdentity(ctx, t, pool, identityID, userID)
 	td, cd := sha256.Sum256([]byte("CLI fixture session")), sha256.Sum256([]byte("CLI fixture CSRF"))
 	mustExec(`INSERT INTO sessions(id,user_id,scope,oidc_identity_id,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,$5,clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 hours')`, sessionID, userID, identityID, td[:], cd[:])

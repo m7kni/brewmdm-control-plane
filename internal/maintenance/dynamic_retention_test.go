@@ -149,7 +149,8 @@ func TestRetentionClassesTaskDrainsMultiRelationPagesReportingMoreThanBatch(t *t
 			sql  string
 			args []any
 		}{
-			{`INSERT INTO users (id, role, state, created_at) VALUES ($1, 'owner', 'active', clock_timestamp()-interval '4000 days')`, []any{creatorID}},
+			{`WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',clock_timestamp()-interval '4000 days') RETURNING id)
+				INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, []any{creatorID}},
 			{`INSERT INTO managed_endpoints (id, name, endpoint_update_variant, status, enrollment_approving_owner_user_id, created_at, platform, homebrew_prefix) VALUES ($1, $3, 'test', 'active', $2, clock_timestamp()-interval '4000 days', 'macos', '/opt/homebrew')`, []any{endpointID, creatorID, "fixture-" + endpointID.String()}},
 			{`INSERT INTO device_keys (id, device_id, generation, public_key, status, created_at) VALUES ($1, $2, 1, '\\x01'::bytea, 'active', clock_timestamp()-interval '4000 days')`, []any{keyID, endpointID}},
 			{`INSERT INTO operations (id, creator_kind, creator_user_id, command_kind, package_kind, package_identity, target_snapshot_digest, target_snapshot_json, request_digest, request_json, protocol_version, created_at, expires_at) VALUES ($1, 'console-user', $2, 'homebrew-install', 'formula', 'homebrew/core/retention', '\\x01'::bytea, '\\x01'::bytea, $3, '\\x01'::bytea, 1, clock_timestamp()-interval '4000 days', clock_timestamp()-interval '3999 days')`, []any{operationID, creatorID, operationID[:]}},
@@ -820,10 +821,17 @@ func TestRetentionClassesTaskNormalizesDomainStorageFailure(t *testing.T) {
 
 func seedRetentionPolicyOwner(ctx context.Context, t *testing.T, harness *testdb.Harness) auth.Session {
 	t.Helper()
-	userID, sessionID := uuid.New(), uuid.New()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users(id, role, state, created_at) VALUES ($1, 'owner', 'active', clock_timestamp())`, userID); err != nil {
+	userID := uuid.New()
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',clock_timestamp()) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, userID); err != nil {
 		t.Fatalf("seed owner: %v", err)
 	}
+	return seedRetentionPolicyOwnerSession(ctx, t, harness, userID)
+}
+
+func seedRetentionPolicyOwnerSession(ctx context.Context, t *testing.T, harness *testdb.Harness, userID uuid.UUID) auth.Session {
+	t.Helper()
+	sessionID := uuid.New()
 	token, csrf := sha256.Sum256([]byte("retention-token-"+sessionID.String())), sha256.Sum256([]byte("retention-csrf-"+sessionID.String()))
 	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,created_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour')`, sessionID, userID, token[:], csrf[:]); err != nil {
 		t.Fatalf("seed owner session: %v", err)

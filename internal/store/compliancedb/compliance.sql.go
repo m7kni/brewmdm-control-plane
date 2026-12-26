@@ -85,16 +85,18 @@ func (q *Queries) GetDeviceCompliance(ctx context.Context, deviceID pgtype.UUID)
 }
 
 const getOwnerComplianceAuthority = `-- name: GetOwnerComplianceAuthority :one
-SELECT user_record.role
+SELECT assignment.role
 FROM sessions AS session_record
 JOIN users AS user_record ON user_record.id = session_record.user_id
+LEFT JOIN access_assignments assignment ON assignment.user_id = user_record.id
 WHERE session_record.id = $1
   AND session_record.user_id = $2
   AND session_record.scope = 'general'
   AND session_record.revoked_at IS NULL
   AND session_record.idle_expires_at > $3
   AND session_record.absolute_expires_at > $3
-  AND user_record.state = 'active'
+  AND user_record.state = 'active' AND user_record.removed_at IS NULL
+  AND assignment.role IS NOT NULL
 `
 
 type GetOwnerComplianceAuthorityParams struct {
@@ -105,16 +107,18 @@ type GetOwnerComplianceAuthorityParams struct {
 
 // GetOwnerComplianceAuthority
 //
-//	SELECT user_record.role
+//	SELECT assignment.role
 //	FROM sessions AS session_record
 //	JOIN users AS user_record ON user_record.id = session_record.user_id
+//	LEFT JOIN access_assignments assignment ON assignment.user_id = user_record.id
 //	WHERE session_record.id = $1
 //	  AND session_record.user_id = $2
 //	  AND session_record.scope = 'general'
 //	  AND session_record.revoked_at IS NULL
 //	  AND session_record.idle_expires_at > $3
 //	  AND session_record.absolute_expires_at > $3
-//	  AND user_record.state = 'active'
+//	  AND user_record.state = 'active' AND user_record.removed_at IS NULL
+//	  AND assignment.role IS NOT NULL
 func (q *Queries) GetOwnerComplianceAuthority(ctx context.Context, arg GetOwnerComplianceAuthorityParams) (pgtype.Text, error) {
 	row := q.db.QueryRow(ctx, getOwnerComplianceAuthority, arg.SessionID, arg.UserID, arg.Now)
 	var role pgtype.Text

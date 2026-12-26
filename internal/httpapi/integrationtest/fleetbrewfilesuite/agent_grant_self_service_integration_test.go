@@ -71,8 +71,8 @@ func TestAgentGrantOffersWithoutApprovalAsItsOwner(t *testing.T) {
 	}
 	defer func() { _ = tx.Rollback(kit.ctx) }()
 	for _, statement := range []string{
-		`INSERT INTO device_groups(id,name,current_revision,created_by_user_id,created_at,updated_at) SELECT $1,'Self-service',1,id,clock_timestamp(),clock_timestamp() FROM users WHERE role='owner' LIMIT 1`,
-		`INSERT INTO device_group_revisions(group_id,revision,name_snapshot,membership_digest,created_by_user_id,created_at) SELECT $1,1,'Self-service',decode(repeat('00',32),'hex'),id,clock_timestamp() FROM users WHERE role='owner' LIMIT 1`,
+		`INSERT INTO device_groups(id,name,current_revision,created_by_user_id,created_at,updated_at) SELECT $1,'Self-service',1,user_id,clock_timestamp(),clock_timestamp() FROM access_assignments WHERE role='owner' LIMIT 1`,
+		`INSERT INTO device_group_revisions(group_id,revision,name_snapshot,membership_digest,created_by_user_id,created_at) SELECT $1,1,'Self-service',decode(repeat('00',32),'hex'),user_id,clock_timestamp() FROM access_assignments WHERE role='owner' LIMIT 1`,
 	} {
 		if _, err := tx.Exec(kit.ctx, statement, group); err != nil {
 			t.Fatal(err)

@@ -235,7 +235,8 @@ func TestDevicesExportReadsFactsInPages(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec(t, `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, actor)
+	exec(t, `WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, actor)
 	// Same-name revoked endpoints exercise the UUID tie-breaker across pages.
 	// UUID 1 sorts last by name, and UUID 130 is the first row on page two.
 	exec(t, `INSERT INTO managed_endpoints(id,name,endpoint_update_variant,status,created_at,last_seen_at,revoked_at,enrollment_approving_owner_user_id,platform,homebrew_prefix)
@@ -450,7 +451,8 @@ func seedExportInventory(ctx context.Context, t *testing.T, harness *testdb.Harn
 	db := harness.ApplicationPool()
 	at := time.Date(2026, time.August, 11, 12, 0, 0, 0, time.UTC)
 	actor, device, observation := uuid.New(), uuid.New(), uuid.New()
-	if _, err := db.Exec(ctx, `INSERT INTO users (id, role, state, created_at) VALUES ($1, 'owner', 'active', $2)`, actor, at); err != nil {
+	if _, err := db.Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',$2) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, actor, at); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(ctx, `INSERT INTO managed_endpoints (id, name, endpoint_update_variant, status, created_at, enrollment_approving_owner_user_id, platform, homebrew_prefix) VALUES ($1, 'test-device', 'test', 'active', $2, $3, 'macos', '/opt/homebrew')`, device, at, actor); err != nil {
@@ -497,7 +499,8 @@ func TestDevicesExportSeparatesNotApplicableFromNotCollected(t *testing.T) {
 	db := harness.ApplicationPool()
 	at := time.Date(2026, time.August, 11, 12, 0, 0, 0, time.UTC)
 	actor := uuid.New()
-	if _, err := db.Exec(ctx, `INSERT INTO users (id, role, state, created_at) VALUES ($1, 'owner', 'active', $2)`, actor, at); err != nil {
+	if _, err := db.Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',$2) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, actor, at); err != nil {
 		t.Fatal(err)
 	}
 	type seeded struct {
@@ -596,7 +599,8 @@ func TestDevicesExportDDMStateFollowsProjectionAvailability(t *testing.T) {
 	db := harness.ApplicationPool()
 	at := time.Date(2026, time.August, 11, 12, 0, 0, 0, time.UTC)
 	actor := uuid.New()
-	if _, err := db.Exec(ctx, `INSERT INTO users (id, role, state, created_at) VALUES ($1, 'owner', 'active', $2)`, actor, at); err != nil {
+	if _, err := db.Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',$2) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, actor, at); err != nil {
 		t.Fatal(err)
 	}
 	engine := declarative.NewPostgresEngine(db, false).WithStatusSubscriptionsEnabled(true)
@@ -691,7 +695,8 @@ func TestDevicesExportCarriesHomebrewRuleResults(t *testing.T) {
 	ctx := context.Background()
 	harness := startExportSchema(t)
 	actor, agent, alone := uuid.New(), uuid.New(), uuid.New()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id, role, state, created_at) VALUES ($1, 'owner', 'active', clock_timestamp())`, actor); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',clock_timestamp()) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, actor); err != nil {
 		t.Fatal(err)
 	}
 	for id, name := range map[uuid.UUID]string{agent: "a-agent", alone: "b-alone"} {

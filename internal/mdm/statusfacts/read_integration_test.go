@@ -27,6 +27,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/statusfacts"
 	appschema "github.com/m7kni/brewmdm-control-plane/internal/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb/rolefixture"
 )
 
 // Trace real database calls at the process edge; no fake transaction or rows.
@@ -196,7 +197,7 @@ func TestVersionedEnrolmentReaderPreservesV1AndChecksRetainedListProvenance(t *t
 		t.Fatal("retained cross-enrolment list report accepted")
 	}
 	actor, endpoint, emptyEndpoint := uuid.New(), uuid.New(), uuid.New()
-	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, actor); err != nil {
+	if _, err := rolefixture.Create(ctx, h.ApplicationPool(), rolefixture.RoleSpec{UserID: actor, Role: "owner"}); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []uuid.UUID{endpoint, emptyEndpoint} {

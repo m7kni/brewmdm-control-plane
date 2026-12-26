@@ -48,7 +48,7 @@ func TestDeviceGroupScopeRefusesIneligibleRoster(t *testing.T) {
 		t.Fatal(err)
 	}
 	service := NewService(h.ApplicationPool(), audit.NewPostgresAppender())
-	if err := service.SetDeviceGroupScope(ctx, owner, person.UserID, []string{group}); !errors.Is(err, ErrConflict) {
+	if err := assignScope(ctx, t, service, owner, person.UserID, []string{group}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("scope to ineligible roster = %v, want conflict", err)
 	}
 	if entries := readScopeAudit(ctx, t, h, person.UserID); len(entries) != 0 {
@@ -114,25 +114,25 @@ func TestDeviceGroupScopeIsStoredAuditedAndRevokesTokens(t *testing.T) {
 	restricts := func(endpoint string) (bool, bool) {
 		t.Helper()
 		var restricted, admitted bool
-		if err := harness.ApplicationPool().QueryRow(ctx, `SELECT public.access_restricted($1::uuid, ARRAY[$1::uuid], false, NULL::uuid[]), public.access_endpoint($1::uuid, ARRAY[$1::uuid], false, NULL::uuid[], $2::uuid)`, person.UserID, endpoint).Scan(&restricted, &admitted); err != nil {
+		if err := harness.ApplicationPool().QueryRow(ctx, `SELECT public.access_restricted($1::uuid, ARRAY(SELECT id FROM access_assignments WHERE user_id=$1), false, NULL::uuid[]), public.access_endpoint($1::uuid, ARRAY(SELECT id FROM access_assignments WHERE user_id=$1), false, NULL::uuid[], $2::uuid)`, person.UserID, endpoint).Scan(&restricted, &admitted); err != nil {
 			t.Fatal(err)
 		}
 		return restricted, admitted
 	}
 
-	if err := service.SetDeviceGroupScope(ctx, owner, person.UserID, []string{second, first}); err != nil {
+	if err := assignScope(ctx, t, service, owner, person.UserID, []string{second, first}); err != nil {
 		t.Fatalf("scope: %v", err)
 	}
-	if err := service.SetDeviceGroupScope(ctx, owner, person.UserID, []string{first, second}); err != nil {
+	if err := assignScope(ctx, t, service, owner, person.UserID, []string{first, second}); err != nil {
 		t.Fatalf("unchanged scope: %v", err)
 	}
 	if restricted, admitted := restricts(uuid.NewString()); !restricted || admitted {
 		t.Fatalf("scoped person restricted=%t admitted=%t", restricted, admitted)
 	}
-	if err := service.SetDeviceGroupScope(ctx, owner, person.UserID, []string{first}); err != nil {
+	if err := assignScope(ctx, t, service, owner, person.UserID, []string{first}); err != nil {
 		t.Fatalf("narrow: %v", err)
 	}
-	if err := service.SetDeviceGroupScope(ctx, owner, person.UserID, nil); err != nil {
+	if err := assignScope(ctx, t, service, owner, person.UserID, nil); err != nil {
 		t.Fatalf("fleet-wide: %v", err)
 	}
 	if restricted, admitted := restricts(uuid.NewString()); restricted || !admitted {
@@ -155,7 +155,7 @@ func TestDeviceGroupScopeIsStoredAuditedAndRevokesTokens(t *testing.T) {
 
 // The authority is a role change's: an Admin may scope an Operator but not
 // another Admin or an Owner, nobody may scope themselves, an Owner is never
-// scoped, and unknown or empty group lists are refused without writing.
+// scoped, and unknown or duplicate groups are refused without writing.
 func TestDeviceGroupScopeFollowsTheRoleChangeCeiling(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -180,19 +180,19 @@ func TestDeviceGroupScopeFollowsTheRoleChangeCeiling(t *testing.T) {
 		{"admin scopes themselves", admin, admin.UserID, []string{group}, ErrForbidden},
 		{"owner scopes an owner", owner, otherOwner.UserID, []string{group}, ErrConflict},
 		{"unknown group", owner, operator.UserID, []string{uuid.NewString()}, ErrConflict},
-		{"empty list", owner, operator.UserID, []string{}, ErrInvalidInput},
+		{"owner scopes an admin", owner, admin.UserID, []string{}, ErrConflict},
 		{"duplicate group", owner, operator.UserID, []string{group, group}, ErrInvalidInput},
 		{"malformed group", owner, operator.UserID, []string{"not-a-group"}, ErrInvalidInput},
 	} {
-		if err := service.SetDeviceGroupScope(ctx, test.actor, test.subject, test.groups); !errors.Is(err, test.want) {
+		if err := assignScope(ctx, t, service, test.actor, test.subject, test.groups); !errors.Is(err, test.want) {
 			t.Fatalf("%s = %v, want %v", test.name, err, test.want)
 		}
 	}
 	var scopes int
-	if err := harness.ApplicationPool().QueryRow(ctx, `SELECT (SELECT count(*) FROM user_device_group_scopes)+(SELECT count(*) FROM audit_events WHERE event_type='access.user.device-scope.changed')`).Scan(&scopes); err != nil || scopes != 0 {
+	if err := harness.ApplicationPool().QueryRow(ctx, `SELECT (SELECT count(*) FROM access_assignments WHERE limited)+(SELECT count(*) FROM audit_events WHERE event_type='access.user.device-scope.changed')`).Scan(&scopes); err != nil || scopes != 0 {
 		t.Fatalf("refusals wrote %d rows (err %v)", scopes, err)
 	}
-	if err := service.SetDeviceGroupScope(ctx, admin, operator.UserID, []string{group}); err != nil {
+	if err := assignScope(ctx, t, service, admin, operator.UserID, []string{group}); err != nil {
 		t.Fatalf("admin scopes an operator: %v", err)
 	}
 }
@@ -215,7 +215,7 @@ func TestAccessGroupApplySnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := NewService(h.ApplicationPool(), audit.NewPostgresAppender())
-	if err := s.SetDeviceGroupScope(ctx, owner, person.UserID, []string{group}); err != nil {
+	if err := assignScope(ctx, t, s, owner, person.UserID, []string{group}); err != nil {
 		t.Fatal(err)
 	}
 	var pg *pgconn.PgError

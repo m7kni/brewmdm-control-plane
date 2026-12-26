@@ -20,44 +20,19 @@ type syntheticCoverageRow struct {
 	groupID      uuid.NullUUID
 }
 
-// installSyntheticAccessCoverage replaces public.access_coverage in an
-// isolated test database with a union of the production view and synthetic
-// multi-assignment rows so Release A tests exercise unmodified production
-// Decide and access_* SQL functions across multiple role assignments.
+// Use distinct custom role references for synthetic coverage, so the list
+// plan exercises the real assignment tables, indexes and view. Tests supply
+// their own qualified principals; sign-in still refuses stored role sets.
 func installSyntheticAccessCoverage(ctx context.Context, t *testing.T, harness *testdb.Harness, rows []syntheticCoverageRow) {
 	t.Helper()
-	pool := harness.MigrationPool()
-	for _, stmt := range []string{
-		`CREATE TABLE IF NOT EXISTS public.synthetic_access_coverage (
-			user_id uuid NOT NULL,
-			assignment_id uuid NOT NULL,
-			limited boolean NOT NULL,
-			group_id uuid
-		)`,
-		`GRANT SELECT ON public.synthetic_access_coverage TO brewmdm_app`,
-		`CREATE OR REPLACE VIEW public.access_coverage AS
-			SELECT u.id AS user_id, u.id AS assignment_id, (s.user_id IS NOT NULL) AS limited, g.group_id
-			FROM public.users u
-			LEFT JOIN public.user_device_group_scopes s ON s.user_id = u.id AND u.role <> 'owner'
-			LEFT JOIN public.user_device_group_scope_groups g ON g.user_id = s.user_id
-			WHERE u.role IS NOT NULL AND u.state = 'active' AND u.removed_at IS NULL
-			UNION ALL
-			SELECT user_id, assignment_id, limited, group_id
-			FROM public.synthetic_access_coverage`,
-		`GRANT SELECT ON public.access_coverage TO brewmdm_app`,
-	} {
-		if _, err := pool.Exec(ctx, stmt); err != nil {
-			t.Fatalf("install synthetic access_coverage: %v", err)
-		}
-	}
+	pool := harness.ApplicationPool()
 	for _, row := range rows {
-		var group any
+		roleID := uuid.New()
+		mustExec(ctx, t, pool, `INSERT INTO custom_roles(id,name,revision,created_by_user_id,created_at,updated_by_user_id,updated_at)
+ VALUES($1,$2,1,$3,clock_timestamp(),$3,clock_timestamp())`, roleID, "Coverage "+roleID.String(), row.personID)
+		mustExec(ctx, t, pool, `INSERT INTO access_assignments(id,user_id,role,custom_role_id,limited) VALUES($1,$2,'custom',$3,$4)`, row.assignmentID, row.personID, roleID, !row.fleet)
 		if row.groupID.Valid {
-			group = row.groupID.UUID
-		}
-		if _, err := pool.Exec(ctx, `INSERT INTO public.synthetic_access_coverage (user_id, assignment_id, limited, group_id) VALUES ($1, $2, $3, $4)`,
-			row.personID, row.assignmentID, !row.fleet, group); err != nil {
-			t.Fatalf("insert synthetic access_coverage row: %v", err)
+			mustExec(ctx, t, pool, `INSERT INTO access_assignment_groups(assignment_id,group_id) VALUES($1,$2)`, row.assignmentID, row.groupID.UUID)
 		}
 	}
 }
@@ -232,21 +207,27 @@ func TestAccessSQLFunctionsDenyNullActorsAndEmptySetsAndSystemActorsAreExplicit(
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	// AC2: NULL actors and empty assignment sets admit nothing.
+	assignmentID := storedAssignmentID(t, harness, owner)
+	for _, actor := range []Actor{{}, {Principal: Principal{UserID: owner}}} {
+		if d, err := Decide(ctx, tx, actor, OperationFor("test.empty", authz.FleetRead)); err != nil || d.Result != Deny {
+			t.Fatalf("missing actor or assignment: %+v, %v", d, err)
+		}
+	}
 	var rowCount int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM public.access_rows(NULL::uuid, ARRAY[$1::uuid], false, NULL::uuid[])`, owner).Scan(&rowCount); err != nil || rowCount != 0 {
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM public.access_rows(NULL::uuid, ARRAY[$1::uuid], false, NULL::uuid[])`, assignmentID).Scan(&rowCount); err != nil || rowCount != 0 {
 		t.Fatalf("access_rows(NULL person) count=%d err=%v, want 0", rowCount, err)
 	}
 	if err := tx.QueryRow(ctx, `SELECT count(*) FROM public.access_rows($1::uuid, ARRAY[]::uuid[], false, NULL::uuid[])`, owner).Scan(&rowCount); err != nil || rowCount != 0 {
 		t.Fatalf("access_rows(empty ids) count=%d err=%v, want 0", rowCount, err)
 	}
 	var restricted, admitted bool
-	if err := tx.QueryRow(ctx, `SELECT public.access_restricted(NULL::uuid, ARRAY[$1::uuid], false, NULL::uuid[])`, owner).Scan(&restricted); err != nil || !restricted {
+	if err := tx.QueryRow(ctx, `SELECT public.access_restricted(NULL::uuid, ARRAY[$1::uuid], false, NULL::uuid[])`, assignmentID).Scan(&restricted); err != nil || !restricted {
 		t.Fatalf("access_restricted(NULL person) = %t, %v, want true", restricted, err)
 	}
 	if err := tx.QueryRow(ctx, `SELECT public.access_endpoint(NULL::uuid, NULL::uuid[], false, NULL::uuid[], $1::uuid)`, endpoint).Scan(&admitted); err != nil || admitted {
 		t.Fatalf("access_endpoint(NULL person) = %t, %v, want false", admitted, err)
 	}
-	if err := tx.QueryRow(ctx, `SELECT public.access_group(NULL::uuid, ARRAY[$1::uuid], false, NULL::uuid[], $2::uuid, 1)`, owner, group).Scan(&admitted); err != nil || admitted {
+	if err := tx.QueryRow(ctx, `SELECT public.access_group(NULL::uuid, ARRAY[$1::uuid], false, NULL::uuid[], $2::uuid, 1)`, assignmentID, group).Scan(&admitted); err != nil || admitted {
 		t.Fatalf("access_group(NULL person) = %t, %v, want false", admitted, err)
 	}
 
@@ -373,20 +354,20 @@ func TestAccessRowsListPlanPlacesRoleSelectionOutsideDeviceLoopAndPreservesVisib
 		t.Fatalf("visible endpoints = %d, want %d exact matches", len(gotVisible), len(expectedVisible))
 	}
 
-	// AC5: Prove equivalent visible rows for current single-role callers
-	// (unscoped Owner and scoped Operator) vs legacy device_scope_admits_endpoint.
-	singleGroup, _ := scopeFixtureGroup(ctx, t, harness, owner)
+	// Compare with the fixture's exact fleet and group membership, without
+	// reusing an access function to predict the result.
+	singleGroup, member := scopeFixtureGroup(ctx, t, harness, owner)
 	singleOperator, _ := scopeFixtureSession(ctx, t, harness, "operator")
-	if _, err := tx.Exec(ctx, `INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,clock_timestamp())`, singleOperator, owner); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=clock_timestamp() WHERE user_id=$1`, singleOperator, owner); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, singleOperator, singleGroup); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO access_assignment_groups(assignment_id,group_id) SELECT id,$2 FROM access_assignments WHERE user_id=$1`, singleOperator, singleGroup); err != nil {
 		t.Fatal(err)
 	}
 	for name, userID := range map[string]uuid.UUID{"owner": owner, "scoped-operator": singleOperator} {
-		var newIDs, legacyIDs []uuid.UUID
+		var newIDs, expectedIDs []uuid.UUID
 		if err := tx.QueryRow(ctx, `WITH access_scope AS MATERIALIZED (
-			SELECT fleet, group_id FROM public.access_rows($1::uuid, ARRAY[$1::uuid], false, NULL::uuid[])
+			SELECT fleet, group_id FROM public.access_rows($1::uuid, ARRAY[$2::uuid], false, NULL::uuid[])
 		)
 		SELECT COALESCE(array_agg(me.id ORDER BY me.id), ARRAY[]::uuid[])
 		FROM managed_endpoints me
@@ -398,16 +379,16 @@ func TestAccessRowsListPlanPlacesRoleSelectionOutsideDeviceLoopAndPreservesVisib
 					ON m.group_id = g.id AND m.revision = g.current_revision
 				WHERE g.id = a.group_id AND m.endpoint_id = me.id
 			)
-		)`, userID).Scan(&newIDs); err != nil {
+		)`, userID, storedAssignmentID(t, harness, userID)).Scan(&newIDs); err != nil {
 			t.Fatalf("%s access_rows query: %v", name, err)
 		}
 		if err := tx.QueryRow(ctx, `SELECT COALESCE(array_agg(me.id ORDER BY me.id), ARRAY[]::uuid[])
 		FROM managed_endpoints me
-		WHERE public.device_scope_admits_endpoint($1::uuid, me.id)`, userID).Scan(&legacyIDs); err != nil {
-			t.Fatalf("%s legacy query: %v", name, err)
+		WHERE $1::boolean OR me.id=$2`, userID == owner, member).Scan(&expectedIDs); err != nil {
+			t.Fatalf("%s expected membership: %v", name, err)
 		}
-		if !slices.Equal(newIDs, legacyIDs) {
-			t.Fatalf("%s visible endpoints mismatch: access_rows=%d legacy=%d", name, len(newIDs), len(legacyIDs))
+		if !slices.Equal(newIDs, expectedIDs) {
+			t.Fatalf("%s visible endpoints mismatch: access_rows=%d expected=%d", name, len(newIDs), len(expectedIDs))
 		}
 	}
 }
@@ -423,7 +404,7 @@ func planHasCTEScanOutsideDeviceLoop(root map[string]any, cteName string) bool {
 		}
 		rel, _ := node["Relation Name"].(string)
 		nowUnderDevice := underDeviceScan || rel == "managed_endpoints"
-		if underDeviceScan && (rel == "users" || rel == "synthetic_access_coverage") {
+		if underDeviceScan && (rel == "users" || rel == "access_assignments" || rel == "access_assignment_groups") {
 			foundUsersUnderDevice = true
 		}
 		if children, ok := node["Plans"].([]any); ok {

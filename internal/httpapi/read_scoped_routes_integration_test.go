@@ -123,7 +123,8 @@ func seedReadScopeSession(ctx context.Context, t *testing.T, h *testdb.Harness, 
 			t.Fatal(err)
 		}
 	}
-	exec(`INSERT INTO users(id,role,state) VALUES($1,$2,'active')`, user, string(role))
+	exec(`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, user, string(role))
 	credentials, err := auth.NewSessionCredentials(auth.GeneralSession, rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -541,8 +542,8 @@ func TestMountedScopedBrowserDeviceListIntersectsTagAndWarranty(t *testing.T) {
 	exec("group revision", `INSERT INTO device_group_revisions(group_id,revision,name_snapshot,membership_digest,created_by_user_id,created_at)
 		VALUES($1,1,'Loan devices',$2,$3,$4)`, group, make([]byte, 32), owner.UserID, now)
 	exec("memberships", `INSERT INTO device_group_membership_spans(group_id,added_revision,endpoint_id) VALUES($1,1,$2),($1,1,$3)`, group, inside, later)
-	exec("scope", `INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,$3)`, f.owner.UserID, owner.UserID, now)
-	exec("scope group", `INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, f.owner.UserID, group)
+	exec("scope", `UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=$3 WHERE user_id=$1`, f.owner.UserID, owner.UserID, now)
+	exec("scope group", `INSERT INTO access_assignment_groups(assignment_id,group_id) SELECT id,$2 FROM access_assignments WHERE user_id=$1`, f.owner.UserID, group)
 	if err := tx.Commit(f.ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -700,7 +701,7 @@ func TestReadScopedTokenRechecksMinterOnNextUse(t *testing.T) {
 	warm()
 	// Demotion that keeps the mapped reads does not invalidate a live token:
 	// access.mutate governs minting, not reading.
-	if _, err := f.h.AdminPool().Exec(f.ctx, `UPDATE users SET role='auditor' WHERE id=$1`, f.owner.UserID); err != nil {
+	if _, err := f.h.AdminPool().Exec(f.ctx, `UPDATE access_assignments SET role='auditor' WHERE user_id=$1`, f.owner.UserID); err != nil {
 		t.Fatal(err)
 	}
 	warm()

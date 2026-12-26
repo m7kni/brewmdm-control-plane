@@ -57,8 +57,9 @@ func TestTapCreateStatementsDoNotGrowWithDevices(t *testing.T) {
 	ownerID, ownerSession := seedTapOwner(ctx, t, harness)
 	macs := seedTapFleet(ctx, t, harness, ownerID)
 	var operatorID, operatorSession string
-	if err := harness.ApplicationPool().QueryRow(ctx, `WITH user_record AS (
-		INSERT INTO users(role,state) VALUES('operator','active') RETURNING id
+	if err := harness.ApplicationPool().QueryRow(ctx, `WITH person AS (INSERT INTO users(state) VALUES ('active') RETURNING id),
+		user_record AS (
+			INSERT INTO access_assignments(user_id,role,limited) SELECT id,'operator',false FROM person RETURNING user_id AS id
 	) INSERT INTO sessions(user_id,scope,token_digest,csrf_digest,fresh_at,idle_expires_at,absolute_expires_at)
 		SELECT id,'general',$1,$2,clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour' FROM user_record
 		RETURNING user_id::text,id::text`, testDigest("tap-operator-token"), testDigest("tap-operator-csrf")).Scan(&operatorID, &operatorSession); err != nil {

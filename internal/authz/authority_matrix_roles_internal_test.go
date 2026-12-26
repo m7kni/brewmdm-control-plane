@@ -82,6 +82,22 @@ func TestAuthorityMatrixRolesAreClosed(t *testing.T) {
 	if strings.Join(schemaRoles, ",") != strings.Join(want, ",") {
 		t.Fatalf("users.role CHECK = %v, want %v", schemaRoles, want)
 	}
+	assignments, err := os.ReadFile("../../db/schema/000000001788_access_assignments.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	check = regexp.MustCompile(`(?is)CREATE TABLE access_assignments\s*\(.*?\brole\s+IN\s*\(([^)]*)\)`).FindSubmatch(assignments)
+	if len(check) != 2 {
+		t.Fatal("access_assignments.role CHECK not found")
+	}
+	var assignmentRoles []string
+	for _, part := range strings.Split(string(check[1]), ",") {
+		assignmentRoles = append(assignmentRoles, strings.Trim(strings.TrimSpace(part), "'"))
+	}
+	sort.Strings(assignmentRoles)
+	if strings.Join(assignmentRoles, ",") != "admin,auditor,custom,operator,owner" {
+		t.Fatalf("access_assignments.role CHECK = %v, want presets plus custom", assignmentRoles)
+	}
 	for _, role := range []struct {
 		name       Role
 		operations bool

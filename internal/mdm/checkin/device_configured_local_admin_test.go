@@ -17,6 +17,7 @@ import (
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	mdmcommand "github.com/m7kni/brewmdm-control-plane/internal/mdm/command"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/localadmin"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb/rolefixture"
 	"github.com/micromdm/plist"
 )
 
@@ -81,7 +82,7 @@ func seedLocalAdminGraph(ctx context.Context, t *testing.T) (*ownedCheckinGraph,
 func seedLocalAdminPolicy(ctx context.Context, t *testing.T, graph *ownedCheckinGraph) {
 	t.Helper()
 	owner := uuid.New()
-	if _, err := graph.f.h.MigrationPool().Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, owner); err != nil {
+	if _, err := rolefixture.Create(ctx, graph.f.h.MigrationPool(), rolefixture.RoleSpec{UserID: owner, Role: "owner"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := graph.f.h.MigrationPool().Exec(ctx, `INSERT INTO mdm_ade_local_admin_policies(server_id,profile_uuid,admin_short_name,admin_full_name,admin_hidden,primary_account,rotation_interval_days,revision,updated_by,updated_at)

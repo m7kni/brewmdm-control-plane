@@ -6,8 +6,8 @@ design_status: approved
 
 # Access interfaces and route changes
 
-**Design record, approved, mostly not built yet.** One part is in use: queued one-off MDM
-commands follow the requester's current access. For the current behaviour, see
+**Design record, approved.** It distinguishes the release B interfaces from the predecessor
+and later steps. For current behaviour, see
 [Console identity and access](../../guide/identity/console-access.md).
 
 This appendix belongs to [Roles and scoped access](design.md). Numbers refer to the [implementation plan](design.md#implementation-plan).
@@ -16,7 +16,7 @@ The [storage appendix](appendix-schema.md) defines the SQL functions. The [route
 
 ## 01 - Decide one action
 
-Keep the existing Principal timing and identity fields and resolver entry points. Replace scalar Role, CustomRoleID, RoleRevision and Capabilities with Assignments. A returns at most one, identified by the user ID. B reads the new rows. 09 admits several. No role means no assignment. In internal/auth add the following declarations. Define Operation, Requirement and WithOperation together in operation.go. Callers outside the package use the auth qualifier. Use the existing types from authz, devicescope, pgx and uuid.
+Keep the existing Principal timing and identity fields and resolver entry points. Replace scalar Role, CustomRoleID, RoleRevision and Capabilities with Assignments. A returns at most one, identified by the user ID. B reads at most one using the stored assignment ID. Only 09 admits several. No role means no assignment. In internal/auth add the following declarations. Define Operation, Requirement and WithOperation together in operation.go. Callers outside the package use the auth qualifier. Use the existing types from authz, devicescope, pgx and uuid.
 
 ```go
 type Assignment struct {
@@ -191,14 +191,14 @@ A Scope is `{"kind":"fleet"}` or `{"kind":"groups","deviceGroupIds":[]}` with a 
 | --- | --- | --- |
 | 02 GET /access/upgrade-plan | No body. Return version, confirmed, limited people, mappings including proposed scopes, blockers and membership conflicts. | Only an Owner or their full agent credential can read the plan. Extract projection before mutation checks in PreviewGroupMapping. ErrLastOwner is a blocker, never a reason to omit a person. |
 | 02 PUT /access/upgrade-plan | expectedVersion, confirmed=true, mappings array of connectionId, externalGroupId and scope. Replace one plan. Return updated projection. | Fresh Owner, global. A full agent credential acts for Owner. Reject drift, incomplete choices and any unequal effective result. |
-| 08 Remove obsolete routes | Remove both plan verbs, PATCH /access/users/{userId} and PUT /access/users/{userId}/device-group-scope. No replacement aliases. | Old paths unmounted in B. |
+| 08 Remove obsolete routes | Remove the plan read, confirmation and replacement operations, PATCH /access/users/{userId} and PUT /access/users/{userId}/device-group-scope. No replacement aliases. | Old paths unmounted in B. |
 | 08 GET /access/users | Return assignments with id, source, role choice and version alongside unchanged person fields. | access.read, global |
 | 08 POST /access/users | Existing exclusive subject or email choice plus one role choice. | Fresh access.mutate, global. Standalone preassignment stays single. |
 | 08 PUT /access/users/{userId}/assignments | Assignment set. B requires exactly one local choice. 09 allows several distinct roles. | Fresh access.mutate, global. Reject self, emergency, directory-controlled and unauthorised Owner changes. |
 | 08 POST /access/users/{userId}/lifecycle | action is disable, reinstate or remove. Return 204. | Same ceiling as assignment changes. Lock the subject and surviving Owners. |
 | 08 POST /scim/group-mappings/preview | externalGroupId plus role choice. Return version and before/after by person. | identity.manage, global. 08 allows Admin, Operator or Auditor. 09 adds active custom roles. |
 | 08 PUT /scim/group-mappings/{externalGroupId} | role choice and expectedVersion from preview. Resolve active connection on server. | Fresh identity.manage. Same role choices. Reject a change touching a protected person. |
-| 08 GET /access/release-gains | No body. Return per-user projected then actual additions for 09 and 10, release and recorded time. | Global Owner. Include projection for 09 in 08, for 10 in 09. |
+| 08 GET /access/release-gains | No body. Return read-only per-user projected additions for 09 in B. Later releases return recorded gains and the next projection when applicable. | Global Owner. No activation route. |
 | 11 `GET /mdm/builder/types` and `GET /mdm/builder/types/{family}/{schema}` | Return the type list or a static descriptor without device data. | Require `fleet.read` on a qualifying assignment. Check saved content separately. |
 | 11 GET /mdm/builder/library and POST /mdm/builder/library/search | Existing query or search body. Return assigned profile rows only for limited readers. | fleet.read, visible devices through live assignments |
 | 11 GET /mdm/builder/profiles/{profileId}/revisions | Existing pagination. Limit to assigned revisions. | fleet.read, visible devices |

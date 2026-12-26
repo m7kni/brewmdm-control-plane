@@ -68,7 +68,8 @@ func TestMDMProfileAuditPublishesClosedFactsAndRejectsDatabaseBypasses(t *testin
 	}
 	harness := testdb.StartWithSchema(t, source)
 	actor, assignment := uuid.NewString(), uuid.NewString()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, actor); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, actor); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC().Truncate(time.Microsecond)

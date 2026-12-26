@@ -58,7 +58,7 @@ func TestReceiptMaintenanceProductionRunnerSchedulesBoundedPruning(t *testing.T)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	h, process := receiptRuntimeFixture(t)
-	if _, err := h.AdminPool().Exec(ctx, `INSERT INTO users(id,role) VALUES('11111111-1111-4111-8111-111111111111','owner')`); err != nil {
+	if _, err := h.AdminPool().Exec(ctx, insertReceiptOwner); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := h.AdminPool().Exec(ctx, `INSERT INTO mdm_update_latest_resolve_receipts SELECT sha256(n::text::bytea),'11111111-1111-4111-8111-111111111111',sha256('body'::bytea),'{}'::bytea,clock_timestamp()-make_interval(secs=>$1::double precision) FROM generate_series(1,$2::integer) n`, int64(limits.RetentionMaintenanceV1TransientStateRetentionSeconds)+1, int(limits.RetentionMaintenanceV1TransientMaintenanceBatchSize)+2); err != nil {
@@ -156,7 +156,7 @@ func TestReceiptMaintenanceFailedTickIsObservableAndRecoversNextTick(t *testing.
 		t.Fatal(err)
 	}
 	defer cleanup()
-	if _, err = h.AdminPool().Exec(ctx, `INSERT INTO users(id,role) VALUES('11111111-1111-4111-8111-111111111111','owner'); INSERT INTO mdm_update_latest_resolve_receipts VALUES(sha256('retry'::bytea),'11111111-1111-4111-8111-111111111111',sha256('body'::bytea),'{}'::bytea,clock_timestamp()-interval '2 days')`); err != nil {
+	if _, err = h.AdminPool().Exec(ctx, insertReceiptOwner+`; INSERT INTO mdm_update_latest_resolve_receipts VALUES(sha256('retry'::bytea),'11111111-1111-4111-8111-111111111111',sha256('body'::bytea),'{}'::bytea,clock_timestamp()-interval '2 days')`); err != nil {
 		t.Fatal(err)
 	}
 	grant := func() {
@@ -217,7 +217,7 @@ func TestReceiptMaintenanceAuthenticatesAndRejectsAuthorityShortcuts(t *testing.
 			}
 		}
 	}
-	for _, sql := range []string{`DELETE FROM mdm_update_latest_resolve_receipts`, `SELECT * FROM mdm_update_latest_resolve_receipts`, `INSERT INTO users(id,role) VALUES(gen_random_uuid(),'owner')`, `SET ROLE brewmdm_app`} {
+	for _, sql := range []string{`DELETE FROM mdm_update_latest_resolve_receipts`, `SELECT * FROM mdm_update_latest_resolve_receipts`, `INSERT INTO users(id) VALUES(gen_random_uuid())`, `INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM users`, `SET ROLE brewmdm_app`} {
 		if _, err = runner.pool.Exec(ctx, sql); err == nil {
 			t.Fatalf("job acquired request/direct deletion power: %s", sql)
 		}

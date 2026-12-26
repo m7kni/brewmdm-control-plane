@@ -26,7 +26,8 @@ func TestDeviceViewPreferencesMounted(t *testing.T) {
 	mint := func(role authz.Role) auth.OIDCGeneralSessionV1 {
 		t.Helper()
 		user := uuid.New()
-		if _, err := pool.Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,$2,'active')`, user, string(role)); err != nil {
+		if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, user, string(role)); err != nil {
 			t.Fatalf("seed preferences user: %v", err)
 		}
 		// All three people sign in through the same active provider.

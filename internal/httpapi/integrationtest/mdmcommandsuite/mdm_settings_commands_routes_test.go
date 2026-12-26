@@ -39,7 +39,8 @@ func settingsCommandsRouter(t *testing.T) (http.Handler, []byte, []byte, *testdb
 		sql  string
 		args []any
 	}{
-		{`INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, []any{actor}},
+		{`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, []any{actor}},
 		{`INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour')`, []any{session, actor, td[:], cd[:]}},
 		{`INSERT INTO mdm_devices(device_channel_id,operating_system,os_version,platform,model_family) VALUES('settings-device','iOS','26.0','ios','iPhone')`, nil},
 		{`INSERT INTO mdm_enrolments(id,normalised_id,device_channel_id,enrolment_type,topic,push_magic,token_hex,enabled,token_update_tally) VALUES($1,'settings-device','settings-device','device','com.apple.mgmt.test','magic','aa',true,1)`, []any{settingsTestEnrolment}},
@@ -226,7 +227,7 @@ func TestMDMSettingsCommandsDenialsAndReplay(t *testing.T) {
 		{`UPDATE sessions SET oidc_identity_id=(SELECT id FROM oidc_identities LIMIT 1),fresh_at=clock_timestamp()-interval '1 day'; UPDATE oidc_identities SET state='disabled',disabled_at=clock_timestamp()`, 401},
 		{`UPDATE oidc_identities SET state='active',disabled_at=NULL; UPDATE sessions SET fresh_at=clock_timestamp(); UPDATE oidc_connections SET state='disabled',disabled_at=clock_timestamp()`, 401},
 		{`UPDATE oidc_connections SET state='active',disabled_at=NULL; UPDATE users SET state='disabled',disabled_at=clock_timestamp()`, 401},
-		{`UPDATE users SET state='active',disabled_at=NULL,role='auditor'`, 403},
+		{`UPDATE users SET state='active',disabled_at=NULL; UPDATE access_assignments SET role='auditor'`, 403},
 	} {
 		if _, err := h.MigrationPool().Exec(t.Context(), tc.sql); err != nil {
 			t.Fatal(err)

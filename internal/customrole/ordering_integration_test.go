@@ -37,11 +37,11 @@ func TestReinstatementBlocksRoleMutationInEitherLockOrder(t *testing.T) {
 			fixture.ctx = ctx
 			v := fixture.create(tc.name, "fleet.read", "audit.read")
 			accessService := access.NewService(f.h.ApplicationPool(), audit.NewPostgresAppender())
-			assigned, err := accessService.Preassign(ctx, f.ownerLogin, access.PreassignRequest{Subject: "synthetic " + tc.name, CustomRoleID: v.ID.String()})
+			assigned, err := accessService.Preassign(ctx, f.ownerLogin, access.PreassignRequest{Subject: "synthetic " + tc.name, CustomRoleID: v.ID.String(), Scope: access.Scope{Kind: "fleet"}})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := accessService.Mutate(ctx, f.ownerLogin, assigned.UserID, access.Disable, ""); err != nil {
+			if err := accessService.ChangeLifecycle(ctx, f.ownerLogin, assigned.UserID, access.Disable); err != nil {
 				t.Fatal(err)
 			}
 			blocker, err := f.h.AdminPool().Begin(ctx)
@@ -66,7 +66,9 @@ func TestReinstatementBlocksRoleMutationInEitherLockOrder(t *testing.T) {
 				_, err := f.svc.Revise(ctx, f.ownerLogin, v.ID, v.Revision, customrole.Definition{Name: tc.name, Capabilities: []string{"fleet.read"}})
 				return err
 			}
-			reinstate := func() error { return accessService.Mutate(ctx, f.ownerLogin, assigned.UserID, access.Reinstate, "") }
+			reinstate := func() error {
+				return accessService.ChangeLifecycle(ctx, f.ownerLogin, assigned.UserID, access.Reinstate)
+			}
 			first, second := mutate, reinstate
 			if tc.reinstateFirst {
 				first, second = second, first
@@ -87,7 +89,7 @@ func TestReinstatementBlocksRoleMutationInEitherLockOrder(t *testing.T) {
 			if !errors.Is(mutationErr, customrole.ErrInUse) || reinstateErr != nil {
 				t.Fatalf("mutation = %v, reinstatement = %v; want in use and success", mutationErr, reinstateErr)
 			}
-			if fixture.count(`SELECT count(*) FROM users WHERE id=$1 AND state='active' AND custom_role_id=$2`, assigned.UserID, v.ID) != 1 ||
+			if fixture.count(`SELECT count(*) FROM users u JOIN access_assignments a ON a.user_id=u.id WHERE u.id=$1 AND u.state='active' AND a.custom_role_id=$2`, assigned.UserID, v.ID) != 1 ||
 				fixture.count(`SELECT count(*) FROM custom_roles WHERE id=$1 AND revision=1 AND retired_at IS NULL`, v.ID) != 1 || fixture.events(v.ID) != 1 {
 				t.Fatal("the original assignment, role revision, or audit changed")
 			}

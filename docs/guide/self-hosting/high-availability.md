@@ -142,8 +142,10 @@ Set up the [node alerts](../../monitoring.md#control-plane-nodes) before you rel
 
 ## Upgrade
 
-Follow [upgrade several nodes](upgrade-backup-restore.md#upgrade-several-nodes). When the new release changes
-the database, all the older nodes leave at about the same time, as soon as the first new node serves.
+Some upgrades require every node to stop. For the access conversion in migration 323,
+follow [convert to role assignments](upgrade-backup-restore.md#convert-to-role-assignments).
+For other releases that support rolling upgrades, follow
+[upgrade several nodes](upgrade-backup-restore.md#upgrade-several-nodes).
 
 ## When a node is lost
 

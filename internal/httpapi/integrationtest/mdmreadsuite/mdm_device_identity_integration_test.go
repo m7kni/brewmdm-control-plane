@@ -157,12 +157,13 @@ func TestMDMDeviceIdentityHTTPPreservesTargetsAndSkipsDetailQueries(t *testing.T
 			sql  string
 			args []any
 		}{
-			{`INSERT INTO users (id, role, state) VALUES ($1, 'owner', 'active')`, []any{scopeSetter}},
+			{`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, []any{scopeSetter}},
 			{`INSERT INTO device_groups (id, name, current_revision, created_by_user_id, created_at, updated_at) VALUES ($1, 'Identity Scope', 1, $2, now(), now())`, []any{group, scopeSetter}},
 			{`INSERT INTO device_group_revisions (group_id, revision, name_snapshot, membership_digest, created_by_user_id, created_at) VALUES ($1, 1, 'Identity Scope', $2, $3, now())`, []any{group, make([]byte, 32), scopeSetter}},
 			{`INSERT INTO device_group_membership_spans (group_id, added_revision, endpoint_id) VALUES ($1, 1, $2)`, []any{group, endpoint}},
-			{`INSERT INTO user_device_group_scopes (user_id, set_by_user_id, set_at) VALUES ($1, $2, now())`, []any{f.session.UserID, scopeSetter}},
-			{`INSERT INTO user_device_group_scope_groups (user_id, group_id) VALUES ($1, $2)`, []any{f.session.UserID, group}},
+			{`UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=now() WHERE user_id=$1`, []any{f.session.UserID, scopeSetter}},
+			{`INSERT INTO access_assignment_groups(assignment_id,group_id) SELECT id,$2 FROM access_assignments WHERE user_id=$1`, []any{f.session.UserID, group}},
 		} {
 			if _, err := tx.Exec(f.ctx, stmt.sql, stmt.args...); err != nil {
 				return err

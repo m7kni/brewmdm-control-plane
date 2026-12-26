@@ -139,9 +139,7 @@ func newPersistedReaderSetFixture(t *testing.T, h *testdb.Harness) persistedRead
 	ctx := t.Context()
 	ownerID := uuid.New()
 	f := persistedReaderSetFixture{app: h.ApplicationPool(), deviceID: uuid.New(), keyID: uuid.New()}
-	if _, err := h.MigrationPool().Exec(ctx, `INSERT INTO users (id,role,state) VALUES ($1,'owner','active')`, ownerID); err != nil {
-		t.Fatal(err)
-	}
+	seedMigrationOwner(t, h, ownerID)
 	if _, err := f.app.Exec(ctx, `INSERT INTO managed_endpoints (id,name,endpoint_update_variant,status,enrollment_approving_owner_user_id,created_at,platform,homebrew_prefix) VALUES ($1,'Local writes reader fixture','test','active',$2,now(),'macos','/opt/homebrew')`, f.deviceID, ownerID); err != nil {
 		t.Fatal(err)
 	}

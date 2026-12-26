@@ -64,7 +64,7 @@ func newFreshMacFixture(t *testing.T) freshMacFixture {
 		sql  string
 		args []any
 	}{
-		{`INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, []any{userID}},
+		{insertFixtureAssignment, []any{userID, "owner"}},
 		{`INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),'infinity','infinity')`, []any{sid, userID, tokenDigest[:], csrfDigest[:]}},
 	} {
 		if _, err := h.MigrationPool().Exec(ctx, stmt.sql, stmt.args...); err != nil {

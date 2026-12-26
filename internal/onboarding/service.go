@@ -53,7 +53,7 @@ func (service *Service) Read(ctx context.Context, session auth.Session) (View, e
 			}
 		}
 		return tx.QueryRow(ctx, `
-		SELECT users.role,
+		SELECT a.role,
 		       EXISTS (SELECT 1 FROM managed_endpoints WHERE status = 'active'),
 		       EXISTS (SELECT 1 FROM device_enrollment_approvals WHERE decision = 'approved'),
 		       EXISTS (SELECT 1 FROM policy_state WHERE current_baseline_revision > 0),
@@ -61,8 +61,8 @@ func (service *Service) Read(ctx context.Context, session auth.Session) (View, e
 		       EXISTS (SELECT 1 FROM users AS other_user WHERE other_user.id <> users.id),
 		       EXISTS (SELECT 1 FROM oidc_connections WHERE state = 'active'),
 		       EXISTS (SELECT 1 FROM onboarding_checklist_state)
-		FROM users
-		WHERE users.id = $1 AND users.state = 'active' AND users.role IS NOT NULL`, session.UserID).Scan(
+		FROM users JOIN access_assignments a ON a.user_id=users.id AND NOT a.limited
+		WHERE users.id = $1 AND users.state = 'active' AND users.removed_at IS NULL`, session.UserID).Scan(
 			&role, &view.DeviceEnrolled, &view.ClaimApproved, &view.PolicyActivated,
 			&view.NotificationSink, &view.AdministratorInvited, &view.IdentityConnected, &view.Dismissed,
 		)
@@ -96,7 +96,8 @@ func (service *Service) Dismiss(ctx context.Context, session auth.Session) error
 			}
 		}
 		var role string
-		if err := tx.QueryRow(ctx, `SELECT role FROM users WHERE id = $1 AND state = 'active' AND role IS NOT NULL FOR UPDATE`, actor).Scan(&role); err != nil || role != string(authz.Owner) {
+		if err := tx.QueryRow(ctx, `SELECT a.role FROM users u JOIN access_assignments a ON a.user_id=u.id AND NOT a.limited
+		WHERE u.id=$1 AND u.state='active' AND u.removed_at IS NULL FOR UPDATE OF u,a`, actor).Scan(&role); err != nil || role != string(authz.Owner) {
 			return ErrForbidden
 		}
 		var inserted bool

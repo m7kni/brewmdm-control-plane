@@ -87,10 +87,8 @@ func TestCheckDeliveryContentionNeighbourRetryExpiryAndAudit(t *testing.T) {
 		sql  string
 		args []any
 	}{
-		{`INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,clock_timestamp())`, []any{operatorA, owner}},
-		{`INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, []any{operatorA, groupA}},
-		{`INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,clock_timestamp())`, []any{operatorB, owner}},
-		{`INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, []any{operatorB, groupB}},
+		{`UPDATE access_assignments SET limited=true,set_by_user_id=$3,set_at=clock_timestamp() WHERE user_id IN ($1,$2)`, []any{operatorA, operatorB, owner}},
+		{`INSERT INTO access_assignment_groups(assignment_id,group_id) VALUES($1,$2),($3,$4)`, []any{storedAssignmentID(t, harness, operatorA), groupA, storedAssignmentID(t, harness, operatorB), groupB}},
 	} {
 		if _, err := adminPool.Exec(ctx, stmt.sql, stmt.args...); err != nil {
 			t.Fatalf("scope seed: %v", err)
@@ -185,8 +183,9 @@ func TestCheckDeliveryContentionNeighbourRetryExpiryAndAudit(t *testing.T) {
 	if err != nil || gotB.Result != Allow || gotB.Reason != "allowed" {
 		t.Fatalf("neighbour entry B = (%+v, %v), want Allow(allowed)", gotB, err)
 	}
-	if !gotB.Evidence.Assignment.Valid || gotB.Evidence.Assignment.UUID != operatorB || !gotB.Evidence.Group.Valid || gotB.Evidence.Group.UUID != groupB || gotB.Evidence.PublishedRevision != 1 {
-		t.Fatalf("neighbour evidence = %+v, want assignment=%s group=%s rev=1", gotB.Evidence, operatorB, groupB)
+	assignmentB := storedAssignmentID(t, harness, operatorB)
+	if !gotB.Evidence.Assignment.Valid || gotB.Evidence.Assignment.UUID != assignmentB || !gotB.Evidence.Group.Valid || gotB.Evidence.Group.UUID != groupB || gotB.Evidence.PublishedRevision != 1 {
+		t.Fatalf("neighbour evidence = %+v, want assignment=%s group=%s rev=1", gotB.Evidence, assignmentB, groupB)
 	}
 	// Hold share lease through commit: a non-blocking exclusive writer must fail
 	// until sameFetch commits.
@@ -312,6 +311,24 @@ func TestCheckDeliveryContentionNeighbourRetryExpiryAndAudit(t *testing.T) {
 	}
 	if err := credTx.Commit(ctx); err != nil {
 		t.Fatal(err)
+	}
+
+	// A stored role set that this binary cannot interpret must not supply
+	// either the assignment or the coverage for a pending personal request.
+	for _, change := range []string{
+		`INSERT INTO access_assignments(user_id,role,limited) VALUES($1,'auditor',false)`,
+		`DELETE FROM access_assignments WHERE user_id=$1`,
+	} {
+		mustExec(ctx, t, pool, change, operatorB)
+		endedTx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := CheckDelivery(ctx, endedTx, pendingB, time.Now().Add(time.Second))
+		_ = endedTx.Rollback(ctx)
+		if err != nil || got.Result != Close || got.Reason != string(audit.AccessDeliveryRequesterEnded) || got.Evidence.Assignment.Valid {
+			t.Fatalf("request without exactly one assignment = %+v, %v", got, err)
+		}
 	}
 
 	// 7. Missing group lease row counts unavailable once and keeps outer tx intact.

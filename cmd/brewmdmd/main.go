@@ -374,6 +374,9 @@ func runServer(ctx context.Context) (resultErr error) {
 	if err := prepareSchemaWithAssetKeys(ctx, processConfig, startupAuthentication.mailQuota, assetKeys); err != nil {
 		return err
 	}
+	if err := access.ApplyReleaseGains(ctx, applicationPool); err != nil {
+		return err
+	}
 	receiptMaintenance, closeReceiptMaintenance, err := newReceiptMaintenanceRuntime(ctx, processConfig, logger)
 	if err != nil {
 		return err

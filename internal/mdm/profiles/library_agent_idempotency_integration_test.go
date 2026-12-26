@@ -10,6 +10,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb/rolefixture"
 )
 
 // TestLibraryIdempotencyKeysAreScopedToTheAgentCredential gives two credentials
@@ -22,7 +23,7 @@ func TestLibraryIdempotencyKeysAreScopedToTheAgentCredential(t *testing.T) {
 	ctx := t.Context()
 	pool := harness.ApplicationPool()
 	issuer := uuid.New()
-	if _, err := pool.Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, issuer); err != nil {
+	if _, err := rolefixture.Create(ctx, pool, rolefixture.RoleSpec{UserID: issuer, Role: "owner"}); err != nil {
 		t.Fatal(err)
 	}
 	testdb.EnsureIdentity(ctx, t, pool, issuer)

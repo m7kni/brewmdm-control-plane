@@ -79,12 +79,12 @@ func removeEnrolmentFromGroup(ctx context.Context, t *testing.T, h *testdb.Harne
 
 func scopeUserToGroups(ctx context.Context, t *testing.T, pool *pgxpool.Pool, ownerUserID, targetUserID string, groups ...uuid.UUID) {
 	t.Helper()
-	if _, err := pool.Exec(ctx, `INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,clock_timestamp())`, targetUserID, ownerUserID); err != nil {
-		t.Fatalf("insert user_device_group_scopes: %v", err)
+	if _, err := pool.Exec(ctx, `UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=clock_timestamp() WHERE user_id=$1`, targetUserID, ownerUserID); err != nil {
+		t.Fatalf("limit assignment: %v", err)
 	}
 	for _, g := range groups {
-		if _, err := pool.Exec(ctx, `INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, targetUserID, g); err != nil {
-			t.Fatalf("insert user_device_group_scope_groups: %v", err)
+		if _, err := pool.Exec(ctx, `INSERT INTO access_assignment_groups(assignment_id,group_id) VALUES((SELECT id FROM access_assignments WHERE user_id=$1),$2)`, targetUserID, g); err != nil {
+			t.Fatalf("insert access_assignment_groups: %v", err)
 		}
 	}
 }
@@ -102,7 +102,8 @@ func seedCustomRoleSession(ctx context.Context, t *testing.T, h *testdb.Harness,
 		}
 	}
 	userID, sessionID := uuid.New(), uuid.New()
-	if _, err := pool.Exec(ctx, `INSERT INTO users(id,role,custom_role_id,state) VALUES($1,'custom',$2,'active')`, userID, roleID); err != nil {
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited,custom_role_id) SELECT id,'custom',false,$2 FROM person`, userID, roleID); err != nil {
 		t.Fatalf("insert custom user: %v", err)
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',sha256($3),sha256($4),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 hours')`, sessionID, userID, []byte(sessionID.String()), []byte(userID.String())); err != nil {

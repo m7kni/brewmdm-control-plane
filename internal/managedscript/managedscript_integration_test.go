@@ -18,6 +18,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb/rolefixture"
 	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
 )
 
@@ -53,11 +54,12 @@ func startScriptFixture(t *testing.T) scriptFixture {
 
 func seedScriptUserSession(ctx context.Context, t *testing.T, h *testdb.Harness, role string) auth.Session {
 	t.Helper()
-	userID, sessionID := uuid.New(), uuid.New()
 	pool := h.ApplicationPool()
-	if _, err := pool.Exec(ctx, `INSERT INTO users(id, role, state, created_at) VALUES ($1, $2, 'active', clock_timestamp())`, userID, role); err != nil {
+	userID, err := rolefixture.Create(ctx, pool, rolefixture.RoleSpec{Role: role, Source: "local"})
+	if err != nil {
 		t.Fatalf("seed %s: %v", role, err)
 	}
+	sessionID := uuid.New()
 	token := sha256.Sum256([]byte("ms-token-" + sessionID.String()))
 	csrf := sha256.Sum256([]byte("ms-csrf-" + sessionID.String()))
 	if _, err := pool.Exec(ctx, `INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,created_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '3 hours')`,

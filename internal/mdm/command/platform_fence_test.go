@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb/rolefixture"
 )
 
 func TestSignedDeviceInformationEndpointFence(t *testing.T) {
@@ -51,7 +52,7 @@ func TestSignedDeviceInformationEndpointFence(t *testing.T) {
 	command := enqueueInformationCommand(t, queue, enrolment, "DeviceInformation")
 	result := informationResult(t, command, channel, "Acknowledged", "VirtualMac2,1", "26.6.2")
 	endpoint, owner := uuid.New(), uuid.New()
-	if _, err := pool.Exec(ctx, `INSERT INTO users(id,role) VALUES($1,'owner')`, owner); err != nil {
+	if _, err := rolefixture.Create(ctx, pool, rolefixture.RoleSpec{UserID: owner, Role: "owner"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO managed_endpoints(id,name,endpoint_update_variant,status,created_at,enrollment_approving_owner_user_id,platform,homebrew_prefix) VALUES($1,'agent','test','active',clock_timestamp(),$2,'macos','/opt/homebrew')`, endpoint, owner); err != nil {

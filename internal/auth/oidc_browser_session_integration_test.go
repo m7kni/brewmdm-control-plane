@@ -39,12 +39,24 @@ func TestBrowserSessionViewFollowsOIDCSessionAuthority(t *testing.T) {
 	}
 
 	actor := h.actor(authz.Auditor)
+	assignmentID := storedAssignmentID(t, h.Harness, actor.user)
+	h.admin(`UPDATE access_assignments SET limited=true WHERE id=$1`, assignmentID)
+	checkProjection := func(view BrowserSessionView) {
+		t.Helper()
+		if len(view.Assignments) != 1 || view.Assignments[0].ID != assignmentID || !view.Assignments[0].Limited || view.Assignments[0].Role != authz.Auditor || view.Role != authz.Auditor {
+			t.Errorf("expected the current empty-limited Auditor assignment, got %+v", view)
+		}
+	}
 	token, csrf := actor.minted.Credentials.SessionToken, actor.minted.Credentials.CSRFToken
 	if view, err := store.GetBrowserSession(ctx, token, csrf); err != nil || !view.Authenticated || view.UserID != actor.user.String() {
 		t.Errorf("OIDC session view = %+v, %v", view, err)
+	} else {
+		checkProjection(view)
 	}
 	if _, view, err := store.RefreshBrowserSession(ctx, token, csrf); err != nil || !view.Authenticated {
 		t.Errorf("OIDC session refresh = %+v, %v", view, err)
+	} else {
+		checkProjection(view)
 	}
 	h.admin(`UPDATE oidc_identities SET state = 'disabled', disabled_at = clock_timestamp() WHERE id = $1`, actor.identity)
 	if view, err := store.GetBrowserSession(ctx, token, csrf); err != nil || view.Authenticated {

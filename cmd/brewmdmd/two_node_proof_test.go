@@ -647,7 +647,7 @@ func (fixture *twoNodeFixture) seedRelease(ctx context.Context, device, version 
 	}
 	_, err = fixture.database.Exec(ctx, `WITH release AS (
  INSERT INTO endpoint_update_releases (id,release_version,endpoint_update_variant,created_by_user_id,created_at)
- SELECT gen_random_uuid(),$1::text,'test',id,clock_timestamp() FROM users WHERE role='owner' AND state='active' RETURNING id
+ SELECT gen_random_uuid(),$1::text,'test',id,clock_timestamp() FROM users WHERE state='active' AND EXISTS (SELECT FROM access_assignments WHERE user_id=users.id AND role='owner') RETURNING id
 ), manifest AS (
  INSERT INTO endpoint_update_release_manifests (release_id,ring,endpoint_update_variant,manifest_id,manifest_digest,signed_manifest,verified_at)
  SELECT id,'canary','test',$2::uuid,$3::bytea,$4::bytea,clock_timestamp() FROM release RETURNING release_id,manifest_id

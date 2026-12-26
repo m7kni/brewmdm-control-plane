@@ -149,7 +149,7 @@ func testPublishedApplication(t *testing.T, kind string) {
 		t.Fatal(err)
 	}
 	if kind == "operator" {
-		if _, err = h.MigrationPool().Exec(ctx, `UPDATE users SET role='operator' WHERE id=$1`, owner.UserID); err != nil {
+		if _, err = h.MigrationPool().Exec(ctx, `UPDATE access_assignments SET role='operator' WHERE user_id=$1`, owner.UserID); err != nil {
 			t.Fatal(err)
 		}
 		if _, err = s.Publish(ctx, owner, preview.ID, ""); !errors.Is(err, ErrForbidden) {

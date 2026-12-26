@@ -290,11 +290,12 @@ func TestPackageScriptsAreApprovedByExactRevision(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if _, err := f.h.MigrationPool().Exec(f.ctx, `INSERT INTO users(id,role,state,custom_role_id) VALUES($1,$2,'active',$3)`, userID, string(authz.Custom), roleID); err != nil {
+		if _, err := f.h.MigrationPool().Exec(f.ctx, `WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited,custom_role_id) SELECT id,$2,false,$3 FROM person`, userID, string(authz.Custom), roleID); err != nil {
 			t.Fatal(err)
 		}
 		if scoped {
-			if _, err := f.h.MigrationPool().Exec(f.ctx, `INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,clock_timestamp())`, userID, f.owner.UserID); err != nil {
+			if _, err := f.h.MigrationPool().Exec(f.ctx, `UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=clock_timestamp() WHERE user_id=$1`, userID, f.owner.UserID); err != nil {
 				t.Fatal(err)
 			}
 		}

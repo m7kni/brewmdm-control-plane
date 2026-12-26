@@ -468,11 +468,11 @@ func TestAgentWithdrawAllFromDirectTargets(t *testing.T) {
 	}
 	before := f.left(t, macs[0])
 	f.exec(t, `UPDATE mdm_profiles SET source='editor_filevault' WHERE profile_identifier=$1`, f.identifier)
-	f.exec(t, `UPDATE users SET role='admin' WHERE id=$1`, f.owner.UserID)
+	f.exec(t, `UPDATE access_assignments SET role='admin' WHERE user_id=$1`, f.owner.UserID)
 	if _, err := attempt("withdraw-agent-filevault"); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("withdrawal of a FileVault profile without an Owner: %v, want forbidden", err)
 	}
-	f.exec(t, `UPDATE users SET role='owner' WHERE id=$1`, f.owner.UserID)
+	f.exec(t, `UPDATE access_assignments SET role='owner' WHERE user_id=$1`, f.owner.UserID)
 	if after := f.left(t, macs[0]); !reflect.DeepEqual(after, before) {
 		t.Fatalf("the refused withdrawal left %v, was %v", after, before)
 	}
@@ -557,7 +557,7 @@ func TestWithdrawSavedProfilesRechecksDeviceScope(t *testing.T) {
 	ctx := t.Context()
 	device := f.mac(t, false)
 	f.install(t, device)
-	author := cohortSession(t, f.h, "admin")
+	author := cohortSession(t, f.h, "operator")
 	preview, err := f.service.Preview(ctx, author, f.profile)
 	if err != nil {
 		t.Fatal(err)
@@ -568,7 +568,7 @@ func TestWithdrawSavedProfilesRechecksDeviceScope(t *testing.T) {
 		t.Fatalf("preview: %+v, %v", targets, err)
 	}
 	request.SetToken = targets.SetToken
-	f.exec(t, `INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,now())`, author.UserID, f.owner.UserID)
+	f.exec(t, `UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=now() WHERE user_id=$1`, author.UserID, f.owner.UserID)
 	if _, err := f.withdrawer.WithdrawAll(ctx, author, request, "withdraw-after-scope-change"); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("withdrawal after scope change: %v", err)
 	}

@@ -79,9 +79,7 @@ WHERE conrelid = 'public.audit_events'::regclass AND conname = $1`, name).Scan(&
 func seedCuratedPolicyItem(t *testing.T, h *testdb.Harness) (uuid.UUID, uuid.UUID) {
 	t.Helper()
 	actor, item := uuid.New(), uuid.New()
-	if _, err := h.MigrationPool().Exec(t.Context(), `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, actor); err != nil {
-		t.Fatal(err)
-	}
+	seedMigrationOwner(t, h, actor)
 	if _, err := h.ApplicationPool().Exec(t.Context(), `INSERT INTO mdm_package_catalogue_items
 (id,display_name,installer_identifier,publisher_team_id,target_bundle_identifier,target_version_field,created_by_user_id,created_at)
 VALUES($1,'Example Tool','com.example.tool.pkg','EXAMPLE001','com.example.tool','CFBundleShortVersionString',$2,clock_timestamp())`, item, actor); err != nil {

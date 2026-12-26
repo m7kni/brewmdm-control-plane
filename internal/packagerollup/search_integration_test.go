@@ -89,7 +89,8 @@ func seedPackageRollupOwner(ctx context.Context, t *testing.T, harness *testdb.H
 	token := sha256.Sum256([]byte("package-rollup-token-" + sessionID))
 	csrf := sha256.Sum256([]byte("package-rollup-csrf-" + sessionID))
 	db := harness.ApplicationPool()
-	if _, err := db.Exec(ctx, `INSERT INTO users (id, role, state, created_at) VALUES ($1, 'owner', 'active', clock_timestamp())`, userID); err != nil {
+	if _, err := db.Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',clock_timestamp()) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, userID); err != nil {
 		t.Fatalf("seed owner: %v", err)
 	}
 	if _, err := db.Exec(ctx, `INSERT INTO sessions (id,user_id,scope,token_digest,csrf_digest,fresh_at,created_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES ($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp(),'infinity'::timestamptz,'infinity'::timestamptz)`, sessionID, userID, token[:], csrf[:]); err != nil {

@@ -90,7 +90,7 @@ func TestDeliveryIdempotencyKeyReplaysTheOriginalReceipt(t *testing.T) {
 
 	// The same session remains signed in but has lost software.manage. Its
 	// response must not tell the caller whether this key has a receipt.
-	if _, err := f.h.MigrationPool().Exec(f.ctx, `UPDATE users SET role='auditor' WHERE id=$1`, f.session.UserID); err != nil {
+	if _, err := f.h.MigrationPool().Exec(f.ctx, `UPDATE access_assignments SET role='auditor' WHERE user_id=$1`, f.session.UserID); err != nil {
 		t.Fatal(err)
 	}
 	unused := changed
@@ -400,7 +400,7 @@ func TestInstallDeliveryFollowsRequesterAccess(t *testing.T) {
 	}
 	setRole := func(role string) {
 		t.Helper()
-		if _, err := f.h.MigrationPool().Exec(f.ctx, `UPDATE users SET role=$2 WHERE id=$1`, f.session.UserID, role); err != nil {
+		if _, err := f.h.MigrationPool().Exec(f.ctx, `UPDATE access_assignments SET role=$2 WHERE user_id=$1`, f.session.UserID, role); err != nil {
 			t.Fatal(err)
 		}
 	}

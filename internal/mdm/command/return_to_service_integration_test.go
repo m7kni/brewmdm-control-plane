@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -110,20 +111,51 @@ func TestReturnToServiceQueueRollsBackRejectedPreparation(t *testing.T) {
 	// legal. Recheck those outcomes after upgrade, then stage the actual
 	// profile delivery transition for each refusal on the current schema.
 	var retained []func(*testing.T)
-	// The current reader selects the two nullable requester fields even for
-	// historical system work. Restore the exact predecessor before upgrading.
-	if _, err := h.MigrationPool().Exec(t.Context(), `ALTER TABLE mdm_commands ADD COLUMN requested_by_user_id uuid, ADD COLUMN request_authority text`); err != nil {
-		t.Fatal(err)
-	}
 	t.Run("predecessor", func(t *testing.T) { exerciseRejectedRTS(t, h, true, &retained) })
-	if _, err := h.MigrationPool().Exec(t.Context(), `ALTER TABLE mdm_commands DROP COLUMN requested_by_user_id, DROP COLUMN request_authority`); err != nil {
-		t.Fatal(err)
-	}
 	fingerprinttest.Apply(t.Context(), t, h, source)
 	for _, verify := range retained {
 		verify(t)
 	}
 	exerciseRejectedRTS(t, h, false, nil)
+}
+
+// Schema 275 permits profile escrow but predates the assignment join and
+// scope functions in the queue selector. Start at the production savepoint
+// on that snapshot. Exercise the full poll after upgrading.
+func rejectPredecessorRTS(t *testing.T, h *testdb.Harness, enrolment uuid.UUID, id string, materialiser SecretMaterialiser) error {
+	t.Helper()
+	ctx := t.Context()
+	tx, err := h.ApplicationPool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	d := SecretDelivery{EnrolmentID: enrolment, CommandUUID: id}
+	if err := tx.QueryRow(ctx, `SELECT q.id,c.id,c.request_type FROM mdm_enrolment_queue q
+		JOIN mdm_commands c ON c.id=q.command_id
+		WHERE q.enrolment_id=$1 AND c.command_uuid=$2 AND q.state='queued' FOR UPDATE OF q`,
+		enrolment, id).Scan(&d.QueueID, &d.CommandID, &d.RequestType); err != nil {
+		t.Fatal(err)
+	}
+	body, refusal := materialiseReturnToService(ctx, tx, materialiser, d, nil)
+	if len(body) != 0 || refusal == nil {
+		t.Fatal("predecessor preparation returned a body or accepted the erase")
+	}
+	var escrow bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM mdm_rts_successor_bootstrap_escrow e
+		JOIN mdm_rts_successor_handoffs h ON h.id=e.handoff_id WHERE h.command_id=$1)`, d.CommandID).Scan(&escrow); err != nil || escrow {
+		t.Fatalf("escrow survived preparation savepoint: escrow=%t err=%v", escrow, err)
+	}
+	if !errors.Is(refusal, ErrSecretUnavailable) {
+		return refusal
+	}
+	if err := parkSecretUnavailable(ctx, tx, toPGUUID(d.QueueID), time.Now().UTC()); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	return nil
 }
 
 func exerciseRejectedRTS(t *testing.T, h *testdb.Harness, legacy bool, retained *[]func(*testing.T)) {
@@ -143,7 +175,7 @@ func exerciseRejectedRTS(t *testing.T, h *testdb.Harness, legacy bool, retained 
 			enrolment, id := seedProfileQueue(ctx, t, h, legacy)
 			plainErase := syntheticRTSErase(t, id, nil)
 			staged := false
-			queue := NewPostgresQueue(h.ApplicationPool()).WithSecretMaterialiser(rtsPreparationFunc(func(ctx context.Context, tx pgx.Tx, d SecretDelivery) ([]byte, error) {
+			materialiser := rtsPreparationFunc(func(ctx context.Context, tx pgx.Tx, d SecretDelivery) ([]byte, error) {
 				if !legacy {
 					tag, err := tx.Exec(ctx, `UPDATE mdm_rts_successor_handoffs h SET state='delivered',delivered_at=clock_timestamp(),successor_challenge_sha256=r.challenge_sha256
 					FROM mdm_profile_issuance_receipts r WHERE h.command_id=$1 AND h.profile_issuance_id=r.id AND h.state='queued'`, d.CommandID)
@@ -161,13 +193,23 @@ func exerciseRejectedRTS(t *testing.T, h *testdb.Harness, legacy bool, retained 
 				}
 				staged = true
 				return plainErase, tc.err
-			}))
-			reply, err := queue.ReportAndNext(ctx, enrolment, Result{Status: "Idle"})
+			})
+			var err error
+			if legacy {
+				err = rejectPredecessorRTS(t, h, enrolment, id, materialiser)
+			} else {
+				queue := NewPostgresQueue(h.ApplicationPool()).WithSecretMaterialiser(materialiser)
+				var reply Reply
+				reply, err = queue.ReportAndNext(ctx, enrolment, Result{Status: "Idle"})
+				if reply.Command != nil || len(reply.Body) != 0 {
+					t.Fatal("rejected RTS preparation emitted a response")
+				}
+			}
 			if !staged {
 				t.Fatal("preparation was not exercised")
 			}
-			if reply.Command != nil || len(reply.Body) != 0 || (err == nil) != tc.park {
-				t.Fatalf("rejected RTS preparation emitted a response or unexpected error: error=%t park=%t", err != nil, tc.park)
+			if (err == nil) != tc.park || (!tc.park && !errors.Is(err, errReturnToServiceDelivery)) {
+				t.Fatalf("unexpected RTS preparation error: error=%t park=%t", err != nil, tc.park)
 			}
 			if err != nil && strings.Contains(err.Error(), privateCause) {
 				t.Fatal("a private materialiser error escaped the delivery boundary")
@@ -283,7 +325,13 @@ func seedProfileQueue(ctx context.Context, t *testing.T, h *testdb.Harness, lega
 			t.Fatalf("queue fixture rows=%d err=%v", tag.RowsAffected(), err)
 		}
 	}
-	exec(`INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, actor)
+	if legacy {
+		// The 275 snapshot predates assignment storage and role evidence.
+		exec(`INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, actor)
+	} else {
+		exec(`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, actor)
+	}
 	exec(`INSERT INTO mdm_scep_identities(certificate_sha256,certificate_der,expires_at,device_channel_id) VALUES(sha256(convert_to($1,'UTF8')),convert_to($1,'UTF8'),clock_timestamp()+interval '1 day',$1)`, channel)
 	exec(`INSERT INTO mdm_profiles(id,profile_identifier,profile_uuid,raw_profile,raw_sha256,payload_types,source)
 		VALUES($1,'test.example.rts.wifi',$1,$2,sha256($2),ARRAY['com.apple.wifi.managed'],'raw_upload')`, profile, []byte("synthetic-rts-wifi-material"))

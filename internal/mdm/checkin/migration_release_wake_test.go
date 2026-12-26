@@ -79,7 +79,7 @@ func newMigrationReleaseWakeFixture(t *testing.T, migration bool) *adeWakeFixtur
 		// Pin the per-test value, not the shipped default. This is a persisted
 		// setting precondition, not a test of the Owner settings API.
 		_, err := pool.Exec(ctx, `WITH owner AS (
-			INSERT INTO users(id, role, state, created_at) VALUES ($1, 'owner', 'active', clock_timestamp()) RETURNING id
+			INSERT INTO users(id,state,created_at) VALUES($1,'active',clock_timestamp()) RETURNING id), assigned AS (INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM owner
 		) INSERT INTO runtime_settings(key, value, revision, updated_by_user_id, updated_by_session_id, updated_at)
 		SELECT $2, '5'::jsonb, 1, id, $3, clock_timestamp() FROM owner`, uuid.New(), runtimesettings.ADEMigrationHoldMinutes.Key(), uuid.New())
 		if err != nil {

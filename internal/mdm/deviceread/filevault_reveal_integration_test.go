@@ -63,7 +63,8 @@ func TestFileVaultRevealLocatorFollowsRuntimeCapabilityAndChannel(t *testing.T) 
 	for _, role := range []string{"owner", "admin", "operator", "auditor"} {
 		user, sid := uuid.New(), uuid.New()
 		token, csrf := sha256.Sum256(sid[:]), sha256.Sum256(user[:])
-		exec(`INSERT INTO users(id,role,state) VALUES($1,$2,'active')`, user, role)
+		exec(`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, user, role)
 		exec(`INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 hours')`, sid, user, token[:], csrf[:])
 		testdb.SignIn(ctx, t, h.MigrationPool(), sid)
 		sessions[role] = auth.Session{ID: sid.String(), UserID: user.String(), Scope: auth.GeneralSession}

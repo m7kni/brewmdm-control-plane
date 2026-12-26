@@ -317,7 +317,7 @@ func TestRunNextDueSkipsDeferredCreatorWithoutMovingWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = writer.Rollback(context.Background()) }()
-	if _, err := writer.Exec(ctx, `UPDATE users SET role='auditor' WHERE id=$1`, first.CreatorUserID); err != nil {
+	if _, err := writer.Exec(ctx, `UPDATE access_assignments SET role='auditor' WHERE user_id=(SELECT id FROM users WHERE id=$1 FOR UPDATE)`, first.CreatorUserID); err != nil {
 		t.Fatal(err)
 	}
 	if worked, err := s.RunNextDue(ctx); err != nil || !worked {
@@ -466,7 +466,7 @@ func TestRunNextDueFailsTerminallyWhenCreatorLosesAuthority(t *testing.T) {
 	endpointID := seedScheduleEndpoint(ctx, t, harness, session.UserID)
 	service := newScheduleService(t, harness)
 	created := createPendingSchedule(ctx, t, service, session, endpointID, "creator-downgraded")
-	if _, err := harness.ApplicationPool().Exec(ctx, `UPDATE users SET role='auditor' WHERE id=$1`, session.UserID); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `UPDATE access_assignments SET role='auditor' WHERE user_id=$1`, session.UserID); err != nil {
 		t.Fatalf("downgrade schedule creator: %v", err)
 	}
 	forceScheduleDue(ctx, t, harness, created.ID)
@@ -1508,7 +1508,8 @@ func newScheduleServiceWithLimits(t *testing.T, harness *testdb.Harness, groupSe
 func seedScheduleSession(ctx context.Context, t *testing.T, harness *testdb.Harness, role string) auth.Session {
 	t.Helper()
 	userID, sessionID := uuid.NewString(), uuid.NewString()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id,role,state) VALUES ($1,$2,'active')`, userID, role); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, userID, role); err != nil {
 		t.Fatalf("seed %s user: %v", role, err)
 	}
 	token, csrf := scheduleDigest("token-"+sessionID), scheduleDigest("csrf-"+sessionID)
@@ -1692,11 +1693,11 @@ func seedScheduleGroup(ctx context.Context, t *testing.T, harness *testdb.Harnes
 
 func scopeScheduleUser(ctx context.Context, t *testing.T, harness *testdb.Harness, ownerID, userID string, groupIDs ...uuid.UUID) {
 	t.Helper()
-	if _, err := harness.MigrationPool().Exec(ctx, `INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,clock_timestamp())`, userID, ownerID); err != nil {
+	if _, err := harness.MigrationPool().Exec(ctx, `UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=clock_timestamp() WHERE user_id=$1`, userID, ownerID); err != nil {
 		t.Fatalf("scope user: %v", err)
 	}
 	for _, groupID := range groupIDs {
-		if _, err := harness.MigrationPool().Exec(ctx, `INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, userID, groupID); err != nil {
+		if _, err := harness.MigrationPool().Exec(ctx, `INSERT INTO access_assignment_groups(assignment_id,group_id) SELECT id,$2 FROM access_assignments WHERE user_id=$1`, userID, groupID); err != nil {
 			t.Fatalf("scope user group: %v", err)
 		}
 	}

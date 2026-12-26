@@ -29,7 +29,8 @@ func seedAgentIssuance(ctx context.Context, t *testing.T, f *identityFixture, ch
 		sql  string
 		args []any
 	}{
-		{`INSERT INTO users(id,role,state) VALUES($1,$2,'active')`, []any{user, string(authz.Owner)}},
+		{`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, []any{user, string(authz.Owner)}},
 		{`INSERT INTO api_tokens(id,name,token_digest,created_by_user_id,created_at,expires_at) VALUES($1,'builder',sha256($3),$2,clock_timestamp(),clock_timestamp()+interval '1 hour')`, []any{token, user, []byte(token.String())}},
 		{`INSERT INTO api_token_scopes(token_id,scope) VALUES($1,'agent:operations'),($1,'agent:enrolment-profiles')`, []any{token}},
 		{`INSERT INTO api_token_audit_events(id,operation,actor_kind,actor_user_id,actor_token_id,subject_token_id,scopes,request_operation,occurred_at) VALUES($1,'use','api-token',$2,$3,$3,ARRAY['agent:operations'],'POST /api/v1/mdm/enrolment-profiles',clock_timestamp())`, []any{use, user, token}},

@@ -26,8 +26,8 @@ type CuratedPolicy struct {
 }
 
 type curatedState struct {
-	title          string
-	change, active pgtype.UUID
+	title                        string
+	change, active, authorisedBy pgtype.UUID
 }
 
 func (state curatedState) policy() CuratedPolicy {
@@ -45,8 +45,8 @@ func (state curatedState) policy() CuratedPolicy {
 
 func readCuratedState(ctx context.Context, tx pgx.Tx, item uuid.UUID) (curatedState, error) {
 	var state curatedState
-	err := tx.QueryRow(ctx, `SELECT COALESCE(curated_title_id,''),curated_policy_change_id,active_revision_id
- FROM mdm_package_catalogue_items WHERE id=$1 AND delivery_route <> 'definitions'`, item).Scan(&state.title, &state.change, &state.active)
+	err := tx.QueryRow(ctx, `SELECT COALESCE(curated_title_id,''),curated_policy_change_id,active_revision_id,curated_authorised_by_user_id
+ FROM mdm_package_catalogue_items WHERE id=$1 AND delivery_route <> 'definitions'`, item).Scan(&state.title, &state.change, &state.active, &state.authorisedBy)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return curatedState{}, ErrNotFound
 	}
@@ -141,7 +141,8 @@ func (s *Service) SetCuratedPolicy(ctx context.Context, session auth.Session, it
 		}
 		change := uuid.New()
 		state.change = pgtype.UUID{Bytes: change, Valid: true}
-		if _, err := tx.Exec(ctx, `UPDATE mdm_package_catalogue_items SET curated_title_id=NULLIF($2,''),curated_policy_change_id=$3 WHERE id=$1`, item, state.title, change); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE mdm_package_catalogue_items SET curated_title_id=NULLIF($2,''),curated_policy_change_id=$3,
+ curated_authorised_by_user_id=CASE WHEN $2='' THEN NULL ELSE $4::uuid END WHERE id=$1`, item, state.title, change, who.user); err != nil {
 			return err
 		}
 		if err := auth.RecordAgentResource(ctx, tx, item.String()); err != nil {

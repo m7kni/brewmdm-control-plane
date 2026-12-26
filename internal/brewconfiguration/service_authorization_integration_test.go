@@ -27,7 +27,8 @@ func TestOIDCMintedSessionsAuthorizeBrewConfigurationByRole(t *testing.T) {
 		{"auditor", ErrForbidden},
 	} {
 		userID := uuid.New()
-		if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id, role, state) VALUES ($1, $2, 'active')`, userID, tc.role); err != nil {
+		if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+			INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, userID, tc.role); err != nil {
 			t.Fatalf("seed %s: %v", tc.role, err)
 		}
 		identityID := testdb.EnsureIdentity(ctx, t, harness.ApplicationPool(), userID)

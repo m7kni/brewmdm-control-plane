@@ -85,7 +85,16 @@ type browserSessionRoutes struct {
 	deviceGroupScopes      DeviceGroupScopeResolver
 }
 
+// A session describes each grant separately without exposing group membership.
+type sessionAssignment struct {
+	ID           string     `json:"id"`
+	Role         authz.Role `json:"role,omitempty"`
+	CustomRoleID string     `json:"customRoleId,omitempty"`
+	Limited      bool       `json:"limited"`
+}
+
 type browserSessionResponse struct {
+	Assignments   []sessionAssignment `json:"assignments,omitempty"`
 	Authenticated bool                `json:"authenticated"`
 	UserID        *string             `json:"userId"`
 	DisplayName   *string             `json:"displayName"`
@@ -115,6 +124,7 @@ type browserSessionResponse struct {
 // oidcSessionResponse is the projection the served composition answers with.
 // Elevated mode has its own read.
 type oidcSessionResponse struct {
+	Assignments       []sessionAssignment    `json:"assignments,omitempty"`
 	Authenticated     bool                   `json:"authenticated"`
 	UserID            *string                `json:"userId"`
 	DisplayName       *string                `json:"displayName"`
@@ -208,7 +218,7 @@ func (routes browserSessionRoutes) project(response browserSessionResponse) any 
 		return response
 	}
 	return oidcSessionResponse{
-		Authenticated: response.Authenticated, UserID: response.UserID, DisplayName: response.DisplayName, Role: response.Role,
+		Assignments: response.Assignments, Authenticated: response.Authenticated, UserID: response.UserID, DisplayName: response.DisplayName, Role: response.Role,
 		Capabilities: response.Capabilities, Scope: response.Scope, OwnerAuthority: response.OwnerAuthority, IdleExpiresAt: response.IdleExpiresAt,
 		AbsoluteExpiresAt: response.AbsoluteExpiresAt, EndReason: response.EndReason,
 		AppleMDMDisabled:            response.AppleMDMDisabled,
@@ -477,13 +487,24 @@ func (routes browserSessionRoutes) browserSessionProjection(view auth.BrowserSes
 	if view.DisplayName != "" {
 		displayName = &view.DisplayName
 	}
+	var assignments []sessionAssignment
+	for _, a := range view.Assignments {
+		item := sessionAssignment{ID: a.ID.String(), Role: a.Role, Limited: a.Limited}
+		if a.CustomRoleID.Valid {
+			item.Role = ""
+			item.CustomRoleID = a.CustomRoleID.UUID.String()
+		}
+		assignments = append(assignments, item)
+	}
 	role := view.Role
 	scope := view.Scope
 	idle := view.IdleExpiresAt.UTC().Format(time.RFC3339Nano)
 	absolute := view.AbsoluteExpiresAt.UTC().Format(time.RFC3339Nano)
 	return browserSessionResponse{
-		Authenticated: true, UserID: &userID, DisplayName: displayName, Role: &role, Capabilities: capabilities, Scope: &scope,
-		OwnerAuthority:             authz.IsStructuralOwner(view.Role),
+		Assignments: assignments, Authenticated: true, UserID: &userID, DisplayName: displayName, Role: &role, Capabilities: capabilities, Scope: &scope,
+		OwnerAuthority: authz.IsStructuralOwner(view.Role),
+		// Keep the scope visible even when there is no navigation operation to check.
+		DeviceGroupScoped:          len(assignments) == 1 && assignments[0].Limited,
 		AppleMDMDisabled:           routes.appleMDMDisabled && canReadApple,
 		LinuxEnrolmentDisabled:     routes.linuxEnrolmentDisabled && canApprove,
 		DeviceDataErasureAuthority: routes.oidcOnly && routes.deviceErasureMounted && authz.CanEraseDeviceData(view.Role),

@@ -6,8 +6,8 @@ design_status: approved
 
 # Capabilities and routes
 
-**Design record, approved, mostly not built yet.** One part is in use: queued one-off MDM
-commands follow the requester's current access. For the current behaviour, see
+**Design record, approved.** The role table describes the final design; the route inventory
+reflects the mounted routes. For current behaviour, see
 [Console identity and access](../../guide/identity/console-access.md).
 
 This appendix belongs to [Roles and scoped access](design.md). Numbers refer to the [implementation plan](design.md#implementation-plan).
@@ -95,18 +95,17 @@ still apply. For example, revealing a FileVault recovery key requires fleet-wide
 
 ## Routes by capability
 
-The inventory covers 595 distinct method and path pairs for console and automation access.
-The OpenID Connect (OIDC) router accounts for 594. The remaining route belongs only to the
-legacy test router.
-The OIDC router takes display names from the identity provider.
+The inventory covers the distinct method and path pairs for console and automation access.
+Only the OpenID Connect (OIDC) router serves production. The legacy test router retains its own
+Owner-only display-name operation. The OIDC router takes display names from the identity provider.
 
-The [request contracts](appendix-interfaces.md#request-contracts) identify routes that will
-be replaced. The role table above describes the intended result after those changes.
+The [request contracts](appendix-interfaces.md#request-contracts) distinguish release B's
+assignment and lifecycle operations from the retired routes and later steps.
 
 | Capability | Method and path |
 | --- | --- |
-| `access.mutate` | `DELETE /access/api-tokens/{tokenId}`, `GET /access/api-token-audit-events`, `GET /access/api-tokens`, `PATCH /access/users/{userId}`, `POST /access/api-tokens`, `POST /access/api-tokens/{tokenId}/rotate` |
-| `access.mutate` | `POST /access/users`, `PUT /access/users/{userId}/device-group-scope`, `PUT /oidc/admission` |
+| `access.mutate` | `DELETE /access/api-tokens/{tokenId}`, `GET /access/api-token-audit-events`, `GET /access/api-tokens`, `POST /access/api-tokens`, `POST /access/api-tokens/{tokenId}/rotate` |
+| `access.mutate` | `POST /access/users`, `POST /access/users/{userId}/lifecycle`, `PUT /access/users/{userId}/assignments`, `PUT /oidc/admission` |
 | `access.read` | `GET /access/roles`, `GET /access/users`, `GET /oidc/admission`, `GET /oidc/connection` |
 | `approve_device_enrollment` | `GET /device-enrollment/preauthorizations`, `POST /device-enrollment/claims/{claimId}/approve`, `POST /device-enrollment/claims/{claimId}/reject`, `POST /device-enrollment/preauthorizations`, `POST /device-enrollment/preauthorizations/{authorizationId}/revoke`, `POST /mdm/enrolments/{enrolmentId}/agent-rollout/retry` |
 | `approve_device_enrollment` | `PUT /device-groups/{groupId}/agent-rollout` |
@@ -237,11 +236,11 @@ be replaced. The role table above describes the intended result after those chan
 | `vulnerabilities.read` | `GET /exports`, `GET /exports/{exportID}/{format}`, `GET /vulnerabilities`, `GET /vulnerabilities/changes`, `GET /vulnerabilities/packages`, `GET /vulnerabilities/trend` |
 | `vulnerabilities.read` | `POST /exports`, `POST /mcp` |
 | `structural` (Owner, legacy test router only) | `PUT /access/users/{userId}/display-name` |
-| `structural` | `GET /access/custom-roles`, `GET /access/upgrade-plan`, `GET /command-analytics/user-origin/control`, `GET /mdm/builder/declarations/{declarationId}/revisions/{fromRevisionId}/diff/{toRevisionId}/values`, `GET /mdm/onboarding/status`, `GET /onboarding`, `POST /access/custom-roles` |
-| `structural` | `POST /access/custom-roles/{roleId}/retire`, `POST /access/custom-roles/{roleId}/revise`, `POST /access/upgrade-plan/replacements`, `POST /devices/{deviceId}/erase`, `POST /devices/{deviceId}/revoke`, `POST /fleet-config/ownership/{resourceClass}/{resourceId}/suspend`, `POST /mdm/ade-device-sync` |
+| `structural` | `GET /access/custom-roles`, `GET /access/release-gains`, `GET /command-analytics/user-origin/control`, `GET /mdm/builder/declarations/{declarationId}/revisions/{fromRevisionId}/diff/{toRevisionId}/values`, `GET /mdm/onboarding/status`, `GET /onboarding`, `POST /access/custom-roles` |
+| `structural` | `POST /access/custom-roles/{roleId}/retire`, `POST /access/custom-roles/{roleId}/revise`, `POST /devices/{deviceId}/erase`, `POST /devices/{deviceId}/revoke`, `POST /fleet-config/ownership/{resourceClass}/{resourceId}/suspend`, `POST /mdm/ade-device-sync` |
 | `structural` | `POST /mdm/ade-local-admin-policies`, `POST /mdm/apps-catalogue/locations/{unitId}/renew`, `POST /mdm/beta-choice`, `POST /mdm/enrolments/{enrolmentId}/activation-lock/policy`, `POST /mdm/enrolments/{enrolmentId}/filevault/reveal-approval`, `POST /mdm/enrolments/{enrolmentId}/recovery-lock/changes` |
 | `structural` | `POST /mdm/enrolments/{enrolmentId}/recovery-lock/reveal`, `POST /mdm/filevault/devices/{deviceChannelId}/anomalies/{anomalyAuditId}/resolve`, `POST /mdm/filevault/devices/{deviceChannelId}/recovery-key/rotations`, `POST /mdm/onboarding/recover`, `POST /mdm/onboarding/start`, `POST /mdm/onboarding/{id}/certificate` |
 | `structural` | `POST /onboarding/dismiss`, `POST /policy/activate`, `POST /policy/signing-key/change`, `POST /policy/signing-key/{epoch}/retire`, `POST /policy/terms/activate`, `POST /policy/version-ceilings/activate` |
-| `structural` | `PUT /access/upgrade-plan`, `PUT /command-analytics/user-origin/control` |
+| `structural` | `PUT /command-analytics/user-origin/control` |
 | `session` | `GET /advisory/health`, `GET /session`, `GET /session/step-up`, `POST /session/logout`, `POST /session/refresh`, `POST /session/step-up/end` |
 | `session` | `POST /session/step-up/identity-provider/cancel`, `POST /session/step-up/identity-provider/start` |

@@ -428,7 +428,7 @@ func testMDMCompositionSCEPAndCommandLoop(t *testing.T, fixture captureCompositi
 		}
 		digest := sha256.Sum256(signer.Raw)
 		actor, receipt := uuid.New(), uuid.New()
-		exec(`INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, actor)
+		exec(insertFixtureAssignment, actor, "owner")
 		exec(`INSERT INTO mdm_enrolment_retirement_receipts(id,idempotency_digest,actor_user_id,request_fingerprint,target_enrolment_id,device_channel_id,retired_at,enrolment_count,identity_count,lineage_count,parked_command_count)
  VALUES($1,$2,$3,$2,$4,$5,clock_timestamp(),1,1,1,0)`, receipt, digest[:], actor, enrolmentID, authenticate.UDID)
 		// Keep the association intact and vary only one exclusion at a time.

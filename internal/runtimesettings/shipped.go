@@ -443,16 +443,14 @@ const (
 )
 
 // PackageReleaseCheckIntervalSeconds is how often the server asks each built-in
-// catalogue title's vendor metadata for its latest version. The check reads
-// one small public document per title and never downloads a package, approves a
-// revision or changes an assignment. Read by the release check worker before
-// every round (internal/mdm/pkgcatalogue.TitleReleaseChecker, #1580).
+// catalogue title's vendor metadata for its latest version. Follow-latest
+// items use the same interval for staging, never for promotion.
 var PackageReleaseCheckIntervalSeconds = Integer(Shipped, Metadata{
 	Key:         "packages.releaseCheckIntervalSeconds",
 	Group:       groupPackages,
 	GroupLabel:  "Signed packages",
 	Label:       "Check vendors for new package versions every",
-	Description: "How often the server reads each built-in title's vendor release metadata to learn its latest version, which the title patch report shows beside the versions installed on Macs. Nothing is downloaded, staged or approved by this check.",
+	Description: "How often the server reads each built-in title's vendor release metadata to learn its latest version, which the title patch report shows beside the versions installed on Macs. For titles set to follow the latest verified release, the server also downloads and stages newer verified packages. It never approves or promotes them on schedule.",
 	Scope:       "Every built-in catalogue title that has a reviewed release source",
 	Applies:     "Within about a minute for a title that is waiting; a check already running finishes first.",
 }, UnitSeconds, minimumReleaseCheckIntervalSeconds, maximumReleaseCheckIntervalSeconds, defaultReleaseCheckIntervalSeconds)

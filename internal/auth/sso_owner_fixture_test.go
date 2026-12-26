@@ -27,7 +27,7 @@ func firstSSOOwner(t *testing.T, h *testdb.Harness) OIDCGeneralSessionV1 {
 	t.Helper()
 	ctx := context.Background()
 	user := uuid.New()
-	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO users (id,role,state) VALUES ($1,'owner','active')`, user); err != nil {
+	if _, err := h.ApplicationPool().Exec(ctx, seedPresetSQL, user, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	connection := seedOIDCSessionConnection(ctx, t, h)

@@ -44,7 +44,8 @@ func TestFleetSnapshotExportAndPlan(t *testing.T) {
 	h := testdb.StartWithSchema(t, source)
 	user, group, dynamic, brew, endpoint := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	pool := h.ApplicationPool()
-	if _, err = pool.Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, user); err != nil {
+	if _, err = pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, user); err != nil {
 		t.Fatal(err)
 	}
 	if _, err = pool.Exec(ctx, `INSERT INTO managed_endpoints(id,name,endpoint_update_variant,status,enrollment_approving_owner_user_id,created_at,platform,homebrew_prefix) VALUES($1,'Mac','test','active',$2,now(),'macos','/opt/homebrew')`, endpoint, user); err != nil {
@@ -206,7 +207,8 @@ func TestFleetSnapshotExportAndPlan(t *testing.T) {
 	defer func() { _ = read.Rollback(ctx) }()
 	q := transactionQueryer{tx: read}
 	var id string
-	err = q.QueryRow(ctx, `INSERT INTO users(id,role,state) VALUES(gen_random_uuid(),'auditor','active') RETURNING id::text`).Scan(&id)
+	err = q.QueryRow(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES (gen_random_uuid(),'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'auditor',false FROM person RETURNING user_id::text`).Scan(&id)
 	var pgerr *pgconn.PgError
 	if !errors.As(err, &pgerr) || pgerr.Code != "25006" {
 		t.Fatalf("write probe=%v", err)
@@ -259,7 +261,8 @@ func TestFleetSnapshotStatementsBounded(t *testing.T) {
 	ctx := t.Context()
 	pool, trace := testdb.TraceQueries(t, h.ApplicationPool(), func(string) bool { return true })
 	user := uuid.New()
-	if _, err := pool.Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, user); err != nil {
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, user); err != nil {
 		t.Fatal(err)
 	}
 	var one int

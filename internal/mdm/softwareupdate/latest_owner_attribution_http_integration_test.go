@@ -331,7 +331,8 @@ func latestFixtureBrowser(t *testing.T, h *testdb.Harness, role authz.Role, sess
 	user, sid := uuid.New(), uuid.New()
 	digest := sha256.Sum256(append([]byte("brewmdm.session-token/v1\x00"), bytes.Repeat([]byte{sessionByte}, int(browserauth.BrowserAuthGeneralSessionTokenBytes))...))
 	csrf := sha256.Sum256(append([]byte("brewmdm.session-csrf/v1\x00"), bytes.Repeat([]byte{csrfByte}, int(browserauth.BrowserAuthGeneralSessionCsrfTokenBytes))...))
-	latestFixtureSQL(t, h, `INSERT INTO users(id,role) VALUES($1,$2)`, user, role)
+	latestFixtureSQL(t, h, `WITH person AS (INSERT INTO users(id) VALUES($1) RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, user, role)
 	latestFixtureSQL(t, h, `INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 day')`, sid, user, digest[:], csrf[:])
 	testdb.SignIn(t.Context(), t, h.ApplicationPool(), sid)
 	return auth.Session{ID: sid.String(), UserID: user.String(), Scope: authz.GeneralSession}

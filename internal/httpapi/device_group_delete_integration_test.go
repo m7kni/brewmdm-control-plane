@@ -82,7 +82,7 @@ func TestMDMOnlyGroupDisplayRequiresFleetReadHTTP(t *testing.T) {
 	const role = "55555555-5555-4555-8555-555555555555"
 	f.exec(t, `INSERT INTO custom_roles(id,name,revision,created_by_user_id,created_at,updated_by_user_id,updated_at) VALUES($1,'Group reader',1,$2,now(),$2,now())`, role, assignmentOwner)
 	f.exec(t, `INSERT INTO custom_role_capabilities(role_id,capability) VALUES($1,$2)`, role, authz.DeviceGroupsRead)
-	f.exec(t, `UPDATE users SET role='custom',custom_role_id=$2 WHERE id=$1`, assignmentOwner, role)
+	f.exec(t, `UPDATE access_assignments SET role='custom',custom_role_id=$2 WHERE user_id=$1`, assignmentOwner, role)
 	if read(false).MDMDisplay != nil {
 		t.Fatal("group reader without fleet.read received native display data")
 	}
@@ -107,11 +107,11 @@ func TestDeviceGroupDeleteRefusesUseAndKeepsAuditHTTP(t *testing.T) {
 		t.Fatalf("delete group used as a cohort exclusion = %d, want 409", res.Code)
 	}
 	f.exec(t, `DELETE FROM mdm_cohort_desired_heads`)
-	f.exec(t, `UPDATE users SET role='auditor' WHERE id=$1`, assignmentOwner)
+	f.exec(t, `UPDATE access_assignments SET role='auditor' WHERE user_id=$1`, assignmentOwner)
 	if res := f.request(http.MethodDelete, base+assignedGroupB, ""); res.Code != http.StatusForbidden {
 		t.Fatalf("delete by auditor = %d, want 403", res.Code)
 	}
-	f.exec(t, `UPDATE users SET role='owner' WHERE id=$1`, assignmentOwner)
+	f.exec(t, `UPDATE access_assignments SET role='owner' WHERE user_id=$1`, assignmentOwner)
 	if res := f.request(http.MethodDelete, base+assignedGroupB, ""); res.Code != http.StatusNoContent {
 		t.Fatalf("delete unused group = %d, want 204: %s", res.Code, res.Body)
 	}

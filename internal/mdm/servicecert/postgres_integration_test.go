@@ -135,7 +135,8 @@ func (f *fixture) session(t *testing.T, role authz.Role) auth.Session {
 	t.Helper()
 	user, sid := uuid.NewString(), uuid.NewString()
 	pool := f.h.ApplicationPool()
-	if _, err := pool.Exec(f.ctx, `INSERT INTO users(id,role,state) VALUES($1,$2,'active')`, user, role); err != nil {
+	if _, err := pool.Exec(f.ctx, `WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, user, role); err != nil {
 		t.Fatal(err)
 	}
 	token, csrf := sha256.Sum256([]byte("token:"+sid)), sha256.Sum256([]byte("csrf:"+sid))

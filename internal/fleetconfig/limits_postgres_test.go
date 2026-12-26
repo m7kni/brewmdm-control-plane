@@ -44,7 +44,8 @@ func TestFleetSnapshotRowAuthorityPropagation(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	user := uuid.New()
-	if _, err = h.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, user); err != nil {
+	if _, err = h.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, user); err != nil {
 		t.Fatal(err)
 	}
 	seed, err := h.ApplicationPool().Begin(ctx)

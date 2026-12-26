@@ -148,7 +148,7 @@ func TestDeviceGroupAssignedItemsHTTP(t *testing.T) {
 	visible := []string{"profile:Fixture network profile:included", "profile-layer:Fixture layer:targeted", "operation-schedule:fixture-formula:targeted", "maintenance-window:Fixture window:targeted"}
 	for _, role := range []string{"admin", "operator", "auditor"} {
 		t.Run(role, func(t *testing.T) {
-			f.exec(t, `UPDATE users SET role=$1`, role)
+			f.exec(t, `UPDATE access_assignments SET role=$1`, role)
 			want := slices.Clone(visible)
 			if role != "operator" {
 				want = append(want, "diagnostics-level:Diagnostics levels:targeted")
@@ -164,7 +164,7 @@ func TestDeviceGroupAssignedItemsHTTP(t *testing.T) {
 		})
 	}
 	f.exec(t, `GRANT SELECT ON endpoint_secret_group_targets, brewfiles, remediation_group_exclusions TO brewmdm_app`)
-	f.exec(t, `UPDATE users SET role='owner'`)
+	f.exec(t, `UPDATE access_assignments SET role='owner'`)
 	for _, csrf := range []string{"", "mismatched"} {
 		req := endpointSecretOwnerRequest(http.MethodGet, path(assignedGroupA), "").WithContext(f.ctx)
 		req.Body = nil

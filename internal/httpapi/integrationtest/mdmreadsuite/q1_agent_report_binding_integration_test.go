@@ -77,7 +77,8 @@ func TestQ1BrewConfigurationAndCustomAttributeBindingsRejectUnselectedAndRetyped
 	brew := brewconfiguration.NewService(harness.ApplicationPool())
 	custom := customattribute.NewService(harness.ApplicationPool())
 	creator := uuid.New()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state,created_at) VALUES($1,'owner','active',clock_timestamp())`, creator); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES($1,'active',clock_timestamp()) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, creator); err != nil {
 		t.Fatal(err)
 	}
 	configuration := protocol.BrewConfigurationV1{HashRevision: protocol.BrewConfigurationV1HashRevision, Revision: 7, IssuedAt: "2026-08-14T10:00:00Z", Settings: []protocol.BrewConfigurationSettingV1{}}
@@ -200,7 +201,8 @@ func q1SeedCommandAttempt(ctx context.Context, t *testing.T, harness *testdb.Har
 	t.Helper()
 	actor, operation, current, old := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	offer := sha256.Sum256([]byte("offer"))
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state,created_at) VALUES($1,'owner','active',clock_timestamp()); INSERT INTO command_invocations(id,actor_user_id,subcommand,target_snapshot_json,request_digest,request_json) VALUES($2,$1,'list','{}',$3,'{}'); INSERT INTO command_targets(invocation_id,endpoint_id,state,current_delivery_attempt_id) VALUES($2,$4,'offered',$5); INSERT INTO command_delivery_attempts(id,invocation_id,endpoint_id,offer_digest,offer_json,state,lease_expires_at,offered_at) VALUES($5,$2,$4,$3,'{}','offered',clock_timestamp()+interval '1 hour',clock_timestamp()),($6,$2,$4,$3,'{}','offered',clock_timestamp()+interval '1 hour',clock_timestamp())`, pgx.QueryExecModeSimpleProtocol, actor, operation, offer[:], endpointID, current, old); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES($1,'active',clock_timestamp()) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person; INSERT INTO command_invocations(id,actor_user_id,subcommand,target_snapshot_json,request_digest,request_json) VALUES($2,$1,'list','{}',$3,'{}'); INSERT INTO command_targets(invocation_id,endpoint_id,state,current_delivery_attempt_id) VALUES($2,$4,'offered',$5); INSERT INTO command_delivery_attempts(id,invocation_id,endpoint_id,offer_digest,offer_json,state,lease_expires_at,offered_at) VALUES($5,$2,$4,$3,'{}','offered',clock_timestamp()+interval '1 hour',clock_timestamp()),($6,$2,$4,$3,'{}','offered',clock_timestamp()+interval '1 hour',clock_timestamp())`, pgx.QueryExecModeSimpleProtocol, actor, operation, offer[:], endpointID, current, old); err != nil {
 		t.Fatal(err)
 	}
 	return operation.String(), current.String(), old.String(), protocol.EncodeOperationDigestV1(offer)

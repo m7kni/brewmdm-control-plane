@@ -101,7 +101,7 @@ func TestSCIMWritesQueuedBehindARotationOrReplacementAreRefused(t *testing.T) {
 				// The subject is assigned locally in whichever namespace is now
 				// active, so a stale principal would have something to take over.
 				assigned := uuid.New()
-				if _, err := holder.Exec(d.ctx, "INSERT INTO users (id,role,role_source) VALUES ($1,'admin','local')", assigned); err != nil {
+				if _, err := holder.Exec(d.ctx, "WITH person AS (INSERT INTO users(id) VALUES($1) RETURNING id) INSERT INTO access_assignments(user_id,role,role_source,limited) SELECT id,'admin','local',false FROM person", assigned); err != nil {
 					t.Fatal(err)
 				}
 				if _, err := holder.Exec(d.ctx, "INSERT INTO oidc_identities (connection_id,issuer,subject,user_id) SELECT id,issuer,'assigned-subject',$1 FROM oidc_connections WHERE state='active'", assigned); err != nil {
@@ -180,14 +180,14 @@ func TestUpgradePlanProjectionAndUnequalConflict(t *testing.T) {
 	officeOnlyOpID := uuid.New()
 	ownerMemberID := uuid.New()
 
-	// 1. ProjectMappingChanges refuses protected Owners with ErrLastOwner,
+	// 1. The mapping preview refuses protected Owners with ErrLastOwner,
 	// while the pure projection keeps every member visible.
-	rawProjection := []MemberRoleProjection{
-		{UserID: ownerMemberID, UserName: "owner@example.test", CurrentRole: &roleOwner, Active: true, NextRole: RoleOperator, ProtectedOwner: true},
-		{UserID: limitedOpID, UserName: "limited-op@example.test", CurrentRole: &roleOperator, Active: true, NextRole: RoleAdmin, ProtectedOwner: false},
+	rawProjection := []directoryMember{
+		{User: ownerMemberID, Role: &roleOwner, Active: true, Enabled: true, Matches: []directoryMapping{{Group: "operators"}}},
+		{User: limitedOpID, Role: &roleOperator, Active: true, Enabled: true, Matches: []directoryMapping{{Group: "operators"}, {Group: "admins", Role: RoleAdmin}}},
 	}
-	if _, err := ProjectMappingChanges(rawProjection); !errors.Is(err, ErrLastOwner) {
-		t.Fatalf("ProjectMappingChanges with protected Owner = %v, want ErrLastOwner", err)
+	if _, err := projectMappingChanges(rawProjection, "operators", GroupMappingChoice{Role: RoleOperator}); !errors.Is(err, ErrLastOwner) {
+		t.Fatalf("mapping preview with protected Owner = %v, want ErrLastOwner", err)
 	}
 
 	// 2. Evaluate a mapping with a limited Admin, a limited directory Operator,

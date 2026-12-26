@@ -38,7 +38,7 @@ func TestSessionPrincipalPresetContract(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if p.UserID != userID || len(p.Assignments) != 1 || p.Assignments[0].ID != userID ||
+		if p.UserID != userID || len(p.Assignments) != 1 || p.Assignments[0].ID != storedAssignmentID(t, harness, userID) ||
 			p.Assignments[0].Role != authz.Admin || p.Assignments[0].CustomRoleID.Valid || p.Assignments[0].RoleRevision != 0 ||
 			!p.Assignments[0].Capabilities.Has(authz.AccessMutate) || p.Assignments[0].Capabilities.Has(authz.ManageAuthenticators) || p.Assignments[0].Capabilities.Has(authz.DeviceRevoke) {
 			t.Fatalf("mode %d: wrong preset principal: %+v", mode, p)
@@ -47,7 +47,7 @@ func TestSessionPrincipalPresetContract(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := harness.ApplicationPool().Exec(ctx, `UPDATE users SET role='auditor' WHERE id=$1`, userID); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `UPDATE access_assignments SET role='auditor' WHERE user_id=$1`, userID); err != nil {
 		t.Fatal(err)
 	}
 	tx, err := harness.ApplicationPool().Begin(ctx)

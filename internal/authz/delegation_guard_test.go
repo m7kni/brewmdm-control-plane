@@ -3,12 +3,15 @@ package authz
 import (
 	"fmt"
 	"go/ast"
+	"go/parser"
+	"go/printer"
 	"go/token"
 	"io/fs"
 	"sort"
 	"strconv"
 	"strings"
 	"testing"
+	"testing/fstest"
 )
 
 // Issue #84 AC6: every use of software.manage across handlers, services,
@@ -21,8 +24,9 @@ import (
 type softwareManageClass string
 
 const (
-	softwareDelegable softwareManageClass = "delegable"
-	softwareReserved  softwareManageClass = "reserved"
+	softwareDelegable  softwareManageClass = "delegable"
+	softwareReserved   softwareManageClass = "reserved"
+	scheduledStageFile                     = "internal/mdm/pkgcatalogue/scheduled_stage.go"
 )
 
 type softwareManageSite struct {
@@ -41,11 +45,6 @@ type softwareManageFinding struct {
 func (f softwareManageFinding) key() string { return f.file + "|" + f.scope }
 
 var softwareManageCodeInventory = []softwareManageSite{
-	// Delegable only fleet-wide: upgrade comparisons do not grant authority.
-	{"internal/access/upgrade_plan.go", "PreUpgradeAdminCapabilities", 1, softwareDelegable, "include software.manage in the pre-upgrade Admin comparison baseline"},
-	{"internal/access/upgrade_plan.go", "LimitedAdministratorCapabilities", 1, softwareDelegable, "exclude fleet-wide software.manage from the group-limited replacement"},
-	{"internal/access/upgrade_plan.go", "describeAdminCapabilityLoss", 1, softwareDelegable, "explain the loss of fleet-wide software management before replacement"},
-
 	// Delegable: caller-supplied application packages, agent package sequence and replay.
 	{"internal/httpapi/mdm_application_routes.go", "MountMDMApplicationRoutes", 2, softwareDelegable, "POST /mdm/applications and /mdm/applications/agent route admission"},
 	{"internal/httpapi/mdm_application_agent_openapi.go", "addMDMApplicationAgentOpenAPI", 1, softwareDelegable, "agent application delivery OpenAPI x-capability"},
@@ -63,6 +62,7 @@ var softwareManageCodeInventory = []softwareManageSite{
 	{"internal/mdm/pkgcatalogue/service.go", "actor.requireSoftware", 1, softwareDelegable, "shared catalogue management authority helper (intake, definitions, release source, revisions, approval, promotion, uninstall)"},
 	{"internal/mdm/pkgcatalogue/service.go", "actor.requireCapability", 1, softwareDelegable, "fleet-wide session enforcement whenever software.manage or scripts.manage is required"},
 	{"internal/mdm/pkgcatalogue/scripts.go", "Service.SetItemScripts", 1, softwareDelegable, "package script attachment requires fleet-wide software.manage and scripts.manage together"},
+	{scheduledStageFile, "actor.lockAdmission", 1, softwareReserved, "scheduled staging requires the consenting active Owner with fleet-wide software.manage"},
 	{"internal/mdm/pkgcatalogue/curated_policy.go", "actor.requireAdvancement", 2, softwareDelegable, "fresh fleet-wide software.manage for automatic advancement under approved curated policy"},
 	{"internal/mdm/pkgcatalogue/mac_request.go", "macRequest.checkDelivery", 1, softwareDelegable, "deferred package uninstall handoff fleet-wide software.manage recheck via auth.CheckDeliveryWith"},
 
@@ -119,6 +119,7 @@ func TestSoftwareManageDelegationIsClassified(t *testing.T) {
 	t.Parallel()
 	repo := openRepository(t)
 
+	checkScheduledStageGuard(t, repo)
 	codeFindings, routeFindings := scanSoftwareManageUses(t, repo)
 	if problems := compareSoftwareManageCode(codeFindings, softwareManageCodeInventory); len(problems) > 0 {
 		t.Fatalf("unclassified or mismatched software.manage code uses (issue #84 AC6):\n%s", strings.Join(problems, "\n"))
@@ -144,6 +145,81 @@ func TestSoftwareManageDelegationIsClassified(t *testing.T) {
 	if problems := compareSoftwareManageRoutes(weakened, softwareManageRouteInventory); len(problems) == 0 {
 		t.Fatal("guard did not report a reserved route missing AdministrativePresets")
 	}
+}
+
+// Mutate only the authority decision. Each variant must still be counted as
+// one reserved use, but the guard must reject it even with a session decoy.
+func checkScheduledStageGuard(t *testing.T, repo fs.FS) {
+	t.Helper()
+	source, err := fs.ReadFile(repo, scheduledStageFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, change := range []struct{ from, to string }{
+		{"who.user, auth.LockShare", "who.user, auth.LockNone"},
+		{"authz.StructuralOwnerPresets()", "authz.AdministrativePresets()"},
+		{"(), All: []authz.Capability", "()}, {All: []authz.Capability"},
+		{"decision.Result != auth.Permit", "decision.Result == auth.Permit"},
+	} {
+		changed := strings.Replace(string(source), change.from, change.to, 1)
+		if changed == string(source) {
+			t.Fatalf("scheduled guard control did not change %q", change.from)
+		}
+		changed = strings.Replace(changed, "now, err := who.requireSoftware", "_ = auth.RequireFleetAdministrativeCapability\nnow, err := who.requireSoftware", 1)
+		findings, _ := scanSoftwareManageUses(t, fstest.MapFS{
+			"cmd": {Mode: fs.ModeDir}, scheduledStageFile: {Data: []byte(changed)},
+		})
+		if len(findings) != 1 || findings[0].scope != "actor.lockAdmission" || findings[0].hasAdminPresetGuard {
+			t.Errorf("scheduled guard with %q: got %+v, want one unguarded use", change.to, findings)
+		}
+	}
+}
+
+// Scheduled work has no session. Match the straight-line decision after the
+// interactive branch, not selectors elsewhere in the method. One requirement
+// binds the preset and capability to the same assignment; no targets means
+// fleet-wide. The catalogue integration test exercises both calls across I/O.
+func scheduledStageGuard(t *testing.T, root ast.Node) bool {
+	t.Helper()
+	decl, ok := root.(*ast.FuncDecl)
+	if !ok || decl.Body == nil || len(decl.Body.List) == 0 {
+		return false
+	}
+	// Print both ASTs without source positions so layout and comments do not
+	// matter. Keep the error exits and permit check part of the contract.
+	syntax := func(node ast.Node) string {
+		var buf strings.Builder
+		if err := printer.Fprint(&buf, token.NewFileSet(), node); err != nil {
+			t.Fatal(err)
+		}
+		return buf.String()
+	}
+	interactive, ok := decl.Body.List[0].(*ast.IfStmt)
+	if !ok || interactive.Init != nil || interactive.Else != nil || syntax(interactive.Cond) != "who.scheduled == nil" {
+		return false
+	}
+	pattern, err := parser.ParseExpr(`func() {
+		principal, err := auth.ResolveActiveUserPrincipal(ctx, tx, who.user, auth.LockShare)
+		if errors.Is(err, auth.ErrSessionUnavailable) { return itemTarget{}, time.Time{}, ErrForbidden }
+		if err != nil { return itemTarget{}, time.Time{}, err }
+		decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, auth.Operation{
+			Key: "package-catalogue.scheduled-stage", AnyOf: []auth.Requirement{{
+				Presets: authz.StructuralOwnerPresets(), All: []authz.Capability{authz.SoftwareManage},
+			}},
+		})
+		if err != nil { return itemTarget{}, time.Time{}, err }
+		if decision.Result != auth.Permit { return itemTarget{}, time.Time{}, ErrForbidden }
+	}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := decl.Body.List[1:]
+	for i, want := range pattern.(*ast.FuncLit).Body.List {
+		if i >= len(got) || syntax(got[i]) != syntax(want) {
+			return false
+		}
+	}
+	return true
 }
 
 func scanSoftwareManageUses(t *testing.T, repo fs.FS) (codeFindings []softwareManageFinding, routeFindings []softwareManageFinding) {
@@ -222,6 +298,9 @@ func scanSoftwareManageUses(t *testing.T, repo fs.FS) (codeFindings []softwareMa
 				}
 				return true
 			})
+			if rel == scheduledStageFile && scope == "actor.lockAdmission" {
+				hasAdminGuard = scheduledStageGuard(t, root)
+			}
 			ast.Inspect(root, func(node ast.Node) bool {
 				if text, matched := isSoftwareManageNode(node); matched {
 					codeFindings = append(codeFindings, softwareManageFinding{
@@ -294,7 +373,11 @@ func compareSoftwareManageCode(findings []softwareManageFinding, inventory []sof
 			continue
 		}
 		if site.class == softwareReserved && !got[0].hasAdminPresetGuard {
-			problems = append(problems, fmt.Sprintf("%s: reserved site does not enforce RequireFleetAdministrativeCapability", key))
+			guard := "RequireFleetAdministrativeCapability"
+			if site.file == scheduledStageFile && site.scope == "actor.lockAdmission" {
+				guard = "the locked active Owner decision for scheduled staging"
+			}
+			problems = append(problems, fmt.Sprintf("%s: reserved site does not enforce %s", key, guard))
 		}
 	}
 	for _, site := range inventory {

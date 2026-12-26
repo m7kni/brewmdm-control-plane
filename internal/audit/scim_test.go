@@ -44,7 +44,8 @@ func TestSCIMAuditRowsAreClosedByTheDatabase(t *testing.T) {
 	pool := harness.ApplicationPool()
 	owner, subject, credential, device := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	for _, id := range []uuid.UUID{owner, subject} {
-		if _, err := pool.Exec(ctx, `INSERT INTO users (id,role,state) VALUES ($1,'operator','active')`, id); err != nil {
+		if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+			INSERT INTO access_assignments(user_id,role,limited) SELECT id,'operator',false FROM person`, id); err != nil {
 			t.Fatal(err)
 		}
 	}

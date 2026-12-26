@@ -30,7 +30,7 @@ func renameOperator(t *testing.T, h *testdb.Harness) auth.Session {
 	actor := auth.Session{UserID: uuid.NewString(), ID: uuid.NewString(), Scope: auth.GeneralSession}
 	pool := h.ApplicationPool()
 	token, csrf := profileRemovalHTTPDigest("brewmdm.session-token/v1", []byte(actor.ID)), profileRemovalHTTPDigest("brewmdm.session-csrf/v1", []byte(actor.ID))
-	if _, err := pool.Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'operator','active')`, actor.UserID); err != nil {
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id) INSERT INTO access_assignments(user_id,limited,role) SELECT id,false,'operator' FROM person`, actor.UserID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO sessions (id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES ($1,$2,'general',$3,$4,now(),now(),'infinity','infinity')`, actor.ID, actor.UserID, token[:], csrf[:]); err != nil {
@@ -38,6 +38,30 @@ func renameOperator(t *testing.T, h *testdb.Harness) auth.Session {
 	}
 	testdb.SignIn(ctx, t, pool, actor.ID)
 	return actor
+}
+
+func changeRenameScope(t *testing.T, h *testdb.Harness, owner auth.Session, user string, groups []string) error {
+	t.Helper()
+	ctx, pool := t.Context(), h.ApplicationPool()
+	var request access.AssignmentSet
+	err := pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		current, err := access.ReadAssignments(ctx, tx, user)
+		if err != nil {
+			return err
+		}
+		choice := current.Assignments[0].RoleChoice
+		choice.Scope = access.Scope{Kind: "fleet"}
+		if groups != nil {
+			choice.Scope = access.Scope{Kind: "groups", DeviceGroupIDs: groups}
+		}
+		request = access.AssignmentSet{ExpectedVersion: current.Version, Assignments: []access.RoleChoice{choice}}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	_, err = access.NewService(pool, audit.NewPostgresAppender()).SetAssignments(ctx, owner, user, request)
+	return err
 }
 
 func TestAccessGroupRenameBeforeRulePoll(t *testing.T) {
@@ -54,11 +78,10 @@ func checkRenamePoll(t *testing.T, change string) {
 	actor := renameOperator(t, h)
 	pool := h.ApplicationPool()
 	root := testdb.EnrolmentAccessGroup(t, h, owner.UserID, actor.UserID, settingsTestEnrolment)
-	scope := access.NewService(pool, audit.NewPostgresAppender())
 	switch change {
 	case "scope", "second scope", "changed role":
 		// The requester has fleet-wide access at enqueue, then becomes scoped.
-		if err := scope.SetDeviceGroupScope(ctx, owner, actor.UserID, nil); err != nil {
+		if err := changeRenameScope(t, h, owner, actor.UserID, nil); err != nil {
 			t.Fatal(err)
 		}
 		if change == "scope" {
@@ -118,7 +141,7 @@ func checkRenamePoll(t *testing.T, change string) {
 		cause, subject, wantReason = "settings.runtime.changed", "", `"Cancelled by a device name template change"`
 	}
 	if change == "changed role" {
-		if _, err := pool.Exec(ctx, `UPDATE users SET role='auditor' WHERE id=$1`, actor.UserID); err != nil {
+		if _, err := pool.Exec(ctx, `UPDATE access_assignments SET role='auditor',current_role_event_id=NULL WHERE user_id=$1`, actor.UserID); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -185,7 +208,6 @@ func TestAccessGroupAllowedIPadRename(t *testing.T) {
 			id := uuid.MustParse(settingsTestEnrolment)
 			testdb.EnrolmentAccessGroup(t, h, owner.UserID, actor.UserID, settingsTestEnrolment)
 			theirs := testdb.EnrolmentAccessGroup(t, h, owner.UserID, other.UserID, settingsTestEnrolment)
-			scope := access.NewService(pool, audit.NewPostgresAppender())
 			const hostname = `{"predicate":{"fact":"hostname","op":"equals","value":"Office"}}`
 			switch change {
 			case "template", "Git template":
@@ -193,7 +215,7 @@ func TestAccessGroupAllowedIPadRename(t *testing.T) {
 			case "Git rule":
 				testdb.SetAccessRule(t, h, owner.UserID, theirs, `{"predicate":{"fact":"asset_tag","op":"equals","value":"Lab"}}`)
 			case "another scope", "own scope":
-				if err := scope.SetDeviceGroupScope(ctx, owner, other.UserID, nil); err != nil {
+				if err := changeRenameScope(t, h, owner, other.UserID, nil); err != nil {
 					t.Fatal(err)
 				}
 				testdb.SetAccessRule(t, h, owner.UserID, theirs, hostname)
@@ -231,7 +253,7 @@ func publishRenameChange(t *testing.T, h *testdb.Harness, owner, subject auth.Se
 	case "template":
 		_, err = runtimesettings.NewStore(pool, runtimesettings.Shipped).Update(ctx, owner, key, value, 0)
 	case "scope", "second scope", "narrow scope", "changed role", "another scope", "own scope":
-		err = access.NewService(pool, audit.NewPostgresAppender()).SetDeviceGroupScope(ctx, owner, subject.UserID, []string{group})
+		err = changeRenameScope(t, h, owner, subject.UserID, []string{group})
 	case "Git rule", "Git template":
 		err = pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{IsoLevel: pgx.Serializable}, func(tx pgx.Tx) error {
 			if err := secrettarget.LockGroupWriter(ctx, tx); err != nil {

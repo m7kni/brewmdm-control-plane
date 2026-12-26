@@ -6,8 +6,8 @@ design_status: approved
 
 # Roles and scoped access
 
-**Design record, approved, mostly not built yet.** One part is in use: queued one-off MDM
-commands follow the requester's current access. For the current behaviour, see
+**Design record, approved.** Release B converts to role assignments without enabling
+multiple roles or expanding Admin rights. For current behaviour, see
 [Console identity and access](../../guide/identity/console-access.md).
 
 [Custom roles and sensitive-value access auditing](earlier-design.md)
@@ -63,7 +63,10 @@ A **complete role assignment** supplies all those capabilities and covers the ta
 
 Within the service transaction, `internal/auth` will resolve the active person and any automation token. Using `internal/authz`, it will select role assignments supplying every required capability once per action. Pass the person, qualifying role assignment IDs, a system job flag and any API token limits to SQL. Never take these decisions from the client. Return the decision and matching role assignment and membership revision for audit.
 
-Release A adds a common interface over the single-role storage. It keeps the existing functions available during the transition. Release B switches the data source and removes those functions.
+Release A uses a common interface over the predecessor storage. Release B reads the actual
+assignment ID in the resolver and the coverage view, not the user ID. Existing assignments
+migrate with the same value for both IDs, but the person key is not the assignment key.
+There is no compatibility view, dual write or live read of the predecessor tables.
 
 * `access_restricted` will return false for a qualifying fleet-wide role assignment and true for group-only access or an empty set.
 * `access_endpoint` will check the BrewMDM agent record. It will return true for fleet-wide access or current membership in an eligible assigned group, false for an empty set.
@@ -148,13 +151,32 @@ Recheck at use and delivery. When an Owner becomes an Admin, their agent credent
 
 ## Upgrade
 
-**Release A** adds **People and roles > Upgrade access**. An Owner reviews every person with limited access and directory mapping. The page lists lost capabilities by name. Explicitly grant fleet-wide Admin or keep the limit with the ready-made **Limited administrator** custom role or a narrower role. Check directory membership that could restore Admin. Set mapping scopes to preserve effective access, splitting conflicting groups first. Confirm once. The saved plan changes no access. Installations without limited people need no plan.
+Follow the [stopped upgrade procedure](../../guide/self-hosting/upgrade-backup-restore.md#convert-to-role-assignments)
+for preparation, verification and recovery.
 
-**Release B** requires all servers stopped and a backup of the stopped installation. Pause writes, synchronisation and delivery. Devices retry or check in again. The first start reads the saved plan under lock. It accepts no input. Keep Admin, Operator, Auditor precedence between different roles. Union matching scopes for the winning role. Compare each person's role, source and scope in both directions before commit. A person without a role has no assignment. An empty scope stays empty.
+**Release A.** The Owner reviews access and confirms any required plan in **People and roles >
+Upgrade access** before stopping. Saving the plan does not itself change access.
 
-A limited Admin, missing required plan, stale plan or unequal result stops conversion without changing access. Return to the page in A, correct the problem and confirm again. After conversion recheck tokens, pending work and scopes after synchronisation before resuming delivery.
+**Release B.** Migration 323 reads the plan under lock without interactive input. It refuses an
+unresolved limited Admin or a missing, stale or conflicting required plan. It compares each
+person's role, source, evidence and scope in both directions before committing, including
+fleet-wide people. Removed people appear only as comparison history. Close the temporary plan
+page and routes. Switch the resolver, sessions, writers, credential checks and delivery to
+assignments together. Invalidate stale sessions, recheck credential eligibility and recheck
+pending work before resuming delivery.
 
-**After B**, stop every server and back up again before upgrading to 09 for multiple roles. Never mix 08 and 09. Once 09 commits, 08 refuses to start. Full Admin access takes effect in 10. The previous release notes direct Owners to projected gains in People and roles. Before serving, recompute existing memberships without waiting for a sync. Record gains there and in audit once per release. A separate completion record survives audit retention. No activation step is required.
+B keeps zero or one role assignment per person and keeps a limited assignment with no groups
+distinct from a fleet-wide assignment. Owner and Admin are fleet-wide, without added Admin
+capabilities. Reader withdrawal remains Owner-only in Go. Keep Admin, Operator, Auditor
+precedence and union matching scopes for the winning role only. A fleet-wide winning mapping
+makes the result fleet-wide. The Owner's projected gains read in **People and roles** makes no
+changes and B writes no release gains marker. B refuses startup before serving or changing
+assignments if a committed multiple-role marker is present.
+
+**After B.** Steps 09 and 10 are separate releases, not activation settings. Stop every server
+and back up again before these upgrades. Never mix 08 and 09. Step 09 introduces multiple roles
+and step 10 expands Admin feature access. Each recomputes and records the relevant gains before
+serving. A completion marker survives audit retention.
 
 ## Risks and accepted limits
 
@@ -189,7 +211,7 @@ Prove on the same data with 10,000 devices, 200 groups and 20 role assignments f
 
 ## Implementation plan
 
-The [capabilities and routes](appendix-routes.md#roles-after-implementation) table shows the intended roles after every step. The step identifiers below stay the same throughout the appendices. Build in the order shown. Steps 11 to 13 may ship independently of release B once their prerequisites are in place. See the [storage design](appendix-schema.md) and [interfaces](appendix-interfaces.md). Pair each schema change with a migration and verify both fresh installations and upgrades.
+The [capabilities and routes](appendix-routes.md#roles-after-implementation) table shows the intended roles once all steps are complete. The step identifiers below stay the same throughout the appendices. Build in the order shown. Steps 11 to 13 may ship independently of release B once their prerequisites are in place. See the [storage design](appendix-schema.md) and [interfaces](appendix-interfaces.md). Pair each schema change with a migration and verify both fresh installations and upgrades.
 
 To reduce the chain of database migrations, migration 321 lands step 01's additive storage together with step 14's three additive token tables (`access_token_limits`, `access_token_actions` and `access_token_groups`), which remain unused until step 14 ships. Release B's migration (migration 323) also includes step 10's `guard_reader_confirmation` role predicate update, while Go continues to restrict reader withdrawal to Owners until step 10 enables full Admin access.
 

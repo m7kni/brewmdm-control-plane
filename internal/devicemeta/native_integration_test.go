@@ -208,7 +208,8 @@ func TestReadNativeMetadataAllowsAuditorAndReadOnlyCustomRoleWithinScope(t *test
 	customRoleID, customUserID, customSessionID := uuid.NewString(), uuid.NewString(), uuid.NewString()
 	exec(`INSERT INTO custom_roles(id,name,revision,created_by_user_id,created_at,updated_by_user_id,updated_at) VALUES($1,'Metadata Reader',1,$2,clock_timestamp(),$2,clock_timestamp())`, customRoleID, owner.UserID)
 	exec(`INSERT INTO custom_role_capabilities(role_id,capability) VALUES($1,'fleet.read'),($1,'fleet.metadata.read')`, customRoleID)
-	exec(`INSERT INTO users(id,role,custom_role_id,state) VALUES($1,'custom',$2,'active')`, customUserID, customRoleID)
+	exec(`WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,custom_role_id,limited) SELECT id,'custom',$2,false FROM person`, customUserID, customRoleID)
 	exec(`INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),'infinity'::timestamptz,'infinity'::timestamptz)`, customSessionID, customUserID, metadataDigest(customSessionID+"token"), metadataDigest(customSessionID+"csrf"))
 	testdb.SignIn(ctx, t, h.ApplicationPool(), customSessionID)
 	customReader := auth.Session{ID: customSessionID, UserID: customUserID, Scope: authz.GeneralSession}
@@ -227,8 +228,8 @@ func TestReadNativeMetadataAllowsAuditorAndReadOnlyCustomRoleWithinScope(t *test
 	SELECT id,1,'Covered Enrolments',$3,$2,clock_timestamp() FROM g`, scopeGroup, owner.UserID, make([]byte, 32))
 	exec(`INSERT INTO device_group_enrolment_membership_spans(group_id,added_revision,enrolment_id) VALUES($1,1,$2::uuid)`, scopeGroup, coveredID)
 	for _, uid := range []string{scopedAuditor.UserID, customReader.UserID} {
-		exec(`INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1::uuid,$2::uuid,clock_timestamp())`, uid, owner.UserID)
-		exec(`INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1::uuid,$2::uuid)`, uid, scopeGroup)
+		exec(`UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=clock_timestamp() WHERE user_id=$1`, uid, owner.UserID)
+		exec(`INSERT INTO access_assignment_groups(assignment_id,group_id) SELECT id,$2 FROM access_assignments WHERE user_id=$1`, uid, scopeGroup)
 	}
 
 	asset := "TAG-42"

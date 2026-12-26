@@ -105,7 +105,8 @@ func newAgentFixture(t *testing.T) agentFixture {
 	rawCSRF := bytes.Repeat([]byte{0x46}, int(browserauth.BrowserAuthGeneralSessionCsrfTokenBytes))
 	token := sha256.Sum256(append([]byte("brewmdm.session-token/v1\x00"), rawToken...))
 	csrf := sha256.Sum256(append([]byte("brewmdm.session-csrf/v1\x00"), rawCSRF...))
-	if _, err := h.MigrationPool().Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, user); err != nil {
+	if _, err := h.MigrationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, user); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := h.MigrationPool().Exec(ctx, `INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),'infinity','infinity')`, sid, user, token[:], csrf[:]); err != nil {
@@ -271,7 +272,7 @@ func refuseDemotedIssuer(t *testing.T, f agentFixture, send func() error) {
 	if err := f.h.ApplicationPool().QueryRow(f.ctx, written).Scan(&before); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.h.MigrationPool().Exec(f.ctx, `UPDATE users SET role='operator' WHERE id=$1`, f.session.UserID); err != nil {
+	if _, err := f.h.MigrationPool().Exec(f.ctx, `UPDATE access_assignments SET role='operator' WHERE user_id=$1`, f.session.UserID); err != nil {
 		t.Fatal(err)
 	}
 	if err := send(); !errors.Is(err, appinstall.ErrForbidden) {

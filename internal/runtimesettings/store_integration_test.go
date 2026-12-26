@@ -34,7 +34,8 @@ func seedSession(ctx context.Context, t *testing.T, harness *testdb.Harness, rol
 	t.Helper()
 	userID, sessionID := uuid.New(), uuid.New()
 	pool := harness.ApplicationPool()
-	if _, err := pool.Exec(ctx, `INSERT INTO users(id, role, state, created_at) VALUES ($1, $2, 'active', clock_timestamp())`, userID, role); err != nil {
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',clock_timestamp()) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, userID, role); err != nil {
 		t.Fatalf("seed %s: %v", role, err)
 	}
 	token, csrf := sha256.Sum256([]byte("settings-token-"+sessionID.String())), sha256.Sum256([]byte("settings-csrf-"+sessionID.String()))
@@ -63,12 +64,14 @@ func seedCustomRoleSession(ctx context.Context, t *testing.T, harness *testdb.Ha
 			t.Fatalf("seed custom role session: %v", err)
 		}
 	}
-	exec(`INSERT INTO users(id, role, state) VALUES ($1, 'admin', 'active')`, creator)
+	exec(`WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'admin',false FROM person`, creator)
 	exec(`INSERT INTO custom_roles(id, name, revision, created_by_user_id, created_at, updated_by_user_id, updated_at) VALUES ($1, $2, 1, $3, clock_timestamp(), $3, clock_timestamp())`, role, "Settings role "+role.String()[:8], creator)
 	for _, capability := range capabilities {
 		exec(`INSERT INTO custom_role_capabilities(role_id, capability) VALUES ($1, $2)`, role, string(capability))
 	}
-	exec(`INSERT INTO users(id, role, state, custom_role_id) VALUES ($1, 'custom', 'active', $2)`, user, role)
+	exec(`WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,custom_role_id,limited) SELECT id,'custom',$2,false FROM person`, user, role)
 	token, csrf := sha256.Sum256([]byte("settings-token-"+session.String())), sha256.Sum256([]byte("settings-csrf-"+session.String()))
 	exec(`INSERT INTO sessions(id, user_id, scope, token_digest, csrf_digest, fresh_at, created_at, last_seen_at, idle_expires_at, absolute_expires_at) VALUES ($1, $2, 'general', $3, $4, clock_timestamp(), clock_timestamp(), clock_timestamp(), clock_timestamp() + interval '1 hour', clock_timestamp() + interval '2 hours')`, session, user, token[:], csrf[:])
 	testdb.SignIn(ctx, t, tx, session.String())
@@ -978,19 +981,24 @@ func TestMaintenanceSettingsSaveWithinProtocolBoundsAndSurviveRestart(t *testing
 func TestAccessGroupNameTemplate(t *testing.T) {
 	h := settingsHarness(t)
 	ctx := t.Context()
-	owner, admin := seedSession(ctx, t, h, "owner"), seedSession(ctx, t, h, "admin")
+	owner, reader := seedSession(ctx, t, h, "owner"), seedSession(ctx, t, h, "auditor")
 	store := runtimesettings.NewStore(h.ApplicationPool(), runtimesettings.Shipped)
-	root := testdb.DeviceAccessGroup(t, h, owner.UserID, admin.UserID, "")
+	root := testdb.DeviceAccessGroup(t, h, owner.UserID, reader.UserID, "")
 	testdb.SetAccessRule(t, h, owner.UserID, root, `{"predicate":{"fact":"hostname","op":"equals","value":"Office"}}`)
 	key := runtimesettings.ADEDeviceNameTemplate.Key()
 	value := json.RawMessage(`"Office-{{SERIAL}}"`)
-	if _, err := store.Update(ctx, admin, key, value, 0); !errors.Is(err, runtimesettings.ErrForbidden) {
+	// Governance mutation is preset-only. Check the scope restriction itself
+	// as well as refusing writes from the limited reader.
+	if view, err := store.OwnerView(ctx, reader); err != nil || view.Notices[key] != secrettarget.AccessFieldHint {
+		t.Fatalf("scoped template restriction: %q, %v", view.Notices[key], err)
+	}
+	if _, err := store.Update(ctx, reader, key, value, 0); !errors.Is(err, runtimesettings.ErrForbidden) {
 		t.Errorf("scoped template: %v", err)
 	}
 	if _, err := store.Update(ctx, owner, key, value, 0); err != nil {
 		t.Fatalf("fleet-wide template: %v", err)
 	}
-	if _, err := store.Reset(ctx, admin, key, 1); !errors.Is(err, runtimesettings.ErrForbidden) {
+	if _, err := store.Reset(ctx, reader, key, 1); !errors.Is(err, runtimesettings.ErrForbidden) {
 		t.Errorf("scoped reset: %v", err)
 	}
 }
@@ -998,8 +1006,8 @@ func TestAccessGroupNameTemplate(t *testing.T) {
 func TestAccessGroupGitTemplate(t *testing.T) {
 	h := settingsHarness(t)
 	ctx := t.Context()
-	owner, admin := seedSession(ctx, t, h, "owner"), seedSession(ctx, t, h, "admin")
-	group := testdb.DeviceAccessGroup(t, h, owner.UserID, admin.UserID, "")
+	owner, reader := seedSession(ctx, t, h, "owner"), seedSession(ctx, t, h, "auditor")
+	group := testdb.DeviceAccessGroup(t, h, owner.UserID, reader.UserID, "")
 	testdb.SetAccessRule(t, h, owner.UserID, group, `{"predicate":{"fact":"device_name","op":"equals","value":"Office"}}`)
 	tx, err := h.ApplicationPool().Begin(ctx)
 	if err != nil {
@@ -1012,7 +1020,7 @@ func TestAccessGroupGitTemplate(t *testing.T) {
 	save := func(user auth.Session) error {
 		return runtimesettings.ApplyGit(ctx, tx, runtimesettings.GitActor{User: uuid.MustParse(user.UserID), Session: uuid.MustParse(user.ID)}, runtimesettings.ADEDeviceNameTemplate.Key(), json.RawMessage(`"{{ASSET_TAG}}"`))
 	}
-	if err := save(admin); !errors.Is(err, runtimesettings.ErrForbidden) {
+	if err := save(reader); !errors.Is(err, runtimesettings.ErrForbidden) {
 		t.Errorf("scoped Git template: %v", err)
 	}
 	if err := save(owner); err != nil {

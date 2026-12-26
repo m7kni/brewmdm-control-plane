@@ -3,35 +3,26 @@ package onboarding
 import (
 	"context"
 	"errors"
-	"os"
 	"testing"
-	"testing/fstest"
 
 	"github.com/google/uuid"
+	dbschema "github.com/m7kni/brewmdm-control-plane/db/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
-	appschema "github.com/m7kni/brewmdm-control-plane/internal/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 )
 
 func TestChecklistReadsRealStateAndDismissesAtomicallyWithAudit(t *testing.T) {
 	ctx := context.Background()
-	files := fstest.MapFS{}
-	for _, name := range []string{"000000000000_common.sql", "000000000010_crypto.sql", "000000000020_auth.sql", "000000000030_audit_outbox.sql", "000000000040_endpoint_device.sql", "000000000060_policy.sql", "000000001672_policy_upgrade_safety.sql", "000000000070_oidc.sql", "000000000111_notification_catalogue.sql", "000000000112_notification_sinks.sql", "000000000149_onboarding_checklist.sql", "000000000150_audit_event_vocabulary.sql"} {
-		content, err := os.ReadFile("../../db/schema/" + name) // #nosec G304 -- fixed test fixture list.
-		if err != nil {
-			t.Fatal(err)
-		}
-		files[name] = &fstest.MapFile{Data: content}
-	}
-	source, err := appschema.Build(files)
+	source, err := dbschema.Source()
 	if err != nil {
 		t.Fatal(err)
 	}
 	harness := testdb.StartWithSchema(t, source)
 	ownerID := uuid.New()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id,role,state) VALUES ($1,'owner','active')`, ownerID); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id) VALUES ($1) RETURNING id)
+INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, ownerID); err != nil {
 		t.Fatal(err)
 	}
 	service := NewService(harness.ApplicationPool(), audit.NewPostgresAppender())

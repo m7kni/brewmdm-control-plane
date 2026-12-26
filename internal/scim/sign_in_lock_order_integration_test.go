@@ -46,7 +46,7 @@ func TestOwnerSCIMMutationsDoNotDeadlockASignIn(t *testing.T) {
 		})
 		t.Run("first mapping of a group", func(t *testing.T) {
 			signInRace(t, harness, actor, identity, func() error {
-				return service.SetGroupMapping(ctx, owner, group, RoleAuditor)
+				return setFleetMapping(ctx, service, owner, group, RoleAuditor)
 			})
 			var role string
 			if err := harness.ApplicationPool().QueryRow(t.Context(), `SELECT role FROM scim_group_role_mappings WHERE external_group_id=$1`, group).Scan(&role); err != nil || role != string(RoleAuditor) {

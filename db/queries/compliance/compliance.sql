@@ -64,16 +64,18 @@ RETURNING status, first_violation_at, last_violation_at, latest_execution_id,
           latest_outcome, updated_at;
 
 -- name: GetOwnerComplianceAuthority :one
-SELECT user_record.role
+SELECT assignment.role
 FROM sessions AS session_record
 JOIN users AS user_record ON user_record.id = session_record.user_id
+LEFT JOIN access_assignments assignment ON assignment.user_id = user_record.id
 WHERE session_record.id = sqlc.arg(session_id)
   AND session_record.user_id = sqlc.arg(user_id)
   AND session_record.scope = 'general'
   AND session_record.revoked_at IS NULL
   AND session_record.idle_expires_at > sqlc.arg(now)
   AND session_record.absolute_expires_at > sqlc.arg(now)
-  AND user_record.state = 'active';
+  AND user_record.state = 'active' AND user_record.removed_at IS NULL
+  AND assignment.role IS NOT NULL;
 
 -- name: GetDeviceCompliance :one
 SELECT endpoint.id AS device_id, state.status, state.first_violation_at,

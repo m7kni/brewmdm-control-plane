@@ -89,7 +89,7 @@ func (s *softwareRoles) custom(name string, caps ...authz.Capability) softwareCa
 			s.t.Fatal(err)
 		}
 	}
-	if _, err := kit.pool.Exec(kit.ctx, `INSERT INTO users(id,role,state,custom_role_id) VALUES($1,$2,'active',$3)`, userID, string(authz.Custom), roleID); err != nil {
+	if _, err := kit.pool.Exec(kit.ctx, `WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id) INSERT INTO access_assignments(user_id,limited,role,custom_role_id) SELECT id,false,$2,$3 FROM person`, userID, string(authz.Custom), roleID); err != nil {
 		s.t.Fatal(err)
 	}
 	token, csrf := sha256.Sum256([]byte("software-custom-token:"+sessionID.String())), sha256.Sum256([]byte("software-custom-csrf:"+sessionID.String()))
@@ -107,11 +107,11 @@ func (s *softwareRoles) custom(name string, caps ...authz.Capability) softwareCa
 
 func (s *softwareRoles) limitToGroup(userID string, groupID uuid.UUID) {
 	s.t.Helper()
-	if _, err := s.kit.h.MigrationPool().Exec(s.kit.ctx, `INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,clock_timestamp())`, userID, s.kit.owner.UserID); err != nil {
+	if _, err := s.kit.h.MigrationPool().Exec(s.kit.ctx, `UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=clock_timestamp() WHERE user_id=$1`, userID, s.kit.owner.UserID); err != nil {
 		s.t.Fatal(err)
 	}
 	if groupID != uuid.Nil {
-		if _, err := s.kit.h.MigrationPool().Exec(s.kit.ctx, `INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, userID, groupID); err != nil {
+		if _, err := s.kit.h.MigrationPool().Exec(s.kit.ctx, `INSERT INTO access_assignment_groups(assignment_id,group_id) SELECT id,$2 FROM access_assignments WHERE user_id=$1`, userID, groupID); err != nil {
 			s.t.Fatal(err)
 		}
 	}

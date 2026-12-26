@@ -55,15 +55,6 @@ VALUES($1,$2,1,$3,$4,$5,$6,$7,'oidc',$8,CASE WHEN $7='disabled' THEN clock_times
 	}
 }
 
-// allowRolelessUsers applies, for the subset schema these tests load, the one
-// statement of fragment 000000001169 they need: a user may hold no console role.
-func allowRolelessUsers(ctx context.Context, t *testing.T, harness *testdb.Harness) {
-	t.Helper()
-	if _, err := harness.AdminPool().Exec(ctx, `ALTER TABLE users ALTER COLUMN role DROP NOT NULL`); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func contactUser(ctx context.Context, t *testing.T, harness *testdb.Harness, contact uuid.UUID) uuid.UUID {
 	t.Helper()
 	var user uuid.UUID
@@ -94,7 +85,6 @@ func TestScheduleWritesAcceptOnlySelectableContacts(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	harness := startReportScheduleSchema(t)
-	allowRolelessUsers(ctx, t, harness)
 	user, session, contact := seedScheduleAuthority(ctx, t, harness)
 	limits := scheduleTestLimits()
 	service, err := NewScheduleService(harness.ApplicationPool(), limits, fixedEmailAvailability{available: true})
@@ -188,7 +178,7 @@ func TestDigestDispatchSuppressesIneligibleContacts(t *testing.T) {
 			}
 		}},
 		{"role removed", func(ctx context.Context, t *testing.T, h *testdb.Harness, _, user uuid.UUID) {
-			if _, err := h.ApplicationPool().Exec(ctx, `UPDATE users SET role=NULL WHERE id=$1`, user); err != nil {
+			if _, err := h.ApplicationPool().Exec(ctx, `DELETE FROM access_assignments WHERE user_id=$1`, user); err != nil {
 				t.Fatal(err)
 			}
 		}},
@@ -201,7 +191,6 @@ func TestDigestDispatchSuppressesIneligibleContacts(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, harness, manager, contact, delivery := prepareDigestDelivery(t, "verified")
-			allowRolelessUsers(ctx, t, harness)
 			user := contactUser(ctx, t, harness, contact)
 			sender := &recordingDigestSender{}
 			dispatcher := newTestDigestDispatcher(t, harness, manager, sender)
@@ -217,7 +206,8 @@ func TestDigestDispatchSuppressesIneligibleContacts(t *testing.T) {
 			pool := harness.ApplicationPool()
 			for _, restore := range []string{
 				`UPDATE users SET state='active' WHERE id=$1`,
-				`UPDATE users SET role='operator' WHERE id=$1`,
+				`INSERT INTO access_assignments(user_id,role,limited) SELECT $1,'operator',false
+				 WHERE NOT EXISTS (SELECT FROM access_assignments WHERE user_id=$1)`,
 				`UPDATE oidc_identities SET state='active', disabled_at=NULL WHERE user_id=$1`,
 			} {
 				if _, err := pool.Exec(ctx, restore, user); err != nil {
@@ -356,7 +346,6 @@ func (quota retiringQuota) AdmitEmailSend(ctx context.Context, _ pgx.Tx, _ []byt
 func TestRecipientDirectoryListsOnlySelectableMaskedContacts(t *testing.T) {
 	t.Parallel()
 	ctx, harness, manager, contact, _ := prepareDigestDelivery(t, "verified")
-	allowRolelessUsers(ctx, t, harness)
 	directory, err := NewRecipientDirectory(harness.ApplicationPool(), manager, 100)
 	if err != nil {
 		t.Fatal(err)
@@ -375,7 +364,7 @@ func TestRecipientDirectoryListsOnlySelectableMaskedContacts(t *testing.T) {
 		t.Fatalf("picker = %#v, want the masked contact", list.Items)
 	}
 	user := contactUser(ctx, t, harness, contact)
-	if _, err := harness.ApplicationPool().Exec(ctx, `UPDATE users SET role=NULL WHERE id=$1`, user); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `DELETE FROM access_assignments WHERE user_id=$1`, user); err != nil {
 		t.Fatal(err)
 	}
 	if list, _ = directory.List(ctx, ""); func() bool {

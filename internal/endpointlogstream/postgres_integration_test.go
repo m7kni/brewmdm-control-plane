@@ -910,20 +910,31 @@ func (tx *freshOwnerProbeTx) QueryRow(_ context.Context, query string, args ...a
 			return freshOwnerProbeRow{scan: func(...any) error { return errors.New("session argument type or value mismatch") }}
 		}
 	}
-	if strings.Contains(query, "SELECT user_record.role, session.idle_expires_at, session.absolute_expires_at") {
+	if strings.Contains(query, "SELECT a.id, a.role, a.limited, a.custom_role_id,") &&
+		strings.Contains(query, "session.idle_expires_at, session.absolute_expires_at") {
 		return freshOwnerProbeRow{scan: func(dest ...any) error {
-			if len(args) != 2 || len(dest) != 5 {
+			if len(args) != 2 || len(dest) != 11 {
 				return errors.New("principal argument or destination count mismatch")
 			}
-			role, roleOK := dest[0].(*authz.Role)
-			idle, idleOK := dest[1].(*pgtype.Timestamptz)
-			absolute, absoluteOK := dest[2].(*pgtype.Timestamptz)
-			createdAt, createdOK := dest[3].(*pgtype.Timestamptz)
-			lastSeenAt, lastSeenOK := dest[4].(*pgtype.Timestamptz)
-			if !roleOK || !idleOK || !absoluteOK || !createdOK || !lastSeenOK {
+			assignment, assignmentOK := dest[0].(*uuid.UUID)
+			role, roleOK := dest[1].(*authz.Role)
+			limited, limitedOK := dest[2].(*bool)
+			customID, customOK := dest[3].(*uuid.NullUUID)
+			revision, revisionOK := dest[4].(*int64)
+			retired, retiredOK := dest[5].(*bool)
+			capabilities, capabilitiesOK := dest[6].(*[]string)
+			if !assignmentOK || !roleOK || !limitedOK || !customOK || !revisionOK || !retiredOK || !capabilitiesOK {
+				return errors.New("assignment destination type mismatch")
+			}
+			idle, idleOK := dest[7].(*pgtype.Timestamptz)
+			absolute, absoluteOK := dest[8].(*pgtype.Timestamptz)
+			createdAt, createdOK := dest[9].(*pgtype.Timestamptz)
+			lastSeenAt, lastSeenOK := dest[10].(*pgtype.Timestamptz)
+			if !idleOK || !absoluteOK || !createdOK || !lastSeenOK {
 				return errors.New("principal destination type mismatch")
 			}
-			*role = authz.Owner
+			*assignment, *role, *limited = uuid.New(), authz.Owner, false
+			*customID, *revision, *retired, *capabilities = uuid.NullUUID{}, 0, false, []string{}
 			end := tx.databaseNow.Add(time.Hour)
 			if tx.ended {
 				end = tx.databaseNow
@@ -1056,7 +1067,8 @@ func seedEndpointLogOwner(ctx context.Context, t *testing.T, harness *testdb.Har
 	userID, sessionID := uuid.NewString(), uuid.NewString()
 	token := sha256.Sum256([]byte("endpoint-log-browser-token-" + sessionID))
 	csrf := sha256.Sum256([]byte("endpoint-log-browser-csrf-" + sessionID))
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state,created_at) VALUES($1,$2,'active',clock_timestamp())`, userID, role); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',clock_timestamp()) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, userID, role); err != nil {
 		t.Fatalf("seed %s user: %v", role, err)
 	}
 	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,created_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp(),'infinity'::timestamptz,'infinity'::timestamptz)`, sessionID, userID, token[:], csrf[:]); err != nil {

@@ -36,7 +36,7 @@ func newUserSignInFixture(t *testing.T) userSignInFixture {
 		query string
 		args  []any
 	}{
-		{"INSERT INTO users(id,role,state) VALUES ($1,NULL,'active')", []any{fixture.user}},
+		{"INSERT INTO users(id,state) VALUES ($1,'active')", []any{fixture.user}},
 		// The pre-authorising Owner is signed in, so the one active connection exists.
 		{"INSERT INTO oidc_identities(id,connection_id,issuer,subject,user_id) SELECT $1,id,issuer,'person-subject',$2 FROM oidc_connections WHERE state='active'", []any{fixture.identity, fixture.user}},
 		{"INSERT INTO user_enrolment_sign_ins(id,user_id,oidc_identity_id,authority_digest,token_digest,created_at,expires_at) VALUES ($1,$2,$3,sha256('fixture-authority'),sha256('t'),clock_timestamp(),clock_timestamp()+interval '30 minutes')", []any{fixture.signIn, fixture.user, fixture.identity}},

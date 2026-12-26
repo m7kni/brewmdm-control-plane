@@ -64,7 +64,8 @@ func TestMountedScopedMDMEnrolmentReads(t *testing.T) {
 	defer cancel()
 	pool := h.ApplicationPool()
 	operator, owner := uuid.New(), uuid.New()
-	if _, err := pool.Exec(ctx, `INSERT INTO users(id,role,state) VALUES ($1,'operator','active'), ($2,'owner','active')`, operator, owner); err != nil {
+	if _, err := pool.Exec(ctx, `WITH people AS (INSERT INTO users(id,state) VALUES($1,'active'),($2,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,CASE WHEN id=$1 THEN 'operator' ELSE 'owner' END,false FROM people`, operator, owner); err != nil {
 		t.Fatal(err)
 	}
 	identity := testdb.EnsureIdentity(ctx, t, pool, operator)
@@ -187,9 +188,9 @@ SELECT id,1,name,sha256(convert_to(name,'UTF8')),$3::uuid,now() FROM device_grou
 
 	// Change only the persisted scope of the same authenticated Operator.
 	if _, err := pool.Exec(ctx, `WITH assignment AS (
-    INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES ($1,$2,now()) RETURNING user_id
+    UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=now() WHERE user_id=$1 RETURNING id
 )
-INSERT INTO user_device_group_scope_groups(user_id,group_id) SELECT user_id,$3::uuid FROM assignment`, operator, owner, groupIn); err != nil {
+INSERT INTO access_assignment_groups(assignment_id,group_id) SELECT id,$3::uuid FROM assignment`, operator, owner, groupIn); err != nil {
 		t.Fatal(err)
 	}
 	assertList("scoped", directIn)
@@ -219,7 +220,8 @@ func TestMDMEnrolmentReadAgentlessHTTP(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec(`INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, user)
+	exec(`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, user)
 	exec(`INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour')`, sid, user, token[:], csrf[:])
 	testdb.SignIn(ctx, t, h.MigrationPool(), sid)
 	ids := []string{"11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333"}

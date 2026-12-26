@@ -15,17 +15,18 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue/flatpkg/flatpkgtest"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb/rolefixture"
 )
 
 func (f deliveryFixture) limitUserToGroups(t *testing.T, userID string, groups ...uuid.UUID) {
 	t.Helper()
-	if _, err := f.h.MigrationPool().Exec(f.ctx, `INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,clock_timestamp()) ON CONFLICT(user_id) DO NOTHING`, userID, f.owner.UserID); err != nil {
+	if err := rolefixture.SetScope(f.ctx, f.h.MigrationPool(), rolefixture.ScopeSpec{
+		UserID:      uuid.MustParse(userID),
+		Limited:     true,
+		SetByUserID: uuid.NullUUID{UUID: uuid.MustParse(f.owner.UserID), Valid: true},
+		GroupIDs:    groups,
+	}); err != nil {
 		t.Fatal(err)
-	}
-	for _, group := range groups {
-		if _, err := f.h.MigrationPool().Exec(f.ctx, `INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2) ON CONFLICT DO NOTHING`, userID, group); err != nil {
-			t.Fatal(err)
-		}
 	}
 }
 
@@ -88,7 +89,7 @@ func (f deliveryFixture) createExtraItem(t *testing.T, suffix string, approve bo
 
 func (f deliveryFixture) customSession(t *testing.T, name string, caps ...authz.Capability) auth.Session {
 	t.Helper()
-	roleID, userID, sid := uuid.New(), uuid.New(), uuid.New()
+	roleID, sid := uuid.New(), uuid.New()
 	if _, err := f.h.MigrationPool().Exec(f.ctx, `INSERT INTO custom_roles(id,name,revision,created_by_user_id,created_at,updated_by_user_id,updated_at) VALUES($1,$2,1,$3,clock_timestamp(),$3,clock_timestamp())`, roleID, name+"-"+roleID.String()[:8], f.owner.UserID); err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +98,11 @@ func (f deliveryFixture) customSession(t *testing.T, name string, caps ...authz.
 			t.Fatal(err)
 		}
 	}
-	if _, err := f.h.MigrationPool().Exec(f.ctx, `INSERT INTO users(id,role,state,custom_role_id) VALUES($1,$2,'active',$3)`, userID, string(authz.Custom), roleID); err != nil {
+	userID, err := rolefixture.Create(f.ctx, f.h.MigrationPool(), rolefixture.RoleSpec{
+		Role:         string(authz.Custom),
+		CustomRoleID: uuid.NullUUID{UUID: roleID, Valid: true},
+	})
+	if err != nil {
 		t.Fatal(err)
 	}
 	token := sha256.Sum256([]byte("token:" + sid.String()))
@@ -550,20 +555,14 @@ func TestPackageInstallRoleMatrixApprovalAndMixedReadInstallRoles(t *testing.T) 
 
 	// AC4: Fleet-wide read role (Auditor) + limited install role (Operator in
 	// limitedGroup) on the same actor still requires an offer or assignment.
+	// Exercise the actor-level check with genuine coverage rows; session
+	// resolution in this release deliberately accepts only one assignment.
 	personID := uuid.MustParse(limitedOp.UserID)
-	auditorAssignment := uuid.New()
-	limitedOperatorAssignment := uuid.New()
-	for _, stmt := range []string{
-		`CREATE TABLE public.synthetic_access_coverage (user_id uuid NOT NULL, assignment_id uuid NOT NULL, limited boolean NOT NULL, group_id uuid)`,
-		`CREATE OR REPLACE VIEW public.access_coverage AS SELECT user_id, assignment_id, limited, group_id FROM public.synthetic_access_coverage`,
-		`GRANT SELECT ON public.synthetic_access_coverage, public.access_coverage TO brewmdm_app`,
-	} {
-		if _, err := f.h.MigrationPool().Exec(f.ctx, stmt); err != nil {
-			t.Fatal(err)
-		}
+	var auditorAssignment, limitedOperatorAssignment uuid.UUID
+	if err := f.h.MigrationPool().QueryRow(f.ctx, `SELECT id FROM access_assignments WHERE user_id=$1 AND role='operator'`, personID).Scan(&limitedOperatorAssignment); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := f.h.MigrationPool().Exec(f.ctx, `INSERT INTO public.synthetic_access_coverage(user_id,assignment_id,limited,group_id) VALUES ($1,$2,false,NULL),($1,$3,true,$4)`,
-		personID, auditorAssignment, limitedOperatorAssignment, limitedGroup); err != nil {
+	if err := f.h.MigrationPool().QueryRow(f.ctx, `INSERT INTO access_assignments(user_id,role,limited) VALUES($1,'auditor',false) RETURNING id`, personID).Scan(&auditorAssignment); err != nil {
 		t.Fatal(err)
 	}
 

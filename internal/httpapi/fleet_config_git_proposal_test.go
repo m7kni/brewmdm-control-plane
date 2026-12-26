@@ -43,7 +43,8 @@ func TestGitGroupProposalThroughRouter(t *testing.T) {
 	var id string
 	f.must(f.pool.QueryRow(f.ctx, `SELECT resource_id::text FROM fleet_config_resource_keys WHERE resource_key='macs'`).Scan(&id))
 	setRole := func(role string) {
-		_, err := f.h.MigrationPool().Exec(f.ctx, `UPDATE users SET role=$1,display_name='Example Editor',display_name_source='scim',display_name_updated_at=now() WHERE id=$2`, role, f.owner.UserID)
+		_, err := f.h.MigrationPool().Exec(f.ctx, `WITH person AS (UPDATE users SET display_name='Example Editor',display_name_source='scim',display_name_updated_at=now() WHERE id=$2 RETURNING id)
+			UPDATE access_assignments SET role=$1 FROM person WHERE user_id=person.id`, role, f.owner.UserID)
 		f.must(err)
 	}
 	setRole("owner")

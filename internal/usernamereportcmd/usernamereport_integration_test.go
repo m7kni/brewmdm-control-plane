@@ -28,7 +28,8 @@ func seedUser(ctx context.Context, t *testing.T, harness *testdb.Harness, source
 	t.Helper()
 	id, editor := uuid.New(), uuid.New()
 	pool := harness.MigrationPool()
-	if _, err := pool.Exec(ctx, `INSERT INTO users (id, role, state) VALUES ($1, 'operator', 'active'), ($2, 'owner', 'active')`, id, editor); err != nil {
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active'),($2,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,CASE id WHEN $1 THEN 'operator' ELSE 'owner' END,false FROM person`, id, editor); err != nil {
 		t.Fatal(err)
 	}
 	var by any
@@ -50,7 +51,8 @@ func TestRunListsStoredUserNamesTheRuleNowRefusesWithoutPrintingThemOrRewritingT
 	bidi := seedUser(ctx, t, harness, "scim", "secret\u202ename")
 	bom := seedUser(ctx, t, harness, "scim", "\ufeffsecret")
 	seedUser(ctx, t, harness, "scim", "Zo\u00eb M\u00fcller")
-	if _, err := harness.MigrationPool().Exec(ctx, `INSERT INTO users (id, role, state) VALUES (gen_random_uuid(), 'operator', 'active')`); err != nil {
+	if _, err := harness.MigrationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES (gen_random_uuid(),'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'operator',false FROM person`); err != nil {
 		t.Fatal(err)
 	}
 	before := stored(ctx, t, harness)

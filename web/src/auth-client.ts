@@ -10,6 +10,77 @@ export const humanRoles = Object.freeze({
 } as const)
 export type HumanRole = (typeof humanRoles)[keyof typeof humanRoles]
 export type SessionRole = HumanRole | 'custom'
+export type AssignmentScope =
+  | { readonly kind: 'fleet' }
+  | { readonly kind: 'groups'; readonly deviceGroupIds: readonly string[] }
+type RoleReference =
+  | { readonly role: HumanRole; readonly customRoleId?: never }
+  | { readonly customRoleId: string; readonly role?: never }
+export type RoleChoice = RoleReference & { readonly scope: AssignmentScope }
+type SessionAssignment = RoleReference & {
+  readonly id: string
+  readonly limited: boolean
+}
+
+function isSessionAssignment(value: unknown): value is SessionAssignment {
+  if (
+    !isRecord(value) ||
+    !isUUID(value.id) ||
+    typeof value.limited !== 'boolean' ||
+    Object.keys(value).length !== 3
+  )
+    return false
+  return (
+    isUUID(value.customRoleId) ||
+    (isHumanRole(value.role) &&
+      (!value.limited || !isAdministrativeRole(value.role)))
+  )
+}
+export type RoleAssignment = RoleChoice & {
+  readonly id: string
+  readonly source: 'local' | 'scim' | 'jit' | 'emergency' | null
+}
+
+export function isAssignmentScope(value: unknown): value is AssignmentScope {
+  if (!isRecord(value)) return false
+  if (value.kind === 'fleet') return Object.keys(value).length === 1
+  const ids = value.deviceGroupIds
+  return (
+    value.kind === 'groups' &&
+    Object.keys(value).length === 2 &&
+    Array.isArray(ids) &&
+    ids.every(isUUID) &&
+    new Set(ids).size === ids.length
+  )
+}
+
+export function isRoleChoice(value: unknown): value is RoleChoice {
+  if (
+    !isRecord(value) ||
+    !isAssignmentScope(value.scope) ||
+    Object.keys(value).length !== 2
+  )
+    return false
+  return (
+    isUUID(value.customRoleId) ||
+    (isHumanRole(value.role) &&
+      (!isAdministrativeRole(value.role) || value.scope.kind === 'fleet'))
+  )
+}
+
+export function isRoleAssignment(value: unknown): value is RoleAssignment {
+  if (!isRecord(value)) return false
+  const { id, source, ...choice } = value
+  return (
+    isUUID(id) &&
+    isRoleChoice(choice) &&
+    (source === null ||
+      source === 'local' ||
+      source === 'jit' ||
+      (source === 'scim' && choice.role !== humanRoles.Owner) ||
+      (source === 'emergency' && choice.role === humanRoles.Owner))
+  )
+}
 export type DeviceUpdateRing = 'canary' | 'early' | 'broad'
 
 /** True for built-in Owner and Admin presets, never custom roles. */
@@ -93,6 +164,7 @@ export interface SessionView {
   readonly userId: string | null
   readonly displayName: string | null
   readonly role: SessionRole | null
+  readonly assignments?: readonly SessionAssignment[]
   readonly capabilities: readonly ConsoleCapability[]
   readonly scope: 'general' | null
   // Server-issued: true exactly when the session holds the Owner role. Owner-only
@@ -380,6 +452,8 @@ const sessionMembers = [
 
 function parseSessionView(value: unknown): SessionView {
   const members = [...sessionMembers]
+  if (isRecord(value) && Object.hasOwn(value, 'assignments'))
+    members.push('assignments')
   if (isRecord(value) && Object.hasOwn(value, 'endReason'))
     members.push('endReason')
   if (isRecord(value) && Object.hasOwn(value, 'deviceDataErasureAuthority'))
@@ -443,6 +517,17 @@ function parseSessionView(value: unknown): SessionView {
   ) {
     throw new Error('invalid session view')
   }
+  const assignments = record.assignments
+  if (
+    assignments !== undefined &&
+    (!Array.isArray(assignments) ||
+      assignments.length !== (record.authenticated ? 1 : 0) ||
+      !assignments.every(isSessionAssignment) ||
+      (record.authenticated &&
+        ((assignments[0]?.role ?? 'custom') !== record.role ||
+          assignments[0]?.limited !== hasDeviceGroupScope)))
+  )
+    throw new Error('invalid session assignments')
   const capabilities = parseCapabilities(record.capabilities)
   if (!record.authenticated) {
     if (
@@ -488,6 +573,7 @@ function parseSessionView(value: unknown): SessionView {
     userId: record.userId,
     displayName: record.displayName,
     role: record.role,
+    ...(assignments === undefined ? {} : { assignments }),
     capabilities,
     scope: 'general',
     ownerAuthority: record.ownerAuthority,

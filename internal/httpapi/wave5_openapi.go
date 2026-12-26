@@ -74,9 +74,10 @@ func addWaveFiveReadOpenAPI(document map[string]any) {
 	scopeGroup := closedOpenAPIObject([]string{"id", "name"}, map[string]any{
 		"id": map[string]any{"type": "string", "format": "uuid"}, "name": map[string]any{"type": "string", "minLength": 1},
 	})
-	schemas["AccessUserV1"] = closedOpenAPIObject([]string{"id", "displayName", "email", "ssoProfile", "signInMethods", "lastSignInAt", "lastSignInMethod", "protectedOwner", "ownerProtectionReasons", "lifecycle", "role", "roleSource", "directoryManaged", "customRoleId", "customRoleName", "removedAt", "state", "createdAt", "disabledAt"}, map[string]any{
+	schemas["AccessUserV1"] = closedOpenAPIObject([]string{"id", "displayName", "email", "ssoProfile", "signInMethods", "lastSignInAt", "lastSignInMethod", "protectedOwner", "ownerProtectionReasons", "lifecycle", "assignments", "version", "role", "roleSource", "directoryManaged", "customRoleId", "customRoleName", "removedAt", "state", "createdAt", "disabledAt"}, map[string]any{
 		"id": map[string]any{"type": "string", "format": "uuid"}, "displayName": nullableString, "email": nullableString,
-		"pendingEmail":      map[string]any{"type": "string", "description": "Pending preassignment address shown to browser sessions; not a contact or credential."},
+		"pendingEmail": map[string]any{"type": "string", "description": "Pending preassignment address shown to browser sessions; not a contact or credential."},
+		"assignments":  accessAssignmentsSchema(), "version": accessVersionSchema(),
 		"directoryUsername": map[string]any{"type": "string", "description": "SCIM username returned only for the browser directory picker."},
 		"ssoProfile":        map[string]any{"oneOf": []any{ssoProfile, map[string]any{"type": "null"}}},
 		"signInMethods":     map[string]any{"type": "array", "uniqueItems": true, "items": map[string]any{"enum": []string{"passkey", "development", "email", "sso"}}}, "lastSignInAt": nullableString,
@@ -90,7 +91,7 @@ func addWaveFiveReadOpenAPI(document map[string]any) {
 		"deviceGroupScopeEditable": map[string]any{
 			"type":        "boolean",
 			"const":       true,
-			"description": "Present and true when the caller may edit this person's device-group scope (matching the role-change ceiling on an active non-Owner account).",
+			"description": "Present and true when the caller may edit this person's device-group scope (matching the role-change ceiling on an active local account below Admin).",
 		},
 		"role": map[string]any{"enum": []any{"owner", "admin", "operator", "auditor", "custom", nil}}, "state": map[string]any{"enum": []string{"active", "disabled"}},
 		"roleSource": map[string]any{"enum": []any{"local", "scim", "jit", "emergency", nil}}, "directoryManaged": map[string]any{"type": "boolean"}, "customRoleId": map[string]any{"type": []string{"string", "null"}, "format": "uuid"},

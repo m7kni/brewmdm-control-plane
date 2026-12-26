@@ -20,7 +20,8 @@ func TestReportScheduleSchemaClosesVocabularyAndRetainsIdentityReferences(t *tes
 	identityID := uuid.New()
 	scheduleID := uuid.New()
 	if _, err := harness.ApplicationPool().Exec(ctx, `
-		INSERT INTO users (id, role, created_at) VALUES ($1, 'admin', $2)`, creatorID, createdAt); err != nil {
+		WITH person AS (INSERT INTO users(id,created_at) VALUES ($1,$2) RETURNING id)
+			INSERT INTO access_assignments(user_id,role,limited) SELECT id,'admin',false FROM person`, creatorID, createdAt); err != nil {
 		t.Fatalf("seed schedule creator: %v", err)
 	}
 	if _, err := harness.ApplicationPool().Exec(ctx, `

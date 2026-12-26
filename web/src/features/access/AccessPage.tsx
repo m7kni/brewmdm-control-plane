@@ -15,7 +15,12 @@ import {
   type OIDCConnection,
 } from '../../admin-api'
 import { useCapabilities } from '../../auth/CapabilityContext'
-import type { HumanRole } from '../../auth-client'
+import {
+  isAdministrativeRole,
+  type RoleAssignment,
+  type AssignmentScope,
+  type HumanRole,
+} from '../../auth-client'
 import { DocumentationLink } from '../../components/documentation-link'
 import { connectorGuideHrefs } from '../../lib/runbook-links'
 import {
@@ -47,7 +52,7 @@ import {
   accessQueriesToSearchParams,
   createAccessApiClient,
   type AccessUser,
-  type AccessUserMutation,
+  type LifecycleMutation,
   type AccessUserPage,
   type CustomRole,
   type UserListQuery,
@@ -62,16 +67,13 @@ import { AdmissionPanel } from './AdmissionPanel'
 import { AssignUserPanel } from './AssignUserPanel'
 import { SCIMPanel } from './SCIMPanel'
 import { CustomRolesPanel } from './CustomRolesPanel'
-import { UpgradeAccessPanel } from './UpgradeAccessPanel'
+import { ReleaseGainsPanel } from './ReleaseGainsPanel'
 import {
   DeviceGroupScopeDialog,
+  ScopeFields,
   deviceGroupScopeLabel,
+  fleetScope,
 } from './DeviceGroupScopeDialog'
-import {
-  createDeviceGroupsAPI,
-  type DeviceGroup,
-  type DeviceGroupsAPI,
-} from '../fleet/device-groups-api'
 import {
   AccessDetails,
   AccessFact,
@@ -86,7 +88,7 @@ import {
 type LoadState = 'loading' | 'ready' | 'partial' | 'failed'
 type MutationState = 'idle' | 'submitting' | 'succeeded' | 'failed'
 export type AccessTab =
-  'people' | 'roles' | 'upgrade-access' | 'api-tokens' | 'authentication'
+  'people' | 'roles' | 'release-gains' | 'api-tokens' | 'authentication'
 
 /** The Settings tab that hosts a subset of the Access sections. */
 export type AccessSettingsSection =
@@ -153,11 +155,11 @@ export const accessSectionReads: Readonly<
 // the router sends the old `?tab=authorisations` links there.
 export function accessTabs(
   section: AccessSettingsSection = 'people-and-roles',
-  options?: { readonly includeUpgradeAccess?: boolean },
+  options?: { readonly includeReleaseGains?: boolean },
 ): readonly { readonly id: AccessTab; readonly label: string }[] {
   const base = sectionAccessTabs[section]
-  if (section === 'people-and-roles' && options?.includeUpgradeAccess) {
-    return [...base, { id: 'upgrade-access', label: 'Upgrade access' }]
+  if (section === 'people-and-roles' && options?.includeReleaseGains) {
+    return [...base, { id: 'release-gains', label: 'Release gains' }]
   }
   return base
 }
@@ -172,7 +174,7 @@ export function accessReadsFor(
 export function accessTabFromSearchParams(
   parameters: URLSearchParams,
   section: AccessSettingsSection = 'people-and-roles',
-  options?: { readonly includeUpgradeAccess?: boolean },
+  options?: { readonly includeReleaseGains?: boolean },
 ): AccessTab {
   const tabs = accessTabs(section, options)
   const candidate = parameters.get('tab')
@@ -196,23 +198,6 @@ export function accessDataQueryKey(parameters: URLSearchParams): string {
 
 const accessApi = createAccessApiClient()
 const ownerApi = createOwnerApiClient()
-const deviceGroupsApi = createDeviceGroupsAPI()
-
-async function loadAllDeviceGroups(
-  list: DeviceGroupsAPI['list'],
-): Promise<readonly DeviceGroup[]> {
-  const items: DeviceGroup[] = []
-  const seenCursors = new Set<string>()
-  let cursor: string | undefined
-  for (;;) {
-    const page = await list(cursor === undefined ? {} : { cursor })
-    items.push(...page.items)
-    if (page.nextCursor === null || seenCursors.has(page.nextCursor)) break
-    seenCursors.add(page.nextCursor)
-    cursor = page.nextCursor
-  }
-  return items
-}
 
 type CustomRolesView = {
   readonly items: readonly CustomRole[]
@@ -230,7 +215,7 @@ export function AccessPage({
     useCapabilities()
   const canMutate = hasCapability('access.mutate')
   const canManageOwnerAccess = canMutate && ownerAuthority
-  const canReviewUpgradeAccess =
+  const canReviewReleaseGains =
     section === 'people-and-roles' && ownerAuthority && !deviceGroupScoped
   const canReadCustomRoles =
     section === 'people-and-roles' &&
@@ -506,9 +491,9 @@ export function AccessPage({
   const tabIdentity = useCallback(
     (query: URLSearchParams) =>
       accessTabFromSearchParams(query, section, {
-        includeUpgradeAccess: canReviewUpgradeAccess,
+        includeReleaseGains: canReviewReleaseGains,
       }),
-    [section, canReviewUpgradeAccess],
+    [section, canReviewReleaseGains],
   )
 
   if (!hasCapability('access.read')) {
@@ -516,7 +501,7 @@ export function AccessPage({
   }
 
   const selectedTab = accessTabFromSearchParams(parameters, section, {
-    includeUpgradeAccess: canReviewUpgradeAccess,
+    includeReleaseGains: canReviewReleaseGains,
   })
   const setTab = (tab: AccessTab) => {
     const next = new URLSearchParams(parameters)
@@ -524,7 +509,7 @@ export function AccessPage({
     setParameters(next)
   }
   const tabs = accessTabs(section, {
-    includeUpgradeAccess: canReviewUpgradeAccess,
+    includeReleaseGains: canReviewReleaseGains,
   })
   const loading = readState === 'loading'
   const ready = readState === 'ready' || readState === 'partial'
@@ -561,11 +546,7 @@ export function AccessPage({
           canMutate={canMutate}
           customRoles={rolesView?.assignable}
           api={accessApi}
-          listDeviceGroups={
-            hasCapability('device-groups.read')
-              ? () => loadAllDeviceGroups(deviceGroupsApi.list)
-              : undefined
-          }
+          canReadGroups={hasCapability('device-groups.read')}
           onChanged={reloadUsers}
         />
       )
@@ -575,7 +556,7 @@ export function AccessPage({
       ) : (
         <RolesPanel roleCapabilities={users.roleCapabilities} />
       )
-    if (tab === 'upgrade-access') return null
+    if (tab === 'release-gains') return null
     if (tab === 'api-tokens') return <APITokensPanel />
     return (
       <section
@@ -596,16 +577,8 @@ export function AccessPage({
       {tabId !== selectedTab ? null : (
         <>
           <UnsavedQuery value={tabIdentity}>
-            {tabId === 'upgrade-access' && canReviewUpgradeAccess ? (
-              <UpgradeAccessPanel
-                api={accessApi}
-                capabilityLabel={capabilityLabel}
-                onOpenRolesTab={() => setTab('roles')}
-                onAccessMutated={() => {
-                  void reloadUsers()
-                  reloadCustomRoles()
-                }}
-              />
+            {tabId === 'release-gains' && canReviewReleaseGains ? (
+              <ReleaseGainsPanel api={accessApi} people={users?.items ?? []} />
             ) : null}
             {tabId === 'roles' && canReadCustomRoles ? (
               <CustomRolesPanel
@@ -619,7 +592,7 @@ export function AccessPage({
                 capabilityLabel={capabilityLabel}
               />
             ) : null}
-            {tabId !== 'upgrade-access' && readState === 'failed' ? (
+            {tabId !== 'release-gains' && readState === 'failed' ? (
               <ErrorState
                 message={
                   (tabId === 'roles' && canReadCustomRoles
@@ -639,11 +612,14 @@ export function AccessPage({
                 }
               />
             ) : null}
-            {tabId !== 'upgrade-access' && loading ? (
+            {tabId !== 'release-gains' && loading ? (
               <DataLoadingState label="Loading access information" />
             ) : null}
-            {tabId !== 'upgrade-access' && ready ? tabContent(tabId) : null}
-            {tabId === 'authentication' && hasCapability('identity.manage') ? (
+            {tabId !== 'release-gains' && ready ? tabContent(tabId) : null}
+            {tabId === 'authentication' &&
+            ownerAuthority &&
+            !deviceGroupScoped &&
+            hasCapability('identity.manage') ? (
               <SCIMPanel />
             ) : null}
             {loadPartialMessage !== null && ready ? (
@@ -861,7 +837,7 @@ export function UsersPanel({
   canMutate,
   customRoles = noCustomRoles,
   api,
-  listDeviceGroups,
+  canReadGroups = false,
   onChanged,
 }: {
   readonly assignment?: ReactNode
@@ -874,22 +850,17 @@ export function UsersPanel({
   readonly canMutate: boolean
   // Live custom roles an Owner may give an existing person; empty for others.
   readonly customRoles?: readonly CustomRole[] | undefined
-  readonly api: Pick<ReturnType<typeof createAccessApiClient>, 'mutateUser'> &
-    Partial<
-      Pick<ReturnType<typeof createAccessApiClient>, 'setDeviceGroupScope'>
-    >
-  readonly listDeviceGroups?: () => Promise<readonly DeviceGroup[]>
+  readonly api: Pick<
+    ReturnType<typeof createAccessApiClient>,
+    'changeLifecycle' | 'setAssignment'
+  >
+  readonly canReadGroups?: boolean
   readonly onChanged: () => Promise<boolean>
 }) {
   const [mutationState, setMutationState] = useState<MutationState>('idle')
   const [mutationMessage, setMutationMessage] = useState<string | null>(null)
-  const [scopeUserId, setScopeUserId] = useState<string | null>(null)
-  const [scopeGroups, setScopeGroups] = useState<readonly DeviceGroup[]>([])
-  const [scopeGroupsLoaded, setScopeGroupsLoaded] = useState(false)
-  const [scopeGroupsLoading, setScopeGroupsLoading] = useState(false)
-  const [scopeGroupsError, setScopeGroupsError] = useState<string | null>(null)
+  const [scopeUser, setScopeUser] = useState<AccessUser | null>(null)
   const [scopeDialogError, setScopeDialogError] = useState<string | null>(null)
-  const scopeGroupsRequest = useRef(0)
   // A refusal invalidates that exact page, not a later successful policy read.
   const [unavailablePolicyPage, setUnavailablePolicyPage] =
     useState<AccessUserPage | null>(null)
@@ -904,61 +875,34 @@ export function UsersPanel({
     | {
         readonly userId: string
         readonly action: 'change-role'
+        readonly version: string
+        readonly scope: AssignmentScope
         readonly role: HumanRole
       }
     | {
         readonly userId: string
         readonly action: 'change-role'
+        readonly version: string
+        readonly scope: AssignmentScope
         readonly customRole: CustomRole
       }
     | null
   >(null)
-  const loadScopeGroups = useCallback(() => {
-    if (listDeviceGroups === undefined) {
-      setScopeGroupsError(
-        'Device groups are unavailable under your current capabilities.',
-      )
-      return
-    }
-    const request = ++scopeGroupsRequest.current
-    setScopeGroupsLoading(true)
-    setScopeGroupsError(null)
-    void listDeviceGroups().then(
-      (loaded) => {
-        if (scopeGroupsRequest.current !== request) return
-        setScopeGroups(loaded)
-        setScopeGroupsLoaded(true)
-        setScopeGroupsLoading(false)
-      },
-      (loadError) => {
-        if (scopeGroupsRequest.current !== request) return
-        setScopeGroupsLoading(false)
-        setScopeGroupsError(
-          `Device groups could not be loaded. ${readErrorMessage(loadError)}`,
-        )
-      },
-    )
-  }, [listDeviceGroups])
-  const openScopeEditor = useCallback(
-    (user: AccessUser) => {
-      setScopeDialogError(null)
-      setScopeUserId(user.id)
-      if (!scopeGroupsLoaded && !scopeGroupsLoading) loadScopeGroups()
-    },
-    [loadScopeGroups, scopeGroupsLoaded, scopeGroupsLoading],
-  )
   const saveDeviceGroupScope = useCallback(
-    async (user: AccessUser, deviceGroupIds: readonly string[] | null) => {
+    async (user: AccessUser, scope: AssignmentScope) => {
       const current = users.items.find((item) => item.id === user.id)
+      const assignment = current?.assignments[0]
       if (
         !current ||
         !canMutate ||
         policyUnavailable ||
         mutationState === 'submitting' ||
-        api.setDeviceGroupScope === undefined ||
-        current.deviceGroupScopeEditable !== true
+        !assignment ||
+        current.version !== user.version ||
+        !canReadGroups ||
+        !canEditScope(current)
       ) {
-        setScopeUserId(null)
+        setScopeUser(null)
         setMutationMessage(
           'This action is no longer permitted. Refresh the people list before continuing.',
         )
@@ -968,9 +912,15 @@ export function UsersPanel({
       setMutationMessage(null)
       setScopeDialogError(null)
       try {
-        await api.setDeviceGroupScope(user.id, deviceGroupIds)
+        await api.setAssignment(
+          user.id,
+          user.version,
+          assignment.customRoleId !== undefined
+            ? { customRoleId: assignment.customRoleId, scope }
+            : { role: assignment.role, scope },
+        )
         const refreshed = await onChanged().catch(() => false)
-        setScopeUserId(null)
+        setScopeUser(null)
         setMutationState('succeeded')
         setUnavailablePolicyPage(refreshed ? null : users)
         setMutationMessage(
@@ -993,7 +943,7 @@ export function UsersPanel({
           setUnavailablePolicyPage(users)
           const refreshed = await onChanged().catch(() => false)
           setUnavailablePolicyPage(refreshed ? null : users)
-          setScopeUserId(null)
+          setScopeUser(null)
           setMutationMessage(
             refreshed
               ? 'The server refused this scope change. The current people list has been refreshed.'
@@ -1002,10 +952,23 @@ export function UsersPanel({
         }
       }
     },
-    [api, canMutate, mutationState, onChanged, policyUnavailable, users],
+    [
+      api,
+      canMutate,
+      canReadGroups,
+      mutationState,
+      onChanged,
+      policyUnavailable,
+      users,
+    ],
   )
   const mutate = useCallback(
-    async (user: AccessUser, input: AccessUserMutation) => {
+    async (
+      user: AccessUser,
+      input:
+        | LifecycleMutation
+        | Extract<NonNullable<typeof pending>, { action: 'change-role' }>,
+    ) => {
       const current = users.items.find((item) => item.id === user.id)
       if (
         !current ||
@@ -1013,11 +976,13 @@ export function UsersPanel({
         policyUnavailable ||
         mutationState === 'submitting' ||
         (input.action === 'change-role'
-          ? 'customRoleId' in input
-            ? !offersCustomRoles(current, customRoles) ||
-              current.customRoleId === input.customRoleId ||
-              !customRoles.some(({ id }) => id === input.customRoleId)
-            : !current.lifecycle.changeRoleOptions.includes(input.role)
+          ? !canEditRole(current) ||
+            current.version !== input.version ||
+            ('customRole' in input
+              ? !offersCustomRoles(current, customRoles) ||
+                current.assignments[0]?.customRoleId === input.customRole.id ||
+                !customRoles.some(({ id }) => id === input.customRole.id)
+              : !current.lifecycle.changeRoleOptions.includes(input.role))
           : !current.lifecycle[input.action].allowed)
       ) {
         setPending(null)
@@ -1029,7 +994,15 @@ export function UsersPanel({
       setMutationState('submitting')
       setMutationMessage(null)
       try {
-        await api.mutateUser(user.id, input)
+        if (input.action === 'change-role') {
+          await api.setAssignment(
+            user.id,
+            input.version,
+            'customRole' in input
+              ? { customRoleId: input.customRole.id, scope: input.scope }
+              : { role: input.role, scope: input.scope },
+          )
+        } else await api.changeLifecycle(user.id, input)
         const refreshed = await onChanged().catch(() => false)
         // The server confirmed the mutation; a subsequent read cannot undo it.
         setMutationState('succeeded')
@@ -1133,12 +1106,17 @@ export function UsersPanel({
         {
           key: 'roleSource',
           header: 'Role source',
-          render: (user: AccessUser) => roleSourceLabel(user.roleSource),
+          render: (user: AccessUser) =>
+            roleSourceLabel(user.assignments[0]?.source ?? null),
         },
         {
           key: 'deviceGroupScope',
           header: 'Scope',
-          render: (user: AccessUser) => deviceGroupScopeLabel(user),
+          render: (user: AccessUser) =>
+            deviceGroupScopeLabel(
+              user.assignments[0]?.scope,
+              user.deviceGroupScope,
+            ),
         },
         {
           key: 'state',
@@ -1187,7 +1165,7 @@ export function UsersPanel({
                         disabled={
                           mutationState === 'submitting' ||
                           policyUnavailable ||
-                          user.lifecycle.changeRoleOptions.length === 0
+                          !canEditRole(user)
                         }
                         value={roleOptionValue(user)}
                         onChange={(event) => {
@@ -1200,6 +1178,8 @@ export function UsersPanel({
                               setPending({
                                 userId: user.id,
                                 action: 'change-role',
+                                version: user.version,
+                                scope: user.assignments[0]?.scope ?? fleetScope,
                                 customRole,
                               })
                             return
@@ -1211,33 +1191,31 @@ export function UsersPanel({
                             setPending({
                               userId: user.id,
                               action: 'change-role',
+                              version: user.version,
+                              scope: isAdministrativeRole(nextRole)
+                                ? fleetScope
+                                : (user.assignments[0]?.scope ?? fleetScope),
                               role: nextRole,
                             })
                         }}
                       >
-                        {user.role === null ? (
-                          <NativeSelectOption key="no-role" value="" disabled>
-                            {roleLabel(null)}
-                          </NativeSelectOption>
-                        ) : null}
-                        {[
-                          ...(user.role === null ? [] : [user.role]),
-                          ...user.lifecycle.changeRoleOptions,
-                        ].map((role) => (
-                          <NativeSelectOption
-                            key={role}
-                            value={
-                              role === user.role ? roleOptionValue(user) : role
-                            }
-                          >
-                            {role === user.role
-                              ? userRoleLabel(user)
-                              : roleLabel(role)}
+                        <NativeSelectOption
+                          value={roleOptionValue(user)}
+                          disabled={!user.assignments.length}
+                        >
+                          {userRoleLabel(user)}
+                        </NativeSelectOption>
+                        {user.lifecycle.changeRoleOptions.map((role) => (
+                          <NativeSelectOption key={role} value={role}>
+                            {roleLabel(role)}
                           </NativeSelectOption>
                         ))}
                         {offersCustomRoles(user, customRoles)
                           ? customRoles
-                              .filter(({ id }) => id !== user.customRoleId)
+                              .filter(
+                                ({ id }) =>
+                                  id !== user.assignments[0]?.customRoleId,
+                              )
                               .map(({ id, name }) => (
                                 <NativeSelectOption
                                   key={id}
@@ -1269,21 +1247,23 @@ export function UsersPanel({
                     >
                       {user.state === 'active' ? 'Disable' : 'Reinstate'}
                     </Button>
-                    {api.setDeviceGroupScope !== undefined ? (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        aria-describedby={`owner-policy-${user.id}`}
-                        disabled={
-                          mutationState === 'submitting' ||
-                          policyUnavailable ||
-                          user.deviceGroupScopeEditable !== true
-                        }
-                        onClick={() => openScopeEditor(user)}
-                      >
-                        Scope
-                      </Button>
-                    ) : null}
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      aria-describedby={`owner-policy-${user.id}`}
+                      disabled={
+                        mutationState === 'submitting' ||
+                        policyUnavailable ||
+                        !canReadGroups ||
+                        !canEditScope(user)
+                      }
+                      onClick={() => {
+                        setScopeDialogError(null)
+                        setScopeUser(user)
+                      }}
+                    >
+                      Scope
+                    </Button>
                     {user.state === 'active' ? (
                       <Button
                         size="sm"
@@ -1314,11 +1294,15 @@ export function UsersPanel({
                       {user.ownerProtectionReasons.includes('last-native-owner')
                         ? 'This person holds the last native Owner sign-in path. '
                         : ''}
-                      {user.directoryManaged &&
-                      user.roleSource !== 'local' &&
-                      user.removedAt === null
-                        ? 'The directory can reinstate this person after a Disable. For a lasting suspension, disable their assignment at the identity provider. '
-                        : ''}
+                      {user.lifecycle.disable.reasons.includes(
+                        'directory-managed',
+                      ) && user.removedAt === null
+                        ? 'Manage this account and its group memberships at the identity provider. '
+                        : user.directoryManaged &&
+                            user.assignments[0]?.source !== 'local' &&
+                            user.removedAt === null
+                          ? 'The directory can reinstate this person after a Disable. For a lasting suspension, disable their assignment at the identity provider. '
+                          : ''}
                     </p>
                   </div>
                 ),
@@ -1327,12 +1311,11 @@ export function UsersPanel({
           : []),
       ] as const,
     [
-      api.setDeviceGroupScope,
+      canReadGroups,
       canMutate,
       customRoles,
       mutate,
       mutationState,
-      openScopeEditor,
       policyUnavailable,
     ],
   )
@@ -1474,7 +1457,7 @@ export function UsersPanel({
         blastRadius={
           pending?.action === 'remove'
             ? 'All current sessions and sign-in identities for this person.'
-            : `Every capability granted to this person changes to the ${pending?.action !== 'change-role' ? '' : 'customRole' in pending ? pending.customRole.name : roleLabel(pending.role)} role set.`
+            : `Every capability granted to this person changes to the ${pending?.action !== 'change-role' ? '' : 'customRole' in pending ? pending.customRole.name : roleLabel(pending.role)} role set. Scope: ${pending?.action === 'change-role' ? deviceGroupScopeLabel(pending.scope) : ''}.`
         }
         impact={
           pending?.action === 'remove'
@@ -1501,32 +1484,32 @@ export function UsersPanel({
           if (user && action?.action === 'remove')
             void mutate(user, { action: 'remove' })
           else if (user && action?.action === 'change-role')
-            void mutate(
-              user,
-              'customRole' in action
-                ? { action: 'change-role', customRoleId: action.customRole.id }
-                : { action: 'change-role', role: action.role },
-            )
+            void mutate(user, action)
         }}
-      />
-      <DeviceGroupScopeDialog
-        user={
-          scopeUserId === null
-            ? null
-            : (users.items.find((item) => item.id === scopeUserId) ?? null)
-        }
-        groups={scopeGroups}
-        groupsLoading={scopeGroupsLoading}
-        groupsError={scopeGroupsError}
-        onRetryGroups={loadScopeGroups}
-        submitting={mutationState === 'submitting'}
-        error={scopeDialogError}
-        onClose={() => {
-          setScopeUserId(null)
-          setScopeDialogError(null)
-        }}
-        onSave={saveDeviceGroupScope}
-      />
+      >
+        {pending?.action === 'change-role' &&
+        canReadGroups &&
+        !('role' in pending && isAdministrativeRole(pending.role)) ? (
+          <ScopeFields
+            scope={pending.scope}
+            disabled={policyUnavailable || mutationState === 'submitting'}
+            onChange={(scope) => setPending({ ...pending, scope })}
+          />
+        ) : null}
+      </ConfirmWithBlastRadius>
+      {scopeUser && (
+        <DeviceGroupScopeDialog
+          key={scopeUser.id}
+          user={scopeUser}
+          submitting={mutationState === 'submitting'}
+          error={scopeDialogError}
+          onClose={() => {
+            setScopeUser(null)
+            setScopeDialogError(null)
+          }}
+          onSave={saveDeviceGroupScope}
+        />
+      )}
     </div>
   )
 }
@@ -1619,7 +1602,7 @@ function mutationErrorMessage(error: unknown, action: string): string {
   return `The console could not ${action}.${cause} No access changes were confirmed.`
 }
 
-function roleLabel(role: AccessUser['role']): string {
+function roleLabel(role: HumanRole | null): string {
   if (role === null) return 'No role'
   return role[0].toUpperCase() + role.slice(1)
 }
@@ -1630,9 +1613,29 @@ function customRoleOptionValue(id: string): string {
 
 /** The role picker value of a person's current role. */
 function roleOptionValue(user: AccessUser): string {
-  if (user.customRoleId !== null)
-    return customRoleOptionValue(user.customRoleId)
-  return user.role ?? ''
+  const assignment = user.assignments[0]
+  if (assignment?.customRoleId)
+    return customRoleOptionValue(assignment.customRoleId)
+  return assignment?.role ?? ''
+}
+
+function canEditRole(user: AccessUser): boolean {
+  const source = user.assignments[0]?.source
+  return (
+    source !== 'scim' &&
+    source !== 'emergency' &&
+    user.lifecycle.changeRoleOptions.length > 0
+  )
+}
+
+function canEditScope(user: AccessUser): boolean {
+  const assignment = user.assignments[0]
+  return (
+    !!assignment &&
+    !isAdministrativeRole(assignment.role ?? 'custom') &&
+    canEditRole(user) &&
+    user.deviceGroupScopeEditable === true
+  )
 }
 
 /**
@@ -1646,7 +1649,7 @@ export function offersCustomRoles(
 ): boolean {
   return (
     customRoles.length > 0 &&
-    user.lifecycle.changeRoleOptions.length > 0 &&
+    canEditRole(user) &&
     !user.directoryManaged &&
     user.state === 'active' &&
     user.removedAt === null
@@ -1655,8 +1658,10 @@ export function offersCustomRoles(
 
 /** A person's role as shown: a custom role is named, never labelled "Custom". */
 function userRoleLabel(user: AccessUser): string {
-  if (user.role === 'custom') return user.customRoleName ?? 'Custom role'
-  return roleLabel(user.role)
+  const assignment = user.assignments[0]
+  if (assignment?.customRoleId)
+    return user.customRoleName ?? assignment.customRoleId
+  return roleLabel(assignment?.role ?? null)
 }
 
 const roleSourceLabels = {
@@ -1666,7 +1671,7 @@ const roleSourceLabels = {
   emergency: 'Emergency Owner',
 } as const
 
-function roleSourceLabel(source: AccessUser['roleSource']): string {
+function roleSourceLabel(source: RoleAssignment['source']): string {
   return source === null ? 'Not recorded' : roleSourceLabels[source]
 }
 

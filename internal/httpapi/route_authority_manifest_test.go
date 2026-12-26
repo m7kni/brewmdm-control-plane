@@ -348,23 +348,7 @@ func (manifestAccessLifecycleService) SetNativeDisplayName(context.Context, auth
 	panic("manifest placeholder is never called")
 }
 
-func (manifestAccessLifecycleService) SetDeviceGroupScope(context.Context, auth.Session, string, []string) error {
-	panic("manifest placeholder is never called")
-}
-
 func (manifestAccessLifecycleService) Preassign(context.Context, auth.Session, access.PreassignRequest) (access.PreassignResult, error) {
-	panic("manifest placeholder is never called")
-}
-
-func (manifestAccessLifecycleService) ReadUpgradePlan(context.Context, auth.Session) (access.UpgradePlanView, error) {
-	panic("manifest placeholder is never called")
-}
-
-func (manifestAccessLifecycleService) ConfirmUpgradePlan(context.Context, auth.Session, access.ConfirmUpgradePlanRequest) (access.UpgradePlanView, error) {
-	panic("manifest placeholder is never called")
-}
-
-func (manifestAccessLifecycleService) ReplaceLimitedAdmin(context.Context, auth.Session, access.ReplaceLimitedAdminRequest) (access.UpgradePlanView, error) {
 	panic("manifest placeholder is never called")
 }
 

@@ -448,7 +448,8 @@ func seedRuntimePolicyOwner(ctx context.Context, t *testing.T, harness *testdb.H
 	}
 	// Separate statements: the sessions trigger needs the user row visible, and
 	// an unreferenced data-modifying CTE may run after the main insert.
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id, role, state) VALUES ($1, $2, 'active')`, userID, role); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, userID, role); err != nil {
 		t.Fatalf("seed runtime policy owner: %v", err)
 	}
 	testdb.SeedStartupBoundIdentity(ctx, t, harness.ApplicationPool(), identityID, userID)

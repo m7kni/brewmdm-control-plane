@@ -50,8 +50,19 @@ func provePersonalisedMDMProfileDispatchDownload(t *testing.T, enrolment uuid.UU
 	manager, err := brewcrypto.NewInstanceDEKManager(instance, brewcrypto.NewEnvelopeStore(pool), keys, rand.Reader)
 	must(err)
 	admin, auditor, scoped := uuid.New(), uuid.New(), uuid.New()
-	exec(`INSERT INTO users(id,role,state) VALUES($1,'admin','active'),($2,'auditor','active'),($3,'admin','active')`, admin, auditor, scoped)
-	exec(`INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,clock_timestamp())`, scoped, admin)
+	exec(insertFixtureAssignment, admin, "admin")
+	exec(insertFixtureAssignment, auditor, "auditor")
+	// Admin is fleet-only. Keep both download capabilities on a custom
+	// assignment so only its empty limit excludes this device.
+	exec(`INSERT INTO users(id,state) VALUES ($1,'active')`, scoped)
+	exec(`WITH reader AS (
+		INSERT INTO custom_roles(id,name,revision,created_by_user_id,created_at,updated_by_user_id,updated_at)
+		VALUES (gen_random_uuid(),'Fixture profile reader',1,$2,now(),$2,now()) RETURNING id
+	), capabilities AS (
+		INSERT INTO custom_role_capabilities(role_id,capability)
+		SELECT id,unnest(ARRAY['fleet.read','operations.read','device-secrets.reveal']) FROM reader
+	) INSERT INTO access_assignments(user_id,role,role_source,custom_role_id,limited,set_by_user_id,set_at)
+	SELECT $1,'custom','local',id,true,$2,now() FROM reader`, scoped, admin)
 	seedSession := func(user uuid.UUID) (uuid.UUID, auth.SessionCredentials) {
 		t.Helper()
 		id := uuid.New()

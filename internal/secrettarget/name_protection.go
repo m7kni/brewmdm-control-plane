@@ -97,15 +97,16 @@ func (before NameProtection) closeRenames(ctx context.Context, tx pgx.Tx, actor 
 	}
 
 	// Only the device-channel iPhone and iPad Settings operation is
-	// delegated. Scope assignments exclude Owners. Recheck the person's
-	// current grant once, independent of the session used to enqueue.
-	var mobileAllowed bool
+	// delegated. Qualify once, then check coverage per queued enrolment.
+	var mobileAssignments []uuid.UUID
 	if subject != uuid.Nil {
-		err := auth.RequireActiveUserCapability(ctx, tx, subject, authz.MDMRemoteOperations)
+		principal, err := auth.ResolveActiveUserPrincipal(ctx, tx, subject, auth.LockShare)
+		if err == nil {
+			mobileAssignments, err = auth.QualifyForList(ctx, tx, auth.Actor{Principal: principal}, auth.OperationFor("settings.rename", authz.MDMRemoteOperations))
+		}
 		if err != nil && !errors.Is(err, auth.ErrSessionUnavailable) {
 			return err
 		}
-		mobileAllowed = err == nil
 	}
 
 	// A poll locks the same row before claiming it. Leave every offered
@@ -123,12 +124,13 @@ func (before NameProtection) closeRenames(ctx context.Context, tx pgx.Tx, actor 
  AND target.enrolment_id=q.enrolment_id
  AND q.state='queued' AND q.attempts=0 AND q.sent_at IS NULL
  AND (NOT EXISTS (
-   SELECT FROM users u WHERE u.id=r.actor_user_id AND u.state='active' AND u.removed_at IS NULL)
-   OR (device_scope_restricts(r.actor_user_id) AND
+   SELECT FROM users u JOIN access_assignments a ON a.user_id=u.id
+   WHERE u.id=r.actor_user_id AND u.state='active' AND u.removed_at IS NULL HAVING count(*)=1)
+   OR (EXISTS (SELECT FROM access_assignments a WHERE a.user_id=r.actor_user_id AND a.limited) AND
      CASE WHEN target.operating_system='macOS' THEN $4::boolean ELSE $5::boolean END)
-   OR (r.actor_user_id=$3 AND (NOT $6::boolean OR target.operating_system IS DISTINCT FROM 'iOS'
-     OR NOT device_scope_admits_enrolment(r.actor_user_id,q.enrolment_id))))
- RETURNING q.id,q.enrolment_id`, at, activated, subject, nameRestricted(after.inputs, true), nameRestricted(after.inputs, false), mobileAllowed)
+   OR (r.actor_user_id=$3 AND (target.operating_system IS DISTINCT FROM 'iOS'
+     OR NOT access_enrolment(r.actor_user_id,$6::uuid[],false,NULL,q.enrolment_id))))
+ RETURNING q.id,q.enrolment_id`, at, activated, subject, nameRestricted(after.inputs, true), nameRestricted(after.inputs, false), mobileAssignments)
 	if err != nil {
 		return err
 	}

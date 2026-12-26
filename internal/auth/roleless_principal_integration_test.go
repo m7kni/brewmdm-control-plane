@@ -63,7 +63,15 @@ func TestRolelessUserResolvesToNoPrincipalAndNoBrowserSession(t *testing.T) {
 		}
 	}
 	read("user with a role", nil)
-	if _, err := harness.ApplicationPool().Exec(ctx, `UPDATE users SET role = NULL WHERE id = $1`, userID); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO access_assignments(user_id,role,limited) VALUES($1,'operator',true)`, userID); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range resolveEveryWay(ctx, t, harness, userID, sessionID) {
+		if !errors.Is(r.err, ErrSessionUnavailable) || len(r.principal.Assignments) != 0 {
+			t.Fatalf("%s accepted multiple stored roles: %+v, %v", r.label, r.principal, r.err)
+		}
+	}
+	if _, err := harness.ApplicationPool().Exec(ctx, `DELETE FROM access_assignments WHERE user_id = $1`, userID); err != nil {
 		t.Fatal(err)
 	}
 	read("user with no role", ErrSessionUnavailable)

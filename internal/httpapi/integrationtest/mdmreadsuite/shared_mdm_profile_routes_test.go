@@ -21,7 +21,8 @@ func productionSystemExtensionsEditorRouter(t *testing.T, role string) (http.Han
 	ctx := context.Background()
 	user, session := uuid.New(), uuid.New()
 	token, csrf := bytes.Repeat([]byte{0x41}, 32), bytes.Repeat([]byte{0x42}, 32)
-	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,$2,'active')`, user, role); err != nil {
+	if _, err := h.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, user, role); err != nil {
 		t.Fatal(err)
 	}
 	tokenDigest, csrfDigest := profileRemovalHTTPDigest("brewmdm.session-token/v1", token), profileRemovalHTTPDigest("brewmdm.session-csrf/v1", csrf)

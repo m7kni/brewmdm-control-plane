@@ -1103,17 +1103,14 @@ func revokeMintedTokens(ctx context.Context, tx pgx.Tx, by revoker, minterID uui
 		return nil
 	}
 	limited := false
-	if remaining != "" && !authz.IsStructuralOwner(remaining) {
-		restricted, scopeErr := auth.AccessRestricted(ctx, tx, auth.Actor{
-			Principal: auth.Principal{
-				UserID:      minterID,
-				Assignments: []auth.Assignment{{ID: minterID, Role: remaining}},
-			},
-		}, []uuid.UUID{minterID})
-		if scopeErr != nil {
-			return fmt.Errorf("%w: read minter scope: %w", ErrUnavailable, scopeErr)
+	if remaining != "" {
+		// The proposed preset may differ from the stored role. The caller
+		// must persist any scope change first, under the minter's user lock.
+		if err := tx.QueryRow(ctx, `SELECT count(*)<>1 OR COALESCE(bool_or(a.limited),true)
+ FROM access_assignments a JOIN users u ON u.id=a.user_id
+ WHERE a.user_id=$1 AND u.state='active' AND u.removed_at IS NULL`, minterID).Scan(&limited); err != nil {
+			return fmt.Errorf("%w: read minter scope: %w", ErrUnavailable, err)
 		}
-		limited = restricted
 	}
 	return revokeTokensUnless(ctx, tx, by, ids, now, func(scopes []Scope) (bool, error) {
 		return remaining != "" && !limited && roleRetainsScopes(remaining, scopes), nil
@@ -1168,9 +1165,8 @@ func principalRetainsScopesInTx(ctx context.Context, tx pgx.Tx, principal auth.P
 		if slices.Contains(scopes, AgentEnrolmentProfiles) {
 			presets = authz.StructuralOwnerPresets()
 		}
-		// Retention needs one eligible assignment with every grant, not
-		// fleet-wide access. Each agent operation checks its actual targets
-		// against the issuer's current device groups.
+		// The eligible presets are fleet-wide. Losing either an optional
+		// capability or eligibility itself ends the entire credential.
 		return principal.HasPreset(presets, caps...), nil
 	}
 	if hasReadScope(scopes) {
@@ -1204,86 +1200,26 @@ func principalRetainsScopesInTx(ctx context.Context, tx pgx.Tx, principal auth.P
 	return decision.Result == auth.Permit, nil
 }
 
-// assignmentsRetainScopes evaluates whether the issuer's remaining assignments
-// still satisfy every scope on a token, keeping agent, fleet-configuration and
-// legacy read eligibility distinct.
-func assignmentsRetainScopes(assignments []auth.Assignment, scopes []Scope) bool {
-	if len(assignments) == 0 || len(scopes) == 0 {
-		return false
-	}
-	if slices.Contains(scopes, AgentOperations) {
-		needsStructuralOwner := slices.Contains(scopes, AgentEnrolmentProfiles)
-		for _, assignment := range assignments {
-			if assignment.ID == uuid.Nil || assignment.Limited || !authz.CanIssueAgentGrant(assignment.Role) {
-				continue
-			}
-			if needsStructuralOwner && !authz.IsStructuralOwner(assignment.Role) {
-				continue
-			}
-			allHeld := true
-			for _, scope := range scopes {
-				capability, ok := CapabilityForScope(scope)
-				if !ok || !assignment.Capabilities.Has(capability) {
-					allHeld = false
-					break
-				}
-			}
-			if allHeld {
-				return true
-			}
-		}
-		return false
-	}
-	if hasReadScope(scopes) {
-		for _, scope := range scopes {
-			capability, ok := CapabilityForScope(scope)
-			if !ok {
-				return false
-			}
-			covered := false
-			for _, assignment := range assignments {
-				if assignment.ID != uuid.Nil && !assignment.Limited && assignment.Capabilities.Has(capability) {
-					covered = true
-					break
-				}
-			}
-			if !covered {
-				return false
-			}
-		}
-		return true
-	}
-	// Fleet configuration tokens require one complete fleet-wide assignment.
-	for _, assignment := range assignments {
-		if assignment.ID == uuid.Nil || assignment.Limited {
-			continue
-		}
-		allHeld := true
-		for _, scope := range scopes {
-			capability, ok := CapabilityForScope(scope)
-			if !ok || !assignment.Capabilities.Has(capability) {
-				allHeld = false
-				break
-			}
-		}
-		if allHeld {
-			return true
-		}
-	}
-	return false
-}
-
+// roleRetainsScopes checks the proposed preset, not the current role. The
+// caller separately checks for exactly one unrestricted stored assignment.
 func roleRetainsScopes(role authz.Role, scopes []Scope) bool {
-	// This is prospective policy input: SCIM callers may not have persisted
-	// the new role yet. Never substitute the minter's current database role.
-	if !authz.ValidRole(role) {
+	if !authz.ValidRole(role) || len(scopes) == 0 {
 		return false
 	}
-	return assignmentsRetainScopes([]auth.Assignment{{
-		ID:           uuid.Max,
-		Role:         role,
-		Capabilities: authz.Preset(role),
-	}}, scopes)
+	if slices.Contains(scopes, AgentOperations) && !authz.CanIssueAgentGrant(role) {
+		return false
+	}
+	if slices.Contains(scopes, AgentEnrolmentProfiles) && !authz.IsStructuralOwner(role) {
+		return false
+	}
+	held := authz.Preset(role)
+	for _, scope := range scopes {
+		capability, ok := CapabilityForScope(scope)
+		if !ok || !held.Has(capability) {
+			return false
+		}
+	}
+	return true
 }
 
 // tokenUseFailure preserves concurrent-write aborts across the authority seam.

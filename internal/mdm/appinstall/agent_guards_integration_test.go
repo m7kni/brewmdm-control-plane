@@ -43,7 +43,7 @@ func TestAgentPackageAuthorityAndReadinessFailClosed(t *testing.T) {
 		// Package delivery is routine (#1550): the refused session has idled out.
 		{"idled-out session", `UPDATE sessions SET fresh_at=clock_timestamp()-interval '1 day', idle_expires_at=clock_timestamp()-interval '1 second'`, appinstall.ErrForbidden},
 		{"disabled identity", `UPDATE oidc_identities SET state='disabled',disabled_at=clock_timestamp()`, appinstall.ErrForbidden},
-		{"non-operator", `UPDATE users SET role='auditor'`, appinstall.ErrForbidden},
+		{"non-operator", `UPDATE access_assignments SET role='auditor'`, appinstall.ErrForbidden},
 		{"issued rights absent", `DELETE FROM mdm_issued_access_rights`, appinstall.ErrNotFound},
 		{"issued rights insufficient", `UPDATE mdm_issued_access_rights SET rights_mask=0`, appinstall.ErrForbidden},
 		{"supervision unknown", `UPDATE mdm_enrolments SET supervised=NULL`, appinstall.ErrInvalidDelivery},

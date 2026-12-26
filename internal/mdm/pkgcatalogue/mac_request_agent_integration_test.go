@@ -17,6 +17,10 @@ import (
 
 const authorityEnded = "credential-ended"
 
+// Assignment writers lock the subject's account before changing the role.
+const demotePackageIssuer = `UPDATE access_assignments SET role='operator' WHERE user_id=(
+ SELECT u.id FROM users u JOIN api_tokens t ON t.created_by_user_id=u.id WHERE t.id=$1 FOR UPDATE OF u)`
+
 // A package that waits for a script is deferred work. An agent's install, and a request
 // an agent approved, send it only while the credential and its issuer still qualify.
 func TestAgentPackageNeedsItsCredentialWhenItsScriptPasses(t *testing.T) {
@@ -49,11 +53,11 @@ func TestAgentPackageNeedsItsCredentialWhenItsScriptPasses(t *testing.T) {
 	}{
 		{"install, revoked token", install, revokeAgent, authorityEnded, 0},
 		{"install, expired token", install, expireAgent, authorityEnded, 0},
-		{"install, demoted issuer", install, demoteIssuer, authorityEnded, 0},
+		{"install, demoted issuer", install, demotePackageIssuer, authorityEnded, 0},
 		{"install, valid token", install, "", pkgcatalogue.MacRequestPackageSent, 1},
 		{"approval, revoked token", approve, revokeAgent, authorityEnded, 0},
 		{"approval, expired token", approve, expireAgent, authorityEnded, 0},
-		{"approval, demoted issuer", approve, demoteIssuer, authorityEnded, 0},
+		{"approval, demoted issuer", approve, demotePackageIssuer, authorityEnded, 0},
 		{"approval, valid token", approve, "", pkgcatalogue.MacRequestPackageSent, 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -175,7 +179,7 @@ func (f packageScripts) collectDuring(t *testing.T, change string, ids ...uuid.U
 func TestRevocationFollowsAnAgentScriptBeingSigned(t *testing.T) {
 	t.Parallel()
 	for name, ask := range agentScriptAsks {
-		for lost, change := range map[string]string{"revoked token": revokeAgent, "demoted issuer": demoteIssuer} {
+		for lost, change := range map[string]string{"revoked token": revokeAgent, "demoted issuer": demotePackageIssuer} {
 			t.Run(name+", "+lost, func(t *testing.T) {
 				t.Parallel()
 				f := newPackageScripts(t)
@@ -196,7 +200,7 @@ func TestRevocationFollowsAnAgentScriptBeingSigned(t *testing.T) {
 // decided, and never leaves if it commits.
 func TestRevocationUnderWayHoldsBackTheAgentScript(t *testing.T) {
 	t.Parallel()
-	for name, change := range map[string]string{"revoked token": revokeAgent, "demoted issuer": demoteIssuer} {
+	for name, change := range map[string]string{"revoked token": revokeAgent, "demoted issuer": demotePackageIssuer} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f := newPackageScripts(t)
@@ -266,7 +270,7 @@ func TestSignerHoldsRequesterForAPersonsAsk(t *testing.T) {
 	if _, err := f.install(t, "fixture-person-script"); err != nil {
 		t.Fatal(err)
 	}
-	if given, waited := f.collectDuring(t, `UPDATE users SET role='operator' WHERE id=$1`, uuid.MustParse(f.owner.UserID)); given != 1 || waited != 1 {
+	if given, waited := f.collectDuring(t, `UPDATE access_assignments SET role='operator' WHERE user_id=(SELECT id FROM users WHERE id=$1 FOR UPDATE)`, uuid.MustParse(f.owner.UserID)); given != 1 || waited != 1 {
 		t.Fatalf("%d scripts given while %d changes waited, want 1 and 1", given, waited)
 	}
 }

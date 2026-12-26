@@ -66,7 +66,7 @@ func TestMDMMaintenanceIOSSecurityInfoReachesPasscodePosture(t *testing.T) {
 	seed("macos", "Mac", "device", true, false, true, &security)
 
 	user, session := uuid.New(), uuid.New()
-	exec(`INSERT INTO users(id,role,state) VALUES ($1,'operator','active')`, user)
+	exec(insertFixtureAssignment, user, "operator")
 	exec(`INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,idle_expires_at,absolute_expires_at)
  VALUES ($1,$2,'general',sha256($3),sha256($4),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 hours')`,
 		session, user, []byte(session.String()), []byte(user.String()))

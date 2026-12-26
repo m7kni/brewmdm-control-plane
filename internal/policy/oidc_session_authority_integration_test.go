@@ -40,7 +40,7 @@ func TestActivateUnderOIDCSessionAuthority(t *testing.T) {
 	if receipt, err := service.Activate(background, testActivationRequest(t, owner, 0, "oidc-owner", input)); err != nil || receipt.Revision != 1 || receipt.ActivatedByOwnerUserID != owner.userID {
 		t.Fatalf("OIDC Owner = %#v, %v", receipt, err)
 	}
-	exec(`UPDATE users SET role = 'admin' WHERE id = $1`, owner.userID)
+	exec(`UPDATE access_assignments SET role = 'admin' WHERE user_id = $1`, owner.userID)
 	if _, err := service.Activate(background, testActivationRequest(t, owner, 1, "oidc-admin", input)); !errors.Is(err, ErrActivationForbidden) {
 		t.Fatalf("OIDC Admin = %v, want forbidden", err)
 	}
@@ -84,7 +84,7 @@ func TestPublishForFleetApplyTxUnderOIDCSessionAuthority(t *testing.T) {
 		{`UPDATE oidc_identities SET state = 'disabled', disabled_at = clock_timestamp()`, `UPDATE oidc_identities SET state = 'active', disabled_at = NULL`},
 		{`UPDATE oidc_connections SET state = 'disabled', disabled_at = clock_timestamp()`, `UPDATE oidc_connections SET state = 'active', disabled_at = NULL`},
 		{`UPDATE oidc_connections SET trust_digest = NULL`, `UPDATE oidc_connections SET trust_digest = sha256('trust')`},
-		{`UPDATE users SET role = 'admin' WHERE role = 'owner'`, `UPDATE users SET role = 'owner' WHERE role = 'admin'`},
+		{`UPDATE access_assignments SET role = 'admin' WHERE role = 'owner'`, `UPDATE access_assignments SET role = 'owner' WHERE role = 'admin'`},
 	} {
 		exec(change[0])
 		if err := publish(background, token, owner.userID, change[0]); !errors.Is(err, ErrActivationForbidden) {

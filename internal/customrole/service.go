@@ -331,7 +331,8 @@ func lockLiveRole(ctx context.Context, tx pgx.Tx, id uuid.UUID, expected int64, 
 // the shared advisory lock serialises authority-bearing reference producers.
 func requireUnreferenced(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
 	var blocked bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE custom_role_id=$1 AND removed_at IS NULL)`, id).Scan(&blocked); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM access_assignments WHERE custom_role_id=$1)
+ OR EXISTS (SELECT FROM scim_group_role_mappings WHERE custom_role_id=$1)`, id).Scan(&blocked); err != nil {
 		return err
 	}
 	if blocked {

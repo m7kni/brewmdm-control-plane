@@ -38,7 +38,7 @@ func TestAccessPreassignRouteRequiresAnElevatedOwnerAndBindsTheActiveConnection(
 	seed := func(role string, elevated bool) (string, preassignSession) {
 		t.Helper()
 		userID, sessionID := uuid.NewString(), uuid.NewString()
-		if _, err := pool.Exec(ctx, `INSERT INTO users (id, role, state) VALUES ($1, $2, 'active')`, userID, role); err != nil {
+		if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id) INSERT INTO access_assignments(user_id,limited,role) SELECT id,false,$2 FROM person`, userID, role); err != nil {
 			t.Fatal(err)
 		}
 		tokenSeed, csrfSeed := sha256.Sum256([]byte("token:"+sessionID)), sha256.Sum256([]byte("csrf:"+sessionID))
@@ -120,7 +120,7 @@ func TestAccessPreassignRouteRequiresAnElevatedOwnerAndBindsTheActiveConnection(
 		}
 		return n
 	}
-	const assign = `{"subject":"route-subject","role":"auditor"}`
+	const assign = `{"scope":{"kind":"fleet"},"subject":"route-subject","role":"auditor"}`
 	users := count(`SELECT count(*) FROM users`)
 
 	for name, call := range map[string]struct {
@@ -133,13 +133,15 @@ func TestAccessPreassignRouteRequiresAnElevatedOwnerAndBindsTheActiveConnection(
 		"operator":            {&operator, assign, "", 403},
 		"aged proof":          {&aged, assign, "", 403},
 		"foreign origin":      {&owner, assign, "https://elsewhere.example.test", 400},
-		"owner role":          {&owner, `{"subject":"x","role":"owner"}`, "", 400},
-		"unknown role":        {&owner, `{"subject":"x","role":"superuser"}`, "", 400},
-		"both role kinds":     {&owner, `{"subject":"x","role":"auditor","customRoleId":"` + uuid.NewString() + `"}`, "", 400},
-		"neither role kind":   {&owner, `{"subject":"x"}`, "", 400},
-		"empty subject":       {&owner, `{"subject":"","role":"auditor"}`, "", 400},
-		"malformed custom id": {&owner, `{"subject":"x","customRoleId":"nope"}`, "", 400},
-		"unknown field":       {&owner, `{"subject":"x","role":"auditor","issuer":"https://other.example.test"}`, "", 400},
+		"missing scope":       {&owner, `{"subject":"x","role":"auditor"}`, "", 400},
+		"invalid group list":  {&owner, `{"scope":{"kind":"groups","deviceGroupIds":null},"subject":"x","role":"auditor"}`, "", 400},
+		"owner role":          {&owner, `{"scope":{"kind":"fleet"},"subject":"x","role":"owner"}`, "", 400},
+		"unknown role":        {&owner, `{"scope":{"kind":"fleet"},"subject":"x","role":"superuser"}`, "", 400},
+		"both role kinds":     {&owner, `{"scope":{"kind":"fleet"},"subject":"x","role":"auditor","customRoleId":"` + uuid.NewString() + `"}`, "", 400},
+		"neither role kind":   {&owner, `{"scope":{"kind":"fleet"},"subject":"x"}`, "", 400},
+		"empty subject":       {&owner, `{"scope":{"kind":"fleet"},"subject":"","role":"auditor"}`, "", 400},
+		"malformed custom id": {&owner, `{"scope":{"kind":"fleet"},"subject":"x","customRoleId":"nope"}`, "", 400},
+		"unknown field":       {&owner, `{"scope":{"kind":"fleet"},"subject":"x","role":"auditor","issuer":"https://other.example.test"}`, "", 400},
 		"trailing content":    {&owner, assign + `{}`, "", 400},
 		"no body":             {&owner, "", "", 400},
 	} {
@@ -156,7 +158,7 @@ func TestAccessPreassignRouteRequiresAnElevatedOwnerAndBindsTheActiveConnection(
 		t.Fatalf("assign = %d %q", created.Code, created.Body.String())
 	}
 	var userID string
-	if err := pool.QueryRow(ctx, `SELECT u.id::text FROM users u JOIN oidc_identities i ON i.user_id = u.id JOIN oidc_connections c ON c.id = i.connection_id AND c.issuer = i.issuer AND c.state = 'active' WHERE i.subject = 'route-subject' AND u.role = 'auditor' AND u.role_source = 'local'`).Scan(&userID); err != nil {
+	if err := pool.QueryRow(ctx, `SELECT u.id::text FROM users u JOIN access_assignments a ON a.user_id=u.id JOIN oidc_identities i ON i.user_id = u.id JOIN oidc_connections c ON c.id = i.connection_id AND c.issuer = i.issuer AND c.state = 'active' WHERE i.subject = 'route-subject' AND a.role = 'auditor' AND a.role_source = 'local'`).Scan(&userID); err != nil {
 		t.Fatalf("the bound user is not on the active connection with local provenance: %v", err)
 	}
 	if got := strings.TrimSpace(created.Body.String()); got != `{"customRoleId":null,"role":"auditor","roleSource":"local","userId":"`+userID+`"}` {
@@ -175,7 +177,7 @@ func TestAccessPreassignRouteRequiresAnElevatedOwnerAndBindsTheActiveConnection(
 	if repeat := post(&owner, assign, ""); repeat.Code != http.StatusOK || !strings.Contains(repeat.Body.String(), userID) {
 		t.Fatalf("identical repeat = %d %q, want 200 and the existing user", repeat.Code, repeat.Body.String())
 	}
-	if conflict := post(&owner, `{"subject":"route-subject","role":"operator"}`, ""); conflict.Code != http.StatusConflict || !strings.Contains(conflict.Body.String(), "access-lifecycle-conflict") {
+	if conflict := post(&owner, `{"scope":{"kind":"fleet"},"subject":"route-subject","role":"operator"}`, ""); conflict.Code != http.StatusConflict || !strings.Contains(conflict.Body.String(), "access-lifecycle-conflict") {
 		t.Fatalf("conflicting role = %d %q, want 409", conflict.Code, conflict.Body.String())
 	}
 	if count(`SELECT count(*) FROM users`) != users+1 || count(`SELECT count(*) FROM audit_events WHERE event_type = 'user.preassigned'`) != 1 {
@@ -189,15 +191,15 @@ func TestAccessPreassignRouteRequiresAnElevatedOwnerAndBindsTheActiveConnection(
 	}
 
 	const email = "route.pending@fixture.example.test"
-	const assignEmail = `{"email":"` + email + `","role":"operator"}`
+	const assignEmail = `{"scope":{"kind":"fleet"},"email":"` + email + `","role":"operator"}`
 	if pending := post(&owner, assignEmail, ""); pending.Code != http.StatusCreated || strings.Contains(pending.Body.String(), email) {
 		t.Fatalf("email assignment = %d, want 201 without echoing the address", pending.Code)
 	}
 	for _, body := range []string{
-		`{"email":"` + email + `","subject":"other","role":"operator"}`,
-		`{"email":"` + email + `","email":"other@fixture.example.test","role":"operator"}`,
-		`{"email":"` + email + `","role":"owner"}`,
-		`{"email":"not an address","role":"operator"}`,
+		`{"scope":{"kind":"fleet"},"email":"` + email + `","subject":"other","role":"operator"}`,
+		`{"scope":{"kind":"fleet"},"email":"` + email + `","email":"other@fixture.example.test","role":"operator"}`,
+		`{"scope":{"kind":"fleet"},"email":"` + email + `","role":"owner"}`,
+		`{"scope":{"kind":"fleet"},"email":"not an address","role":"operator"}`,
 	} {
 		if refused := post(&owner, body, ""); refused.Code != http.StatusBadRequest {
 			t.Fatalf("invalid email selector or role = %d, want 400", refused.Code)

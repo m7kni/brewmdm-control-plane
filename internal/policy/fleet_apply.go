@@ -88,8 +88,12 @@ func lockFleetApplyAuthority(ctx context.Context, tx pgx.Tx, queries *policydb.Q
 	if err != nil {
 		return uuid.Nil, publishFailure(err)
 	}
+	// Serialise with lifecycle changes before reading the current assignment.
+	err = tx.QueryRow(ctx, `SELECT id FROM users WHERE id=$1 AND state='active' AND removed_at IS NULL FOR UPDATE`, minter).Scan(&locked)
 	var role string
-	err = tx.QueryRow(ctx, `SELECT role FROM users WHERE id=$1 AND state='active' AND role IS NOT NULL FOR UPDATE`, minter).Scan(&role)
+	if err == nil {
+		err = tx.QueryRow(ctx, `SELECT role FROM access_assignments WHERE user_id=$1 FOR UPDATE`, minter).Scan(&role)
+	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return uuid.Nil, ErrActivationForbidden
 	}

@@ -366,6 +366,20 @@ func TestManagedScriptOperatorRunsOnlyApprovedOverHTTP(t *testing.T) {
 	refused(http.StatusNotFound, http.MethodPost, path+"/runs", scriptRoleRun(2, device))
 }
 
+func (f *scriptRoleFixture) promote(actor auth.Session, user string) error {
+	pool := f.harness.ApplicationPool()
+	var projection access.AssignmentProjection
+	if err := pgx.BeginTxFunc(f.ctx, pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		var err error
+		projection, err = access.ReadAssignments(f.ctx, tx, user)
+		return err
+	}); err != nil {
+		return err
+	}
+	_, err := access.NewService(pool, audit.NewPostgresAppender()).SetAssignments(f.ctx, actor, user, access.AssignmentSet{ExpectedVersion: projection.Version, Assignments: []access.RoleChoice{{Role: authz.Admin, Scope: access.Scope{Kind: "fleet"}}}})
+	return err
+}
+
 // What allowed a request is settled when it is made. An Operator who becomes an
 // Admin has not approved the run that they queued before. The run that they
 // queue as an Admin is their own approval, and stays.
@@ -379,8 +393,7 @@ func TestPromotionDoesNotKeepARunAfterWithdrawal(t *testing.T) {
 	f.want(http.StatusOK, owner, http.MethodPut, path+"/assignments", scriptRoleApproval(f.group(owner, "Promotion group", relied), 1))
 	f.want(http.StatusCreated, person, http.MethodPost, path+"/runs", scriptRoleRun(1, relied))
 
-	people := access.NewService(f.harness.ApplicationPool(), audit.NewPostgresAppender())
-	if err := people.Mutate(f.ctx, owner.session, person.session.UserID, access.ChangeRole, authz.Admin); err != nil {
+	if err := f.promote(owner.session, person.session.UserID); err != nil {
 		t.Fatal(err)
 	}
 	f.want(http.StatusCreated, person, http.MethodPost, path+"/runs", scriptRoleRun(1, own))
@@ -435,8 +448,7 @@ func TestPromotionDuringWithdrawalDoesNotKeepARun(t *testing.T) {
 
 	var promoted error
 	trace := &afterOpenRunsRead{call: func() {
-		people := access.NewService(f.harness.ApplicationPool(), audit.NewPostgresAppender())
-		promoted = people.Mutate(f.ctx, promoter.session, person.session.UserID, access.ChangeRole, authz.Admin)
+		promoted = f.promote(promoter.session, person.session.UserID)
 	}}
 	config := f.harness.ApplicationPool().Config()
 	config.ConnConfig.Tracer = trace
@@ -476,10 +488,10 @@ func TestManagedScriptScopedOperatorAndAuditorOverHTTP(t *testing.T) {
 	path := scriptRoleLibrary + "/" + script
 	f.want(http.StatusOK, owner, http.MethodPut, path+"/assignments", scriptRoleApproval(group, 1))
 	if err := pgx.BeginFunc(f.ctx, f.harness.MigrationPool(), func(tx pgx.Tx) error {
-		if _, err := tx.Exec(f.ctx, `INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,clock_timestamp())`, operator.session.UserID, owner.session.UserID); err != nil {
+		if _, err := tx.Exec(f.ctx, `UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=clock_timestamp() WHERE user_id=$1`, operator.session.UserID, owner.session.UserID); err != nil {
 			return err
 		}
-		_, err := tx.Exec(f.ctx, `INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, operator.session.UserID, group)
+		_, err := tx.Exec(f.ctx, `INSERT INTO access_assignment_groups(assignment_id,group_id) SELECT id,$2 FROM access_assignments WHERE user_id=$1`, operator.session.UserID, group)
 		return err
 	}); err != nil {
 		t.Fatal(err)
@@ -549,14 +561,18 @@ func TestManagedScriptLabApprovalOfficeOperatorHTTP(t *testing.T) {
 	labGroup := f.group(owner, "Secret Lab Group", labMac)
 	officeGroup := f.group(owner, "Office Group", officeMac)
 
+	var officeAssignmentID uuid.UUID
 	if err := pgx.BeginFunc(f.ctx, f.harness.MigrationPool(), func(tx pgx.Tx) error {
-		if _, err := tx.Exec(f.ctx, `INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,clock_timestamp())`, officeOp.session.UserID, owner.session.UserID); err != nil {
+		if _, err := tx.Exec(f.ctx, `UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=clock_timestamp() WHERE user_id=$1`, officeOp.session.UserID, owner.session.UserID); err != nil {
 			return err
 		}
-		_, err := tx.Exec(f.ctx, `INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, officeOp.session.UserID, officeGroup)
-		return err
+		return tx.QueryRow(f.ctx, `INSERT INTO access_assignment_groups(assignment_id,group_id)
+			SELECT id,$2 FROM access_assignments WHERE user_id=$1 RETURNING assignment_id`, officeOp.session.UserID, officeGroup).Scan(&officeAssignmentID)
 	}); err != nil {
 		t.Fatal(err)
+	}
+	if officeAssignmentID.String() == officeOp.session.UserID {
+		t.Fatal("office role assignment must have a distinct ID from its user")
 	}
 
 	secretDraft := managedscript.Draft{
@@ -579,7 +595,8 @@ func TestManagedScriptLabApprovalOfficeOperatorHTTP(t *testing.T) {
 
 	// Look up the exact lab approving assignment ID for AC4 audit checks.
 	var labApprovalID uuid.UUID
-	if err := f.harness.ApplicationPool().QueryRow(f.ctx, `SELECT id FROM managed_script_assignments WHERE script_id=$1 AND removed_at IS NULL AND approved_revision=1`, approved).Scan(&labApprovalID); err != nil {
+	if err := f.harness.ApplicationPool().QueryRow(f.ctx, `SELECT id FROM managed_script_assignments
+		WHERE script_id=$1 AND group_id=$2 AND removed_at IS NULL AND approved_revision=1`, approved, labGroup).Scan(&labApprovalID); err != nil {
 		t.Fatalf("read lab approval id: %v", err)
 	}
 
@@ -727,9 +744,9 @@ func TestManagedScriptLabApprovalOfficeOperatorHTTP(t *testing.T) {
 		&auditTarget, &auditAssignment, &auditApproval, &auditReason, &auditRaw); err != nil {
 		t.Fatalf("query queue access.delivery.decision audit: %v", err)
 	}
-	if auditTarget != officeMac || auditAssignment != officeOp.session.UserID || auditApproval != labApprovalID.String() || auditReason != "allowed" {
+	if auditTarget != officeMac || auditAssignment != officeAssignmentID.String() || auditApproval != labApprovalID.String() || auditReason != "allowed" {
 		t.Fatalf("queue audit = target:%s assignment:%s approval:%s reason:%s, want target:%s assignment:%s approval:%s reason:allowed",
-			auditTarget, auditAssignment, auditApproval, auditReason, officeMac, officeOp.session.UserID, labApprovalID)
+			auditTarget, auditAssignment, auditApproval, auditReason, officeMac, officeAssignmentID, labApprovalID)
 	}
 	var runReqAuditRaw string
 	if err := f.harness.ApplicationPool().QueryRow(f.ctx, `SELECT data::text FROM audit_events
@@ -812,14 +829,14 @@ func TestManagedScriptCustomRolesOverHTTP(t *testing.T) {
 					return err
 				}
 			}
-			if _, err := tx.Exec(f.ctx, `INSERT INTO users(id,role,state,custom_role_id) VALUES($1,$2,'active',$3)`, userID, string(authz.Custom), roleID); err != nil {
+			if _, err := tx.Exec(f.ctx, `WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id) INSERT INTO access_assignments(user_id,limited,role,custom_role_id) SELECT id,false,$2,$3 FROM person`, userID, string(authz.Custom), roleID); err != nil {
 				return err
 			}
 			if scopedGroup != "" {
-				if _, err := tx.Exec(f.ctx, `INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,clock_timestamp())`, userID, owner.session.UserID); err != nil {
+				if _, err := tx.Exec(f.ctx, `UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=clock_timestamp() WHERE user_id=$1`, userID, owner.session.UserID); err != nil {
 					return err
 				}
-				if _, err := tx.Exec(f.ctx, `INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, userID, scopedGroup); err != nil {
+				if _, err := tx.Exec(f.ctx, `INSERT INTO access_assignment_groups(assignment_id,group_id) SELECT id,$2 FROM access_assignments WHERE user_id=$1`, userID, scopedGroup); err != nil {
 					return err
 				}
 			}

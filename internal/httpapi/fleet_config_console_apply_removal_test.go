@@ -162,10 +162,10 @@ AND e.subject_id=$1 AND e.actor_user_id=$2 AND NOT EXISTS(SELECT 1 FROM api_agen
 		t.Fatalf("the plan does not name the app and the device: %s", entries)
 	}
 
-	// Removing an app needs the person's authority over every device. Both
-	// roles that can apply may remove apps, so a limited Admin is who lacks it.
-	exec(`INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,clock_timestamp())`, admin.UserID, f.owner.UserID)
-	exec(`INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, admin.UserID, group)
+	// A move from Admin to a group-limited Operator must stop this
+	// session from applying the reviewed removal.
+	exec(`UPDATE access_assignments SET role='operator',limited=true,set_by_user_id=$2,set_at=clock_timestamp() WHERE user_id=$1`, admin.UserID, f.owner.UserID)
+	exec(`INSERT INTO access_assignment_groups(assignment_id,group_id) SELECT id,$2 FROM access_assignments WHERE user_id=$1`, admin.UserID, group)
 	before := f.witness("")
 	requireApplyError(t, apply("console-removal-limited1", body), http.StatusForbidden, "forbidden")
 	if after := f.witness(""); after != before {
@@ -174,7 +174,8 @@ AND e.subject_id=$1 AND e.actor_user_id=$2 AND NOT EXISTS(SELECT 1 FROM api_agen
 	if n := removals(leaver); n != 0 {
 		t.Fatalf("a refused apply queued %d removals", n)
 	}
-	exec(`DELETE FROM user_device_group_scopes WHERE user_id=$1`, admin.UserID)
+	exec(`WITH restored AS (UPDATE access_assignments SET role='admin',custom_role_id=NULL,limited=false,set_by_user_id=NULL,set_at=NULL WHERE user_id=$1 RETURNING id)
+		DELETE FROM access_assignment_groups WHERE assignment_id IN (SELECT id FROM restored)`, admin.UserID)
 
 	for range 2 {
 		if response := apply("console-removal-allowed1", body); response.Code != http.StatusOK {

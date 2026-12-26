@@ -62,7 +62,7 @@ func TestSCIMRoutesProvisionFirstAndRefuseReservedOrRemovedSubjectsWithAConflict
 	if count(`SELECT count(*) FROM users`) != users+1 {
 		t.Fatal("SCIM-first create did not add exactly one actor")
 	}
-	if count(`SELECT count(*) FROM scim_identities s JOIN oidc_identities i ON i.id = s.oidc_identity_id JOIN oidc_connections c ON c.id = i.connection_id AND c.state = 'active' JOIN users u ON u.id = s.user_id WHERE s.id = $1::uuid AND i.subject = 'directory-first' AND i.issuer = c.issuer AND u.role IS NULL AND u.state = 'active'`, resource.ID) != 1 {
+	if count(`SELECT count(*) FROM scim_identities s JOIN oidc_identities i ON i.id = s.oidc_identity_id JOIN oidc_connections c ON c.id = i.connection_id AND c.state = 'active' JOIN users u ON u.id = s.user_id WHERE s.id = $1::uuid AND i.subject = 'directory-first' AND i.issuer = c.issuer AND NOT EXISTS(SELECT FROM access_assignments WHERE user_id=u.id) AND u.state = 'active'`, resource.ID) != 1 {
 		t.Fatal("SCIM-first create is not one roleless actor bound to the exact subject of the active connection")
 	}
 	if count(`SELECT count(*) FROM sessions s JOIN scim_identities i ON i.user_id = s.user_id WHERE i.id = $1::uuid`, resource.ID) != 0 {
@@ -77,7 +77,7 @@ func TestSCIMRoutesProvisionFirstAndRefuseReservedOrRemovedSubjectsWithAConflict
 	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO oidc_emergency_selectors (connection_id,subject,claim_name,generation,updated_at) SELECT id,'reserved-subject','emergency',1,clock_timestamp() FROM oidc_connections WHERE state='active'`); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := harness.ApplicationPool().Exec(ctx, `WITH removed AS (INSERT INTO users (role,state,disabled_at,removed_at) VALUES (NULL,'disabled',clock_timestamp(),clock_timestamp()) RETURNING id) INSERT INTO oidc_identities (connection_id,issuer,subject,user_id,state,disabled_at) SELECT c.id,c.issuer,'removed-subject',removed.id,'disabled',clock_timestamp() FROM oidc_connections c, removed WHERE c.state='active'`); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH removed AS (INSERT INTO users (state,disabled_at,removed_at) VALUES ('disabled',clock_timestamp(),clock_timestamp()) RETURNING id) INSERT INTO oidc_identities (connection_id,issuer,subject,user_id,state,disabled_at) SELECT c.id,c.issuer,'removed-subject',removed.id,'disabled',clock_timestamp() FROM oidc_connections c, removed WHERE c.state='active'`); err != nil {
 		t.Fatal(err)
 	}
 	before, identities := count(`SELECT count(*) FROM users`), count(`SELECT count(*) FROM scim_identities`)

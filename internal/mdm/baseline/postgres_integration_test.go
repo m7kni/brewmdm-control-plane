@@ -56,7 +56,8 @@ func seedBaselineSession(ctx context.Context, t *testing.T, harness *testdb.Harn
 	token := sha256.Sum256([]byte("baseline-browser-token-" + sessionID))
 	csrf := sha256.Sum256([]byte("baseline-browser-csrf-" + sessionID))
 	pool := harness.ApplicationPool()
-	if _, err := pool.Exec(ctx, `INSERT INTO users(id,role,state,created_at) VALUES($1,$2,'active',clock_timestamp())`, userID, role); err != nil {
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES($1,'active',clock_timestamp()) RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, userID, role); err != nil {
 		t.Fatalf("seed %s user: %v", role, err)
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,created_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp(),'infinity'::timestamptz,'infinity'::timestamptz)`, sessionID, userID, token[:], csrf[:]); err != nil {

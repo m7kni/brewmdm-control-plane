@@ -44,10 +44,16 @@ func start(t *testing.T) *fixture {
 	base, cancel := context.WithTimeout(t.Context(), time.Minute)
 	t.Cleanup(cancel)
 	f := &fixture{t: t, h: h, ctx: base, svc: customrole.NewService(h.ApplicationPool(), audit.NewPostgresAppender()), owner: uuid.New()}
-	f.exec(`INSERT INTO users (id,role) VALUES ($1,'owner')`, f.owner)
+	f.seedUser(f.owner, authz.Owner, nil)
 	f.identity = testdb.EnsureIdentity(f.ctx, t, h.ApplicationPool(), f.owner)
 	f.ownerLogin = f.login(f.owner, f.identity)
 	return f
+}
+
+func (f *fixture) seedUser(user uuid.UUID, role authz.Role, customID any) {
+	f.t.Helper()
+	f.exec(`INSERT INTO users(id) VALUES($1)`, user)
+	f.exec(`INSERT INTO access_assignments(user_id,role,custom_role_id,limited) VALUES($1,$2,$3,false)`, user, role, customID)
 }
 
 func (f *fixture) exec(sql string, args ...any) {
@@ -172,7 +178,7 @@ func TestCatalogueReadRefusesNonOwnerAndRevokedSessions(t *testing.T) {
 		if role == authz.Custom {
 			roleID = f.create("Other reader", "access.read").ID
 		}
-		f.exec(`INSERT INTO users (id,role,custom_role_id) VALUES ($1,$2,$3)`, user, role, roleID)
+		f.seedUser(user, role, roleID)
 		var other uuid.UUID
 		if err := f.h.AdminPool().QueryRow(f.ctx, `INSERT INTO oidc_identities (connection_id,issuer,subject,user_id)
 SELECT id,issuer,$1,$2 FROM oidc_connections WHERE state='active' RETURNING id`, "synthetic-"+user.String(), user).Scan(&other); err != nil {
@@ -216,7 +222,7 @@ VALUES ($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestam
 		if role == authz.Custom {
 			roleID = f.create("Other reader", "access.read").ID
 		}
-		f.exec(`INSERT INTO users (id,role,custom_role_id) VALUES ($1,$2,$3)`, user, role, roleID)
+		f.seedUser(user, role, roleID)
 		var other uuid.UUID
 		if err := f.h.AdminPool().QueryRow(f.ctx, `INSERT INTO oidc_identities (connection_id,issuer,subject,user_id)
 SELECT id,issuer,$1,$2 FROM oidc_connections WHERE state='active' RETURNING id`, "synthetic-"+user.String(), user).Scan(&other); err != nil {
@@ -241,7 +247,7 @@ func TestReferencedRoleCanOnlyBeRenamed(t *testing.T) {
 	f.confirm(f.ownerLogin, f.identity)
 	accessService := access.NewService(f.h.ApplicationPool(), audit.NewPostgresAppender())
 	v := f.create("Referenced reader", "fleet.read", "audit.read")
-	assigned, err := accessService.Preassign(f.ctx, f.ownerLogin, access.PreassignRequest{Subject: "synthetic-holder", CustomRoleID: v.ID.String()})
+	assigned, err := accessService.Preassign(f.ctx, f.ownerLogin, access.PreassignRequest{Subject: "synthetic-holder", CustomRoleID: v.ID.String(), Scope: access.Scope{Kind: "fleet"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,7 +266,7 @@ func TestReferencedRoleCanOnlyBeRenamed(t *testing.T) {
 		}
 	}
 	checkBlocked() // The preassigned user has never signed in.
-	if err := accessService.Mutate(f.ctx, f.ownerLogin, assigned.UserID, access.Disable, ""); err != nil {
+	if err := accessService.ChangeLifecycle(f.ctx, f.ownerLogin, assigned.UserID, access.Disable); err != nil {
 		t.Fatal(err)
 	}
 	checkBlocked() // A disabled holder can still be reinstated.
@@ -272,10 +278,10 @@ func TestReferencedRoleCanOnlyBeRenamed(t *testing.T) {
 	if got, err := f.svc.Revise(f.ctx, f.ownerLogin, v.ID, v2.Revision, customrole.Definition{Name: "Renamed reader", Capabilities: []string{"fleet.read", "audit.read"}}); err != nil || got != v2 || f.events(v.ID) != 2 {
 		t.Fatalf("no-op = %v, %v; want same revision and no audit", got, err)
 	}
-	if err := accessService.Mutate(f.ctx, f.ownerLogin, assigned.UserID, access.Reinstate, ""); err != nil {
+	if err := accessService.ChangeLifecycle(f.ctx, f.ownerLogin, assigned.UserID, access.Reinstate); err != nil {
 		t.Fatal(err)
 	}
-	if err := accessService.Mutate(f.ctx, f.ownerLogin, assigned.UserID, access.Remove, ""); err != nil {
+	if err := accessService.ChangeLifecycle(f.ctx, f.ownerLogin, assigned.UserID, access.Remove); err != nil {
 		t.Fatal(err)
 	}
 	v3, err := f.svc.Revise(f.ctx, f.ownerLogin, v.ID, v2.Revision, customrole.Definition{Name: "Renamed reader", Capabilities: []string{"access.read", "fleet.read"}})
@@ -291,8 +297,8 @@ func TestReferencedRoleCanOnlyBeRenamed(t *testing.T) {
 		t.Fatalf("retire = %v, %v", v4, err)
 	}
 	f.audit(audit.CustomRoleRetired, v4, `{"schemaVersion":1,"revision":4,"added":[],"removed":[]}`)
-	if f.count(`SELECT count(*) FROM users WHERE id=$1 AND removed_at IS NOT NULL AND custom_role_id=$2`, assigned.UserID, v.ID) != 1 || f.events(v.ID) != 4 {
-		t.Fatal("retirement changed the terminal reference or wrote extra facts")
+	if f.count(`SELECT count(*) FROM users u WHERE u.id=$1 AND u.removed_at IS NOT NULL AND NOT EXISTS (SELECT FROM access_assignments WHERE user_id=u.id)`, assigned.UserID) != 1 || f.events(v.ID) != 4 {
+		t.Fatal("removed holder still has an assignment or retirement wrote extra facts")
 	}
 	var stored []string
 	if err := f.h.ApplicationPool().QueryRow(f.ctx, `SELECT ARRAY(SELECT capability FROM custom_role_capabilities WHERE role_id=$1 ORDER BY capability)`, v.ID).Scan(&stored); err != nil || !slices.Equal(stored, []string{"access.read", "fleet.read"}) {
@@ -384,7 +390,7 @@ func TestCustomRolesByAnOwnersAgentCredential(t *testing.T) {
 
 	// Admin, expired, revoked and read-scoped tokens are refused.
 	adminID := uuid.New()
-	f.exec(`INSERT INTO users (id,role) VALUES ($1,'admin')`, adminID)
+	f.seedUser(adminID, authz.Admin, nil)
 	f.exec(`INSERT INTO oidc_identities (connection_id,issuer,subject,user_id)
 		SELECT id,issuer,$1,$2 FROM oidc_connections WHERE state='active'`, "admin-"+adminID.String(), adminID)
 	adminCtx, adminGrant := agentUse(adminID, "POST /api/v1/access/custom-roles")
@@ -498,7 +504,7 @@ func TestDelegatedScriptSoftwareAndDeviceVocabulary(t *testing.T) {
 	swRole := validRoles["Software manager"]
 	assigned, err := accessSvc.Preassign(f.ctx, f.ownerLogin, access.PreassignRequest{
 		Subject:      "custom-software-holder",
-		CustomRoleID: swRole.ID.String(),
+		CustomRoleID: swRole.ID.String(), Scope: access.Scope{Kind: "fleet"},
 	})
 	if err != nil {
 		t.Fatalf("Preassign software manager = %v", err)
@@ -547,7 +553,7 @@ func TestDelegatedScriptSoftwareAndDeviceVocabulary(t *testing.T) {
 	}
 	if _, err := accessSvc.Preassign(f.ctx, f.ownerLogin, access.PreassignRequest{
 		Subject:      "retired-holder",
-		CustomRoleID: retiredRole.ID.String(),
+		CustomRoleID: retiredRole.ID.String(), Scope: access.Scope{Kind: "fleet"},
 	}); err == nil {
 		t.Fatal("Preassign accepted a retired custom role")
 	}
@@ -557,7 +563,7 @@ func TestDelegatedScriptSoftwareAndDeviceVocabulary(t *testing.T) {
 	f.exec(`INSERT INTO custom_role_capabilities(role_id,capability) VALUES($1,'fleet.read'),($1,'scripts.manage')`, incompleteRoleID)
 	if _, err := accessSvc.Preassign(f.ctx, f.ownerLogin, access.PreassignRequest{
 		Subject:      "incomplete-holder",
-		CustomRoleID: incompleteRoleID.String(),
+		CustomRoleID: incompleteRoleID.String(), Scope: access.Scope{Kind: "fleet"},
 	}); !errors.Is(err, access.ErrForbidden) {
 		t.Fatalf("Preassign(incomplete custom role) = %v, want forbidden", err)
 	}
@@ -574,7 +580,7 @@ func TestDelegatedScriptSoftwareAndDeviceVocabulary(t *testing.T) {
 	} {
 		userID, sid := uuid.New(), uuid.New()
 		t1, c1 := sha256.Sum256([]byte("t:"+sid.String())), sha256.Sum256([]byte("c:"+sid.String()))
-		f.exec(`INSERT INTO users(id,role,state,custom_role_id) VALUES($1,$2,'active',$3)`, userID, string(authz.Custom), tc.roleID)
+		f.seedUser(userID, authz.Custom, tc.roleID)
 		f.exec(`INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 hours')`,
 			sid, userID, t1[:], c1[:])
 		testdb.SignIn(f.ctx, t, f.h.ApplicationPool(), sid)

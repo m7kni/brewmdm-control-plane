@@ -21,9 +21,8 @@ type ReleaseCheckInterval func(context.Context) (time.Duration, error)
 
 // TitleReleaseChecker keeps each reviewed title's latest upstream version
 // current. It reads one bounded metadata document per due title through the
-// same reviewed-source resolver as the console's release check. It never
-// fetches an installer, stages or approves a revision, or changes an
-// assignment: the observation only feeds reports (#1580, #1609).
+// same reviewed-source resolver as the console's release check. Under saved
+// Owner consent it also stages a newer verified release, never promoting it.
 type TitleReleaseChecker struct {
 	catalogue *Service
 	interval  ReleaseCheckInterval
@@ -103,6 +102,11 @@ func (worker *TitleReleaseChecker) CheckDue(ctx context.Context) error {
 		cancel()
 		if err != nil {
 			return err
+		}
+		if sourceErr == nil && ctx.Err() == nil {
+			if err := worker.catalogue.stageScheduled(ctx, title, candidate, check); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

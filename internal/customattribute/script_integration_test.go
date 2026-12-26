@@ -50,7 +50,8 @@ func seedSession(ctx context.Context, t *testing.T, harness *testdb.Harness, rol
 	t.Helper()
 	userID, sessionID := uuid.New(), uuid.New()
 	pool := harness.ApplicationPool()
-	if _, err := pool.Exec(ctx, `INSERT INTO users(id, role, state, created_at) VALUES ($1, $2, 'active', clock_timestamp())`, userID, role); err != nil {
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',clock_timestamp()) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, userID, role); err != nil {
 		t.Fatalf("seed %s: %v", role, err)
 	}
 	token, csrf := sha256.Sum256([]byte("token-"+sessionID.String())), sha256.Sum256([]byte("csrf-"+sessionID.String()))
@@ -284,7 +285,7 @@ func TestScriptTypeOnlyEditRequiresAuthorityAndRevisesSource(t *testing.T) {
 	if _, err := pool.Exec(ctx, `INSERT INTO custom_role_capabilities(role_id,capability) VALUES($1,'custom-attributes.read'),($1,'custom-attributes.manage')`, role); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := harness.AdminPool().Exec(ctx, `UPDATE users SET role='custom',custom_role_id=$2 WHERE id=$1`, custom.UserID, role); err != nil {
+	if _, err := harness.AdminPool().Exec(ctx, `UPDATE access_assignments SET role='custom',custom_role_id=$2 WHERE user_id=$1`, custom.UserID, role); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := service.Create(ctx, custom, 1, []Definition{definition}); !errors.Is(err, ErrForbidden) {
@@ -396,15 +397,16 @@ func TestActiveScriptsListEveryCurrentRevisionByScriptID(t *testing.T) {
 func TestAccessGroupDefinitionScript(t *testing.T) {
 	ctx := t.Context()
 	h, s, owner := startRevisionHarness(t)
-	admin := seedSession(ctx, t, h, "admin")
+	actor := seedSession(ctx, t, h, "operator")
+	testdb.AssignCustomRole(t, h, owner.UserID, actor.UserID, "fleet.read", "custom-attributes.read", "custom-attributes.manage", "scripts.run", "scripts.manage")
 	f := scripted("Location", "string", "echo Lab")
-	if _, err := s.Create(ctx, admin, 0, []Definition{f}); err != nil {
+	if _, err := s.Create(ctx, actor, 0, []Definition{f}); err != nil {
 		t.Fatal(err)
 	}
-	group := testdb.DeviceAccessGroup(t, h, owner.UserID, admin.UserID, "")
+	group := testdb.DeviceAccessGroup(t, h, owner.UserID, actor.UserID, "")
 	testdb.SetAccessRule(t, h, owner.UserID, group, `{"predicate":{"fact":"custom_attribute.`+f.DefinitionID+`","op":"equals","value":"Lab"}}`)
 	f.Script.Body = "echo Office"
-	if _, err := s.Create(ctx, admin, 1, []Definition{f}); !errors.Is(err, ErrForbidden) {
+	if _, err := s.Create(ctx, actor, 1, []Definition{f}); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("scoped script change: %v", err)
 	}
 	if _, err := s.Create(ctx, owner, 1, []Definition{f}); err != nil {

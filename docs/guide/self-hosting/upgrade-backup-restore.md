@@ -30,11 +30,7 @@ If several nodes share the database, stop them all for a coherent backup.
    Compare the releases' configuration, the [PostgreSQL prerequisites](requirements.md#postgresql)
    and the numbered SQL files in `db/migrations` between those revisions. Check for
    [steps that require preparation](../../server-operations.md#before-crossing-migrations-306-and-307).
-   If any account has a device-group scope limit, sign in as an Owner on the running
-   installation, open **People and roles > Upgrade access**, resolve any limited Admins
-   and mapping conflicts, and confirm the conversion plan before stopping writers.
-   Saving the plan leaves active roles and scopes unchanged and requires no input while
-   the service is stopped.
+   For migration 323, follow the [stopped access conversion](#convert-to-role-assignments).
    Start the isolated copy with the **old** image and verify it first. Keep real devices
    and outbound delivery away from the copy. Time the backup, upgrade, checks and restore
    separately. Allow time for a restore in the maintenance window.
@@ -123,7 +119,78 @@ schema beyond its migration chain. To return to the pre-upgrade state,
 empty database and file store. Use the old image and matching configuration for both
 recovery checks. Verify readiness, Owner sign-in and the saved records before redirecting
 traffic. Account for writes and device actions since the backup first. Replacing the image
-alone cannot undo those changes.
+alone cannot undo those changes. For migration 323, the
+[access conversion](#convert-to-role-assignments) has a strict rollback cutoff.
+
+## Convert to role assignments
+
+Migration 323 is the release B access conversion. It requires downtime on every node.
+Do not use a rolling upgrade. Rehearse the whole procedure on an isolated restore and
+allow time for the comparison and a possible restore, not only the migration itself.
+
+1. **Review access on release A.** As an Owner, open **People and roles > Upgrade access**
+   while the predecessor is still running. Review limited people, including empty scopes,
+   disabled people and permanently removed people under **Other limited people**. A plan is
+   required even if the only limited people listed are permanently removed. A dormant limit
+   on an Owner or a person without a role grants nothing and is discarded during conversion.
+   Resolve any directory role with no matching winning mapping before proceeding.
+2. **Resolve conflicts and confirm any required plan on A.** Give each limited Admin who
+   has not been removed either fleet-wide Admin or a narrower role with the same device
+   limits. For a locally managed person, the **Limited administrator** custom role retains
+   the eligible capabilities. Review the dropped capabilities listed on the page. For a
+   directory-managed person, change the mapping in **Settings > Authentication** instead of
+   assigning a local role. Split directory groups if their members' current device limits
+   cannot be reproduced by the winning mappings. Confirm the required plan as an Owner after
+   resolving the blockers. Confirming the plan does not itself change live access. If the
+   inputs change after confirmation, review and confirm the current plan on A again. The
+   temporary page and plan API are not available in B.
+3. **Stop and take a fresh backup.** Record the role, its source and device coverage for each
+   person after resolving the plan. Protect this record as you would the backup. Pause
+   directory synchronisation, writes and delivery. Stop every server and disable automatic
+   restarts of the old image. Take a fresh
+   [whole recovery point](#back-up-the-whole-recovery-point) from the stopped installation,
+   and [verify that it restores](#restore-before-reconnecting-the-fleet) with the matching A
+   image and configuration on an isolated copy before starting B.
+4. **Start B on one node and verify before resuming delivery.** The conversion compares roles,
+   sources, evidence and device scopes in both directions before commit, including fleet-wide
+   people. Permanently removed people contribute only history. Compare every person's role and
+   coverage with the A records on both the BrewMDM agent and Apple MDM channels. Check that the
+   same device and enrolment records are reachable, not only that the totals match. Verify
+   on the isolated rehearsal that interrupted device requests retry on both channels, that
+   issued work keeps its receipts and that pending work still needs authorisation. During
+   cutover, check for retry attempts while the fleet is fenced. Some people must sign in
+   again. Check credential eligibility and pending work before restoring normal directory
+   synchronisation and resuming delivery. Once you reopen traffic, verify fresh check-ins on
+   both device channels.
+
+**Update API callers for B.** Read the assignment and version from `GET /api/v1/access/users`.
+Use `PUT /api/v1/access/users/{userId}/assignments` to send the role and scope together with
+that version as `expectedVersion`. Use `POST /api/v1/access/users/{userId}/lifecycle` to
+disable, reinstate or remove a person.
+Calls to the old person PATCH and device-group-scope PUT paths no longer work. Check the
+[access API reference](../../api/reference/access.md) before restarting integrations.
+
+**If B refuses the conversion:** A missing, stale or conflicting required plan, an unresolved
+limited Admin or unequal access stops the conversion without committing it. Keep B stopped
+and [read the committed checkpoint](#read-the-committed-checkpoint). If it is still the A
+checkpoint, restart the matching A image on the unchanged installation. Correct the problem in
+**People and roles > Upgrade access**, confirm the current plan if required, then stop and take
+another fresh verified backup before retrying B.
+
+**If B commits but you need to recover:** Only before B's first operational write, you can
+[restore the stopped A recovery point](#restore-before-reconnecting-the-fleet) with its matching
+image and configuration. Confirm that neither traffic nor a background job has written operational
+state. If any such write has occurred, or you cannot establish that no write has occurred, keep
+the B data. Keep delivery fenced while you diagnose the refusal or mismatch and repair forward
+on the B schema. Take a new backup of the B state and verify the corrected image against an
+isolated restore before restarting normal delivery. Restoring A would erase
+writes made since the backup and cannot undo work already done on devices.
+
+**Before the next stopped access upgrade:** Review the read-only
+[projected gains](../identity/console-access.md#review-projected-access-before-the-next-upgrade)
+in B. B does not apply the projection or write a multiple-role completion marker. If a later
+release has committed that marker, B refuses startup with `access upgrade requires a newer server`
+before serving or changing assignments. Keep B nodes stopped when moving to that release.
 
 ## Retired enrolment records
 
@@ -159,9 +226,11 @@ authorisations, usage and audit records.
 
 ## Upgrade several nodes
 
-You can replace [several nodes](high-availability.md) without stopping the service. A newer node takes over
-from the older ones, and the older ones stop themselves. There is a short window in which some requests can
-fail.
+Use this rolling procedure only when the target release does not require a stopped upgrade. To cross
+migration 323, [stop every node and convert access](#convert-to-role-assignments) instead.
+
+For a rolling upgrade, a newer node takes over from the older ones, and the older ones stop themselves.
+There is a short window in which some requests can fail.
 
 1. Do step 1 above. If you need a backup that is coherent with the stored files, stop every node to take
    it: a backup taken while nodes run is not one.

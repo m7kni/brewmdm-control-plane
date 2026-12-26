@@ -92,7 +92,7 @@ func TestServingOIDCReadScopes(t *testing.T) {
 	issuerID := userID(issuer)
 	// Set up an ordinary Admin, not the fixed emergency Owner, so the same
 	// active identity can later lose just the mapped grant.
-	if tag, err := admin.Exec(ctx, `UPDATE users SET role='admin',role_source='local' WHERE id=$1 AND role='auditor'`, issuerID); err != nil || tag.RowsAffected() != 1 {
+	if tag, err := admin.Exec(ctx, `UPDATE access_assignments SET role='admin',role_source='local',current_role_event_id=NULL WHERE user_id=$1 AND role='auditor'`, issuerID); err != nil || tag.RowsAffected() != 1 {
 		t.Fatal("could not prepare the fixture's ordinary Admin")
 	}
 	console.confirmIdentityProvider(issuer, issuerSubject)
@@ -262,7 +262,7 @@ VALUES ($1,'Fixture read role',1,$2,clock_timestamp(),$2,clock_timestamp())`, ro
 	must(err)
 	_, err = tx.Exec(ctx, `INSERT INTO custom_role_capabilities (role_id,capability) VALUES ($1,'fleet.read'),($1,'vulnerabilities.read'),($1,'policy.read')`, role)
 	must(err)
-	_, err = tx.Exec(ctx, `UPDATE users SET role='custom',custom_role_id=$2 WHERE id=$1 AND state='active'`, issuerID, role)
+	_, err = tx.Exec(ctx, `UPDATE access_assignments a SET role='custom',custom_role_id=$2,current_role_event_id=NULL FROM users u WHERE u.id=a.user_id AND u.id=$1 AND u.state='active'`, issuerID, role)
 	must(err)
 	must(tx.Commit(ctx))
 	assertFleet() // Existing reads survive loss of mint authority.
@@ -278,7 +278,8 @@ VALUES ($1,'Fixture read role',1,$2,clock_timestamp(),$2,clock_timestamp())`, ro
     t.rate_window_requests,t.last_used_at
 FROM api_tokens t
 JOIN api_token_scopes s ON s.token_id=t.id AND s.scope='fleet:read'
-JOIN users u ON u.id=t.created_by_user_id AND u.state='active' AND u.role='custom' AND u.custom_role_id=$2
+JOIN users u ON u.id=t.created_by_user_id AND u.state='active'
+JOIN access_assignments a ON a.user_id=u.id AND a.role='custom' AND a.custom_role_id=$2
 JOIN oidc_identities i ON i.user_id=u.id AND i.state='active'
 JOIN oidc_connections c ON c.id=i.connection_id AND c.issuer=i.issuer AND c.state='active' AND c.trust_digest IS NOT NULL
 WHERE t.id=$1 AND t.revoked_at IS NULL AND t.expires_at>clock_timestamp()`, fleet.Token.ID, role).Scan(&s.uses, &s.debit, &s.lastUsed))

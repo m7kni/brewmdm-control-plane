@@ -17,7 +17,6 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/access"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
-	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 )
 
 type httpNameFailAppender struct{ calls int }
@@ -36,7 +35,7 @@ func TestNativeDisplayNameHTTPAuditBoundary(t *testing.T) {
 	td := sha256.Sum256(append([]byte("brewmdm.session-token/v1\x00"), token...))
 	cd := sha256.Sum256(append([]byte("brewmdm.session-csrf/v1\x00"), csrf...))
 	for _, id := range []string{owner, target} {
-		if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, id); err != nil {
+		if _, err := h.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id) INSERT INTO access_assignments(user_id,limited,role) SELECT id,false,'owner' FROM person`, id); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -98,11 +97,12 @@ func TestNativeDisplayNameHTTPAuditBoundary(t *testing.T) {
 }
 
 type accessLifecycleStub struct {
-	mutate func(context.Context, auth.Session, string, access.Action, authz.Role) error
+	AccessLifecycleService
+	mutate func(context.Context, auth.Session, string, string) error
 }
 
-func (stub accessLifecycleStub) Mutate(ctx context.Context, session auth.Session, userID string, action access.Action, role authz.Role) error {
-	return stub.mutate(ctx, session, userID, action, role)
+func (stub accessLifecycleStub) ChangeLifecycle(ctx context.Context, session auth.Session, userID, action string) error {
+	return stub.mutate(ctx, session, userID, action)
 }
 
 func TestAccessLifecycleRoutePassesOnlyClosedAuthenticatedMutation(t *testing.T) {
@@ -112,10 +112,10 @@ func TestAccessLifecycleRoutePassesOnlyClosedAuthenticatedMutation(t *testing.T)
 	router := chi.NewRouter()
 	err := MountAccessLifecycleRoutes(router, &AccessLifecycleRoutesConfig{
 		Sessions: ownerWaveTwoSessionsStub{session: session},
-		Service: accessLifecycleStub{mutate: func(_ context.Context, got auth.Session, userID string, action access.Action, role authz.Role) error {
+		Service: accessLifecycleStub{mutate: func(_ context.Context, got auth.Session, userID, action string) error {
 			called = true
-			if got != session || userID != "33333333-3333-4333-8333-333333333333" || action != access.ChangeRole || role != authz.Auditor {
-				t.Fatalf("mutation = session %#v user=%q action=%q role=%q", got, userID, action, role)
+			if got != session || userID != "33333333-3333-4333-8333-333333333333" || action != "disable" {
+				t.Fatalf("mutation = session %#v user=%q action=%q", got, userID, action)
 			}
 			return nil
 		}},
@@ -124,7 +124,7 @@ func TestAccessLifecycleRoutePassesOnlyClosedAuthenticatedMutation(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := httptest.NewRequest(http.MethodPatch, "/api/v1/access/users/33333333-3333-4333-8333-333333333333", strings.NewReader(`{"action":"change-role","role":"auditor"}`))
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/access/users/33333333-3333-4333-8333-333333333333/lifecycle", strings.NewReader(`{"action":"disable"}`))
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Origin", "https://control.example.test")
 	addOwnerWaveTwoCredentials(request)
@@ -140,7 +140,7 @@ func TestAccessLifecycleRouteRejectsOpenMutationGrammar(t *testing.T) {
 	router := chi.NewRouter()
 	err := MountAccessLifecycleRoutes(router, &AccessLifecycleRoutesConfig{
 		Sessions: ownerWaveTwoSessionsStub{session: auth.Session{ID: "11111111-1111-4111-8111-111111111111", UserID: "22222222-2222-4222-8222-222222222222", Scope: auth.GeneralSession}},
-		Service: accessLifecycleStub{mutate: func(context.Context, auth.Session, string, access.Action, authz.Role) error {
+		Service: accessLifecycleStub{mutate: func(context.Context, auth.Session, string, string) error {
 			t.Fatal("invalid body reached lifecycle service")
 			return nil
 		}},
@@ -154,10 +154,10 @@ func TestAccessLifecycleRouteRejectsOpenMutationGrammar(t *testing.T) {
 		`{"action":"disable","role":"auditor"}`,
 		`{"action":"unknown"}`,
 		`{"action":"remove","reason":"free text"}`,
-		// This service has no custom role change, so the variant is refused.
+		`{"action":"disable","action":"remove"}`,
 		`{"action":"change-role","customRoleId":"44444444-4444-4444-8444-444444444444"}`,
 	} {
-		request := httptest.NewRequest(http.MethodPatch, "/api/v1/access/users/33333333-3333-4333-8333-333333333333", strings.NewReader(body))
+		request := httptest.NewRequest(http.MethodPost, "/api/v1/access/users/33333333-3333-4333-8333-333333333333/lifecycle", strings.NewReader(body))
 		request.Header.Set("Content-Type", "application/json")
 		request.Header.Set("Origin", "https://control.example.test")
 		addOwnerWaveTwoCredentials(request)
@@ -171,11 +171,12 @@ func TestAccessLifecycleRouteRejectsOpenMutationGrammar(t *testing.T) {
 
 type accessCustomRoleStub struct {
 	accessLifecycleStub
-	change func(context.Context, auth.Session, string, string) error
+	change func(auth.Session, string, access.AssignmentSet)
 }
 
-func (stub accessCustomRoleStub) ChangeToCustomRole(ctx context.Context, session auth.Session, userID, customRoleID string) error {
-	return stub.change(ctx, session, userID, customRoleID)
+func (stub accessCustomRoleStub) SetAssignments(_ context.Context, session auth.Session, userID string, body access.AssignmentSet) (access.AssignmentProjection, error) {
+	stub.change(session, userID, body)
+	return access.AssignmentProjection{Version: strings.Repeat("b", 64), Assignments: []access.Assignment{{ID: userID, RoleChoice: body.Assignments[0]}}}, nil
 }
 
 func TestAccessLifecycleRouteChangesAnExistingPersonToACustomRole(t *testing.T) {
@@ -187,16 +188,11 @@ func TestAccessLifecycleRouteChangesAnExistingPersonToACustomRole(t *testing.T) 
 	err := MountAccessLifecycleRoutes(router, &AccessLifecycleRoutesConfig{
 		Sessions: ownerWaveTwoSessionsStub{session: session},
 		Service: accessCustomRoleStub{
-			accessLifecycleStub: accessLifecycleStub{mutate: func(context.Context, auth.Session, string, access.Action, authz.Role) error {
-				t.Fatal("a custom role change reached the preset lifecycle mutation")
-				return nil
-			}},
-			change: func(_ context.Context, got auth.Session, gotUser, gotRole string) error {
+			change: func(got auth.Session, gotUser string, body access.AssignmentSet) {
 				calls++
-				if got != session || gotUser != userID || gotRole != roleID {
-					t.Fatalf("custom role change = session %#v user=%q role=%q", got, gotUser, gotRole)
+				if got != session || gotUser != userID || body.ExpectedVersion != strings.Repeat("a", 64) || len(body.Assignments) != 1 || body.Assignments[0].CustomRoleID != roleID || body.Assignments[0].Scope.DeviceGroupIDs == nil {
+					t.Fatalf("custom assignment = user %q %+v", gotUser, body)
 				}
-				return nil
 			},
 		},
 		ExpectedOrigin: "https://control.example.test",
@@ -205,7 +201,7 @@ func TestAccessLifecycleRouteChangesAnExistingPersonToACustomRole(t *testing.T) 
 		t.Fatal(err)
 	}
 	send := func(body string) *httptest.ResponseRecorder {
-		request := httptest.NewRequest(http.MethodPatch, "/api/v1/access/users/"+userID, strings.NewReader(body))
+		request := httptest.NewRequest(http.MethodPut, "/api/v1/access/users/"+userID+"/assignments", strings.NewReader(`{"expectedVersion":"`+strings.Repeat("a", 64)+`","assignments":[`+body+`]}`))
 		request.Header.Set("Content-Type", "application/json")
 		request.Header.Set("Origin", "https://control.example.test")
 		addOwnerWaveTwoCredentials(request)
@@ -213,15 +209,20 @@ func TestAccessLifecycleRouteChangesAnExistingPersonToACustomRole(t *testing.T) 
 		router.ServeHTTP(response, request)
 		return response
 	}
-	if response := send(`{"action":"change-role","customRoleId":"` + roleID + `"}`); response.Code != http.StatusNoContent || calls != 1 {
+	if response := send(`{"scope":{"kind":"groups","deviceGroupIds":[]},"customRoleId":"` + roleID + `"}`); response.Code != http.StatusOK || calls != 1 || !strings.Contains(response.Body.String(), `"deviceGroupIds":[]`) {
 		t.Fatalf("custom role change response = %d %q calls=%d", response.Code, response.Body.String(), calls)
 	}
 	for _, body := range []string{
-		`{"action":"change-role","role":"auditor","customRoleId":"` + roleID + `"}`,
-		`{"action":"disable","customRoleId":"` + roleID + `"}`,
-		`{"action":"change-role","customRoleId":"not-a-role"}`,
-		`{"action":"change-role","customRoleId":""}`,
-		`{"action":"change-role","customRoleId":null}`,
+		`{"scope":{"kind":"fleet"},"role":"auditor","customRoleId":"` + roleID + `"}`,
+		`{"scope":{"kind":"fleet"},"action":"disable","customRoleId":"` + roleID + `"}`,
+		`{"scope":{"kind":"fleet"},"customRoleId":"not-a-role"}`,
+		`{"scope":{"kind":"fleet"},"customRoleId":""}`,
+		`{"scope":{"kind":"fleet"},"customRoleId":null}`,
+		`{"role":"auditor"}`, `{"role":"auditor","scope":{"kind":"groups"}}`,
+		`{"role":"auditor","scope":{"kind":"fleet","deviceGroupIds":null}}`,
+		`{"role":"auditor","scope":{"kind":"fleet","kind":"groups","deviceGroupIds":[]}}`,
+		`{"role":"auditor","scope":{"kind":"groups","deviceGroupIds":["` + roleID + `","` + roleID + `"]}}`,
+		`{"role":"auditor","scope":{"kind":"fleet"}},{"role":"operator","scope":{"kind":"fleet"}}`,
 	} {
 		if response := send(body); response.Code != http.StatusBadRequest {
 			t.Errorf("body %s response = %d %q", body, response.Code, response.Body.String())
@@ -237,20 +238,24 @@ func TestAccessLifecycleOpenAPIIsClosed(t *testing.T) {
 	document := foundationOpenAPI(false, false, false, false, false, false, false, false, false, false, false, true)
 	addWaveFiveReadOpenAPI(document)
 	addAccessLifecycleOpenAPI(document)
-	operation := document["paths"].(map[string]any)["/api/v1/access/users/{userId}"].(map[string]any)["patch"].(map[string]any)
+	paths := document["paths"].(map[string]any)
+	operation := paths["/api/v1/access/users/{userId}/lifecycle"].(map[string]any)["post"].(map[string]any)
 	responses := operation["responses"].(map[string]any)
 	for _, status := range []string{"204", "400", "401", "403", "409", "503"} {
 		if responses[status] == nil {
-			t.Fatalf("PATCH OpenAPI missing %s", status)
+			t.Fatalf("lifecycle OpenAPI missing %s", status)
 		}
 	}
 	body := operation["requestBody"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
-	variants := body["oneOf"].([]any)
-	if len(variants) != 3 {
-		t.Fatalf("PATCH body = %#v", body)
+	if body["additionalProperties"] != false || len(body["properties"].(map[string]any)) != 1 {
+		t.Fatalf("lifecycle schema: %v", body)
 	}
+	put := paths["/api/v1/access/users/{userId}/assignments"].(map[string]any)["put"].(map[string]any)
+	schema := put["requestBody"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
+	choices := schema["properties"].(map[string]any)["assignments"].(map[string]any)
+	variants := choices["items"].(map[string]any)["oneOf"].([]any)
 	custom := variants[1].(map[string]any)["properties"].(map[string]any)
-	if len(custom) != 2 || custom["customRoleId"] == nil || custom["action"] == nil {
-		t.Fatalf("PATCH custom role variant = %#v", variants[1])
+	if choices["maxItems"] != 1 || len(variants) != 2 || len(custom) != 2 || custom["customRoleId"] == nil || custom["scope"] == nil {
+		t.Fatalf("assignment schema: %v", schema)
 	}
 }

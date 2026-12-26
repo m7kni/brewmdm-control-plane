@@ -88,7 +88,7 @@ func TestMDMEnrolmentLinksProduction(t *testing.T) {
 	seedRole := func(role, subject string) uuid.UUID {
 		t.Helper()
 		id := uuid.New()
-		_, err := pool.Exec(ctx, `INSERT INTO users(id,role,state,role_source) VALUES ($1,$2,'active','local')`, id, role)
+		_, err := pool.Exec(ctx, insertFixtureAssignment, id, role)
 		must(err)
 		linked, err := pool.Exec(ctx, `INSERT INTO oidc_identities(connection_id,issuer,subject,user_id) SELECT id,issuer,$1,$2 FROM oidc_connections WHERE state='active'`, subject, id)
 		must(err)
@@ -332,7 +332,7 @@ func TestMDMEnrolmentLinksProduction(t *testing.T) {
 		SELECT 1 FROM user_enrolment_sign_ins AS sign_in
 		JOIN oidc_identities AS identity ON identity.id = sign_in.oidc_identity_id AND identity.user_id = sign_in.user_id
 		JOIN users AS person ON person.id = sign_in.user_id
-		WHERE sign_in.profile_challenge_sha256 = $1 AND identity.subject = $2 AND person.role IS NULL
+		WHERE sign_in.profile_challenge_sha256 = $1 AND identity.subject = $2 AND NOT EXISTS (SELECT FROM access_assignments WHERE user_id=person.id)
 	)`, personal[:], portalFixtureSubject).Scan(&attributable))
 	if !attributable {
 		t.Fatal("the personal profile challenge is not bound to the roleless person")

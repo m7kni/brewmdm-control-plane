@@ -71,8 +71,16 @@ Withdrawing a package assignment leaves installed software in place.
 ### Check for a release
 
 BrewMDM checks vendor metadata on a schedule for built-in titles with a
-reviewed source. Use **Check upstream version** for a fresh check. Finding
-a version does not download or approve an installer.
+reviewed source. Use **Check upstream version** for a fresh metadata check
+without downloading an installer. Scheduled checks also stop there unless
+an Owner has chosen **Follow latest verified release**.
+
+With that policy, the server downloads, verifies and stages a newer release
+on schedule. Look for the staged revision in the item's release history.
+Scheduled checks never approve or promote it. Choose **Manual approval** to
+stop scheduled downloads. If the original Owner is no longer active or the
+server has no record of who authorised the policy, an Owner can switch to
+manual approval and then enable the policy again.
 
 Under **Curated import policy**, check the policy before choosing **Check
 and import latest release**. **Manual approval** stages the revision for

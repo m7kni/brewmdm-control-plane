@@ -723,7 +723,7 @@ func TestAgentRolloutRetryNeedsAConfirmedOwner(t *testing.T) {
 		return auth.Session{ID: id.String(), UserID: user.String(), Scope: authz.GeneralSession}
 	}
 	adminID := uuid.New()
-	f.exec(t, `INSERT INTO users(id,role,state) VALUES($1,'admin','active')`, adminID)
+	f.exec(t, insertFixtureAssignment, adminID, "admin")
 	stale := session(f.userID, authz.FreshnessWindow+time.Minute)
 	for name, caller := range map[string]auth.Session{"Admin": session(adminID, 0), "Owner with an old confirmation": stale} {
 		if _, err := f.service.Retry(f.ctx, caller, mac.enrolment.String()); !errors.Is(err, groups.ErrForbidden) {

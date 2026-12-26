@@ -78,6 +78,7 @@ func TestPostgresAuditorPersistsOnlyBoundAcceptedAndRefusedFacts(t *testing.T) {
 	harness := startDevelopmentAuditSchema(t)
 	ctx := context.Background()
 	var ownerID string
+	// The isolated audit schema stops at the foundation fragments, where users hold roles.
 	if err := harness.ApplicationPool().QueryRow(ctx, `INSERT INTO users (role, state) VALUES ('owner', 'active') RETURNING id`).Scan(&ownerID); err != nil {
 		t.Fatalf("create Owner: %v", err)
 	}
@@ -91,9 +92,9 @@ func TestPostgresAuditorPersistsOnlyBoundAcceptedAndRefusedFacts(t *testing.T) {
 		}
 	}
 	rows, err := harness.ApplicationPool().Query(ctx, `SELECT audit_event.subject_id::text, audit_event.actor_user_id::text, audit_event.data::text,
-outbox_event.topic, outbox_event.payload = jsonb_build_object('auditEventId', audit_event.id::text)
+COALESCE(outbox_event.topic, ''), (outbox_event.payload = jsonb_build_object('auditEventId', audit_event.id::text)) IS TRUE
 FROM audit_events AS audit_event
-JOIN outbox_events AS outbox_event ON outbox_event.payload->>'auditEventId' = audit_event.id::text
+LEFT JOIN outbox_events AS outbox_event ON outbox_event.payload->>'auditEventId' = audit_event.id::text
 WHERE audit_event.event_type = 'development.authentication.used'
 ORDER BY audit_event.data->>'outcome'`)
 	if err != nil {

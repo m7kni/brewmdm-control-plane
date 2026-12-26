@@ -98,11 +98,13 @@ func (fleet *Fleet) seedOwner(ctx context.Context) error {
 	}
 	token, csrf := digest("fleet-session-token-"+uuid.NewString()), digest("fleet-session-csrf-"+uuid.NewString())
 	err := fleet.pool.QueryRow(ctx, `WITH user_record AS (
-		INSERT INTO users (role,state) VALUES ('owner','active') RETURNING id
+		INSERT INTO users (state) VALUES ('active') RETURNING id
+	), owner_assignment AS (
+		INSERT INTO access_assignments (user_id,role,limited) SELECT id,'owner',false FROM user_record RETURNING user_id
 	), identity AS (
 		INSERT INTO oidc_identities (connection_id,issuer,subject,user_id)
-		SELECT connection.id,connection.issuer,'fleet-'||user_record.id::text,user_record.id
-		FROM user_record, oidc_connections AS connection
+		SELECT connection.id,connection.issuer,'fleet-'||owner_assignment.user_id::text,owner_assignment.user_id
+		FROM owner_assignment, oidc_connections AS connection
 		WHERE connection.state='active' AND connection.trust_digest IS NOT NULL RETURNING id,user_id
 	) INSERT INTO sessions (user_id,scope,oidc_identity_id,token_digest,csrf_digest,fresh_at,idle_expires_at,absolute_expires_at)
 		SELECT user_id,'general',id,$1,$2,clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour'

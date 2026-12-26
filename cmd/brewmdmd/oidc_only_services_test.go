@@ -498,7 +498,7 @@ SELECT pg_catalog.clock_timestamp() - make_interval(secs => $1::double precision
 		t.Fatal("reconstruction changed the saved schedule or recipient")
 	}
 	console.confirmIdentityProvider(owner, oidcOnlySubject)
-	if status := console.call(owner, http.MethodPatch, "/api/v1/access/users/"+minterID, `{"action":"disable"}`, nil); status != http.StatusNoContent {
+	if status := console.call(owner, http.MethodPost, "/api/v1/access/users/"+minterID+"/lifecycle", `{"action":"disable"}`, nil); status != http.StatusNoContent {
 		t.Fatalf("disable original minter: status %d, want 204", status)
 	}
 	readWithBearer("after minter disable", http.StatusUnauthorized)
@@ -563,7 +563,7 @@ func seedOrdinaryOIDCOwnerWithJIT(ctx context.Context, t *testing.T, harness *te
 		t.Fatal(err)
 	}
 	ownerID := uuid.New()
-	if _, err := pool.Exec(ctx, `INSERT INTO users (id, role, state) VALUES ($1, 'owner', 'active')`, ownerID); err != nil {
+	if _, err := pool.Exec(ctx, insertFixtureAssignment, ownerID, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO oidc_identities (connection_id, issuer, subject, user_id, state)
@@ -672,9 +672,7 @@ func assertOIDCOnlyMaintenance(ctx context.Context, t *testing.T, harness *testd
 	}
 }
 
-// A report reaches the contact the verified sign-in brought, and its send lands
-// in the recipient's own bucket: the one the delivery key had already made.
-func assertOIDCOnlyReportMail(ctx context.Context, t *testing.T, harness *testdb.Harness, process oidcOnlyProcess, sends int64) {
+func enqueueOIDCOnlyReport(ctx context.Context, t *testing.T, harness *testdb.Harness) string {
 	t.Helper()
 	pool := harness.ApplicationPool()
 	var contact, user string
@@ -698,6 +696,19 @@ func assertOIDCOnlyReportMail(ctx context.Context, t *testing.T, harness *testdb
 	if err := pool.QueryRow(ctx, "SELECT id::text FROM report_digests WHERE schedule_id = $1", schedule).Scan(&digest); err != nil {
 		t.Fatal(err)
 	}
+	return digest
+}
+
+// A report reaches the contact the verified sign-in brought, and its send lands
+// in the recipient's own bucket: the one the delivery key had already made.
+func assertOIDCOnlyReportMail(ctx context.Context, t *testing.T, harness *testdb.Harness, process oidcOnlyProcess, sends int64) {
+	t.Helper()
+	assertOIDCOnlyReportDelivery(ctx, t, harness, process, enqueueOIDCOnlyReport(ctx, t, harness), sends)
+}
+
+func assertOIDCOnlyReportDelivery(ctx context.Context, t *testing.T, harness *testdb.Harness, process oidcOnlyProcess, digest string, sends int64) {
+	t.Helper()
+	pool := harness.ApplicationPool()
 	if err := process.services.reportDelivery.Dispatch(ctx, outbox.Delivery{ID: uuid.NewString(), Topic: outbox.TopicReportDigestReady, ReportDigestID: digest}); err != nil {
 		t.Fatalf("dispatch: %v", err)
 	}

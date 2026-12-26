@@ -658,14 +658,16 @@ type Querier interface {
 	GetRetentionMaintenanceReceipt(ctx context.Context, runID pgtype.UUID) (RetentionMaintenanceReceipt, error)
 	//GetRetentionPolicyOwnerReadAuthority
 	//
-	//  SELECT session.idle_expires_at, session.absolute_expires_at, user_record.role
+	//  SELECT session.idle_expires_at, session.absolute_expires_at, assignment.role
 	//  FROM sessions AS session
 	//  JOIN users AS user_record ON user_record.id = session.user_id
+	//  LEFT JOIN access_assignments assignment ON assignment.user_id = user_record.id
 	//  WHERE session.id = $1
 	//    AND session.user_id = $2
 	//    AND session.scope = 'general'
 	//    AND session.revoked_at IS NULL
-	//    AND user_record.state = 'active'
+	//    AND user_record.state = 'active' AND user_record.removed_at IS NULL
+	//    AND assignment.role IS NOT NULL
 	GetRetentionPolicyOwnerReadAuthority(ctx context.Context, arg GetRetentionPolicyOwnerReadAuthorityParams) (GetRetentionPolicyOwnerReadAuthorityRow, error)
 	//GetRetentionRuntimePolicy
 	//

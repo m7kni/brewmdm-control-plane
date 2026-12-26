@@ -65,6 +65,7 @@ type DeviceGroupScopeGroup struct {
 
 type User struct {
 	access.LifecyclePolicy
+	access.AssignmentProjection
 	LastSignInMethod *string `json:"lastSignInMethod"`
 	ID               string  `json:"id"`
 	DisplayName      *string `json:"displayName"`
@@ -82,7 +83,7 @@ type User struct {
 	// emergency. It is nil for a role that predates provenance (never inferred).
 	RoleSource *string `json:"roleSource"`
 	// DirectoryManaged is true for a user the directory provisions in the active
-	// namespace: an explicit directory update can reinstate it after a Disable.
+	// namespace. Local lifecycle and assignment edits are unavailable.
 	DirectoryManaged bool `json:"directoryManaged"`
 	// CustomRoleID and CustomRoleName identify the custom role of a user whose
 	// Role is "custom".
@@ -185,8 +186,16 @@ func (service *Service) withAuthorized(ctx context.Context, session auth.Session
 		if queryErr != nil {
 			return ErrForbidden
 		}
-		queryErr = auth.RequireActorCapabilityRead(ctx, tx, session, now, authz.AccessRead)
+		actor, queryErr := auth.ResolveActorForSession(ctx, tx, session, now, authz.AccessRead, auth.LockNone)
 		if queryErr != nil {
+			return ErrForbidden
+		}
+		// People and roles is global even when the service is called without route metadata.
+		decision, queryErr := auth.Decide(ctx, tx, actor, auth.OperationFor("access.users.read", authz.AccessRead))
+		if queryErr != nil {
+			return ErrUnavailable
+		}
+		if decision.Result != auth.Permit {
 			return ErrForbidden
 		}
 		return operation(tx, userID)
@@ -233,37 +242,32 @@ func (service *Service) enrichUser(ctx context.Context, tx pgx.Tx, session auth.
 		return ErrUnavailable
 	}
 	user.LifecyclePolicy = policy
-	var roleSource, customRoleID, customRoleName pgtype.Text
-	var removedAt pgtype.Timestamptz
-	if err := tx.QueryRow(ctx, `SELECT u.role_source, u.custom_role_id::text, c.name, u.removed_at, EXISTS(SELECT 1 FROM scim_identities s JOIN oidc_connections o ON o.id=s.connection_id AND o.state='active' WHERE s.user_id=u.id) FROM users u LEFT JOIN custom_roles c ON c.id=u.custom_role_id WHERE u.id=$1`, user.ID).Scan(&roleSource, &customRoleID, &customRoleName, &removedAt, &user.DirectoryManaged); err != nil {
+	user.AssignmentProjection, err = access.ReadAssignments(ctx, tx, user.ID)
+	if err != nil {
 		return ErrUnavailable
 	}
-	if roleSource.Valid {
-		user.RoleSource = &roleSource.String
-	}
-	if customRoleID.Valid {
-		user.CustomRoleID = &customRoleID.String
-	}
-	if customRoleName.Valid {
-		user.CustomRoleName = &customRoleName.String
+	var removedAt pgtype.Timestamptz
+	var scopeGroupsJSON []byte
+	if err := tx.QueryRow(ctx, `SELECT c.name,u.removed_at,
+ EXISTS(SELECT 1 FROM scim_identities s JOIN oidc_connections o ON o.id=s.connection_id AND o.state='active' WHERE s.user_id=u.id)
+ OR (a.role_source IS NOT DISTINCT FROM 'scim' AND NOT EXISTS(SELECT 1 FROM scim_identities WHERE user_id=u.id)),
+ COALESCE((SELECT jsonb_agg(jsonb_build_object('id',g.id::text,'name',g.name) ORDER BY g.name,g.id)
+ FROM access_assignment_groups s JOIN device_groups g ON g.id=s.group_id WHERE s.assignment_id=a.id),'[]'::jsonb)
+ FROM users u LEFT JOIN access_assignments a ON a.user_id=u.id LEFT JOIN custom_roles c ON c.id=a.custom_role_id WHERE u.id=$1`, user.ID).Scan(&user.CustomRoleName, &removedAt, &user.DirectoryManaged, &scopeGroupsJSON); err != nil {
+		return ErrUnavailable
 	}
 	if removedAt.Valid {
 		value := removedAt.Time.UTC()
 		user.RemovedAt = &value
 	}
-	var deviceGroupScoped bool
-	var scopeGroupsJSON []byte
-	canScope := user.Role == nil || !authz.IsStructuralOwner(*user.Role)
-	if err := tx.QueryRow(ctx, `SELECT $2::boolean AND EXISTS(SELECT 1 FROM user_device_group_scopes AS sc WHERE sc.user_id = $1::uuid),
-		COALESCE((
-			SELECT jsonb_agg(jsonb_build_object('id', g.id::text, 'name', g.name) ORDER BY g.name, g.id)
-			FROM user_device_group_scope_groups AS s
-			JOIN device_groups AS g ON g.id = s.group_id
-			WHERE s.user_id = $1::uuid
-		), '[]'::jsonb)`, user.ID, canScope).Scan(&deviceGroupScoped, &scopeGroupsJSON); err != nil {
-		return ErrUnavailable
+	if len(user.Assignments) == 1 {
+		a := user.Assignments[0]
+		user.RoleSource = a.Source
+		if a.CustomRoleID != "" {
+			user.CustomRoleID = &a.CustomRoleID
+		}
 	}
-	if deviceGroupScoped {
+	if len(user.Assignments) == 1 && user.Assignments[0].Scope.Kind == "groups" {
 		groups := []DeviceGroupScopeGroup{}
 		if err := json.Unmarshal(scopeGroupsJSON, &groups); err != nil {
 			return ErrUnavailable

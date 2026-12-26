@@ -208,6 +208,7 @@ func TestAnyActiveOwnerCanRevokeAfterApprovingOwnerDeletion(t *testing.T) {
 	for _, statement := range []string{
 		`DELETE FROM sessions WHERE user_id = $1`,
 		`DELETE FROM oidc_identities WHERE user_id = $1`,
+		`DELETE FROM access_assignments WHERE user_id = $1`,
 		`DELETE FROM users WHERE id = $1`,
 	} {
 		if _, err := harness.MigrationPool().Exec(ctx, statement, approvingOwner.UserID); err != nil {
@@ -364,7 +365,8 @@ func seedRevocationOwner(ctx context.Context, t *testing.T, harness *testdb.Harn
 	t.Helper()
 	userID, sessionID := uuid.NewString(), uuid.NewString()
 	token, csrf := sha256.Sum256([]byte("revocation-token-"+sessionID)), sha256.Sum256([]byte("revocation-csrf-"+sessionID))
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id, role, state, created_at) VALUES ($1, $2, 'active', clock_timestamp())`, userID, role); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',clock_timestamp()) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, userID, role); err != nil {
 		t.Fatalf("seed user: %v", err)
 	}
 	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO sessions (id, user_id, scope, token_digest, csrf_digest, fresh_at, created_at, last_seen_at, idle_expires_at, absolute_expires_at) VALUES ($1, $2, 'general', $3, $4, clock_timestamp(), clock_timestamp(), clock_timestamp(), clock_timestamp() + interval '1 hour', clock_timestamp() + interval '1 hour')`, sessionID, userID, token[:], csrf[:]); err != nil {

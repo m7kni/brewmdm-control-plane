@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb/rolefixture"
 )
 
 func TestCoreRenewalAttachmentPrecondition(t *testing.T) {
@@ -574,7 +575,7 @@ func TestCoreRetireCompleteSetPrecondition(t *testing.T) {
 	// integration are deliberately NOT qualified by this fixture.
 	owner, retirement := uuid.New(), uuid.New()
 	fingerprint := sha256.Sum256([]byte("retirement storage precondition"))
-	if _, err = tx.Exec(f.ctx, `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, owner); err != nil {
+	if _, err = rolefixture.Create(f.ctx, tx, rolefixture.RoleSpec{UserID: owner, Role: "owner"}); err != nil {
 		t.Fatal(err)
 	}
 	var now time.Time

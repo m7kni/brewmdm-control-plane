@@ -187,20 +187,20 @@ func TestGitPlanPublishesADEDefinitions(t *testing.T) {
 	// minter may still apply, and the console writer stays the Owner's.
 	c.apple.nextProfile = "PROFILE-CONSOLE"
 	c.run(true)
-	c.seed(`UPDATE users SET role='admin' WHERE id=$1`, c.owner)
+	c.seed(`UPDATE access_assignments SET role='admin' WHERE user_id=$1`, c.owner)
 	if refused := c.request(ownerSession, http.MethodPost, "/api/v1/mdm/ade-profiles", definition(uuid.New(), nil)); refused.Code != http.StatusForbidden {
 		t.Fatalf("Admin console definition = %d, want 403", refused.Code)
 	}
 	if err := apply(plan("a-office=noop b-lab=noop c-kiosk=create", "")); err != nil {
 		t.Fatalf("Admin apply of an ADE definition = %v", err)
 	}
-	c.seed(`UPDATE users SET role='operator' WHERE id=$1`, c.owner)
+	c.seed(`UPDATE access_assignments SET role='operator' WHERE user_id=$1`, c.owner)
 	defined := len(c.apple.defined)
 	c.run(true)
 	if len(c.apple.defined) != defined {
 		t.Fatal("Apple was called for an administrator who may no longer apply")
 	}
-	c.seed(`UPDATE users SET role='admin' WHERE id=$1`, c.owner)
+	c.seed(`UPDATE access_assignments SET role='admin' WHERE user_id=$1`, c.owner)
 	c.apple.nextProfile = "PROFILE-KIOSK"
 	must(apply(plan("a-office=noop b-lab=noop c-kiosk=update", "c-kiosk=failed:authority-lost")))
 	c.run(true)

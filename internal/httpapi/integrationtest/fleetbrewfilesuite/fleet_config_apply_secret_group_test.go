@@ -97,7 +97,8 @@ func TestFleetConfigApplyHTTPEditsASecretTargetedDynamicGroup(t *testing.T) {
 	// The rule's first author is somebody else, as when a console group is
 	// adopted into code, so the minter below can only come from the apply.
 	author := uuid.New()
-	seed(`INSERT INTO users(id,role,state) VALUES($1,'admin','active')`, author)
+	seed(`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'admin',false FROM person`, author)
 	seed(`UPDATE device_group_rules SET created_by_user_id=$2 WHERE group_id=$1`, groupID, author)
 	secretID := uuid.New()
 	seed(`INSERT INTO endpoint_secrets(id,display_name,environment_variable_name,created_by_user_id,created_at) VALUES($1,'Pool','POOL_SECRET',$2,clock_timestamp())`, secretID, f.owner.UserID)

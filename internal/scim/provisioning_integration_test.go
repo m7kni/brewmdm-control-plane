@@ -96,14 +96,14 @@ func (d *directory) userOf(scimID string) uuid.UUID {
 func (d *directory) signedInUser(subject, role, source string) uuid.UUID {
 	d.t.Helper()
 	user := uuid.New()
-	d.exec("INSERT INTO users (id,role,role_source) VALUES ($1,$2,NULLIF($3,''))", user, role, source)
+	d.exec("WITH person AS (INSERT INTO users(id) VALUES ($1) RETURNING id) INSERT INTO access_assignments(user_id,role,role_source,limited) SELECT id,$2,NULLIF($3,''),false FROM person", user, role, source)
 	d.exec("INSERT INTO oidc_identities (connection_id,issuer,subject,user_id) VALUES ($1,$2,$3,$4)", d.connection, d.issuer, subject, user)
 	return user
 }
 
 func (d *directory) role(user uuid.UUID) (role *string, source *string, state string) {
 	d.t.Helper()
-	if err := d.h.ApplicationPool().QueryRow(d.ctx, "SELECT role,role_source,state FROM users WHERE id=$1", user).Scan(&role, &source, &state); err != nil {
+	if err := d.h.ApplicationPool().QueryRow(d.ctx, "SELECT a.role,a.role_source,u.state FROM users u LEFT JOIN access_assignments a ON a.user_id=u.id WHERE u.id=$1", user).Scan(&role, &source, &state); err != nil {
 		d.t.Fatal(err)
 	}
 	return role, source, state
@@ -118,6 +118,12 @@ func (d *directory) wantRole(user uuid.UUID, want string) {
 	}
 	if got != want {
 		d.t.Fatalf("role = %q, want %q", got, want)
+	}
+	if want == "" {
+		if source != nil || d.count(`SELECT count(*) FROM scim_identities WHERE user_id=$1`, user) != 1 {
+			d.t.Fatal("roleless directory member lost its binding or retained an assignment")
+		}
+		return
 	}
 	if source == nil || *source != "scim" {
 		d.t.Fatalf("role_source = %v, want scim", source)
@@ -190,7 +196,7 @@ func TestSCIMFirstProvisionsOneActorBeforeFirstLogin(t *testing.T) {
 	}
 	user := d.userOf(saved.ID)
 	role, source, state := d.role(user)
-	if role != nil || source == nil || *source != "scim" || state != "active" {
+	if role != nil || source != nil || state != "active" || d.count(`SELECT count(*) FROM scim_identities WHERE user_id=$1`, user) != 1 {
 		t.Fatalf("created actor role=%v source=%v state=%s, want an active actor with no role from the scim source", role, source, state)
 	}
 	if d.count("SELECT count(*) FROM oidc_identities WHERE user_id=$1 AND connection_id=$2 AND issuer=$3 AND subject='first-login-subject' AND state='active'", user, d.connection, d.issuer) != 1 {
@@ -217,7 +223,7 @@ func TestSCIMFirstRefusesTheReservedSubjectAndATombstoneWithAConflict(t *testing
 		t.Fatalf("reserved emergency subject = %v, want a SCIM conflict (never unavailable)", err)
 	}
 	removed := uuid.New()
-	d.exec("INSERT INTO users (id,role,state,disabled_at,removed_at) VALUES ($1,NULL,'disabled',clock_timestamp(),clock_timestamp())", removed)
+	d.exec("INSERT INTO users (id,state,disabled_at,removed_at) VALUES ($1,'disabled',clock_timestamp(),clock_timestamp())", removed)
 	d.exec("INSERT INTO oidc_identities (connection_id,issuer,subject,user_id,state,disabled_at) VALUES ($1,$2,'removed-subject',$3,'disabled',clock_timestamp())", d.connection, d.issuer, removed)
 	if _, err := d.upsert("removed-subject"); !errors.Is(err, ErrConflict) {
 		t.Fatalf("removed tombstone = %v, want a SCIM conflict", err)
@@ -282,11 +288,11 @@ func TestSignInFirstIdentityIsAdoptedByTheFirstSCIMUpsert(t *testing.T) {
 	custom := uuid.New()
 	d.exec("INSERT INTO custom_roles (id,name,revision,created_by_user_id,created_at,updated_by_user_id,updated_at) VALUES ($1,'Readers',1,$2,clock_timestamp(),$2,clock_timestamp())", custom, d.owner)
 	d.exec("INSERT INTO custom_role_capabilities (role_id,capability) VALUES ($1,'fleet.read')", custom)
-	d.exec("UPDATE users SET role='custom',custom_role_id=$2 WHERE id=$1", user, custom)
+	d.exec("INSERT INTO access_assignments(user_id,role,custom_role_id,limited) VALUES ($1,'custom',$2,false)", user, custom)
 	d.mapping("auditors", "auditor")
 	d.members("auditors", saved.ID)
 	d.wantRole(user, "auditor")
-	if d.count("SELECT count(*) FROM users WHERE id=$1 AND custom_role_id IS NULL", user) != 1 {
+	if d.count("SELECT count(*) FROM access_assignments WHERE user_id=$1 AND custom_role_id IS NULL", user) != 1 {
 		t.Fatal("the mapped built-in role did not replace the custom role")
 	}
 }
@@ -554,7 +560,7 @@ func TestSCIMNamespaceIsEnforcedByTheDatabase(t *testing.T) {
 	d.mustUpsert("constrained-subject")
 	other := d.secondNamespace()
 	user := uuid.New()
-	d.exec("INSERT INTO users (id,role) VALUES ($1,NULL)", user)
+	d.exec("INSERT INTO users (id) VALUES ($1)", user)
 	identity := uuid.New()
 	d.exec("INSERT INTO oidc_identities (id,connection_id,issuer,subject,user_id) VALUES ($1,$2,$3,'constrained-subject',$4)", identity, other, d.issuer, user)
 	insert := func(connection uuid.UUID, external string) error {

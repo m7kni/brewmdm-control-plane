@@ -59,7 +59,7 @@ func TestMDMMaintenanceSweepAlarmsAppsBooksTokens(t *testing.T) {
 		sql  string
 		args []any
 	}{
-		{`INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, []any{user}},
+		{insertFixtureAssignment, []any{user, "owner"}},
 		{`INSERT INTO mdm_apps_books_units(id,library_uid,mdm_info) VALUES($1,'library-secret','{}')`, []any{unit}},
 		{`INSERT INTO mdm_apps_books_custody_records(id,unit_id,instance_id,kind,library_uid,mdm_info,expected_revision,supported_expiry,expires_at,sealed,imported_by) SELECT $1,$2,instance_id,'import-candidate','library-secret','{}',0,$3,$3,decode('01','hex'),$4 FROM brewmdm_instance_identity`, []any{candidate, unit, expiry, user}},
 		{`INSERT INTO mdm_apps_books_custody_records(id,unit_id,instance_id,kind,library_uid,mdm_info,expected_revision,source_candidate,supported_expiry,expires_at,provider_expiry,verified_at,sealed,imported_by) SELECT $1,$2,instance_id,'runtime-token','library-secret','{}',0,$5,$3,$3,$3,clock_timestamp(),decode('01','hex'),$4 FROM brewmdm_instance_identity`, []any{active, unit, expiry, user, candidate}},

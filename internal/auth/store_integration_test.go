@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
@@ -177,11 +178,26 @@ func startAuthSchema(t *testing.T) *testdb.Harness {
 	return startSSOSessionSchema(t)
 }
 
+const seedPresetSQL = `WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`
+
+func storedAssignmentID(t *testing.T, h *testdb.Harness, userID uuid.UUID) uuid.UUID {
+	t.Helper()
+	var id uuid.UUID
+	if err := h.ApplicationPool().QueryRow(t.Context(), `SELECT id FROM access_assignments WHERE user_id=$1`, userID).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	if id == uuid.Nil || id == userID {
+		t.Fatal("fixture requires an independent assignment ID")
+	}
+	return id
+}
+
 // seedOwner creates an active Owner with no way to sign in.
 func seedOwner(ctx context.Context, t *testing.T, harness *testdb.Harness) string {
 	t.Helper()
 	var userID string
-	if err := harness.ApplicationPool().QueryRow(ctx, "INSERT INTO users (role, state) VALUES ('owner', 'active') RETURNING id").Scan(&userID); err != nil {
+	if err := harness.ApplicationPool().QueryRow(ctx, seedPresetSQL+` RETURNING user_id`, uuid.New(), "owner").Scan(&userID); err != nil {
 		t.Fatalf("create Owner: %v", err)
 	}
 	return userID

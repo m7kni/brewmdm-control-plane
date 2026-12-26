@@ -915,7 +915,6 @@ func newRouterWithManifest(config RouterConfig, manifest map[string]routeAuthori
 		addMigrationWaveOpenAPI(document, config.MigrationWaves)
 		if config.AccessLifecycle != nil {
 			addAccessLifecycleOpenAPI(document)
-			addUpgradePlanOpenAPI(document)
 			if config.AccessLifecycle.CustomRoles != nil {
 				addCustomRoleOpenAPI(document)
 			}
@@ -2733,6 +2732,7 @@ func addBrowserSessionOpenAPI(document, paths map[string]any) {
 				"type": "boolean", "const": true,
 				"description": "Present only when the current browser session is eligible to supply or keep protected relay values and the request matched the paired CSRF header. This is a display hint; the writer rechecks authority on every write.",
 			},
+			"assignments": dtoSchema[[]sessionAssignment](),
 			"deviceGroupScoped": map[string]any{
 				"type": "boolean", "const": true,
 				"description": "Present only when the current browser session is scoped to assigned device groups (#2927). The console hides fleet-wide navigation and objects on this flag; the server enforces the scope boundary on every request.",

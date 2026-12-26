@@ -351,9 +351,10 @@ func TestMDMCommandCancellationCustomRoleGroupScope(t *testing.T) {
 			{`INSERT INTO device_group_enrolment_membership_spans(group_id,added_revision,enrolment_id) VALUES($1,1,$2)`, []any{groupID, enrolment}},
 			{`INSERT INTO custom_roles(id,name,revision,created_by_user_id,created_at,updated_by_user_id,updated_at) VALUES($1,'Scoped canceller',1,$2,clock_timestamp(),$2,clock_timestamp())`, []any{roleID, ownerID}},
 			{`INSERT INTO custom_role_capabilities(role_id,capability) VALUES($1,'fleet.read'),($1,'device.commands.cancel')`, []any{roleID}},
-			{`INSERT INTO users(id,role,state,custom_role_id) VALUES($1,$2,'active',$3)`, []any{userID, string(authz.Custom), roleID}},
-			{`INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,clock_timestamp())`, []any{userID, ownerID}},
-			{`INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, []any{userID, groupID}},
+			{`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,custom_role_id,limited) SELECT id,$2,$3,false FROM person`, []any{userID, string(authz.Custom), roleID}},
+			{`UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=clock_timestamp() WHERE user_id=$1`, []any{userID, ownerID}},
+			{`INSERT INTO access_assignment_groups(assignment_id,group_id) SELECT id,$2 FROM access_assignments WHERE user_id=$1`, []any{userID, groupID}},
 			{`INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 hours')`, []any{sid, userID, tokDigest[:], csrfDigest[:]}},
 		} {
 			if _, err := tx.Exec(ctx, stmt.sql, stmt.args...); err != nil {

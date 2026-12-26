@@ -52,7 +52,7 @@ func TestPostureReadsCoverAFleetOfFiveThousandDevices(t *testing.T) {
   ('FirewallSettings',jsonb_build_object('schemaVersion',1,'state','reported','settings',jsonb_build_object('FirewallEnabled',n % 4 <> 0)))) AS fact(path,value) WHERE mac`,
 		`WITH queued AS (INSERT INTO mdm_enrolment_queue(id,enrolment_id,command_id,queue_position,state) SELECT gen_random_uuid(),id,command,1,'acknowledged' FROM seeded WHERE mac RETURNING id,enrolment_id,command_id)
  INSERT INTO mdm_command_results(queue_id,enrolment_id,command_id,status,raw_payload) SELECT id,enrolment_id,command_id,'Acknowledged','result' FROM queued`,
-		`INSERT INTO managed_endpoints(id,name,endpoint_update_variant,status,enrollment_approving_owner_user_id,created_at,platform,homebrew_prefix) SELECT endpoint,'scale-'||n,'production','active',(SELECT id FROM users WHERE role='owner' LIMIT 1),clock_timestamp(),'macos','/opt/homebrew' FROM seeded WHERE mac`,
+		`INSERT INTO managed_endpoints(id,name,endpoint_update_variant,status,enrollment_approving_owner_user_id,created_at,platform,homebrew_prefix) SELECT endpoint,'scale-'||n,'production','active',(SELECT user_id FROM access_assignments WHERE role='owner' LIMIT 1),clock_timestamp(),'macos','/opt/homebrew' FROM seeded WHERE mac`,
 		`INSERT INTO mdm_agent_device_correlations(id,device_channel_id,agent_device_id,status,confidence,evidence,evidence_digest,evaluated_at) SELECT gen_random_uuid(),'scale-'||n,endpoint,'verified','verified','{}',sha256('fixture'),clock_timestamp() FROM seeded WHERE mac`,
 		`DROP TABLE seeded`,
 		`ANALYZE`,

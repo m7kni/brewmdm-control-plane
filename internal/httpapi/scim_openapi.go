@@ -17,10 +17,13 @@ func addSCIMOpenAPI(document map[string]any, config *SCIMRoutesConfig) {
 	paths["/scim/v2/Groups/{id}"] = withPathParameter(map[string]any{"get": map[string]any{"summary": "Get a SCIM group", "security": bearer, "responses": scimResponses("200", "Retrieved")}, "put": map[string]any{"summary": "Replace pushed directory group membership", "security": bearer, "responses": scimResponses("200", "Replaced")}, "patch": map[string]any{"summary": "Patch pushed SCIM group membership", "security": bearer, "responses": scimResponses("200", "Patched")}, "delete": map[string]any{"summary": "Remove a pushed directory group", "security": bearer, "responses": scimResponses("204", "Removed")}}, "id", map[string]any{"type": "string", "minLength": 1})
 	paths["/api/v1/scim/status"] = map[string]any{"get": scimConsoleOperation("Read SCIM setup, group mappings and recent verified requests (no bearer material)", false)}
 	preview := scimConsoleOperation("Preview effective console role changes for an SCIM mapping without saving it", true)
-	preview["requestBody"] = map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": closedOpenAPIObject([]string{"externalGroupId", "role"}, map[string]any{
+	preview["requestBody"] = map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": closedOpenAPIObject([]string{"externalGroupId", "role", "scope"}, map[string]any{
+		"scope":           accessScopeSchema(),
 		"externalGroupId": map[string]any{"type": "string", "minLength": 1},
-		"role":            map[string]any{"type": "string", "description": "Admin, Operator or Auditor only"},
+		"role":            map[string]any{"type": "string", "enum": []string{"admin", "operator", "auditor"}},
 	})}}}
+	preview["responses"].(map[string]any)["403"] = map[string]any{"description": "Forbidden"}
+	preview["responses"].(map[string]any)["404"] = map[string]any{"description": "Resource not found"}
 	paths["/api/v1/scim/group-mappings/preview"] = map[string]any{"post": preview}
 }
 

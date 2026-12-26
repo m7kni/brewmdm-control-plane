@@ -15,7 +15,7 @@ import (
 func roleOf(ctx context.Context, t *testing.T, harness *testdb.Harness, user uuid.UUID) *string {
 	t.Helper()
 	var role *string
-	if err := harness.ApplicationPool().QueryRow(ctx, `SELECT role FROM users WHERE id=$1`, user).Scan(&role); err != nil {
+	if err := harness.ApplicationPool().QueryRow(ctx, `SELECT (SELECT role FROM access_assignments WHERE user_id=$1) FROM users WHERE id=$1`, user).Scan(&role); err != nil {
 		t.Fatal(err)
 	}
 	return role
@@ -109,7 +109,7 @@ func TestSCIMMappedUserKeepsRoleAndLosesItWhenUnmapped(t *testing.T) {
 	ownerSession := seedSCIMOwnerSession(ctx, t, harness, owner, true)
 	actor := Actor{CredentialID: owner.String()}
 	for _, role := range []ProvisionedRole{RoleAdmin, RoleOperator, RoleAuditor} {
-		if err := service.SetGroupMapping(ctx, ownerSession, "managed-group", role); err != nil {
+		if err := setFleetMapping(ctx, service, ownerSession, "managed-group", role); err != nil {
 			t.Fatal(err)
 		}
 		group := Group{ID: "managed-group", DisplayName: "Managed", Members: []string{identity.String()}}

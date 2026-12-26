@@ -123,7 +123,7 @@ func TestOperatorAgentGrantRefusesAfterAuthorityIsLost(t *testing.T) {
 	for _, loss := range []struct{ name, query string }{
 		{"revoked", ""},
 		{"scoped", `UPDATE api_token_scopes SET scope='fleet-config:export' WHERE token_id=$1`},
-		{"issuer-demoted-below-admin", `UPDATE users SET role='operator' WHERE id=(SELECT created_by_user_id FROM api_tokens WHERE id=$1)`},
+		{"issuer-demoted-below-admin", `UPDATE access_assignments SET role='operator' WHERE user_id=(SELECT created_by_user_id FROM api_tokens WHERE id=$1)`},
 		{"owner-disabled", `UPDATE users SET state='disabled' WHERE id=(SELECT created_by_user_id FROM api_tokens WHERE id=$1)`},
 	} {
 		t.Run(loss.name, func(t *testing.T) {
@@ -233,7 +233,7 @@ func TestOperatorAgentGrantEnableRefusedAfterAuthorityIsLost(t *testing.T) {
 	t.Parallel()
 	for _, loss := range []struct{ name, query string }{
 		{"revoked", ""},
-		{"issuer-demoted-below-admin", `UPDATE users SET role='operator' WHERE id=(SELECT created_by_user_id FROM api_tokens WHERE id=$1)`},
+		{"issuer-demoted-below-admin", `UPDATE access_assignments SET role='operator' WHERE user_id=(SELECT created_by_user_id FROM api_tokens WHERE id=$1)`},
 		{"owner-disabled", `UPDATE users SET state='disabled' WHERE id=(SELECT created_by_user_id FROM api_tokens WHERE id=$1)`},
 	} {
 		t.Run(loss.name, func(t *testing.T) {

@@ -57,7 +57,8 @@ func newADEReadFixtureWithPageItems(t *testing.T, pageItems uint64) *adeReadFixt
 	user, sid := uuid.New(), uuid.New()
 	token := profileRemovalHTTPDigest("brewmdm.session-token/v1", bytes.Repeat([]byte{0x41}, 32))
 	csrf := profileRemovalHTTPDigest("brewmdm.session-csrf/v1", bytes.Repeat([]byte{0x42}, 32))
-	f.exec(`INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, user)
+	f.exec(`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, user)
 	f.exec(`INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour')`, sid, user, token[:], csrf[:])
 	testdb.SignIn(ctx, t, f.h.MigrationPool(), sid)
 	f.session = auth.Session{ID: sid.String(), UserID: user.String(), Scope: authz.GeneralSession}

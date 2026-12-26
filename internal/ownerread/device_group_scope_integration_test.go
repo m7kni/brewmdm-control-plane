@@ -41,8 +41,8 @@ func TestDeviceListAndSearchShowAScopedPersonOnlyTheirGroups(t *testing.T) {
 		{`INSERT INTO device_groups(id,name,current_revision,created_by_user_id,created_at,updated_at) VALUES($1,'Scope',1,$2,$3,$3)`, []any{group, owner.UserID, now}},
 		{`INSERT INTO device_group_revisions(group_id,revision,name_snapshot,membership_digest,created_by_user_id,created_at) VALUES($1,1,'Scope',$2,$3,$4)`, []any{group, make([]byte, 32), owner.UserID, now}},
 		{`INSERT INTO device_group_membership_spans(group_id,added_revision,endpoint_id) VALUES($1,1,$2)`, []any{group, inside}},
-		{`INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,$3)`, []any{person.UserID, owner.UserID, now}},
-		{`INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, []any{person.UserID, group}},
+		{`UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=$3 WHERE user_id=$1`, []any{person.UserID, owner.UserID, now}},
+		{`INSERT INTO access_assignment_groups(assignment_id,group_id) SELECT id,$2 FROM access_assignments WHERE user_id=$1`, []any{person.UserID, group}},
 	} {
 		if _, err := tx.Exec(ctx, statement.sql, statement.args...); err != nil {
 			t.Fatalf("seed scope: %v", err)
@@ -141,8 +141,8 @@ func TestScopedPersonCombinesDeviceListWithTagWarrantyAndLeaseFilters(t *testing
 		{`INSERT INTO device_groups(id,name,current_revision,created_by_user_id,created_at,updated_at) VALUES($1,'Scope',1,$2,$3,$3)`, []any{group, owner.UserID, now}},
 		{`INSERT INTO device_group_revisions(group_id,revision,name_snapshot,membership_digest,created_by_user_id,created_at) VALUES($1,1,'Scope',$2,$3,$4)`, []any{group, make([]byte, 32), owner.UserID, now}},
 		{`INSERT INTO device_group_membership_spans(group_id,added_revision,endpoint_id) VALUES($1,1,$2),($1,1,$3),($1,1,$4)`, []any{group, inSoon, inLater, inPlain}},
-		{`INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,$3)`, []any{person.UserID, owner.UserID, now}},
-		{`INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, []any{person.UserID, group}},
+		{`UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=$3 WHERE user_id=$1`, []any{person.UserID, owner.UserID, now}},
+		{`INSERT INTO access_assignment_groups(assignment_id,group_id) SELECT id,$2 FROM access_assignments WHERE user_id=$1`, []any{person.UserID, group}},
 	} {
 		if _, err := tx.Exec(ctx, statement.sql, statement.args...); err != nil {
 			t.Fatalf("seed scope: %v", err)
@@ -229,8 +229,9 @@ func TestAccessGroupListControls(t *testing.T) {
 	ctx := devicescope.WithNarrowed(t.Context())
 	h := startAuthoritativeOwnerReadSchema(t)
 	owner := seedOwnerReadSession(ctx, t, h, "owner", "general", "active", false)
-	actor := seedOwnerReadSession(ctx, t, h, "admin", "general", "active", false)
+	actor := seedOwnerReadSession(ctx, t, h, "operator", "general", "active", false)
 	device := seedOwnerReadDevice(ctx, t, h, owner.UserID, "Scoped device", "lab", time.Now().UTC())
+	testdb.AssignCustomRole(t, h, owner.UserID, actor.UserID, "fleet.read", "fleet.ring.read", "fleet.ring.manage", "fleet.metadata.read", "fleet.metadata.manage")
 	group := testdb.DeviceAccessGroup(t, h, owner.UserID, actor.UserID, device)
 	testdb.SetAccessRule(t, h, owner.UserID, group, `{"any":[{"predicate":{"fact":"operator.tags","op":"contains","value":"Team"}},{"predicate":{"fact":"ring","op":"equals","value":"broad"}}]}`)
 	service := newOwnerReadTestService(t, h, 10)
@@ -302,8 +303,8 @@ func TestScopedDeviceReadsGroupFilterFieldPermissionsAndMove(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, userID := range []string{operator.UserID, auditor.UserID} {
-		exec(`INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,$3)`, userID, owner.UserID, now)
-		exec(`INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, userID, permittedGroup)
+		exec(`UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=$3 WHERE user_id=$1`, userID, owner.UserID, now)
+		exec(`INSERT INTO access_assignment_groups(assignment_id,group_id) SELECT id,$2 FROM access_assignments WHERE user_id=$1`, userID, permittedGroup)
 	}
 	exec(`UPDATE managed_endpoints SET update_ring='early' WHERE id=$1`, inDev)
 

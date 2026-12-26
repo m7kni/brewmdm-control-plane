@@ -220,12 +220,12 @@ WHERE a.event_type='mdm.remote-operation.requested' AND a.subject_id=$1
 	assertMobilePowerQueued(t, h, user, "ShutDownDevice", post(shutdown, rollbackKey))
 
 	// Admin retains both browser capabilities, but cannot lend Owner authority.
-	oidcExec(t, h, `UPDATE users SET role='admin' WHERE id=$1`, user)
+	oidcExec(t, h, `UPDATE access_assignments SET role='admin' WHERE user_id=$1`, user)
 	assertStatus(t, "demoted Owner restart replay", post(restart, restartKey), http.StatusForbidden)
 	for _, key := range []string{shutdownKey, uuid.NewString()} {
 		assertStatus(t, "demoted Owner shutdown", post(shutdown, key), http.StatusForbidden)
 	}
-	oidcExec(t, h, `UPDATE users SET role='owner' WHERE id=$1`, user)
+	oidcExec(t, h, `UPDATE access_assignments SET role='owner' WHERE user_id=$1`, user)
 	oidcAge(t, h, user, 0)
 	revoke := ownerLogRequestWithCredentials(http.MethodDelete, "/api/v1/access/api-tokens/"+ownerGrant.Token.ID, nil, token, csrf)
 	operationFixtureBrowserHeaders(revoke)

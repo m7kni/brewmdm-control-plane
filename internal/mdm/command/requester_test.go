@@ -9,7 +9,7 @@ import (
 )
 
 func TestDeliveryAuthorityAcceptsOnlyCommandRights(t *testing.T) {
-	person := &auth.DeliveryPrincipal{User: uuid.New(), Role: authz.Owner}
+	person := &auth.DeliveryPrincipal{User: uuid.New(), Assignment: uuid.New(), Role: authz.Owner}
 	for _, right := range []string{"", "unrecognised", string(authz.FleetRead)} {
 		access := deliveryAccess{authority: &right, inScope: true, person: person}
 		if access.allowed() {
@@ -24,7 +24,7 @@ func TestDeliveryAuthorityAcceptsOnlyCommandRights(t *testing.T) {
 // loss of both Owner and Admin (e.g. Operator) ends delegated delivery.
 func TestDelegatedDeliveryRequiresCurrentIssuer(t *testing.T) {
 	right := string(authz.MDMRemoteOperations)
-	adminAccess := deliveryAccess{authority: &right, inScope: true, person: &auth.DeliveryPrincipal{User: uuid.New(), Role: authz.Admin}}
+	adminAccess := deliveryAccess{authority: &right, inScope: true, person: &auth.DeliveryPrincipal{User: uuid.New(), Assignment: uuid.New(), Role: authz.Admin}}
 	if !adminAccess.allowed() {
 		t.Fatal("admin cannot request a remote command")
 	}
@@ -33,11 +33,11 @@ func TestDelegatedDeliveryRequiresCurrentIssuer(t *testing.T) {
 		t.Fatal("admin delegated access refused for MDMRemoteOperations")
 	}
 	nativeOwner := "native_owner"
-	adminOwnerOnly := deliveryAccess{authority: &nativeOwner, delegated: true, inScope: true, person: &auth.DeliveryPrincipal{User: uuid.New(), Role: authz.Admin}}
+	adminOwnerOnly := deliveryAccess{authority: &nativeOwner, delegated: true, inScope: true, person: &auth.DeliveryPrincipal{User: uuid.New(), Assignment: uuid.New(), Role: authz.Admin}}
 	if adminOwnerOnly.allowed() {
 		t.Fatal("admin delegated access allowed for Owner-only native_owner delivery")
 	}
-	operatorAccess := deliveryAccess{authority: &right, inScope: true, person: &auth.DeliveryPrincipal{User: uuid.New(), Role: authz.Operator}}
+	operatorAccess := deliveryAccess{authority: &right, inScope: true, person: &auth.DeliveryPrincipal{User: uuid.New(), Assignment: uuid.New(), Role: authz.Operator}}
 	if !operatorAccess.allowed() {
 		t.Fatal("operator cannot request a remote command in a browser")
 	}
@@ -50,11 +50,12 @@ func TestDelegatedDeliveryRequiresCurrentIssuer(t *testing.T) {
 func TestSoftwareManageDeliveryRequiresUnrestrictedScope(t *testing.T) {
 	right := string(authz.SoftwareManage)
 	custom := &auth.DeliveryPrincipal{
-		User:     uuid.New(),
-		Role:     authz.Custom,
-		Custom:   uuid.New(),
-		Revision: 1,
-		Grants:   []string{string(authz.FleetRead), string(authz.SoftwareManage)},
+		User:       uuid.New(),
+		Assignment: uuid.New(),
+		Role:       authz.Custom,
+		Custom:     uuid.New(),
+		Revision:   1,
+		Grants:     []string{string(authz.FleetRead), string(authz.SoftwareManage)},
 	}
 	if !(deliveryAccess{authority: &right, inScope: true, restricted: false, person: custom}).allowed() {
 		t.Fatal("unrestricted custom role with software.manage was refused")
@@ -62,7 +63,7 @@ func TestSoftwareManageDeliveryRequiresUnrestrictedScope(t *testing.T) {
 	if (deliveryAccess{authority: &right, inScope: true, restricted: true, person: custom}).allowed() {
 		t.Fatal("group-restricted custom role with software.manage was allowed")
 	}
-	owner := &auth.DeliveryPrincipal{User: uuid.New(), Role: authz.Owner}
+	owner := &auth.DeliveryPrincipal{User: uuid.New(), Assignment: uuid.New(), Role: authz.Owner}
 	if !(deliveryAccess{authority: &right, inScope: true, restricted: true, person: owner}).allowed() {
 		t.Fatal("structural owner was refused software.manage delivery")
 	}

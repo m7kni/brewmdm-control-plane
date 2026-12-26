@@ -55,7 +55,8 @@ func adeOwnerRetirement(ctx context.Context, t *testing.T, graph *ownedCheckinGr
 		sql  string
 		args []any
 	}{
-		{`INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, []any{owner}},
+		{`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, []any{owner}},
 		{`INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',sha256($3),sha256($4),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 hours')`, []any{session, owner, []byte(session.String()), []byte(owner.String())}},
 	} {
 		if _, err := graph.f.h.ApplicationPool().Exec(ctx, statement.sql, statement.args...); err != nil {

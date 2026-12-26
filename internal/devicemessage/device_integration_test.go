@@ -42,7 +42,8 @@ func TestSyntheticNoticeQueryAndReceiptStayWithTheDeviceSession(t *testing.T) {
 		}
 	}
 	owner, message := uuid.New(), uuid.New()
-	exec(`INSERT INTO users (id,role,state) VALUES ($1,'owner','active')`, owner)
+	exec(`WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, owner)
 	deviceID, deviceToken := seedNoticeDevice(exec, owner, "Notice device", "macos", "/opt/homebrew")
 	_, otherToken := seedNoticeDevice(exec, owner, "Other device", "macos", "/opt/homebrew")
 	linuxID, linuxToken := seedNoticeDevice(exec, owner, "Linux fixture", "linux", "/home/linuxbrew/.linuxbrew")
@@ -148,7 +149,8 @@ func seedNoticeSession(t *testing.T, h *testdb.Harness, role string) auth.Sessio
 	ctx := t.Context()
 	userID := uuid.New()
 	pool := h.ApplicationPool()
-	if _, err := pool.Exec(ctx, `INSERT INTO users (id,role,state,created_at) VALUES ($1,$2,'active',clock_timestamp())`, userID, role); err != nil {
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',clock_timestamp()) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, userID, role); err != nil {
 		t.Fatal(err)
 	}
 	var identityID uuid.UUID
@@ -389,7 +391,8 @@ func TestAgentNoticeSendLinksBothFactsToTheAdmittedUse(t *testing.T) {
 		}
 	}
 	issuer, token, use := uuid.New(), uuid.New(), uuid.New()
-	exec(`INSERT INTO users (id,role,state) VALUES ($1,'owner','active')`, issuer)
+	exec(`WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, issuer)
 	testdb.EnsureIdentity(t.Context(), t, h.ApplicationPool(), issuer)
 	macID, _ := seedNoticeDevice(exec, issuer, "Notice device", "macos", "/opt/homebrew")
 	exec(`INSERT INTO api_tokens(id,name,token_digest,created_by_user_id,created_at,expires_at)
@@ -427,7 +430,8 @@ func TestNoticesKeepOSUpdatePendingUntilCurrentGenerationReportsTarget(t *testin
 		}
 	}
 	owner := uuid.New()
-	exec(`INSERT INTO users (id,role,state) VALUES ($1,'owner','active')`, owner)
+	exec(`WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, owner)
 	deviceID, token := seedNoticeDevice(exec, owner, "Update notice device", "macos", "/opt/homebrew")
 	channel := uuid.NewString()
 	enrolment, oldGeneration, newGeneration := uuid.New(), uuid.New(), uuid.New()

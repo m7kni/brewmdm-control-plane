@@ -45,7 +45,7 @@ func seedUnboundOwner(ctx context.Context, t *testing.T, harness *testdb.Harness
 	t.Helper()
 	userID, sessionID := uuid.New(), uuid.New()
 	pool := harness.ApplicationPool()
-	if _, err := pool.Exec(ctx, "INSERT INTO users(id, role, state, created_at) VALUES ($1, 'owner', 'active', clock_timestamp())", userID); err != nil {
+	if _, err := pool.Exec(ctx, insertFixtureAssignment, userID, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	token, csrf := sha256.Sum256([]byte("stream-token-"+sessionID.String())), sha256.Sum256([]byte("stream-csrf-"+sessionID.String()))

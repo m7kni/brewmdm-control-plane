@@ -213,7 +213,7 @@ func TestLatestResolveReportsEachCohortWhenAuthorityChangesMidCall(t *testing.T)
 	demoteAt := devices.calls + 1
 	devices.onCall = func(call int) {
 		if call == demoteAt {
-			barrier.queue(ctx, t, h, `UPDATE users SET role='operator' WHERE id=$1`, demoted.UserID)
+			barrier.queue(ctx, t, h, `UPDATE access_assignments SET role='operator' WHERE user_id=(SELECT id FROM users WHERE id=$1 FOR UPDATE)`, demoted.UserID)
 		}
 	}
 	// The pre-check holds the acknowledging authority. Queue the demotion while

@@ -67,6 +67,24 @@ func newMinterLifecycleFixture(t *testing.T) *minterLifecycleFixture {
 	return f
 }
 
+func (f *minterLifecycleFixture) assignRole(userID string, role authz.Role) error {
+	tx, err := f.h.ApplicationPool().Begin(f.ctx)
+	if err != nil {
+		return err
+	}
+	current, err := access.ReadAssignments(f.ctx, tx, userID)
+	if rollbackErr := tx.Rollback(f.ctx); rollbackErr != nil {
+		return rollbackErr
+	}
+	if err != nil {
+		return err
+	}
+	_, err = f.access.SetAssignments(f.ctx, f.actor, userID, access.AssignmentSet{
+		ExpectedVersion: current.Version, Assignments: []access.RoleChoice{{Role: role, Scope: access.Scope{Kind: "fleet"}}},
+	})
+	return err
+}
+
 func (f *minterLifecycleFixture) mint(session auth.Session, name string, scopes ...apitoken.Scope) apitoken.Minted {
 	f.t.Helper()
 	minted, err := f.tokens.Mint(f.ctx, session, apitoken.MintInput{Name: name, Scopes: scopes, ExpiresAt: time.Now().UTC().Add(time.Hour)})
@@ -200,7 +218,7 @@ func TestAPITokenBearerRefusedAfterMinterRemoved(t *testing.T) {
 	f.expectStatus("pre-removal export", apitoken.FleetConfigExport, export.Secret, http.StatusNoContent)
 	f.expectStatus("pre-removal plan", apitoken.FleetConfigPlan, plan.Secret, http.StatusNoContent)
 
-	if err := f.access.Mutate(f.ctx, f.actor, f.minter.UserID, access.Remove, ""); err != nil {
+	if err := f.access.ChangeLifecycle(f.ctx, f.actor, f.minter.UserID, access.Remove); err != nil {
 		t.Fatalf("remove minter: %v", err)
 	}
 
@@ -234,7 +252,7 @@ func TestAPITokenBearerRefusedAfterMinterDemoted(t *testing.T) {
 	plan := f.mint(f.minter, "demoted-plan", apitoken.FleetConfigPlan)
 	survivor := f.mint(f.bystand, "bystander-plan", apitoken.FleetConfigPlan)
 
-	if err := f.access.Mutate(f.ctx, f.actor, f.minter.UserID, access.ChangeRole, authz.Operator); err != nil {
+	if err := f.assignRole(f.minter.UserID, authz.Operator); err != nil {
 		t.Fatalf("demote minter: %v", err)
 	}
 	f.expectStatus("demoted minter export", apitoken.FleetConfigExport, export.Secret, http.StatusUnauthorized)
@@ -246,7 +264,7 @@ func TestAPITokenBearerRefusedAfterMinterDemoted(t *testing.T) {
 
 	// A role change that leaves no token behind still commits.
 	operator := seedAPITokenBrowserSession(f.ctx, t, f.h, authz.Operator)
-	if err := f.access.Mutate(f.ctx, f.actor, operator.UserID, access.ChangeRole, authz.Auditor); err != nil {
+	if err := f.assignRole(operator.UserID, authz.Auditor); err != nil {
 		t.Fatalf("token-less role change: %v", err)
 	}
 	f.expectNoTokenMaterial(export, plan, survivor)
@@ -263,13 +281,13 @@ func TestAPITokenUseRequiresLiveMinterAuthority(t *testing.T) {
 	f.expectStatus("active owner plan", apitoken.FleetConfigPlan, minted.Secret, http.StatusNoContent)
 
 	for _, role := range []authz.Role{authz.Operator, authz.Auditor} {
-		if _, err := f.h.ApplicationPool().Exec(f.ctx, `UPDATE users SET role=$2 WHERE id=$1`, f.minter.UserID, string(role)); err != nil {
+		if _, err := f.h.ApplicationPool().Exec(f.ctx, `UPDATE access_assignments SET role=$2 WHERE user_id=$1`, f.minter.UserID, string(role)); err != nil {
 			t.Fatal(err)
 		}
 		f.expectStatus(string(role)+" minter export", apitoken.FleetConfigExport, minted.Secret, http.StatusForbidden)
 		f.expectStatus(string(role)+" minter plan", apitoken.FleetConfigPlan, minted.Secret, http.StatusForbidden)
 	}
-	if _, err := f.h.ApplicationPool().Exec(f.ctx, `UPDATE users SET role='owner' WHERE id=$1`, f.minter.UserID); err != nil {
+	if _, err := f.h.ApplicationPool().Exec(f.ctx, `UPDATE access_assignments SET role='owner' WHERE user_id=$1`, f.minter.UserID); err != nil {
 		t.Fatal(err)
 	}
 	f.expectStatus("restored owner export", apitoken.FleetConfigExport, minted.Secret, http.StatusNoContent)
@@ -298,7 +316,7 @@ func TestAPITokenBearerRefusedAfterMinterDisabled(t *testing.T) {
 	apply := f.mint(f.minter, "disabled-apply", apitoken.FleetConfigApply)
 	survivor := f.mint(f.bystand, "bystander-plan", apitoken.FleetConfigPlan)
 
-	if err := f.access.Mutate(f.ctx, f.actor, f.minter.UserID, access.Disable, ""); err != nil {
+	if err := f.access.ChangeLifecycle(f.ctx, f.actor, f.minter.UserID, access.Disable); err != nil {
 		t.Fatalf("disable minter: %v", err)
 	}
 	f.expectStatus("disabled minter export", apitoken.FleetConfigExport, export.Secret, http.StatusUnauthorized)
@@ -312,7 +330,7 @@ func TestAPITokenBearerRefusedAfterMinterDisabled(t *testing.T) {
 	f.expectNotRevoked(survivor)
 	f.expectStatus("bystander plan", apitoken.FleetConfigPlan, survivor.Secret, http.StatusNoContent)
 
-	if err := f.access.Mutate(f.ctx, f.actor, f.minter.UserID, access.Reinstate, ""); err != nil {
+	if err := f.access.ChangeLifecycle(f.ctx, f.actor, f.minter.UserID, access.Reinstate); err != nil {
 		t.Fatalf("reinstate minter: %v", err)
 	}
 	f.expectStatus("reinstated minter export", apitoken.FleetConfigExport, export.Secret, http.StatusUnauthorized)
@@ -443,7 +461,7 @@ func TestAPITokenRemovalSerialisesWithInFlightUse(t *testing.T) {
 		}
 		ticker.Stop()
 		removed := make(chan error, 1)
-		go func() { removed <- f.access.Mutate(f.ctx, f.actor, f.minter.UserID, access.Remove, "") }()
+		go func() { removed <- f.access.ChangeLifecycle(f.ctx, f.actor, f.minter.UserID, access.Remove) }()
 		waitForLockWaiter(t, f, removed, "remove", minted.Token.ID)
 		// An unrelated token must not satisfy this concurrency witness.
 		if waiting, err := tokenLockWaiterCount(f, []string{f.mint(f.bystand, "unrelated-witness", apitoken.FleetConfigPlan).Token.ID}); err != nil || waiting != 0 {
@@ -468,7 +486,7 @@ func TestAPITokenRemovalSerialisesWithInFlightUse(t *testing.T) {
 		barrier := lifecycleCommitBarrier{make(chan struct{}), make(chan struct{})}
 		removed := make(chan error, 1)
 		go func() {
-			removed <- access.NewService(f.h.ApplicationPool(), barrier).Mutate(f.ctx, f.actor, f.minter.UserID, access.Remove, "")
+			removed <- access.NewService(f.h.ApplicationPool(), barrier).ChangeLifecycle(f.ctx, f.actor, f.minter.UserID, access.Remove)
 		}()
 		select {
 		case <-barrier.reached:
@@ -511,7 +529,7 @@ func TestAPITokenRemovalSerialisesWithInFlightUse(t *testing.T) {
 			t.Fatal(err)
 		}
 		removed := make(chan error, 1)
-		go func() { removed <- f.access.Mutate(f.ctx, f.actor, f.minter.UserID, access.Remove, "") }()
+		go func() { removed <- f.access.ChangeLifecycle(f.ctx, f.actor, f.minter.UserID, access.Remove) }()
 		waitForLockWaiter(t, f, removed, "remove", minted.Token.ID)
 		if err := tx.Commit(f.ctx); err != nil {
 			t.Fatalf("apply commit beside removal: %v", err)
@@ -542,12 +560,12 @@ func TestAPITokenLifecycleLocksTokensBeforeUser(t *testing.T) {
 	const pauseKey = 346001
 	for _, tc := range []struct {
 		name   string
-		action access.Action
+		action string
 		role   authz.Role
 	}{
 		{"remove", access.Remove, ""},
 		{"disable", access.Disable, ""},
-		{"demote", access.ChangeRole, authz.Operator},
+		{"demote", "", authz.Operator},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newMinterLifecycleFixture(t)
@@ -564,7 +582,9 @@ func TestAPITokenLifecycleLocksTokensBeforeUser(t *testing.T) {
 				END
 				$$;
 				CREATE TRIGGER pause_user_lifecycle BEFORE UPDATE ON users
-				FOR EACH ROW WHEN (OLD.state IS DISTINCT FROM NEW.state OR OLD.role IS DISTINCT FROM NEW.role) EXECUTE FUNCTION pause_user_lifecycle()`); err != nil {
+				FOR EACH ROW WHEN (OLD.state IS DISTINCT FROM NEW.state) EXECUTE FUNCTION pause_user_lifecycle();
+				CREATE TRIGGER pause_assignment_change BEFORE UPDATE ON access_assignments
+				FOR EACH ROW WHEN (OLD.role IS DISTINCT FROM NEW.role) EXECUTE FUNCTION pause_user_lifecycle()`); err != nil {
 				t.Fatal(err)
 			}
 			gate, err := f.h.AdminPool().Acquire(f.ctx)
@@ -576,7 +596,13 @@ func TestAPITokenLifecycleLocksTokensBeforeUser(t *testing.T) {
 				t.Fatal(err)
 			}
 			mutated := make(chan error, 1)
-			go func() { mutated <- f.access.Mutate(f.ctx, f.actor, f.minter.UserID, tc.action, tc.role) }()
+			go func() {
+				if tc.role != "" {
+					mutated <- f.assignRole(f.minter.UserID, tc.role)
+					return
+				}
+				mutated <- f.access.ChangeLifecycle(f.ctx, f.actor, f.minter.UserID, tc.action)
+			}()
 			ticker := time.NewTicker(5 * time.Millisecond)
 			defer ticker.Stop()
 			for paused := false; !paused; {

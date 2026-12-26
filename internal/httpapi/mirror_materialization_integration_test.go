@@ -106,7 +106,7 @@ func TestMirrorMaterializationOwnerMutationsRefuseAdmin(t *testing.T) {
 	}
 	_ = readProofBody(t, credential)
 
-	if _, err := proof.harness.ApplicationPool().Exec(context.Background(), `UPDATE users SET role='admin' WHERE id=$1`, proof.ownerUserID); err != nil {
+	if _, err := proof.harness.ApplicationPool().Exec(context.Background(), `UPDATE access_assignments SET role='admin' WHERE user_id=$1`, proof.ownerUserID); err != nil {
 		t.Fatalf("make materialisation actor Admin: %v", err)
 	}
 	jobBody := fmt.Sprintf(`{"assignmentId":"%s","assignmentRevision":%d,"assignmentDigest":"%s","materialisationPlanId":"%s","materialisationPlanDigest":"%s","formulaName":"homebrew/core/wget","bottleTag":"arm64_sonoma","upstreamUrl":"https://upstream.example.test/homebrew/wget.arm64_sonoma.bottle.tar.gz","artefactSha256":"%s","mirrorUrl":"%s"}`,
@@ -911,7 +911,8 @@ func newMirrorMaterializationProof(t *testing.T) mirrorMaterializationProof {
 	tokenDigest := mirrorMaterializationBrowserDigest("brewmdm.session-token/v1", ownerToken)
 	csrfDigest := mirrorMaterializationBrowserDigest("brewmdm.session-csrf/v1", ownerCSRF)
 	if _, err := pool.Exec(ctx, `
-		INSERT INTO users(id,role,state,created_at) VALUES($1,'owner','active',clock_timestamp());
+		WITH person AS (INSERT INTO users(id,state,created_at) VALUES($1,'active',clock_timestamp()) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person;
 		INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,created_at,last_seen_at,idle_expires_at,absolute_expires_at)
 		VALUES($2,$1,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour')`,
 		pgx.QueryExecModeSimpleProtocol, ownerID, sessionID, tokenDigest[:], csrfDigest[:]); err != nil {

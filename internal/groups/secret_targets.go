@@ -33,7 +33,8 @@ import (
 // old, eligible rosters until they try to publish a new one themselves.
 func requireEligibleGrantTargets(ctx context.Context, tx pgx.Tx, groupID uuid.UUID) error {
 	var exists bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM user_device_group_scope_groups WHERE group_id=$1)
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM access_assignment_groups WHERE group_id=$1)
+		OR EXISTS (SELECT 1 FROM access_mapping_groups WHERE group_id=$1)
 		OR EXISTS (SELECT 1 FROM mdm_self_service_offers WHERE group_id=$1 AND withdrawn_at IS NULL AND approval='not-required')`, groupID).Scan(&exists); err != nil {
 		return ErrUnavailable
 	}
@@ -127,7 +128,8 @@ func RequireGroupScopeEdit(ctx context.Context, tx pgx.Tx, groupID, actor uuid.U
 	}
 	var restricted bool
 	if err := tx.QueryRow(ctx, secrettarget.GroupDependentsCTE+`SELECT public.access_restricted($2::uuid, $3::uuid[], false, NULL::uuid[]) AND EXISTS(
- SELECT 1 FROM user_device_group_scope_groups g JOIN dependants d ON d.id=g.group_id::text)`, groupID, actor, ids).Scan(&restricted); err != nil {
+ SELECT FROM dependants d WHERE EXISTS (SELECT FROM access_assignment_groups g WHERE d.id=g.group_id::text)
+ OR EXISTS (SELECT FROM access_mapping_groups g WHERE d.id=g.group_id::text))`, groupID, actor, ids).Scan(&restricted); err != nil {
 		return ErrUnavailable
 	}
 	if restricted {

@@ -189,7 +189,7 @@ func TestSessionStepUpProvenanceIsGeneralOnlyAndItsUsersOwn(t *testing.T) {
 	harness := startAuthSchema(t)
 	ctx := context.Background()
 	userID := uuid.New()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id, role, state) VALUES ($1, 'owner', 'active')`, userID); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, seedPresetSQL, userID, "owner"); err != nil {
 		t.Fatalf("seed provenance Owner: %v", err)
 	}
 	connectionID := seedOIDCSessionConnection(ctx, t, harness)
@@ -205,7 +205,7 @@ func TestSessionStepUpProvenanceIsGeneralOnlyAndItsUsersOwn(t *testing.T) {
 		t.Fatalf("recovery session with OIDC step-up provenance = %v, want the recovery scope check", err)
 	}
 	otherUserID := uuid.New()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id, role, state) VALUES ($1, 'owner', 'active')`, otherUserID); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, seedPresetSQL, otherUserID, "owner"); err != nil {
 		t.Fatalf("seed mismatched provenance user: %v", err)
 	}
 	if _, err := harness.ApplicationPool().Exec(ctx, insert, otherUserID, "general", identityID, digestByte(25), digestByte(26)); err == nil {
@@ -298,7 +298,7 @@ func TestEnrollmentAuthorityShareLocksSerializeAuthorityChanges(t *testing.T) {
 			return err
 		}},
 		{name: "role demotion", update: func(ctx context.Context, tx pgx.Tx, userID, _ uuid.UUID) error {
-			_, err := tx.Exec(ctx, `UPDATE users SET role='admin' WHERE id=$1`, userID)
+			_, err := tx.Exec(ctx, `UPDATE access_assignments SET role='admin' WHERE user_id=$1`, userID)
 			return err
 		}},
 		// A deactivation disables the user before the identity, so the user row
@@ -376,7 +376,7 @@ func TestEnrollmentAuthorityShareLocksSerializeOIDCRetirement(t *testing.T) {
 	harness := startAuthSchema(t)
 	ctx := context.Background()
 	userID := uuid.New()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, userID); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, seedPresetSQL, userID, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	connectionID := seedOIDCSessionConnection(ctx, t, harness)
@@ -469,7 +469,7 @@ func seedUnboundSession(ctx context.Context, t *testing.T, harness *testdb.Harne
 	t.Helper()
 	userID := uuid.New()
 	sessionID := uuid.New()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id, role, state) VALUES ($1, $2, 'active')`, userID, role); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, seedPresetSQL, userID, role); err != nil {
 		t.Fatalf("seed unbound session user: %v", err)
 	}
 	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO sessions (

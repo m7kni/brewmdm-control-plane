@@ -119,7 +119,7 @@ func TestOwnerCustomAttributeDeviceObservations(t *testing.T) {
 	if _, err := pool.Exec(ctx, `INSERT INTO custom_role_capabilities(role_id,capability) VALUES($1,'fleet.read')`, role); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.AdminPool().Exec(ctx, `UPDATE users SET role='custom',custom_role_id=$2 WHERE id=$1`, reader.UserID, role); err != nil {
+	if _, err := h.AdminPool().Exec(ctx, `UPDATE access_assignments SET role='custom',custom_role_id=$2 WHERE user_id=$1`, reader.UserID, role); err != nil {
 		t.Fatal(err)
 	}
 	creds = readerCreds
@@ -174,8 +174,8 @@ func TestOwnerCustomAttributeScopedUserReadsPermittedDeviceOnly(t *testing.T) {
 		{`INSERT INTO device_groups(id,name,current_revision,created_by_user_id,created_at,updated_at) VALUES($1,'London',1,$2,$3,$3)`, []any{groupID, owner.UserID, observed}},
 		{`INSERT INTO device_group_revisions(group_id,revision,name_snapshot,membership_digest,created_by_user_id,created_at) VALUES($1,1,'London',$2,$3,$4)`, []any{groupID, make([]byte, 32), owner.UserID, observed}},
 		{`INSERT INTO device_group_membership_spans(group_id,added_revision,endpoint_id) VALUES($1,1,$2)`, []any{groupID, inDev}},
-		{`INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,$3)`, []any{scoped.UserID, owner.UserID, observed}},
-		{`INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, []any{scoped.UserID, groupID}},
+		{`UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=$3 WHERE user_id=$1`, []any{scoped.UserID, owner.UserID, observed}},
+		{`INSERT INTO access_assignment_groups(assignment_id,group_id) SELECT id,$2 FROM access_assignments WHERE user_id=$1`, []any{scoped.UserID, groupID}},
 	} {
 		if _, err := tx.Exec(ctx, stmt.sql, stmt.args...); err != nil {
 			t.Fatalf("seed scope: %v", err)

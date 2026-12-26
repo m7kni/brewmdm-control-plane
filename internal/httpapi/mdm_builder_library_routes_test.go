@@ -484,7 +484,7 @@ func TestMDMBuilderPaletteSearchFindsConfigurationBeyondLibraryCap(t *testing.T)
 		VALUES($1,'Fixture Palette Group Reader',1,$2,now(),$2,now()) RETURNING id
 	), granted AS (
 		INSERT INTO custom_role_capabilities(role_id,capability) SELECT id,$3 FROM added RETURNING role_id
-	) UPDATE users SET role='custom',custom_role_id=granted.role_id FROM granted WHERE users.id=$4`, role, auditor.session.UserID, authz.DeviceGroupsRead, groupReader.session.UserID)
+	) UPDATE access_assignments SET role='custom',custom_role_id=granted.role_id FROM granted WHERE user_id=$4`, role, auditor.session.UserID, authz.DeviceGroupsRead, groupReader.session.UserID)
 	if status, body := search(groupReader, "Lab_%", nil); status != http.StatusForbidden || strings.Contains(body, late.String()) {
 		t.Fatalf("group-only search status = %d, want 403 without results", status)
 	}
@@ -596,7 +596,7 @@ func TestMDMBuilderLibraryReadsStandingProfileGroups(t *testing.T) {
 		exec(`INSERT INTO custom_roles(id,name,revision,created_by_user_id,created_at,updated_by_user_id,updated_at)
 VALUES($1,$2,1,$3,now(),$3,now())`, roleID, name, actor)
 		exec(`INSERT INTO custom_role_capabilities(role_id,capability) VALUES($1,$2)`, roleID, capability)
-		exec(`UPDATE users SET role='custom',custom_role_id=$2 WHERE id=$1`, reader.session.UserID, roleID)
+		exec(`UPDATE access_assignments SET role='custom',custom_role_id=$2 WHERE user_id=$1`, reader.session.UserID, roleID)
 	}
 	assignRole(fleetReader, "Fixture Fleet Reader", authz.FleetRead)
 	assignRole(groupReader, "Fixture Group Reader", authz.DeviceGroupsRead)

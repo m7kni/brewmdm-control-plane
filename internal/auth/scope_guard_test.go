@@ -53,22 +53,12 @@ func TestNavigationCapabilitiesCalledOnlyInSessionProjection(t *testing.T) {
 	}
 }
 
-// TestDirectPersonalScopeReadsAreAllowlisted enforces AC5: no new production
+// TestDirectPersonalScopeReadsAreAllowlisted enforces AC5: no production
 // Go file may read user_device_group_scopes / user_device_group_scope_groups
 // or call the predecessor device_scope_* SQL helpers directly.
 func TestDirectPersonalScopeReadsAreAllowlisted(t *testing.T) {
 	t.Parallel()
 	root := repotest.Root(t)
-	allowlist := map[string]string{
-		"internal/access/device_scope.go":          "release A personal scope writer and readback",
-		"internal/accessread/service.go":           "release A Access user list scope projection",
-		"internal/command/command_lifecycle.go":    "delivery-time check migrated in step 06",
-		"internal/groups/secret_targets.go":        "secret-target group protection migrated in step 06",
-		"internal/mdm/command/postgres.go":         "delivery-time check migrated in step 06",
-		"internal/secrettarget/access.go":          "secret-target group protection migrated in step 06",
-		"internal/secrettarget/name_protection.go": "secret-target name protection migrated in step 06",
-		"internal/tap/types.go":                    "delivery-time check migrated in step 06",
-	}
 	tokens := []string{
 		"user_device_group_scopes",
 		"user_device_group_scope_groups",
@@ -76,7 +66,6 @@ func TestDirectPersonalScopeReadsAreAllowlisted(t *testing.T) {
 		"device_scope_admits_endpoint",
 		"device_scope_admits_enrolment",
 	}
-	seen := map[string]bool{}
 	var violations []string
 	for _, dir := range []string{"cmd", "internal"} {
 		walkNonTestGo(t, root, dir, func(rel string, src []byte) {
@@ -94,26 +83,12 @@ func TestDirectPersonalScopeReadsAreAllowlisted(t *testing.T) {
 			if !matched {
 				return
 			}
-			if _, ok := allowlist[rel]; ok {
-				seen[rel] = true
-				return
-			}
 			violations = append(violations, rel)
 		})
 	}
 	if len(violations) > 0 {
 		sort.Strings(violations)
 		t.Fatalf("new direct personal-scope reads must use auth.Decide / public.access_* instead:\n%s", strings.Join(violations, "\n"))
-	}
-	var stale []string
-	for rel := range allowlist {
-		if !seen[rel] {
-			stale = append(stale, rel)
-		}
-	}
-	if len(stale) > 0 {
-		sort.Strings(stale)
-		t.Fatalf("stale entries in direct personal-scope allowlist:\n%s", strings.Join(stale, "\n"))
 	}
 }
 

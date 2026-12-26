@@ -483,7 +483,7 @@ func TestGitConnectionApplyNeedsSoftwarePermission(t *testing.T) {
 	// Owner's permissions away between the check on the credential and the first
 	// assignment.
 	c.seed(`CREATE FUNCTION test_withdraw_permission() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$
-BEGIN UPDATE public.users SET role='auditor' WHERE role='owner'; RETURN NULL; END $$`)
+BEGIN UPDATE public.access_assignments SET role='auditor' WHERE role='owner'; RETURN NULL; END $$`)
 	withdrawPermission := func() {
 		c.seed(`CREATE TRIGGER test_withdraw_permission AFTER INSERT ON fleet_config_resource_keys FOR EACH ROW WHEN (NEW.resource_class='group') EXECUTE FUNCTION test_withdraw_permission()`)
 	}
@@ -501,20 +501,20 @@ BEGIN UPDATE public.users SET role='auditor' WHERE role='owner'; RETURN NULL; EN
 		declared = append(declared, gitGroup(key, name, "arm64"))
 		c.source.files["base/groups.json"] = "[" + strings.Join(declared, ",") + "]"
 	}
-	// The console keeps fleet-wide changes from an Admin who is limited to some
+	// The console keeps fleet-wide changes from an Operator who is limited to some
 	// device groups, and so does an apply with a token from before the limit.
 	admin := seedAPITokenBrowserSession(c.ctx, t, c.h, authz.Admin)
 	adminToken := c.mint(admin, apitoken.FleetConfigApply)
-	c.seed(`INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,now())`, admin.UserID, c.owner.UserID)
-	c.seed(`INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, admin.UserID, c.groups["office"])
+	c.seed(`UPDATE access_assignments SET role='operator',limited=true,set_by_user_id=$2,set_at=now() WHERE user_id=$1`, admin.UserID, c.owner.UserID)
+	c.seed(`INSERT INTO access_assignment_groups(assignment_id,group_id) SELECT id,$2 FROM access_assignments WHERE user_id=$1`, admin.UserID, c.groups["office"])
 	limited := func(name string, reviewed fleetclient.ReviewedPlan) {
 		t.Helper()
 		before := c.witness("")
 		if response := c.post("apply", adminToken.Secret, "git-software-limited-01", applyBody(reviewed.Bundle, reviewed.Plan), nil); response.Code != http.StatusForbidden {
-			t.Fatalf("%s by a limited Admin = %d %s, want 403", name, response.Code, response.Body)
+			t.Fatalf("%s by a limited Operator = %d %s, want 403", name, response.Code, response.Body)
 		}
 		if c.witness("") != before {
-			t.Fatalf("%s by a limited Admin wrote something", name)
+			t.Fatalf("%s by a limited Operator wrote something", name)
 		}
 	}
 	settled := ""

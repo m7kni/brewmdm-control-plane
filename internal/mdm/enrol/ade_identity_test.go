@@ -214,7 +214,7 @@ func newDeviceIdentityFixture(t *testing.T, lifetime time.Duration, acme bool) *
 		}
 		defer func() { _ = tx.Rollback(f.ctx) }()
 		_, err = tx.Exec(f.ctx, `WITH actor AS (
- INSERT INTO users(id,role,state) VALUES(gen_random_uuid(),'owner','active') RETURNING id
+ INSERT INTO users(id,state) VALUES(gen_random_uuid(),'active') RETURNING id), assigned AS (INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM actor
  ) INSERT INTO runtime_settings(key,value,revision,updated_by_user_id,updated_by_session_id,updated_at)
  SELECT 'mdm.enrolment.identityProtocol',to_jsonb('acme'::text),1,id,gen_random_uuid(),clock_timestamp() FROM actor`)
 		if err != nil {

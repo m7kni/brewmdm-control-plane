@@ -31,7 +31,7 @@ func TestReceiptMaintenanceStartupDiagnosticsAreClosedInProduction(t *testing.T)
 // publisher starts, not just the new runner constructor in isolation.
 func TestReceiptMaintenanceRunServerRefusesUnsafeJobBeforeServing(t *testing.T) {
 	h, process := receiptRuntimeFixture(t)
-	if _, err := h.AdminPool().Exec(t.Context(), `INSERT INTO users(id,role) VALUES('11111111-1111-4111-8111-111111111111','owner'); INSERT INTO mdm_update_latest_resolve_receipts VALUES(sha256('column-proof'::bytea),'11111111-1111-4111-8111-111111111111',sha256('body'::bytea),'{}'::bytea,clock_timestamp())`); err != nil {
+	if _, err := h.AdminPool().Exec(t.Context(), insertReceiptOwner+`; INSERT INTO mdm_update_latest_resolve_receipts VALUES(sha256('column-proof'::bytea),'11111111-1111-4111-8111-111111111111',sha256('body'::bytea),'{}'::bytea,clock_timestamp())`); err != nil {
 		t.Fatal(err)
 	}
 	setFixtureStartupEnvironment(t, h)

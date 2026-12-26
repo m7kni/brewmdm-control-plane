@@ -13,7 +13,7 @@ import (
 func saveRuntimeSetting(ctx context.Context, t *testing.T, pool *pgxpool.Pool, key, value string) {
 	t.Helper()
 	owner := uuid.New()
-	if _, err := pool.Exec(ctx, `INSERT INTO users(id, role, state, created_at) VALUES ($1, 'owner', 'active', clock_timestamp())`, owner); err != nil {
+	if _, err := pool.Exec(ctx, insertFixtureAssignment, owner, "owner"); err != nil {
 		t.Fatalf("seed setting owner: %v", err)
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO runtime_settings(key, value, revision, updated_by_user_id, updated_by_session_id, updated_at)

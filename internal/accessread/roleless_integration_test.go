@@ -29,7 +29,7 @@ func TestAccessReadListsUsersWithNoRoleAndPagesPastThem(t *testing.T) {
 			continue
 		}
 		seeded := authz.Role(role)
-		if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id, role, state, created_at) VALUES ($1, $2, 'active', $3)`, id, role, created); err != nil {
+		if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,created_at) VALUES($1,$3) RETURNING id) INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, id, role, created); err != nil {
 			t.Fatal(err)
 		}
 		want[id] = &seeded
@@ -58,6 +58,9 @@ func TestAccessReadListsUsersWithNoRoleAndPagesPastThem(t *testing.T) {
 			item, ok := seen[id]
 			if !ok {
 				t.Fatalf("%+v: user %s (role %v) missing from the traversal", query, id, role)
+			}
+			if role == nil && (item.Assignments == nil || len(item.Assignments) != 0 || len(item.Version) != 64) {
+				t.Fatalf("roleless assignments for %s: %+v", id, item)
 			}
 			if (item.Role == nil) != (role == nil) || (role != nil && *item.Role != *role) {
 				t.Fatalf("%+v: user %s role = %v, want %v", query, id, item.Role, role)

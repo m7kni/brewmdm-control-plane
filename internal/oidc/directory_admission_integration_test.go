@@ -60,7 +60,7 @@ func TestSCIMFirstSubjectSignsInAsItsDirectoryActorAndJITCannotOverrideAMissingM
 	provisioned := h.provision("directory-subject")
 	users := h.count(`SELECT count(*) FROM users`)
 	actor, role, source := h.userFor("directory-subject")
-	if role != "" || source != "scim" {
+	if role != "" || source != "" || h.count(`SELECT count(*) FROM scim_identities WHERE user_id=$1`, actor) != 1 {
 		t.Fatalf("SCIM-first actor role %q source %q, want no role from SCIM", role, source)
 	}
 
@@ -130,7 +130,7 @@ func TestSignInFirstJITActorIsTakenOverByTheFirstSCIMUpsert(t *testing.T) {
 	// The first SCIM upsert adopts the same actor in the same transaction; with
 	// no mapped group the JIT Auditor role ends (#1589), and so does the session.
 	provisioned := h.provision("early-subject")
-	if id, role, source := h.userFor("early-subject"); id != jitActor || role != "" || source != "scim" {
+	if id, role, source := h.userFor("early-subject"); id != jitActor || role != "" || source != "" || h.count(`SELECT count(*) FROM scim_identities WHERE user_id=$1`, id) != 1 {
 		t.Fatalf("after SCIM adoption: user %s role %q source %q, want the JIT actor %s with no role from SCIM", id, role, source, jitActor)
 	}
 	if h.liveSessions(jitActor) != 0 {

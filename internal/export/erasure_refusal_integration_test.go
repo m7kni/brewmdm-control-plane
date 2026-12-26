@@ -19,7 +19,8 @@ func TestExportNamingAnErasedDeviceIsNotServed(t *testing.T) {
 	harness := startExportSchema(t)
 	db := harness.ApplicationPool()
 	actor, device := uuid.New(), uuid.New()
-	if _, err := db.Exec(ctx, `INSERT INTO users (id, role, state, created_at) VALUES ($1, 'owner', 'active', clock_timestamp())`, actor); err != nil {
+	if _, err := db.Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',clock_timestamp()) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, actor); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(ctx, `INSERT INTO managed_endpoints(id,name,endpoint_update_variant,status,enrollment_approving_owner_user_id,created_at,platform,homebrew_prefix) VALUES($1,'erased later','test','active',$2,clock_timestamp(),'macos','/opt/homebrew')`, device, actor); err != nil {

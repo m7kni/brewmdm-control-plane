@@ -12,6 +12,7 @@ import (
 	"errors"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb/rolefixture"
 	"io"
 	"math/big"
 	"net/http"
@@ -577,7 +578,7 @@ func TestTargetCaptureRefusesMissingUserRetiredAndContradictoryTargets(t *testin
 	}
 	actor, receipt := uuid.New(), uuid.New()
 	key := sha256.Sum256([]byte(receipt.String()))
-	if _, err := rig.db.MigrationPool().Exec(rig.ctx, `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, actor); err != nil {
+	if _, err := rolefixture.Create(rig.ctx, rig.db.MigrationPool(), rolefixture.RoleSpec{UserID: actor, Role: "owner"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := rig.db.MigrationPool().Exec(rig.ctx, `INSERT INTO mdm_enrolment_retirement_receipts(id,idempotency_digest,actor_user_id,request_fingerprint,target_enrolment_id,device_channel_id,retired_at,enrolment_count,identity_count,lineage_count,parked_command_count) VALUES($1,$2,$3,$2,$4,'selector-target',clock_timestamp(),1,1,1,0)`, receipt, key[:], actor, id); err != nil {

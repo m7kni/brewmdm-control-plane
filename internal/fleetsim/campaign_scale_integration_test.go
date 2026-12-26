@@ -57,7 +57,7 @@ func TestCampaignCompletesWithEveryDeviceAtWorkAtOnce(t *testing.T) {
 }
 
 func TestCampaignTargetIsOfferedWhileDirectTargetsAreAtWork(t *testing.T) {
-	t.Parallel()
+	expectFleetDeferrals(t, 0)
 	ctx := context.Background()
 	harness, commands, fleet := startFleet(ctx, t, busyDevices+1)
 	directEndpoints := fleet.EndpointIDs()[:busyDevices]
@@ -96,7 +96,7 @@ func TestCampaignTargetIsOfferedWhileDirectTargetsAreAtWork(t *testing.T) {
 			continue
 		}
 		if !outcome.Offered || outcome.Err != nil {
-			t.Fatalf("direct endpoint %s offer outcome = %#v, want offered without error", outcome.EndpointID, outcome)
+			t.Fatalf("direct endpoint %s offer outcome = %#v (%v), want offered without error", outcome.EndpointID, outcome, outcome.Err)
 		}
 	}
 	assertOperationActiveTargets(ctx, t, harness, direct.Request.OperationID, uint64(busyDevices))
@@ -153,7 +153,7 @@ func TestCampaignTargetIsOfferedWhileDirectTargetsAreAtWork(t *testing.T) {
 }
 
 func TestCampaignCancellationLeavesADirectTargetAtWork(t *testing.T) {
-	t.Parallel()
+	expectFleetDeferrals(t, 0)
 	ctx := context.Background()
 	harness, commands, fleet := startFleet(ctx, t, busyDevices+1)
 	campaignEndpoints := fleet.EndpointIDs()[:busyDevices]
@@ -188,7 +188,7 @@ func TestCampaignCancellationLeavesADirectTargetAtWork(t *testing.T) {
 			continue
 		}
 		if !outcome.Offered || outcome.Err != nil {
-			t.Fatalf("campaign endpoint %s offer outcome = %#v, want offered without error", outcome.EndpointID, outcome)
+			t.Fatalf("campaign endpoint %s offer outcome = %#v (%v), want offered without error", outcome.EndpointID, outcome, outcome.Err)
 		}
 	}
 	assertCampaignTargets(ctx, t, harness, created, uint64(busyDevices), 0)

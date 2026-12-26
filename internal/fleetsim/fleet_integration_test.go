@@ -78,7 +78,7 @@ func TestFleetFansOutToEveryTargetExactlyOnce(t *testing.T) {
 }
 
 func TestFleetRollsUpMixedTerminalOutcomes(t *testing.T) {
-	t.Parallel()
+	expectFleetDeferrals(t, 0)
 	ctx := context.Background()
 	_, store, fleet := startFleet(ctx, t, fleetSize)
 	created := createOperation(ctx, t, store, fleet, "mixed-outcomes")
@@ -180,7 +180,7 @@ func TestFleetRejectsMoreTargetsThanTheProtocolCeiling(t *testing.T) {
 }
 
 func TestFleetSurvivesConcurrentTerminalReportsWithoutLosingTargets(t *testing.T) {
-	t.Parallel()
+	expectFleetDeferrals(t, 0)
 	ctx := context.Background()
 	_, store, fleet := startFleet(ctx, t, fleetSize)
 	created := createOperation(ctx, t, store, fleet, "concurrent-terminal")

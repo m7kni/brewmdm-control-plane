@@ -94,7 +94,7 @@ func (h *directoryHarness) wantOneDirectoryActor(subject string, usersBefore int
 		h.t.Fatal("the race did not converge on one actor, one identity and one SCIM identity")
 	}
 	id, role, source := h.userFor(subject)
-	if role != "" || source != "scim" {
+	if role != "" || source != "" || h.count(`SELECT count(*) FROM scim_identities WHERE user_id=$1`, id) != 1 {
 		h.t.Fatalf("raced actor role %q source %q, want no role from the directory", role, source)
 	}
 	if h.count(`SELECT count(*) FROM scim_identities WHERE external_id = $1 AND user_id = $2`, subject, id) != 1 {
@@ -197,7 +197,7 @@ func TestSCIMCreateRacesTheFirstSignIn(t *testing.T) {
 func TestSCIMCreateRacesALocalDisable(t *testing.T) {
 	t.Parallel()
 	disable := func(h *directoryHarness, user string) error {
-		return h.access.Mutate(h.ctx, h.owner.session, user, access.Disable, "")
+		return h.access.ChangeLifecycle(h.ctx, h.owner.session, user, "disable")
 	}
 	wantContained := func(h *directoryHarness, user uuid.UUID, subject string) {
 		h.t.Helper()
@@ -207,7 +207,20 @@ func TestSCIMCreateRacesALocalDisable(t *testing.T) {
 		if h.count(`SELECT count(*) FROM oidc_identities WHERE subject = $1`, subject) != 1 {
 			h.t.Fatal("the race created a second identity")
 		}
-		h.refused("a locally disabled user", subject)
+		h.refused("a disabled user", subject)
+	}
+	// Lifecycle has the same ceiling as assignment changes. Once adopted,
+	// only the directory may disable the person. Adoption without a mapped
+	// group must already have withdrawn all access before that disable.
+	wantAdopted := func(h *directoryHarness, user uuid.UUID, subject string, usersBefore int, created scim.User) {
+		h.t.Helper()
+		if h.wantOneDirectoryActor(subject, usersBefore) != user || h.count(`SELECT count(*) FROM users WHERE id=$1 AND state='active'`, user) != 1 {
+			h.t.Fatal("SCIM did not adopt the active assigned user")
+		}
+		h.refused("a directory user without a mapping", subject)
+		if err := h.scim.DeactivateUser(h.ctx, h.actor, created.ID); err != nil {
+			h.t.Fatalf("directory disable: %v", err)
+		}
 	}
 	// queue runs first then second behind one Owner lock, in that order.
 	queue := func(h *directoryHarness, first, second func() error) (error, error) {
@@ -243,31 +256,44 @@ func TestSCIMCreateRacesALocalDisable(t *testing.T) {
 	})
 	t.Run("SCIM first", func(t *testing.T) {
 		h := newDirectoryHarness(t)
+		users := h.count(`SELECT count(*) FROM users`)
 		user := assigned(h, "raced-disable")
+		var person scim.User
 		created, disabled := queue(h,
-			func() error { _, err := h.create("raced-disable"); return err },
+			func() error {
+				var err error
+				person, err = h.create("raced-disable")
+				return err
+			},
 			func() error { return disable(h, user.String()) })
-		if created != nil || disabled != nil {
-			t.Fatalf("SCIM create = %v, disable = %v, want both to succeed", created, disabled)
+		if created != nil || !errors.Is(disabled, access.ErrConflict) {
+			t.Fatalf("SCIM create = %v, disable = %v, want nil and a conflict", created, disabled)
 		}
-		if h.count(`SELECT count(*) FROM scim_identities WHERE user_id = $1`, user) != 1 {
-			t.Fatal("the SCIM create did not adopt the assigned user")
-		}
+		wantAdopted(h, user, "raced-disable", users, person)
 		wantContained(h, user, "raced-disable")
 	})
 	t.Run("unordered", func(t *testing.T) {
 		h := newDirectoryHarness(t)
 		for round := range 6 {
 			subject := fmt.Sprintf("unordered-disable-%d", round)
+			users := h.count(`SELECT count(*) FROM users`)
 			user := assigned(h, subject)
-			created, disabled := make(chan error, 1), make(chan error, 1)
-			go func() { _, err := h.create(subject); created <- err }()
+			created, disabled := make(chan scimResult, 1), make(chan error, 1)
+			go func() {
+				person, err := h.create(subject)
+				created <- scimResult{person, err}
+			}()
 			go func() { disabled <- disable(h, user.String()) }()
-			if err := <-disabled; err != nil {
-				t.Fatalf("round %d: disable: %v", round, err)
-			}
-			if err := <-created; err != nil && !errors.Is(err, scim.ErrConflict) {
-				t.Fatalf("round %d: SCIM create: %v", round, err)
+			result, disableErr := <-created, <-disabled
+			switch {
+			case result.err == nil && errors.Is(disableErr, access.ErrConflict):
+				wantAdopted(h, user, subject, users, result.user)
+			case errors.Is(result.err, scim.ErrConflict) && disableErr == nil:
+				if h.count(`SELECT count(*) FROM scim_identities WHERE user_id=$1`, user) != 0 {
+					t.Fatal("SCIM took over a locally disabled user")
+				}
+			default:
+				t.Fatalf("round %d: SCIM create = %v, disable = %v, want exactly one winner", round, result.err, disableErr)
 			}
 			wantContained(h, user, subject)
 		}

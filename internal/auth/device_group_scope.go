@@ -7,7 +7,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 )
 
@@ -43,33 +42,23 @@ func (store *Store) DeviceGroupScope(ctx context.Context, sessionToken []byte, o
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	var userID uuid.UUID
-	var role authz.Role
-	var customID uuid.NullUUID
-	var custom customRole
-	err = tx.QueryRow(ctx, `SELECT u.id, u.role, u.custom_role_id,
-	COALESCE(cr.revision, 0), COALESCE(cr.retired_at IS NOT NULL, false),
-	CASE WHEN u.role = 'custom' THEN
-		ARRAY(SELECT g.capability FROM custom_role_capabilities AS g WHERE g.role_id = cr.id)
-	ELSE ARRAY[]::text[] END
+	var record assignmentRecord
+	err = tx.QueryRow(ctx, `SELECT user_record.id, `+assignmentFields+`
 FROM sessions AS session
-JOIN users AS u ON u.id = session.user_id
-LEFT JOIN custom_roles AS cr ON cr.id = u.custom_role_id
+JOIN users AS user_record ON user_record.id = session.user_id`+soleAssignmentJoin+`
 WHERE session.token_digest = $1 AND session.scope = 'general'
   AND session.revoked_at IS NULL
   AND session.idle_expires_at > clock_timestamp()
   AND session.absolute_expires_at > clock_timestamp()
-  AND u.state = 'active' AND u.removed_at IS NULL AND u.role IS NOT NULL`, digest[:]).Scan(
-		&userID, &role, &customID, &custom.revision, &custom.retired, &custom.stored)
+  AND user_record.state = 'active' AND user_record.removed_at IS NULL`, digest[:]).Scan(
+		append([]any{&userID}, record.fields()...)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return devicescope.Verdict{}, nil
 	}
 	if err != nil {
 		return devicescope.Verdict{}, ErrDeviceGroupScopeUnavailable
 	}
-	if customID.Valid {
-		custom.id = customID.UUID
-	}
-	principal, err := resolvedPrincipal(userID, role, custom)
+	principal, err := record.principal(userID)
 	if err != nil {
 		return devicescope.Verdict{}, nil
 	}

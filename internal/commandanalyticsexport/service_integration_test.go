@@ -104,7 +104,8 @@ func seedCommandAnalyticsExport(ctx context.Context, t *testing.T, harness *test
 	db := harness.ApplicationPool()
 	now := time.Date(2026, time.August, 14, 12, 0, 0, 0, time.UTC)
 	actor, wanted, unwanted := uuid.New(), uuid.New(), uuid.New()
-	if _, err := db.Exec(ctx, `INSERT INTO users (id, role, state, created_at) VALUES ($1, 'owner', 'active', $2)`, actor, now); err != nil {
+	if _, err := db.Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',$2) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, actor, now); err != nil {
 		t.Fatal(err)
 	}
 	for _, device := range []uuid.UUID{wanted, unwanted} {

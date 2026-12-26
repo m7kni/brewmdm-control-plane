@@ -66,7 +66,8 @@ func TestProfileAndAppConfigTemplateDelivery(t *testing.T) {
 	}
 
 	ownerID, endpointID, personID, identityID, attrID := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
-	exec(`INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, ownerID)
+	exec(`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, ownerID)
 	exec(`UPDATE mdm_devices SET serial_number=$2,hardware_udid=$3,authentication_generation=$4 WHERE device_channel_id=$1`, channel, serial, udid, uuid.New())
 
 	// Seed acknowledged DeviceName inventory fact.

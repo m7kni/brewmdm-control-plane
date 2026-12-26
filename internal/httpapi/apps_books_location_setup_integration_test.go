@@ -127,7 +127,8 @@ func TestAppsBooksLocationSetupThroughApplicationRouter(t *testing.T) {
 		user, sid := uuid.New(), uuid.New()
 		token := profileRemovalHTTPDigest("brewmdm.session-token/v1", bytes.Repeat([]byte{marker}, int(browserauth.BrowserAuthGeneralSessionTokenBytes)))
 		csrf := profileRemovalHTTPDigest("brewmdm.session-csrf/v1", bytes.Repeat([]byte{marker + 1}, int(browserauth.BrowserAuthGeneralSessionCsrfTokenBytes)))
-		exec(`INSERT INTO users(id,role,state) VALUES($1,$2,'active')`, user, role)
+		exec(`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, user, role)
 		exec(`INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour')`, sid, user, token[:], csrf[:])
 		testdb.SignIn(ctx, t, h.MigrationPool(), sid)
 		return sid
@@ -147,7 +148,7 @@ func TestAppsBooksLocationSetupThroughApplicationRouter(t *testing.T) {
 	exec(`INSERT INTO custom_roles(id,name,revision,created_by_user_id,created_at,updated_by_user_id,updated_at)
 VALUES($1,'Fixture Policy Reader',1,$2,now(),$2,now())`, policyRole, policyOnlyUser)
 	exec(`INSERT INTO custom_role_capabilities(role_id,capability) VALUES($1,$2)`, policyRole, authz.PolicyRead)
-	exec(`UPDATE users SET role='custom',custom_role_id=$2 WHERE id=$1`, policyOnlyUser, policyRole)
+	exec(`UPDATE access_assignments SET role='custom',custom_role_id=$2 WHERE user_id=$1`, policyOnlyUser, policyRole)
 
 	var instance uuid.UUID
 	if err := h.ApplicationPool().QueryRow(ctx, `SELECT instance_id FROM brewmdm_instance_identity WHERE singleton`).Scan(&instance); err != nil {

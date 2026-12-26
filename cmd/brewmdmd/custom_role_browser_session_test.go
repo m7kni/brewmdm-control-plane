@@ -96,7 +96,7 @@ VALUES ($1, $2, 1, $3, clock_timestamp(), $3, clock_timestamp())`, roleID, name,
 			UserID       string `json:"userId"`
 			CustomRoleID string `json:"customRoleId"`
 		}
-		assignment := console.browserRequest(owner, http.MethodPost, "/api/v1/access/users", `{"subject":"`+subject+`","customRoleId":"`+roleID.String()+`"}`)
+		assignment := console.browserRequest(owner, http.MethodPost, "/api/v1/access/users", `{"subject":"`+subject+`","customRoleId":"`+roleID.String()+`","scope":{"kind":"fleet"}}`)
 		if assignment.Code != http.StatusCreated || json.Unmarshal(assignment.Body.Bytes(), &assigned) != nil || uuid.Validate(assigned.UserID) != nil || assigned.CustomRoleID != roleID.String() {
 			t.Fatalf("preassign %s: status %d", subject, assignment.Code)
 		}

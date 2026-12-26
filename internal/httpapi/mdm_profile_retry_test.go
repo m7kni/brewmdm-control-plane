@@ -76,13 +76,13 @@ func TestMDMProfileManualRetry(t *testing.T) {
 	if result := post(path, retryBody, false); result.Code != http.StatusUnauthorized {
 		t.Errorf("retry without CSRF: %d %s, want 401", result.Code, result.Body)
 	}
-	if _, err := h.AdminPool().Exec(ctx, `UPDATE users SET role='auditor'`); err != nil {
+	if _, err := h.AdminPool().Exec(ctx, `UPDATE access_assignments SET role='auditor'`); err != nil {
 		t.Fatal(err)
 	}
 	if result := post(path, retryBody, true); result.Code != http.StatusForbidden {
 		t.Errorf("auditor retry: %d %s, want 403", result.Code, result.Body)
 	}
-	if _, err := h.AdminPool().Exec(ctx, `UPDATE users SET role='operator'`); err != nil {
+	if _, err := h.AdminPool().Exec(ctx, `UPDATE access_assignments SET role='operator'`); err != nil {
 		t.Fatal(err)
 	}
 	// Park via the real scheduler, without waiting for production backoffs.

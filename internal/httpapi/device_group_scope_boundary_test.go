@@ -243,12 +243,12 @@ func TestDeviceGroupScopeAppliesToCookieSessionWithAuthorization(t *testing.T) {
 		}
 	}
 	const install = "/api/v1/mdm/package-catalogue/items/{itemId}/install"
-	const user = "/api/v1/access/users/{userId}"
+	const user = "/api/v1/access/users/{userId}/lifecycle"
 	router.Post(install, serve)
-	router.Patch(user, serve)
+	router.Post(user, serve)
 	compiled, err := compileRouteAuthority(router, map[string]routeAuthority{
 		"POST " + install: needs(authz.OperationsCreate),
-		"PATCH " + user:   needs(authz.AccessMutate),
+		"POST " + user:    needs(authz.AccessMutate),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -256,7 +256,7 @@ func TestDeviceGroupScopeAppliesToCookieSessionWithAuthorization(t *testing.T) {
 	registry = compiled
 	for _, tc := range []struct{ method, target, body string }{
 		{http.MethodPost, strings.Replace(install, "{itemId}", uuid.NewString(), 1), `{"enrolmentId":"` + scopedDevice + `"}`},
-		{http.MethodPatch, strings.Replace(user, "{userId}", uuid.NewString(), 1), `{"role":"operator"}`},
+		{http.MethodPost, strings.Replace(user, "{userId}", uuid.NewString(), 1), `{"action":"disable"}`},
 	} {
 		for _, mixed := range []bool{false, true} {
 			req := httptest.NewRequest(tc.method, tc.target, strings.NewReader(tc.body))

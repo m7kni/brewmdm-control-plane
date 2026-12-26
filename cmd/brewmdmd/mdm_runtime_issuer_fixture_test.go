@@ -227,7 +227,7 @@ func TestMDMADEProductionRouterFixture(t *testing.T) {
 		sql  string
 		args []any
 	}{
-		{`INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, []any{user}},
+		{insertFixtureAssignment, []any{user, "owner"}},
 		{`INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 hours')`, []any{session, user, td[:], cd[:]}},
 	} {
 		if _, err := f.pool.Exec(t.Context(), q.sql, q.args...); err != nil {

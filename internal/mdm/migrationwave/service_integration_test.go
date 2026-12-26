@@ -68,7 +68,8 @@ func (f *fixture) seed(t *testing.T, sql string, args ...any) {
 func (f *fixture) session(t *testing.T, role string) auth.Session {
 	t.Helper()
 	user, identity, session := uuid.New(), uuid.New(), uuid.New()
-	f.seed(t, `INSERT INTO users(id,role,state) VALUES($1,$2,'active')`, user, role)
+	f.seed(t, `WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, user, role)
 	testdb.SeedStartupBoundIdentity(t.Context(), t, f.h.AdminPool(), identity, user)
 	token, csrf := sha256.Sum256([]byte("token"+session.String())), sha256.Sum256([]byte("csrf"+session.String()))
 	f.seed(t, `INSERT INTO sessions(id,user_id,scope,oidc_identity_id,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,$5,clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour')`, session, user, identity, token[:], csrf[:])
@@ -595,20 +596,22 @@ SELECT 'many-'||n,'MANY'||lpad(n::text,4,'0'),now(),5,now() FROM generate_series
 
 func TestAccessGroupMigrationWaveRoster(t *testing.T) {
 	f := newFixture(t)
-	owner, admin := f.session(t, "owner"), f.session(t, "admin")
+	owner, manager := f.session(t, "owner"), f.session(t, "operator")
 	wave := f.wave(t, owner, "Pilot", "SYN1")
 	other := f.wave(t, owner, "Other")
-	group := testdb.DeviceAccessGroup(t, f.h, owner.UserID, admin.UserID, "")
+	// Admin assignments are fleet-wide; a limited custom role can still manage waves.
+	testdb.AssignCustomRole(t, f.h, owner.UserID, manager.UserID, "device-groups.read", "device-groups.manage")
+	group := testdb.DeviceAccessGroup(t, f.h, owner.UserID, manager.UserID, "")
 	testdb.SetAccessRule(t, f.h, owner.UserID, group, `{"predicate":{"fact":"migration_wave","op":"not_equals","value":"`+wave.ID+`"}}`)
 	ctx := t.Context()
-	if _, err := f.service.AddDevices(ctx, admin, wave.ID, entries("SYN2"), false); !errors.Is(err, ErrForbidden) {
+	if _, err := f.service.AddDevices(ctx, manager, wave.ID, entries("SYN2"), false); !errors.Is(err, ErrForbidden) {
 		t.Errorf("add: %v", err)
 	}
-	if _, err := f.service.RemoveDevices(ctx, admin, wave.ID, []string{"SYN1"}); !errors.Is(err, ErrForbidden) {
+	if _, err := f.service.RemoveDevices(ctx, manager, wave.ID, []string{"SYN1"}); !errors.Is(err, ErrForbidden) {
 		t.Errorf("remove: %v", err)
 	}
-	if _, err := f.service.AddDevices(ctx, admin, other.ID, entries("SYN3"), false); err != nil {
-		t.Errorf("unrelated wave: %v", err)
+	if got, err := f.service.AddDevices(ctx, manager, other.ID, entries("SYN3"), false); err != nil || !got.Applied || !slices.Equal(got.Added, []AddedDevice{{Line: 1, SerialNumber: "SYN3"}}) {
+		t.Errorf("add to unrelated wave = %+v, %v; want SYN3 added", got, err)
 	}
 }
 

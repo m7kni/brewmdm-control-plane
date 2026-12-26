@@ -17,6 +17,7 @@ import (
 	dbschema "github.com/m7kni/brewmdm-control-plane/db/schema"
 	brewcrypto "github.com/m7kni/brewmdm-control-plane/internal/crypto"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb/rolefixture"
 )
 
 func TestIngestStoresSealedPRKAndCommitsContentRejection(t *testing.T) {
@@ -225,7 +226,7 @@ func TestIngestStoresSealedPRKAndCommitsContentRejection(t *testing.T) {
 		t.Fatalf("third PRK: held=%d shredded=%d alarms=%d", held, shredded, thirdAlarms)
 	}
 	ownerID, rotationID, rotateCommand := uuid.New(), uuid.New(), uuid.New()
-	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role) VALUES($1,'owner')`, ownerID); err != nil {
+	if _, err := rolefixture.Create(ctx, h.ApplicationPool(), rolefixture.RoleSpec{UserID: ownerID, Role: "owner"}); err != nil {
 		t.Fatal(err)
 	}
 	sealedRotate := []byte(`<?xml version="1.0"?><dict><key>FileVaultUnlock</key><dict><key>Password</key><string>BREWMDM-SEALED</string></dict></dict>`)

@@ -98,7 +98,8 @@ func ApproveProofVerifiedClaim(ctx context.Context, tx pgx.Tx, request ApprovalR
 	}
 	if request.ReaderSelection != "" || request.WithdrawOccurrence != "" {
 		var role authz.Role
-		if request.Decision != "approved" || (request.ReaderSelection != "" && request.WithdrawOccurrence != "") || tx.QueryRow(ctx, `SELECT role FROM users WHERE id=$1 AND state='active'`, owner).Scan(&role) != nil || !authz.IsStructuralOwner(role) {
+		if request.Decision != "approved" || (request.ReaderSelection != "" && request.WithdrawOccurrence != "") || tx.QueryRow(ctx, `SELECT a.role FROM users u JOIN access_assignments a ON a.user_id=u.id
+ WHERE u.id=$1 AND u.state='active' AND u.removed_at IS NULL`, owner).Scan(&role) != nil || !authz.IsStructuralOwner(role) {
 			return ApprovalReceipt{}, ErrApprovalUnavailable
 		}
 		if request.WithdrawOccurrence != "" {

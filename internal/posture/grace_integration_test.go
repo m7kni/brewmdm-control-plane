@@ -418,7 +418,7 @@ func TestCheckPolicyGraceSweepNotifiesOnlyAtExpiryOfCurrentFailure(t *testing.T)
 	// An exception spans the deadline, while the device sends fresh failure
 	// evidence. Neither the exception nor the refresh starts a new period.
 	p.exec(`INSERT INTO posture_exceptions (id,enrolment_id,policy_id,rule_id,granted_by,granted_at,expires_at)
-		SELECT gen_random_uuid(),$1,'macos','storage-encryption',id,$2,$3 FROM users WHERE role='owner'`, device, end.Add(-time.Hour), end.Add(time.Hour))
+		SELECT gen_random_uuid(),$1,'macos','storage-encryption',user_id,$2,$3 FROM access_assignments WHERE role='owner'`, device, end.Add(-time.Hour), end.Add(time.Hour))
 	observe(end.Add(-time.Minute), "false")
 	sweep(end, RuleExcepted, 0)
 	sweep(end.Add(time.Hour), RuleNonCompliant, 1)

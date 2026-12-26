@@ -2,6 +2,7 @@ package accessread
 
 import (
 	"context"
+	"slices"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -56,7 +57,7 @@ func (service *Service) ListCustomRolesForConsole(ctx context.Context, session a
 			}
 			if decision.Result == auth.Permit {
 				for _, assignment := range principal.Assignments {
-					if assignment.ID != uuid.Nil && assignment.Capabilities.Has(authz.AccessMutate) {
+					if assignment.ID != uuid.Nil && slices.Contains(decision.Qualified, assignment.ID) && assignment.Capabilities.Has(authz.AccessMutate) {
 						held, assigner = assignment.Capabilities, true
 						break
 					}

@@ -92,7 +92,8 @@ func startAdmissionHarness(t *testing.T) *testdb.Harness {
 func seedAdmissionOwner(ctx context.Context, t *testing.T, pool *pgxpool.Pool) auth.Session {
 	t.Helper()
 	userID, sessionID := uuid.New(), uuid.New()
-	if _, err := pool.Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,$2,'active')`, userID, string(authz.Owner)); err != nil {
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id) VALUES($1) RETURNING id)
+INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, userID, string(authz.Owner)); err != nil {
 		t.Fatal(err)
 	}
 	token, csrf := sha256.Sum256([]byte("admission-session:"+sessionID.String())), sha256.Sum256([]byte("admission-csrf:"+sessionID.String()))

@@ -34,8 +34,11 @@ func TestProductionFileVaultAgentApproval(t *testing.T) {
 	// to approve one for an agent. Seed an ordinary assigned Owner on the
 	// same startup-bound provider, as in the scoped credential rotation proof.
 	ownerID := uuid.New()
-	if tag, err := h.ApplicationPool().Exec(ctx, `WITH fixture_owner AS (
-		INSERT INTO users (id, role, state, role_source) VALUES ($1, 'owner', 'active', 'local') RETURNING id
+	if tag, err := h.ApplicationPool().Exec(ctx, `WITH person AS (
+		INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id
+	), fixture_owner AS (
+		INSERT INTO access_assignments(user_id,role,role_source,limited)
+		SELECT id,'owner','local',false FROM person RETURNING user_id AS id
 	) INSERT INTO oidc_identities (connection_id, issuer, subject, user_id, state)
 	SELECT c.id, c.issuer, $2, u.id, 'active' FROM oidc_connections c CROSS JOIN fixture_owner u
 	WHERE c.state='active'`, ownerID, ordinaryOIDCOwnerSubject); err != nil || tag.RowsAffected() != 1 {

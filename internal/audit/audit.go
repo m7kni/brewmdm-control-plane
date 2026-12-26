@@ -308,6 +308,7 @@ func KnownFoundationEventNames() []string {
 		string(MDMPackageCatalogueRevisionPromoted),
 		string(MDMPackageCatalogueRevisionRefused),
 		string(MDMPackageCatalogueRevisionRetired),
+		string(MDMPackageCatalogueScheduledStage),
 		string(MDMPackageCatalogueScriptsChanged),
 		"mdm.profile-removal.requested",
 		string(MDMProfileArchived),

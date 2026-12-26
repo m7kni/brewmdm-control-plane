@@ -505,10 +505,11 @@ func TestPersonalPackageChecksEveryStep(t *testing.T) {
 			}
 			switch stage {
 			case "scope":
-				f.exec(t, `UPDATE users SET role='admin' WHERE id=$1`, f.owner.UserID)
-				f.exec(t, `WITH setter AS (INSERT INTO users(role,state) VALUES('owner','active') RETURNING id) INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) SELECT $1,id,now() FROM setter`, f.owner.UserID)
+				f.exec(t, `WITH setter AS (INSERT INTO users(state) VALUES('active') RETURNING id),
+ owner AS (INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM setter RETURNING user_id)
+ UPDATE access_assignments SET role='operator',limited=true,set_by_user_id=owner.user_id,set_at=now() FROM owner WHERE access_assignments.user_id=$1`, f.owner.UserID)
 			case "role":
-				f.exec(t, `UPDATE users SET role='auditor' WHERE id=$1`, f.owner.UserID)
+				f.exec(t, `UPDATE access_assignments SET role='auditor' WHERE user_id=$1`, f.owner.UserID)
 			default:
 				f.exec(t, `UPDATE users SET state='disabled',disabled_at=now() WHERE id=$1`, f.owner.UserID)
 			}

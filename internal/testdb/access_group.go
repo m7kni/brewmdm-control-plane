@@ -8,7 +8,34 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb/rolefixture"
 )
+
+// AssignCustomRole gives actor a role with the specified capabilities. Include
+// their read prerequisites so a scope test cannot pass for lack of authority.
+func AssignCustomRole(t testing.TB, h *Harness, owner, actor string, capabilities ...string) {
+	t.Helper()
+	ctx := t.Context()
+	tx, err := h.ApplicationPool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	role := uuid.New()
+	if _, err := tx.Exec(ctx, `INSERT INTO custom_roles(id,name,revision,created_by_user_id,created_at,updated_by_user_id,updated_at)
+		VALUES($1,$2,1,$3,now(),$3,now())`, role, "Fixture "+role.String(), owner); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO custom_role_capabilities(role_id,capability) SELECT $1,unnest($2::text[])`, role, capabilities); err != nil {
+		t.Fatal(err)
+	}
+	if err := rolefixture.Set(ctx, tx, rolefixture.RoleSpec{UserID: uuid.MustParse(actor), Role: "custom", CustomRoleID: uuid.NullUUID{UUID: role, Valid: true}, Source: "local"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
 
 // DeviceAccessGroup gives actor a scope containing device. The owner may
 // change the group's rule independently of the current published roster.
@@ -45,8 +72,13 @@ func accessGroup(t testing.TB, h *Harness, owner, actor, device, enrolment strin
 		exec(`INSERT INTO device_group_membership_spans(group_id,added_revision,endpoint_id) VALUES($1,1,$2)`, group, device)
 	}
 	exec(`UPDATE device_groups SET current_revision=1 WHERE id=$1`, group)
-	exec(`INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,now())`, actor, owner)
-	exec(`INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, actor, group)
+	if err := rolefixture.SetScope(t.Context(), tx, rolefixture.ScopeSpec{
+		UserID: uuid.MustParse(actor), Limited: true,
+		SetByUserID: uuid.NullUUID{UUID: uuid.MustParse(owner), Valid: true},
+		GroupIDs:    []uuid.UUID{uuid.MustParse(group)},
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if err := tx.Commit(t.Context()); err != nil {
 		t.Fatal(err)
 	}

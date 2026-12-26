@@ -181,7 +181,7 @@ func TestOperatorMutationRollbackAndFreshAuthority(t *testing.T) {
 		for _, change := range []struct{ name, query string }{
 			{"revoked", `UPDATE sessions SET revoked_at=clock_timestamp() WHERE id=$1`},
 			{"disabled identity", `UPDATE oidc_identities SET state='disabled',disabled_at=clock_timestamp() WHERE id=(SELECT oidc_identity_id FROM sessions WHERE id=$1)`},
-			{"lost capability", `UPDATE users SET role='auditor' WHERE id=(SELECT user_id FROM sessions WHERE id=$1)`},
+			{"lost capability", `UPDATE access_assignments SET role='auditor' WHERE user_id=(SELECT user_id FROM sessions WHERE id=$1)`},
 		} {
 			t.Run(change.name, func(t *testing.T) {
 				fixture := newOperatorFixture(t, true)

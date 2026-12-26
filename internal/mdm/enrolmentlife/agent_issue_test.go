@@ -265,7 +265,7 @@ func TestAgentCredentialIssuesAnAttributedSingleUseProfile(t *testing.T) {
 		t.Errorf("the credential's own list = %+v %v", list, err)
 	}
 	operator := f.owner()
-	f.exec(`UPDATE users SET role='operator' WHERE id=$1`, operator.user)
+	f.exec(`UPDATE access_assignments SET role='operator' WHERE user_id=(SELECT id FROM users WHERE id=$1 FOR UPDATE)`, operator.user)
 	if _, err := f.service.ListIssued(f.ctx, operator.session); !errors.Is(err, ErrForbidden) {
 		t.Errorf("list by an operator = %v", err)
 	}
@@ -324,7 +324,7 @@ func TestAgentIssuanceRefusalMatrix(t *testing.T) {
 		"revoked":            `UPDATE api_tokens SET revoked_at=clock_timestamp(),revoked_by_user_id=$1 WHERE created_by_user_id=$1`,
 		"expired":            `UPDATE api_tokens SET created_at=created_at-interval '2 hours',expires_at=clock_timestamp()-interval '1 second' WHERE created_by_user_id=$1`,
 		"capability removed": `DELETE FROM api_token_scopes WHERE scope='agent:enrolment-profiles' AND token_id IN (SELECT id FROM api_tokens WHERE created_by_user_id=$1)`,
-		"owner demoted":      `UPDATE users SET role='admin' WHERE id=$1`,
+		"owner demoted":      `UPDATE access_assignments SET role='admin' WHERE user_id=(SELECT id FROM users WHERE id=$1 FOR UPDATE)`,
 		"owner disabled":     `UPDATE users SET state='disabled',disabled_at=clock_timestamp() WHERE id=$1`,
 		"identity disabled":  `UPDATE oidc_identities SET state='disabled',disabled_at=clock_timestamp() WHERE user_id=$1`,
 	}
@@ -433,10 +433,10 @@ func TestAgentIssuedProfileEndsWhenItsCredentialLosesTheGrant(t *testing.T) {
 		"revoked":            `UPDATE api_tokens SET revoked_at=clock_timestamp(),revoked_by_user_id=created_by_user_id WHERE id=$2 AND created_by_user_id=$1`,
 		"expired":            `UPDATE api_tokens SET created_at=created_at-interval '2 hours',expires_at=clock_timestamp()-interval '1 second' WHERE id=$2 AND created_by_user_id=$1`,
 		"capability removed": `DELETE FROM api_token_scopes WHERE scope='agent:enrolment-profiles' AND token_id=$2 AND $1::uuid IS NOT NULL`,
-		"owner demoted":      `UPDATE users SET role='admin' WHERE id=$1 AND $2::uuid IS NOT NULL`,
+		"owner demoted":      `UPDATE access_assignments SET role='admin' WHERE user_id=(SELECT id FROM users WHERE id=$1 FOR UPDATE) AND $2::uuid IS NOT NULL`,
 		"owner disabled":     `UPDATE users SET state='disabled',disabled_at=clock_timestamp() WHERE id=$1 AND $2::uuid IS NOT NULL`,
 		"identity disabled":  `UPDATE oidc_identities SET state='disabled',disabled_at=clock_timestamp() WHERE user_id=$1 AND $2::uuid IS NOT NULL`,
-		"owner without role": `UPDATE users SET role=NULL WHERE id=$1 AND $2::uuid IS NOT NULL`,
+		"owner without role": `DELETE FROM access_assignments WHERE user_id=$1 AND $2::uuid IS NOT NULL`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			owner, bystander := f.owner(), f.owner()
@@ -549,7 +549,8 @@ func TestAgentIssuanceFollowsTheSignedInIssuer(t *testing.T) {
 	f := newAgentFixture(t)
 	signedInOwner := func() agentOwner {
 		user := uuid.New()
-		f.exec(`INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, user)
+		f.exec(`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, user)
 		identity := testdb.EnsureIdentity(f.ctx, t, f.h.MigrationPool(), user)
 		var minted auth.OIDCGeneralSessionV1
 		if err := storepkg.WithTx(f.ctx, f.h.ApplicationPool(), pgx.TxOptions{}, func(tx pgx.Tx) (err error) {

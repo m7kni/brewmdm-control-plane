@@ -86,7 +86,7 @@ func TestRBACCapabilitySplitsMountedPostgres(t *testing.T) {
 	}
 	for _, role := range []string{"owner", "admin", "operator", "auditor"} {
 		t.Run(role, func(t *testing.T) {
-			exec(`UPDATE users SET role=$2 WHERE id=$1`, session.UserID, role)
+			exec(`UPDATE access_assignments SET role=$2 WHERE user_id=$1`, session.UserID, role)
 			read, run, manage := http.StatusOK, http.StatusCreated, http.StatusForbidden
 			if role == "operator" {
 				read = http.StatusUnauthorized

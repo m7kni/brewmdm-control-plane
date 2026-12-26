@@ -9,8 +9,14 @@ import (
 // CustomAttributeFactPrefix joins an attribute predicate to its definition ID.
 const CustomAttributeFactPrefix = "custom_attribute."
 
-const accessRulesSQL = `WITH RECURSIVE edges AS (` + GroupReferenceEdgesSQL + `), sources(id) AS (
-  SELECT group_id::text FROM user_device_group_scope_groups WHERE $1::uuid IS NULL OR device_scope_restricts($1::uuid)
+const accessRulesSQL = `WITH RECURSIVE edges AS (` + GroupReferenceEdgesSQL + `), protected_groups AS (
+  SELECT group_id FROM access_assignment_groups
+  UNION SELECT group_id FROM access_mapping_groups
+ ), sources(id) AS (
+  SELECT group_id::text FROM protected_groups WHERE NOT EXISTS (
+    SELECT FROM access_assignments a JOIN users u ON u.id=a.user_id
+    WHERE u.id=$1::uuid AND u.state='active' AND u.removed_at IS NULL
+    HAVING count(*)=1 AND NOT bool_or(a.limited))
   UNION
   SELECT e.source_id FROM edges e JOIN sources s ON s.id=e.dependent_id
  )

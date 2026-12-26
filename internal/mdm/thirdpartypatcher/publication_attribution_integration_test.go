@@ -28,6 +28,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/quota"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb/rolefixture"
 )
 
 const (
@@ -426,7 +427,7 @@ func seedPatcherBrowser(t *testing.T, h *testdb.Harness, connectionID uuid.UUID,
 	t.Helper()
 	ctx := t.Context()
 	user := uuid.New()
-	if _, err := h.AdminPool().Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,$2,'active')`, user, role); err != nil {
+	if _, err := rolefixture.Create(ctx, h.AdminPool(), rolefixture.RoleSpec{UserID: user, Role: role}); err != nil {
 		t.Fatal(err)
 	}
 	var identity uuid.UUID

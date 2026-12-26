@@ -20,8 +20,8 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/devicefacts"
 	"github.com/m7kni/brewmdm-control-plane/internal/lifecycledeadline"
-	"github.com/m7kni/brewmdm-control-plane/internal/schema/fingerprinttest"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb/rolefixture"
 	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
 )
 
@@ -36,6 +36,15 @@ type lifecycleFactsFixture struct {
 
 func newLifecycleFactsFixture(ctx context.Context, t *testing.T, h *testdb.Harness, configure ...func(*RouterConfig)) lifecycleFactsFixture {
 	t.Helper()
+	owner, err := rolefixture.Create(ctx, h.ApplicationPool(), rolefixture.RoleSpec{Role: "owner"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return lifecycleFactsForOwner(ctx, t, h, owner.String(), configure...)
+}
+
+func lifecycleFactsForOwner(ctx context.Context, t *testing.T, h *testdb.Harness, ownerID string, configure ...func(*RouterConfig)) lifecycleFactsFixture {
+	t.Helper()
 	db := h.ApplicationPool()
 	exec := func(t *testing.T, query string, args ...any) {
 		t.Helper()
@@ -43,11 +52,10 @@ func newLifecycleFactsFixture(ctx context.Context, t *testing.T, h *testdb.Harne
 			t.Fatal(err)
 		}
 	}
-	ownerID, sessionID := uuid.NewString(), uuid.NewString()
+	sessionID := uuid.NewString()
 	token, csrf := bytes.Repeat([]byte{1}, 32), bytes.Repeat([]byte{2}, 32)
 	td := sha256.Sum256(append([]byte("brewmdm.session-token/v1\x00"), token...))
 	cd := sha256.Sum256(append([]byte("brewmdm.session-csrf/v1\x00"), csrf...))
-	exec(t, `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, ownerID)
 	exec(t, `INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 hours')`, sessionID, ownerID, td[:], cd[:])
 	testdb.SignIn(ctx, t, h.MigrationPool(), sessionID)
 	seedEndpoint := func(t *testing.T, id, name string, bearer []byte, platform, prefix any) {
@@ -298,7 +306,12 @@ func TestLifecycleFactsV2MountedHTTPPersistenceAndOwnerRead(t *testing.T) {
 	})
 
 	t.Run("legacy-unclassified", func(t *testing.T) {
-		h := testdb.StartWithSchema(t, fingerprinttest.EndpointPlatformBindingPredecessor(t))
+		// Restore only the predecessor's nullable platform fields. The mounted
+		// Owner read also needs the current identity and assignment schema.
+		h := startLedgerSchemaHarness(t)
+		if _, err := h.MigrationPool().Exec(ctx, `ALTER TABLE managed_endpoints ALTER COLUMN platform DROP NOT NULL, ALTER COLUMN homebrew_prefix DROP NOT NULL`); err != nil {
+			t.Fatal(err)
+		}
 		legacy := newLifecycleFactsFixture(ctx, t, h)
 		legacyID, legacyToken := uuid.NewString(), bytes.Repeat([]byte{5}, 32)
 		legacy.seedEndpoint(t, legacyID, "Unclassified Fixture", legacyToken, nil, nil)

@@ -422,7 +422,7 @@ func TestNextOfferLegacyTapLossPrecedesEndpointLookup(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.exec(ctx, t, `UPDATE operation_targets SET requires_software_manage=NULL WHERE operation_id=$1`, legacy.Request.OperationID)
-	f.exec(ctx, t, `UPDATE users SET role='operator' WHERE id=$1`, f.ownerID)
+	f.exec(ctx, t, `UPDATE access_assignments SET role='operator' WHERE user_id=$1`, f.ownerID)
 	func() {
 		f.exec(ctx, t, `REVOKE EXECUTE ON FUNCTION public.access_endpoint(uuid,uuid[],boolean,uuid[],uuid) FROM brewmdm_app`)
 		defer f.exec(ctx, t, `GRANT EXECUTE ON FUNCTION public.access_endpoint(uuid,uuid[],boolean,uuid[],uuid) TO brewmdm_app`)
@@ -457,7 +457,7 @@ func TestNextOfferLegacyTapAuthorityStaysShared(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.exec(ctx, t, `UPDATE users SET role='operator' WHERE id=$1`, f.ownerID)
+	f.exec(ctx, t, `UPDATE access_assignments SET role='operator' WHERE user_id=$1`, f.ownerID)
 	f.exec(ctx, t, `UPDATE operation_targets SET requires_software_manage=NULL WHERE operation_id=$1`, created.Request.OperationID)
 
 	sharedTx, err := f.harness.ApplicationPool().Begin(ctx)

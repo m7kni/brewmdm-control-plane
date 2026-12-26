@@ -215,7 +215,7 @@ func TestFleetApplyRevalidatesAuthorityAfterAdmissionForDeleteOnly(t *testing.T)
 			if change == "revocation" {
 				err = f.tokens.Revoke(ctx, f.owner, f.apply.Token.ID)
 			} else {
-				_, err = f.h.ApplicationPool().Exec(ctx, `UPDATE users SET role='operator' WHERE id=$1`, f.owner.UserID)
+				_, err = f.h.ApplicationPool().Exec(ctx, `UPDATE access_assignments SET role='operator' WHERE user_id=(SELECT id FROM users WHERE id=$1 FOR UPDATE)`, f.owner.UserID)
 			}
 			if err != nil {
 				t.Fatal(err)

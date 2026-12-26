@@ -97,10 +97,10 @@ func (p postureHarness) scopedOperator() auth.Session {
 	if _, err := tx.Exec(ctx, `INSERT INTO device_group_revisions(group_id,revision,name_snapshot,membership_digest,created_by_user_id,created_at) VALUES($1,1,$2,$3,$4,clock_timestamp())`, groupID, name, make([]byte, 32), p.owner.UserID); err != nil {
 		p.t.Fatal(err)
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,clock_timestamp())`, session.UserID, p.owner.UserID); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=clock_timestamp() WHERE user_id=$1`, session.UserID, p.owner.UserID); err != nil {
 		p.t.Fatal(err)
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, session.UserID, groupID); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO access_assignment_groups(assignment_id,group_id) SELECT id,$2 FROM access_assignments WHERE user_id=$1`, session.UserID, groupID); err != nil {
 		p.t.Fatal(err)
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -116,7 +116,8 @@ func (p postureHarness) unsignedSession(role string) auth.Session {
 	ctx := context.Background()
 	user, session := uuid.New(), uuid.New()
 	pool := p.h.ApplicationPool()
-	if _, err := pool.Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,$2,'active')`, user, role); err != nil {
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, user, role); err != nil {
 		p.t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',sha256($3),sha256($4),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 hours')`, session, user, []byte(session.String()), []byte(user.String())); err != nil {

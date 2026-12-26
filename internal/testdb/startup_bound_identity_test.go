@@ -18,7 +18,8 @@ func TestSignInBindsOnlyTheNamedSessions(t *testing.T) {
 	pool := testdb.StartWithSchema(t, source).MigrationPool()
 	ctx := t.Context()
 	user := uuid.New()
-	if _, err := pool.Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, user); err != nil {
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, user); err != nil {
 		t.Fatal(err)
 	}
 	session := func() uuid.UUID {

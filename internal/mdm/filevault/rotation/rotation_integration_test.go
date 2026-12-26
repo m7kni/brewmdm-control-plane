@@ -157,7 +157,8 @@ func (x *harness) exec(sql string, args ...any) {
 func (x *harness) session(role string, freshAgo time.Duration) (uuid.UUID, uuid.UUID) {
 	x.t.Helper()
 	user, session := uuid.New(), uuid.New()
-	x.exec(`INSERT INTO users(id,role,state) VALUES($1,$2,'active')`, user, role)
+	x.exec(`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, user, role)
 	token, csrf := rotationBrowserCredentials(session)
 	tokenDigest := sha256.Sum256(append([]byte("brewmdm.session-token/v1\x00"), token[:]...))
 	csrfDigest := sha256.Sum256(append([]byte("brewmdm.session-csrf/v1\x00"), csrf[:]...))

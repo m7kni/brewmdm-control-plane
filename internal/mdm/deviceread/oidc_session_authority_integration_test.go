@@ -32,7 +32,8 @@ func TestActionOffersUnderOIDCSessionAuthority(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec(`INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, user)
+	exec(`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, user)
 	exec(`INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',sha256('t'),sha256('c'),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 day')`, session, user)
 	browser := auth.Session{ID: session.String(), UserID: user.String(), Scope: authz.GeneralSession}
 	offers := func() (destructive, owner bool) {
@@ -71,11 +72,11 @@ func TestActionOffersUnderOIDCSessionAuthority(t *testing.T) {
 	if destructive, owner := offers(); !destructive || !owner {
 		t.Fatalf("OIDC Owner half an hour after sign-in = %t %t, want both offered", destructive, owner)
 	}
-	exec(`UPDATE users SET role = 'operator' WHERE id = $1`, user)
+	exec(`UPDATE access_assignments SET role = 'operator' WHERE user_id = $1`, user)
 	if destructive, owner := offers(); destructive || owner {
 		t.Fatalf("OIDC Operator = %t %t, want neither offer", destructive, owner)
 	}
-	exec(`UPDATE users SET role = 'admin' WHERE id = $1`, user)
+	exec(`UPDATE access_assignments SET role = 'admin' WHERE user_id = $1`, user)
 	if destructive, owner := offers(); !destructive || owner {
 		t.Fatalf("OIDC Admin = %t %t, want the destructive offer only", destructive, owner)
 	}

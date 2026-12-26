@@ -122,7 +122,7 @@ func TestMDMPushOnboardingStatusAuthorityPostgres(t *testing.T) {
 		// Push custody is routine since owner decision P4 (#1550): an Owner whose
 		// proof has aged past the window still reads the status.
 		{"stale", `UPDATE sessions SET fresh_at=clock_timestamp()-($1 * interval '1 second') WHERE id=$2`, []any{authz.FreshnessWindow.Seconds(), session.ID}, 200},
-		{"demoted", `UPDATE users SET role='operator' WHERE id=$1`, []any{session.UserID}, 403},
+		{"demoted", `UPDATE access_assignments SET role='operator' WHERE user_id=$1`, []any{session.UserID}, 403},
 		{"disabled-user", `UPDATE users SET state='disabled' WHERE id=$1`, []any{session.UserID}, 401},
 		{"disabled-identity", `UPDATE oidc_identities SET state='disabled',disabled_at=clock_timestamp() WHERE id=$1`, []any{identity}, 401},
 		{"disabled-connection", `UPDATE oidc_connections SET state='disabled',disabled_at=clock_timestamp() WHERE id=$1`, []any{connection}, 401},
@@ -134,7 +134,8 @@ func TestMDMPushOnboardingStatusAuthorityPostgres(t *testing.T) {
 			status = "active"
 		}
 		f.check(ctx, t, m.name, m.want, status, false)
-		exec(`UPDATE users SET role='owner',state='active' WHERE id=$1`, session.UserID)
+		exec(`WITH person AS (UPDATE users SET state='active' WHERE id=$1 RETURNING id)
+			UPDATE access_assignments SET role='owner' FROM person WHERE user_id=person.id`, session.UserID)
 		exec(`UPDATE oidc_identities SET state='active',disabled_at=NULL WHERE id=$1`, identity)
 		exec(`UPDATE oidc_connections SET state='active',disabled_at=NULL WHERE id=$1`, connection)
 		exec(`UPDATE sessions SET fresh_at=clock_timestamp(),oidc_identity_id=$1 WHERE id=$2`, identity, session.ID)

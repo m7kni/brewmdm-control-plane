@@ -15,12 +15,13 @@ func TestAccessGroupRulesAndMembers(t *testing.T) {
 	ctx := t.Context()
 	h := startGroupSchema(t)
 	owner := seedGroupSession(ctx, t, h, "owner")
-	admin := seedGroupSession(ctx, t, h, "admin")
+	actor := seedGroupSession(ctx, t, h, "operator")
 	first := seedGroupEndpoint(ctx, t, h, owner.UserID, "first")
 	second := seedGroupEndpoint(ctx, t, h, owner.UserID, "second")
 	s := newGroupService(h)
-	root := testdb.DeviceAccessGroup(t, h, owner.UserID, admin.UserID, first)
-	child, err := s.Create(ctx, CreateInput{UserID: admin.UserID, SessionID: admin.ID, Name: "Source", EndpointIDs: []string{second}, IdempotencyDigest: testDigest("child"), RequestFingerprint: testDigest("source")})
+	testdb.AssignCustomRole(t, h, owner.UserID, actor.UserID, "fleet.read", "device-groups.read", "device-groups.manage", "fleet.ring.read")
+	root := testdb.DeviceAccessGroup(t, h, owner.UserID, actor.UserID, first)
+	child, err := s.Create(ctx, CreateInput{UserID: actor.UserID, SessionID: actor.ID, Name: "Source", EndpointIDs: []string{second}, IdempotencyDigest: testDigest("child"), RequestFingerprint: testDigest("source")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,18 +32,18 @@ func TestAccessGroupRulesAndMembers(t *testing.T) {
 			t.Errorf("%s = %v, want forbidden", operation, err)
 		}
 	}
-	_, err = s.Revise(ctx, ReviseInput{UserID: admin.UserID, SessionID: admin.ID, GroupID: child.Group.ID, Name: "Source", EndpointIDs: []string{first}, IdempotencyDigest: testDigest("revise"), RequestFingerprint: testDigest("first")})
+	_, err = s.Revise(ctx, ReviseInput{UserID: actor.UserID, SessionID: actor.ID, GroupID: child.Group.ID, Name: "Source", EndpointIDs: []string{first}, IdempotencyDigest: testDigest("revise"), RequestFingerprint: testDigest("first")})
 	refused("revise excluded group", err)
-	_, _, err = s.Evaluate(ctx, EvaluateInput{UserID: admin.UserID, SessionID: admin.ID, GroupID: root, TriggerKind: "on-demand"})
+	_, _, err = s.Evaluate(ctx, EvaluateInput{UserID: actor.UserID, SessionID: actor.ID, GroupID: root, TriggerKind: "on-demand"})
 	refused("evaluate", err)
 	rule := Rule{Predicate: &Predicate{Fact: "ring", Op: "equals", Value: "canary"}}
 	for _, id := range []string{child.Group.ID, root} {
-		refused("set rule", s.SetRule(ctx, SetRuleInput{UserID: admin.UserID, SessionID: admin.ID, GroupID: id, Rule: rule}))
+		refused("set rule", s.SetRule(ctx, SetRuleInput{UserID: actor.UserID, SessionID: actor.ID, GroupID: id, Rule: rule}))
 	}
 	if err := s.SetRule(ctx, SetRuleInput{UserID: owner.UserID, SessionID: owner.ID, GroupID: root, Rule: rule}); err != nil {
 		t.Fatalf("fleet-wide set rule: %v", err)
 	}
-	refused("delete", s.Delete(ctx, admin.UserID, admin.ID, root))
+	refused("delete", s.Delete(ctx, actor.UserID, actor.ID, root))
 	results, err := s.EvaluateScheduled(ctx)
 	if err != nil || len(results) != 1 || results[0].GroupID != root {
 		t.Fatalf("scheduled access group evaluation = %+v, %v", results, err)
@@ -53,13 +54,14 @@ func TestAccessGroupApplyTx(t *testing.T) {
 	ctx := t.Context()
 	h := startGroupSchema(t)
 	owner := seedGroupSession(ctx, t, h, "owner")
-	admin := seedGroupSession(ctx, t, h, "admin")
+	actor := seedGroupSession(ctx, t, h, "operator")
 	first := seedGroupEndpoint(ctx, t, h, owner.UserID, "first")
-	root := testdb.DeviceAccessGroup(t, h, owner.UserID, admin.UserID, first)
+	testdb.AssignCustomRole(t, h, owner.UserID, actor.UserID, "fleet.read", "device-groups.read", "device-groups.manage", "fleet.ring.read")
+	root := testdb.DeviceAccessGroup(t, h, owner.UserID, actor.UserID, first)
 	testdb.SetAccessRule(t, h, owner.UserID, root, `{"predicate":{"fact":"ring","op":"equals","value":"broad"}}`)
 	id := uuid.MustParse(root)
 	s := newGroupService(h)
-	for _, actor := range []string{admin.UserID, owner.UserID} {
+	for _, userID := range []string{actor.UserID, owner.UserID} {
 		for _, action := range []string{"rule", "members"} {
 			tx, err := h.ApplicationPool().Begin(ctx)
 			if err != nil {
@@ -69,15 +71,15 @@ func TestAccessGroupApplyTx(t *testing.T) {
 				t.Fatal(err)
 			}
 			if action == "rule" {
-				err = s.SetRuleTx(ctx, tx, id, uuid.MustParse(actor), Rule{Predicate: &Predicate{Fact: "ring", Op: "equals", Value: "canary"}})
+				err = s.SetRuleTx(ctx, tx, id, uuid.MustParse(userID), Rule{Predicate: &Predicate{Fact: "ring", Op: "equals", Value: "canary"}})
 			} else {
-				_, err = s.ReviseTx(ctx, tx, id, DefinitionTx{ActorUserID: uuid.MustParse(actor), Name: "Settings", EndpointIDs: []string{first}})
+				_, err = s.ReviseTx(ctx, tx, id, DefinitionTx{ActorUserID: uuid.MustParse(userID), Name: "Settings", EndpointIDs: []string{first}})
 			}
 			if rollback := tx.Rollback(ctx); rollback != nil {
 				t.Fatal(rollback)
 			}
-			if actor == admin.UserID && !errors.Is(err, ErrForbidden) || actor == owner.UserID && err != nil {
-				t.Errorf("%s limited=%v: %v", action, actor == admin.UserID, err)
+			if userID == actor.UserID && !errors.Is(err, ErrForbidden) || userID == owner.UserID && err != nil {
+				t.Errorf("%s limited=%v: %v", action, userID == actor.UserID, err)
 			}
 		}
 	}
@@ -87,9 +89,10 @@ func TestAccessGroupApplySnapshotBeforeRuleChange(t *testing.T) {
 	ctx := t.Context()
 	h := startGroupSchema(t)
 	owner := seedGroupSession(ctx, t, h, "owner")
-	admin := seedGroupSession(ctx, t, h, "admin")
+	actor := seedGroupSession(ctx, t, h, "operator")
 	device := seedGroupEndpoint(ctx, t, h, owner.UserID, "first")
-	root := testdb.DeviceAccessGroup(t, h, owner.UserID, admin.UserID, device)
+	testdb.AssignCustomRole(t, h, owner.UserID, actor.UserID, "fleet.read", "device-groups.read", "device-groups.manage", "fleet.ring.read")
+	root := testdb.DeviceAccessGroup(t, h, owner.UserID, actor.UserID, device)
 	tx, err := h.ApplicationPool().BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
 	if err != nil {
 		t.Fatal(err)
