@@ -1,10 +1,12 @@
 package profiles
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -168,6 +170,67 @@ func seedGroupLayerProfileAssignment(ctx context.Context, t *testing.T, pool *pg
 		t.Fatal(err)
 	}
 	return assignmentID
+}
+
+func TestStandingProfileDownloadAndCopyRetry(t *testing.T) {
+	t.Parallel()
+	h := systemExtensionsCanonicalHarness(t)
+	ctx := context.Background()
+	pool := h.ApplicationPool()
+	owner := seedProfileOwner(ctx, t, h)
+	macOperator := seedProfileOwnerWithRole(ctx, t, h, "operator")
+	phoneOperator := seedProfileOwnerWithRole(ctx, t, h, "operator")
+	mac := seedProfileDeliveryTarget(ctx, t, h)
+	phone := seedProfileDeliveryTarget(ctx, t, h)
+	if _, err := pool.Exec(ctx, `UPDATE mdm_devices SET platform='ios',model_family='iPhone',operating_system='iOS',os_version='18.0' WHERE device_channel_id=(SELECT device_channel_id FROM mdm_enrolments WHERE id=$1)`, phone); err != nil {
+		t.Fatal(err)
+	}
+	macs := seedStaticGroupWithEnrolment(ctx, t, pool, owner.UserID, "Macs", 10, mac)
+	phones := seedStaticGroupWithEnrolment(ctx, t, pool, owner.UserID, "Phones", 20, phone)
+	scopeUserToGroups(ctx, t, pool, owner.UserID, macOperator.UserID, macs)
+	scopeUserToGroups(ctx, t, pool, owner.UserID, phoneOperator.UserID, phones)
+	validator := fixtureValidator(t)
+	service, err := NewService(NewPostgresStore(pool, audit.NewPostgresAppender()), validator)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := formFirewallProfileBytes(t, validator, "com.example.standing.firewall", "Firewall", true)
+	source, err := service.Import(ctx, owner, raw, "standing-firewall-import")
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := sha256.Sum256(raw)
+	if _, err := pool.Exec(ctx, `WITH assignment AS (
+ INSERT INTO mdm_layer_assignments(id,authoring_kind,selector_kind,display_name,current_revision,created_by_user_id,created_at)
+ VALUES($1,'profile','all-devices','Firewall',1,$2,now()) RETURNING id
+) INSERT INTO mdm_layer_assignment_revisions(assignment_id,revision,state,profile_id,actor_user_id,actor_session_id,idempotency_digest,request_fingerprint,created_at)
+ SELECT id,1,'claim',$3,$2,$4,$5,$5,now() FROM assignment`, uuid.New(), owner.UserID, source.ProfileID, owner.ID, digest[:]); err != nil {
+		t.Fatal(err)
+	}
+	t.Run("platform", func(t *testing.T) {
+		got, err := service.DownloadSavedProfile(ctx, macOperator, source.ProfileID, false)
+		if err != nil || !bytes.Equal(got.Bytes, raw) {
+			t.Fatalf("Mac download did not match the saved profile: %v", err)
+		}
+		if _, err := service.DownloadSavedProfile(ctx, phoneOperator, source.ProfileID, false); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("iOS download = %v, want ErrNotFound", err)
+		}
+	})
+	t.Run("retry", func(t *testing.T) {
+		request := FormRevisionRequest{
+			Copy: true, Reinstall: false, GroupIDs: []string{macs.String()},
+			Settings: FormRevisionSettings{DisplayName: "Local Firewall", PayloadType: "com.apple.security.firewall", Payload: json.RawMessage(`{"EnableFirewall":true}`)},
+		}
+		const key = "standing-firewall-local-copy"
+		first, err := service.SaveFormRevision(ctx, macOperator, source.ProfileID, request, key)
+		if err != nil || first.Revision != 1 || !first.Reinstall || len(first.AssignmentIDs) != 1 {
+			t.Fatalf("initial copy = %+v, %v", first, err)
+		}
+		replay, err := service.SaveFormRevision(ctx, macOperator, source.ProfileID, request, key)
+		if err != nil || !reflect.DeepEqual(replay, first) {
+			t.Fatalf("copy retry = %+v, %v; want original receipt %+v", replay, err, first)
+		}
+	})
 }
 
 // AC1 + AC2: Operator saves typed custom preferences and restores form-shaped
