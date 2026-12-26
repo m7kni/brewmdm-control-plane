@@ -200,6 +200,162 @@ export function accessQueriesToSearchParams(queries: {
   return parameters
 }
 
+export type UpgradeScope =
+  | { readonly kind: 'fleet' }
+  | { readonly kind: 'groups'; readonly deviceGroupIds: readonly string[] }
+
+export type UpgradeCapabilityLoss = {
+  readonly capability: string
+  readonly alreadyFleetWide: boolean
+  readonly note: string
+}
+
+export type UpgradeLimitedAdminRole = {
+  readonly name: string
+  readonly capabilities: readonly string[]
+  readonly conflictingName: boolean
+  readonly existingRoleId: string | null
+  readonly roleCatalogueFull: boolean
+  readonly lostCapabilities: readonly UpgradeCapabilityLoss[]
+}
+
+export type UpgradeRoleAlternative = {
+  readonly role: string
+  readonly customRoleId: string | null
+  readonly name: string
+  readonly directoryAllowed: boolean
+  readonly capabilities: readonly string[]
+  readonly lostCapabilities: readonly string[]
+}
+
+export type UpgradeDeviceGroup = {
+  readonly id: string
+  readonly name: string
+  readonly eligible: boolean
+}
+
+export type UpgradePersonMappingMatch = {
+  readonly connectionId: string
+  readonly externalGroupId: string
+  readonly displayName: string | null
+  readonly role: string
+  readonly winning: boolean
+}
+
+export type UpgradeLimitedPerson = {
+  readonly userId: string
+  readonly displayName: string | null
+  readonly directoryUsername: string | null
+  readonly state: 'active' | 'disabled'
+  readonly removed: boolean
+  readonly role: string
+  readonly customRoleId: string | null
+  readonly customRoleName: string | null
+  readonly roleSource: RoleSource | null
+  readonly directoryManaged: boolean
+  readonly scope: UpgradeScope
+  readonly emptyLimit: boolean
+  readonly carryOverAutomatically: boolean
+  readonly needsAdminResolution: boolean
+  readonly directoryAdminRestoreRisk: boolean
+  readonly missingWinner: boolean
+  readonly matchingMappings: readonly UpgradePersonMappingMatch[]
+  readonly lostCapabilities: readonly string[]
+  readonly resolutionPaths: readonly string[]
+}
+
+export type UpgradeDormantLimit = {
+  readonly userId: string
+  readonly displayName: string | null
+  readonly directoryUsername: string | null
+  readonly state: 'active' | 'disabled'
+  readonly reason: 'owner-role' | 'roleless'
+  readonly deviceGroupIds: readonly string[]
+  readonly emptyLimit: boolean
+}
+
+export type UpgradeMissingWinner = {
+  readonly userId: string
+  readonly displayName: string | null
+  readonly directoryUsername: string | null
+  readonly state: 'active' | 'disabled'
+  readonly storedRole: string
+  readonly winningRole: string | null
+  readonly limited: boolean
+}
+
+export type UpgradeMappingMember = {
+  readonly userId: string
+  readonly displayName: string | null
+  readonly directoryUsername: string | null
+  readonly state: 'active' | 'disabled'
+  readonly currentRole: string | null
+  readonly roleSource: RoleSource | null
+  readonly limited: boolean
+  readonly deviceGroupIds: readonly string[]
+  readonly emptyLimit: boolean
+  readonly winning: boolean
+  readonly protectedOwner: boolean
+  readonly conflicting: boolean
+}
+
+export type UpgradeMappingPlan = {
+  readonly connectionId: string
+  readonly externalGroupId: string
+  readonly displayName: string | null
+  readonly role: string
+  readonly needsDecision: boolean
+  readonly savedScope: UpgradeScope | null
+  readonly proposedScope: UpgradeScope
+  readonly mustSplit: boolean
+  readonly splitReasons: readonly string[]
+  readonly affectedMembers: readonly UpgradeMappingMember[]
+}
+
+export type UpgradePlanBlocker = {
+  readonly code: string
+  readonly message: string
+  readonly userId?: string
+  readonly connectionId?: string
+  readonly externalGroupId?: string
+  readonly groupId?: string
+}
+
+export type UpgradePlanView = {
+  readonly version: string
+  readonly planRequired: boolean
+  readonly confirmed: boolean
+  readonly drifted: boolean
+  readonly readyToConfirm: boolean
+  readonly confirmedAt: string | null
+  readonly confirmedByUserId: string | null
+  readonly limitedAdministrator: UpgradeLimitedAdminRole
+  readonly roleAlternatives: readonly UpgradeRoleAlternative[]
+  readonly deviceGroups: readonly UpgradeDeviceGroup[]
+  readonly limitedPeople: readonly UpgradeLimitedPerson[]
+  readonly dormantLimits: readonly UpgradeDormantLimit[]
+  readonly missingWinners: readonly UpgradeMissingWinner[]
+  readonly mappings: readonly UpgradeMappingPlan[]
+  readonly blockers: readonly UpgradePlanBlocker[]
+}
+
+export type ConfirmUpgradePlanMapping = {
+  readonly connectionId: string
+  readonly externalGroupId: string
+  readonly scope: UpgradeScope
+}
+
+export type ConfirmUpgradePlanInput = {
+  readonly expectedVersion: string
+  readonly confirmed: true
+  readonly mappings: readonly ConfirmUpgradePlanMapping[]
+}
+
+export type ReplaceLimitedAdminInput = {
+  readonly expectedVersion: string
+  readonly userId: string
+}
+
 export type AccessApiClient = {
   listUsers(query?: UserListQuery): Promise<AccessUserPage>
   listCustomRoles(): Promise<readonly AccessCustomRole[]>
@@ -217,6 +373,9 @@ export type AccessApiClient = {
   retireCustomRole(version: CustomRoleVersion): Promise<CustomRoleVersion>
   getAdmission(): Promise<AdmissionPolicy>
   setAdmission(input: AdmissionUpdate): Promise<AdmissionPolicy>
+  getUpgradePlan(): Promise<UpgradePlanView>
+  confirmUpgradePlan(input: ConfirmUpgradePlanInput): Promise<UpgradePlanView>
+  replaceLimitedAdmin(input: ReplaceLimitedAdminInput): Promise<UpgradePlanView>
 }
 
 export type AccessApiOptions = {
@@ -417,6 +576,28 @@ export function createAccessApiClient(
     },
     async listCustomRoles() {
       return parseCustomRoles(await request('/api/v1/access/roles'))
+    },
+    async getUpgradePlan() {
+      return parseUpgradePlanView(await request('/api/v1/access/upgrade-plan'))
+    },
+    async confirmUpgradePlan(input) {
+      const outcome = await sendJSON(
+        '/api/v1/access/upgrade-plan',
+        'PUT',
+        input,
+        [200],
+      )
+      return parseUpgradePlanView(outcome.body)
+    },
+    async replaceLimitedAdmin(input) {
+      if (!isUUID(input.userId)) throw ConsoleAPIError.invalidResponse()
+      const outcome = await sendJSON(
+        '/api/v1/access/upgrade-plan/replacements',
+        'POST',
+        input,
+        [200],
+      )
+      return parseUpgradePlanView(outcome.body)
     },
     mutateUser: patchUser,
     setDeviceGroupScope: putDeviceGroupScope,
@@ -840,4 +1021,378 @@ function isUUID(value: unknown): value is string {
 
 function isTimestamp(value: unknown): value is string {
   return typeof value === 'string' && !Number.isNaN(Date.parse(value))
+}
+
+function isSHA256Hex(value: unknown): value is string {
+  return typeof value === 'string' && /^[0-9a-f]{64}$/.test(value)
+}
+
+function isStringArray(value: unknown): value is readonly string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === 'string')
+}
+
+function isUUIDArray(value: unknown): value is readonly string[] {
+  return (
+    Array.isArray(value) &&
+    value.every(isUUID) &&
+    new Set(value).size === value.length
+  )
+}
+
+function isNullableString(value: unknown): value is string | null {
+  return value === null || typeof value === 'string'
+}
+
+function isNullableUUID(value: unknown): value is string | null {
+  return value === null || isUUID(value)
+}
+
+function isAccountState(value: unknown): value is 'active' | 'disabled' {
+  return value === 'active' || value === 'disabled'
+}
+
+function parseUpgradeScope(value: unknown): UpgradeScope {
+  if (value === null || typeof value !== 'object' || Array.isArray(value))
+    throw ConsoleAPIError.invalidResponse()
+  const raw = value as Record<string, unknown>
+  if (raw.kind === 'fleet') {
+    exactRecord(value, ['kind'])
+    return { kind: 'fleet' }
+  }
+  if (raw.kind === 'groups') {
+    const record = exactRecord(value, ['kind', 'deviceGroupIds'])
+    if (!isUUIDArray(record.deviceGroupIds))
+      throw ConsoleAPIError.invalidResponse()
+    return { kind: 'groups', deviceGroupIds: record.deviceGroupIds }
+  }
+  throw ConsoleAPIError.invalidResponse()
+}
+
+function parseUpgradePlanView(value: unknown): UpgradePlanView {
+  const record = exactRecord(value, [
+    'version',
+    'planRequired',
+    'confirmed',
+    'drifted',
+    'readyToConfirm',
+    'confirmedAt',
+    'confirmedByUserId',
+    'limitedAdministrator',
+    'roleAlternatives',
+    'deviceGroups',
+    'limitedPeople',
+    'dormantLimits',
+    'missingWinners',
+    'mappings',
+    'blockers',
+  ])
+  if (
+    !isSHA256Hex(record.version) ||
+    typeof record.planRequired !== 'boolean' ||
+    typeof record.confirmed !== 'boolean' ||
+    typeof record.drifted !== 'boolean' ||
+    typeof record.readyToConfirm !== 'boolean' ||
+    !(record.confirmedAt === null || isTimestamp(record.confirmedAt)) ||
+    !isNullableUUID(record.confirmedByUserId)
+  )
+    throw ConsoleAPIError.invalidResponse()
+
+  const limitedAdminRecord = exactRecord(record.limitedAdministrator, [
+    'name',
+    'capabilities',
+    'conflictingName',
+    'existingRoleId',
+    'roleCatalogueFull',
+    'lostCapabilities',
+  ])
+  if (
+    typeof limitedAdminRecord.name !== 'string' ||
+    !isStringArray(limitedAdminRecord.capabilities) ||
+    typeof limitedAdminRecord.conflictingName !== 'boolean' ||
+    !isNullableUUID(limitedAdminRecord.existingRoleId) ||
+    typeof limitedAdminRecord.roleCatalogueFull !== 'boolean' ||
+    !Array.isArray(limitedAdminRecord.lostCapabilities)
+  )
+    throw ConsoleAPIError.invalidResponse()
+  const lostCapabilities = limitedAdminRecord.lostCapabilities.map((item) => {
+    const loss = exactRecord(item, ['capability', 'alreadyFleetWide', 'note'])
+    if (
+      typeof loss.capability !== 'string' ||
+      typeof loss.alreadyFleetWide !== 'boolean' ||
+      typeof loss.note !== 'string'
+    )
+      throw ConsoleAPIError.invalidResponse()
+    return loss as UpgradeCapabilityLoss
+  })
+
+  if (
+    !Array.isArray(record.roleAlternatives) ||
+    !Array.isArray(record.deviceGroups) ||
+    !Array.isArray(record.limitedPeople) ||
+    !Array.isArray(record.dormantLimits) ||
+    !Array.isArray(record.missingWinners) ||
+    !Array.isArray(record.mappings) ||
+    !Array.isArray(record.blockers)
+  )
+    throw ConsoleAPIError.invalidResponse()
+
+  const roleAlternatives = record.roleAlternatives.map((item) => {
+    const alt = exactRecord(item, [
+      'role',
+      'customRoleId',
+      'name',
+      'directoryAllowed',
+      'capabilities',
+      'lostCapabilities',
+    ])
+    if (
+      typeof alt.role !== 'string' ||
+      !isNullableUUID(alt.customRoleId) ||
+      typeof alt.name !== 'string' ||
+      typeof alt.directoryAllowed !== 'boolean' ||
+      !isStringArray(alt.capabilities) ||
+      !isStringArray(alt.lostCapabilities)
+    )
+      throw ConsoleAPIError.invalidResponse()
+    return alt as UpgradeRoleAlternative
+  })
+
+  const deviceGroups = record.deviceGroups.map((item) => {
+    const group = exactRecord(item, ['id', 'name', 'eligible'])
+    if (
+      !isUUID(group.id) ||
+      typeof group.name !== 'string' ||
+      typeof group.eligible !== 'boolean'
+    )
+      throw ConsoleAPIError.invalidResponse()
+    return group as UpgradeDeviceGroup
+  })
+
+  const limitedPeople = record.limitedPeople.map((item) => {
+    const person = exactRecord(item, [
+      'userId',
+      'displayName',
+      'directoryUsername',
+      'state',
+      'removed',
+      'role',
+      'customRoleId',
+      'customRoleName',
+      'roleSource',
+      'directoryManaged',
+      'scope',
+      'emptyLimit',
+      'carryOverAutomatically',
+      'needsAdminResolution',
+      'directoryAdminRestoreRisk',
+      'missingWinner',
+      'matchingMappings',
+      'lostCapabilities',
+      'resolutionPaths',
+    ])
+    if (
+      !isUUID(person.userId) ||
+      !isNullableString(person.displayName) ||
+      !isNullableString(person.directoryUsername) ||
+      !isAccountState(person.state) ||
+      typeof person.removed !== 'boolean' ||
+      typeof person.role !== 'string' ||
+      !isNullableUUID(person.customRoleId) ||
+      !isNullableString(person.customRoleName) ||
+      !(person.roleSource === null || isRoleSource(person.roleSource)) ||
+      typeof person.directoryManaged !== 'boolean' ||
+      typeof person.emptyLimit !== 'boolean' ||
+      typeof person.carryOverAutomatically !== 'boolean' ||
+      typeof person.needsAdminResolution !== 'boolean' ||
+      typeof person.directoryAdminRestoreRisk !== 'boolean' ||
+      typeof person.missingWinner !== 'boolean' ||
+      !Array.isArray(person.matchingMappings) ||
+      !isStringArray(person.lostCapabilities) ||
+      !isStringArray(person.resolutionPaths)
+    )
+      throw ConsoleAPIError.invalidResponse()
+    const matchingMappings = person.matchingMappings.map((entry) => {
+      const m = exactRecord(entry, [
+        'connectionId',
+        'externalGroupId',
+        'displayName',
+        'role',
+        'winning',
+      ])
+      if (
+        !isUUID(m.connectionId) ||
+        typeof m.externalGroupId !== 'string' ||
+        !isNullableString(m.displayName) ||
+        typeof m.role !== 'string' ||
+        typeof m.winning !== 'boolean'
+      )
+        throw ConsoleAPIError.invalidResponse()
+      return m as UpgradePersonMappingMatch
+    })
+    return {
+      ...(person as Omit<UpgradeLimitedPerson, 'scope' | 'matchingMappings'>),
+      scope: parseUpgradeScope(person.scope),
+      matchingMappings,
+    }
+  })
+
+  const dormantLimits = record.dormantLimits.map((item) => {
+    const dormant = exactRecord(item, [
+      'userId',
+      'displayName',
+      'directoryUsername',
+      'state',
+      'reason',
+      'deviceGroupIds',
+      'emptyLimit',
+    ])
+    if (
+      !isUUID(dormant.userId) ||
+      !isNullableString(dormant.displayName) ||
+      !isNullableString(dormant.directoryUsername) ||
+      !isAccountState(dormant.state) ||
+      (dormant.reason !== 'owner-role' && dormant.reason !== 'roleless') ||
+      !isUUIDArray(dormant.deviceGroupIds) ||
+      typeof dormant.emptyLimit !== 'boolean'
+    )
+      throw ConsoleAPIError.invalidResponse()
+    return dormant as UpgradeDormantLimit
+  })
+
+  const missingWinners = record.missingWinners.map((item) => {
+    const missing = exactRecord(item, [
+      'userId',
+      'displayName',
+      'directoryUsername',
+      'state',
+      'storedRole',
+      'winningRole',
+      'limited',
+    ])
+    if (
+      !isUUID(missing.userId) ||
+      !isNullableString(missing.displayName) ||
+      !isNullableString(missing.directoryUsername) ||
+      !isAccountState(missing.state) ||
+      typeof missing.storedRole !== 'string' ||
+      !isNullableString(missing.winningRole) ||
+      typeof missing.limited !== 'boolean'
+    )
+      throw ConsoleAPIError.invalidResponse()
+    return missing as UpgradeMissingWinner
+  })
+
+  const mappings = record.mappings.map((item) => {
+    const mapping = exactRecord(item, [
+      'connectionId',
+      'externalGroupId',
+      'displayName',
+      'role',
+      'needsDecision',
+      'savedScope',
+      'proposedScope',
+      'mustSplit',
+      'splitReasons',
+      'affectedMembers',
+    ])
+    if (
+      !isUUID(mapping.connectionId) ||
+      typeof mapping.externalGroupId !== 'string' ||
+      !isNullableString(mapping.displayName) ||
+      typeof mapping.role !== 'string' ||
+      typeof mapping.needsDecision !== 'boolean' ||
+      typeof mapping.mustSplit !== 'boolean' ||
+      !isStringArray(mapping.splitReasons) ||
+      !Array.isArray(mapping.affectedMembers)
+    )
+      throw ConsoleAPIError.invalidResponse()
+    const affectedMembers = mapping.affectedMembers.map((entry) => {
+      const member = exactRecord(entry, [
+        'userId',
+        'displayName',
+        'directoryUsername',
+        'state',
+        'currentRole',
+        'roleSource',
+        'limited',
+        'deviceGroupIds',
+        'emptyLimit',
+        'winning',
+        'protectedOwner',
+        'conflicting',
+      ])
+      if (
+        !isUUID(member.userId) ||
+        !isNullableString(member.displayName) ||
+        !isNullableString(member.directoryUsername) ||
+        !isAccountState(member.state) ||
+        !isNullableString(member.currentRole) ||
+        !(member.roleSource === null || isRoleSource(member.roleSource)) ||
+        typeof member.limited !== 'boolean' ||
+        !isUUIDArray(member.deviceGroupIds) ||
+        typeof member.emptyLimit !== 'boolean' ||
+        typeof member.winning !== 'boolean' ||
+        typeof member.protectedOwner !== 'boolean' ||
+        typeof member.conflicting !== 'boolean'
+      )
+        throw ConsoleAPIError.invalidResponse()
+      return member as UpgradeMappingMember
+    })
+    return {
+      ...(mapping as Omit<
+        UpgradeMappingPlan,
+        'savedScope' | 'proposedScope' | 'affectedMembers'
+      >),
+      savedScope:
+        mapping.savedScope === null
+          ? null
+          : parseUpgradeScope(mapping.savedScope),
+      proposedScope: parseUpgradeScope(mapping.proposedScope),
+      affectedMembers,
+    }
+  })
+
+  const blockers = record.blockers.map((item) => {
+    const blocker = exactRecord(
+      item,
+      ['code', 'message'],
+      ['userId', 'connectionId', 'externalGroupId', 'groupId'],
+    )
+    if (
+      typeof blocker.code !== 'string' ||
+      typeof blocker.message !== 'string' ||
+      ('userId' in blocker && !isUUID(blocker.userId)) ||
+      ('connectionId' in blocker && !isUUID(blocker.connectionId)) ||
+      ('externalGroupId' in blocker &&
+        typeof blocker.externalGroupId !== 'string') ||
+      ('groupId' in blocker && !isUUID(blocker.groupId))
+    )
+      throw ConsoleAPIError.invalidResponse()
+    return blocker as UpgradePlanBlocker
+  })
+
+  return {
+    version: record.version,
+    planRequired: record.planRequired,
+    confirmed: record.confirmed,
+    drifted: record.drifted,
+    readyToConfirm: record.readyToConfirm,
+    confirmedAt: record.confirmedAt as string | null,
+    confirmedByUserId: record.confirmedByUserId as string | null,
+    limitedAdministrator: {
+      name: limitedAdminRecord.name,
+      capabilities: limitedAdminRecord.capabilities,
+      conflictingName: limitedAdminRecord.conflictingName,
+      existingRoleId: limitedAdminRecord.existingRoleId as string | null,
+      roleCatalogueFull: limitedAdminRecord.roleCatalogueFull,
+      lostCapabilities,
+    },
+    roleAlternatives,
+    deviceGroups,
+    limitedPeople,
+    dormantLimits,
+    missingWinners,
+    mappings,
+    blockers,
+  }
 }

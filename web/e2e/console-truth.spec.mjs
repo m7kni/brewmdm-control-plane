@@ -576,6 +576,269 @@ test('custom software manager sees package catalogue controls but not reserved p
   ).toHaveCount(0)
 })
 
+test('Owner navigates People and roles > Upgrade access while denied Admin sees no hidden details', async ({
+  page,
+}) => {
+  const version1 = 'a'.repeat(64)
+  const version2 = 'b'.repeat(64)
+  const groupId = '11111111-1111-4111-8111-111111111111'
+  const localAdminId = '22222222-2222-4222-8222-222222222222'
+  const connId = '33333333-3333-4333-8333-333333333333'
+  const limitedRoleId = '44444444-4444-4444-8444-444444444444'
+  let replaced = false
+  let confirmed = false
+  let upgradePlanRequests = 0
+
+  const makePlan = () => ({
+    version: replaced ? version2 : version1,
+    planRequired: true,
+    confirmed,
+    drifted: false,
+    readyToConfirm: replaced && !confirmed,
+    confirmedAt: confirmed ? '2026-12-25T22:00:00Z' : null,
+    confirmedByUserId: confirmed
+      ? '33333333-3333-4333-8333-333333333331'
+      : null,
+    limitedAdministrator: {
+      name: 'Limited administrator',
+      capabilities: ['access.read', 'fleet.read', 'operations.create'],
+      conflictingName: false,
+      existingRoleId: replaced ? limitedRoleId : null,
+      roleCatalogueFull: false,
+      lostCapabilities: [
+        {
+          capability: 'access.mutate',
+          alreadyFleetWide: true,
+          note: 'Access changes already required fleet-wide access.',
+        },
+        {
+          capability: 'mdm.remote-operations',
+          alreadyFleetWide: false,
+          note: 'Drops scoped remote MDM operations on assigned devices.',
+        },
+        {
+          capability: 'scripts.manage',
+          alreadyFleetWide: false,
+          note: 'Drops script authoring, approval and management, which requires fleet-wide access.',
+        },
+        {
+          capability: 'software.manage',
+          alreadyFleetWide: false,
+          note: 'Drops software catalogue, Homebrew tap and application management, which requires fleet-wide access.',
+        },
+      ],
+    },
+    roleAlternatives: [
+      {
+        role: 'operator',
+        customRoleId: null,
+        name: 'Operator',
+        directoryAllowed: true,
+        capabilities: ['fleet.read', 'operations.create'],
+        lostCapabilities: [
+          'access.mutate',
+          'scripts.manage',
+          'software.manage',
+        ],
+      },
+    ],
+    deviceGroups: [{ id: groupId, name: 'Lab Macs', eligible: true }],
+    limitedPeople: replaced
+      ? [
+          {
+            userId: localAdminId,
+            displayName: 'Hidden Local Admin',
+            directoryUsername: null,
+            state: 'active',
+            removed: false,
+            role: 'custom',
+            customRoleId: limitedRoleId,
+            customRoleName: 'Limited administrator',
+            roleSource: 'local',
+            directoryManaged: false,
+            scope: { kind: 'groups', deviceGroupIds: [groupId] },
+            emptyLimit: false,
+            carryOverAutomatically: true,
+            needsAdminResolution: false,
+            directoryAdminRestoreRisk: false,
+            missingWinner: false,
+            matchingMappings: [],
+            lostCapabilities: [],
+            resolutionPaths: [],
+          },
+        ]
+      : [
+          {
+            userId: localAdminId,
+            displayName: 'Hidden Local Admin',
+            directoryUsername: null,
+            state: 'active',
+            removed: false,
+            role: 'admin',
+            customRoleId: null,
+            customRoleName: null,
+            roleSource: 'local',
+            directoryManaged: false,
+            scope: { kind: 'groups', deviceGroupIds: [groupId] },
+            emptyLimit: false,
+            carryOverAutomatically: false,
+            needsAdminResolution: true,
+            directoryAdminRestoreRisk: false,
+            missingWinner: false,
+            matchingMappings: [],
+            lostCapabilities: [
+              'access.mutate',
+              'mdm.remote-operations',
+              'scripts.manage',
+              'software.manage',
+            ],
+            resolutionPaths: [
+              'grant-fleet-wide-admin',
+              'replace-with-limited-administrator',
+              'replace-with-other-role',
+            ],
+          },
+        ],
+    dormantLimits: [],
+    missingWinners: [],
+    mappings: [
+      {
+        connectionId: connId,
+        externalGroupId: 'lab-ops',
+        displayName: 'Lab Operators',
+        role: 'operator',
+        needsDecision: false,
+        savedScope: null,
+        proposedScope: { kind: 'fleet' },
+        mustSplit: false,
+        splitReasons: [],
+        affectedMembers: [],
+      },
+    ],
+    blockers: replaced
+      ? []
+      : [
+          {
+            code: 'limited-admin',
+            message:
+              'Limited Admin must be granted fleet-wide Admin or replaced with a narrower role before upgrading.',
+            userId: localAdminId,
+          },
+        ],
+  })
+
+  await page.route('**/api/v1/access/upgrade-plan', async (route) => {
+    upgradePlanRequests++
+    if (route.request().method() === 'PUT') {
+      expect(route.request().postDataJSON()).toEqual({
+        expectedVersion: version2,
+        confirmed: true,
+        mappings: [
+          {
+            connectionId: connId,
+            externalGroupId: 'lab-ops',
+            scope: { kind: 'fleet' },
+          },
+        ],
+      })
+      confirmed = true
+    }
+    await route.fulfill({ json: makePlan() })
+  })
+  await page.route(
+    '**/api/v1/access/upgrade-plan/replacements',
+    async (route) => {
+      expect(route.request().postDataJSON()).toEqual({
+        expectedVersion: version1,
+        userId: localAdminId,
+      })
+      replaced = true
+      await route.fulfill({ json: makePlan() })
+    },
+  )
+
+  let scopeWrites = 0
+  await page.route('**/api/v1/access/users/*/device-group-scope', (route) => {
+    scopeWrites++
+    return route.fulfill({ status: 204 })
+  })
+  // Allowed Owner reaches Upgrade access through real console navigation.
+  await page.goto('/settings')
+  await page
+    .getByRole('navigation', { name: 'Settings navigation' })
+    .getByRole('link', { name: 'People and roles', exact: true })
+    .click()
+  await expect(page.getByRole('tab', { name: 'Upgrade access' })).toBeVisible()
+  await page.getByRole('tab', { name: 'Upgrade access' }).click()
+  await expect(page.getByText('Hidden Local Admin')).toBeVisible()
+  await expect(page.getByText('mdm.remote-operations').first()).toBeVisible()
+  await expect(
+    page.getByRole('button', { name: 'Confirm upgrade plan' }),
+  ).toBeDisabled()
+
+  await page.getByRole('button', { name: 'Grant fleet-wide access' }).click()
+  await expect(page.getByRole('dialog')).toContainText('New fleet-wide access')
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
+  await page
+    .getByRole('button', { name: 'Replace with Limited administrator' })
+    .click()
+  const confirmDialog = page.getByRole('dialog')
+  await expect(confirmDialog).toContainText('Drops 4 capabilities')
+  await confirmDialog
+    .getByRole('button', {
+      name: 'Replace with Limited administrator',
+      exact: true,
+    })
+    .click()
+  await expect(
+    page.getByRole('button', { name: 'Confirm upgrade plan' }),
+  ).toBeEnabled()
+  await page.getByRole('button', { name: 'Confirm upgrade plan' }).click()
+  await expect(page.getByText('Confirmed', { exact: true })).toBeVisible()
+  expect(scopeWrites).toBe(0)
+
+  // Denied Admin sees no Upgrade access tab and direct URL navigation leaks nothing.
+  await page.route('**/api/v1/session', (route) =>
+    route.fulfill({
+      headers: {
+        'Set-Cookie':
+          '__Host-brewmdm-csrf=synthetic; Path=/; Secure; SameSite=Strict',
+      },
+      json: {
+        authenticated: true,
+        userId: '33333333-3333-4333-8333-333333333338',
+        displayName: 'Console Admin',
+        role: 'admin',
+        ownerAuthority: false,
+        scope: 'general',
+        capabilities: ['access.read', 'access.mutate', 'fleet.read'],
+        idleExpiresAt: '2099-12-10T12:00:00Z',
+        absoluteExpiresAt: '2099-12-10T12:00:00Z',
+      },
+    }),
+  )
+  await page.route('**/api/v1/access/upgrade-plan', (route) => {
+    upgradePlanRequests++
+    return route.fulfill({ status: 403, json: { error: 'forbidden' } })
+  })
+  const requestsBeforeAdmin = upgradePlanRequests
+  await page.goto('/settings/people?tab=upgrade-access')
+  await expect(
+    page.getByRole('tab', { name: 'People', exact: true }),
+  ).toBeVisible()
+  await expect(page.getByRole('tab', { name: 'Upgrade access' })).toHaveCount(0)
+  await expect(page.getByText('Hidden Local Admin')).toHaveCount(0)
+  expect(upgradePlanRequests).toBe(requestsBeforeAdmin)
+  const directStatus = await page.evaluate(async () => {
+    const res = await fetch('/api/v1/access/upgrade-plan', {
+      credentials: 'same-origin',
+      headers: { 'X-CSRF-Token': 'synthetic' },
+    })
+    return res.status
+  })
+  expect(directStatus).toBe(403)
+})
+
 test('group-limited diagnostics manager can set group and device overrides without fleet defaults', async ({
   page,
 }) => {

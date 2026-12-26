@@ -356,6 +356,18 @@ func (manifestAccessLifecycleService) Preassign(context.Context, auth.Session, a
 	panic("manifest placeholder is never called")
 }
 
+func (manifestAccessLifecycleService) ReadUpgradePlan(context.Context, auth.Session) (access.UpgradePlanView, error) {
+	panic("manifest placeholder is never called")
+}
+
+func (manifestAccessLifecycleService) ConfirmUpgradePlan(context.Context, auth.Session, access.ConfirmUpgradePlanRequest) (access.UpgradePlanView, error) {
+	panic("manifest placeholder is never called")
+}
+
+func (manifestAccessLifecycleService) ReplaceLimitedAdmin(context.Context, auth.Session, access.ReplaceLimitedAdminRequest) (access.UpgradePlanView, error) {
+	panic("manifest placeholder is never called")
+}
+
 const manifestModule = "github.com/m7kni/brewmdm-control-plane/"
 
 func manifestFill(t *testing.T, value reflect.Value, name string, depth int) {
