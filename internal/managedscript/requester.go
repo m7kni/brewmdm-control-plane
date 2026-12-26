@@ -28,73 +28,172 @@ const requestAgentUse = `COALESCE(q.agent_use_id,
 // openRequest is one open request and what decides whether it may still run. A retry
 // has no requester.
 type openRequest struct {
-	work      Work
-	requester uuid.NullUUID
-	agentUse  uuid.NullUUID // the credential use that asked, if an agent did
-	approved  bool          // a live assignment approves the revision
-	inScope   bool          // the Mac is in the requester's device groups
+	work       Work
+	requester  uuid.NullUUID
+	agentUse   uuid.NullUUID // the credential use that asked, if an agent did
+	archived   bool          // the script is archived
+	superseded bool          // a newer script revision exists
 }
 
-// requesterRights is what one requester may do now for this device.
-type requesterRights struct{ runs, manages, unread bool }
+type requesterOutcome struct {
+	pending  auth.Pending
+	delivery auth.Delivery
+}
 
-// rightsOf reads a requester's rights and device scope without a lock. The
-// Mac's row is locked here, and a person's own request locks their row before
-// the Mac's, so a lock could deadlock. A change that commits after this read
-// counts at the Mac's next fetch.
-func rightsOf(ctx context.Context, tx pgx.Tx, device uuid.UUID, request openRequest) (requesterRights, error) {
-	if !request.requester.Valid {
-		return requesterRights{}, nil
+// checkRequester is the per-entry savepoint adapter over auth.CheckDeliveryWith.
+// It runs the script approval check inside the same savepoint so the group
+// lease, user, role, token and approving assignment locks stay held through
+// commit and a busy lock rolls back cleanly before one bounded jittered retry.
+func checkRequester(ctx context.Context, tx pgx.Tx, device uuid.UUID, request openRequest, deadline time.Time) (requesterOutcome, error) {
+	var expiresAt time.Time
+	if request.work.Expires != nil {
+		expiresAt = request.work.Expires.UTC()
 	}
-	if request.agentUse.Valid {
-		if err := auth.RequireAgentUse(ctx, tx, request.agentUse.UUID, authz.ScriptsRun, false); errors.Is(err, auth.ErrSessionUnavailable) {
-			return requesterRights{}, nil
-		} else if err != nil {
-			return requesterRights{}, ErrUnavailable
-		}
-	}
-	principal, err := auth.ResolveActiveUserPrincipal(ctx, tx, request.requester.UUID, auth.LockNone)
-	if errors.Is(err, auth.ErrSessionUnavailable) {
-		return requesterRights{}, nil
-	}
-	if err != nil {
-		return requesterRights{}, ErrUnavailable
-	}
-	actor := auth.Actor{Principal: principal, TokenUse: request.agentUse}
 	target := devicescope.Target{Kind: devicescope.TargetEndpoint, ID: device}
-	runDecision, err := auth.Decide(ctx, tx, actor, auth.OperationFor("managedscript.run-now.deliver", authz.ScriptsRun), target)
+	pending := auth.Pending{
+		RequestID: request.work.EntryID,
+		UserID:    request.requester.UUID,
+		TokenUse:  request.agentUse,
+		Operation: auth.OperationFor("managedscript.run-now.deliver", authz.FleetRead, authz.ScriptsRun),
+		Target:    target,
+		ExpiresAt: expiresAt,
+	}
+	if request.archived {
+		return requesterOutcome{
+			pending: pending,
+			delivery: auth.Delivery{
+				Result:   auth.Close,
+				Reason:   string(audit.AccessDeliveryArchived),
+				Evidence: auth.Evidence{Target: target, TokenUse: request.agentUse},
+			},
+		}, nil
+	}
+	if request.superseded {
+		return requesterOutcome{
+			pending: pending,
+			delivery: auth.Delivery{
+				Result:   auth.Close,
+				Reason:   string(audit.AccessDeliveryApprovalEnded),
+				Evidence: auth.Evidence{Target: target, TokenUse: request.agentUse},
+			},
+		}, nil
+	}
+	approvalCheck := func(ctx context.Context, sp pgx.Tx, actor auth.Actor, decision auth.Delivery) (auth.Delivery, error) {
+		// Lock the approving assignment (IDs ascending) inside the same savepoint.
+		var approvalID uuid.UUID
+		err := sp.QueryRow(ctx, `SELECT a.id FROM managed_script_assignments a
+			WHERE a.script_id=$1 AND a.removed_at IS NULL AND a.approved_revision=$2
+			ORDER BY a.id LIMIT 1 FOR SHARE NOWAIT`,
+			request.work.ScriptID, int64(request.work.Revision)).Scan(&approvalID) // #nosec G115 -- read from positive bigint.
+		if err == nil {
+			decision.Evidence.Approval = uuid.NullUUID{UUID: approvalID, Valid: true}
+			return decision, nil
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return auth.Delivery{}, err
+		}
+		// Without a live assignment approval, only a requester holding
+		// scripts.manage may directly approve a Run now request.
+		manageDecision, err := auth.Decide(ctx, sp, actor,
+			auth.OperationFor("managedscript.run-now.manage-deliver", authz.ScriptsManage))
+		if err != nil {
+			return auth.Delivery{}, err
+		}
+		if manageDecision.Result == auth.Permit {
+			return decision, nil
+		}
+		return auth.Delivery{
+			Result:   auth.Close,
+			Reason:   string(audit.AccessDeliveryApprovalEnded),
+			Evidence: auth.Evidence{Target: target, TokenUse: request.agentUse},
+		}, nil
+	}
+	delivery, err := auth.CheckDeliveryWith(ctx, tx, pending, deadline, approvalCheck)
 	if err != nil {
-		return requesterRights{}, ErrUnavailable
+		return requesterOutcome{}, ErrUnavailable
 	}
-	if runDecision.Result != auth.Permit {
-		return requesterRights{}, nil
-	}
-	manageDecision, err := auth.Decide(ctx, tx, actor, auth.OperationFor("managedscript.run-now.manage-deliver", authz.ScriptsRun, authz.ScriptsManage))
-	if err != nil {
-		return requesterRights{}, ErrUnavailable
-	}
-	return requesterRights{runs: true, manages: manageDecision.Result == auth.Permit}, nil
+	return requesterOutcome{pending: pending, delivery: delivery}, nil
 }
 
-// A failed read aborts a Postgres transaction. Keep that failure inside a
-// savepoint so unrelated requests and assignments can still reach the Mac.
-func checkRequester(ctx context.Context, tx pgx.Tx, device uuid.UUID, request openRequest) (requesterRights, error) {
-	check, err := tx.Begin(ctx)
-	if err != nil {
-		return requesterRights{}, ErrUnavailable
+// checkStandingRetry rechecks an assignment-backed standing retry using an
+// explicit system actor and verifies that a live assignment with retry_count>0
+// still covers device inside the same savepoint.
+func checkStandingRetry(ctx context.Context, tx pgx.Tx, device uuid.UUID, request openRequest, deadline time.Time) (requesterOutcome, error) {
+	var expiresAt time.Time
+	if request.work.Expires != nil {
+		expiresAt = request.work.Expires.UTC()
 	}
-	rights, err := rightsOf(ctx, check, device, request)
-	if err != nil {
-		if check.Rollback(ctx) != nil {
-			return requesterRights{}, ErrUnavailable
+	target := devicescope.Target{Kind: devicescope.TargetEndpoint, ID: device}
+	pending := auth.Pending{
+		RequestID:     request.work.EntryID,
+		Operation:     auth.Operation{Key: auth.OpKeyScriptRetry},
+		Target:        target,
+		ExpiresAt:     expiresAt,
+		SystemPurpose: auth.SystemPurposeScriptRetry,
+	}
+	if request.archived {
+		return requesterOutcome{
+			pending: pending,
+			delivery: auth.Delivery{
+				Result:   auth.Close,
+				Reason:   string(audit.AccessDeliveryArchived),
+				Evidence: auth.Evidence{Target: target},
+			},
+		}, nil
+	}
+	if request.superseded {
+		return requesterOutcome{
+			pending: pending,
+			delivery: auth.Delivery{
+				Result:   auth.Close,
+				Reason:   string(audit.AccessDeliveryApprovalEnded),
+				Evidence: auth.Evidence{Target: target},
+			},
+		}, nil
+	}
+	assignmentCheck := func(ctx context.Context, sp pgx.Tx, _ auth.Actor, decision auth.Delivery) (auth.Delivery, error) {
+		var approvalID uuid.UUID
+		err := sp.QueryRow(ctx, `SELECT a.id FROM managed_script_assignments a
+			JOIN device_groups g ON g.id=a.group_id
+			JOIN device_group_memberships m ON m.group_id=g.id AND m.revision=g.current_revision AND m.endpoint_id=$1
+			WHERE a.script_id=$2 AND a.removed_at IS NULL AND a.approved_revision=$3 AND a.retry_count>0
+			ORDER BY a.id LIMIT 1 FOR SHARE OF a, g NOWAIT`,
+			device, request.work.ScriptID, int64(request.work.Revision)).Scan(&approvalID) // #nosec G115 -- read from positive bigint.
+		if err == nil {
+			decision.Evidence.Approval = uuid.NullUUID{UUID: approvalID, Valid: true}
+			return decision, nil
 		}
-		obs.Logger(ctx).WarnContext(ctx, "queued script requester check failed, will retry")
-		return requesterRights{unread: true}, nil
+		if errors.Is(err, pgx.ErrNoRows) {
+			return auth.Delivery{
+				Result:   auth.Close,
+				Reason:   string(audit.AccessDeliveryScopeEnded),
+				Evidence: auth.Evidence{Target: target},
+			}, nil
+		}
+		return auth.Delivery{}, err
 	}
-	if check.Commit(ctx) != nil {
-		return requesterRights{}, ErrUnavailable
+	delivery, err := auth.CheckDeliveryWith(ctx, tx, pending, deadline, assignmentCheck)
+	if err != nil {
+		return requesterOutcome{}, ErrUnavailable
 	}
-	return rights, nil
+	return requesterOutcome{pending: pending, delivery: delivery}, nil
+}
+
+// scriptClosedReason maps a CheckDelivery Close reason to the closed set
+// permitted by managed_script_run_requests_closed_reason_check.
+func scriptClosedReason(deliveryReason string) string {
+	switch deliveryReason {
+	case string(audit.AccessDeliveryExpired):
+		return "expired"
+	case string(audit.AccessDeliveryScopeEnded):
+		return "scope-ended"
+	case string(audit.AccessDeliveryApprovalEnded):
+		return "approval-ended"
+	case string(audit.AccessDeliveryArchived):
+		return "archived"
+	default:
+		return "requester-ended"
+	}
 }
 
 // runEntryID is independent of which requester still authorises delivery.
@@ -113,78 +212,109 @@ func runEntryID(ctx context.Context, tx pgx.Tx, device, script uuid.UUID, revisi
 	return id, nil
 }
 
-// standingWork returns the requests that may still run, and closes a Run now that
-// nobody who asked for it could ask for today. The rule is RunNow's own. The caller
-// holds the Mac's row, and share locks on the requests and their scripts.
+// standingWork returns the requests that may still run, and closes any request
+// that expired or whose requester, credential, scope or approval ended. A
+// shared run proceeds once while at least one authorised requester survives.
+// The caller holds the Mac's row, and share locks on the requests and scripts.
 func standingWork(ctx context.Context, tx pgx.Tx, device uuid.UUID, open []openRequest) ([]Work, error) {
-	type who struct {
-		user uuid.UUID
-		use  uuid.NullUUID
-	}
 	type run struct {
-		script  uuid.UUID
-		expires time.Time
+		script   uuid.UUID
+		revision uint64
+		expires  time.Time
 	}
+	type closedRequest struct {
+		id           uuid.UUID
+		closedReason string
+		outcome      requesterOutcome
+		requester    bool
+	}
+	fetchDeadline, _ := ctx.Deadline()
 	var work []Work
 	var order []run
-	known, asked, standing := map[who]requesterRights{}, map[run][]openRequest{}, map[uuid.UUID]bool{}
-	unread := map[uuid.UUID]bool{}
+	asked := map[run][]openRequest{}
+	outcomes := map[uuid.UUID]requesterOutcome{}
+	var closed []closedRequest
+	var allowedAudits []requesterOutcome
+
 	for _, request := range open {
 		if request.work.Trigger == "retry" && !request.requester.Valid {
-			// Assignment-backed standing retries use an explicit system actor;
-			// personal requests must retain their original requester.
-			decision, err := auth.Decide(ctx, tx, auth.SystemJobActor(auth.SystemPurposeScriptRetry),
-				auth.Operation{Key: auth.OpKeyScriptRetry},
-				devicescope.Target{Kind: devicescope.TargetEndpoint, ID: device})
+			outcome, err := checkStandingRetry(ctx, tx, device, request, fetchDeadline)
 			if err != nil {
-				return nil, ErrUnavailable
+				return nil, err
 			}
-			if decision.Result == auth.Permit {
+			switch outcome.delivery.Result {
+			case auth.Allow:
 				work = append(work, request.work)
+				given, err := handedOut(ctx, tx, device, request.work.EntryID)
+				if err != nil {
+					return nil, err
+				}
+				if !given {
+					allowedAudits = append(allowedAudits, outcome)
+				}
+			case auth.Defer:
+				// Counted once by CheckDelivery; leave pending for next check-in.
+			case auth.Close:
+				closed = append(closed, closedRequest{
+					id:           request.work.EntryID,
+					closedReason: scriptClosedReason(outcome.delivery.Reason),
+					outcome:      outcome,
+				})
 			}
 			continue
 		}
 		if !request.requester.Valid {
 			// A personal request without a requester fails closed.
-			key := run{request.work.ScriptID, request.work.Expires.UTC()}
+			target := devicescope.Target{Kind: devicescope.TargetEndpoint, ID: device}
+			outcome := requesterOutcome{
+				pending: auth.Pending{RequestID: request.work.EntryID, Target: target},
+				delivery: auth.Delivery{
+					Result:   auth.Close,
+					Reason:   string(audit.AccessDeliveryRequesterEnded),
+					Evidence: auth.Evidence{Target: target},
+				},
+			}
+			outcomes[request.work.EntryID] = outcome
+			key := run{request.work.ScriptID, request.work.Revision, request.work.Expires.UTC()}
 			if asked[key] == nil {
 				order = append(order, key)
 			}
 			asked[key] = append(asked[key], request)
 			continue
 		}
-		person := who{request.requester.UUID, request.agentUse}
-		rights, found := known[person]
-		if !found {
-			var err error
-			if rights, err = checkRequester(ctx, tx, device, request); err != nil {
-				return nil, err
-			}
-			known[person] = rights
+		outcome, err := checkRequester(ctx, tx, device, request, fetchDeadline)
+		if err != nil {
+			return nil, err
 		}
-		unread[request.work.EntryID] = rights.unread
-		standing[request.work.EntryID] = rights.runs && (rights.manages || request.approved)
-		key := run{request.work.ScriptID, request.work.Expires.UTC()}
+		outcomes[request.work.EntryID] = outcome
+		key := run{request.work.ScriptID, request.work.Revision, request.work.Expires.UTC()}
 		if asked[key] == nil {
 			order = append(order, key)
 		}
 		asked[key] = append(asked[key], request)
 	}
-	var ended []uuid.UUID
+
 	for _, key := range order {
 		requests := asked[key]
-		allowed, deferred := false, false
+		var authorised []requesterOutcome
+		deferred := false
 		for _, request := range requests {
-			switch {
-			case standing[request.work.EntryID]:
-				allowed = true
-			case unread[request.work.EntryID]:
+			outcome := outcomes[request.work.EntryID]
+			switch outcome.delivery.Result {
+			case auth.Allow:
+				authorised = append(authorised, outcome)
+			case auth.Defer:
 				deferred = true
-			default:
-				ended = append(ended, request.work.EntryID)
+			case auth.Close:
+				closed = append(closed, closedRequest{
+					id:           request.work.EntryID,
+					closedReason: scriptClosedReason(outcome.delivery.Reason),
+					outcome:      outcome,
+					requester:    true,
+				})
 			}
 		}
-		if allowed {
+		if len(authorised) != 0 {
 			item := requests[0].work
 			id, err := runEntryID(ctx, tx, device, key.script, int64(item.Revision), key.expires) // #nosec G115 -- read from a positive bigint.
 			if err != nil {
@@ -192,26 +322,58 @@ func standingWork(ctx context.Context, tx pgx.Tx, device uuid.UUID, open []openR
 			}
 			item.EntryID = id
 			work = append(work, item)
+			given, err := handedOut(ctx, tx, device, id)
+			if err != nil {
+				return nil, err
+			}
+			if !given {
+				allowedAudits = append(allowedAudits, authorised...)
+			}
 		} else if !deferred {
 			obs.Logger(ctx).InfoContext(ctx, "a queued script run ended because whoever asked for it may no longer run it",
 				"deviceId", device.String(), "scriptId", key.script.String())
 		}
 	}
-	if len(ended) > 0 {
-		rows, err := tx.Query(ctx, `UPDATE managed_script_run_requests SET completed_at=clock_timestamp(),closed_reason='requester-ended'
- WHERE id=ANY($1::uuid[]) AND completed_at IS NULL RETURNING id,completed_at`, ended)
+
+	var entries []audit.Entry
+	for _, item := range closed {
+		var at time.Time
+		err := tx.QueryRow(ctx, `UPDATE managed_script_run_requests SET completed_at=clock_timestamp(),closed_reason=$2
+ WHERE id=$1 AND completed_at IS NULL RETURNING completed_at`, item.id, item.closedReason).Scan(&at)
+		if errors.Is(err, pgx.ErrNoRows) {
+			continue
+		}
 		if err != nil {
 			return nil, ErrUnavailable
 		}
-		entries, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (audit.Entry, error) {
-			var id uuid.UUID
-			var at time.Time
-			if err := row.Scan(&id, &at); err != nil {
-				return nil, err
+		if item.requester && (item.closedReason == "requester-ended" || item.closedReason == "scope-ended") {
+			terminalEntry, err := audit.NewOperationTargetTerminal(audit.Server(), item.id.String(), device.String(), audit.OperationTargetAuthorityRevoked, audit.OperationTerminalAuthorityRevoked, at.UTC())
+			if err != nil {
+				return nil, ErrUnavailable
 			}
-			return audit.NewOperationTargetTerminal(audit.Server(), id.String(), device.String(), audit.OperationTargetAuthorityRevoked, audit.OperationTerminalAuthorityRevoked, at.UTC())
-		})
-		if err != nil || audit.NewPostgresAppender().AppendSet(ctx, tx, entries) != nil {
+			entries = append(entries, terminalEntry)
+		}
+		decisionEntry, err := auth.DeliveryAuditEntry(item.outcome.pending, item.outcome.delivery, at.UTC())
+		if err != nil {
+			return nil, ErrUnavailable
+		}
+		entries = append(entries, decisionEntry)
+	}
+	if len(allowedAudits) > 0 {
+		var now time.Time
+		if err := tx.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
+			return nil, ErrUnavailable
+		}
+		for _, allowed := range allowedAudits {
+			decisionEntry, err := auth.DeliveryAuditEntry(allowed.pending, allowed.delivery, now.UTC())
+			if err != nil {
+				return nil, ErrUnavailable
+			}
+			entries = append(entries, decisionEntry)
+		}
+	}
+	if len(entries) > 0 {
+		if audit.NewPostgresAppender().AppendSet(ctx, tx, entries) != nil {
 			return nil, ErrUnavailable
 		}
 	}

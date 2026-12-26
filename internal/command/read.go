@@ -46,7 +46,26 @@ func (service *Store) Read(ctx context.Context, input ReadInput) (OperationView,
 		if err := requireCurrentSessionCapability(ctx, tx, actor, now, authz.OperationsRead); err != nil {
 			return err
 		}
-		result, err = loadOperationView(ctx, operationsdb.New(tx), operationID, input.Targets.Search)
+		accessActor, err := auth.ResolveActorForSession(ctx, tx, actor, now, authz.OperationsRead, auth.LockNone)
+		if err != nil {
+			if errors.Is(err, auth.ErrSessionUnavailable) {
+				return ErrForbidden
+			}
+			return ErrUnavailable
+		}
+		qualified, err := auth.QualifyForList(ctx, tx, accessActor, auth.OperationFor("operations.read", authz.OperationsRead))
+		if err != nil {
+			return ErrForbidden
+		}
+		restricted, err := auth.AccessRestricted(ctx, tx, accessActor, qualified)
+		if err != nil {
+			return ErrUnavailable
+		}
+		if restricted {
+			result, err = loadScopedOperationView(ctx, tx, operationsdb.New(tx), operationID, input.Targets.Search, accessActor.Principal.UserID, qualified)
+		} else {
+			result, err = loadOperationView(ctx, operationsdb.New(tx), operationID, input.Targets.Search)
+		}
 		if err != nil {
 			return err
 		}
@@ -313,6 +332,10 @@ func (service *Store) List(ctx context.Context, input ListInput) (ListResult, er
 		if err != nil {
 			return ErrForbidden
 		}
+		restricted, err := auth.AccessRestricted(ctx, tx, accessActor, qualified)
+		if err != nil {
+			return ErrUnavailable
+		}
 		queries := operationsdb.New(tx)
 		var cursor operationListCursor
 		if input.BeforeOperationID != "" {
@@ -337,7 +360,12 @@ func (service *Store) List(ctx context.Context, input ListInput) (ListResult, er
 				return ErrUnavailable
 			}
 		}
-		rows, err := listOperationRows(ctx, queries, filter, query, cursor, int32(input.PageItems+1)) // #nosec G115 -- validOperationReadInput bounds PageItems below MaxInt32.
+		var rows []operationRow
+		if restricted {
+			rows, err = listScopedOperationRows(ctx, tx, filter, query, cursor, int32(input.PageItems+1), accessActor.Principal.UserID, qualified) // #nosec G115 -- validOperationReadInput bounds PageItems below MaxInt32.
+		} else {
+			rows, err = listOperationRows(ctx, queries, filter, query, cursor, int32(input.PageItems+1)) // #nosec G115 -- validOperationReadInput bounds PageItems below MaxInt32.
+		}
 		if err != nil {
 			return ErrUnavailable
 		}
@@ -345,7 +373,11 @@ func (service *Store) List(ctx context.Context, input ListInput) (ListResult, er
 		if more {
 			rows = rows[:input.PageItems]
 		}
-		result.Operations, err = loadOperationPage(ctx, queries, rows)
+		if restricted {
+			result.Operations, err = loadScopedOperationPage(ctx, tx, queries, rows, accessActor.Principal.UserID, qualified)
+		} else {
+			result.Operations, err = loadOperationPage(ctx, queries, rows)
+		}
 		if err != nil {
 			return err
 		}
@@ -639,7 +671,7 @@ func loadOperationPage(ctx context.Context, queries *operationsdb.Queries, rows 
 	}
 	for _, row := range rows {
 		id := row.ID.Bytes
-		view, err := operationView(row.ExpiresAt, row.RequestJson, counts[id], groups[id], children[id])
+		view, err := operationView(row.ExpiresAt, row.RequestJson, counts[id], groups[id], children[id], false)
 		if err != nil {
 			return nil, err
 		}
@@ -648,8 +680,205 @@ func loadOperationPage(ctx context.Context, queries *operationsdb.Queries, rows 
 	return views, nil
 }
 
-// operationView checks and projects one operation's stored rows.
-func operationView(expiresAt pgtype.Timestamptz, requestJSON []byte, counts operationsdb.GetOperationTargetCountsRow, group *operationsdb.GetOperationGroupProvenanceRow, child *operationsdb.GetOperationCampaignChildRow) (OperationView, error) {
+func listScopedOperationRows(ctx context.Context, tx pgx.Tx, filter operationListQueryFilter, query normalizedOperationListQuery, cursor operationListCursor, limit int32, userID uuid.UUID, qualified []uuid.UUID) ([]operationRow, error) {
+	const visibleTargetPred = `EXISTS (
+		SELECT 1 FROM access_scope sc
+		WHERE sc.fleet OR EXISTS (
+			SELECT 1 FROM device_groups g
+			JOIN device_group_memberships m ON m.group_id = g.id AND m.revision = g.current_revision
+			WHERE g.id = sc.group_id AND m.endpoint_id = target.endpoint_id
+		)
+	)`
+	ascending := query.Direction == OperationSortAscending
+	var cursorClause, orderClause string
+	var args []any
+	if query.Sort == OperationListSortPackageIdentity {
+		op := "<"
+		orderClause = "ORDER BY operation.package_identity DESC, operation.created_at DESC, operation.id DESC"
+		if ascending {
+			op = ">"
+			orderClause = "ORDER BY operation.package_identity, operation.created_at, operation.id"
+		}
+		cursorClause = `($3::uuid IS NULL OR (operation.package_identity, operation.created_at, operation.id) ` + op + ` ($4::text, $5::timestamptz, $3::uuid))`
+		args = []any{
+			userID, qualified,
+			operationCursorID(cursor.OperationID),
+			pgtype.Text{String: cursor.Value, Valid: cursor.OperationID != ""},
+			operationCursorTime(cursor.CreatedAt),
+			filter.endpointID, filter.from, filter.to, filter.search, filter.state, limit,
+		}
+	} else {
+		op := "<"
+		orderClause = "ORDER BY operation.created_at DESC, operation.id DESC"
+		if ascending {
+			op = ">"
+			orderClause = "ORDER BY operation.created_at, operation.id"
+		}
+		cursorAt := operationCursorTime(cursor.CreatedAt)
+		cursorID := operationCursorID(cursor.OperationID)
+		if cursor.OperationID == "" {
+			start := pgtype.Infinity
+			if ascending {
+				start = pgtype.NegativeInfinity
+			}
+			cursorAt = pgtype.Timestamptz{InfinityModifier: start, Valid: true}
+			cursorID = operationPGUUID(uuid.Nil)
+		}
+		cursorClause = `(operation.created_at, operation.id) ` + op + ` ($3::timestamptz, $4::uuid)`
+		args = []any{
+			userID, qualified,
+			cursorAt, cursorID,
+			filter.endpointID, filter.from, filter.to, filter.search, filter.state, limit,
+		}
+	}
+	var endpointArg, fromArg, toArg, searchArg, stateArg, limitArg string
+	if query.Sort == OperationListSortPackageIdentity {
+		endpointArg, fromArg, toArg, searchArg, stateArg, limitArg = "$6", "$7", "$8", "$9", "$10", "$11"
+	} else {
+		endpointArg, fromArg, toArg, searchArg, stateArg, limitArg = "$5", "$6", "$7", "$8", "$9", "$10"
+	}
+	statement := `WITH access_scope AS MATERIALIZED (
+	SELECT fleet, group_id FROM public.access_rows($1::uuid, $2::uuid[], false, NULL::uuid[])
+)
+SELECT operation.id, operation.request_json, operation.created_at, operation.expires_at
+FROM operations AS operation
+WHERE ` + cursorClause + `
+  AND EXISTS (
+      SELECT 1 FROM operation_targets AS target
+      WHERE target.operation_id = operation.id AND ` + visibleTargetPred + `
+  )
+  AND (` + endpointArg + `::uuid IS NULL OR EXISTS (
+      SELECT 1 FROM operation_targets AS target
+      WHERE target.operation_id = operation.id AND target.endpoint_id = ` + endpointArg + `::uuid AND ` + visibleTargetPred + `
+  ))
+  AND (` + fromArg + `::timestamptz IS NULL OR operation.created_at >= ` + fromArg + `::timestamptz)
+  AND (` + toArg + `::timestamptz IS NULL OR operation.created_at < ` + toArg + `::timestamptz)
+  AND (` + searchArg + `::text IS NULL OR operation.id::text ILIKE '%' || ` + searchArg + `::text || '%' ESCAPE '\'
+       OR operation.package_identity ILIKE '%' || ` + searchArg + `::text || '%' ESCAPE '\'
+       OR EXISTS (SELECT 1 FROM operation_targets AS target WHERE target.operation_id = operation.id AND ` + visibleTargetPred + ` AND target.endpoint_id::text ILIKE '%' || ` + searchArg + `::text || '%' ESCAPE '\'))
+  AND (` + stateArg + `::text IS NULL OR ` + stateArg + `::text = CASE
+      WHEN EXISTS (SELECT 1 FROM operation_targets AS target WHERE target.operation_id = operation.id AND ` + visibleTargetPred + ` AND target.state IN ('queued', 'offered', 'acknowledged', 'running')) THEN 'active'
+      WHEN NOT EXISTS (SELECT 1 FROM operation_targets AS target WHERE target.operation_id = operation.id AND ` + visibleTargetPred + ` AND target.state <> 'cancelled') THEN 'cancelled'
+      ELSE 'terminal'
+  END)
+` + orderClause + `
+LIMIT ` + limitArg
+	rows, err := tx.Query(ctx, statement, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	result := make([]operationRow, 0)
+	for rows.Next() {
+		var row operationRow
+		if err := rows.Scan(&row.ID, &row.RequestJson, &row.CreatedAt, &row.ExpiresAt); err != nil {
+			return nil, err
+		}
+		result = append(result, row)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+func loadScopedOperationPage(ctx context.Context, tx pgx.Tx, queries *operationsdb.Queries, rows []operationRow, userID uuid.UUID, qualified []uuid.UUID) ([]OperationView, error) {
+	views := make([]OperationView, 0, len(rows))
+	if len(rows) == 0 {
+		return views, nil
+	}
+	ids := make([]pgtype.UUID, len(rows))
+	for index, row := range rows {
+		if !row.ID.Valid {
+			return nil, ErrUnavailable
+		}
+		ids[index] = row.ID
+	}
+	countRows, err := tx.Query(ctx, `WITH access_scope AS MATERIALIZED (
+	SELECT fleet, group_id FROM public.access_rows($2::uuid, $3::uuid[], false, NULL::uuid[])
+)
+SELECT target.operation_id,
+    count(*) FILTER (WHERE target.state = 'queued')::bigint AS queued,
+    count(*) FILTER (WHERE target.state = 'offered')::bigint AS offered,
+    count(*) FILTER (WHERE target.state = 'acknowledged')::bigint AS acknowledged,
+    count(*) FILTER (WHERE target.state = 'running')::bigint AS running,
+    count(*) FILTER (WHERE target.state = 'succeeded')::bigint AS succeeded,
+    count(*) FILTER (WHERE target.state = 'failed')::bigint AS failed,
+    count(*) FILTER (WHERE target.state = 'cancelled')::bigint AS cancelled,
+    count(*) FILTER (WHERE target.state = 'expired')::bigint AS expired,
+    count(*) FILTER (WHERE target.state = 'target-authority-revoked')::bigint AS target_authority_revoked
+FROM operation_targets AS target
+WHERE target.operation_id = ANY($1::uuid[])
+  AND (EXISTS (SELECT 1 FROM access_scope WHERE fleet) OR EXISTS (
+      SELECT 1 FROM access_scope sc
+      JOIN device_groups g ON g.id = sc.group_id
+      JOIN device_group_memberships m ON m.group_id = g.id AND m.revision = g.current_revision
+      WHERE m.endpoint_id = target.endpoint_id
+  ))
+GROUP BY target.operation_id`, ids, userID, qualified)
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	counts := make(map[[16]byte]operationsdb.GetOperationTargetCountsRow, len(rows))
+	for countRows.Next() {
+		var opID pgtype.UUID
+		var c operationsdb.GetOperationTargetCountsRow
+		if err := countRows.Scan(&opID, &c.Queued, &c.Offered, &c.Acknowledged, &c.Running, &c.Succeeded, &c.Failed, &c.Cancelled, &c.Expired, &c.TargetAuthorityRevoked); err != nil {
+			countRows.Close()
+			return nil, ErrUnavailable
+		}
+		counts[opID.Bytes] = c
+	}
+	countRows.Close()
+	if countRows.Err() != nil {
+		return nil, ErrUnavailable
+	}
+	groupRows, err := tx.Query(ctx, `WITH access_scope AS MATERIALIZED (
+	SELECT fleet, group_id FROM public.access_rows($2::uuid, $3::uuid[], false, NULL::uuid[])
+)
+SELECT p.operation_id, p.group_id, p.revision, p.name_snapshot, p.membership_digest, p.membership_count
+FROM operation_device_group_provenance AS p
+WHERE p.operation_id = ANY($1::uuid[])
+  AND EXISTS (SELECT 1 FROM access_scope sc WHERE sc.fleet OR sc.group_id = p.group_id)`, ids, userID, qualified)
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	groups := make(map[[16]byte]*operationsdb.GetOperationGroupProvenanceRow)
+	for groupRows.Next() {
+		var opID pgtype.UUID
+		var g operationsdb.GetOperationGroupProvenanceRow
+		if err := groupRows.Scan(&opID, &g.GroupID, &g.Revision, &g.NameSnapshot, &g.MembershipDigest, &g.MembershipCount); err != nil {
+			groupRows.Close()
+			return nil, ErrUnavailable
+		}
+		groups[opID.Bytes] = &g
+	}
+	groupRows.Close()
+	if groupRows.Err() != nil {
+		return nil, ErrUnavailable
+	}
+	childRows, err := queries.ListOperationCampaignChildren(ctx, ids)
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	children := make(map[[16]byte]*operationsdb.GetOperationCampaignChildRow, len(childRows))
+	for _, row := range childRows {
+		children[row.OperationID.Bytes] = &operationsdb.GetOperationCampaignChildRow{CampaignID: row.CampaignID, StageNumber: row.StageNumber, BatchNumber: row.BatchNumber}
+	}
+	for _, row := range rows {
+		id := row.ID.Bytes
+		view, err := operationView(row.ExpiresAt, row.RequestJson, counts[id], groups[id], children[id], true)
+		if err != nil {
+			return nil, err
+		}
+		views = append(views, view)
+	}
+	return views, nil
+}
+
+// operationView checks and projects one operation's stored rows. When filtered
+// is true, counts reflect only the caller's permitted targets.
+func operationView(expiresAt pgtype.Timestamptz, requestJSON []byte, counts operationsdb.GetOperationTargetCountsRow, group *operationsdb.GetOperationGroupProvenanceRow, child *operationsdb.GetOperationCampaignChildRow, filtered bool) (OperationView, error) {
 	var result OperationView
 	var err error
 	if !expiresAt.Valid || expiresAt.Time.IsZero() {
@@ -667,7 +896,11 @@ func operationView(expiresAt pgtype.Timestamptz, requestJSON []byte, counts oper
 	}
 	if group != nil {
 		targetCount := counts.Queued + counts.Offered + counts.Acknowledged + counts.Running + counts.Succeeded + counts.Failed + counts.Cancelled + counts.Expired + counts.TargetAuthorityRevoked
-		if !group.GroupID.Valid || group.Revision <= 0 || group.NameSnapshot == "" || len(group.MembershipDigest) != 32 || group.MembershipCount <= 0 || group.MembershipCount != targetCount {
+		countInvalid := group.MembershipCount != targetCount
+		if filtered {
+			countInvalid = targetCount <= 0 || targetCount > group.MembershipCount
+		}
+		if !group.GroupID.Valid || group.Revision <= 0 || group.NameSnapshot == "" || len(group.MembershipDigest) != 32 || group.MembershipCount <= 0 || countInvalid {
 			return OperationView{}, ErrUnavailable
 		}
 		result.Group = &GroupProvenance{
@@ -721,7 +954,7 @@ func loadOperationView(ctx context.Context, queries *operationsdb.Queries, opera
 	} else if !errors.Is(err, pgx.ErrNoRows) {
 		return OperationView{}, ErrUnavailable
 	}
-	result, err := operationView(operation.ExpiresAt, operation.RequestJson, counts, group, child)
+	result, err := operationView(operation.ExpiresAt, operation.RequestJson, counts, group, child, false)
 	if err != nil {
 		return OperationView{}, err
 	}
@@ -736,54 +969,184 @@ func loadOperationView(ctx context.Context, queries *operationsdb.Queries, opera
 		return OperationView{}, ErrUnavailable
 	}
 	for _, row := range rows {
-		if !row.EndpointID.Valid {
-			return OperationView{}, ErrUnavailable
-		}
-		var target TargetView
-		target.EndpointID = uuid.UUID(row.EndpointID.Bytes).String()
-		target.State = TargetState(row.State)
-		target.AttemptCount = row.AttemptCount
-		if row.TerminalDisposition.Valid {
-			disposition := row.TerminalDisposition.String
-			target.TerminalDisposition = &disposition
-		}
-		if len(row.ManifestJson) != 0 {
-			manifest, err := protocol.DecodeOperationOutputManifestV1(row.ManifestJson)
-			if err != nil {
-				return OperationView{}, ErrUnavailable
-			}
-			target.Manifest = &manifest
-			if !row.DeliveryAttemptID.Valid || len(row.OfferDigest) == 0 {
-				return OperationView{}, ErrUnavailable
-			}
-			attemptID := uuid.UUID(row.DeliveryAttemptID.Bytes).String()
-			offerDigest := encodeDigest(row.OfferDigest)
-			chunks := []protocol.OperationOutputChunkV1{}
-			if len(row.ChunkJson) != 0 {
-				chunk, err := protocol.DecodeOperationOutputChunkV1(row.ChunkJson)
-				if err != nil {
-					return OperationView{}, ErrUnavailable
-				}
-				chunks = append(chunks, chunk)
-			}
-			if !protocol.VerifyOperationOutputManifestV1(manifest, chunks, operationID.String(), attemptID, offerDigest) {
-				return OperationView{}, ErrUnavailable
-			}
-			if manifest.Disposition != "not-captured" {
-				payload, err := base64.RawURLEncoding.DecodeString(chunks[0].Payload)
-				if err != nil {
-					return OperationView{}, ErrUnavailable
-				}
-				summary, err := protocol.DecodeOperationOutputSummaryV1(payload)
-				if err != nil {
-					return OperationView{}, ErrUnavailable
-				}
-				target.OutputSummary = &summary
-			}
+		target, err := projectOperationTargetRow(operationID, row)
+		if err != nil {
+			return OperationView{}, err
 		}
 		result.Targets = append(result.Targets, target)
 	}
 	return result, nil
+}
+
+func loadScopedOperationView(ctx context.Context, tx pgx.Tx, queries *operationsdb.Queries, operationID uuid.UUID, search string, userID uuid.UUID, qualified []uuid.UUID) (OperationView, error) {
+	if queries == nil || tx == nil {
+		return OperationView{}, ErrUnavailable
+	}
+	operation, err := queries.GetOperation(ctx, operationPGUUID(operationID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return OperationView{}, ErrNotFound
+	}
+	if err != nil {
+		return OperationView{}, ErrUnavailable
+	}
+	var counts operationsdb.GetOperationTargetCountsRow
+	if err := tx.QueryRow(ctx, `WITH access_scope AS MATERIALIZED (
+	SELECT fleet, group_id FROM public.access_rows($2::uuid, $3::uuid[], false, NULL::uuid[])
+)
+SELECT
+    count(*) FILTER (WHERE target.state = 'queued')::bigint AS queued,
+    count(*) FILTER (WHERE target.state = 'offered')::bigint AS offered,
+    count(*) FILTER (WHERE target.state = 'acknowledged')::bigint AS acknowledged,
+    count(*) FILTER (WHERE target.state = 'running')::bigint AS running,
+    count(*) FILTER (WHERE target.state = 'succeeded')::bigint AS succeeded,
+    count(*) FILTER (WHERE target.state = 'failed')::bigint AS failed,
+    count(*) FILTER (WHERE target.state = 'cancelled')::bigint AS cancelled,
+    count(*) FILTER (WHERE target.state = 'expired')::bigint AS expired,
+    count(*) FILTER (WHERE target.state = 'target-authority-revoked')::bigint AS target_authority_revoked
+FROM operation_targets AS target
+WHERE target.operation_id = $1
+  AND (EXISTS (SELECT 1 FROM access_scope WHERE fleet) OR EXISTS (
+      SELECT 1 FROM access_scope sc
+      JOIN device_groups g ON g.id = sc.group_id
+      JOIN device_group_memberships m ON m.group_id = g.id AND m.revision = g.current_revision
+      WHERE m.endpoint_id = target.endpoint_id
+  ))`, operationID, userID, qualified).Scan(
+		&counts.Queued, &counts.Offered, &counts.Acknowledged, &counts.Running,
+		&counts.Succeeded, &counts.Failed, &counts.Cancelled, &counts.Expired, &counts.TargetAuthorityRevoked); err != nil {
+		return OperationView{}, ErrUnavailable
+	}
+	visibleTotal := counts.Queued + counts.Offered + counts.Acknowledged + counts.Running +
+		counts.Succeeded + counts.Failed + counts.Cancelled + counts.Expired + counts.TargetAuthorityRevoked
+	if visibleTotal == 0 {
+		return OperationView{}, ErrNotFound
+	}
+	var group *operationsdb.GetOperationGroupProvenanceRow
+	var groupRow operationsdb.GetOperationGroupProvenanceRow
+	err = tx.QueryRow(ctx, `WITH access_scope AS MATERIALIZED (
+	SELECT fleet, group_id FROM public.access_rows($2::uuid, $3::uuid[], false, NULL::uuid[])
+)
+SELECT p.group_id, p.revision, p.name_snapshot, p.membership_digest, p.membership_count
+FROM operation_device_group_provenance AS p
+WHERE p.operation_id = $1
+  AND EXISTS (SELECT 1 FROM access_scope sc WHERE sc.fleet OR sc.group_id = p.group_id)`, operationID, userID, qualified).Scan(
+		&groupRow.GroupID, &groupRow.Revision, &groupRow.NameSnapshot, &groupRow.MembershipDigest, &groupRow.MembershipCount)
+	if err == nil {
+		group = &groupRow
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return OperationView{}, ErrUnavailable
+	}
+	var child *operationsdb.GetOperationCampaignChildRow
+	childRow, err := queries.GetOperationCampaignChild(ctx, operationPGUUID(operationID))
+	if err == nil {
+		child = &childRow
+	} else if !errors.Is(err, pgx.ErrNoRows) {
+		return OperationView{}, ErrUnavailable
+	}
+	result, err := operationView(operation.ExpiresAt, operation.RequestJson, counts, group, child, true)
+	if err != nil {
+		return OperationView{}, err
+	}
+	var endpointFilter pgtype.UUID
+	if id, err := canonicalUUID(strings.ToLower(search)); err == nil {
+		endpointFilter = operationPGUUID(id)
+	}
+	rows, err := tx.Query(ctx, `WITH access_scope AS MATERIALIZED (
+	SELECT fleet, group_id FROM public.access_rows($3::uuid, $4::uuid[], false, NULL::uuid[])
+)
+SELECT target.endpoint_id, target.state, target.terminal_disposition,
+       count(attempt.id)::bigint AS attempt_count,
+       manifest.manifest_json, manifest.delivery_attempt_id,
+       manifest.offer_digest, chunk.chunk_json
+FROM operation_targets AS target
+LEFT JOIN operation_delivery_attempts AS attempt
+  ON (attempt.operation_id, attempt.endpoint_id) = (target.operation_id, target.endpoint_id)
+LEFT JOIN operation_output_manifests AS manifest
+  ON (manifest.operation_id, manifest.endpoint_id) = (target.operation_id, target.endpoint_id)
+LEFT JOIN operation_output_chunks AS chunk
+  ON (chunk.operation_id, chunk.endpoint_id, chunk.delivery_attempt_id, chunk.offer_digest) =
+     (manifest.operation_id, manifest.endpoint_id, manifest.delivery_attempt_id, manifest.offer_digest)
+ AND chunk.ordinal = 0
+WHERE target.operation_id = $1
+  AND ($2::uuid IS NULL OR target.endpoint_id = $2::uuid)
+  AND (EXISTS (SELECT 1 FROM access_scope WHERE fleet) OR EXISTS (
+      SELECT 1 FROM access_scope sc
+      JOIN device_groups g ON g.id = sc.group_id
+      JOIN device_group_memberships m ON m.group_id = g.id AND m.revision = g.current_revision
+      WHERE m.endpoint_id = target.endpoint_id
+  ))
+GROUP BY target.endpoint_id, target.state, target.terminal_disposition,
+         manifest.manifest_json, manifest.delivery_attempt_id,
+         manifest.offer_digest, chunk.chunk_json
+ORDER BY target.endpoint_id`, operationID, endpointFilter, userID, qualified)
+	if err != nil {
+		return OperationView{}, ErrUnavailable
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var row operationsdb.ListOperationTargetsRow
+		if err := rows.Scan(&row.EndpointID, &row.State, &row.TerminalDisposition, &row.AttemptCount,
+			&row.ManifestJson, &row.DeliveryAttemptID, &row.OfferDigest, &row.ChunkJson); err != nil {
+			return OperationView{}, ErrUnavailable
+		}
+		target, err := projectOperationTargetRow(operationID, row)
+		if err != nil {
+			return OperationView{}, err
+		}
+		result.Targets = append(result.Targets, target)
+	}
+	if rows.Err() != nil {
+		return OperationView{}, ErrUnavailable
+	}
+	return result, nil
+}
+
+func projectOperationTargetRow(operationID uuid.UUID, row operationsdb.ListOperationTargetsRow) (TargetView, error) {
+	if !row.EndpointID.Valid {
+		return TargetView{}, ErrUnavailable
+	}
+	var target TargetView
+	target.EndpointID = uuid.UUID(row.EndpointID.Bytes).String()
+	target.State = TargetState(row.State)
+	target.AttemptCount = row.AttemptCount
+	if row.TerminalDisposition.Valid {
+		disposition := row.TerminalDisposition.String
+		target.TerminalDisposition = &disposition
+	}
+	if len(row.ManifestJson) != 0 {
+		manifest, err := protocol.DecodeOperationOutputManifestV1(row.ManifestJson)
+		if err != nil {
+			return TargetView{}, ErrUnavailable
+		}
+		target.Manifest = &manifest
+		if !row.DeliveryAttemptID.Valid || len(row.OfferDigest) == 0 {
+			return TargetView{}, ErrUnavailable
+		}
+		attemptID := uuid.UUID(row.DeliveryAttemptID.Bytes).String()
+		offerDigest := encodeDigest(row.OfferDigest)
+		chunks := []protocol.OperationOutputChunkV1{}
+		if len(row.ChunkJson) != 0 {
+			chunk, err := protocol.DecodeOperationOutputChunkV1(row.ChunkJson)
+			if err != nil {
+				return TargetView{}, ErrUnavailable
+			}
+			chunks = append(chunks, chunk)
+		}
+		if !protocol.VerifyOperationOutputManifestV1(manifest, chunks, operationID.String(), attemptID, offerDigest) {
+			return TargetView{}, ErrUnavailable
+		}
+		if manifest.Disposition != "not-captured" {
+			payload, err := base64.RawURLEncoding.DecodeString(chunks[0].Payload)
+			if err != nil {
+				return TargetView{}, ErrUnavailable
+			}
+			summary, err := protocol.DecodeOperationOutputSummaryV1(payload)
+			if err != nil {
+				return TargetView{}, ErrUnavailable
+			}
+			target.OutputSummary = &summary
+		}
+	}
+	return target, nil
 }
 
 func operationPGUUID(value uuid.UUID) pgtype.UUID {

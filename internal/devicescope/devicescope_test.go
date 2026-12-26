@@ -329,3 +329,38 @@ func TestExtractBodyTargetsAndDecideTargets(t *testing.T) {
 		t.Fatalf("DecideTargets unscoped = %d, want Pass", got)
 	}
 }
+
+// Stored operation, campaign and schedule read/mutation routes narrow into the
+// service transaction so each service resolves the stored targets and enforces
+// permitted reads and all-affected-devices mutations.
+func TestStoredOperationCampaignAndScheduleRoutesNarrowToService(t *testing.T) {
+	for _, routeKey := range []string{
+		"GET /api/v1/operations",
+		"GET /api/v1/operations/{operationId}",
+		"POST /api/v1/operations/{operationId}/cancel",
+		"GET /api/v1/operation-campaigns",
+		"GET /api/v1/operation-campaigns/{campaignId}",
+		"POST /api/v1/operation-campaigns/{campaignId}/cancel",
+		"POST /api/v1/operation-campaigns/{campaignId}/promote",
+		"GET /api/v1/operation-schedules",
+		"GET /api/v1/operation-schedules/{scheduleId}",
+		"POST /api/v1/operation-schedules/{scheduleId}/cancel",
+		"POST /api/v1/operation-schedules/{scheduleId}/maintenance-override",
+	} {
+		t.Run(routeKey, func(t *testing.T) {
+			plan := PlanRoute(Route{Key: routeKey, Governed: true})
+			if plan.Outcome != Narrow {
+				t.Fatalf("PlanRoute(%s) = %+v, want Narrow", routeKey, plan)
+			}
+			if got := Decide(plan, Verdict{Restricted: true, Admitted: false}); got != Narrow {
+				t.Fatalf("scoped Decide(%s) = %d, want Narrow", routeKey, got)
+			}
+			if got := Decide(plan, Verdict{Restricted: true, Forbidden: true}); got != Refuse {
+				t.Fatalf("forbidden Decide(%s) = %d, want Refuse", routeKey, got)
+			}
+			if got := Decide(plan, Verdict{Restricted: false}); got != Pass {
+				t.Fatalf("unscoped Decide(%s) = %d, want Pass", routeKey, got)
+			}
+		})
+	}
+}

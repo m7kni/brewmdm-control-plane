@@ -2,10 +2,489 @@ package auth
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"math/rand/v2"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
+	"github.com/m7kni/brewmdm-control-plane/internal/obs"
 )
+
+const (
+	deliveryEntryCap      = 100 * time.Millisecond
+	deliveryRetryMinPause = 10 * time.Millisecond
+	deliveryRetryMaxPause = 50 * time.Millisecond
+)
+
+// Handoff is the outcome of CheckDelivery at device handoff or scheduled
+// dispatch.
+type Handoff uint8
+
+const (
+	Defer Handoff = iota
+	Allow
+	Close
+)
+
+// Pending describes one queued work entry awaiting delivery or dispatch
+// recheck.
+type Pending struct {
+	RequestID, UserID uuid.UUID
+	TokenUse          uuid.NullUUID
+	Operation         Operation
+	// FleetCapability is an independent fleet-wide prerequisite, such as
+	// changing a software source as part of an otherwise targeted install.
+	FleetCapability authz.Capability
+	Target          devicescope.Target
+	ExpiresAt       time.Time
+	SystemPurpose   string
+}
+
+// Delivery is the decision returned by CheckDelivery, including the closed
+// reason and the matching assignment/group/approval/token evidence.
+type Delivery struct {
+	Result   Handoff
+	Reason   string
+	Evidence Evidence
+}
+
+// DeliveryProductCheck runs a per-product check (such as script approval or
+// package offer validation) inside the same entry savepoint before CheckDelivery
+// commits the savepoint and keeps the acquired share locks through outer commit.
+type DeliveryProductCheck func(ctx context.Context, tx pgx.Tx, actor Actor, decision Delivery) (Delivery, error)
+
+// CheckDelivery rechecks authority, credential use, expiry and current
+// published group membership inside an entry savepoint using non-blocking locks
+// (FOR SHARE NOWAIT), bounded to the earlier of deadline and 100 ms from entry.
+//
+// On lock contention (SQLSTATE 55P03) it rolls back the entry savepoint and
+// retries at most once after 10 to 50 ms jitter if time remains. On exhaustion,
+// timeout or storage unavailability it rolls back the savepoint, increments
+// brewmdm.delivery.deferred once with reason busy, timeout or unavailable, and
+// returns Defer without aborting the outer transaction. Failure to open or
+// recover the savepoint returns an error so the caller aborts the fetch.
+func CheckDelivery(ctx context.Context, tx pgx.Tx, p Pending, deadline time.Time) (Delivery, error) {
+	return CheckDeliveryWith(ctx, tx, p, deadline, nil)
+}
+
+// CheckDeliveryWith behaves like CheckDelivery and runs extra inside the same
+// savepoint when the base authority and scope check permits delivery.
+func CheckDeliveryWith(ctx context.Context, tx pgx.Tx, p Pending, deadline time.Time, extra DeliveryProductCheck) (Delivery, error) {
+	if ctx == nil || tx == nil {
+		obs.RecordDeliveryDeferred(ctx, obs.DeliveryDeferredUnavailable)
+		return Delivery{Result: Defer, Reason: string(obs.DeliveryDeferredUnavailable)}, ErrSessionUnavailable
+	}
+	if p.Operation.Key == "" {
+		return Delivery{
+			Result:   Close,
+			Reason:   string(audit.AccessDeliveryRequesterEnded),
+			Evidence: Evidence{Target: p.Target, TokenUse: p.TokenUse},
+		}, nil
+	}
+	if p.Target.Kind != devicescope.TargetNone {
+		if _, ok := validTarget(p.Target); !ok {
+			return Delivery{
+				Result:   Close,
+				Reason:   string(audit.AccessDeliveryRequesterEnded),
+				Evidence: Evidence{Target: p.Target, TokenUse: p.TokenUse},
+			}, nil
+		}
+	}
+
+	entryDeadline := time.Now().Add(deliveryEntryCap)
+	if !deadline.IsZero() && deadline.Before(entryDeadline) {
+		entryDeadline = deadline
+	}
+	if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(entryDeadline) {
+		entryDeadline = ctxDeadline
+	}
+
+	for attempt := range 2 {
+		if ctx.Err() != nil {
+			obs.RecordDeliveryDeferred(ctx, obs.DeliveryDeferredTimeout)
+			return Delivery{Result: Defer, Reason: string(obs.DeliveryDeferredTimeout)}, nil
+		}
+		remaining := time.Until(entryDeadline)
+		if remaining <= 0 {
+			obs.RecordDeliveryDeferred(ctx, obs.DeliveryDeferredTimeout)
+			return Delivery{Result: Defer, Reason: string(obs.DeliveryDeferredTimeout)}, nil
+		}
+
+		decision, deferReason, retryable, err := checkDeliveryAttempt(ctx, tx, p, entryDeadline, extra)
+		if err != nil {
+			// Unrecoverable savepoint/transaction error aborts the fetch.
+			return Delivery{}, err
+		}
+		if decision.Result != Defer {
+			return decision, nil
+		}
+		if retryable && attempt == 0 {
+			// #nosec G404 -- retry jitter, not a security value.
+			pause := deliveryRetryMinPause + rand.N(deliveryRetryMaxPause-deliveryRetryMinPause+1)
+			if time.Until(entryDeadline) > pause {
+				timer := time.NewTimer(pause)
+				select {
+				case <-ctx.Done():
+					timer.Stop()
+					obs.RecordDeliveryDeferred(ctx, obs.DeliveryDeferredTimeout)
+					return Delivery{Result: Defer, Reason: string(obs.DeliveryDeferredTimeout)}, nil
+				case <-timer.C:
+				}
+				continue
+			}
+		}
+		obs.RecordDeliveryDeferred(ctx, deferReason)
+		return Delivery{Result: Defer, Reason: string(deferReason)}, nil
+	}
+	obs.RecordDeliveryDeferred(ctx, obs.DeliveryDeferredBusy)
+	return Delivery{Result: Defer, Reason: string(obs.DeliveryDeferredBusy)}, nil
+}
+
+func checkDeliveryAttempt(ctx context.Context, tx pgx.Tx, p Pending, deadline time.Time, extra DeliveryProductCheck) (Delivery, obs.DeliveryDeferralReason, bool, error) {
+	sp, err := tx.Begin(ctx)
+	if err != nil {
+		return Delivery{}, obs.DeliveryDeferredUnavailable, false, err
+	}
+	rollbackDefer := func(reason obs.DeliveryDeferralReason, retryable bool) (Delivery, obs.DeliveryDeferralReason, bool, error) {
+		if rbErr := sp.Rollback(ctx); rbErr != nil {
+			return Delivery{}, obs.DeliveryDeferredUnavailable, false, rbErr
+		}
+		return Delivery{Result: Defer, Reason: string(reason)}, reason, retryable, nil
+	}
+	classifyErr := func(opErr error) (Delivery, obs.DeliveryDeferralReason, bool, error) {
+		reason, retryable := classifyDeliveryError(ctx, opErr)
+		return rollbackDefer(reason, retryable)
+	}
+
+	var prevTimeout string
+	if err := sp.QueryRow(ctx, `SELECT current_setting('statement_timeout')`).Scan(&prevTimeout); err != nil {
+		return classifyErr(err)
+	}
+	budgetMS := max(int64(1), time.Until(deadline).Milliseconds())
+	if _, err := sp.Exec(ctx, `SELECT set_config('statement_timeout', $1, true)`, fmt.Sprintf("%dms", budgetMS)); err != nil {
+		return classifyErr(err)
+	}
+
+	commitDecision := func(d Delivery) (Delivery, obs.DeliveryDeferralReason, bool, error) {
+		if time.Until(deadline) <= 0 {
+			return rollbackDefer(obs.DeliveryDeferredTimeout, false)
+		}
+		if _, err := sp.Exec(ctx, `SELECT set_config('statement_timeout', $1, true)`, prevTimeout); err != nil {
+			return classifyErr(err)
+		}
+		if err := sp.Commit(ctx); err != nil {
+			return Delivery{}, obs.DeliveryDeferredUnavailable, false, err
+		}
+		return d, "", false, nil
+	}
+
+	var dbNow time.Time
+	if err := sp.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&dbNow); err != nil {
+		return classifyErr(err)
+	}
+	if !p.ExpiresAt.IsZero() && !p.ExpiresAt.After(dbNow) {
+		return commitDecision(Delivery{
+			Result:   Close,
+			Reason:   string(audit.AccessDeliveryExpired),
+			Evidence: Evidence{Target: p.Target, TokenUse: p.TokenUse},
+		})
+	}
+
+	// Acquire the singleton group delivery lease non-blocking before reading
+	// any group membership. Holding it through commit keeps published
+	// membership stable until the outer transaction commits.
+	held, err := tryLockGroupDelivery(ctx, sp)
+	if err != nil {
+		return classifyErr(err)
+	}
+	if !held {
+		return rollbackDefer(obs.DeliveryDeferredBusy, true)
+	}
+
+	var actor Actor
+	if p.SystemPurpose != "" {
+		if p.UserID != uuid.Nil || p.TokenUse.Valid || !validSystemJob(p.SystemPurpose, p.Operation.Key) {
+			return commitDecision(Delivery{
+				Result:   Close,
+				Reason:   string(audit.AccessDeliveryRequesterEnded),
+				Evidence: Evidence{Target: p.Target},
+			})
+		}
+		actor = SystemJobActor(p.SystemPurpose)
+	} else {
+		if p.UserID == uuid.Nil {
+			return commitDecision(Delivery{
+				Result:   Close,
+				Reason:   string(audit.AccessDeliveryRequesterEnded),
+				Evidence: Evidence{Target: p.Target, TokenUse: p.TokenUse},
+			})
+		}
+		// Lock order: user, assignments (scope), custom roles, token.
+		var rawRole pgtype.Text
+		var customRoleID uuid.NullUUID
+		var state string
+		var removed bool
+		err := sp.QueryRow(ctx, `SELECT role, custom_role_id, state, removed_at IS NOT NULL FROM users WHERE id=$1 FOR SHARE NOWAIT`, p.UserID).Scan(
+			&rawRole, &customRoleID, &state, &removed)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return commitDecision(Delivery{
+				Result:   Close,
+				Reason:   string(audit.AccessDeliveryRequesterEnded),
+				Evidence: Evidence{Target: p.Target, TokenUse: p.TokenUse},
+			})
+		}
+		if err != nil {
+			return classifyErr(err)
+		}
+		if state != "active" || removed || !rawRole.Valid {
+			return commitDecision(Delivery{
+				Result:   Close,
+				Reason:   string(audit.AccessDeliveryRequesterEnded),
+				Evidence: Evidence{Target: p.Target, TokenUse: p.TokenUse},
+			})
+		}
+
+		// Lock any Stage A device-group scope row for this user without waiting.
+		var scopeUserID uuid.UUID
+		err = sp.QueryRow(ctx, `SELECT user_id FROM user_device_group_scopes WHERE user_id=$1 FOR SHARE NOWAIT`, p.UserID).Scan(&scopeUserID)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return classifyErr(err)
+		}
+
+		role := roleFromText(rawRole)
+		var custom customRole
+		if role == authz.Custom {
+			if !customRoleID.Valid {
+				return commitDecision(Delivery{
+					Result:   Close,
+					Reason:   string(audit.AccessDeliveryRequesterEnded),
+					Evidence: Evidence{Target: p.Target, TokenUse: p.TokenUse},
+				})
+			}
+			custom.id = customRoleID.UUID
+			err := sp.QueryRow(ctx, `SELECT revision, retired_at IS NOT NULL FROM custom_roles WHERE id=$1 FOR SHARE NOWAIT`, custom.id).Scan(&custom.revision, &custom.retired)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return commitDecision(Delivery{
+					Result:   Close,
+					Reason:   string(audit.AccessDeliveryRequesterEnded),
+					Evidence: Evidence{Target: p.Target, TokenUse: p.TokenUse},
+				})
+			}
+			if err != nil {
+				return classifyErr(err)
+			}
+			if !custom.retired {
+				rows, err := sp.Query(ctx, `SELECT capability FROM custom_role_capabilities WHERE role_id=$1`, custom.id)
+				if err != nil {
+					return classifyErr(err)
+				}
+				custom.stored, err = pgx.CollectRows(rows, pgx.RowTo[string])
+				if err != nil {
+					return classifyErr(err)
+				}
+			}
+		}
+
+		if err := requireOIDCActor(ctx, sp, p.UserID); errors.Is(err, ErrSessionUnavailable) {
+			return commitDecision(Delivery{
+				Result:   Close,
+				Reason:   string(audit.AccessDeliveryRequesterEnded),
+				Evidence: Evidence{Target: p.Target, TokenUse: p.TokenUse},
+			})
+		} else if err != nil {
+			return classifyErr(err)
+		}
+
+		principal, err := resolvedPrincipal(p.UserID, role, custom)
+		if err != nil {
+			return commitDecision(Delivery{
+				Result:   Close,
+				Reason:   string(audit.AccessDeliveryRequesterEnded),
+				Evidence: Evidence{Target: p.Target, TokenUse: p.TokenUse},
+			})
+		}
+
+		if p.TokenUse.Valid {
+			var tokenID, actorUserID uuid.UUID
+			err := sp.QueryRow(ctx, `SELECT actor_token_id, actor_user_id FROM api_token_audit_events WHERE id=$1 AND operation='use' AND actor_user_id IS NOT NULL`, p.TokenUse.UUID).Scan(&tokenID, &actorUserID)
+			if errors.Is(err, pgx.ErrNoRows) || (err == nil && actorUserID != p.UserID) {
+				return commitDecision(Delivery{
+					Result:   Close,
+					Reason:   string(audit.AccessDeliveryCredentialEnded),
+					Evidence: Evidence{Target: p.Target, TokenUse: p.TokenUse},
+				})
+			}
+			if err != nil {
+				return classifyErr(err)
+			}
+			var revoked, hasAgentScope bool
+			var expiresAt time.Time
+			err = sp.QueryRow(ctx, `SELECT t.revoked_at IS NOT NULL, t.expires_at,
+EXISTS(SELECT 1 FROM api_token_scopes s WHERE s.token_id=t.id AND s.scope='agent:operations')
+FROM api_tokens t WHERE t.id=$1 AND t.created_by_user_id=$2 FOR SHARE NOWAIT`, tokenID, p.UserID).Scan(&revoked, &expiresAt, &hasAgentScope)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return commitDecision(Delivery{
+					Result:   Close,
+					Reason:   string(audit.AccessDeliveryCredentialEnded),
+					Evidence: Evidence{Target: p.Target, TokenUse: p.TokenUse},
+				})
+			}
+			if err != nil {
+				return classifyErr(err)
+			}
+			canIssue := false
+			for _, assignment := range principal.Assignments {
+				if assignment.ID != uuid.Nil && authz.CanIssueAgentGrant(assignment.Role) {
+					canIssue = true
+					break
+				}
+			}
+			if revoked || !expiresAt.After(dbNow) || !hasAgentScope || !canIssue {
+				return commitDecision(Delivery{
+					Result:   Close,
+					Reason:   string(audit.AccessDeliveryCredentialEnded),
+					Evidence: Evidence{Target: p.Target, TokenUse: p.TokenUse},
+				})
+			}
+		}
+
+		actor = Actor{Principal: principal, TokenUse: p.TokenUse}
+		if len(qualifyAssignments(ctx, actor, p.Operation, false)) == 0 {
+			return commitDecision(Delivery{
+				Result:   Close,
+				Reason:   string(audit.AccessDeliveryRequesterEnded),
+				Evidence: Evidence{Target: p.Target, TokenUse: p.TokenUse},
+			})
+		}
+	}
+
+	// Re-read published group membership in a later statement under the held lease.
+	var targets []devicescope.Target
+	if p.Target.Kind != devicescope.TargetNone {
+		targets = []devicescope.Target{p.Target}
+	}
+	decision, err := Decide(ctx, sp, actor, p.Operation, targets...)
+	if err != nil {
+		return classifyErr(err)
+	}
+	if decision.Result != Permit {
+		return commitDecision(Delivery{
+			Result:   Close,
+			Reason:   string(audit.AccessDeliveryScopeEnded),
+			Evidence: Evidence{Target: p.Target, TokenUse: p.TokenUse},
+		})
+	}
+
+	if p.FleetCapability != "" {
+		fleet, err := Decide(ctx, sp, actor, OperationFor("delivery.fleet", p.FleetCapability))
+		if err != nil {
+			return classifyErr(err)
+		}
+		if fleet.Result != Permit {
+			return commitDecision(Delivery{
+				Result: Close, Reason: string(audit.AccessDeliveryRequesterEnded),
+				Evidence: Evidence{Target: p.Target, TokenUse: p.TokenUse},
+			})
+		}
+	}
+
+	ev := Evidence{Target: p.Target, TokenUse: p.TokenUse}
+	if len(decision.Evidence) > 0 {
+		ev = decision.Evidence[0]
+	}
+	out := Delivery{
+		Result:   Allow,
+		Reason:   string(audit.AccessDeliveryAllowed),
+		Evidence: ev,
+	}
+	if extra != nil {
+		out, err = extra(ctx, sp, actor, out)
+		if err != nil {
+			return classifyErr(err)
+		}
+		if out.Result == Defer {
+			reason := obs.DeliveryDeferralReason(out.Reason)
+			if reason == "" {
+				reason = obs.DeliveryDeferredBusy
+			}
+			return rollbackDefer(reason, reason == obs.DeliveryDeferredBusy)
+		}
+	}
+	if !p.ExpiresAt.IsZero() {
+		var now time.Time
+		if err := sp.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
+			return classifyErr(err)
+		}
+		if !p.ExpiresAt.After(now) {
+			out.Result, out.Reason = Close, string(audit.AccessDeliveryExpired)
+		}
+	}
+	return commitDecision(out)
+}
+
+func tryLockGroupDelivery(ctx context.Context, tx pgx.Tx) (bool, error) {
+	var held bool
+	err := tx.QueryRow(ctx, `SELECT singleton FROM group_protected_target_lease WHERE singleton FOR SHARE NOWAIT`).Scan(&held)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "55P03" {
+		return false, nil
+	}
+	return held, err
+}
+
+func classifyDeliveryError(ctx context.Context, err error) (obs.DeliveryDeferralReason, bool) {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) {
+		switch pgErr.Code {
+		case "55P03":
+			return obs.DeliveryDeferredBusy, true
+		case "57014":
+			return obs.DeliveryDeferredTimeout, false
+		}
+	}
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) || (ctx != nil && ctx.Err() != nil) {
+		return obs.DeliveryDeferredTimeout, false
+	}
+	return obs.DeliveryDeferredUnavailable, false
+}
+
+// DeliveryAuditEntry builds the access.delivery.decision audit entry for one
+// non-deferred delivery outcome.
+func DeliveryAuditEntry(p Pending, d Delivery, at time.Time) (audit.Entry, error) {
+	var actor uuid.NullUUID
+	if p.SystemPurpose == "" && p.UserID != uuid.Nil {
+		actor = uuid.NullUUID{UUID: p.UserID, Valid: true}
+	}
+	assignment := d.Evidence.Assignment
+	if !actor.Valid {
+		assignment = uuid.NullUUID{}
+	}
+	tokenUse := d.Evidence.TokenUse
+	if !tokenUse.Valid {
+		tokenUse = p.TokenUse
+	}
+	targetID := d.Evidence.Target.ID
+	if targetID == uuid.Nil {
+		targetID = p.Target.ID
+	}
+	return audit.NewAccessDeliveryDecision(audit.AccessDeliveryDecisionFact{
+		Actor:      actor,
+		RequestID:  p.RequestID,
+		Target:     targetID,
+		Assignment: assignment,
+		Approval:   d.Evidence.Approval,
+		TokenUse:   tokenUse,
+		Reason:     audit.AccessDeliveryDecisionReason(d.Reason),
+		At:         at.UTC(),
+	})
+}
 
 // DeliveryUse links a personal command to its admitted credential, if any.
 func DeliveryUse(agent *Session) uuid.NullUUID {

@@ -15,6 +15,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/deviceliveness"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	policyservice "github.com/m7kni/brewmdm-control-plane/internal/policy"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
@@ -57,6 +58,10 @@ func (service *Store) NextOffer(ctx context.Context, binding DeviceBinding) (pro
 	if err != nil {
 		return protocol.OperationOfferV1{}, ErrUnauthorized
 	}
+	// A terminal campaign target can restart the transaction, but not the
+	// fetch. Do not retry or recount entries already deferred by this poll.
+	fetchDeadline, _ := ctx.Deadline()
+	deferred := []uuid.UUID{}
 	for {
 		var result protocol.OperationOfferV1
 		var committedError error
@@ -111,9 +116,9 @@ func (service *Store) NextOffer(ctx context.Context, binding DeviceBinding) (pro
 			}
 			for {
 				var previousBlock string
-				var personal, inScope, restricted bool
+				var personal bool
+				var creatorUserID, agentUseID uuid.NullUUID
 				var needsSoftware *bool
-				var principal *auth.DeliveryPrincipal
 				target := lockedTargetState{linux: linux}
 				var current *uuid.UUID
 				var campaignID *uuid.UUID
@@ -123,12 +128,16 @@ func (service *Store) NextOffer(ctx context.Context, binding DeviceBinding) (pro
 			target.state, target.current_delivery_attempt_id, operation.expires_at,
 			operation.request_digest, operation.command_kind, operation.package_kind, operation.package_identity, operation.cask_upgrade_policy,
 			campaign_child.campaign_id,campaign_child.stage_number,coalesce(target.offer_block_reason,''),target.requires_software_manage,
- requester.user_id IS NOT NULL AND NOT EXISTS (SELECT FROM remediation_automatic_actions a WHERE a.operation_id=operation.id)
- AND NOT EXISTS (SELECT FROM operation_schedules s WHERE s.operation_id=operation.id OR s.campaign_id=campaign_child.campaign_id),
- device_scope_admits_endpoint(requester.user_id,target.endpoint_id), device_scope_restricts(requester.user_id), ` + auth.DeliveryPrincipalSQL + `
+ operation.creator_user_id, COALESCE(target.agent_use_id, (
+   SELECT e.id FROM operation_schedules s
+   JOIN api_agent_resource_effects r ON r.resource_id=s.id
+   JOIN api_token_audit_events e ON e.id=r.use_event_id
+   WHERE (s.operation_id=operation.id OR s.campaign_id=campaign_child.campaign_id)
+     AND e.operation='use' AND e.request_operation='POST /api/v1/operation-schedules'
+   ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1)),
+ operation.creator_user_id IS NOT NULL AND NOT EXISTS (SELECT FROM remediation_automatic_actions a WHERE a.operation_id=operation.id)
 		FROM operation_targets AS target
 		JOIN operations AS operation ON operation.id=target.operation_id
- CROSS JOIN LATERAL (SELECT operation.creator_user_id AS user_id,target.agent_use_id,false AS secrets) requester
 		LEFT JOIN operation_campaign_children AS campaign_child ON campaign_child.operation_id=target.operation_id
 		LEFT JOIN operation_campaigns AS campaign ON campaign.id=campaign_child.campaign_id
 		WHERE target.endpoint_id=$1 AND target.state IN ('offered','acknowledged','queued')
@@ -141,15 +150,15 @@ func (service *Store) NextOffer(ctx context.Context, binding DeviceBinding) (pro
 		LIMIT 1 FOR UPDATE OF target`
 				var row pgx.Row
 				if linux {
-					row = tx.QueryRow(ctx, selectTarget+` AND target.operation_id=ANY($3::uuid[])`+priority, endpointID, now, candidates)
+					row = tx.QueryRow(ctx, selectTarget+` AND target.operation_id=ANY($3::uuid[]) AND (cardinality($4::uuid[])=0 OR NOT (target.operation_id=ANY($4::uuid[])))`+priority, endpointID, now, candidates, deferred)
 				} else {
-					row = tx.QueryRow(ctx, selectTarget+priority, endpointID, now)
+					row = tx.QueryRow(ctx, selectTarget+` AND (cardinality($3::uuid[])=0 OR NOT (target.operation_id=ANY($3::uuid[])))`+priority, endpointID, now, deferred)
 				}
 				err = row.Scan(
 					&target.operationID, &target.endpointID, &target.activeKeyID, &target.activeKeyFingerprint, &target.authorityVersion,
 					&target.policyRevision, &target.policyDigest, &target.state, &current, &target.expiresAt,
 					&target.requestDigest, &target.commandKind, &target.packageKind, &target.packageID, &target.caskUpgradePolicy,
-					&campaignID, &campaignStage, &previousBlock, &needsSoftware, &personal, &inScope, &restricted, &principal)
+					&campaignID, &campaignStage, &previousBlock, &needsSoftware, &creatorUserID, &agentUseID, &personal)
 				if errors.Is(err, pgx.ErrNoRows) {
 					committedError = ErrNotFound
 					return nil
@@ -197,6 +206,23 @@ func (service *Store) NextOffer(ctx context.Context, binding DeviceBinding) (pro
 					if err := expireLockedTarget(ctx, service, tx, target, now); err != nil {
 						return err
 					}
+					if personal && creatorUserID.Valid {
+						expiredPending := auth.Pending{
+							RequestID: target.operationID,
+							UserID:    creatorUserID.UUID,
+							TokenUse:  agentUseID,
+							Target:    devicescope.Target{Kind: devicescope.TargetEndpoint, ID: endpointID},
+							ExpiresAt: target.expiresAt,
+						}
+						expiredDecision := auth.Delivery{
+							Result:   auth.Close,
+							Reason:   string(audit.AccessDeliveryExpired),
+							Evidence: auth.Evidence{Target: expiredPending.Target, TokenUse: agentUseID},
+						}
+						if entry, err := auth.DeliveryAuditEntry(expiredPending, expiredDecision, now); err != nil || service.appender.Append(ctx, tx, entry) != nil {
+							return ErrUnavailable
+						}
+					}
 					if campaignID != nil {
 						// Ending a campaign target locks its campaign row via
 						// trigger; commit to release it before polling another
@@ -231,32 +257,68 @@ func (service *Store) NextOffer(ctx context.Context, binding DeviceBinding) (pro
 					target.state = TargetQueued
 				}
 				// A live lease already belongs to the device. A new attempt,
-				// including one after a lost lease, needs a current decision.
+				// including one after a lost lease, needs a current decision
+				// under the shared non-blocking handoff contract.
+				var allowedPending *auth.Pending
+				var allowedDelivery *auth.Delivery
 				if (!resume || expiredLease) && personal {
-					allowed := inScope && principal.Has(authz.OperationsCreate)
-					if allowed && target.commandKind == "homebrew-install" && !principal.HasFleetWide(authz.SoftwareManage, restricted) {
+					var fleetCapability authz.Capability
+					if target.commandKind == "homebrew-install" {
+						addsTap := false
 						if needsSoftware == nil {
 							// An older writer recorded the person but not the extra right.
 							// Stay in shared policy_state mode so NextOffer never upgrades
 							// its FOR SHARE lock to FOR UPDATE in the same transaction (#126).
-							adds, err := InstallAddsTapShared(ctx, tx, protocol.HomebrewPolicyOperationV1Install, protocol.HomebrewPackageReferenceV1{Identity: target.packageID}, []uuid.UUID{endpointID})
-							if err != nil {
+							var tapErr error
+							addsTap, tapErr = InstallAddsTapShared(ctx, tx, protocol.HomebrewPolicyOperationV1Install, protocol.HomebrewPackageReferenceV1{Identity: target.packageID}, []uuid.UUID{endpointID})
+							if tapErr != nil {
 								return ErrUnavailable
 							}
-							allowed = !adds
 						} else {
-							allowed = !*needsSoftware
+							addsTap = *needsSoftware
+						}
+						if addsTap {
+							fleetCapability = authz.SoftwareManage
 						}
 					}
-					if !allowed {
-						if err := terminalizeLockedTarget(ctx, service, tx, target, now, "requester-ended"); err != nil {
-							return err
+					pending := auth.Pending{
+						RequestID:       target.operationID,
+						UserID:          creatorUserID.UUID,
+						TokenUse:        agentUseID,
+						Operation:       auth.OperationFor("operations.deliver", authz.OperationsCreate),
+						FleetCapability: fleetCapability,
+						Target:          devicescope.Target{Kind: devicescope.TargetEndpoint, ID: endpointID},
+						ExpiresAt:       target.expiresAt,
+					}
+					decision, err := auth.CheckDelivery(ctx, tx, pending, fetchDeadline)
+					if err != nil {
+						return ErrUnavailable
+					}
+					switch decision.Result {
+					case auth.Defer:
+						deferred = append(deferred, target.operationID)
+						continue
+					case auth.Close:
+						if decision.Reason == string(audit.AccessDeliveryExpired) {
+							if err := expireLockedTarget(ctx, service, tx, target, now); err != nil {
+								return err
+							}
+						} else {
+							if err := terminalizeLockedTarget(ctx, service, tx, target, now, "requester-ended"); err != nil {
+								return err
+							}
+						}
+						if entry, err := auth.DeliveryAuditEntry(pending, decision, now); err != nil || service.appender.Append(ctx, tx, entry) != nil {
+							return ErrUnavailable
 						}
 						if campaignID != nil {
 							retryNextTx = true
 							return nil
 						}
 						continue
+					case auth.Allow:
+						allowedPending = &pending
+						allowedDelivery = &decision
 					}
 				}
 				if expiredLease {
@@ -382,6 +444,11 @@ func (service *Store) NextOffer(ctx context.Context, binding DeviceBinding) (pro
 				}
 				if command.RowsAffected() != 1 {
 					return ErrConflict
+				}
+				if allowedPending != nil && allowedDelivery != nil {
+					if entry, err := auth.DeliveryAuditEntry(*allowedPending, *allowedDelivery, now); err != nil || service.appender.Append(ctx, tx, entry) != nil {
+						return ErrUnavailable
+					}
 				}
 				result = offer
 				return nil

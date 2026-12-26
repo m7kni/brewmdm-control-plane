@@ -3,10 +3,21 @@ package managedscript
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"math/rand/v2"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/m7kni/brewmdm-control-plane/internal/obs"
+	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
+)
+
+const (
+	standingWorkEntryCap  = 100 * time.Millisecond
+	standingRetryMinPause = 10 * time.Millisecond
+	standingRetryMaxPause = 50 * time.Millisecond
 )
 
 // Work is one library script that a Mac may run now. EntryID is the script for
@@ -29,16 +40,66 @@ type Work struct {
 // library script, through delivery. Only the latest revision counts, and only
 // with its own approval.
 //
-// A Run now was approved when it was queued, for the exact revision it names and
-// so for the user it runs as. Archiving closes it, and so does ending the approval
-// that an Operator's request relied on, each under the script lock and in the
-// transaction that ends the approval. A newer revision leaves it behind here, and
-// standingWork closes it when its requester could no longer ask for it.
-// The move to script work closed every request from before it.
+// Standing assignments acquire the shared group delivery lease non-blocking
+// before reading published membership so membership stays stable through
+// commit. Contended standing assignments or personal requests defer with at
+// most one bounded jittered retry rather than releasing unchecked work or
+// aborting unrelated entries.
 //
 // The caller holds the Mac's row.
 func PendingWork(ctx context.Context, tx pgx.Tx, device uuid.UUID) ([]Work, error) {
-	assigned, err := scanWork(ctx, tx, `WITH eligible AS MATERIALIZED (
+	assigned, err := pendingAssignedWork(ctx, tx, device)
+	if err != nil {
+		return nil, err
+	}
+	open, err := pendingOpenRequests(ctx, tx, device)
+	if err != nil {
+		return nil, err
+	}
+	requested, err := standingWork(ctx, tx, device, open)
+	if err != nil {
+		return nil, err
+	}
+	return append(assigned, requested...), nil
+}
+
+// pendingAssignedWork loads standing script assignments for device under a
+// non-blocking group delivery lease and share locks on script, assignment and
+// group rows. On lock contention (55P03) it rolls back its savepoint and
+// retries at most once with 10 to 50 ms jitter within the remaining deadline.
+func pendingAssignedWork(ctx context.Context, tx pgx.Tx, device uuid.UUID) ([]Work, error) {
+	entryDeadline := time.Now().Add(standingWorkEntryCap)
+	if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(entryDeadline) {
+		entryDeadline = ctxDeadline
+	}
+	for attempt := range 2 {
+		if ctx.Err() != nil || time.Until(entryDeadline) <= 0 {
+			obs.RecordDeliveryDeferred(ctx, obs.DeliveryDeferredTimeout)
+			return nil, nil
+		}
+		sp, err := tx.Begin(ctx)
+		if err != nil {
+			return nil, ErrUnavailable
+		}
+		held, leaseErr := secrettarget.TryLockGroupDelivery(ctx, sp)
+		if leaseErr != nil {
+			if sp.Rollback(ctx) != nil {
+				return nil, ErrUnavailable
+			}
+			obs.RecordDeliveryDeferred(ctx, obs.DeliveryDeferredUnavailable)
+			return nil, nil
+		}
+		if !held {
+			if sp.Rollback(ctx) != nil {
+				return nil, ErrUnavailable
+			}
+			if attempt == 0 && waitStandingRetry(ctx, entryDeadline) {
+				continue
+			}
+			obs.RecordDeliveryDeferred(ctx, obs.DeliveryDeferredBusy)
+			return nil, nil
+		}
+		assigned, scanErr := scanWorkRaw(ctx, sp, `WITH eligible AS MATERIALIZED (
  SELECT s.id,r.revision,r.execution_context,r.interpreter,r.body,r.parameters,r.timeout_milliseconds,r.output_bytes_per_stream,a.interval_seconds
  FROM managed_script_assignments a
  JOIN managed_scripts s ON s.id=a.script_id AND s.archived_at IS NULL
@@ -54,44 +115,120 @@ func PendingWork(ctx context.Context, tx pgx.Tx, device uuid.UUID) ([]Work, erro
  FOR SHARE OF s,a,g NOWAIT
  ) SELECT DISTINCT ON (id) id,id,revision,'assignment',execution_context,interpreter,body,parameters,timeout_milliseconds,output_bytes_per_stream,interval_seconds,NULL::timestamptz
  FROM eligible ORDER BY id,interval_seconds NULLS LAST`, device)
-	if err != nil {
-		return nil, err
+		if scanErr != nil {
+			if sp.Rollback(ctx) != nil {
+				return nil, ErrUnavailable
+			}
+			var pgErr *pgconn.PgError
+			if errors.As(scanErr, &pgErr) && pgErr.Code == "55P03" {
+				if attempt == 0 && waitStandingRetry(ctx, entryDeadline) {
+					continue
+				}
+				obs.RecordDeliveryDeferred(ctx, obs.DeliveryDeferredBusy)
+				return nil, nil
+			}
+			obs.RecordDeliveryDeferred(ctx, obs.DeliveryDeferredUnavailable)
+			return nil, nil
+		}
+		if sp.Commit(ctx) != nil {
+			return nil, ErrUnavailable
+		}
+		return assigned, nil
 	}
-	var open []openRequest
-	rows, err := tx.Query(ctx, `SELECT q.id,s.id,r.revision,q.origin,r.execution_context,r.interpreter,r.body,r.parameters,r.timeout_milliseconds,r.output_bytes_per_stream,NULL::integer,q.expires_at,
+	obs.RecordDeliveryDeferred(ctx, obs.DeliveryDeferredBusy)
+	return nil, nil
+}
+
+// pendingOpenRequests selects open run-now and retry requests for device,
+// including expired, archived or superseded ones so standingWork closes them
+// with their exact closed_reason and delivery audit record.
+func pendingOpenRequests(ctx context.Context, tx pgx.Tx, device uuid.UUID) ([]openRequest, error) {
+	entryDeadline := time.Now().Add(standingWorkEntryCap)
+	if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(entryDeadline) {
+		entryDeadline = ctxDeadline
+	}
+	for attempt := range 2 {
+		if ctx.Err() != nil || time.Until(entryDeadline) <= 0 {
+			obs.RecordDeliveryDeferred(ctx, obs.DeliveryDeferredTimeout)
+			return nil, nil
+		}
+		sp, err := tx.Begin(ctx)
+		if err != nil {
+			return nil, ErrUnavailable
+		}
+		rows, err := sp.Query(ctx, `SELECT q.id,s.id,r.revision,q.origin,r.execution_context,r.interpreter,r.body,r.parameters,r.timeout_milliseconds,r.output_bytes_per_stream,NULL::integer,q.expires_at,
  q.requested_by_user_id, `+requestAgentUse+`,
- EXISTS (SELECT FROM managed_script_assignments a WHERE a.script_id=s.id AND a.removed_at IS NULL AND a.approved_revision=r.revision),
- q.origin='retry' AND q.requested_by_user_id IS NULL
+ s.archived_at IS NOT NULL,
+ s.latest_revision <> q.script_revision
  FROM managed_script_run_requests q
- JOIN managed_scripts s ON s.id=q.script_id AND s.archived_at IS NULL AND s.latest_revision=q.script_revision
+ JOIN managed_scripts s ON s.id=q.script_id
  JOIN managed_script_revisions r ON r.script_id=q.script_id AND r.revision=q.script_revision
- WHERE q.device_id=$1 AND q.origin IN ('run-now','retry') AND q.completed_at IS NULL AND q.expires_at>clock_timestamp()
+ WHERE q.device_id=$1 AND q.origin IN ('run-now','retry') AND q.completed_at IS NULL
  AND r.execution_context IN ('root','signed-in-user')
  AND NOT EXISTS (SELECT FROM custom_attribute_scripts c WHERE c.script_id=s.id)
- AND (q.origin='run-now' OR EXISTS (SELECT FROM managed_script_assignments a
-   JOIN device_groups g ON g.id=a.group_id
-   JOIN device_group_memberships m ON m.group_id=g.id AND m.revision=g.current_revision AND m.endpoint_id=$1
-   WHERE a.script_id=s.id AND a.removed_at IS NULL AND a.approved_revision=r.revision AND a.retry_count>0))
  ORDER BY q.requested_at,q.id FOR SHARE OF s,q NOWAIT`, device)
-	if err != nil {
-		return nil, ErrUnavailable
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var item openRequest
-		if err := scanWorkRow(rows, &item.work, &item.requester, &item.agentUse, &item.approved, &item.inScope); err != nil {
-			return nil, err
+		if err != nil {
+			if sp.Rollback(ctx) != nil {
+				return nil, ErrUnavailable
+			}
+			var pgErr *pgconn.PgError
+			if errors.As(err, &pgErr) && pgErr.Code == "55P03" {
+				if attempt == 0 && waitStandingRetry(ctx, entryDeadline) {
+					continue
+				}
+				obs.RecordDeliveryDeferred(ctx, obs.DeliveryDeferredBusy)
+				return nil, nil
+			}
+			return nil, ErrUnavailable
 		}
-		open = append(open, item)
+		var open []openRequest
+		var scanErr error
+		for rows.Next() {
+			var item openRequest
+			if scanErr = scanWorkRow(rows, &item.work, &item.requester, &item.agentUse, &item.archived, &item.superseded); scanErr != nil {
+				break
+			}
+			open = append(open, item)
+		}
+		rowsErr := rows.Err()
+		rows.Close()
+		if scanErr != nil || rowsErr != nil {
+			if sp.Rollback(ctx) != nil {
+				return nil, ErrUnavailable
+			}
+			var pgErr *pgconn.PgError
+			if errors.As(rowsErr, &pgErr) && pgErr.Code == "55P03" {
+				if attempt == 0 && waitStandingRetry(ctx, entryDeadline) {
+					continue
+				}
+				obs.RecordDeliveryDeferred(ctx, obs.DeliveryDeferredBusy)
+				return nil, nil
+			}
+			return nil, ErrUnavailable
+		}
+		if sp.Commit(ctx) != nil {
+			return nil, ErrUnavailable
+		}
+		return open, nil
 	}
-	if rows.Err() != nil {
-		return nil, ErrUnavailable
+	obs.RecordDeliveryDeferred(ctx, obs.DeliveryDeferredBusy)
+	return nil, nil
+}
+
+func waitStandingRetry(ctx context.Context, deadline time.Time) bool {
+	// #nosec G404 -- retry jitter, not a security value.
+	pause := standingRetryMinPause + rand.N(standingRetryMaxPause-standingRetryMinPause+1)
+	if time.Until(deadline) <= pause {
+		return false
 	}
-	requested, err := standingWork(ctx, tx, device, open)
-	if err != nil {
-		return nil, err
+	timer := time.NewTimer(pause)
+	select {
+	case <-ctx.Done():
+		timer.Stop()
+		return false
+	case <-timer.C:
+		return true
 	}
-	return append(assigned, requested...), nil
 }
 
 // scanWorkRow reads the columns of one Work, then any extra ones.
@@ -107,10 +244,10 @@ func scanWorkRow(rows pgx.Rows, item *Work, extra ...any) error {
 	return nil
 }
 
-func scanWork(ctx context.Context, tx pgx.Tx, query string, device uuid.UUID) ([]Work, error) {
+func scanWorkRaw(ctx context.Context, tx pgx.Tx, query string, device uuid.UUID) ([]Work, error) {
 	rows, err := tx.Query(ctx, query, device)
 	if err != nil {
-		return nil, ErrUnavailable
+		return nil, err
 	}
 	defer rows.Close()
 	var found []Work
@@ -121,8 +258,8 @@ func scanWork(ctx context.Context, tx pgx.Tx, query string, device uuid.UUID) ([
 		}
 		found = append(found, item)
 	}
-	if rows.Err() != nil {
-		return nil, ErrUnavailable
+	if err := rows.Err(); err != nil {
+		return nil, err
 	}
 	return found, nil
 }
