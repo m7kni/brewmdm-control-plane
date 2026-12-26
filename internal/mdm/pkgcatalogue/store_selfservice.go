@@ -151,12 +151,13 @@ func (s *Service) ReadStoreRequests(ctx context.Context, session auth.Session, s
 	// Every request is before this place: requested_at is always finite.
 	place := appsbooks.StoreRequestPlace{At: pgtype.Timestamptz{InfinityModifier: pgtype.Infinity, Valid: true}, ID: uuid.Max, Search: search}
 	place.Device, place.Enrolment = scope.args()
+	filterDigest := scope.filterDigest(search)
 	if cursor != "" {
 		listed, at, id, err := parseRequestCursor(cursor)
 		if err != nil {
 			return StoreSelfServiceRequests{}, err
 		}
-		if listed.Pending || listed.State != "" || listed.Search != search {
+		if listed.Pending || listed.FilterDigest != filterDigest {
 			return StoreSelfServiceRequests{}, ErrInvalid
 		}
 		place.At, place.ID = pgtype.Timestamptz{Time: at, Valid: true}, id
@@ -173,7 +174,7 @@ func (s *Service) ReadStoreRequests(ctx context.Context, session auth.Session, s
 		if len(found) > pageItems {
 			found = found[:pageItems]
 			end := found[pageItems-1]
-			next, err := requestPlace{RequestedAt: end.RequestedAt.UTC().Format(time.RFC3339Nano), ID: end.ID.String(), Search: search}.cursor()
+			next, err := requestPlace{RequestedAt: end.RequestedAt.UTC().Format(time.RFC3339Nano), ID: end.ID.String(), FilterDigest: filterDigest}.cursor()
 			if err != nil {
 				return err
 			}
