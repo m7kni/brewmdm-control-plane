@@ -1,13 +1,10 @@
 .operations-page__target-summary,
-.operations-page__form-grid,
-.operations-page__target-list,
-.operations-page__dialog-copy {
+.operations-page__form-grid {
   display: grid;
   gap: var(--space-3);
 }
 
-.operations-page__target-summary p,
-.operations-page__dialog-copy p {
+.operations-page__target-summary p {
   margin: 0;
   color: var(--color-fg-soft);
   line-height: 1.5;
@@ -20,34 +17,11 @@
   );
 }
 
-.operations-page__target-list {
-  max-height: var(--console-content-max);
-  overflow: auto;
-  padding: var(--space-3);
-  background: var(--color-bg-hover);
-  border: var(--console-hairline) solid var(--color-border-default);
-  border-radius: var(--radius-control);
-}
-
-.operations-page__target-option {
-  display: flex;
-  gap: var(--space-2);
-  align-items: start;
-  color: var(--color-fg-default);
-  line-height: 1.5;
-}
-
-.operations-page__target-option small,
-.operations-page__empty-note,
 .operations-page__status,
 .operations-page__muted {
   color: var(--color-fg-soft);
   font-size: var(--font-size-xs);
   line-height: 1.45;
-}
-
-.operations-page__target-option small {
-  display: block;
 }
 
 .operations-page__form-actions,
@@ -73,8 +47,7 @@
   gap: var(--space-1);
 }
 
-.operations-page__operation-name code,
-.operations-page__target-id {
+.operations-page__operation-name code {
   overflow-wrap: anywhere;
   font-family: var(--font-family-mono);
   font-size: var(--font-size-xs);
