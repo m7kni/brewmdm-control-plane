@@ -785,7 +785,10 @@ test('Owner navigates People and roles > Upgrade access while denied Admin sees 
   const confirmDialog = page.getByRole('dialog')
   await expect(confirmDialog).toContainText('Drops 4 capabilities')
   await confirmDialog
-    .getByRole('button', { name: 'Replace with Limited administrator' })
+    .getByRole('button', {
+      name: 'Replace with Limited administrator',
+      exact: true,
+    })
     .click()
   await expect(
     page.getByRole('button', { name: 'Confirm upgrade plan' }),
