@@ -448,6 +448,67 @@ FROM unnest($4::text[], $5::uuid[], $6::bigint[]) AS req(kind, target_id, target
 	return allReadable, err
 }
 
+// AnyReadableTargets reports whether actor holds a complete read assignment
+// covering at least one of targets. Stored-object mutation services use it to
+// distinguish an invisible object (404, zero visible targets) from a visible
+// object whose full target set the caller cannot mutate (403).
+func AnyReadableTargets(ctx context.Context, tx pgx.Tx, actor Actor, targets ...devicescope.Target) (bool, error) {
+	if tx == nil || len(targets) == 0 {
+		return false, nil
+	}
+	readOp := Operation{
+		Key: "access.any-readable-target",
+		AnyOf: []Requirement{
+			{All: []authz.Capability{authz.OperationsRead}},
+			{All: []authz.Capability{authz.FleetRead}},
+		},
+	}
+	if allGroupTargets(targets) {
+		readOp = Operation{
+			Key: "access.any-readable-group-target",
+			AnyOf: []Requirement{
+				{All: []authz.Capability{authz.DeviceGroupsRead}},
+				{All: []authz.Capability{authz.FleetRead}},
+			},
+		}
+	}
+	qualified := qualifyAssignments(ctx, actor, readOp, false)
+	if len(qualified) == 0 {
+		return false, nil
+	}
+	tokenGroupsArg, ok := normalizeTokenGroups(actor.TokenGroups)
+	if !ok {
+		return false, nil
+	}
+	kinds := make([]string, len(targets))
+	ids := make([]uuid.UUID, len(targets))
+	revisions := make([]int64, len(targets))
+	for i, target := range targets {
+		rev, valid := validTarget(target)
+		if !valid {
+			return false, nil
+		}
+		kinds[i] = string(target.Kind)
+		ids[i] = target.ID
+		revisions[i] = rev
+	}
+	var anyReadable bool
+	err := tx.QueryRow(ctx, `SELECT COALESCE(bool_or(
+	CASE req.kind
+		WHEN 'endpoint' THEN public.access_endpoint($1::uuid, $2::uuid[], false, $3::uuid[], req.target_id)
+		WHEN 'enrolment' THEN public.access_enrolment($1::uuid, $2::uuid[], false, $3::uuid[], req.target_id)
+		WHEN 'device' THEN public.access_endpoint($1::uuid, $2::uuid[], false, $3::uuid[], req.target_id)
+			OR public.access_enrolment($1::uuid, $2::uuid[], false, $3::uuid[], req.target_id)
+		WHEN 'group' THEN public.access_group($1::uuid, $2::uuid[], false, $3::uuid[], req.target_id, NULL::bigint)
+		WHEN 'group-revision' THEN req.target_revision > 0 AND public.access_group($1::uuid, $2::uuid[], false, $3::uuid[], req.target_id, req.target_revision)
+		ELSE false
+	END
+), false)
+FROM unnest($4::text[], $5::uuid[], $6::bigint[]) AS req(kind, target_id, target_revision)`,
+		actor.Principal.UserID, qualified, tokenGroupsArg, kinds, ids, revisions).Scan(&anyReadable)
+	return anyReadable, err
+}
+
 // QualifyForList returns the sorted, distinct assignment IDs qualifying for op
 // so list queries can evaluate access_rows once per request. It denies before
 // querying when no complete role assignment matches.

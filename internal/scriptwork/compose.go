@@ -37,13 +37,10 @@ type candidate struct {
 	unread bool
 }
 
-// renew signs a new document if the held one no longer answers the Mac. It
-// returns the held document when nothing changed.
-func (s *Service) renew(ctx context.Context, tx pgx.Tx, mac device, held *current, floor time.Time) (*current, error) {
-	candidates, err := s.candidates(ctx, tx, mac.id)
-	if err != nil {
-		return nil, err
-	}
+// renewWithCandidates signs a new document if the held one no longer answers
+// the Mac, using the candidates already checked for this fetch. It returns the
+// held document when nothing changed.
+func (s *Service) renewWithCandidates(ctx context.Context, tx pgx.Tx, mac device, held *current, floor time.Time, candidates []candidate) (*current, error) {
 	if held == nil && len(candidates) == 0 {
 		return nil, nil
 	}
@@ -92,13 +89,10 @@ func (s *Service) renew(ctx context.Context, tx pgx.Tx, mac device, held *curren
 	return next, nil
 }
 
-// withdrawn reports whether the held document still offers something the Mac may
-// no longer run. A one-off run that the Mac has reported is not a withdrawal.
-func (s *Service) withdrawn(ctx context.Context, tx pgx.Tx, mac, document uuid.UUID) (bool, error) {
-	candidates, err := s.candidates(ctx, tx, mac)
-	if err != nil {
-		return false, err
-	}
+// withdrawnCandidates reports whether the held document still offers something
+// the Mac may no longer run against the already-evaluated candidates. A
+// one-off run that the Mac has reported is not a withdrawal.
+func (s *Service) withdrawnCandidates(ctx context.Context, tx pgx.Tx, document uuid.UUID, candidates []candidate) (bool, error) {
 	allowed := make(map[string]uint64, len(candidates))
 	for _, item := range candidates {
 		allowed[item.entry.EntryID] = item.entry.Revision

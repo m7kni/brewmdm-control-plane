@@ -50,6 +50,14 @@ func TryGroupDelivery(ctx context.Context, tx pgx.Tx) (bool, error) {
 	return tryGroupLock(ctx, tx, `SELECT singleton FROM group_protected_target_lease WHERE singleton FOR SHARE NOWAIT`)
 }
 
+// TryLockGroupDelivery acquires the shared protected-target lease without
+// blocking so fetches already holding a device lock never wait on a group
+// writer. It returns (false, nil) on lock contention (SQLSTATE 55P03) and an
+// error if the lease row is missing or unreadable.
+func TryLockGroupDelivery(ctx context.Context, tx pgx.Tx) (bool, error) {
+	return TryGroupDelivery(ctx, tx)
+}
+
 // TryGroupWriter is the nonblocking writer variant for a caller already
 // holding the correlation endpoint.
 func TryGroupWriter(ctx context.Context, tx pgx.Tx) (bool, error) {

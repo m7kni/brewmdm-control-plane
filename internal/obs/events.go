@@ -9,6 +9,7 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/metric"
 	"go.opentelemetry.io/otel/trace"
 )
 
@@ -81,9 +82,16 @@ const (
 
 	EndpointUpdateResolveRetrySerialization EndpointUpdateResolveRetryCause = "serialization"
 	EndpointUpdateResolveRetryDeadlock      EndpointUpdateResolveRetryCause = "deadlock"
+
+	DeliveryDeferredBusy        DeliveryDeferralReason = "busy"
+	DeliveryDeferredTimeout     DeliveryDeferralReason = "timeout"
+	DeliveryDeferredUnavailable DeliveryDeferralReason = "unavailable"
 )
 
 type EndpointUpdateResolveRetryCause string
+
+// DeliveryDeferralReason is the closed vocabulary for brewmdm.delivery.deferred.
+type DeliveryDeferralReason string
 
 type contextLoggerKey struct{}
 type contextRequestIDKey struct{}
@@ -369,4 +377,26 @@ func endpointUpdateResolveRetrySQLState(cause EndpointUpdateResolveRetryCause) s
 		return "40P01"
 	}
 	return "40001"
+}
+
+func validDeliveryDeferralReason(reason DeliveryDeferralReason) bool {
+	return reason == DeliveryDeferredBusy || reason == DeliveryDeferredTimeout || reason == DeliveryDeferredUnavailable
+}
+
+// RecordDeliveryDeferred increments brewmdm.delivery.deferred once when a
+// delivery handoff check exhausts its bounded retry budget and leaves work
+// pending for the next check-in. No request or device labels are emitted.
+func RecordDeliveryDeferred(ctx context.Context, reason DeliveryDeferralReason) bool {
+	if !validDeliveryDeferralReason(reason) {
+		return false
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	counter, err := otel.Meter("brewmdm-control-plane/obs").Int64Counter("brewmdm.delivery.deferred")
+	if err != nil {
+		return false
+	}
+	counter.Add(ctx, 1, metric.WithAttributes(attribute.String("reason", string(reason))))
+	return true
 }

@@ -187,14 +187,21 @@ func (s *Service) Work(ctx context.Context, token endpoint.SessionTokenDigest, a
 		case !errors.Is(err, pgx.ErrNoRows):
 			return ErrUnavailable
 		}
+		// Evaluate pending candidates once per fetch so delivery rechecks,
+		// deferral counters and handoff audit events never double-run when a
+		// cached document needs withdrawal renewal.
+		candidates, err := s.candidates(ctx, tx, mac.id)
+		if err != nil {
+			return err
+		}
 		due := held == nil || mac.now.Sub(held.signedAt) >= signingPeriod
 		if !due {
-			if due, err = s.withdrawn(ctx, tx, mac.id, held.id); err != nil {
+			if due, err = s.withdrawnCandidates(ctx, tx, held.id, candidates); err != nil {
 				return err
 			}
 		}
 		if due {
-			next, err := s.renew(ctx, tx, mac, held, floor)
+			next, err := s.renewWithCandidates(ctx, tx, mac, held, floor, candidates)
 			if err != nil {
 				return err
 			}

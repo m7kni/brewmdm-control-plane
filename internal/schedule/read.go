@@ -48,8 +48,29 @@ func (service *Service) Read(ctx context.Context, session auth.Session, schedule
 		if err := requireRead(ctx, tx, session, now); err != nil {
 			return err
 		}
+		accessActor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.OperationsRead, auth.LockNone)
+		if err != nil {
+			if errors.Is(err, auth.ErrSessionUnavailable) {
+				return ErrForbidden
+			}
+			return ErrUnavailable
+		}
+		qualified, err := auth.QualifyForList(ctx, tx, accessActor, auth.OperationFor("operation-schedules.read", authz.OperationsRead))
+		if err != nil {
+			return ErrForbidden
+		}
+		restricted, err := auth.AccessRestricted(ctx, tx, accessActor, qualified)
+		if err != nil {
+			return ErrUnavailable
+		}
 		result, err = loadSchedule(ctx, tx, id)
-		return err
+		if err != nil {
+			return err
+		}
+		if restricted {
+			return filterScheduleView(ctx, tx, id, &result, accessActor.Principal.UserID, qualified)
+		}
+		return nil
 	})
 	if err != nil {
 		return Schedule{}, err
@@ -78,7 +99,26 @@ func (service *Service) List(ctx context.Context, input ListInput) (Page, error)
 		if err := requireRead(ctx, tx, input.Session, now); err != nil {
 			return err
 		}
-		result.Items, err = service.listSummaries(ctx, tx, input.Search, input.State, sortKey, direction, cursor)
+		accessActor, err := auth.ResolveActorForSession(ctx, tx, input.Session, now, authz.OperationsRead, auth.LockNone)
+		if err != nil {
+			if errors.Is(err, auth.ErrSessionUnavailable) {
+				return ErrForbidden
+			}
+			return ErrUnavailable
+		}
+		qualified, err := auth.QualifyForList(ctx, tx, accessActor, auth.OperationFor("operation-schedules.list", authz.OperationsRead))
+		if err != nil {
+			return ErrForbidden
+		}
+		restricted, err := auth.AccessRestricted(ctx, tx, accessActor, qualified)
+		if err != nil {
+			return ErrUnavailable
+		}
+		if restricted {
+			result.Items, err = service.listScopedSummaries(ctx, tx, input.Search, input.State, sortKey, direction, cursor, accessActor.Principal.UserID, qualified)
+		} else {
+			result.Items, err = service.listSummaries(ctx, tx, input.Search, input.State, sortKey, direction, cursor)
+		}
 		return err
 	})
 	if err != nil {
@@ -230,6 +270,130 @@ func (service *Service) listSummaries(ctx context.Context, tx pgx.Tx, search, st
 		}
 	}
 	return items, nil
+}
+
+func (service *Service) listScopedSummaries(ctx context.Context, tx pgx.Tx, search, state string, sortKey ListSort, direction SortDirection, cursor *listCursor, userID uuid.UUID, qualified []uuid.UUID) ([]ScheduleSummary, error) {
+	expression := map[ListSort]string{
+		ListSortNotBefore:       "schedule.not_before",
+		ListSortCreatedAt:       "schedule.created_at",
+		ListSortPackageIdentity: "schedule.package_identity",
+		ListSortState:           "schedule.state",
+	}[sortKey]
+	order := "ASC"
+	comparison := ">"
+	if direction == SortDescending {
+		order = "DESC"
+		comparison = "<"
+	}
+	const visibleTargetPred = `EXISTS (
+		SELECT 1 FROM access_scope sc
+		WHERE sc.fleet OR EXISTS (
+			SELECT 1 FROM device_groups g
+			JOIN device_group_memberships m ON m.group_id = g.id AND m.revision = g.current_revision
+			WHERE g.id = sc.group_id AND m.endpoint_id = target.endpoint_id
+		)
+	)`
+	const visibleGroupPred = `EXISTS (SELECT 1 FROM access_scope sc WHERE sc.fleet OR sc.group_id = provenance.group_id)`
+	statement := `WITH access_scope AS MATERIALIZED (
+	SELECT fleet, group_id FROM public.access_rows($3::uuid, $4::uuid[], false, NULL::uuid[])
+)
+SELECT schedule.id,schedule.creator_user_id,schedule.command_kind,schedule.package_kind,
+		schedule.package_identity,schedule.cask_upgrade_policy,schedule.not_before,schedule.not_after,schedule.state,schedule.operation_id,schedule.campaign_id,
+		schedule.terminal_reason,schedule.created_at,schedule.terminal_at,
+		(SELECT count(*) FROM operation_schedule_targets AS target WHERE target.schedule_id=schedule.id AND ` + visibleTargetPred + `),
+		CASE WHEN ` + visibleGroupPred + ` THEN provenance.group_id END,
+		CASE WHEN ` + visibleGroupPred + ` THEN provenance.revision END,
+		CASE WHEN ` + visibleGroupPred + ` THEN provenance.name_snapshot END,
+		CASE WHEN ` + visibleGroupPred + ` THEN provenance.membership_digest END,
+		maintenance_state.window_id,maintenance_window.name,maintenance_state.deferred_until,maintenance_state.reason
+		FROM operation_schedules AS schedule
+		LEFT JOIN operation_schedule_group_provenance AS provenance ON provenance.schedule_id=schedule.id
+		LEFT JOIN operation_schedule_maintenance_state AS maintenance_state ON maintenance_state.schedule_id=schedule.id
+		LEFT JOIN maintenance_windows AS maintenance_window ON maintenance_window.id=maintenance_state.window_id
+		WHERE EXISTS (SELECT 1 FROM operation_schedule_targets AS target WHERE target.schedule_id=schedule.id AND ` + visibleTargetPred + `)
+		  AND (position(lower($1) in lower(schedule.package_identity)) > 0
+		       OR (` + visibleGroupPred + ` AND position(lower($1) in lower(coalesce(provenance.name_snapshot,''))) > 0))
+		  AND ($2='' OR schedule.state=$2)`
+	arguments := []any{search, state, userID, qualified}
+	if cursor != nil {
+		var coordinate any
+		if cursor.Time != nil {
+			coordinate = *cursor.Time
+		} else {
+			coordinate = *cursor.Text
+		}
+		statement += fmt.Sprintf(" AND (%s,schedule.id) %s ($5,$6::uuid)", expression, comparison)
+		arguments = append(arguments, coordinate, cursor.ID)
+	}
+	statement += fmt.Sprintf(" ORDER BY %s %s,schedule.id %s LIMIT $%d", expression, order, order, len(arguments)+1)
+	arguments = append(arguments, service.limits.PageItems+1)
+	rows, err := tx.Query(ctx, statement, arguments...)
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	defer rows.Close()
+	items := make([]ScheduleSummary, 0, service.limits.PageItems+1)
+	for rows.Next() {
+		item, err := scanSummary(rows, service.limits.MaximumTargets)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	if rows.Err() != nil {
+		return nil, ErrUnavailable
+	}
+	for index := range items {
+		if group := items[index].Group; group != nil {
+			if group.Skipped, err = targetplatform.SkippedInGroup(ctx, tx, group.GroupID, group.Revision); err != nil {
+				return nil, ErrUnavailable
+			}
+		}
+	}
+	return items, nil
+}
+
+func filterScheduleView(ctx context.Context, tx pgx.Tx, scheduleID uuid.UUID, view *Schedule, userID uuid.UUID, qualified []uuid.UUID) error {
+	rows, err := tx.Query(ctx, `WITH access_scope AS MATERIALIZED (
+	SELECT fleet, group_id FROM public.access_rows($2::uuid, $3::uuid[], false, NULL::uuid[])
+)
+SELECT t.endpoint_id::text
+FROM operation_schedule_targets t
+WHERE t.schedule_id = $1
+  AND (EXISTS (SELECT 1 FROM access_scope WHERE fleet) OR EXISTS (
+	SELECT 1 FROM access_scope sc
+	JOIN device_groups g ON g.id = sc.group_id
+	JOIN device_group_memberships m ON m.group_id = g.id AND m.revision = g.current_revision
+	WHERE m.endpoint_id = t.endpoint_id
+  ))
+ORDER BY t.endpoint_id`, scheduleID, userID, qualified)
+	if err != nil {
+		return ErrUnavailable
+	}
+	permitted, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return ErrUnavailable
+	}
+	if len(permitted) == 0 {
+		return ErrNotFound
+	}
+	view.EndpointIDs = permitted
+	if view.Group != nil {
+		groupID, err := canonicalUUID(view.Group.GroupID)
+		if err != nil {
+			view.Group = nil
+		} else {
+			var groupVisible bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM public.access_rows($1::uuid, $2::uuid[], false, NULL::uuid[]) a WHERE a.fleet OR a.group_id = $3)`,
+				userID, qualified, groupID).Scan(&groupVisible); err != nil {
+				return ErrUnavailable
+			}
+			if !groupVisible {
+				view.Group = nil
+			}
+		}
+	}
+	return nil
 }
 
 func scanSummary(row pgx.Row, maximumTargets uint64) (ScheduleSummary, error) {

@@ -1349,11 +1349,14 @@ test('a device-group scoped session hides fleet-wide sections, tabs, settings an
   )
   const allGranted = () => true
   // Even with every capability, the server-issued deviceGroupScoped flag hides
-  // every fleet-wide section and leaves only Devices (/devices).
+  // every fleet-wide section. Activity opens the filtered operations list.
   const scopedNav = shellNavigation('/devices', allGranted, true)
   assert.deepEqual(
     scopedNav.map(({ label, href }) => [label, href]),
-    [['Devices', '/devices']],
+    [
+      ['Devices', '/devices'],
+      ['Activity', '/activity'],
+    ],
   )
   // An unscoped session with the same capabilities keeps all seven sections.
   assert.equal(shellNavigation('/devices', allGranted, false).length, 7)
@@ -1446,13 +1449,15 @@ test('a device-group scoped session hides fleet-wide sections, tabs, settings an
     delete globalThis.window
   }
   assert.match(scopedShell, /href="\/devices"/u)
+  assert.match(scopedShell, /href="\/activity"/u)
+  assert.match(ownerShell, /href="\/activity"/u)
+  assert.doesNotMatch(scopedShell, /href="\/activity\/audit-export"/u)
   for (const hidden of [
     'href="/settings"',
     'href="/settings/system"',
     'href="/library"',
     'href="/software"',
     'href="/compliance"',
-    'href="/activity"',
   ]) {
     assert.equal(
       scopedShell.includes(hidden),

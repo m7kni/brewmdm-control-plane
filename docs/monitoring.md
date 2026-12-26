@@ -193,6 +193,7 @@ These are the OTel instrument names before any backend translation.
 | `brewmdm.nodes.schema.current` | `{node}` | None | Gauge | Reports 1 while the committed schema is the one this node was built for and 0 otherwise. |
 | `brewmdm.nodes.superseded.waiting` | `{node}` | None | Gauge | Reports 1 while this node keeps serving a schema a newer release has replaced, because no node of that release is serving yet, and 0 otherwise. |
 | `brewmdm.nodes.handovers` | `{handover}` | `reason` | Counter | Counts the times this node stopped taking work while another node was serving, by reason: `shutdown` or `superseded`. |
+| `brewmdm.delivery.deferred` | None | `reason` | Counter | Counts queued work handoffs deferred to the next check-in after exhausting the bounded recheck budget, by reason: `busy`, `timeout` or `unavailable`. |
 
 The four pool gauges keep their underscore names because published metric names are contracts.
 `brewmdm_db_pool_acquire_wait_cumulative_seconds` is cumulative over the lifetime of its pool, not

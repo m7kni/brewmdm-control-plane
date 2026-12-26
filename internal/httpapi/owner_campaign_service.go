@@ -159,6 +159,7 @@ func ownerCampaignDetailFromView(view operationcampaign.View) (OwnerCampaignDeta
 		return OwnerCampaignDetail{}, fmt.Errorf("owner campaign projection: %w", operationcampaign.ErrUnavailable)
 	}
 	result := OwnerCampaignDetail{
+		filtered:      view.Filtered,
 		SchemaVersion: int(protocol.OperationCampaignV1FormatVersion), CampaignID: view.CampaignID, State: view.State,
 		Operation:    OwnerOperationCommand{Kind: commandKind, Target: OwnerOperationPackage{Kind: string(view.Package.Kind), Identity: view.Package.Identity}, CaskUpgradePolicy: view.CaskUpgradePolicy},
 		CurrentStage: view.CurrentStage, CreatedAt: view.CreatedAt.Unix(), UpdatedAt: view.UpdatedAt.Unix(),
