@@ -619,6 +619,56 @@ test('group-limited diagnostics manager can set group and device overrides witho
   await expect(scopeSelect.locator('option[value="device"]')).toHaveCount(1)
 })
 
+test('minimal diagnostics.manage custom role without endpoint.update.read reaches Settings > Diagnostics and can set levels', async ({
+  page,
+}) => {
+  let fleetReadAttempts = 0
+  await page.route('**/api/v1/session', (route) =>
+    route.fulfill({
+      headers: {
+        'Set-Cookie':
+          '__Host-brewmdm-csrf=synthetic; Path=/; Secure; SameSite=Strict',
+      },
+      json: {
+        authenticated: true,
+        userId: '33333333-3333-4333-8333-333333333341',
+        displayName: 'Minimal diagnostics helper',
+        role: 'custom',
+        ownerAuthority: false,
+        scope: 'general',
+        capabilities: ['fleet.read', 'diagnostics.manage'],
+        idleExpiresAt: '2099-12-10T12:00:00Z',
+        absoluteExpiresAt: '2099-12-10T12:00:00Z',
+      },
+    }),
+  )
+  await page.route('**/api/v1/diagnostics-levels*', (route) => {
+    if (route.request().method() === 'GET') {
+      fleetReadAttempts += 1
+      return route.fulfill({ status: 403, json: { error: 'forbidden' } })
+    }
+    return route.fulfill({ status: 204, body: '' })
+  })
+  await page.goto('/devices')
+  await page.getByRole('link', { name: 'Settings', exact: true }).click()
+  await page.getByRole('link', { name: 'Diagnostics', exact: true }).click()
+  await expect(page).toHaveURL(/\/settings\/diagnostics$/u)
+  await expect(
+    page.getByRole('button', { name: 'Set diagnostics levels' }),
+  ).toBeEnabled()
+  await page.getByRole('button', { name: 'Set diagnostics levels' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Set diagnostics levels' })
+  await expect(dialog).toBeVisible()
+  const scopeSelect = dialog.getByLabel('Apply to')
+  await expect(scopeSelect.locator('option[value="fleet"]')).toHaveCount(1)
+  await expect(scopeSelect.locator('option[value="group"]')).toHaveCount(1)
+  await expect(scopeSelect.locator('option[value="device"]')).toHaveCount(1)
+  await expect(
+    dialog.getByRole('button', { name: 'Review and set' }),
+  ).toBeEnabled()
+  expect(fleetReadAttempts).toBe(0)
+})
+
 test('API tokens navigation offers agent credentials to Admin without Owner-only opt-ins and refuses Auditor', async ({
   page,
 }) => {

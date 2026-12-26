@@ -37,6 +37,7 @@ export interface SettingEntry {
   /** The task words an administrator may search by. */
   readonly keywords: string
   readonly capability: ConsoleCapability | null
+  readonly alternateCapability?: ConsoleCapability
   /** What changing it needs; null when only its page can say. */
   readonly writeCapability: ConsoleCapability | null
   /** The registry key, for a setting whose value the server publishes. */
@@ -558,12 +559,16 @@ function pathOf(href: string): string {
 
 /** The editors that are pages of their own, gated as their pages are. */
 export const editorEntries: readonly SettingEntry[] = editors.map(
-  ({ needs, ...editor }) => ({
-    ...editor,
-    capability:
-      needs ?? consoleRouteForPath(pathOf(editor.href))?.capability ?? null,
-    settingKey: null,
-  }),
+  ({ needs, ...editor }) => {
+    const route = consoleRouteForPath(pathOf(editor.href))
+    return {
+      ...editor,
+      capability: needs ?? route?.capability ?? null,
+      alternateCapability:
+        needs === undefined ? route?.alternateCapability : undefined,
+      settingKey: null,
+    }
+  },
 )
 
 /** The domain of each registry group; a group not named here is still listed. */
@@ -643,7 +648,10 @@ export function readableEntries(
   hasCapability: (capability: ConsoleCapability) => boolean,
 ): readonly SettingEntry[] {
   return entries.filter(
-    ({ capability }) => capability === null || hasCapability(capability),
+    ({ capability, alternateCapability }) =>
+      capability === null ||
+      hasCapability(capability) ||
+      (alternateCapability !== undefined && hasCapability(alternateCapability)),
   )
 }
 
