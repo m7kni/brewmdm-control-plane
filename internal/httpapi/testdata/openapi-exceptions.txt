@@ -29,6 +29,7 @@ GET /mdm/v1/service-ca/acme/new-nonce operation
 HEAD /mdm/v1/acme/new-nonce operation
 HEAD /mdm/v1/service-ca/acme/new-nonce operation
 POST /mdm/v1/acme/account/{acmeId} operation
+POST /mdm/v1/acme/account/{acmeId}/orders operation
 POST /mdm/v1/acme/authz/{acmeId} operation
 POST /mdm/v1/acme/cert/{acmeId} operation
 POST /mdm/v1/acme/chall/{acmeId} operation
@@ -37,6 +38,7 @@ POST /mdm/v1/acme/new-order operation
 POST /mdm/v1/acme/order/{acmeId} operation
 POST /mdm/v1/acme/order/{acmeId}/finalize operation
 POST /mdm/v1/service-ca/acme/account/{acmeId} operation
+POST /mdm/v1/service-ca/acme/account/{acmeId}/orders operation
 POST /mdm/v1/service-ca/acme/authz/{acmeId} operation
 POST /mdm/v1/service-ca/acme/cert/{acmeId} operation
 POST /mdm/v1/service-ca/acme/chall/{acmeId} operation

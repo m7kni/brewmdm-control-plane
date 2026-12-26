@@ -279,9 +279,11 @@ func deviceHostRouteAllowed(request *http.Request) bool {
 			}
 			kind, value, _ := strings.Cut(rest, "/")
 			switch kind {
+			case "account":
+				value = strings.TrimSuffix(value, "/orders")
 			case "order":
 				value = strings.TrimSuffix(value, "/finalize")
-			case "account", "authz", "chall", "cert":
+			case "authz", "chall", "cert":
 			default:
 				return false
 			}

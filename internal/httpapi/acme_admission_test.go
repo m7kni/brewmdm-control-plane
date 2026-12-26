@@ -75,8 +75,8 @@ func TestACMEIssuersRefuseAFlood(t *testing.T) {
 				// The shared request allowance is spent. A resource ID can
 				// spell "directory" on either issuer.
 				for _, prefix := range []string{enrolment, service} {
-					for _, resource := range []string{"account", "order", "authz", "chall", "cert"} {
-						path := prefix + resource + "/directory"
+					for _, resource := range []string{"account/directory", "account/directory/orders", "order/directory", "authz/directory", "chall/directory", "cert/directory"} {
+						path := prefix + resource
 						t.Run(path, func(t *testing.T) {
 							refused(t, call(http.MethodPost, path, office))
 						})

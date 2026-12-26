@@ -90,6 +90,7 @@ func mountServiceCAPublication(router chi.Router, source ServiceCAPublication) {
 	router.Method("POST", enrol.ServiceACMEPath+"new-account", acme)
 	router.Method("POST", enrol.ServiceACMEPath+"new-order", acme)
 	router.Method("POST", enrol.ServiceACMEPath+"account/{acmeId}", acme)
+	router.Method("POST", enrol.ServiceACMEPath+"account/{acmeId}/orders", acme)
 	router.Method("POST", enrol.ServiceACMEPath+"order/{acmeId}", acme)
 	router.Method("POST", enrol.ServiceACMEPath+"authz/{acmeId}", acme)
 	router.Method("POST", enrol.ServiceACMEPath+"chall/{acmeId}", acme)
