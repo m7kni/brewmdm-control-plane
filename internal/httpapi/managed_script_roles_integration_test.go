@@ -561,14 +561,18 @@ func TestManagedScriptLabApprovalOfficeOperatorHTTP(t *testing.T) {
 	labGroup := f.group(owner, "Secret Lab Group", labMac)
 	officeGroup := f.group(owner, "Office Group", officeMac)
 
+	var officeAssignmentID uuid.UUID
 	if err := pgx.BeginFunc(f.ctx, f.harness.MigrationPool(), func(tx pgx.Tx) error {
 		if _, err := tx.Exec(f.ctx, `UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=clock_timestamp() WHERE user_id=$1`, officeOp.session.UserID, owner.session.UserID); err != nil {
 			return err
 		}
-		_, err := tx.Exec(f.ctx, `INSERT INTO access_assignment_groups(assignment_id,group_id) SELECT id,$2 FROM access_assignments WHERE user_id=$1`, officeOp.session.UserID, officeGroup)
-		return err
+		return tx.QueryRow(f.ctx, `INSERT INTO access_assignment_groups(assignment_id,group_id)
+			SELECT id,$2 FROM access_assignments WHERE user_id=$1 RETURNING assignment_id`, officeOp.session.UserID, officeGroup).Scan(&officeAssignmentID)
 	}); err != nil {
 		t.Fatal(err)
+	}
+	if officeAssignmentID.String() == officeOp.session.UserID {
+		t.Fatal("office role assignment must have a distinct ID from its user")
 	}
 
 	secretDraft := managedscript.Draft{
@@ -591,7 +595,8 @@ func TestManagedScriptLabApprovalOfficeOperatorHTTP(t *testing.T) {
 
 	// Look up the exact lab approving assignment ID for AC4 audit checks.
 	var labApprovalID uuid.UUID
-	if err := f.harness.ApplicationPool().QueryRow(f.ctx, `SELECT id FROM managed_script_assignments WHERE script_id=$1 AND removed_at IS NULL AND approved_revision=1`, approved).Scan(&labApprovalID); err != nil {
+	if err := f.harness.ApplicationPool().QueryRow(f.ctx, `SELECT id FROM managed_script_assignments
+		WHERE script_id=$1 AND group_id=$2 AND removed_at IS NULL AND approved_revision=1`, approved, labGroup).Scan(&labApprovalID); err != nil {
 		t.Fatalf("read lab approval id: %v", err)
 	}
 
