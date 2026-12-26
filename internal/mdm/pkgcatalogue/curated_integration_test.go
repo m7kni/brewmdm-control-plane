@@ -479,6 +479,16 @@ func testCuratedImport(t *testing.T, titleID string, redirect bool, feed func(to
 			testCuratedPolicy(t, delivery, first, next, func(v string, hook func()) {
 				version, raw, duringFetch = v, build(signer, v, false), hook
 			})
+			// Keep other feeds outside this fixture's due window.
+			for _, other := range definitions {
+				if other.ID != title.ID && other.ReleaseSource != nil {
+					delivery.exec(t, `INSERT INTO mdm_package_catalogue_title_releases(title_id,source_url,attempted_at,status)
+ VALUES ($1,$2,clock_timestamp(),'pending')`, other.ID, other.ReleaseSource.DiscoveryURL)
+				}
+			}
+			testScheduledStage(t, delivery, func(v string, broken bool, hook func()) {
+				version, raw, duringFetch = v, build(signer, v, broken), hook
+			})
 			assertFixedAssignment(t, 1)
 		})
 	}
