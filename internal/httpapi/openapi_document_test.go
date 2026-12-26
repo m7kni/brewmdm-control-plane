@@ -90,7 +90,6 @@ func completeOpenAPIDocumentForTest() map[string]any {
 	addSystemNodesOpenAPI(document, &SystemNodesRoutesConfig{})
 	addMigrationWaveOpenAPI(document, &MigrationWaveRoutesConfig{})
 	addAccessLifecycleOpenAPI(document)
-	addUpgradePlanOpenAPI(document)
 	addMDMApplicationAgentOpenAPI(document)
 	addMDMBuilderOpenAPI(document)
 

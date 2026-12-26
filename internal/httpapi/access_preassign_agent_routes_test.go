@@ -79,7 +79,7 @@ func TestAccessPreassignAdmitsAnAgentBearerWithoutBrowserState(t *testing.T) {
 			})
 		})
 		router.Mount("/", inner)
-		request := httptest.NewRequest(http.MethodPost, "/api/v1/access/users", strings.NewReader(`{"subject":"agent-subject","role":"auditor"}`))
+		request := httptest.NewRequest(http.MethodPost, "/api/v1/access/users", strings.NewReader(`{"scope":{"kind":"fleet"},"subject":"agent-subject","role":"auditor"}`))
 		request.Header.Set("Authorization", "Bearer fixture-presentation")
 		request.Header.Set("Content-Type", "application/json")
 		if edit != nil {
@@ -135,13 +135,13 @@ func TestAccessAndCustomRoleAgentBearerHTTPEndToEnd(t *testing.T) {
 	h := testdb.StartWithSchema(t, source)
 	pool := h.ApplicationPool()
 	ownerID := uuid.New()
-	if _, err := pool.Exec(ctx, `INSERT INTO users (id, role, state) VALUES ($1, 'owner', 'active')`, ownerID); err != nil {
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id) INSERT INTO access_assignments(user_id,limited,role) SELECT id,false,'owner' FROM person`, ownerID); err != nil {
 		t.Fatal(err)
 	}
 	ownerIdentity := testdb.EnsureIdentity(ctx, t, pool, ownerID)
 
 	adminID := uuid.New()
-	if _, err := pool.Exec(ctx, `INSERT INTO users (id, role, state) VALUES ($1, 'admin', 'active')`, adminID); err != nil {
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id) INSERT INTO access_assignments(user_id,limited,role) SELECT id,false,'admin' FROM person`, adminID); err != nil {
 		t.Fatal(err)
 	}
 	adminIdentity := testdb.EnsureIdentity(ctx, t, pool, adminID)
@@ -321,7 +321,7 @@ func TestAccessAndCustomRoleAgentBearerHTTPEndToEnd(t *testing.T) {
 		// The catalogue uses access.read, not one of the delegated bearer read
 		// scopes. An Auditor browser session has access.read but not access.mutate.
 		auditorID := uuid.New()
-		if _, err := pool.Exec(ctx, `INSERT INTO users (id, role, state) VALUES ($1, 'auditor', 'active')`, auditorID); err != nil {
+		if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id) INSERT INTO access_assignments(user_id,limited,role) SELECT id,false,'auditor' FROM person`, auditorID); err != nil {
 			t.Fatal(err)
 		}
 		var identity uuid.UUID
@@ -345,7 +345,7 @@ SELECT id, issuer, $1, $2 FROM oidc_connections WHERE state='active' RETURNING i
 	})
 
 	// 3. POST /api/v1/access/users with real minted agent bearer (preset & custom role) and resource attribution.
-	preassigned := callAgent(http.MethodPost, "/api/v1/access/users", `{"subject":"http-agent-user","role":"auditor"}`, nil)
+	preassigned := callAgent(http.MethodPost, "/api/v1/access/users", `{"scope":{"kind":"fleet"},"subject":"http-agent-user","role":"auditor"}`, nil)
 	if preassigned.Code != http.StatusCreated {
 		t.Fatalf("agent POST /api/v1/access/users = %d %s", preassigned.Code, preassigned.Body.String())
 	}
@@ -359,23 +359,40 @@ SELECT id, issuer, $1, $2 FROM oidc_connections WHERE state='active' RETURNING i
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM api_agent_resource_effects WHERE resource_id=$1`, assigned.UserID).Scan(&effects); err != nil || effects != 1 {
 		t.Fatalf("preassigned agent resource effects = %d (%v), want 1", effects, err)
 	}
-	if got := callAgent(http.MethodPost, "/api/v1/access/users", `{"subject":"http-agent-custom","customRoleId":"`+roleVersion.ID+`"}`, nil); got.Code != http.StatusCreated {
+	if got := callAgent(http.MethodPost, "/api/v1/access/users", `{"scope":{"kind":"fleet"},"subject":"http-agent-custom","customRoleId":"`+roleVersion.ID+`"}`, nil); got.Code != http.StatusCreated {
 		t.Fatalf("agent POST /api/v1/access/users (custom) = %d %s", got.Code, got.Body.String())
 	}
 
-	// 4. PATCH /api/v1/access/users/{userId} & PUT device-group-scope with real agent bearer.
-	if got := callAgent(http.MethodPatch, "/api/v1/access/users/"+assigned.UserID, `{"action":"change-role","customRoleId":"`+roleVersion.ID+`"}`, nil); got.Code != http.StatusNoContent {
-		t.Fatalf("agent PATCH custom role = %d %s", got.Code, got.Body.String())
+	// Use the version from the real People response, including for a scope-only edit.
+	assignmentBody := func(user, choice string) string {
+		t.Helper()
+		response := callBrowser(ownerSession, http.MethodGet, "/api/v1/access/users", "")
+		var page accessread.UserPage
+		if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &page) != nil {
+			t.Fatalf("read assignments: %d", response.Code)
+		}
+		for _, person := range page.Items {
+			if person.ID == user && len(person.Assignments) == 1 && person.Version != "" {
+				return `{"expectedVersion":"` + person.Version + `","assignments":[{` + choice + `}]}`
+			}
+		}
+		t.Fatal("missing assignment or version")
+		return ""
 	}
-	if got := callAgent(http.MethodPut, "/api/v1/access/users/"+assigned.UserID+"/device-group-scope", `{"deviceGroupIds":null}`, nil); got.Code != http.StatusNoContent {
-		t.Fatalf("agent PUT device-group-scope = %d %s", got.Code, got.Body.String())
-	}
-	if got := callAgent(http.MethodPatch, "/api/v1/access/users/"+assigned.UserID, `{"action":"change-role","role":"operator"}`, nil); got.Code != http.StatusNoContent {
-		t.Fatalf("agent PATCH preset = %d %s", got.Code, got.Body.String())
+	agentPath := "/api/v1/access/users/" + assigned.UserID + "/assignments"
+	for _, choice := range []string{`"customRoleId":"` + roleVersion.ID + `","scope":{"kind":"groups","deviceGroupIds":[]}`, `"customRoleId":"` + roleVersion.ID + `","scope":{"kind":"fleet"}`, `"role":"operator","scope":{"kind":"fleet"}`} {
+		body := assignmentBody(assigned.UserID, choice)
+		got := callAgent(http.MethodPut, agentPath, body, nil)
+		if got.Code != http.StatusOK || !strings.Contains(got.Body.String(), `"source":"local"`) {
+			t.Fatalf("agent assignment = %d %s", got.Code, got.Body)
+		}
+		if stale := callAgent(http.MethodPut, agentPath, body, nil); stale.Code != http.StatusConflict {
+			t.Fatalf("stale assignment = %d", stale.Code)
+		}
 	}
 
-	// 5. Browser Admin parity on POST and PATCH: Operator/Auditor and held custom roles allowed; Admin forbidden.
-	adminPre := callBrowser(adminSession, http.MethodPost, "/api/v1/access/users", `{"subject":"admin-http-op","role":"operator"}`)
+	// Browser Admin parity: Operator/Auditor and held custom roles allowed; Admin forbidden.
+	adminPre := callBrowser(adminSession, http.MethodPost, "/api/v1/access/users", `{"scope":{"kind":"fleet"},"subject":"admin-http-op","role":"operator"}`)
 	if adminPre.Code != http.StatusCreated {
 		t.Fatalf("admin POST operator = %d %s", adminPre.Code, adminPre.Body.String())
 	}
@@ -385,17 +402,17 @@ SELECT id, issuer, $1, $2 FROM oidc_connections WHERE state='active' RETURNING i
 	if err := json.Unmarshal(adminPre.Body.Bytes(), &adminTarget); err != nil {
 		t.Fatal(err)
 	}
-	if got := callBrowser(adminSession, http.MethodPost, "/api/v1/access/users", `{"subject":"admin-http-elev","role":"admin"}`); got.Code != http.StatusForbidden {
+	if got := callBrowser(adminSession, http.MethodPost, "/api/v1/access/users", `{"scope":{"kind":"fleet"},"subject":"admin-http-elev","role":"admin"}`); got.Code != http.StatusForbidden {
 		t.Fatalf("admin POST admin = %d, want 403", got.Code)
 	}
-	if got := callBrowser(adminSession, http.MethodPatch, "/api/v1/access/users/"+adminTarget.UserID, `{"action":"change-role","customRoleId":"`+roleVersion.ID+`"}`); got.Code != http.StatusNoContent {
-		t.Fatalf("admin PATCH customRoleId = %d %s", got.Code, got.Body.String())
-	}
-	if got := callBrowser(adminSession, http.MethodPatch, "/api/v1/access/users/"+adminTarget.UserID, `{"action":"change-role","role":"auditor"}`); got.Code != http.StatusNoContent {
-		t.Fatalf("admin PATCH auditor = %d %s", got.Code, got.Body.String())
-	}
-	if got := callBrowser(adminSession, http.MethodPatch, "/api/v1/access/users/"+adminTarget.UserID, `{"action":"change-role","role":"admin"}`); got.Code != http.StatusForbidden {
-		t.Fatalf("admin PATCH admin = %d, want 403", got.Code)
+	adminPath := "/api/v1/access/users/" + adminTarget.UserID + "/assignments"
+	for _, tc := range []struct {
+		choice string
+		status int
+	}{{`"customRoleId":"` + roleVersion.ID + `"`, 200}, {`"role":"auditor"`, 200}, {`"role":"admin"`, 403}} {
+		if got := callBrowser(adminSession, http.MethodPut, adminPath, assignmentBody(adminTarget.UserID, tc.choice+`,"scope":{"kind":"fleet"}`)); got.Code != tc.status {
+			t.Fatalf("admin assignment = %d %s, want %d", got.Code, got.Body, tc.status)
+		}
 	}
 
 	t.Run("only an assignable role can require confirming the Admin session", func(t *testing.T) {
@@ -435,7 +452,7 @@ SELECT id, issuer, $1, $2 FROM oidc_connections WHERE state='active' RETURNING i
 			}
 		}
 		const assignPath = "/api/v1/access/users"
-		const assignBody = `{"subject":"unconfirmed-http-user","customRoleId":"%s"}`
+		const assignBody = `{"scope":{"kind":"fleet"},"subject":"unconfirmed-http-user","customRoleId":"%s"}`
 		refused(t, http.MethodPost, assignPath, fmt.Sprintf(assignBody, outsideRole.ID), http.StatusForbidden, "forbidden")
 		if _, err := pool.Exec(ctx, `UPDATE sessions SET fresh_at=clock_timestamp()-interval '1 day' WHERE id=$1`, adminSession.Session.ID); err != nil {
 			t.Fatal(err)
@@ -446,7 +463,7 @@ SELECT id, issuer, $1, $2 FROM oidc_connections WHERE state='active' RETURNING i
 			body   string
 		}{
 			{http.MethodPost, assignPath, assignBody},
-			{http.MethodPatch, "/api/v1/access/users/" + adminTarget.UserID, `{"action":"change-role","customRoleId":"%s"}`},
+			{http.MethodPut, adminPath, assignmentBody(adminTarget.UserID, `"customRoleId":"%s","scope":{"kind":"fleet"}`)},
 		} {
 			t.Run(route.method, func(t *testing.T) {
 				for _, tc := range []struct {
@@ -465,7 +482,7 @@ SELECT id, issuer, $1, $2 FROM oidc_connections WHERE state='active' RETURNING i
 		var bound, unchanged, auditCount int
 		if err := pool.QueryRow(ctx, `SELECT
 			(SELECT count(*) FROM oidc_identities WHERE subject='unconfirmed-http-user'),
-			(SELECT count(*) FROM users WHERE id=$1 AND role='auditor' AND custom_role_id IS NULL),
+			(SELECT count(*) FROM access_assignments WHERE user_id=$1 AND role='auditor' AND custom_role_id IS NULL),
 			(SELECT count(*) FROM audit_events WHERE actor_user_id=$2 AND event_type IN ($3,$4))`, adminTarget.UserID, adminID, audit.UserPreassigned, audit.UserRoleChanged).Scan(&bound, &unchanged, &auditCount); err != nil || bound != 0 || unchanged != 1 || auditCount != 3 {
 			t.Fatalf("refused assignments changed state or audit: bound=%d unchanged=%d audit=%d err=%v", bound, unchanged, auditCount, err)
 		}
@@ -484,9 +501,9 @@ SELECT id, issuer, $1, $2 FROM oidc_connections WHERE state='active' RETURNING i
 		}
 		var assignedAndAudited bool
 		if err := pool.QueryRow(ctx, `SELECT EXISTS (
-			SELECT 1 FROM users u JOIN oidc_identities i ON i.user_id=u.id
+			SELECT 1 FROM users u JOIN access_assignments x ON x.user_id=u.id JOIN oidc_identities i ON i.user_id=u.id
 			JOIN audit_events a ON a.subject_id=u.id
-			WHERE u.id=$1 AND u.role='custom' AND u.custom_role_id=$2 AND u.role_source='local'
+			WHERE u.id=$1 AND x.role='custom' AND x.custom_role_id=$2 AND x.role_source='local'
 			AND i.subject='unconfirmed-http-user' AND a.event_type=$3 AND a.actor_user_id=$4
 			AND a.data=jsonb_build_object('customRoleId',$2::text))`, created.UserID, roleVersion.ID, audit.UserPreassigned, adminID).Scan(&assignedAndAudited); err != nil || !assignedAndAudited {
 			t.Fatalf("confirmed assignment and its audit were not committed: %v", err)
@@ -526,7 +543,7 @@ expires_at=clock_timestamp()-interval '1 hour' WHERE id=$1`, minted.Token.ID)
 			return s
 		}
 		before := state()
-		got := callAgent(http.MethodPost, "/api/v1/access/users", `{"subject":"`+subject+`","role":"auditor"}`, func(r *http.Request) {
+		got := callAgent(http.MethodPost, "/api/v1/access/users", `{"scope":{"kind":"fleet"},"subject":"`+subject+`","role":"auditor"}`, func(r *http.Request) {
 			r.Header.Set("Authorization", "Bearer "+minted.Secret)
 		})
 		if got.Code != http.StatusUnauthorized {
@@ -557,7 +574,7 @@ expires_at=clock_timestamp()-interval '1 hour' WHERE id=$1`, minted.Token.ID)
 	})
 
 	// 6. Browser state with bearer is 400; revoked bearer is 401.
-	if got := callAgent(http.MethodPost, "/api/v1/access/users", `{"subject":"x","role":"auditor"}`, func(r *http.Request) {
+	if got := callAgent(http.MethodPost, "/api/v1/access/users", `{"scope":{"kind":"fleet"},"subject":"x","role":"auditor"}`, func(r *http.Request) {
 		r.Header.Set("Origin", origin)
 	}); got.Code != http.StatusBadRequest {
 		t.Fatalf("agent bearer with Origin = %d, want 400", got.Code)
@@ -565,7 +582,7 @@ expires_at=clock_timestamp()-interval '1 hour' WHERE id=$1`, minted.Token.ID)
 	if _, err := pool.Exec(ctx, `UPDATE api_tokens SET revoked_at=clock_timestamp(), revoked_by_user_id=created_by_user_id WHERE id=$1`, mintedAgent.Token.ID); err != nil {
 		t.Fatal(err)
 	}
-	if got := callAgent(http.MethodPost, "/api/v1/access/users", `{"subject":"revoked","role":"auditor"}`, nil); got.Code != http.StatusUnauthorized {
+	if got := callAgent(http.MethodPost, "/api/v1/access/users", `{"scope":{"kind":"fleet"},"subject":"revoked","role":"auditor"}`, nil); got.Code != http.StatusUnauthorized {
 		t.Fatalf("revoked bearer POST /api/v1/access/users = %d, want 401", got.Code)
 	}
 }
