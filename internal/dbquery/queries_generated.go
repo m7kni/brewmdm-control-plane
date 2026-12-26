@@ -1423,6 +1423,7 @@ var handwritten = map[digest]Metadata{
 	{0x36166c425e277bb3, 0x5e738eff5b85bc60}: {Name: "validationtarget.RecordOSObservation", Operation: "INSERT"},
 	{0x361f23710d233231, 0x993c9a4c2f6bdbaf}: {Name: "observation.ConfirmStoreRequestsTx#2", Operation: "UPDATE"},
 	{0x3656c11060836da0, 0xc2abde076fe4a040}: {Name: "deviceread.Service.DeviceWithActions", Operation: "SELECT"},
+	{0x365909cf1e362066, 0x69b7af845da85c7e}: {Name: "managedscript.RecordHandoffs", Operation: "SELECT"},
 	{0x365a4a8fbceb46e2, 0x1c48607d232f4e06}: {Name: "localadmin.Service.PutPolicy#4", Operation: "UPDATE"},
 	{0x365cffcda32267f1, 0x95104865fc38dd57}: {Name: "remediation.Store.SetGroupExcluded", Operation: "INSERT"},
 	{0x36699d9dd7a87c04, 0x4988fce6f56eb3f5}: {Name: "pkgcatalogue.Service.decide#2", Operation: "SELECT"},

@@ -25,7 +25,8 @@ import (
 // candidate is one approved entry before the document's limits are applied. Its
 // NotAfter is zero until the document has an issue time.
 type candidate struct {
-	entry protocol.ScriptWorkEntryV1
+	entry   protocol.ScriptWorkEntryV1
+	handoff managedscript.Handoff
 	// expires is when a request lapses. It is nil for an assignment.
 	expires *time.Time
 	// reported is when this Mac last reported the revision, if it ever did.
@@ -221,7 +222,7 @@ func scriptCandidate(purpose string, script managedscript.Work) candidate {
 	if script.IntervalSeconds != nil {
 		schedule = protocol.ScriptWorkScheduleV1{Kind: protocol.ManagedScriptV1ScheduleRecurring, IntervalSeconds: script.IntervalSeconds}
 	}
-	return candidate{expires: script.Expires, sources: sources, entry: protocol.ScriptWorkEntryV1{
+	return candidate{handoff: script.Handoff, expires: script.Expires, sources: sources, entry: protocol.ScriptWorkEntryV1{
 		EntryID: script.EntryID.String(), ScriptID: script.ScriptID.String(), Revision: script.Revision,
 		Purpose: purpose, Trigger: script.Trigger, RunAs: script.RunAs,
 		Interpreter: script.Interpreter, Body: script.Body, Parameters: parameters, Schedule: schedule,

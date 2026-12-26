@@ -234,7 +234,6 @@ func standingWork(ctx context.Context, tx pgx.Tx, device uuid.UUID, open []openR
 	asked := map[run][]openRequest{}
 	outcomes := map[uuid.UUID]requesterOutcome{}
 	var closed []closedRequest
-	var allowedAudits []requesterOutcome
 
 	for _, request := range open {
 		if request.work.Trigger == "retry" && !request.requester.Valid {
@@ -244,14 +243,14 @@ func standingWork(ctx context.Context, tx pgx.Tx, device uuid.UUID, open []openR
 			}
 			switch outcome.delivery.Result {
 			case auth.Allow:
-				work = append(work, request.work)
 				given, err := handedOut(ctx, tx, device, request.work.EntryID)
 				if err != nil {
 					return nil, err
 				}
 				if !given {
-					allowedAudits = append(allowedAudits, outcome)
+					request.work.Handoff = Handoff{outcome}
 				}
+				work = append(work, request.work)
 			case auth.Defer:
 				// Counted once by CheckDelivery; leave pending for next check-in.
 			case auth.Close:
@@ -321,14 +320,14 @@ func standingWork(ctx context.Context, tx pgx.Tx, device uuid.UUID, open []openR
 				return nil, err
 			}
 			item.EntryID = id
-			work = append(work, item)
 			given, err := handedOut(ctx, tx, device, id)
 			if err != nil {
 				return nil, err
 			}
 			if !given {
-				allowedAudits = append(allowedAudits, authorised...)
+				item.Handoff = authorised
 			}
+			work = append(work, item)
 		} else if !deferred {
 			obs.Logger(ctx).InfoContext(ctx, "a queued script run ended because whoever asked for it may no longer run it",
 				"deviceId", device.String(), "scriptId", key.script.String())
@@ -359,25 +358,50 @@ func standingWork(ctx context.Context, tx pgx.Tx, device uuid.UUID, open []openR
 		}
 		entries = append(entries, decisionEntry)
 	}
-	if len(allowedAudits) > 0 {
-		var now time.Time
-		if err := tx.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
-			return nil, ErrUnavailable
-		}
-		for _, allowed := range allowedAudits {
-			decisionEntry, err := auth.DeliveryAuditEntry(allowed.pending, allowed.delivery, now.UTC())
-			if err != nil {
-				return nil, ErrUnavailable
-			}
-			entries = append(entries, decisionEntry)
-		}
-	}
 	if len(entries) > 0 {
 		if audit.NewPostgresAppender().AppendSet(ctx, tx, entries) != nil {
 			return nil, ErrUnavailable
 		}
 	}
 	return work, nil
+}
+
+// Handoff holds the unaudited requester decisions for one shared entry.
+// Eligibility alone is not delivery: the composer may still omit this entry.
+type Handoff []requesterOutcome
+
+// RecordHandoffs records only requests in the selected document, in the same
+// transaction that holds the device and persists any replacement document.
+// The entry ID can differ from each surviving requester's own audit subject.
+func RecordHandoffs(ctx context.Context, tx pgx.Tx, document uuid.UUID, pending map[string]Handoff) error {
+	if len(pending) == 0 {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `SELECT entry_id::text, statement_timestamp() FROM script_work_entries
+		WHERE document_id=$1 AND purpose='library' AND trigger_kind IN ('run-now','retry')
+		ORDER BY entry_id`, document)
+	if err != nil {
+		return ErrUnavailable
+	}
+	var entries []audit.Entry
+	var id string
+	var at time.Time
+	if _, err := pgx.ForEachRow(rows, []any{&id, &at}, func() error {
+		for _, allowed := range pending[id] {
+			entry, err := auth.DeliveryAuditEntry(allowed.pending, allowed.delivery, at.UTC())
+			if err != nil {
+				return err
+			}
+			entries = append(entries, entry)
+		}
+		return nil
+	}); err != nil {
+		return ErrUnavailable
+	}
+	if err := audit.NewPostgresAppender().AppendSet(ctx, tx, entries); err != nil {
+		return ErrUnavailable
+	}
+	return nil
 }
 
 // handedOut reports whether a document signed for the Mac ever held the request.

@@ -34,6 +34,8 @@ type Work struct {
 	OutputBytesPerStream uint64
 	IntervalSeconds      *uint64
 	Expires              *time.Time
+	// Handoff travels with the candidate, never in the signed payload.
+	Handoff Handoff `json:"-"`
 }
 
 // PendingWork locks the group, script and request heads that let this Mac run a
