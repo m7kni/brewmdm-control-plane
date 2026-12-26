@@ -390,7 +390,7 @@ func (s *ACMEIssuer) accountOrders(ctx context.Context, account uuid.UUID) ([]st
 	} else {
 		rows, err = s.pool.Query(ctx, `SELECT id FROM mdm_acme_orders
  WHERE account_id=$1 AND expires_at>clock_timestamp()
- ORDER BY expires_at, id LIMIT 100`, account)
+ ORDER BY expires_at DESC, id DESC LIMIT $2`, account, acmeIngressLimits.AccountOrdersLimit)
 	}
 	if err != nil {
 		return nil, err

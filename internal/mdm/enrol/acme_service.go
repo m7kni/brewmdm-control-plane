@@ -73,7 +73,7 @@ func serviceOrderResource(ctx context.Context, tx pgx.Tx, account uuid.UUID, kin
 func serviceAccountOrders(ctx context.Context, pool *pgxpool.Pool, account uuid.UUID) (pgx.Rows, error) {
 	return pool.Query(ctx, `SELECT id FROM mdm_service_acme_orders
  WHERE account_id=$1 AND expires_at>clock_timestamp()
- ORDER BY expires_at, id LIMIT 100`, account)
+ ORDER BY expires_at DESC, id DESC LIMIT $2`, account, acmeIngressLimits.AccountOrdersLimit)
 }
 
 func (s *ACMEIssuer) finalizeService(ctx context.Context, o acmeOrder, csr *x509.CertificateRequest) error {
