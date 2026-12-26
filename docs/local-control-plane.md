@@ -133,8 +133,7 @@ then rotate the SCIM credential and map the groups again.
 
 ### Who can add software
 
-Putting new software, or your own code, in reach of a Mac needs the `software.manage` capability. Owners and Admins
-hold it. No custom role can. An agent credential works on these routes with the current authority and scope of its issuer.
+Managing software sources and delivering a package from a web address need fleet-wide `software.manage`. Owners and Admins hold it, and it can be granted to a custom role. An agent credential works on these routes with the current authority and scope of its issuer. Profile imports, protected replacements, reusable data files and declarations that carry code also require the Owner or Admin role.
 
 | Needs `software.manage` | Stays with `operations.create` (Owner, Admin, Operator) |
 | --- | --- |
@@ -142,10 +141,10 @@ hold it. No custom role can. An agent credential works on these routes with the 
 | Approve or promote a revision, and approve an App Auto-Patch definitions package | Assign or install an approved revision, and offer it in self-service |
 | Send one package to a Mac from a web address, including the Homebrew and agent steps | Retry, reconcile or withdraw a delivery |
 | Save a declaration that installs software or runs code | Save any other declaration type, and assign a saved declaration |
-| Add a Homebrew tap, or point a known tap at another address | Add a tap that is already set up to more Macs, and install, upgrade or remove packages from it |
+| Add a Homebrew tap, or point a known tap at another address, when tap operations are available | Add a tap that is already set up to more Macs, and install, upgrade or remove packages from it |
 | Upload, import, replace or restore a custom configuration profile | Assign or remove an existing profile, and save profiles from the console's settings forms |
 
-Attaching a script to a catalogue item needs `software.manage` and `scripts.manage`, because it decides what runs as root.
+Attaching a script to a catalogue item needs fleet-wide `software.manage` and `scripts.manage`, because it decides what runs on the Mac.
 Uninstalling an item from a Mac needs `software.manage`.
 Reading what the script printed needs `fleet.read` and `scripts.run`.
 
@@ -165,7 +164,7 @@ A tap is its name and its address together. It is already set up when one of the
 Installing a formula by its full name, `owner/tap/formula`, adds the tap to a Mac only when that Mac's policy trusts
 the tap. The agent clones the remote that the policy names. The formula needs a bottle, and a Mac that uses a package
 mirror gets no new tap. An install, a campaign or a schedule that names a package in full needs `software.manage`
-unless the tap is set up or already on the Mac. A schedule checks again when it runs. Installing one package does not set the tap up for other Macs.
+unless the tap is set up or already on the Mac. The capability must be fleet-wide, in addition to `operations.create`. A schedule checks again when it runs. Installing one package does not set the tap up for other Macs.
 
 A custom profile is any profile that the settings forms could not have made. The forms make a profile with one payload
 of a type that Apple documents. These always count as custom: a file that has several payloads, the custom preferences
@@ -173,7 +172,7 @@ editor, managed preferences (`com.apple.ManagedClient.preferences`), login and l
 (`com.apple.mcxloginscripts`), a file imported to the library, a restored file and a profile offered as an optional
 install. A benchmark that BrewMDM ships is not custom, so an Operator can assign it. An Operator cannot replace a custom profile from a settings form.
 
-A custom role that holds `operations.create` can do what an Operator can.
+A custom role with `operations.create` can perform operations permitted by that capability within its scope.
 Approved publishers are a setting, so changing them needs `governance.mutate`.
 
 ## 2. Establish Owner access

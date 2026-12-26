@@ -131,6 +131,11 @@ to see new device evidence without leaving the page. Only installed app
 inventory can confirm an install. The request ID matches the subject on
 its request and decision audit entries.
 
+For the managed-package and App Store request APIs, repeat the same Mac, search
+and state filters when using a continuation cursor. Start a new query when you
+change a filter. After upgrading, discard saved cursors for filtered request
+lists and start again; the server rejects the old cursors.
+
 An offer without approval pins an approved revision and lets an eligible Mac's
 request proceed without another operator decision. Treat the group's membership
 as part of delivery authority. See the [operator guide's protected-group rules](../../device-administration.md#endpoint-secrets-and-device-groups)
