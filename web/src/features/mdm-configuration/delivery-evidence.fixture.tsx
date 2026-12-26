@@ -197,6 +197,9 @@ const listedProfile = {
   author: 'Fixture profile author',
   reinstall: true,
 }
+const copyId = id(51)
+const copyIdentifier = `${profile.identifier}.copy.fixture`
+let copyName: string | undefined
 const cohortReadReleased = new Promise<void>((resolve) => {
   if (cohortRead === 'ready') {
     resolve()
@@ -247,8 +250,41 @@ window.fetch = async (input, init) => {
                     : {}),
                 }
               : item,
+          ...(copyName === undefined
+            ? []
+            : [
+                {
+                  ...profile,
+                  id: copyId,
+                  revisionId: copyId,
+                  identifier: copyIdentifier,
+                  name: copyName,
+                  revisionCount: 1,
+                  libraryRevision: 1,
+                  worst: 'INFO',
+                },
+              ]),
         ],
       })
+    case `/api/v1/mdm/profiles/library/${profile.revisionId}/form-revisions`:
+      if (
+        mode !== 'profile-group-scoped' ||
+        init?.method !== 'POST' ||
+        typeof init.body !== 'string'
+      )
+        return new Response(null, { status: 400 })
+      document.documentElement.dataset.profileCopy = init.body
+      copyName = JSON.parse(init.body).settings.displayName
+      return Response.json(
+        {
+          profileId: copyId,
+          profileIdentifier: copyIdentifier,
+          revision: 1,
+          reinstall: true,
+          assignmentIds: [id(52)],
+        },
+        { status: 201 },
+      )
     case `/api/v1/mdm/builder/profiles/${profile.revisionId}/revisions`:
       return Response.json({
         status: 'partial',
