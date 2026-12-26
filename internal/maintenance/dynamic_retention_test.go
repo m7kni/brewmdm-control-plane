@@ -821,11 +821,17 @@ func TestRetentionClassesTaskNormalizesDomainStorageFailure(t *testing.T) {
 
 func seedRetentionPolicyOwner(ctx context.Context, t *testing.T, harness *testdb.Harness) auth.Session {
 	t.Helper()
-	userID, sessionID := uuid.New(), uuid.New()
+	userID := uuid.New()
 	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',clock_timestamp()) RETURNING id)
 		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, userID); err != nil {
 		t.Fatalf("seed owner: %v", err)
 	}
+	return seedRetentionPolicyOwnerSession(ctx, t, harness, userID)
+}
+
+func seedRetentionPolicyOwnerSession(ctx context.Context, t *testing.T, harness *testdb.Harness, userID uuid.UUID) auth.Session {
+	t.Helper()
+	sessionID := uuid.New()
 	token, csrf := sha256.Sum256([]byte("retention-token-"+sessionID.String())), sha256.Sum256([]byte("retention-csrf-"+sessionID.String()))
 	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,created_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour')`, sessionID, userID, token[:], csrf[:]); err != nil {
 		t.Fatalf("seed owner session: %v", err)

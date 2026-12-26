@@ -672,9 +672,7 @@ func assertOIDCOnlyMaintenance(ctx context.Context, t *testing.T, harness *testd
 	}
 }
 
-// A report reaches the contact the verified sign-in brought, and its send lands
-// in the recipient's own bucket: the one the delivery key had already made.
-func assertOIDCOnlyReportMail(ctx context.Context, t *testing.T, harness *testdb.Harness, process oidcOnlyProcess, sends int64) {
+func enqueueOIDCOnlyReport(ctx context.Context, t *testing.T, harness *testdb.Harness) string {
 	t.Helper()
 	pool := harness.ApplicationPool()
 	var contact, user string
@@ -698,6 +696,19 @@ func assertOIDCOnlyReportMail(ctx context.Context, t *testing.T, harness *testdb
 	if err := pool.QueryRow(ctx, "SELECT id::text FROM report_digests WHERE schedule_id = $1", schedule).Scan(&digest); err != nil {
 		t.Fatal(err)
 	}
+	return digest
+}
+
+// A report reaches the contact the verified sign-in brought, and its send lands
+// in the recipient's own bucket: the one the delivery key had already made.
+func assertOIDCOnlyReportMail(ctx context.Context, t *testing.T, harness *testdb.Harness, process oidcOnlyProcess, sends int64) {
+	t.Helper()
+	assertOIDCOnlyReportDelivery(ctx, t, harness, process, enqueueOIDCOnlyReport(ctx, t, harness), sends)
+}
+
+func assertOIDCOnlyReportDelivery(ctx context.Context, t *testing.T, harness *testdb.Harness, process oidcOnlyProcess, digest string, sends int64) {
+	t.Helper()
+	pool := harness.ApplicationPool()
 	if err := process.services.reportDelivery.Dispatch(ctx, outbox.Delivery{ID: uuid.NewString(), Topic: outbox.TopicReportDigestReady, ReportDigestID: digest}); err != nil {
 		t.Fatalf("dispatch: %v", err)
 	}
