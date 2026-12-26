@@ -166,12 +166,16 @@ func checkDeliveryAttempt(ctx context.Context, tx pgx.Tx, p Pending, deadline ti
 		return rollbackDefer(reason, retryable)
 	}
 
+	// Keep the outer context on the connection. Entry timeouts must be
+	// recoverable server errors, not client cancellations that close pgx.
 	var prevTimeout string
-	if err := sp.QueryRow(ctx, `SELECT current_setting('statement_timeout')`).Scan(&prevTimeout); err != nil {
-		return classifyErr(err)
+	var dbNow time.Time
+	budgetMS := time.Until(deadline).Milliseconds()
+	if budgetMS <= 0 {
+		return rollbackDefer(obs.DeliveryDeferredTimeout, false)
 	}
-	budgetMS := max(int64(1), time.Until(deadline).Milliseconds())
-	if _, err := sp.Exec(ctx, `SELECT set_config('statement_timeout', $1, true)`, fmt.Sprintf("%dms", budgetMS)); err != nil {
+	if err := sp.QueryRow(ctx, `WITH prior AS MATERIALIZED (SELECT current_setting('statement_timeout') AS timeout)
+		SELECT timeout, clock_timestamp(), set_config('statement_timeout', $1, true) FROM prior`, fmt.Sprintf("%dms", budgetMS)).Scan(&prevTimeout, &dbNow, nil); err != nil {
 		return classifyErr(err)
 	}
 
@@ -179,8 +183,12 @@ func checkDeliveryAttempt(ctx context.Context, tx pgx.Tx, p Pending, deadline ti
 		if time.Until(deadline) <= 0 {
 			return rollbackDefer(obs.DeliveryDeferredTimeout, false)
 		}
-		if _, err := sp.Exec(ctx, `SELECT set_config('statement_timeout', $1, true)`, prevTimeout); err != nil {
+		var now time.Time
+		if err := sp.QueryRow(ctx, `SELECT clock_timestamp(), set_config('statement_timeout', $1, true)`, prevTimeout).Scan(&now, nil); err != nil {
 			return classifyErr(err)
+		}
+		if !p.ExpiresAt.IsZero() && !p.ExpiresAt.After(now) {
+			d.Result, d.Reason = Close, string(audit.AccessDeliveryExpired)
 		}
 		if err := sp.Commit(ctx); err != nil {
 			return Delivery{}, obs.DeliveryDeferredUnavailable, false, err
@@ -188,10 +196,6 @@ func checkDeliveryAttempt(ctx context.Context, tx pgx.Tx, p Pending, deadline ti
 		return d, "", false, nil
 	}
 
-	var dbNow time.Time
-	if err := sp.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&dbNow); err != nil {
-		return classifyErr(err)
-	}
 	if !p.ExpiresAt.IsZero() && !p.ExpiresAt.After(dbNow) {
 		return commitDecision(Delivery{
 			Result:   Close,
@@ -200,15 +204,38 @@ func checkDeliveryAttempt(ctx context.Context, tx pgx.Tx, p Pending, deadline ti
 		})
 	}
 
-	// Acquire the singleton group delivery lease non-blocking before reading
-	// any group membership. Holding it through commit keeps published
-	// membership stable until the outer transaction commits.
-	held, err := tryLockGroupDelivery(ctx, sp)
-	if err != nil {
-		return classifyErr(err)
+	// Pipeline ordered reads instead of spending the budget on one round trip
+	// per lock. Decide reads membership in a later statement under the lease.
+	var rawRole pgtype.Text
+	var customRoleID uuid.NullUUID
+	var state string
+	var removed, activeIdentity bool
+	var batch pgx.Batch
+	batch.Queue(`SELECT singleton FROM group_protected_target_lease WHERE singleton FOR SHARE NOWAIT`).QueryRow(func(row pgx.Row) error {
+		return row.Scan(nil)
+	})
+	if p.SystemPurpose == "" && p.UserID != uuid.Nil {
+		// Scope writers lock the subject user for update. Holding this row
+		// and the group lease pins both scope and publication through commit.
+		var user *pgx.QueuedQuery
+		if p.LockRequesterForUpdate {
+			user = batch.Queue(`SELECT role, custom_role_id, state, removed_at IS NOT NULL FROM users WHERE id=$1 FOR UPDATE NOWAIT`, p.UserID)
+		} else {
+			user = batch.Queue(`SELECT role, custom_role_id, state, removed_at IS NOT NULL FROM users WHERE id=$1 FOR SHARE NOWAIT`, p.UserID)
+		}
+		user.QueryRow(func(row pgx.Row) error {
+			err := row.Scan(&rawRole, &customRoleID, &state, &removed)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil // No role: close below rather than defer a missing requester.
+			}
+			return err
+		})
+		batch.Queue(`SELECT `+activeOIDCActorSQL+` FROM (SELECT $1::uuid AS user_id) requester`, p.UserID).QueryRow(func(row pgx.Row) error {
+			return row.Scan(&activeIdentity)
+		})
 	}
-	if !held {
-		return rollbackDefer(obs.DeliveryDeferredBusy, true)
+	if err := sp.SendBatch(ctx, &batch).Close(); err != nil {
+		return classifyErr(err)
 	}
 
 	var actor Actor
@@ -229,41 +256,12 @@ func checkDeliveryAttempt(ctx context.Context, tx pgx.Tx, p Pending, deadline ti
 				Evidence: Evidence{Target: p.Target, TokenUse: p.TokenUse},
 			})
 		}
-		// Lock order: user, assignments (scope), custom roles, token.
-		var rawRole pgtype.Text
-		var customRoleID uuid.NullUUID
-		var state string
-		var removed bool
-		var user pgx.Row
-		if p.LockRequesterForUpdate {
-			user = sp.QueryRow(ctx, `SELECT role, custom_role_id, state, removed_at IS NOT NULL FROM users WHERE id=$1 FOR UPDATE NOWAIT`, p.UserID)
-		} else {
-			user = sp.QueryRow(ctx, `SELECT role, custom_role_id, state, removed_at IS NOT NULL FROM users WHERE id=$1 FOR SHARE NOWAIT`, p.UserID)
-		}
-		err := user.Scan(&rawRole, &customRoleID, &state, &removed)
-		if errors.Is(err, pgx.ErrNoRows) {
+		if state != "active" || removed || !rawRole.Valid || !activeIdentity {
 			return commitDecision(Delivery{
 				Result:   Close,
 				Reason:   string(audit.AccessDeliveryRequesterEnded),
 				Evidence: Evidence{Target: p.Target, TokenUse: p.TokenUse},
 			})
-		}
-		if err != nil {
-			return classifyErr(err)
-		}
-		if state != "active" || removed || !rawRole.Valid {
-			return commitDecision(Delivery{
-				Result:   Close,
-				Reason:   string(audit.AccessDeliveryRequesterEnded),
-				Evidence: Evidence{Target: p.Target, TokenUse: p.TokenUse},
-			})
-		}
-
-		// Lock any Stage A device-group scope row for this user without waiting.
-		var scopeUserID uuid.UUID
-		err = sp.QueryRow(ctx, `SELECT user_id FROM user_device_group_scopes WHERE user_id=$1 FOR SHARE NOWAIT`, p.UserID).Scan(&scopeUserID)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return classifyErr(err)
 		}
 
 		role := roleFromText(rawRole)
@@ -298,16 +296,6 @@ func checkDeliveryAttempt(ctx context.Context, tx pgx.Tx, p Pending, deadline ti
 					return classifyErr(err)
 				}
 			}
-		}
-
-		if err := requireOIDCActor(ctx, sp, p.UserID); errors.Is(err, ErrSessionUnavailable) {
-			return commitDecision(Delivery{
-				Result:   Close,
-				Reason:   string(audit.AccessDeliveryRequesterEnded),
-				Evidence: Evidence{Target: p.Target, TokenUse: p.TokenUse},
-			})
-		} else if err != nil {
-			return classifyErr(err)
 		}
 
 		principal, err := resolvedPrincipal(p.UserID, role, custom)
@@ -425,26 +413,7 @@ FROM api_tokens t WHERE t.id=$1 AND t.created_by_user_id=$2 FOR SHARE NOWAIT`, t
 			return rollbackDefer(reason, reason == obs.DeliveryDeferredBusy)
 		}
 	}
-	if !p.ExpiresAt.IsZero() {
-		var now time.Time
-		if err := sp.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
-			return classifyErr(err)
-		}
-		if !p.ExpiresAt.After(now) {
-			out.Result, out.Reason = Close, string(audit.AccessDeliveryExpired)
-		}
-	}
 	return commitDecision(out)
-}
-
-func tryLockGroupDelivery(ctx context.Context, tx pgx.Tx) (bool, error) {
-	var held bool
-	err := tx.QueryRow(ctx, `SELECT singleton FROM group_protected_target_lease WHERE singleton FOR SHARE NOWAIT`).Scan(&held)
-	var pgErr *pgconn.PgError
-	if errors.As(err, &pgErr) && pgErr.Code == "55P03" {
-		return false, nil
-	}
-	return held, err
 }
 
 func classifyDeliveryError(ctx context.Context, err error) (obs.DeliveryDeferralReason, bool) {

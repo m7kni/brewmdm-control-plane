@@ -87,6 +87,23 @@ func (service *Store) NextOffer(ctx context.Context, binding DeviceBinding) (pro
 			// A mutation must not be offered when policy selection failed.
 			var selectedBaseline int64
 			if waiting {
+				// Activation takes its user before policy_state. Reserve the next
+				// requester's share in that order so a concurrent activation cannot
+				// hold the user while waiting for our policy lock. Never wait on a
+				// busy lease or requester here: this is not an access decision.
+				// CheckDelivery still locks and rechecks the actual selected work.
+				if _, err := tx.Exec(ctx, `WITH lease AS MATERIALIZED (
+					SELECT singleton FROM group_protected_target_lease WHERE singleton FOR SHARE SKIP LOCKED
+				) SELECT u.id FROM users u WHERE EXISTS (SELECT FROM lease) AND u.id=(
+					SELECT o.creator_user_id FROM operation_targets t JOIN operations o ON o.id=t.operation_id
+					LEFT JOIN operation_campaign_children child ON child.operation_id=o.id
+					LEFT JOIN operation_campaigns c ON c.id=child.campaign_id
+					WHERE t.endpoint_id=$1 AND t.state='queued' AND t.next_eligible_at<=clock_timestamp()
+					AND (child.operation_id IS NULL OR (c.state='active' AND c.current_stage=child.stage_number))
+					ORDER BY t.next_eligible_at,t.operation_id LIMIT 1
+				) FOR SHARE OF u SKIP LOCKED`, endpointID); err != nil {
+					return store.QueryFailure(err, ErrUnavailable)
+				}
 				if selected, err := policyservice.LockSelectedCoordinates(ctx, tx, endpointID); err == nil {
 					selectedBaseline = selected.BaselineRevision
 				}

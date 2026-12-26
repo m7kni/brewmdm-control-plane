@@ -28,6 +28,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/groups"
 	"github.com/m7kni/brewmdm-control-plane/internal/maintenancewindow"
+	"github.com/m7kni/brewmdm-control-plane/internal/obs"
 	"github.com/m7kni/brewmdm-control-plane/internal/policy"
 	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
@@ -607,10 +608,8 @@ func (service *Service) RunNextDue(ctx context.Context) (bool, error) {
 			}
 			switch decision.Result {
 			case auth.Defer:
-				// Bounded retry exhausted and counted once; leave schedule
-				// pending for the next check-in.
 				worked = false
-				return nil
+				return dispatchDeferral(decision)
 			case auth.Close:
 				if decision.Reason == string(audit.AccessDeliveryExpired) {
 					if err := service.terminalize(ctx, tx, id, now, "expired", "window-expired"); err != nil {
@@ -705,7 +704,7 @@ func (service *Service) RunNextDue(ctx context.Context) (bool, error) {
 			switch tapDecision.Result {
 			case auth.Defer:
 				worked = false
-				return nil
+				return dispatchDeferral(tapDecision)
 			case auth.Close:
 				if tapDecision.Reason == string(audit.AccessDeliveryExpired) {
 					if err := service.terminalize(ctx, tx, id, now, "expired", "window-expired"); err != nil {
@@ -772,6 +771,15 @@ func (service *Service) RunNextDue(ctx context.Context) (bool, error) {
 		return false, err
 	}
 	return worked, nil
+}
+
+// A busy or timed-out check waits for the next poll. Report storage faults
+// to the worker while keeping the schedule pending in either case.
+func dispatchDeferral(decision auth.Delivery) error {
+	if decision.Reason == string(obs.DeliveryDeferredUnavailable) {
+		return ErrUnavailable
+	}
+	return nil
 }
 
 type dueWork struct {
@@ -1173,9 +1181,8 @@ func requireStoredScheduleScope(ctx context.Context, tx pgx.Tx, agent *auth.Sess
 	if err != nil {
 		return nil, ErrUnavailable
 	}
-	if len(endpoints) == 0 {
-		return nil, ErrNotFound
-	}
+	// Erasure can leave a terminal receipt with no surviving targets. With
+	// no targets Decide requires fleet authority; scoped replays stay hidden.
 	targets := make([]devicescope.Target, len(endpoints))
 	for i, id := range endpoints {
 		targets[i] = devicescope.Target{Kind: devicescope.TargetEndpoint, ID: id}

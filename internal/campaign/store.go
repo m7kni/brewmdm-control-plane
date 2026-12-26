@@ -996,9 +996,8 @@ func requireStoredCampaignScope(ctx context.Context, tx pgx.Tx, agent *auth.Sess
 	if err != nil {
 		return nil, ErrUnavailable
 	}
-	if len(endpoints) == 0 {
-		return nil, ErrNotFound
-	}
+	// After erasure only a complete fleet assignment can replay an empty
+	// terminal campaign. Decide enforces that when targets is empty.
 	targets := make([]devicescope.Target, len(endpoints))
 	for i, id := range endpoints {
 		targets[i] = devicescope.Target{Kind: devicescope.TargetEndpoint, ID: id}
