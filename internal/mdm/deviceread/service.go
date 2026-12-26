@@ -25,7 +25,6 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/devicefactsrecord"
-	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/appinstall"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/declarative"
@@ -186,39 +185,9 @@ func (service *Service) DeviceWithActions(ctx context.Context, session auth.Sess
 	}
 	result := Device{DeviceID: device.String(), MDM: MDMSource{Status: "unavailable", SupportFlags: []EnrolmentSupportFlag{}, Profiles: MDMProfiles{Status: ProfileCollectionUnavailable, Items: []MDMProfile{}}, Declarative: MDMDeclarative{Status: "unavailable", Channels: []MDMDeclarativeChannel{}}}}
 	err = service.withFleetRead(ctx, session, func(tx pgx.Tx) error {
-		now, err := store.DatabaseNow(ctx, tx)
+		scoped, err := admitDeviceRead(ctx, tx, session, device)
 		if err != nil {
-			return ErrUnavailable
-		}
-		actor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.FleetRead, auth.LockNone)
-		if err != nil {
-			if errors.Is(err, auth.ErrSessionUnavailable) {
-				return ErrForbidden
-			}
-			return ErrUnavailable
-		}
-		decision, err := auth.Decide(ctx, tx, actor, auth.OperationFor("mdm.deviceread.device", authz.FleetRead),
-			devicescope.Target{Kind: devicescope.TargetEndpoint, ID: device})
-		if err != nil {
-			return ErrUnavailable
-		}
-		if decision.Result == auth.Invisible {
-			return ErrNotFound
-		}
-		if decision.Result != auth.Permit {
-			return ErrForbidden
-		}
-		restricted, err := auth.AccessRestricted(ctx, tx, actor, decision.Qualified)
-		if err != nil {
-			return ErrUnavailable
-		}
-		scoped := restricted || devicescope.Narrowed(ctx)
-		var exists bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM managed_endpoints WHERE id = $1)`, device).Scan(&exists); err != nil {
-			return ErrUnavailable
-		}
-		if !exists {
-			return ErrNotFound
+			return err
 		}
 		var observationID uuid.UUID
 		var raw json.RawMessage
@@ -242,35 +211,11 @@ func (service *Service) DeviceWithActions(ctx context.Context, session auth.Sess
 		} else if !errors.Is(err, pgx.ErrNoRows) {
 			return ErrUnavailable
 		}
-		var channelID, status, confidence string
-		var evidenceRaw json.RawMessage
-		var evidenceDigest []byte
-		var evaluatedAt time.Time
-		correlations, queryErr := tx.Query(ctx, `
-			SELECT correlation.device_channel_id, correlation.status, correlation.confidence, correlation.evidence, correlation.evidence_digest, correlation.evaluated_at,
-			       mdm_device.model_identifier, mdm_device.operating_system, mdm_device.os_version
-			FROM mdm_agent_device_correlations AS correlation
-			JOIN mdm_devices AS mdm_device ON mdm_device.device_channel_id = correlation.device_channel_id
-			WHERE correlation.agent_device_id = $1
-			  AND (correlation.status = 'verified' OR NOT $2)
-			ORDER BY correlation.evaluated_at DESC, correlation.device_channel_id
-			LIMIT 2`, device, scoped)
-		if queryErr != nil {
-			return ErrUnavailable
+		link, err := readDeviceCorrelation(ctx, tx, device, scoped)
+		if err != nil {
+			return err
 		}
-		defer correlations.Close()
-		correlationCount := 0
-		for correlations.Next() {
-			correlationCount++
-			if correlationCount > 1 || correlations.Scan(&channelID, &status, &confidence, &evidenceRaw, &evidenceDigest, &evaluatedAt,
-				&result.MDM.ModelIdentifier, &result.MDM.OperatingSystem, &result.MDM.OSVersion) != nil {
-				return ErrUnavailable
-			}
-		}
-		if correlations.Err() != nil {
-			return ErrUnavailable
-		}
-		if correlationCount == 0 {
+		if link == nil {
 			if facts != nil {
 				result.Agent = agentSource(observationID, collectedAt, acceptedAt, facts, nil, service.enrolmentIdentity)
 				if serial := facts.Hardware.SerialNumber; serial != nil && strings.TrimSpace(*serial) != "" && !scoped {
@@ -284,19 +229,8 @@ func (service *Service) DeviceWithActions(ctx context.Context, session auth.Sess
 			}
 			return nil
 		}
-		evidence, evidenceErr := decodeCorrelationEvidence(evidenceRaw, evidenceDigest)
-		if !validCorrelation(status, confidence) {
-			return ErrUnavailable
-		}
-		if evidenceErr != nil {
-			// The signed reader link has no identity tuple to disclose. Only
-			// accept its private marker against the current association.
-			links, err := readerCorrelations(ctx, tx, &device, 1)
-			if err != nil || status != mdm.CorrelationVerified || links[device].paired != channelID {
-				return ErrUnavailable
-			}
-			evidence = CorrelationEvidence{Basis: "current-correlation-evaluation", Tuple: "unavailable"}
-		}
+		channelID, status := link.channelID, link.Status
+		result.MDM.ModelIdentifier, result.MDM.OperatingSystem, result.MDM.OSVersion = link.model, link.os, link.version
 		if status == mdm.CorrelationHigh && session.ReadGrant == nil && session.AgentGrant == nil {
 			now, err := store.DatabaseNow(ctx, tx)
 			if err != nil {
@@ -310,7 +244,7 @@ func (service *Service) DeviceWithActions(ctx context.Context, session auth.Sess
 		}
 		result.MDM.Status = "observed"
 		result.MDM.SupportFlags = enrolmentSupportFlags(result.MDM.OperatingSystem, result.MDM.OSVersion)
-		result.MDM.Correlation = &Correlation{Status: status, Confidence: confidence, Evidence: evidence, EvaluatedAt: evaluatedAt.UTC()}
+		result.MDM.Correlation = &link.Correlation
 		if session.ReadGrant == nil {
 			result.MDM.CorrelationAuthor, err = secrettarget.ReadCorrelationAuthor(ctx, tx, channelID, device)
 			if err != nil {

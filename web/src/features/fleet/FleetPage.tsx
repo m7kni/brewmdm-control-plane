@@ -1321,7 +1321,8 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
     return {
       ...ownerApi,
       getDevice: (id) => readFleetEvidence(() => ownerApi.getDevice(id)),
-      getDeviceMDM: (id) => readFleetEvidence(() => ownerApi.getDeviceMDM(id)),
+      getDeviceMDMIdentity: (id) =>
+        readFleetEvidence(() => ownerApi.getDeviceMDMIdentity(id)),
       getMDMEnrolment,
       getMDMCommandHistory: (id, query) =>
         readFleetEvidence(() => ownerApi.getMDMCommandHistory(id, query)),

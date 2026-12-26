@@ -249,8 +249,8 @@ Read device MDM channels and typed device-reported facts
 Existing authorized device read. Each declarative channel includes the typed registry of its platform: the complete v5 registry for an iPhone, and the presentation-only v6 Mac view (the v5 items without the iOS-only ones) for a Mac; retained v2 remains independently documented/readable; absent evidence is explicitly unreported with null provenance. Observation timestamps are server receipt/application time, not device measurement time or channel lastReportAt. Partial/invalid lists cannot prove absence; managed certificates/accounts are not exhaustive inventories and declarative packages are not Homebrew inventory. Certificate DER is excluded from the typed document; raw statusFacts remain unchanged; only SecurityInfo/SecurityInfo/FirewallSettings has a new closed v1 inventory envelope. Background-task values report registration, never execution or enforcement; launchd program arguments are excluded from the safe projection. Response-byte budgeting includes typed bytes and does not truncate device facts. Agent package history is bounded and current-first, with truncation indicated separately. No device-recorded/live proof is implied. Status subscription authoring and typed ingestion ship on with MDM.
 
 - Agent credential: `fleet.read`.
-- Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `deviceId` (path, required).
-- Responses: 200 Authorized device view, with unchanged channel metadata and raw evidence plus required typed facts; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 404 Device not found; 409 Conflict; 429 Too Many Requests; 503 Read unavailable or byte budget exceeded.
+- Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `deviceId` (path, required), `view` (query).
+- Responses: 200 Authorised full device view, or device identity when view=identity; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 404 Device not found; 409 Conflict; 429 Too Many Requests; 503 Read unavailable or byte budget exceeded.
 
 ## `GET /api/v1/devices/{deviceId}/mdm/security-baseline`
 
