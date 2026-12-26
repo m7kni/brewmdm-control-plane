@@ -37,7 +37,7 @@ concurrency:
 jobs:
   two-nodes:
     name: Two nodes behind a round-robin front
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     permissions:
       contents: read

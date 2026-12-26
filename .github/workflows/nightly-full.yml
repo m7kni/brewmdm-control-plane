@@ -32,7 +32,7 @@ env:
 jobs:
   go-race:
     name: Nightly Go race tests (${{ matrix.shard }}/${{ strategy.job-total }})
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 150
     permissions:
       contents: read
@@ -72,7 +72,7 @@ jobs:
 
   go-repo-readers:
     name: Nightly Go race tests (repository readers)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 45
     permissions:
       contents: read
@@ -145,7 +145,7 @@ jobs:
 
   go-httpapi:
     name: Nightly Go race tests (httpapi)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 45
     permissions:
       contents: read
@@ -176,7 +176,7 @@ jobs:
 
   go-schema:
     name: Nightly Go race tests (schema ${{ matrix.shard }}/${{ strategy.job-total }})
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 45
     permissions:
       contents: read
@@ -229,7 +229,7 @@ jobs:
     concurrency:
       group: nightly-full-report-failure
       cancel-in-progress: false
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       issues: write

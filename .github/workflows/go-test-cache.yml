@@ -21,7 +21,7 @@ jobs:
   compile:
     name: Compile Go packages (${{ matrix.mode }})
     if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || (!github.event.repository.private && (github.event_name == 'schedule' || github.event_name == 'push'))) }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 90
     permissions:
       contents: read
@@ -108,7 +108,7 @@ jobs:
   prune:
     name: Remove outdated Go caches
     needs: [compile]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       actions: write
