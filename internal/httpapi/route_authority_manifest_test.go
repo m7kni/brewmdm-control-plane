@@ -32,7 +32,7 @@ import (
 // docs/design/custom-rbac-and-sensitive-access-audit.md, section 7 item 3 and
 // section 2.4). Every route NewRouter mounts must declare its authority in
 // routeAuthorityManifest (route_authority_manifest_data.go): the
-// capability that gates it, or that it is structural Owner authority, a
+// capability that gates it, or that it is structural administrative authority, a
 // general session without a capability, a device or
 // agent principal, or public. The test builds the router with every
 // RouterConfig family populated, walks its chi route tree and fails on any
@@ -170,7 +170,7 @@ func TestEveryGovernedRouteCompilesExplicitOperation(t *testing.T) {
 		t.Fatal("validateManifestDeclaration accepted a multi-capability route without explicit withAnyOf")
 	}
 	// A capability-less structural route with a preset-less withAnyOf clause must fail.
-	if err := validateManifestDeclaration("POST /api/v1/example", ownerOnly().withAnyOf(reqAll(authz.OperationsCreate)), false); err == nil {
+	if err := validateManifestDeclaration("POST /api/v1/example", administrative().withAnyOf(reqAll(authz.OperationsCreate)), false); err == nil {
 		t.Fatal("validateManifestDeclaration accepted a structural route withAnyOf clause lacking presets")
 	}
 }
@@ -181,7 +181,7 @@ var designInventoryRoutePattern = regexp.MustCompile("`(GET|POST|PUT|PATCH|DELET
 // route inventory in docs/design/roles-and-scoped-access/appendix-routes.md
 // matches both the OIDC-only production router and the legacy test router by
 // unique (method, path) pair, and PUT /api/v1/access/users/{userId}/display-name
-// appears only in the legacy test router with Owner authority.
+// appears only in the legacy test router with administrative authority.
 func TestDesignRouteInventoryMatchesBothRouterCompositions(t *testing.T) {
 	t.Parallel()
 	raw, err := os.ReadFile(filepath.Join("..", "..", "docs", "design", "roles-and-scoped-access", "appendix-routes.md"))
@@ -212,11 +212,11 @@ func TestDesignRouteInventoryMatchesBothRouterCompositions(t *testing.T) {
 	}
 	displayDecl, ok := routeAuthorityManifest[legacyDisplayNameRoute]
 	if !ok || displayDecl.kind != routeStructural {
-		t.Fatalf("%s manifest declaration = %+v (present=%t), want routeStructural (Owner)", legacyDisplayNameRoute, displayDecl, ok)
+		t.Fatalf("%s manifest declaration = %+v (present=%t), want routeStructural (Owner or Admin)", legacyDisplayNameRoute, displayDecl, ok)
 	}
 	displayOp := buildRouteOperation(legacyDisplayNameRoute, displayDecl)
-	if len(displayOp.AnyOf) != 1 || !reflect.DeepEqual(displayOp.AnyOf[0].Presets, authz.StructuralOwnerPresets()) {
-		t.Fatalf("%s operation = %+v, want structural Owner preset", legacyDisplayNameRoute, displayOp)
+	if len(displayOp.AnyOf) != 1 || !reflect.DeepEqual(displayOp.AnyOf[0].Presets, authz.AdministrativePresets()) {
+		t.Fatalf("%s operation = %+v, want Owner and Admin presets", legacyDisplayNameRoute, displayOp)
 	}
 
 	isConsoleOrTokenRoute := func(key string) bool {

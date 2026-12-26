@@ -161,7 +161,7 @@ func addMDMDeclarationOpenAPI(document map[string]any) {
 			content := badRequest["content"].(map[string]any)["application/json"].(map[string]any)
 			schema := content["schema"].(map[string]any)
 			schema["oneOf"] = append(schema["oneOf"].([]any), map[string]any{"$ref": "#/components/schemas/MDMDeclarationProtectedHeaderRefusal"})
-			operation["description"] = operation["description"].(string) + " A save of a declaration whose stored revision holds protected relay headers says in protectedValues what becomes of each one, or is refused naming the first it passes over. A save that supplies or keeps a protected value requires an Owner, or an Owner's agent credential, and assigns the revision to its retained and new targets. The existing total body cap includes protectedValues."
+			operation["description"] = operation["description"].(string) + " A save of a declaration whose stored revision holds protected relay headers says in protectedValues what becomes of each one, or is refused naming the first it passes over. A save that supplies or keeps a protected value requires an Owner or Admin, or their agent credential, and assigns the revision to its retained and new targets. The existing total body cap includes protectedValues."
 		}
 		return operation
 	}
@@ -190,7 +190,7 @@ func addMDMDeclarationOpenAPI(document map[string]any) {
 		"encoding": map[string]any{"declaration": map[string]any{"contentType": "application/json"}, "file": map[string]any{"contentType": "*/*"}},
 	}}}
 	paths[mdmDeclarationUploadPath] = map[string]any{"post": upload}
-	paths["/api/v1/mdm/declarations/assignments"] = map[string]any{"post": base("Assign an MDM declaration", "Requires OperationsCreate authority. Assigning a protected relay also requires an Owner or an Owner's agent credential. The target is validated and its persisted manifest/token is recomputed in the same transaction; replay returns the durable response without a second effect.", "MDMDeclarationAssignmentRequest", "200", "MDMDeclarationAssignmentResponse")}
+	paths["/api/v1/mdm/declarations/assignments"] = map[string]any{"post": base("Assign an MDM declaration", "Requires OperationsCreate authority. Assigning a protected relay also requires an Owner or Admin or their agent credential. The target is validated and its persisted manifest/token is recomputed in the same transaction; replay returns the durable response without a second effect.", "MDMDeclarationAssignmentRequest", "200", "MDMDeclarationAssignmentResponse")}
 	// Settings exclusivity is independent of enforcement deadline continuity.
 	for _, path := range []string{"/api/v1/mdm/declarations", "/api/v1/mdm/declarations/assignments"} {
 		operation := paths[path].(map[string]any)["post"].(map[string]any)
@@ -360,7 +360,7 @@ func addMDMDeviceFactsOpenAPI(document map[string]any) {
 		"reason":          map[string]any{"type": []string{"string", "null"}},
 		"state":           map[string]any{"enum": []any{nil, "queued", "in_flight", "awaiting_confirmation", "unknown_outcome", "completed", "failed"}},
 	})
-	rotation["description"] = "Advisory read-only rotation eligibility and latest attempt, omitted unless the rotation route is composed and the reader has a fresh native Owner session. No mutation probes or key material; POST re-proves authority and eligibility."
+	rotation["description"] = "Advisory read-only rotation eligibility and latest attempt, omitted unless the rotation route is composed and the reader has a fresh native Owner or Admin session. No mutation probes or key material; POST re-proves authority and eligibility."
 	mdmProperties := schemas["MDMDeviceReadWithTypedFacts"].(map[string]any)["properties"].(map[string]any)["mdm"].(map[string]any)["properties"].(map[string]any)
 	mdmProperties["fileVaultRotation"] = rotation
 	mdmProperties["suggestedDeviceChannelId"] = map[string]any{"type": "string", "minLength": 1, "maxLength": 255, "description": "Only for browser sessions that can confirm a suggested link."}
@@ -373,7 +373,7 @@ func addMDMDeviceFactsOpenAPI(document map[string]any) {
 		"available":             map[string]any{"type": "boolean"},
 		"reason":                map[string]any{"type": []string{"string", "null"}},
 	})
-	release["description"] = "Advisory read-only eligibility for the Owner Setup Assistant release (DeviceConfigured through the remote-operations route), omitted unless that route is composed, the reader has a fresh native Owner session and the device channel is a Mac, or supervised iPhone or iPad, device enrolment. awaitingConfiguration is the latest signed TokenUpdate's report (null when none). available requires an active ADE enrolment awaiting configuration with no DeviceConfigured queued, in flight or acknowledged. POST re-proves authority and eligibility."
+	release["description"] = "Advisory read-only eligibility for the Owner or Admin Setup Assistant release (DeviceConfigured through the remote-operations route), omitted unless that route is composed, the reader has a fresh native Owner or Admin session and the device channel is a Mac, or supervised iPhone or iPad, device enrolment. awaitingConfiguration is the latest signed TokenUpdate's report (null when none). available requires an active ADE enrolment awaiting configuration with no DeviceConfigured queued, in flight or acknowledged. POST re-proves authority and eligibility."
 	mdmProperties["setupAssistantRelease"] = release
 	mdmProperties["correlationAuthor"] = correlationAuthorOpenAPISchema("Latest manual binding author for the displayed correlation, only on authorised browser device reads. Attribution does not change eligibility or authority.")
 	schemas["MDMDeviceIdentity"] = closedOpenAPIObject([]string{"deviceId", "enrolmentId"}, map[string]any{

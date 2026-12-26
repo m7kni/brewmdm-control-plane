@@ -74,18 +74,18 @@ func addAccessLifecycleOpenAPI(document map[string]any) {
 	}
 	set := closedOpenAPIObject([]string{"expectedVersion", "assignments"}, map[string]any{"expectedVersion": accessVersionSchema(), "assignments": map[string]any{"type": "array", "minItems": 1, "uniqueItems": true, "items": accessChoiceSchema(false, false)}})
 	projection := closedOpenAPIObject([]string{"version", "assignments"}, map[string]any{"version": accessVersionSchema(), "assignments": accessAssignmentsSchema()})
-	paths["/api/v1/access/users/{userId}/assignments"] = map[string]any{"put": mutation("Replace all local assignments using the current person version. Each preset or custom role may occur once with its own scope. Owner and Admin require fleet access. Requires fresh confirmation or an eligible agent credential.", set, projection, "200")}
+	paths["/api/v1/access/users/{userId}/assignments"] = map[string]any{"put": mutation("Replace all local assignments using the current person version. Each preset or custom role may occur once with its own scope. Owner and Admin require fleet access. Only Owners may grant Owner or change another Owner. Requires fresh confirmation or an eligible agent credential.", set, projection, "200")}
 	action := closedOpenAPIObject([]string{"action"}, map[string]any{"action": map[string]any{"enum": []string{"disable", "reinstate", "remove"}}})
 	paths["/api/v1/access/users/{userId}/lifecycle"] = map[string]any{"post": mutation("Disable, reinstate or remove a person with fresh confirmation or an eligible agent credential.", action, nil, "204")}
 	name := closedOpenAPIObject([]string{"displayName"}, map[string]any{"displayName": map[string]any{"type": []string{"string", "null"}, "maxLength": 200}})
-	paths["/api/v1/access/users/{userId}/display-name"] = map[string]any{"put": mutation("Owner-maintained native account name (null clears; SCIM-managed accounts refused)", name, nil, "204")}
+	paths["/api/v1/access/users/{userId}/display-name"] = map[string]any{"put": mutation("An Owner or Admin can set a native account name. Only an Owner may edit another Owner. Null clears the name. Directory-managed accounts are refused.", name, nil, "204")}
 	collection, _ := paths["/api/v1/access/users"].(map[string]any)
 	if collection == nil {
 		collection = map[string]any{}
 		paths["/api/v1/access/users"] = collection
 	}
 	result := closedOpenAPIObject([]string{"userId", "role", "customRoleId", "roleSource"}, map[string]any{"userId": userID, "role": map[string]any{"enum": []any{"admin", "operator", "auditor", nil}}, "customRoleId": map[string]any{"type": []string{"string", "null"}, "format": "uuid"}, "roleSource": map[string]any{"const": "local"}})
-	preassign := mutation("Preassign one role and scope by exact subject or verified email on the active provider. Requires fresh confirmation or an eligible agent credential. Admins may grant only Operator, Auditor or custom roles within their grants. An identical live assignment returns the existing user.", accessChoiceSchema(false, true), result, "201")
+	preassign := mutation("Preassign one role and scope by exact subject or verified email on the active provider. Requires fresh confirmation or an eligible agent credential. Owners and Admins may preassign Admin, Operator, Auditor or custom roles. An identical live assignment returns the existing user.", accessChoiceSchema(false, true), result, "201")
 	preassign["parameters"] = parameters[1:]
 	preassign["responses"].(map[string]any)["200"] = map[string]any{"description": "Identical live assignment already existed", "content": responseContent("application/json", result)}
 	collection["post"] = preassign
@@ -93,8 +93,8 @@ func addAccessLifecycleOpenAPI(document map[string]any) {
 	gainFields := gain["properties"].(map[string]any)
 	gainFields["userId"] = userID
 	gainFields["assignments"] = accessAssignmentsSchema()
-	release := wireObject(map[string]any{"release": map[string]any{"type": "string"}, "recordedAt": map[string]any{"type": []string{"string", "null"}, "format": "date-time"}, "gains": map[string]any{"type": "array", "items": gain}})
-	gains := waveSixBrowserOperation("Owner only. Read recorded and projected access gains without applying changes. A null recordedAt denotes a projection.", nil, wireObject(map[string]any{"releases": map[string]any{"type": "array", "items": release}}), "200")
+	release := wireObject(map[string]any{"release": map[string]any{"type": "string"}, "recordedAt": map[string]any{"type": "string", "format": "date-time"}, "gains": map[string]any{"type": "array", "items": gain}})
+	gains := waveSixBrowserOperation("Owners and Admins can read recorded access gains. Reading never applies changes.", nil, wireObject(map[string]any{"releases": map[string]any{"type": "array", "items": release}}), "200")
 	gains["parameters"] = parameters[2:]
 	delete(gains["responses"].(map[string]any), "409")
 	paths["/api/v1/access/release-gains"] = map[string]any{"get": gains}

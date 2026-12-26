@@ -326,7 +326,7 @@ func TestAgentPreauthorizedEnrolmentGrantBoundsAuditAndIsolation(t *testing.T) {
 	// Inactive/demoted issuing Owner stops further mints immediately.
 	for _, loss := range []struct{ name, sql string }{
 		{"disabled issuer", `UPDATE users SET state='disabled' WHERE id=$1`},
-		{"demoted issuer", `UPDATE access_assignments SET role='admin' WHERE user_id=$1`},
+		{"demoted below Admin", `UPDATE access_assignments SET role='operator' WHERE user_id=$1`},
 	} {
 		otherOwner := seedAPITokenBrowserSession(kit.ctx, t, kit.h, authz.Owner)
 		otherToken, err := kit.tokens.Mint(kit.ctx, otherOwner, apitoken.MintInput{

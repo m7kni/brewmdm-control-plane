@@ -144,7 +144,7 @@ func addMDMCohortOpenAPI(document map[string]any) {
 	add(prefix+"previews/{previewId}", "get", "readMDMCohortPreview", "MDMCohortPage", "", "previewId", true)
 	publishPath := prefix + "previews/{previewId}/publish"
 	add(publishPath, "post", "publishMDMCohort", "MDMCohortPublication", "MDMCohortPublishRequest", "previewId", false)
-	paths[publishPath].(map[string]any)["post"].(map[string]any)["description"] = "Publish a current preview as the same actor who prepared it. An issued Owner agent credential records its exact use on the publication instead of a browser session. Owner overrides retain prior desired state for unresolved targets; deadline extensions still need exact acknowledgements. A spent withdrawal preview cannot be published."
+	paths[publishPath].(map[string]any)["post"].(map[string]any)["description"] = "Publish a current preview as the same actor who prepared it. An issued Owner or Admin agent credential records its exact use on the publication instead of a browser session. Owner overrides retain prior desired state for unresolved targets; deadline extensions still need exact acknowledgements. A spent withdrawal preview cannot be published."
 	add(prefix+"publications/{publicationId}", "get", "readMDMCohortPublication", "MDMCohortPublication", "", "publicationId", false)
 	add(prefix+"publications/{publicationId}/targets", "get", "readMDMCohortPublicationTargets", "MDMCohortPage", "", "publicationId", true)
 	add(prefix+"publications/{publicationId}/reconcile", "post", "reconcileMDMCohortPublication", "MDMCohortPublication", "MDMCohortEmpty", "publicationId", false)

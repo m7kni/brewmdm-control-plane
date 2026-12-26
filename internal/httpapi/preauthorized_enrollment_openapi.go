@@ -131,7 +131,7 @@ func addPreauthorizedEnrollmentOpenAPI(document map[string]any) {
 	paths["/api/v1/device-enrollment/preauthorizations"] = map[string]any{
 		"post": map[string]any{
 			"summary":     "Mint pre-authorized enrollment capabilities",
-			"description": "An Owner browser session may mint one-use or reusable pre-authorized enrollment capabilities. An agent credential may call this route only when its Owner gave it the agent:enrolment-preauthorizations scope at mint; each agent call must request count 1, maximumUses 1 and platform macos, matching the credential's fixed target group, endpoint update variant and placement, and expiring within both the grant's maximum lifetime and the credential's expiry.",
+			"description": "An Owner or Admin browser session may mint one-use or reusable pre-authorized enrollment capabilities. An agent credential may call this route only when its issuer gave it the agent:enrolment-preauthorizations scope at mint; each agent call must request count 1, maximumUses 1 and platform macos, matching the credential's fixed target group, endpoint update variant and placement, and expiring within both the grant's maximum lifetime and the credential's expiry.",
 			"security":    security,
 			"parameters":  []map[string]any{origin, fetchSite, fetchMode, csrf, contentTypeRequired, contentEncoding},
 			"requestBody": map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": map[string]any{"$ref": "#/components/schemas/PreauthorizedEnrollmentMintRequest"}}}},

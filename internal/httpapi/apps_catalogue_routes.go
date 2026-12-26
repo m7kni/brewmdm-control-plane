@@ -626,7 +626,7 @@ func (r appsCatalogueRoutes) renew(w http.ResponseWriter, req *http.Request) {
 func (r appsCatalogueRoutes) registrationFailure(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, appsbooks.ErrRegistrationIncomplete):
-		writeRegistrationFailure(w, FailureSet{Dependency: appsbooks.ErrCustody}, "apps-books-registration-incomplete", "Apple location registration is pending. Retry with the same token using a fresh Owner session or a live Owner agent credential. If the token expired or was revoked, set recoverIncomplete to true and supply a replacement token for the same location.")
+		writeRegistrationFailure(w, FailureSet{Dependency: appsbooks.ErrCustody}, "apps-books-registration-incomplete", "Apple location registration is pending. Retry with the same token using a fresh Owner or Admin session or a live Owner or Admin agent credential. If the token expired or was revoked, set recoverIncomplete to true and supply a replacement token for the same location.")
 	case errors.Is(err, appsbooks.ErrTokenRejected):
 		writeRegistrationFailure(w, FailureSet{Schema: errInvalidRequest}, "apps-books-token-rejected", "Apple did not accept this content token. Download a new location token from Apple Business Manager or Apple School Manager and try again.")
 	case errors.Is(err, appsbooks.ErrInvalid):

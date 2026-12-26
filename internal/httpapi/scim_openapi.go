@@ -48,7 +48,7 @@ func scimConsoleOperation(summary string, requiresOrigin bool) map[string]any {
 		parameters = append(parameters, map[string]any{"name": "Origin", "in": "header", "required": true, "schema": map[string]any{"type": "string", "format": "uri"}})
 	}
 	return map[string]any{
-		"summary": summary, "description": "Requires identity.manage in a general browser session or a full-access Owner agent credential.",
+		"summary": summary, "description": "Requires identity.manage in a general browser session or a full-access Owner or Admin agent credential.",
 		"security":   []map[string]any{{"BrowserSessionCookie": []string{}, "BrowserCSRFCookie": []string{}}},
 		"parameters": parameters,
 		"responses":  scimResponses("200", "Read"),

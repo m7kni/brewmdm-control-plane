@@ -313,8 +313,8 @@ func TestAccessAndCustomRoleAgentBearerHTTPEndToEnd(t *testing.T) {
 	if err := json.Unmarshal(adminRoles.Body.Bytes(), &roleList); err != nil || len(roleList.Items) != 1 || !roleList.Items[0].AssignableByMe {
 		t.Fatalf("admin GET /api/v1/access/roles = %+v (err=%v), want assignableByMe=true", roleList, err)
 	}
-	if got := callBrowser(adminSession, http.MethodGet, "/api/v1/access/custom-roles", ""); got.Code != http.StatusForbidden {
-		t.Fatalf("admin GET /api/v1/access/custom-roles = %d, want 403", got.Code)
+	if got := callBrowser(adminSession, http.MethodGet, "/api/v1/access/custom-roles", ""); got.Code != http.StatusOK || !strings.Contains(got.Body.String(), roleVersion.ID) {
+		t.Fatalf("admin GET /api/v1/access/custom-roles = %d, want 200 with the current version", got.Code)
 	}
 
 	t.Run("read-only Auditor sees no assignable roles", func(t *testing.T) {
@@ -391,7 +391,7 @@ SELECT id, issuer, $1, $2 FROM oidc_connections WHERE state='active' RETURNING i
 		}
 	}
 
-	// Browser Admin parity: Operator/Auditor and held custom roles allowed; Admin forbidden.
+	// Admin can grant another Admin but cannot promote a peer to Owner.
 	adminPre := callBrowser(adminSession, http.MethodPost, "/api/v1/access/users", `{"scope":{"kind":"fleet"},"subject":"admin-http-op","role":"operator"}`)
 	if adminPre.Code != http.StatusCreated {
 		t.Fatalf("admin POST operator = %d %s", adminPre.Code, adminPre.Body.String())
@@ -402,18 +402,40 @@ SELECT id, issuer, $1, $2 FROM oidc_connections WHERE state='active' RETURNING i
 	if err := json.Unmarshal(adminPre.Body.Bytes(), &adminTarget); err != nil {
 		t.Fatal(err)
 	}
-	if got := callBrowser(adminSession, http.MethodPost, "/api/v1/access/users", `{"scope":{"kind":"fleet"},"subject":"admin-http-elev","role":"admin"}`); got.Code != http.StatusForbidden {
-		t.Fatalf("admin POST admin = %d, want 403", got.Code)
+	if got := callBrowser(adminSession, http.MethodPost, "/api/v1/access/users", `{"scope":{"kind":"fleet"},"subject":"admin-http-elev","role":"admin"}`); got.Code != http.StatusCreated {
+		t.Fatalf("admin POST admin = %d, want 201", got.Code)
 	}
 	adminPath := "/api/v1/access/users/" + adminTarget.UserID + "/assignments"
 	for _, tc := range []struct {
 		choice string
 		status int
-	}{{`"customRoleId":"` + roleVersion.ID + `"`, 200}, {`"role":"auditor"`, 200}, {`"role":"admin"`, 403}} {
+	}{{`"customRoleId":"` + roleVersion.ID + `"`, 200}, {`"role":"auditor"`, 200}, {`"role":"admin"`, 200}, {`"role":"owner"`, 403}} {
 		if got := callBrowser(adminSession, http.MethodPut, adminPath, assignmentBody(adminTarget.UserID, tc.choice+`,"scope":{"kind":"fleet"}`)); got.Code != tc.status {
 			t.Fatalf("admin assignment = %d %s, want %d", got.Code, got.Body, tc.status)
 		}
 	}
+
+	t.Run("Admin credential uses its issuer's ceiling across all assignments", func(t *testing.T) {
+		credential, err := tokens.Mint(ctx, adminSession.Session, apitoken.MintInput{Name: "admin-access", Scopes: []apitoken.Scope{apitoken.AgentOperations}, ExpiresAt: time.Now().UTC().Add(time.Hour)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		asAdmin := func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+credential.Secret) }
+		if got := callAgent(http.MethodGet, "/api/v1/access/custom-roles", "", asAdmin); got.Code != http.StatusOK || !strings.Contains(got.Body.String(), roleVersion.ID) {
+			t.Fatalf("Admin credential custom roles = %d", got.Code)
+		}
+		for _, tc := range []struct {
+			choice string
+			status int
+		}{
+			{`"role":"operator","scope":{"kind":"fleet"}},{"role":"owner","scope":{"kind":"fleet"}`, http.StatusForbidden},
+			{`"role":"admin","scope":{"kind":"groups","deviceGroupIds":[]}`, http.StatusBadRequest},
+		} {
+			if got := callAgent(http.MethodPut, adminPath, assignmentBody(adminTarget.UserID, tc.choice), asAdmin); got.Code != tc.status {
+				t.Fatalf("Admin credential assignment = %d, want %d", got.Code, tc.status)
+			}
+		}
+	})
 
 	t.Run("only an assignable role can require confirming the Admin session", func(t *testing.T) {
 		// All grantable capabilities are in the Admin preset today. Model a
@@ -482,8 +504,8 @@ SELECT id, issuer, $1, $2 FROM oidc_connections WHERE state='active' RETURNING i
 		var bound, unchanged, auditCount int
 		if err := pool.QueryRow(ctx, `SELECT
 			(SELECT count(*) FROM oidc_identities WHERE subject='unconfirmed-http-user'),
-			(SELECT count(*) FROM access_assignments WHERE user_id=$1 AND role='auditor' AND custom_role_id IS NULL),
-			(SELECT count(*) FROM audit_events WHERE actor_user_id=$2 AND event_type IN ($3,$4))`, adminTarget.UserID, adminID, audit.UserPreassigned, audit.UserRoleChanged).Scan(&bound, &unchanged, &auditCount); err != nil || bound != 0 || unchanged != 1 || auditCount != 3 {
+			(SELECT count(*) FROM access_assignments WHERE user_id=$1 AND role='admin' AND custom_role_id IS NULL),
+			(SELECT count(*) FROM audit_events WHERE actor_user_id=$2 AND event_type IN ($3,$4))`, adminTarget.UserID, adminID, audit.UserPreassigned, audit.UserRoleChanged).Scan(&bound, &unchanged, &auditCount); err != nil || bound != 0 || unchanged != 1 || auditCount != 5 {
 			t.Fatalf("refused assignments changed state or audit: bound=%d unchanged=%d audit=%d err=%v", bound, unchanged, auditCount, err)
 		}
 		if err := store.WithTx(ctx, pool, pgx.TxOptions{}, func(tx pgx.Tx) error {

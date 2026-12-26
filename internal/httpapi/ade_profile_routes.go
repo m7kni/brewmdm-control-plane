@@ -517,12 +517,12 @@ func addADEProfileOpenAPI(document map[string]any) {
 			"fleet.read. One read-only snapshot of local records: no provider call. observedDevices counts devices whose last sync reported the profile assigned or pushed. defaultEligibleDevices counts the devices a new default could queue by platform at this snapshot. Unmatched profiles and changes come with the first page only.",
 			"200", "ADEProfilePage", []map[string]any{{"name": "cursor", "in": "query", "required": false, "schema": recordID}}),
 		"post": body(operation("Request a new Automated Device Enrolment profile",
-			"mdm.ade.manage in a live browser session or through a full-access Owner agent credential. Records a pending change with its audit event and answers at once. A worker then defines the profile at Apple, after checking the authority and the account again. The profile URL is the server's own. All four booleans are required. A support contact field that is absent takes the organisation's support contact; null means none. changeId is chosen by the caller: the same request repeated answers the same change. No Idempotency-Key.",
+			"mdm.ade.manage in a live browser session or through a full-access Owner or Admin agent credential. Records a pending change with its audit event and answers at once. A worker then defines the profile at Apple, after checking the authority and the account again. The profile URL is the server's own. All four booleans are required. A support contact field that is absent takes the organisation's support contact; null means none. changeId is chosen by the caller: the same request repeated answers the same change. No Idempotency-Key.",
 			"202", "ADEProfileChange", nil),
 			closedOpenAPIObject(append([]string{"changeId"}, definitionKeys...), with(definition, map[string]any{"changeId": id}))),
 	}
 	paths[adeProfileAssignmentsPath] = map[string]any{"post": body(operation("Request assignment of a recorded profile to selected devices",
-		"Requires mdm.ade.manage in a live browser session or a full-access credential issued by an authorised Owner. Records a pending change with its devices and audit event and answers at once. A worker then syncs, assigns, and syncs again for the readback. Read the change for the per-device result: only completed means every selected device was accepted, partial means some were, and unknown means an answer was lost and nothing is sent again. No Idempotency-Key.",
+		"Requires mdm.ade.manage in a live browser session or a full-access credential issued by an authorised Owner or Admin. Records a pending change with its devices and audit event and answers at once. A worker then syncs, assigns, and syncs again for the readback. Read the change for the per-device result: only completed means every selected device was accepted, partial means some were, and unknown means an answer was lost and nothing is sent again. No Idempotency-Key.",
 		"202", "ADEProfileChange", []map[string]any{parameter("recordId", recordID)}),
 		closedOpenAPIObject([]string{"changeId", "deviceIds"}, map[string]any{"changeId": id, "deviceIds": map[string]any{"type": "array", "minItems": 1, "maxItems": bounds.AssignmentDevices, "uniqueItems": true, "items": recordID}}))}
 	digest := map[string]any{"type": "string", "pattern": "^[a-f0-9]{64}$"}
@@ -550,11 +550,11 @@ func addADEProfileOpenAPI(document map[string]any) {
 	selection := closedOpenAPIObject([]string{"profileId"}, map[string]any{"profileId": nullable(recordID)})
 	schemas["ADEProfileDefaultSelection"] = selection
 	paths[adeProfileDefaultsPath] = map[string]any{"post": body(operation("Set or clear the default Automated Device Enrolment profile for a platform",
-		"mdm.ade.manage in a live browser session or through a full-access Owner agent credential. Select an active profile defined here for the named platform, or send null to clear. Queues the default for eligible devices with no profile without replacing existing or pending assignments. No Idempotency-Key.",
+		"mdm.ade.manage in a live browser session or through a full-access Owner or Admin agent credential. Select an active profile defined here for the named platform, or send null to clear. Queues the default for eligible devices with no profile without replacing existing or pending assignments. No Idempotency-Key.",
 		"200", "ADEProfileDefaultSelection", []map[string]any{parameter("platform", platform)}), selection)}
 	addCodeOwnedConflict(paths[adeProfileDefaultsPath].(map[string]any)["post"].(map[string]any))
 	paths[adeProfileRetirementPath] = map[string]any{"post": body(operation("Retire an unused Automated Device Enrolment profile",
-		"Requires mdm.ade.manage in a live browser session or through a full-access Owner agent credential. Hides a locally defined profile without deleting its history or calling Apple. Clear the platform default before retiring it. A profile in use cannot be retired. A repeat preserves the first retirement and its attribution. No Idempotency-Key.",
+		"Requires mdm.ade.manage in a live browser session or through a full-access Owner or Admin agent credential. Hides a locally defined profile without deleting its history or calling Apple. Clear the platform default before retiring it. A profile in use cannot be retired. A repeat preserves the first retirement and its attribution. No Idempotency-Key.",
 		"204", "", []map[string]any{parameter("recordId", recordID)}), closedOpenAPIObject([]string{}, map[string]any{}))}
 	paths[adeProfileReleasesPath] = map[string]any{"get": operation("List Setup Assistant releases for a platform",
 		"fleet.read. The first entry is the newest supported public release.", "200", "ADEProfileReleaseCatalogue", []map[string]any{parameter("platform", platform)})}

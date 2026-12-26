@@ -128,7 +128,11 @@ func TestEnrollmentClaimQueueShowsClosedBlockedReasonOnlyToOwner(t *testing.T) {
 		t.Fatalf("blocked-only queue = %#v, %v", blocked, err)
 	}
 	admin, _ := seedOwnerEnrollmentSession(ctx, t, harness, "admin")
-	if _, err := service.ListEnrollmentClaimsQuery(ctx, admin, EnrollmentClaimQueueQuery{}); !errors.Is(err, ErrEnrollmentClaimQueueForbidden) {
-		t.Fatalf("non-Owner blocked queue error = %v, want forbidden", err)
+	if list, err := service.ListEnrollmentClaimsQuery(ctx, admin, EnrollmentClaimQueueQuery{Filters: map[string]string{"state": "blocked"}}); err != nil || len(list.Items) != 1 || list.Items[0].ClaimID != blockedClaimID {
+		t.Fatalf("Admin blocked queue = %#v, %v", list, err)
+	}
+	operator, _ := seedOwnerEnrollmentSession(ctx, t, harness, "operator")
+	if _, err := service.ListEnrollmentClaimsQuery(ctx, operator, EnrollmentClaimQueueQuery{}); !errors.Is(err, ErrEnrollmentClaimQueueForbidden) {
+		t.Fatalf("operator blocked queue error = %v, want forbidden", err)
 	}
 }

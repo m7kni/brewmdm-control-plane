@@ -177,7 +177,7 @@ VALUES ($1, 2, $2, clock_timestamp(), 1, $3, $4)`, uuid.New(), kit.owner.UserID,
 		t.Fatalf("auditor rebase status=%d body=%s, want 403", resp.Code, resp.Body)
 	}
 
-	// Admin with catalogue.requests.manage (and no policy.activate) can rebase the stale draft.
+	// Admin with catalogue.requests.manage can rebase the stale draft.
 	adminKit := consoleKitForRole(kit, authz.Admin)
 	rebaseKey := uuid.NewString()
 	var secondProposalID string

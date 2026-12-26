@@ -108,7 +108,7 @@ func addOwnerBaselineOpenAPI(document map[string]any, limits adminapi.Limits) {
 		"createdAt": map[string]any{"type": "string", "format": "date-time"},
 	})
 	save := map[string]any{
-		"description": "Save a new immutable tenant binding revision (write-only). Needs a fresh native Owner session; the body is capped by mdmBaselineBindingRequestBytes and no response or error echoes a value. Idempotency-Key is rejected.",
+		"description": "Save a new immutable tenant binding revision (write-only). Needs a fresh native Owner or Admin session; the body is capped by mdmBaselineBindingRequestBytes and no response or error echoes a value. Idempotency-Key is rejected.",
 		"security":    ownerSecurity,
 		"parameters": append(append([]map[string]any{csrf}, fetch...),
 			map[string]any{"name": "Origin", "in": "header", "required": true, "schema": map[string]any{"type": "string"}, "description": "Must be the console origin"},
@@ -124,7 +124,7 @@ func addOwnerBaselineOpenAPI(document map[string]any, limits adminapi.Limits) {
 			},
 			"400": endpointLogErrorResponse("Invalid request or binding"),
 			"401": endpointLogErrorResponse("Unauthorized"),
-			"403": endpointLogErrorResponse("Forbidden: not a fresh native Owner session"),
+			"403": endpointLogErrorResponse("Forbidden: not a fresh native Owner or Admin session"),
 			"503": endpointLogErrorResponse("Unavailable"),
 		},
 	}

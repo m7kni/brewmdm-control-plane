@@ -18,7 +18,7 @@ func addAppsCatalogueRemovalOpenAPI(document map[string]any) {
 	schemas["ManagedAppRemovalReceipt"] = managedAppRemovalReceiptOpenAPI(id)
 	post := map[string]any{
 		"summary":     "Review or request removal of a managed app from one device or group",
-		"description": "Requires device.destructive. Omit confirmation to review the current device enrolments without queuing anything. Supply the returned confirmation for the same app and target, with fresh browser authority or an admitted Owner agent grant, to queue management checks. A 409 reports a changed selection, blocking intent or no eligible targets. Does not withdraw intent, reclaim a licence or run package removal. No query or Idempotency-Key.",
+		"description": "Requires device.destructive. Omit confirmation to review the current device enrolments without queuing anything. Supply the returned confirmation for the same app and target, with fresh browser authority or an admitted Owner or Admin agent grant, to queue management checks. A 409 reports a changed selection, blocking intent or no eligible targets. Does not withdraw intent, reclaim a licence or run package removal. No query or Idempotency-Key.",
 		"security":    security,
 		"requestBody": map[string]any{"required": true, "content": removalOpenAPIContent(map[string]any{"$ref": "#/components/schemas/ManagedAppRemovalRequest"})},
 		"responses": map[string]any{

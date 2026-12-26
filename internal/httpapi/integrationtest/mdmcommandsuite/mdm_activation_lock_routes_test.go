@@ -193,11 +193,10 @@ func TestMDMActivationLockRevealRouteRefusesRolesWithoutTheCapability(t *testing
 	}
 }
 
-// The user Activation Lock setting stays Owner-only.
-func TestMDMActivationLockPolicyRouteIsOwnerOnly(t *testing.T) {
+func TestMDMActivationLockPolicyRouteRequiresOwnerOrAdmin(t *testing.T) {
 	t.Parallel()
 	admin := newActivationLockFixture(t, "admin", true)
-	if response := admin.post(t, "/activation-lock/policy", `{"allowedWhileSupervised":false}`, "activation-lock-admin-0001"); response.Code != http.StatusForbidden {
+	if response := admin.post(t, "/activation-lock/policy", `{"allowedWhileSupervised":false}`, "activation-lock-admin-0001"); response.Code != http.StatusAccepted {
 		t.Fatalf("admin policy = %d %s", response.Code, response.Body)
 	}
 	f := newActivationLockFixture(t, "owner", false)

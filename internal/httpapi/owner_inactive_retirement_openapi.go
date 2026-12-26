@@ -36,7 +36,7 @@ func addMDMInactiveRetirementOpenAPI(document map[string]any) {
 		"withheldUnprovenMembership": map[string]any{"type": "integer", "minimum": 0, "description": "Inactive enrolments held back because an exclusion is configured and their group membership cannot be proven."},
 	})
 	schemas["MDMInactiveRetirementConfirmRequest"] = closedOpenAPIObject([]string{"enrolmentIds"}, map[string]any{
-		"enrolmentIds": map[string]any{"type": "array", "minItems": 1, "uniqueItems": true, "items": id, "description": "Reviewed candidate enrolment UUIDs the Owner confirms."},
+		"enrolmentIds": map[string]any{"type": "array", "minItems": 1, "uniqueItems": true, "items": id, "description": "Reviewed candidate enrolment UUIDs the administrator confirms."},
 	})
 	schemas["MDMInactiveRetirementOutcome"] = closedOpenAPIObject([]string{"enrolmentId", "outcome"}, map[string]any{
 		"enrolmentId": id, "outcome": map[string]any{"enum": []string{"retired", "skipped", "not-attempted"}},
@@ -45,7 +45,7 @@ func addMDMInactiveRetirementOpenAPI(document map[string]any) {
 	})
 	schemas["MDMInactiveRetirementConfirmResponse"] = closedOpenAPIObject([]string{"schemaVersion", "evaluatedAt", "outcomes"}, map[string]any{
 		"schemaVersion": map[string]any{"const": 1}, "evaluatedAt": timestamp, "outcomes": map[string]any{"type": "array", "items": ref("MDMInactiveRetirementOutcome")},
-		"halted": map[string]any{"type": "string", "enum": []string{"forbidden", "unavailable"}, "description": "Present when the remaining enrolments were not attempted. After a committed retirement a lost session is reported here with a 200 so the Owner sees what was retired; with nothing retired it is a 403."},
+		"halted": map[string]any{"type": "string", "enum": []string{"forbidden", "unavailable"}, "description": "Present when the remaining enrolments were not attempted. After a committed retirement a lost session is reported here with a 200 so the administrator sees what was retired; with nothing retired it is a 403."},
 	})
 	csrf := map[string]any{"name": "X-CSRF-Token", "in": "header", "required": true, "schema": map[string]any{"type": "string"}, "description": "Must match the paired CSRF cookie; required on GET too."}
 	fetchSite := map[string]any{"name": "Sec-Fetch-Site", "in": "header", "required": true, "schema": map[string]any{"const": "same-origin"}}
@@ -54,7 +54,7 @@ func addMDMInactiveRetirementOpenAPI(document map[string]any) {
 	key := map[string]any{"name": "Idempotency-Key", "in": "header", "required": true, "schema": map[string]any{"type": "string", "minLength": 16, "maxLength": 128}, "description": "Exactly one visible ASCII value without commas or spaces. Each enrolment's retirement derives its own key from it."}
 	security := []map[string]any{{"BrowserSessionCookie": []string{}, "BrowserCSRFCookie": []string{}}}
 	operation := func(summary, description string, parameters []map[string]any, request, response string, extra map[string]any) map[string]any {
-		op := map[string]any{"summary": summary, "description": description + " Requires native Owner authority on the signed-in session on every request (no passkey step-up); OIDC, recovery, disabled, revoked or expired sessions are denied. No response is cached.", "security": security, "parameters": parameters,
+		op := map[string]any{"summary": summary, "description": description + " Requires native Owner or Admin authority on the signed-in session on every request (no passkey step-up); OIDC, recovery, disabled, revoked or expired sessions are denied. No response is cached.", "security": security, "parameters": parameters,
 			"responses": map[string]any{"200": map[string]any{"description": "OK", "content": map[string]any{"application/json": map[string]any{"schema": ref(response)}}, "headers": map[string]any{"Cache-Control": map[string]any{"schema": map[string]any{"const": "no-store"}}}}}}
 		if request != "" {
 			op["requestBody"] = map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": ref(request)}}}
@@ -82,6 +82,6 @@ func addMDMInactiveRetirementOpenAPI(document map[string]any) {
 		"get": operation("List enrolments inactive past the threshold, for review", "Read-only. With the threshold off the list is empty. Excluded enrolments are never listed; enrolments whose exclusion cannot be proven are withheld and counted. No body, query, Content-Type or Idempotency-Key.", readHeaders(), "", "MDMInactiveRetirementCandidates", nil),
 	}
 	paths[mdmInactiveRetirementRetirementsPath] = map[string]any{
-		"post": operation("Retire the reviewed inactive enrolments the Owner confirms", "Re-evaluates every confirmed enrolment at confirm time, then retires each eligible one exactly once through the existing enrolment retirement service (same receipt, tombstones and audit event as a single retirement; no certificate revocation, no data erasure). An enrolment that checked in since, is excluded, already retired, unproven or ineligible is skipped and reported. 409 when the threshold is off. Retirement is irreversible.", writeHeaders(true), "MDMInactiveRetirementConfirmRequest", "MDMInactiveRetirementConfirmResponse", map[string]any{"409": "invalid-state"}),
+		"post": operation("Retire the reviewed inactive enrolments the administrator confirms", "Re-evaluates every confirmed enrolment at confirm time, then retires each eligible one exactly once through the existing enrolment retirement service (same receipt, tombstones and audit event as a single retirement; no certificate revocation, no data erasure). An enrolment that checked in since, is excluded, already retired, unproven or ineligible is skipped and reported. 409 when the threshold is off. Retirement is irreversible.", writeHeaders(true), "MDMInactiveRetirementConfirmRequest", "MDMInactiveRetirementConfirmResponse", map[string]any{"409": "invalid-state"}),
 	}
 }

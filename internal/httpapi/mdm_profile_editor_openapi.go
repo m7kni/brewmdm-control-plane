@@ -68,10 +68,10 @@ func addMDMProfileEditorOpenAPI(document map[string]any) {
 				operation["description"] = "Requires operations.read and the paired browser session and CSRF cookies. Content-Type and a request body are forbidden."
 			}
 			if path == mdmPPPCEditorPath+"/schema" {
-				operation["description"] = "Requires operations.read. Use a browser session with CSRF, or an Owner-issued agent:operations credential. For bearer requests omit browser headers and cookies. Content-Type and a request body are forbidden."
+				operation["description"] = "Requires operations.read. Use a browser session with CSRF, or an Owner- or Admin-issued agent:operations credential. For bearer requests omit browser headers and cookies. Content-Type and a request body are forbidden."
 			}
 			if path == mdmPPPCEditorPath && method == "post" {
-				operation["description"] = operation["description"].(string) + " Use a browser session with CSRF or an Owner-issued agent:operations credential without browser headers or cookies. Use a custom profile identifier; the server assigns the compiled identifier."
+				operation["description"] = operation["description"].(string) + " Use a browser session with CSRF or an Owner- or Admin-issued agent:operations credential without browser headers or cookies. Use a custom profile identifier; the server assigns the compiled identifier."
 			}
 			operation["parameters"] = parameters
 			responses := operation["responses"].(map[string]any)
@@ -115,7 +115,7 @@ func addPPPCBackupOpenAPI(paths, schemas map[string]any) {
 	save := paths["/api/v1/mdm/profile-editors/pppc"].(map[string]any)["post"].(map[string]any)
 	operation := maps.Clone(save)
 	operation["summary"] = "Restore an enrolment-targeted PPPC resource from a fleet export"
-	operation["description"] = "Requires fresh operations.create authority with browser session and CSRF cookies, or a full-access Owner agent credential. Send one exported PPPC resource file, not the fleet root or transport envelope. The path enrolment is the destination; the resource's source enrolment is not applied. An existing assignment identity is a 409, not an update. A 202 reports evaluation_pending, not installation."
+	operation["description"] = "Requires fresh operations.create authority with browser session and CSRF cookies, or a full-access Owner or Admin agent credential. Send one exported PPPC resource file, not the fleet root or transport envelope. The path enrolment is the destination; the resource's source enrolment is not applied. An existing assignment identity is a 409, not an update. A 202 reports evaluation_pending, not installation."
 	operation["requestBody"] = map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": map[string]any{"$ref": "#/components/schemas/MDMPPPCBackupRestoreRequest"}}}}
 	operation["parameters"] = append(slices.Clone(save["parameters"].([]any)), map[string]any{"name": "enrolmentId", "in": "path", "required": true, "schema": id})
 	paths[mdmPPPCBackupRestorePath] = map[string]any{"post": operation}

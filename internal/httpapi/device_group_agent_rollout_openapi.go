@@ -18,7 +18,7 @@ func addDeviceGroupAgentRolloutOpenAPI(document map[string]any) {
 			"revision":        map[string]any{"type": "integer", "minimum": 0, "description": "0 until the setting is first saved; send it back as expectedRevision to change the setting."},
 			"updatedAt":       map[string]any{"type": []string{"string", "null"}, "format": "date-time"},
 			"install": closedOpenAPIObject([]string{"homebrewInstallerApproved"}, map[string]any{
-				"homebrewInstallerApproved": map[string]any{"type": "boolean", "description": "An Owner has approved a Homebrew installer in Settings, which the server needs before it installs the agent on a Mac that lacks it."},
+				"homebrewInstallerApproved": map[string]any{"type": "boolean", "description": "An Owner or Admin has approved a Homebrew installer in Settings, which the server needs before it installs the agent on a Mac that lacks it."},
 			}),
 		}
 	}
@@ -36,7 +36,7 @@ func addDeviceGroupAgentRolloutOpenAPI(document map[string]any) {
 	read := waveSixBrowserOperation("Read a device group's automatic agent rollout setting. A group that never saved one is off at revision 0.", nil, ref("DeviceGroupAgentRolloutV1"), "200")
 	read["parameters"] = []map[string]any{groupID}
 	read["responses"].(map[string]any)["404"] = map[string]any{"description": "Group not found"}
-	save := waveSixBrowserOperation("Turn a device group's automatic agent rollout on with a target group, change its target, or turn it off. A person must be an Owner and confirms their sign-in in place when the server asks for it; an agent credential needs its issuing Owner's enrolment approval and group management authority. Asking for the setting the group already has succeeds with changed false whatever expectedRevision says. Any other change must name the current revision (0 for a setting never saved).", ref("DeviceGroupAgentRolloutMutationV1"), ref("DeviceGroupAgentRolloutChangeV1"), "200")
+	save := waveSixBrowserOperation("Turn a device group's automatic agent rollout on with a target group, change its target, or turn it off. A person must be an Owner or Admin and confirms their sign-in in place when the server asks for it; an agent credential needs its issuer's enrolment approval and group management authority. Asking for the setting the group already has succeeds with changed false whatever expectedRevision says. Any other change must name the current revision (0 for a setting never saved).", ref("DeviceGroupAgentRolloutMutationV1"), ref("DeviceGroupAgentRolloutChangeV1"), "200")
 	save["parameters"] = []map[string]any{groupID}
 	responses := save["responses"].(map[string]any)
 	responses["403"] = map[string]any{"description": "Forbidden; confirm in place if step-up is required"}
@@ -81,7 +81,7 @@ func addAgentRolloutDeliveriesOpenAPI(document, groupID map[string]any) {
 	list["parameters"] = []map[string]any{groupID, {"name": "cursor", "in": "query", "required": false, "schema": uuidSchema, "description": "nextCursor of the previous page."}}
 	list["responses"].(map[string]any)["404"] = map[string]any{"description": "Group not found"}
 	paths[deviceGroupAgentRolloutDeliveriesPath] = map[string]any{"get": list}
-	retry := waveSixBrowserOperation("Start another automatic agent enrolment on one Mac now. It needs the same authority as changing the rollout setting: a person must be an Owner and confirms their sign-in in place when the server asks for it. The Mac must still qualify.", nil, ref("AgentRolloutDeliveryV1"), "202")
+	retry := waveSixBrowserOperation("Start another automatic agent enrolment on one Mac now. It needs the same authority as changing the rollout setting: a person must be an Owner or Admin and confirms their sign-in in place when the server asks for it. The Mac must still qualify.", nil, ref("AgentRolloutDeliveryV1"), "202")
 	retry["parameters"] = []map[string]any{{"name": "enrolmentId", "in": "path", "required": true, "schema": uuidSchema}}
 	responses := retry["responses"].(map[string]any)
 	responses["403"] = map[string]any{"description": "Forbidden; confirm in place if step-up is required"}

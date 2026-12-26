@@ -149,8 +149,8 @@ func (service *PostgresOwnerEnrollmentService) withOwner(ctx context.Context, se
 		return errors.New("owner enrollment service is unavailable")
 	}
 	if session.AgentGrant != nil {
-		// An admitted grant issued by an Owner: the exact use, its issuer's
-		// active Owner role and the capability are rechecked in the decision
+		// The exact credential use, the issuer's active Owner or Admin
+		// assignment and server enrolment approval are rechecked in the decision
 		// transaction, and the token and issuer stay share-locked to commit.
 		return store.WithTx(ctx, service.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 			if err := auth.RequireAgentGrant(ctx, tx, session, authz.ApproveDeviceEnrollment, true); errors.Is(err, auth.ErrSessionUnavailable) {

@@ -23,8 +23,8 @@ const (
 	// routeCapability: a browser session holding at least one listed
 	// capability (any one of them, depending on the request kind or body).
 	routeCapability routeAuthorityKind = "capability"
-	// routeStructural: a structural Owner predicate (design section 2.3),
-	// which no capability or custom role satisfies.
+	// routeStructural: a built-in preset predicate, which no capability
+	// or custom role alone satisfies.
 	routeStructural routeAuthorityKind = "structural"
 	// routeSession: any authenticated general browser session; no capability.
 	routeSession routeAuthorityKind = "session"
@@ -48,7 +48,7 @@ const (
 )
 
 // routeAuthority declares a route's authoritative access policy.
-// An explicitly different structural Owner bearer path, delegated agent
+// An explicitly different structural bearer path, delegated agent
 // capability, explicit agent grant, or read-only token scope is recorded
 // beside the browser authority so router initialisation and live middleware
 // enforce them together.
@@ -56,7 +56,7 @@ type routeAuthority struct {
 	kind            routeAuthorityKind
 	capabilities    []authz.Capability
 	anyOf           []auth.Requirement
-	agentOwnerOnly  bool
+	agentStructural bool
 	agentCapability authz.Capability
 	agentGrant      apitoken.Scope
 	readScope       apitoken.Scope
@@ -83,14 +83,15 @@ func needs(capabilities ...authz.Capability) routeAuthority {
 	return routeAuthority{kind: routeCapability, capabilities: capabilities}
 }
 
-func needsWithOwnerAgent(capabilities ...authz.Capability) routeAuthority {
-	return routeAuthority{kind: routeCapability, capabilities: capabilities, agentOwnerOnly: true}
+func needsWithStructuralAgent(capabilities ...authz.Capability) routeAuthority {
+	return routeAuthority{kind: routeCapability, capabilities: capabilities, agentStructural: true}
 }
 
-// ownerOnly optionally names the capability the structural predicate is
-// combined with (for example fresh identity.manage plus a native Owner).
-func ownerOnly(capabilities ...authz.Capability) routeAuthority {
-	return routeAuthority{kind: routeStructural, capabilities: capabilities}
+// administrative requires a fleet-wide Owner or Admin assignment carrying
+// every listed capability. A custom role is never sufficient.
+func administrative(capabilities ...authz.Capability) routeAuthority {
+	return routeAuthority{kind: routeStructural, capabilities: capabilities,
+		anyOf: []auth.Requirement{reqPresets(authz.AdministrativePresets(), capabilities...)}}
 }
 
 func tokenScope(capabilities ...authz.Capability) routeAuthority {
@@ -215,7 +216,7 @@ type routeAuthorityEntry struct {
 	kind            routeAuthorityKind
 	capabilities    []authz.Capability
 	operation       auth.Operation
-	agentOwnerOnly  bool
+	agentStructural bool
 	agentCapability authz.Capability
 	agentGrant      apitoken.Scope
 	readScope       apitoken.Scope
@@ -234,7 +235,7 @@ func (entry routeAuthorityEntry) allowsAgent(capability authz.Capability, grant 
 	if entry.agentGrant != grant {
 		return false
 	}
-	if entry.agentOwnerOnly {
+	if entry.agentStructural {
 		return capability == ""
 	}
 	if entry.agentCapability != "" {
@@ -265,7 +266,7 @@ func (entry routeAuthorityEntry) allowsReadScope(scope apitoken.Scope, capabilit
 // reaches, and with which capability its issuer must hold. A handler that
 // declares its own agent operation, which a route with an opt-in permission, a
 // read scope or a choice of capabilities needs, decides both. Any other
-// capability or Owner route admits a credential under the authority it declares
+// capability or structural route admits a credential under the authority it declares
 // for a person, unless the manifest keeps it person-only. ok is false for a
 // route no credential reaches.
 func agentAdmission(decl routeAuthority, leaf http.Handler) (capability authz.Capability, grant apitoken.Scope, ok bool, err error) {
@@ -412,8 +413,8 @@ func validateManifestDeclaration(key string, decl routeAuthority, allowPublic bo
 		}
 		seenCapabilities[capability] = true
 	}
-	if decl.agentOwnerOnly && decl.agentCapability != "" {
-		return fmt.Errorf("%s: agentOwnerOnly and agentCapability cannot both be set", key)
+	if decl.agentStructural && decl.agentCapability != "" {
+		return fmt.Errorf("%s: agentStructural and agentCapability cannot both be set", key)
 	}
 	if decl.agentCapability != "" {
 		if !authz.ValidCapability(decl.agentCapability) || decl.agentCapability == authz.ManageAuthenticators {
@@ -441,7 +442,7 @@ func validateManifestDeclaration(key string, decl routeAuthority, allowPublic bo
 		if decl.kind != routeCapability && decl.kind != routeStructural && decl.kind != routeSession {
 			return fmt.Errorf("%s: only a console route can be person-only", key)
 		}
-		if decl.agentOwnerOnly || decl.agentCapability != "" || decl.agentGrant != "" || decl.readScope != "" {
+		if decl.agentStructural || decl.agentCapability != "" || decl.agentGrant != "" || decl.readScope != "" {
 			return fmt.Errorf("%s: a person-only route cannot declare a credential's authority", key)
 		}
 	}
@@ -454,26 +455,26 @@ func validateManifestDeclaration(key string, decl routeAuthority, allowPublic bo
 		if len(decl.capabilities) == 0 {
 			return fmt.Errorf("%s: token route must declare at least one capability", key)
 		}
-		if decl.agentOwnerOnly || decl.agentCapability != "" {
+		if decl.agentStructural || decl.agentCapability != "" {
 			return fmt.Errorf("%s: token route cannot declare agent delegation", key)
 		}
 	case routeStructural:
-		if decl.agentOwnerOnly {
-			return fmt.Errorf("%s: structural route cannot set agentOwnerOnly", key)
+		if decl.agentStructural {
+			return fmt.Errorf("%s: structural route cannot set agentStructural", key)
 		}
 	case routeSession:
-		if len(decl.capabilities) != 0 || len(decl.anyOf) != 0 || decl.agentOwnerOnly {
-			return fmt.Errorf("%s: session route takes no browser capability, operation clause or agentOwnerOnly", key)
+		if len(decl.capabilities) != 0 || len(decl.anyOf) != 0 || decl.agentStructural {
+			return fmt.Errorf("%s: session route takes no browser capability, operation clause or agentStructural", key)
 		}
 	case routePublic:
-		if len(decl.capabilities) != 0 || len(decl.anyOf) != 0 || decl.agentOwnerOnly || decl.agentCapability != "" {
+		if len(decl.capabilities) != 0 || len(decl.anyOf) != 0 || decl.agentStructural || decl.agentCapability != "" {
 			return fmt.Errorf("%s: public route takes no capability, operation clause or agent delegation", key)
 		}
 		if !allowPublic || !routeAuthorityPublicAllowlist[key] {
 			return fmt.Errorf("%s: public authority is not allowlisted for this route", key)
 		}
 	case routePortalSession, routeDevice, routeIntegration, routeSignedDelivery:
-		if len(decl.capabilities) != 0 || len(decl.anyOf) != 0 || decl.agentOwnerOnly || decl.agentCapability != "" {
+		if len(decl.capabilities) != 0 || len(decl.anyOf) != 0 || decl.agentStructural || decl.agentCapability != "" {
 			return fmt.Errorf("%s: %s route takes no capability, operation clause or agent delegation", key, decl.kind)
 		}
 	default:
@@ -543,7 +544,7 @@ func validateRouteHandlerPolicy(key string, decl routeAuthority, leaf http.Handl
 		key:             key,
 		kind:            decl.kind,
 		capabilities:    decl.capabilities,
-		agentOwnerOnly:  decl.agentOwnerOnly,
+		agentStructural: decl.agentStructural,
 		agentCapability: decl.agentCapability,
 		agentGrant:      decl.agentGrant,
 		readScope:       decl.readScope,
@@ -566,12 +567,12 @@ func validateRouteHandlerPolicy(key string, decl routeAuthority, leaf http.Handl
 			mountedGrant = grantedOp.agentGrant()
 		}
 		if !entry.allowsAgent(agentOp.agentCapability(), mountedGrant) {
-			return fmt.Errorf("%s: mounted agent policy (capability=%q grant=%q) conflicts with manifest (kind=%s capabilities=%v agentCapability=%q agentGrant=%q agentOwnerOnly=%t)",
-				key, agentOp.agentCapability(), mountedGrant, decl.kind, decl.capabilities, decl.agentCapability, decl.agentGrant, decl.agentOwnerOnly)
+			return fmt.Errorf("%s: mounted agent policy (capability=%q grant=%q) conflicts with manifest (kind=%s capabilities=%v agentCapability=%q agentGrant=%q agentStructural=%t)",
+				key, agentOp.agentCapability(), mountedGrant, decl.kind, decl.capabilities, decl.agentCapability, decl.agentGrant, decl.agentStructural)
 		}
-	} else if decl.agentOwnerOnly || decl.agentCapability != "" {
-		return fmt.Errorf("%s: manifest declares agent delegation (agentOwnerOnly=%t agentCapability=%q) but handler is not an agent operation",
-			key, decl.agentOwnerOnly, decl.agentCapability)
+	} else if decl.agentStructural || decl.agentCapability != "" {
+		return fmt.Errorf("%s: manifest declares agent delegation (agentStructural=%t agentCapability=%q) but handler is not an agent operation",
+			key, decl.agentStructural, decl.agentCapability)
 	}
 	if isReadScope {
 		if !isAgent {
@@ -665,7 +666,7 @@ func compileRouteAuthorityWithOptions(routes chi.Routes, manifest map[string]rou
 			kind:            decl.kind,
 			capabilities:    slices.Clone(decl.capabilities),
 			operation:       buildRouteOperation(route.key, decl),
-			agentOwnerOnly:  decl.agentOwnerOnly,
+			agentStructural: decl.agentStructural,
 			agentCapability: decl.agentCapability,
 			agentGrant:      decl.agentGrant,
 			readScope:       decl.readScope,

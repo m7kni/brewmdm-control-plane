@@ -308,9 +308,10 @@ func TestAgentCredentialFileVaultRevealAudit(t *testing.T) {
 		requireRefused(w, http.StatusForbidden)
 	}
 	f.exec(t, `UPDATE api_tokens SET revoked_at=NULL,revoked_by_user_id=NULL WHERE id=$1`, grant.Token.ID)
-	f.exec(t, `UPDATE access_assignments SET role='admin' WHERE user_id=$1`, f.user)
+	f.exec(t, `UPDATE access_assignments SET role='operator' WHERE user_id=$1`, f.user)
 	requireRefused(postOperationFixture(router, grant.Secret, route, body, ""), http.StatusForbidden)
-	f.exec(t, `UPDATE access_assignments SET role='owner' WHERE user_id=$1`, f.user)
+	// The same issuer can use the existing approval as an Admin.
+	f.exec(t, `UPDATE access_assignments SET role='admin' WHERE user_id=$1`, f.user)
 	f.exec(t, `UPDATE mdm_filevault_agent_reveal_approvals SET reviewed_at='2000-01-01T00:00:00Z',approved_at='2000-01-01T00:00:01Z',expires_at='2000-01-01T00:00:02Z' WHERE handle=$1`, approval.ApprovalID)
 	requireRefused(postOperationFixture(router, grant.Secret, route, body, ""), http.StatusForbidden)
 	f.exec(t, `UPDATE mdm_filevault_agent_reveal_approvals SET expires_at=$2 WHERE handle=$1`, approval.ApprovalID, approval.ExpiresAt)

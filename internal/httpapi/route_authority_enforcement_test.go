@@ -480,12 +480,12 @@ func TestRouteAuthoritySeededFaultGate(t *testing.T) {
 			if op, isAgent := route.leaf.(registeredAgentOperation); isAgent {
 				mutated := maps.Clone(routeAuthorityManifest)
 				weakened := decl
-				if decl.agentOwnerOnly {
-					weakened.agentOwnerOnly = false
+				if decl.agentStructural {
+					weakened.agentStructural = false
 				} else if decl.agentCapability != "" {
 					weakened.agentCapability = alternativeCapability(decl.agentCapability)
 				} else if op.agentCapability() == "" {
-					// Structural owner-only agent route: weakening to a non-owner capability must fail.
+					// A capability alone cannot substitute for a structural preset.
 					weakened = needs(authz.FleetRead)
 				} else {
 					weakened.capabilities = []authz.Capability{alternativeCapability(op.agentCapability())}
@@ -683,7 +683,7 @@ func routeAuthorityEntryFromManifest(key string) routeAuthorityEntry {
 		key:             key,
 		kind:            decl.kind,
 		capabilities:    slices.Clone(decl.capabilities),
-		agentOwnerOnly:  decl.agentOwnerOnly,
+		agentStructural: decl.agentStructural,
 		agentCapability: decl.agentCapability,
 		agentGrant:      decl.agentGrant,
 		readScope:       decl.readScope,

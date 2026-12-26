@@ -16,7 +16,7 @@ func addMDMPushImportOpenAPI(document map[string]any) {
 	}
 	operation := map[string]any{
 		"summary":     "Import the returned MDM push certificate",
-		"description": "Requires a structural native Owner session on the signed-in session (no passkey step-up: the push private key never leaves custody); the enrolment OIDC exception does not apply. A topic-changing renewal is refused with mdm-push-topic-changed; a wrong certificate or other conflict remains invalid-state. No certificate is changed on refusal. No Idempotency-Key is required.",
+		"description": "Requires an active Owner or Admin. No additional confirmation is needed because the push private key never leaves custody. Enrolment approval alone is insufficient. A topic-changing renewal is refused with mdm-push-topic-changed; a wrong certificate or other conflict remains invalid-state. No certificate is changed on refusal. No Idempotency-Key is required.",
 		"security":    []map[string]any{{"BrowserSessionCookie": []string{}, "BrowserCSRFCookie": []string{}}},
 		"parameters":  parameters,
 		"requestBody": map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": closedOpenAPIObject([]string{"certificate", "accountHint"}, map[string]any{

@@ -2735,7 +2735,7 @@ func addBrowserSessionOpenAPI(document, paths map[string]any) {
 			"assignments": dtoSchema[[]sessionAssignment](),
 			"deviceGroupScoped": map[string]any{
 				"type": "boolean", "const": true,
-				"description": "Indicates group limits on a non-Owner session. For mixed scopes, check each assignment's capabilities and limited flag together. The combined capabilities are for navigation only. The server checks each operation.",
+				"description": "Indicates group limits when the session has neither an Owner nor an Admin assignment. For mixed scopes, check each assignment's capabilities and limited flag together. The combined capabilities are for navigation only. The server checks each operation.",
 			},
 			"endReason": map[string]any{
 				"type": "string", "enum": []any{string(auth.SessionEndedIdleTimeout), string(auth.SessionEndedAbsoluteLifetime)},

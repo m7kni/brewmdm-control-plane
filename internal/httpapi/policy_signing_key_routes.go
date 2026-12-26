@@ -274,12 +274,12 @@ func addPolicySigningKeyOpenAPI(document map[string]any, oidcOnly bool) {
 		return result
 	}
 	write := func(description string, parameters []map[string]any, body, response map[string]any, extra map[string]any) map[string]any {
-		proof := "Needs an Owner with a recent passkey confirmation."
+		proof := "Needs an Owner or Admin with a recent passkey confirmation."
 		if oidcOnly {
-			proof = "Needs an Owner who has recently confirmed with the identity provider."
+			proof = "Needs an Owner or Admin who has recently confirmed with the identity provider."
 		}
 		return map[string]any{"post": map[string]any{
-			"description": description + " " + proof + " An Owner's full-access agent credential needs no confirmation. Idempotency-Key is rejected: a repeat is refused with 409.",
+			"description": description + " " + proof + " An issuer's full-access agent credential needs no confirmation. Idempotency-Key is rejected: a repeat is refused with 409.",
 			"security":    security, "parameters": append(append(parameters, csrf, origin), fetch...),
 			"requestBody": map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": body}}},
 			"responses":   responses("Done", response, extra),

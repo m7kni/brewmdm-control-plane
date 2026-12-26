@@ -566,7 +566,7 @@ func TestMDMProfileRemovalOpenAPIIsMountedWithClosedBrowserContract(t *testing.T
 	}
 }
 
-func TestMDMProfileRemovalUsesRealBrowserTransportAndRefusesAdmin(t *testing.T) {
+func TestMDMProfileRemovalUsesRealBrowserTransportAndAllowsAdmin(t *testing.T) {
 	t.Parallel()
 	for _, candidate := range []struct {
 		name       string
@@ -575,7 +575,8 @@ func TestMDMProfileRemovalUsesRealBrowserTransportAndRefusesAdmin(t *testing.T) 
 		wantRows   int
 	}{
 		{name: "native owner", role: "owner", wantStatus: http.StatusAccepted, wantRows: 1},
-		{name: "admin", role: "admin", wantStatus: http.StatusForbidden, wantRows: 0},
+		{name: "admin", role: "admin", wantStatus: http.StatusAccepted, wantRows: 1},
+		{name: "auditor", role: "auditor", wantStatus: http.StatusForbidden, wantRows: 0},
 	} {
 		t.Run(candidate.name, func(t *testing.T) {
 			router, token, csrf, harness := profileRemovalRouter(t, candidate.role, true)

@@ -97,7 +97,7 @@ func TestMirrorMaterializationCredentialMintKeepsStepUpAndTheRestIsRoutine(t *te
 	}
 }
 
-func TestMirrorMaterializationOwnerMutationsRefuseAdmin(t *testing.T) {
+func TestMirrorMaterializationMutationsRequireAdministrativeAccess(t *testing.T) {
 	t.Parallel()
 	proof := newMirrorMaterializationProof(t)
 	credential := proof.issueCredential(t)
@@ -106,8 +106,8 @@ func TestMirrorMaterializationOwnerMutationsRefuseAdmin(t *testing.T) {
 	}
 	_ = readProofBody(t, credential)
 
-	if _, err := proof.harness.ApplicationPool().Exec(context.Background(), `UPDATE access_assignments SET role='admin' WHERE user_id=$1`, proof.ownerUserID); err != nil {
-		t.Fatalf("make materialisation actor Admin: %v", err)
+	if _, err := proof.harness.ApplicationPool().Exec(context.Background(), `UPDATE access_assignments SET role='operator' WHERE user_id=$1`, proof.ownerUserID); err != nil {
+		t.Fatalf("make materialisation actor Operator: %v", err)
 	}
 	jobBody := fmt.Sprintf(`{"assignmentId":"%s","assignmentRevision":%d,"assignmentDigest":"%s","materialisationPlanId":"%s","materialisationPlanDigest":"%s","formulaName":"homebrew/core/wget","bottleTag":"arm64_sonoma","upstreamUrl":"https://upstream.example.test/homebrew/wget.arm64_sonoma.bottle.tar.gz","artefactSha256":"%s","mirrorUrl":"%s"}`,
 		proof.assignmentID, proof.assignmentRev, proof.assignmentHash, proof.planID, proof.planDigest, proofArtefactSHA, proofMirrorURL)
@@ -123,7 +123,7 @@ func TestMirrorMaterializationOwnerMutationsRefuseAdmin(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			response := proof.ownerPost(t, test.path, test.body)
 			if response.StatusCode != http.StatusUnauthorized {
-				t.Fatalf("Admin mutation = %d %q, want 401", response.StatusCode, readProofBody(t, response))
+				t.Fatalf("Operator mutation = %d %q, want 401", response.StatusCode, readProofBody(t, response))
 			}
 			_ = readProofBody(t, response)
 		})
@@ -135,10 +135,17 @@ func TestMirrorMaterializationOwnerMutationsRefuseAdmin(t *testing.T) {
 			(SELECT count(*) FROM mirror_materialiser_credentials),
 			(SELECT count(*) FROM mirror_materialisation_jobs),
 			(SELECT count(*) FROM mirror_materialiser_credentials WHERE revoked_at IS NOT NULL)`).Scan(&credentials, &jobs, &revoked); err != nil {
-		t.Fatalf("read refused Admin mutation effects: %v", err)
+		t.Fatalf("read refused Operator mutation effects: %v", err)
 	}
 	if credentials != 1 || jobs != 0 || revoked != 0 {
-		t.Fatalf("refused Admin mutation effects = credentials:%d jobs:%d revoked:%d, want 1/0/0", credentials, jobs, revoked)
+		t.Fatalf("refused Operator mutation effects = credentials:%d jobs:%d revoked:%d, want 1/0/0", credentials, jobs, revoked)
+	}
+	if _, err := proof.harness.ApplicationPool().Exec(t.Context(), `UPDATE access_assignments SET role='admin' WHERE user_id=$1`, proof.ownerUserID); err != nil {
+		t.Fatal(err)
+	}
+	response := proof.ownerPost(t, "/api/v1/homebrew-mirror-materialiser-credentials/"+proof.materialiserCredentialID+"/revoke", `{}`)
+	if response.StatusCode != http.StatusNoContent || len(readProofBody(t, response)) != 0 {
+		t.Fatalf("Admin credential revocation = %d, want empty 204", response.StatusCode)
 	}
 }
 

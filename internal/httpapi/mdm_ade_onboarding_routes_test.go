@@ -565,13 +565,19 @@ func adeMountedLifecycle(t *testing.T, mode string) {
 	if code, _ := call("GET", "", "", "", false); code != 401 {
 		t.Fatal("GET without CSRF admitted")
 	}
-	for _, role := range []string{"operator", "admin", "auditor"} {
+	for _, role := range []string{"operator", "auditor"} {
 		if _, err = h.MigrationPool().Exec(t.Context(), `UPDATE access_assignments SET role=$2 WHERE user_id=$1`, user, role); err != nil {
 			t.Fatal(err)
 		}
 		if code, _ := call("POST", "/start", `{"mode":"initial"}`, uuid.NewString(), true); code != 403 {
 			t.Fatalf("%s custody privilege admitted: %d", role, code)
 		}
+	}
+	if _, err = h.MigrationPool().Exec(t.Context(), `UPDATE access_assignments SET role='admin' WHERE user_id=$1`, user); err != nil {
+		t.Fatal(err)
+	}
+	if code, _ := call("GET", "", "", "", true); code != 200 {
+		t.Fatalf("Admin ADE status=%d, want 200", code)
 	}
 	if _, err = h.MigrationPool().Exec(t.Context(), `UPDATE access_assignments SET role='owner' WHERE user_id=$1`, user); err != nil {
 		t.Fatal(err)
