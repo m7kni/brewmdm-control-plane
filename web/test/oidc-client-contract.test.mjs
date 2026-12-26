@@ -220,6 +220,15 @@ test('Owner session fixtures match the exact OIDC-only projection for each Linux
       'userId',
     ]
     if (linuxEnrolmentDisabled) members.push('linuxEnrolmentDisabled')
+    // The captured server response carries the persisted Owner grant. The
+    // earlier browser fixture still checks reads without an assignment list.
+    if (raw === adeSession) {
+      members.push('assignments')
+      assert.equal(raw.assignments.length, 1)
+      assert.equal(raw.assignments[0].id, '33333333-3333-4333-8333-333333333333')
+      assert.equal(raw.assignments[0].role, 'owner')
+      assert.equal(raw.assignments[0].limited, false)
+    }
     assert.deepEqual(Object.keys(raw).sort(), members.sort())
     const parsed = await createAuthClient({
       fetch: async () => Response.json(raw),
