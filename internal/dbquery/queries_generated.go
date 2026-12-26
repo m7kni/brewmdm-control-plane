@@ -4611,6 +4611,7 @@ var handwritten = map[digest]Metadata{
 	{0xff53cd39d82334c2, 0x2debfebf1b7d9d49}: {Name: "nodes.recordSharedStore", Operation: "INSERT"},
 	{0xff7172460b94211b, 0x2442930c49ab73ce}: {Name: "layercompose.requireFileVaultTargetsTx", Operation: "SELECT"},
 	{0xff71e71b344ff266, 0xbd08703e1d5d7e0b}: {Name: "maintenancewindow.loadApplicable#2", Operation: "SELECT"},
+	{0xff8425577cf1b616, 0xe84bd8952510f9b2}: {Name: "appinstall.selectionRevision", Operation: "SELECT"},
 	{0xff860d5e6deb4be1, 0x3cb7f3fcd6ab9ccf}: {Name: "cohort.Service.PublicationPage#2", Operation: "SELECT"},
 	{0xff8c6f518c789c9c, 0x13f042689e9971f3}: {Name: "filevault.IngestService.Ingest#4", Operation: "SELECT"},
 	{0xff92d739e41c4f7f, 0x0000c2a3cddf43a7}: {Name: "profiles.PostgresStore.validateDelayedAssignmentTx", Operation: "SELECT"},

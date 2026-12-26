@@ -47,7 +47,7 @@ func (s *Service) installOnMacTx(ctx context.Context, tx pgx.Tx, session auth.Se
 	if _, _, hasOp := auth.OperationFromContext(ctx); !hasOp && enrolment != uuid.Nil {
 		ctx = auth.WithOperation(ctx, opCatalogueInstall, devicescope.Target{Kind: devicescope.TargetEnrolment, ID: enrolment})
 	}
-	authorize := func() error {
+	authorize := func(selectedRevision uuid.UUID) error {
 		now, err := storepkg.DatabaseNow(ctx, tx)
 		if err != nil {
 			return err
@@ -59,7 +59,7 @@ func (s *Service) installOnMacTx(ctx context.Context, tx pgx.Tx, session auth.Se
 		if err != nil {
 			return err
 		}
-		return authorizeInstallForActor(ctx, tx, resolvedActor, item, revision, enrolment)
+		return authorizeInstallForActor(ctx, tx, resolvedActor, item, selectedRevision, enrolment)
 	}
 	return s.apps.CreateCatalogueSelectionTx(ctx, tx, session, enrolment, item, revision, key, authorize, func() (appinstall.CatalogueSelection, error) {
 		now, err := storepkg.DatabaseNow(ctx, tx)
