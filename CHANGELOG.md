@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.1.7](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.6...v0.1.7) (2026-12-26)
+
+
+### Features
+
+* **access:** support multiple roles and all matching directory groups ([#250](https://github.com/m7kni/brewmdm-control-plane/issues/250)) ([8d969dc](https://github.com/m7kni/brewmdm-control-plane/commit/8d969dcac8a9efa5c93c0b9d48ed3acd720c5d2f))
+
+
+### Bug Fixes
+
+* **mdm:** connect standing group assignment links, conflict claimants and single-group unassign ([#249](https://github.com/m7kni/brewmdm-control-plane/issues/249)) ([79785cb](https://github.com/m7kni/brewmdm-control-plane/commit/79785cb79ae9bef7b7a7c3ad5a1d7bf531aeee26))
+* **mdm:** return RFC 8555 orders URL in ACME account responses ([#254](https://github.com/m7kni/brewmdm-control-plane/issues/254)) ([0b150b8](https://github.com/m7kni/brewmdm-control-plane/commit/0b150b857a9294d8f9afff1d98fa52019d0812aa))
+
 ## [0.1.6](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.5...v0.1.6) (2026-12-26)
 
 
