@@ -186,14 +186,22 @@ func (q *Queries) InsertOperationSchedule(ctx context.Context, arg InsertOperati
 
 const lockNextDueOperationSchedule = `-- name: LockNextDueOperationSchedule :one
 SELECT id, creator_user_id, command_kind, package_kind, package_identity,
-       cask_upgrade_policy, not_after
+       cask_upgrade_policy, not_before, not_after
 FROM operation_schedules
 WHERE state = 'pending'
   AND (not_before <= $1 OR not_after <= $1)
+  AND ($2::timestamptz IS NULL OR
+       (not_before, id) > ($2::timestamptz, $3::uuid))
 ORDER BY not_before, id
 FOR UPDATE SKIP LOCKED
 LIMIT 1
 `
+
+type LockNextDueOperationScheduleParams struct {
+	Now       pgtype.Timestamptz
+	AfterTime pgtype.Timestamptz
+	AfterID   pgtype.UUID
+}
 
 type LockNextDueOperationScheduleRow struct {
 	ID                pgtype.UUID
@@ -202,21 +210,24 @@ type LockNextDueOperationScheduleRow struct {
 	PackageKind       string
 	PackageIdentity   string
 	CaskUpgradePolicy pgtype.Text
+	NotBefore         pgtype.Timestamptz
 	NotAfter          pgtype.Timestamptz
 }
 
 // LockNextDueOperationSchedule
 //
 //	SELECT id, creator_user_id, command_kind, package_kind, package_identity,
-//	       cask_upgrade_policy, not_after
+//	       cask_upgrade_policy, not_before, not_after
 //	FROM operation_schedules
 //	WHERE state = 'pending'
 //	  AND (not_before <= $1 OR not_after <= $1)
+//	  AND ($2::timestamptz IS NULL OR
+//	       (not_before, id) > ($2::timestamptz, $3::uuid))
 //	ORDER BY not_before, id
 //	FOR UPDATE SKIP LOCKED
 //	LIMIT 1
-func (q *Queries) LockNextDueOperationSchedule(ctx context.Context, now pgtype.Timestamptz) (LockNextDueOperationScheduleRow, error) {
-	row := q.db.QueryRow(ctx, lockNextDueOperationSchedule, now)
+func (q *Queries) LockNextDueOperationSchedule(ctx context.Context, arg LockNextDueOperationScheduleParams) (LockNextDueOperationScheduleRow, error) {
+	row := q.db.QueryRow(ctx, lockNextDueOperationSchedule, arg.Now, arg.AfterTime, arg.AfterID)
 	var i LockNextDueOperationScheduleRow
 	err := row.Scan(
 		&i.ID,
@@ -225,6 +236,7 @@ func (q *Queries) LockNextDueOperationSchedule(ctx context.Context, now pgtype.T
 		&i.PackageKind,
 		&i.PackageIdentity,
 		&i.CaskUpgradePolicy,
+		&i.NotBefore,
 		&i.NotAfter,
 	)
 	return i, err

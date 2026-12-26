@@ -506,23 +506,54 @@ func (service *Service) RunNextDue(ctx context.Context) (bool, error) {
 	if service == nil || ctx == nil {
 		return false, ErrInvalid
 	}
+	// Scan only schedules due at the start of this poll. A deferral advances
+	// a local cursor, never the stored window. End each transaction before
+	// taking another schedule lock, including after late tap checks.
+	var cursor scheduledb.LockNextDueOperationScheduleParams
+	var deferredErr error
+	for {
+		worked, reason, err := service.runDueAfter(ctx, &cursor)
+		if err != nil {
+			return false, err
+		}
+		if reason == "" {
+			return worked, deferredErr
+		}
+		// A recovered storage fault must still reach the supervisor, even
+		// when an unrelated schedule can commit in its own transaction.
+		if reason == obs.DeliveryDeferredUnavailable {
+			deferredErr = ErrUnavailable
+		}
+	}
+}
+
+func (service *Service) runDueAfter(ctx context.Context, cursor *scheduledb.LockNextDueOperationScheduleParams) (bool, obs.DeliveryDeferralReason, error) {
 	worked := false
+	var deferred obs.DeliveryDeferralReason
 	err := storepkg.WithTx(ctx, service.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		now, err := storepkg.DatabaseNow(ctx, tx)
 		if err != nil {
 			return errors.Join(ErrUnavailable, err)
 		}
+		if !cursor.Now.Valid {
+			cursor.Now = pgtype.Timestamptz{Time: now, Valid: true}
+		}
 		// The supervisor needs the underlying database error to distinguish
 		// a demoted primary from a hard failure. Even an empty poll locks rows.
-		next, err := scheduledb.New(tx).LockNextDueOperationSchedule(ctx, pgtype.Timestamptz{Time: now, Valid: true})
+		next, err := scheduledb.New(tx).LockNextDueOperationSchedule(ctx, *cursor)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
 		if err != nil {
 			return errors.Join(ErrUnavailable, err)
 		}
-		if !next.ID.Valid || !next.CreatorUserID.Valid || !next.NotAfter.Valid {
+		if !next.ID.Valid || !next.CreatorUserID.Valid || !next.NotBefore.Valid || !next.NotAfter.Valid {
 			return ErrUnavailable
+		}
+		deferDispatch := func(decision auth.Delivery) {
+			worked = false
+			deferred = obs.DeliveryDeferralReason(decision.Reason)
+			cursor.AfterTime, cursor.AfterID = next.NotBefore, next.ID
 		}
 		id := uuid.UUID(next.ID.Bytes)
 		creator := uuid.UUID(next.CreatorUserID.Bytes)
@@ -608,8 +639,8 @@ func (service *Service) RunNextDue(ctx context.Context) (bool, error) {
 		}
 		switch allowedDecision.Result {
 		case auth.Defer:
-			worked = false
-			return dispatchDeferral(allowedDecision)
+			deferDispatch(allowedDecision)
+			return nil
 		case auth.Close:
 			if allowedDecision.Reason == string(audit.AccessDeliveryExpired) {
 				if err := service.terminalize(ctx, tx, id, now, "expired", "window-expired"); err != nil {
@@ -700,8 +731,8 @@ func (service *Service) RunNextDue(ctx context.Context) (bool, error) {
 			}
 			switch tapDecision.Result {
 			case auth.Defer:
-				worked = false
-				return dispatchDeferral(tapDecision)
+				deferDispatch(tapDecision)
+				return nil
 			case auth.Close:
 				if tapDecision.Reason == string(audit.AccessDeliveryExpired) {
 					if err := service.terminalize(ctx, tx, id, now, "expired", "window-expired"); err != nil {
@@ -764,19 +795,7 @@ func (service *Service) RunNextDue(ctx context.Context) (bool, error) {
 		}
 		return nil
 	})
-	if err != nil {
-		return false, err
-	}
-	return worked, nil
-}
-
-// A busy or timed-out check waits for the next poll. Report storage faults
-// to the worker while keeping the schedule pending in either case.
-func dispatchDeferral(decision auth.Delivery) error {
-	if decision.Reason == string(obs.DeliveryDeferredUnavailable) {
-		return ErrUnavailable
-	}
-	return nil
+	return worked, deferred, err
 }
 
 type dueWork struct {
