@@ -25,7 +25,7 @@ import {
   type TableSort,
 } from '../../components'
 import { CreateDrawer } from '../../components/create-drawer'
-import { consoleHref } from '../../lib/console-links'
+import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import { changedParameters } from '../../lib/url-parameters'
 import { useConsoleQuery, type QueryState } from '../../lib/use-console-query'
 import { downloadVisibleCSV } from '../operations/operations-surface-utils'
@@ -121,9 +121,10 @@ function exploitedText(item: PackageFinding): string {
 }
 
 export function VulnerabilitiesPage() {
-  const { hasCapability, deviceGroupScoped } = useCapabilities()
+  const capabilities = useCapabilities()
+  const { hasCapability, deviceGroupScoped } = capabilities
   const canReadFleet = hasCapability('fleet.read')
-  const canOpenPackage = canReadFleet && !deviceGroupScoped
+  const canOpenPackage = consoleLinkVisible('package-detail', capabilities)
   const canAcceptRisk = hasCapability('identity.manage') && !deviceGroupScoped
   const assessment = useConsoleQuery<VulnerabilityAssessment>({
     key: deviceGroupScoped ? 'vulnerabilities:scoped' : 'vulnerabilities',

@@ -28,7 +28,7 @@ import {
   consoleAPIErrorMessage,
   toConsoleAPIError,
 } from '../../lib/console-api-error'
-import { consoleHref } from '../../lib/console-links'
+import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import { changedParameters } from '../../lib/url-parameters'
 import { useConsoleQuery } from '../../lib/use-console-query'
 import { CopyIdentifier } from '../operations/operations-surface-utils'
@@ -56,9 +56,11 @@ interface CreatedUninstall {
 }
 
 export function ConformancePage() {
-  const { hasCapability, deviceGroupScoped } = useCapabilities()
+  const capabilities = useCapabilities()
+  const { hasCapability, deviceGroupScoped } = capabilities
   const canRemediate = hasCapability('operations.create')
   const canReadFleet = hasCapability('fleet.read')
+  const canOpenPackage = consoleLinkVisible('package-detail', capabilities)
   const canReadOperations =
     hasCapability('operations.read') && !deviceGroupScoped
   const api = useMemo(() => createConformanceApi(), [])
@@ -274,7 +276,7 @@ export function ConformancePage() {
                               value={item.identity}
                               label="package identity"
                             >
-                              {canReadFleet && !deviceGroupScoped ? (
+                              {canOpenPackage ? (
                                 <Link
                                   to={consoleHref('package-detail', {
                                     packageId: `${item.kind}~${item.identity}`,

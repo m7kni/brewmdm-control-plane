@@ -15,6 +15,7 @@ import {
   type NavigateOptions,
 } from 'react-router'
 import { CapabilityContext } from '../../auth/CapabilityContext'
+import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import { DurationPicker } from '../../components/duration-picker'
 import {
   appBlockHref,
@@ -940,8 +941,12 @@ export function ReportDocumentView({
     .map((key) => `${key}=${parameters.get(key) ?? ''}`)
     .join('&')
   const capabilities = useContext(CapabilityContext)
+  const canOpenPackage =
+    capabilities !== null && consoleLinkVisible('package-detail', capabilities)
   const canBlockApp =
-    capabilities !== null && canDraftAppBlock(capabilities.hasCapability)
+    capabilities !== null &&
+    consoleLinkVisible('mdm-configuration-new', capabilities) &&
+    canDraftAppBlock(capabilities.hasCapability)
   const isTitlePatch = document.type === 'title-patch'
   const isAttributeInventory = document.type === 'custom-attributes'
   const scopedTitle = isTitlePatch && parameters.has('titleId')
@@ -1007,11 +1012,14 @@ export function ReportDocumentView({
           </>
         ) : isTitlePatch &&
           row.kind === 'brew-package' &&
+          canOpenPackage &&
           key === 'package' &&
           row.packageKind &&
           row.package ? (
           <Link
-            to={`/software/packages/${encodeURIComponent(row.packageKind)}~${encodeURIComponent(row.package)}`}
+            to={consoleHref('package-detail', {
+              packageId: `${row.packageKind}~${row.package}`,
+            })}
           >
             {row.package}
           </Link>
