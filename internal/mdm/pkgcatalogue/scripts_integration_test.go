@@ -193,6 +193,11 @@ func (f packageScripts) reportStatus(t *testing.T, trust string) {
 func (f packageScripts) collect(t *testing.T) protocol.ScriptWorkPayloadV1 {
 	t.Helper()
 	f.exec(t, `UPDATE script_work_documents SET signed_at=signed_at-interval '1 minute' WHERE superseded_at IS NULL`)
+	return f.collectCurrent(t)
+}
+
+func (f packageScripts) collectCurrent(t *testing.T) protocol.ScriptWorkPayloadV1 {
+	t.Helper()
 	document, err := f.work.Work(f.ctx, f.token, nil)
 	if err != nil {
 		t.Fatal(err)

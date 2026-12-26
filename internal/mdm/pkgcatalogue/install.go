@@ -52,14 +52,19 @@ func (s *Service) installOnMacTx(ctx context.Context, tx pgx.Tx, session auth.Se
 		if err != nil {
 			return err
 		}
-		resolvedActor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.OperationsCreate, auth.LockUpdate)
+		var resolvedActor auth.Actor
+		if session.SelectedGrant != nil {
+			resolvedActor, err = auth.ResolveSelectedActor(ctx, tx, session, "packages:install")
+		} else {
+			resolvedActor, err = auth.ResolveActorForSession(ctx, tx, session, now, authz.OperationsCreate, auth.LockUpdate)
+		}
 		if errors.Is(err, auth.ErrSessionUnavailable) {
 			return ErrForbidden
 		}
 		if err != nil {
 			return err
 		}
-		return authorizeInstallForActor(ctx, tx, resolvedActor, item, selectedRevision, enrolment)
+		return authorizeInstallForActor(ctx, tx, resolvedActor, session.SelectedGrant != nil, item, selectedRevision, enrolment)
 	}
 	return s.apps.CreateCatalogueSelectionTx(ctx, tx, session, enrolment, item, revision, key, authorize, func() (appinstall.CatalogueSelection, error) {
 		now, err := storepkg.DatabaseNow(ctx, tx)
@@ -75,11 +80,11 @@ func (s *Service) installOnMacTx(ctx context.Context, tx pgx.Tx, session auth.Se
 		if err != nil || scripts.device == uuid.Nil {
 			return selected, err
 		}
-		person, err := browserActor(session)
+		person, err := packageActor(session)
 		if err != nil {
 			return appinstall.CatalogueSelection{}, err
 		}
-		asked := macRequest{id: uuid.New(), item: item, revision: resolved, enrolment: enrolment, generation: generation, user: hostedUUID(person.user), agentUse: agentUseOf(session)}
+		asked := macRequest{id: uuid.New(), item: item, revision: resolved, enrolment: enrolment, generation: generation, user: hostedUUID(person.user), agentUse: hostedUUID(session.TokenUseID().UUID)}
 		if scripts.pre == nil {
 			selected.Sent = func(delivery appinstall.Delivery) error {
 				if asked.id, err = canonicalid.Read(delivery.ID); err != nil {
@@ -107,6 +112,9 @@ func (s *Service) installOnMacTx(ctx context.Context, tx pgx.Tx, session auth.Se
 func (s *Service) InstallOnMacs(ctx context.Context, session auth.Session, enrolments []uuid.UUID, item, revision uuid.UUID, key string) ([]appinstall.Delivery, error) {
 	if !s.deliveryEnabled() {
 		return nil, ErrDeliveryUnavailable
+	}
+	if session.SelectedGrant != nil {
+		return nil, ErrForbidden
 	}
 	if item == uuid.Nil || len(enrolments) == 0 || slices.Contains(enrolments, uuid.Nil) || !appinstall.ValidIdempotencyKey(key) {
 		return nil, ErrInvalid

@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue/observation"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
@@ -42,6 +43,19 @@ func (sc catalogueScope) tokenGroupsArg() any {
 	return sc.actor.TokenGroups
 }
 
+// packageActor accepts token identity only on the selected read and install
+// paths. It supplies attribution, not authority: resolve the exact use in tx.
+func packageActor(session auth.Session) (actor, error) {
+	if grant := session.SelectedGrant; grant != nil {
+		user, err := canonicalid.Read(session.UserID)
+		if err != nil || session.AgentGrant != nil || session.ReadGrant != nil || session.ID != "" || session.Scope != "" {
+			return actor{}, ErrForbidden
+		}
+		return actor{user: user, token: grant.TokenID}, nil
+	}
+	return browserActor(session)
+}
+
 // resolveScope resolves the live actor and qualifying role assignments for op
 // inside tx, and queries DB-backed auth.AccessRestricted so limited access is
 // never inferred from in-memory flags.
@@ -63,7 +77,17 @@ func (a actor) resolveScope(ctx context.Context, tx pgx.Tx, session auth.Session
 			return time.Time{}, catalogueScope{}, err
 		}
 	}
-	resolved, err := auth.ResolveActorForSession(ctx, tx, session, now, primary, mode)
+	var resolved auth.Actor
+	if session.SelectedGrant != nil {
+		switch op.Key {
+		case opCatalogueList.Key, opCatalogueItem.Key, opCatalogueStatus.Key:
+			resolved, err = auth.ResolveSelectedActor(ctx, tx, session, "packages:read")
+		default:
+			return time.Time{}, catalogueScope{}, ErrForbidden
+		}
+	} else {
+		resolved, err = auth.ResolveActorForSession(ctx, tx, session, now, primary, mode)
+	}
 	if errors.Is(err, auth.ErrSessionUnavailable) {
 		return time.Time{}, catalogueScope{}, ErrForbidden
 	}
@@ -74,6 +98,9 @@ func (a actor) resolveScope(ctx context.Context, tx pgx.Tx, session auth.Session
 	if err != nil {
 		return time.Time{}, catalogueScope{}, err
 	}
+	// A selected token never gets the management view with drafts, even
+	// when its device scope is the fleet.
+	sc.restricted = sc.restricted || session.SelectedGrant != nil
 	return now, sc, nil
 }
 
@@ -158,7 +185,8 @@ func approvedOfferCoversSQL(enrolmentExpr string) string {
 // the active revision shown in an otherwise visible fixed-version item.
 func visibleRevisionSQL() string {
 	return `(
-	 EXISTS (SELECT 1 FROM public.mdm_package_catalogue_assignments a
+	 (r.approved_at IS NOT NULL AND r.retired_at IS NULL AND EXISTS (SELECT FROM scope_rows WHERE fleet))
+	 OR EXISTS (SELECT 1 FROM public.mdm_package_catalogue_assignments a
 	   JOIN visible_enrolments ve ON true
 	   WHERE COALESCE(a.revision_id, i.active_revision_id) = r.id AND ` + approvedAssignmentCoversSQL("ve.enrolment_id") + `)
 	 OR EXISTS (SELECT 1 FROM public.mdm_self_service_offers o
@@ -167,9 +195,13 @@ func visibleRevisionSQL() string {
 	)`
 }
 
-// itemVisibleToScope reports whether itemID is a non-retired, non-definitions
-// catalogue item with at least one live approved assignment or live approved
-// offer covering at least one enrolment visible under sc.
+// Fleet-scoped selected readers can see all approved items. Group-scoped
+// readers additionally need an assignment or offer for a visible enrolment.
+func visibleItemSQL() string {
+	return `EXISTS (SELECT FROM public.mdm_package_catalogue_revisions r
+ WHERE r.item_id=i.id AND ` + visibleRevisionSQL() + `)`
+}
+
 func itemVisibleToScope(ctx context.Context, tx pgx.Tx, sc catalogueScope, itemID uuid.UUID) (bool, error) {
 	if !sc.restricted {
 		return true, nil
@@ -179,18 +211,7 @@ func itemVisibleToScope(ctx context.Context, tx pgx.Tx, sc catalogueScope, itemI
 SELECT EXISTS (
 	SELECT 1 FROM public.mdm_package_catalogue_items i
 	WHERE i.id = $4 AND i.delivery_route <> 'definitions' AND i.retired_at IS NULL
-	  AND (
-		EXISTS (
-			SELECT 1 FROM public.mdm_package_catalogue_assignments a
-			JOIN visible_enrolments ve ON true
-			WHERE `+approvedAssignmentCoversSQL("ve.enrolment_id")+`
-		)
-		OR EXISTS (
-			SELECT 1 FROM public.mdm_self_service_offers o
-			JOIN visible_enrolments ve ON true
-			WHERE `+approvedOfferCoversSQL("ve.enrolment_id")+`
-		)
-	  )
+	  AND `+visibleItemSQL()+`
 )`, sc.actor.Principal.UserID, sc.qualified, sc.tokenGroupsArg(), itemID).Scan(&visible)
 	return visible, err
 }
@@ -207,12 +228,12 @@ func enrolmentCoveredByItemOfferOrAssignment(ctx context.Context, tx pgx.Tx, ite
 
 // authorizeInstallForActor enforces the install scope rule for one or more
 // enrolments against resolved actor inside tx. Fleet-wide callers (Owner,
-// Admin, fleet-wide Operator) require only approval and install rights, with
+// Admin, fleet-wide Operator) without selected grants need only approval and install rights, with
 // no offer or assignment needed. Limited callers require a complete qualifying
 // install assignment covering every enrolment AND a live approved assignment or
 // offer for (itemID, resolvedRevision) covering every enrolment; a fleet-wide
 // read assignment alone cannot satisfy or widen a limited install assignment.
-func authorizeInstallForActor(ctx context.Context, tx pgx.Tx, resolved auth.Actor, itemID, revisionID uuid.UUID, enrolments ...uuid.UUID) error {
+func authorizeInstallForActor(ctx context.Context, tx pgx.Tx, resolved auth.Actor, selected bool, itemID, revisionID uuid.UUID, enrolments ...uuid.UUID) error {
 	if len(enrolments) == 0 {
 		return ErrInvalid
 	}
@@ -220,6 +241,7 @@ func authorizeInstallForActor(ctx context.Context, tx pgx.Tx, resolved auth.Acto
 	if err != nil {
 		return err
 	}
+	sc.restricted = sc.restricted || selected
 	if !sc.restricted {
 		return nil
 	}

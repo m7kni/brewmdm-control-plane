@@ -96,5 +96,5 @@ func (s *Service) CheckHostedDeliveryForTest(ctx context.Context, tx pgx.Tx, id 
 // scope check so multi-assignment combinations (such as fleet-wide Auditor +
 // limited Operator) can be tested against the SQL access functions directly.
 func AuthorizeInstallForActorForTest(ctx context.Context, tx pgx.Tx, actor auth.Actor, itemID, revisionID uuid.UUID, enrolments ...uuid.UUID) error {
-	return authorizeInstallForActor(ctx, tx, actor, itemID, revisionID, enrolments...)
+	return authorizeInstallForActor(ctx, tx, actor, false, itemID, revisionID, enrolments...)
 }

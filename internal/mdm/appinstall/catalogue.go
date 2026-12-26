@@ -110,7 +110,7 @@ func (service *Service) CreateCatalogueSelectionTx(ctx context.Context, tx pgx.T
 				return err
 			}
 		} else {
-			if result, err = service.CreateCatalogueTx(ctx, tx, scope, session, selected.Input); err != nil {
+			if result, err = service.createCatalogueTx(ctx, tx, scope, session, selected.Input, false); err != nil {
 				return err
 			}
 			// Keep this link on the one-off writers only. Other catalogue producers
@@ -176,12 +176,18 @@ func linkOneOff(ctx context.Context, tx pgx.Tx, delivery string, item, revision 
 // has its issuing Owner's authority, rechecked here. The catalogue's attempt
 // numbering, not an Idempotency-Key, makes a reconciliation replay safe.
 func (service *Service) CreateCatalogueTx(ctx context.Context, tx pgx.Tx, scope *mdmboundary.TargetMutationScope, session auth.Session, input Input) (Delivery, error) {
+	if session.SelectedGrant != nil {
+		return Delivery{}, ErrForbidden
+	}
 	return service.createCatalogueTx(ctx, tx, scope, session, input, false)
 }
 
 // CreateAssignedCatalogueTx records the person who reconciled an existing
 // assignment on the receipt. The assignment owns the install command.
 func (service *Service) CreateAssignedCatalogueTx(ctx context.Context, tx pgx.Tx, scope *mdmboundary.TargetMutationScope, session auth.Session, input Input) (Delivery, error) {
+	if session.SelectedGrant != nil {
+		return Delivery{}, ErrForbidden
+	}
 	return service.createCatalogueTx(ctx, tx, scope, session, input, true)
 }
 
