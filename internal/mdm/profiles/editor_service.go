@@ -213,7 +213,7 @@ func (service *Service) SavePPPCEditor(ctx context.Context, session auth.Session
 		if err != nil {
 			return PPPCEditorSaveResponse{}, ErrInvalidDelivery
 		}
-		existing, err := store.loadEditorDocument(ctx, readSession, parsed)
+		existing, err := store.loadEditorDocumentByKind(ctx, readSession, parsed, "pppc", true)
 		if err != nil {
 			return PPPCEditorSaveResponse{}, err
 		}
@@ -289,7 +289,7 @@ func (service *Service) GetPPPCEditor(ctx context.Context, session auth.Session,
 	if !ok {
 		return PPPCEditorDocument{}, ErrInvalidDelivery
 	}
-	return store.loadEditorDocument(ctx, session, parsed)
+	return store.loadEditorDocumentByKind(ctx, session, parsed, "pppc", false)
 }
 
 func (store *PostgresStore) editorTarget(ctx context.Context, session auth.Session, enrolmentID string) (schema.Target, error) {
@@ -372,11 +372,7 @@ WHERE document.id=$1 FOR UPDATE OF document`, documentID).Scan(&persistedEnrolme
 	return PPPCEditorDocument{ID: documentID.String(), RevisionID: revisionID.String(), ProfileID: profileID.String(), EnrolmentID: request.EnrolmentID, ProfileIdentifier: request.ProfileIdentifier, ProfileUUID: profileUUID.String(), PayloadUUID: payloadUUID.String(), DisplayName: request.DisplayName, Payload: append(json.RawMessage(nil), canonical...)}, nil
 }
 
-func (store *PostgresStore) loadEditorDocument(ctx context.Context, session auth.Session, documentID uuid.UUID) (PPPCEditorDocument, error) {
-	return store.loadEditorDocumentByKind(ctx, session, documentID, "pppc")
-}
-
-func (store *PostgresStore) loadEditorDocumentByKind(ctx context.Context, session auth.Session, documentID uuid.UUID, editorKind string) (PPPCEditorDocument, error) {
+func (store *PostgresStore) loadEditorDocumentByKind(ctx context.Context, session auth.Session, documentID uuid.UUID, editorKind string, forEdit bool) (PPPCEditorDocument, error) {
 	var result PPPCEditorDocument
 	err := storepkg.WithTx(ctx, store.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 		actor, qualified, restricted, err := requireEditorSchemaReadTx(ctx, tx, session)
@@ -385,7 +381,8 @@ func (store *PostgresStore) loadEditorDocumentByKind(ctx context.Context, sessio
 		}
 		var id, revisionID, profileID, enrolmentID, profileUUID, payloadUUID pgtype.UUID
 		var payload []byte
-		err = tx.QueryRow(ctx, `SELECT document.id,revision.id,revision.profile_id,document.enrolment_id,document.profile_identifier,document.profile_uuid,document.payload_uuid,profile.display_name,revision.canonical_payload FROM mdm_profile_documents document JOIN mdm_profile_document_revisions revision ON revision.id=document.current_revision_id JOIN mdm_profiles profile ON profile.id=revision.profile_id WHERE document.id=$1 AND document.editor_kind=$2`, documentID, editorKind).Scan(&id, &revisionID, &profileID, &enrolmentID, &result.ProfileIdentifier, &profileUUID, &payloadUUID, &result.DisplayName, &payload)
+		var kind string
+		err = tx.QueryRow(ctx, `SELECT document.id,revision.id,revision.profile_id,document.enrolment_id,document.profile_identifier,document.profile_uuid,document.payload_uuid,profile.display_name,revision.canonical_payload,document.editor_kind FROM mdm_profile_documents document JOIN mdm_profile_document_revisions revision ON revision.id=document.current_revision_id JOIN mdm_profiles profile ON profile.id=revision.profile_id WHERE document.id=$1`, documentID).Scan(&id, &revisionID, &profileID, &enrolmentID, &result.ProfileIdentifier, &profileUUID, &payloadUUID, &result.DisplayName, &payload, &kind)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -400,6 +397,14 @@ func (store *PostgresStore) loadEditorDocumentByKind(ctx context.Context, sessio
 			if !visible {
 				return ErrNotFound
 			}
+		}
+		// Only a visible document can conflict with a different editor's
+		// save. A GET must never return another editor's document.
+		if kind != editorKind {
+			if forEdit {
+				return ErrConflict
+			}
+			return ErrNotFound
 		}
 		result.ID = fromPGUUID(id).String()
 		result.RevisionID = fromPGUUID(revisionID).String()
@@ -430,5 +435,8 @@ func (store *PostgresStore) loadEditorDocumentByKind(ctx context.Context, sessio
 		}
 		return rows.Err()
 	})
-	return result, err
+	if err != nil {
+		return PPPCEditorDocument{}, err
+	}
+	return result, nil
 }

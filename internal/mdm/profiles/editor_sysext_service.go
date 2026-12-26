@@ -46,7 +46,7 @@ func (service *Service) SaveSystemExtensionsEditor(ctx context.Context, session 
 		if err != nil {
 			return SystemExtensionsEditorSaveResponse{}, err
 		}
-		existing, err := store.loadSystemExtensionsEditorDocument(ctx, reader, mustUUID(request.DocumentID))
+		existing, err := store.loadEditorDocumentByKind(ctx, reader, mustUUID(request.DocumentID), "sysext", true)
 		if err != nil {
 			return SystemExtensionsEditorSaveResponse{}, err
 		}
@@ -96,11 +96,7 @@ func (service *Service) GetSystemExtensionsEditor(ctx context.Context, session a
 	if !ok || !canonicalUUID(documentID) {
 		return SystemExtensionsEditorDocument{}, ErrInvalidDelivery
 	}
-	return store.loadSystemExtensionsEditorDocument(ctx, session, mustUUID(documentID))
-}
-
-func (store *PostgresStore) loadSystemExtensionsEditorDocument(ctx context.Context, session auth.Session, id uuid.UUID) (SystemExtensionsEditorDocument, error) {
-	document, err := store.loadEditorDocumentByKind(ctx, session, id, "sysext")
+	document, err := store.loadEditorDocumentByKind(ctx, session, mustUUID(documentID), "sysext", false)
 	return SystemExtensionsEditorDocument(document), err
 }
 

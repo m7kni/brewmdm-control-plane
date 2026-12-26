@@ -1922,7 +1922,16 @@ func requireLayerScopeTx(ctx context.Context, tx pgx.Tx, session auth.Session, s
 	case "device":
 		return require(devicescope.Target{Kind: devicescope.TargetEnrolment, ID: enrolmentID})
 	case "group":
-		return require(devicescope.Target{Kind: devicescope.TargetGroup, ID: groupID})
+		err := require(devicescope.Target{Kind: devicescope.TargetGroup, ID: groupID})
+		if !errors.Is(err, ErrForbidden) {
+			return err
+		}
+		// Group admission also checks that the group still exists. Only a
+		// fleet-wide author may distinguish a missing group from a refusal.
+		if err := require(); err != nil {
+			return err
+		}
+		return ErrConflict
 	case "all-devices":
 		// Exclusions narrow delivery, not authority. First require one fleet
 		// assignment covering the complete operation, then check the groups.
@@ -1933,7 +1942,13 @@ func requireLayerScopeTx(ctx context.Context, tx pgx.Tx, session auth.Session, s
 		for i, excluded := range excludeGroupIDs {
 			targets[i] = devicescope.Target{Kind: devicescope.TargetGroup, ID: excluded}
 		}
-		return require(targets...)
+		err := require(targets...)
+		if errors.Is(err, ErrForbidden) {
+			// Fleet authority is already proved. A missing exclusion is a
+			// stale selector, just as in checkStandingExclusionGroups.
+			return ErrConflict
+		}
+		return err
 	default:
 		return ErrInvalid
 	}
