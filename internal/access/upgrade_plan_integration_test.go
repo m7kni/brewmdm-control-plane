@@ -193,6 +193,86 @@ func TestUpgradePlanReadAuthorityAndReadOnly(t *testing.T) {
 	}
 }
 
+func TestUpgradePlanRemovedPeopleRemainHistory(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	h := startAccessLifecycleCompleteSchema(t)
+	owner := seedLifecycleSession(ctx, t, h, authz.Owner)
+	local := seedLifecycleSession(ctx, t, h, authz.Admin)
+	directory := seedLifecycleSession(ctx, t, h, authz.Admin)
+	group := seedScopeGroup(ctx, t, h, owner.UserID)
+	seedDirectScopeRow(ctx, t, h, local.UserID, owner.UserID)
+	seedDirectScopeRow(ctx, t, h, directory.UserID, owner.UserID, group)
+	conn := seedSCIMMappingForUpgradeTest(ctx, t, h, owner.UserID, "former", "Former members", "admin")
+	if _, err := h.ApplicationPool().Exec(ctx, `UPDATE users SET role_source='scim' WHERE id=$1`, directory.UserID); err != nil {
+		t.Fatal(err)
+	}
+	seedSCIMMemberForUpgradeTest(ctx, t, h, conn, directory.UserID, "former-admin", "former@example.test", "former")
+	svc := NewService(h.ApplicationPool(), audit.NewPostgresAppender())
+	read := func() UpgradePlanView {
+		t.Helper()
+		view, err := svc.ReadUpgradePlan(ctx, owner)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return view
+	}
+	before := read()
+	for _, user := range []auth.Session{local, directory} {
+		if err := svc.Mutate(ctx, owner, user.UserID, Remove, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	plan := read()
+	if !plan.PlanRequired || !plan.ReadyToConfirm || len(plan.LimitedPeople) != 2 || len(plan.Blockers) != 0 || len(plan.Mappings) != 1 || plan.Mappings[0].NeedsDecision {
+		t.Fatalf("removed people must remain visible for confirmation without a live assignment or mapping decision: %+v", plan)
+	}
+	for _, p := range plan.LimitedPeople {
+		if !p.Removed || p.State != "disabled" || p.Role != "admin" || p.NeedsAdminResolution || p.CarryOverAutomatically || p.DirectoryAdminRestoreRisk || len(p.ResolutionPaths) != 0 || p.EmptyLimit != (p.UserID == local.UserID) {
+			t.Fatalf("unexpected history: %+v", p)
+		}
+		if _, err := svc.ReplaceLimitedAdmin(ctx, owner, ReplaceLimitedAdminRequest{ExpectedVersion: plan.Version, UserID: p.UserID}); !errors.Is(err, ErrUpgradePlanConflict) {
+			t.Fatalf("terminal replacement = %v", err)
+		}
+	}
+	if _, err := svc.ConfirmUpgradePlan(ctx, owner, ConfirmUpgradePlanRequest{ExpectedVersion: before.Version, Confirmed: true}); !errors.Is(err, ErrUpgradePlanStale) {
+		t.Fatalf("confirmation before removal = %v, want stale", err)
+	}
+	confirmed, err := svc.ConfirmUpgradePlan(ctx, owner, ConfirmUpgradePlanRequest{ExpectedVersion: plan.Version, Confirmed: true})
+	if err != nil || !confirmed.Confirmed || len(confirmed.LimitedPeople) != 2 {
+		t.Fatalf("confirm history: %+v, %v", confirmed, err)
+	}
+	var retained int
+	if err := h.ApplicationPool().QueryRow(ctx, `SELECT count(*) FROM access_before b JOIN users u ON b.user_id=u.id
+		WHERE u.removed_at IS NOT NULL AND u.state='disabled' AND b.role='admin' AND b.limited
+		AND ((u.id=$1 AND cardinality(b.groups)=0) OR (u.id=$2 AND b.role_source='scim' AND b.groups=ARRAY[$3::uuid]))`, local.UserID, directory.UserID, group).Scan(&retained); err != nil || retained != 2 {
+		t.Fatalf("retained terminal roles and scopes = %d, %v", retained, err)
+	}
+	// Removal alone does not change the legacy access_snapshot. A reviewed
+	// assignment becoming history must still invalidate a saved plan.
+	operator := seedLifecycleSession(ctx, t, h, authz.Operator)
+	seedDirectScopeRow(ctx, t, h, operator.UserID, owner.UserID, group)
+	if _, err := svc.ConfirmUpgradePlan(ctx, owner, ConfirmUpgradePlanRequest{ExpectedVersion: read().Version, Confirmed: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := svc.Mutate(ctx, owner, operator.UserID, Remove, ""); err != nil {
+		t.Fatal(err)
+	}
+	if drift := read(); drift.Confirmed || !drift.Drifted || !drift.ReadyToConfirm {
+		t.Fatalf("removal must require a fresh confirmation: %+v", drift)
+	}
+	// A disabled account can still return. Its assignment must not be archived.
+	disabled := seedLifecycleSession(ctx, t, h, authz.Admin)
+	seedDirectScopeRow(ctx, t, h, disabled.UserID, owner.UserID, group)
+	if err := svc.Mutate(ctx, owner, disabled.UserID, Disable, ""); err != nil {
+		t.Fatal(err)
+	}
+	blocked := read()
+	if blocked.ReadyToConfirm || len(blocked.Blockers) != 1 || blocked.Blockers[0].UserID == nil || *blocked.Blockers[0].UserID != disabled.UserID || blocked.Blockers[0].Code != "limited-admin" {
+		t.Fatalf("disabled Admin must still need resolution: %+v", blocked.Blockers)
+	}
+}
+
 func TestUpgradePlanLocalReplacementPreservesEmptyGroupSetAndHandlesConflicts(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
