@@ -248,7 +248,7 @@ func TestK1CohortAgentGrantDelegatesPreviewRoleAndUpdateLatestRoutes(t *testing.
 		t.Fatalf("admit withdrawal while issuer is Owner: %v", err)
 	}
 	actor := auth.Session{UserID: issuer.UserID, AgentGrant: &auth.AgentGrant{TokenID: uuid.MustParse(grant.Token.ID), UseID: admitted.UseID, Capability: authz.OperationsCreate}}
-	if tag, err := admin.Exec(ctx, `UPDATE users SET role='operator' WHERE id=$1 AND role='owner' AND state='active'`, issuer.UserID); err != nil || tag.RowsAffected() != 1 {
+	if tag, err := admin.Exec(ctx, `UPDATE access_assignments a SET role='operator' FROM users u WHERE a.user_id=u.id AND u.id=$1 AND a.role='owner' AND u.state='active'`, issuer.UserID); err != nil || tag.RowsAffected() != 1 {
 		t.Fatalf("demote withdrawal issuer: %v (%d rows)", err, tag.RowsAffected())
 	}
 	beforeDemoted := kit.snapshot(tables...)

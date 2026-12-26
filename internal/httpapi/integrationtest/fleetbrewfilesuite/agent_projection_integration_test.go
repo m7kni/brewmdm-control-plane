@@ -136,7 +136,7 @@ func TestAgentOptionalReadProjections(t *testing.T) {
 	role := uuid.New()
 	exec(`INSERT INTO custom_roles(id,name,revision,created_by_user_id,created_at,updated_by_user_id,updated_at) VALUES($1,'Overview only',1,$2,now(),$2,now())`, role, kit.owner.UserID)
 	exec(`INSERT INTO custom_role_capabilities(role_id,capability) VALUES($1,$2)`, role, authz.VulnerabilitiesRead)
-	exec(`UPDATE users SET role='custom',custom_role_id=$2 WHERE id=$1`, person.UserID, role)
+	exec(`UPDATE access_assignments SET role='custom',custom_role_id=$2 WHERE user_id=$1`, person.UserID, role)
 	for _, tc := range []struct {
 		name    string
 		ctx     context.Context

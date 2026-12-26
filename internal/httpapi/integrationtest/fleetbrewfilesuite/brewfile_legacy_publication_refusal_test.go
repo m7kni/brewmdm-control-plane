@@ -228,7 +228,7 @@ func TestBrewfileLegacyPublicationOwnershipAndCapabilityHTTP(t *testing.T) {
 	if response.Code != 409 || !strings.Contains(response.Body.String(), "code-owned") || x.witness() != before {
 		t.Fatalf("managed adoption=%d %s", response.Code, response.Body.String())
 	}
-	if _, err := x.f.h.MigrationPool().Exec(x.f.ctx, `UPDATE users SET role='auditor' WHERE id=$1`, x.f.owner.UserID); err != nil {
+	if _, err := x.f.h.MigrationPool().Exec(x.f.ctx, `UPDATE access_assignments SET role='auditor' WHERE user_id=$1`, x.f.owner.UserID); err != nil {
 		t.Fatal(err)
 	}
 	response = x.call(http.MethodPost, legacyAdoptionPath(id), body)

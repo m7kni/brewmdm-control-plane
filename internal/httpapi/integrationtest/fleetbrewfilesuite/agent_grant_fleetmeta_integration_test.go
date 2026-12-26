@@ -232,7 +232,8 @@ func fleetMetaPackage(kit *agentKit, s *fleetMetaServices, token string) string 
 func fleetMetaEmailIdentity(kit *agentKit) string {
 	kit.t.Helper()
 	id, person := uuid.NewString(), uuid.NewString()
-	fleetMetaExec(kit, `INSERT INTO users (id, role, state) VALUES ($1, 'auditor', 'active')`, person)
+	fleetMetaExec(kit, `WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'auditor',false FROM person`, person)
 	index := sha256.Sum256([]byte(id))
 	identity := testdb.EnsureIdentity(kit.ctx, kit.t, kit.pool, person)
 	fleetMetaExec(kit, `INSERT INTO user_email_identities (id, user_id, blind_index_version, blind_index, nonce, ciphertext, tag, state, source, oidc_identity_id, created_at) VALUES ($1, $2, 1, $3, $4, $5, $6, 'verified', 'oidc', $7, clock_timestamp())`,

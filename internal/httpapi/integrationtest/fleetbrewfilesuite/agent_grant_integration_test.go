@@ -60,7 +60,8 @@ func TestOIDCOwnerAgentCredentialIssuance(t *testing.T) {
 	h := startAPITokenHarness(t)
 	pool := h.ApplicationPool()
 	ownerID := uuid.New()
-	if _, err := pool.Exec(ctx, `INSERT INTO users(id,role) VALUES($1,'owner')`, ownerID); err != nil {
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id) VALUES($1) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, ownerID); err != nil {
 		t.Fatal(err)
 	}
 	identityID := testdb.EnsureIdentity(ctx, t, pool, ownerID)
@@ -651,7 +652,7 @@ func TestAgentGrantReadRenameAuditAndRevocation(t *testing.T) {
 		}
 		sql := "UPDATE users SET state='disabled' WHERE id=$1"
 		if state == "operator" {
-			sql = "UPDATE users SET role='operator' WHERE id=$1"
+			sql = "UPDATE access_assignments SET role='operator' WHERE user_id=$1"
 		}
 		if _, err := h.MigrationPool().Exec(ctx, sql, user.UserID); err != nil {
 			t.Fatal(err)

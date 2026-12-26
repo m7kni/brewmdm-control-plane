@@ -690,7 +690,7 @@ func TestFleetConfigApplyHTTPRevalidatesTokenAuthority(t *testing.T) {
 	refused("minted before gate", legacy.Secret, 403, nil)
 	demotedOwner := seedAPITokenBrowserSession(f.ctx, t, f.h, authz.Owner)
 	demoted := f.mint(demotedOwner, apitoken.FleetConfigApply)
-	if _, err := pool.Exec(f.ctx, `UPDATE users SET role='operator' WHERE id=$1`, demotedOwner.UserID); err != nil {
+	if _, err := pool.Exec(f.ctx, `UPDATE access_assignments SET role='operator' WHERE user_id=$1`, demotedOwner.UserID); err != nil {
 		t.Fatal(err)
 	}
 	refused("minter lost capability", demoted.Secret, 403, nil)

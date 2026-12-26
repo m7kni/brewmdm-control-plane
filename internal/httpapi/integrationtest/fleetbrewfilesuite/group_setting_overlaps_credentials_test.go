@@ -94,7 +94,7 @@ func TestGroupSettingOverlapsRefuseBearerCredentialsWithoutGroupAuthority(t *tes
 	}
 	// Issue #89 (07-credential-lifecycle.md): losing both Owner and Admin
 	// roles ends the agent grant.
-	if _, err := kit.h.MigrationPool().Exec(kit.ctx, `UPDATE users SET role='operator' WHERE id=$1`, kit.owner.UserID); err != nil {
+	if _, err := kit.h.MigrationPool().Exec(kit.ctx, `UPDATE access_assignments SET role='operator' WHERE user_id=$1`, kit.owner.UserID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := service.GroupOverlaps(ctx, agent, query); !errors.Is(err, layerread.ErrForbidden) {

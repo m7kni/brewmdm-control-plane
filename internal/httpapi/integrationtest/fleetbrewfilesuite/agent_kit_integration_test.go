@@ -203,7 +203,7 @@ func (kit *agentKit) revoke() {
 func (kit *agentKit) lostOwnerGrants() []apitoken.Minted {
 	kit.t.Helper()
 	var lost []apitoken.Minted
-	for _, loss := range []string{"UPDATE users SET state='disabled' WHERE id=$1", "UPDATE users SET role='operator' WHERE id=$1"} {
+	for _, loss := range []string{"UPDATE users SET state='disabled' WHERE id=$1", "UPDATE access_assignments SET role='operator' WHERE user_id=$1"} {
 		issuer := seedAPITokenBrowserSession(kit.ctx, kit.t, kit.h, authz.Owner)
 		minted := kit.mint(issuer)
 		if _, err := kit.h.MigrationPool().Exec(kit.ctx, loss, issuer.UserID); err != nil {

@@ -138,16 +138,18 @@ func TestAgentGrantBrewfileSearchAndSCIMConsoleRoutes(t *testing.T) {
 	}
 	kit.lastUse("GET /api/v1/scim/status")
 
-	previewResp := kit.bearer(kit.grant.Secret, http.MethodPost, "/api/v1/scim/group-mappings/preview", `{"externalGroupId":"ext-agent-group","role":"auditor"}`, "")
-	if previewResp.Code != http.StatusOK || !strings.Contains(previewResp.Body.String(), `"changes":[]`) {
-		t.Fatalf("scim/group-mappings/preview = %d %s, want 200", previewResp.Code, previewResp.Body)
-	}
-	kit.lastUse("POST /api/v1/scim/group-mappings/preview")
-
 	const mapping = "/api/v1/scim/group-mappings/ext-agent-group"
 	const operation = "PUT /api/v1/scim/group-mappings/{externalGroupId}"
+	const previewBody = `{"externalGroupId":"ext-agent-group","role":"auditor","scope":{"kind":"fleet"}}`
+	var preview struct{ Version string }
 	for _, outcome := range []string{"changed", "no-op"} {
-		put := kit.bearer(kit.grant.Secret, http.MethodPut, mapping, `{"role":"auditor"}`, "")
+		preview = struct{ Version string }{}
+		previewResp := kit.bearer(kit.grant.Secret, http.MethodPost, "/api/v1/scim/group-mappings/preview", previewBody, "")
+		if previewResp.Code != http.StatusOK || !strings.Contains(previewResp.Body.String(), `"changes":[]`) || json.Unmarshal(previewResp.Body.Bytes(), &preview) != nil || preview.Version == "" {
+			t.Fatalf("scim/group-mappings/preview = %d %s, want 200 with version", previewResp.Code, previewResp.Body)
+		}
+		kit.lastUse("POST /api/v1/scim/group-mappings/preview")
+		put := kit.bearer(kit.grant.Secret, http.MethodPut, mapping, `{"role":"auditor","scope":{"kind":"fleet"},"expectedVersion":"`+preview.Version+`"}`, "")
 		if put.Code != http.StatusNoContent {
 			t.Fatalf("set mapping = %d %s, want 204", put.Code, put.Body)
 		}
@@ -159,7 +161,7 @@ func TestAgentGrantBrewfileSearchAndSCIMConsoleRoutes(t *testing.T) {
 		if err := kit.pool.QueryRow(kit.ctx, `SELECT EXISTS (
 			SELECT FROM scim_provisioning_audit_events e JOIN scim_group_role_mappings m ON m.external_group_id=e.subject_id
 			WHERE e.operation='mapping.set' AND e.subject_id='ext-agent-group' AND e.actor_kind='api-token'
-			AND e.actor_id=$1 AND e.outcome=$2 AND m.configured_by_user_id=$3 AND m.role='auditor')`,
+			AND e.actor_id=$1 AND e.outcome=$2 AND m.configured_by_user_id=$3 AND m.role='auditor' AND NOT m.limited)`,
 			kit.grant.Token.ID, outcome, kit.owner.UserID).Scan(&recorded); err != nil || !recorded {
 			t.Fatalf("mapping ledger %s, recorded=%v: %v", outcome, recorded, err)
 		}
@@ -176,8 +178,8 @@ func TestAgentGrantBrewfileSearchAndSCIMConsoleRoutes(t *testing.T) {
 		for _, tc := range []struct{ method, path, body string }{
 			{http.MethodGet, "/api/v1/brewfiles/search?search=AlphaAgent", ""},
 			{http.MethodGet, "/api/v1/scim/status", ""},
-			{http.MethodPut, mapping, `{"role":"admin"}`},
-			{http.MethodPost, "/api/v1/scim/group-mappings/preview", `{"externalGroupId":"ext-agent-group","role":"auditor"}`},
+			{http.MethodPut, mapping, `{"role":"admin","scope":{"kind":"fleet"},"expectedVersion":"` + preview.Version + `"}`},
+			{http.MethodPost, "/api/v1/scim/group-mappings/preview", previewBody},
 		} {
 			if w := kit.bearer(lost.Secret, tc.method, tc.path, tc.body, ""); w.Code != http.StatusForbidden && w.Code != http.StatusUnauthorized {
 				t.Fatalf("%s %s with lost owner = %d %s, want 403 or 401", tc.method, tc.path, w.Code, w.Body)
