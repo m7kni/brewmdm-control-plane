@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.1.5](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.4...v0.1.5) (2026-12-26)
+
+
+### Features
+
+* **access:** show Owners the proposed access changes before upgrade ([#201](https://github.com/m7kni/brewmdm-control-plane/issues/201)) ([49d3de9](https://github.com/m7kni/brewmdm-control-plane/commit/49d3de9a71beca2fe30b8209377652d7e7d1aa22))
+* **authz:** delegate script, software and device permissions through custom roles ([#184](https://github.com/m7kni/brewmdm-control-plane/issues/184)) ([cdf6325](https://github.com/m7kni/brewmdm-control-plane/commit/cdf63258085b67e88c60375374267ff77fa91276))
+* **dashboard:** show pending approvals and halted remediation ([#195](https://github.com/m7kni/brewmdm-control-plane/issues/195)) ([c71c041](https://github.com/m7kni/brewmdm-control-plane/commit/c71c0410c1686a3fcb2ff567bf01307a9b03b8af))
+* **delivery:** recheck authority before handing off device work ([#197](https://github.com/m7kni/brewmdm-control-plane/issues/197)) ([2746f06](https://github.com/m7kni/brewmdm-control-plane/commit/2746f06fefb7bb859f39a5f9a08e2114e7bbe560))
+* **packages:** restrict scoped installs to assignments and offers ([#222](https://github.com/m7kni/brewmdm-control-plane/issues/222)) ([6a6d742](https://github.com/m7kni/brewmdm-control-plane/commit/6a6d74204f6bda6a53759f22a9cd9904311cb063))
+* **profiles:** support Operator edits and scoped reads ([#199](https://github.com/m7kni/brewmdm-control-plane/issues/199)) ([c6a0ff9](https://github.com/m7kni/brewmdm-control-plane/commit/c6a0ff9cb042c6718b89ee5058c60f1b93a7d4b4))
+* **reports:** limit reports and saved exports to authorised devices ([#208](https://github.com/m7kni/brewmdm-control-plane/issues/208)) ([dce0358](https://github.com/m7kni/brewmdm-control-plane/commit/dce03581d298266db0c3b7eacc324216e97492a1))
+* **scripts:** run approved revisions on devices in scope ([#221](https://github.com/m7kni/brewmdm-control-plane/issues/221)) ([4b870bb](https://github.com/m7kni/brewmdm-control-plane/commit/4b870bb8da37da39cd97abd31f39f49178711ab6))
+
+
+### Bug Fixes
+
+* **api:** describe agent credentials using the eligible presets ([#200](https://github.com/m7kni/brewmdm-control-plane/issues/200)) ([6d1c725](https://github.com/m7kni/brewmdm-control-plane/commit/6d1c725545d7341768baf2c0fdfc10316110a4aa))
+* **catalogue:** keep self-service search cursors bounded ([#193](https://github.com/m7kni/brewmdm-control-plane/issues/193)) ([5f9a768](https://github.com/m7kni/brewmdm-control-plane/commit/5f9a768324f05217eb3155a2aa4d15858564b01e))
+* **profiles:** remove the ineffective reinstall choice for new copies ([#217](https://github.com/m7kni/brewmdm-control-plane/issues/217)) ([0f990e0](https://github.com/m7kni/brewmdm-control-plane/commit/0f990e0075de36d0fc96aa96a674edbc083b2ae7))
+* **tokens:** follow the current group scope of an agent issuer ([#198](https://github.com/m7kni/brewmdm-control-plane/issues/198)) ([8f740bf](https://github.com/m7kni/brewmdm-control-plane/commit/8f740bff139795045abb8d79899af80b90f96ed6))
+
+
+### Performance Improvements
+
+* **adesync:** batch device writes under the sync gate ([#191](https://github.com/m7kni/brewmdm-control-plane/issues/191)) ([027027d](https://github.com/m7kni/brewmdm-control-plane/commit/027027da9a6538ffe4c2dc6f6e84e03edb8b0e43))
+* **mdm:** batch iOS eligibility reads for enforce-latest ([#192](https://github.com/m7kni/brewmdm-control-plane/issues/192)) ([28473c4](https://github.com/m7kni/brewmdm-control-plane/commit/28473c44dbb68f7db2077eeb59635b6bc7f605bb))
+* **mdm:** read only the enrolment identity for bulk checks ([#206](https://github.com/m7kni/brewmdm-control-plane/issues/206)) ([f10b5a5](https://github.com/m7kni/brewmdm-control-plane/commit/f10b5a56d64e9dc23f324003fe896b298704d1a6))
+* **profiles:** batch eligibility reads for audience previews ([#212](https://github.com/m7kni/brewmdm-control-plane/issues/212)) ([63f4202](https://github.com/m7kni/brewmdm-control-plane/commit/63f4202d6f501333ba4da0c9c9207bf1e62d2ad8))
+
 ## [0.1.4](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.3...v0.1.4) (2026-12-26)
 
 
