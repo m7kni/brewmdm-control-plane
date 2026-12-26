@@ -44,7 +44,7 @@ type freshnessErrorRow struct{ err error }
 
 func (row freshnessErrorRow) Scan(...any) error { return row.err }
 
-const freshnessPrincipalStatement = `SELECT user_record.role, session.idle_expires_at`
+const freshnessPrincipalStatement = `session.idle_expires_at, session.absolute_expires_at, session.created_at, session.last_seen_at`
 
 type freshnessFixture struct {
 	harness *testdb.Harness

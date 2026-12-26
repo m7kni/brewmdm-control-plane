@@ -910,20 +910,31 @@ func (tx *freshOwnerProbeTx) QueryRow(_ context.Context, query string, args ...a
 			return freshOwnerProbeRow{scan: func(...any) error { return errors.New("session argument type or value mismatch") }}
 		}
 	}
-	if strings.Contains(query, "SELECT user_record.role, session.idle_expires_at, session.absolute_expires_at") {
+	if strings.Contains(query, "SELECT a.id, a.role, a.limited, a.custom_role_id,") &&
+		strings.Contains(query, "session.idle_expires_at, session.absolute_expires_at") {
 		return freshOwnerProbeRow{scan: func(dest ...any) error {
-			if len(args) != 2 || len(dest) != 5 {
+			if len(args) != 2 || len(dest) != 11 {
 				return errors.New("principal argument or destination count mismatch")
 			}
-			role, roleOK := dest[0].(*authz.Role)
-			idle, idleOK := dest[1].(*pgtype.Timestamptz)
-			absolute, absoluteOK := dest[2].(*pgtype.Timestamptz)
-			createdAt, createdOK := dest[3].(*pgtype.Timestamptz)
-			lastSeenAt, lastSeenOK := dest[4].(*pgtype.Timestamptz)
-			if !roleOK || !idleOK || !absoluteOK || !createdOK || !lastSeenOK {
+			assignment, assignmentOK := dest[0].(*uuid.UUID)
+			role, roleOK := dest[1].(*authz.Role)
+			limited, limitedOK := dest[2].(*bool)
+			customID, customOK := dest[3].(*uuid.NullUUID)
+			revision, revisionOK := dest[4].(*int64)
+			retired, retiredOK := dest[5].(*bool)
+			capabilities, capabilitiesOK := dest[6].(*[]string)
+			if !assignmentOK || !roleOK || !limitedOK || !customOK || !revisionOK || !retiredOK || !capabilitiesOK {
+				return errors.New("assignment destination type mismatch")
+			}
+			idle, idleOK := dest[7].(*pgtype.Timestamptz)
+			absolute, absoluteOK := dest[8].(*pgtype.Timestamptz)
+			createdAt, createdOK := dest[9].(*pgtype.Timestamptz)
+			lastSeenAt, lastSeenOK := dest[10].(*pgtype.Timestamptz)
+			if !idleOK || !absoluteOK || !createdOK || !lastSeenOK {
 				return errors.New("principal destination type mismatch")
 			}
-			*role = authz.Owner
+			*assignment, *role, *limited = uuid.New(), authz.Owner, false
+			*customID, *revision, *retired, *capabilities = uuid.NullUUID{}, 0, false, []string{}
 			end := tx.databaseNow.Add(time.Hour)
 			if tx.ended {
 				end = tx.databaseNow
