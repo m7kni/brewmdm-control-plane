@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/fstest"
 )
 
 // Issue #84 AC6: every use of software.manage across handlers, services,
@@ -21,8 +22,9 @@ import (
 type softwareManageClass string
 
 const (
-	softwareDelegable softwareManageClass = "delegable"
-	softwareReserved  softwareManageClass = "reserved"
+	softwareDelegable  softwareManageClass = "delegable"
+	softwareReserved   softwareManageClass = "reserved"
+	scheduledStageFile                     = "internal/mdm/pkgcatalogue/scheduled_stage.go"
 )
 
 type softwareManageSite struct {
@@ -58,7 +60,7 @@ var softwareManageCodeInventory = []softwareManageSite{
 	{"internal/mdm/pkgcatalogue/service.go", "actor.requireSoftware", 1, softwareDelegable, "shared catalogue management authority helper (intake, definitions, release source, revisions, approval, promotion, uninstall)"},
 	{"internal/mdm/pkgcatalogue/service.go", "actor.requireCapability", 1, softwareDelegable, "fleet-wide session enforcement whenever software.manage or scripts.manage is required"},
 	{"internal/mdm/pkgcatalogue/scripts.go", "Service.SetItemScripts", 1, softwareDelegable, "package script attachment requires fleet-wide software.manage and scripts.manage together"},
-	{"internal/mdm/pkgcatalogue/scheduled_stage.go", "actor.lockAdmission", 1, softwareReserved, "scheduled staging requires the consenting active Owner with fleet-wide software.manage"},
+	{scheduledStageFile, "actor.lockAdmission", 1, softwareReserved, "scheduled staging requires the consenting active Owner with fleet-wide software.manage"},
 	{"internal/mdm/pkgcatalogue/curated_policy.go", "actor.requireAdvancement", 2, softwareDelegable, "fresh fleet-wide software.manage for automatic advancement under approved curated policy"},
 	{"internal/mdm/pkgcatalogue/mac_request.go", "macRequest.checkDelivery", 1, softwareDelegable, "deferred package uninstall handoff fleet-wide software.manage recheck via auth.CheckDeliveryWith"},
 
@@ -115,6 +117,7 @@ func TestSoftwareManageDelegationIsClassified(t *testing.T) {
 	t.Parallel()
 	repo := openRepository(t)
 
+	checkScheduledStageGuard(t, repo)
 	codeFindings, routeFindings := scanSoftwareManageUses(t, repo)
 	if problems := compareSoftwareManageCode(codeFindings, softwareManageCodeInventory); len(problems) > 0 {
 		t.Fatalf("unclassified or mismatched software.manage code uses (issue #84 AC6):\n%s", strings.Join(problems, "\n"))
@@ -139,6 +142,34 @@ func TestSoftwareManageDelegationIsClassified(t *testing.T) {
 	}
 	if problems := compareSoftwareManageRoutes(weakened, softwareManageRouteInventory); len(problems) == 0 {
 		t.Fatal("guard did not report a reserved route missing AdministrativePresets")
+	}
+}
+
+// Mutate only the authority decision. Each variant must still be counted as
+// one reserved use, but the guard must reject it even with a session decoy.
+func checkScheduledStageGuard(t *testing.T, repo fs.FS) {
+	t.Helper()
+	source, err := fs.ReadFile(repo, scheduledStageFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, change := range []struct{ from, to string }{
+		{"who.user, auth.LockShare", "who.user, auth.LockNone"},
+		{"authz.StructuralOwnerPresets()", "authz.AdministrativePresets()"},
+		{"(), All: []authz.Capability", "()}, {All: []authz.Capability"},
+		{"decision.Result != auth.Permit", "decision.Result == auth.Permit"},
+	} {
+		changed := strings.Replace(string(source), change.from, change.to, 1)
+		if changed == string(source) {
+			t.Fatalf("scheduled guard control did not change %q", change.from)
+		}
+		changed = strings.Replace(changed, "now, err := who.requireSoftware", "_ = auth.RequireFleetAdministrativeCapability\nnow, err := who.requireSoftware", 1)
+		findings, _ := scanSoftwareManageUses(t, fstest.MapFS{
+			"cmd": {Mode: fs.ModeDir}, scheduledStageFile: {Data: []byte(changed)},
+		})
+		if len(findings) != 1 || findings[0].scope != "actor.lockAdmission" || findings[0].hasAdminPresetGuard {
+			t.Errorf("scheduled guard with %q: got %+v, want one unguarded use", change.to, findings)
+		}
 	}
 }
 
