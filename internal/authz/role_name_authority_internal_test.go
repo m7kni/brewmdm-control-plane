@@ -212,6 +212,7 @@ var roleNameAllowlist = []roleNameSite{
 	{"db/queries/auth/browser_sessions.sql", "ListAccessUsers", 4, reasonProjection + " (People sort key)"},
 	{"db/queries/auth/browser_sessions.sql", "ListAccessUsersBefore", 4, reasonProjection + " (People sort key)"},
 	{"db/queries/auth/browser_sessions.sql", "ListAccessUsersForConsole", 4, reasonProjection + " (People sort key)"},
+	{"internal/dbquery/queries_generated.go", "<package>", 12, reasonProjection + " (generated query inventory mirroring the three People sort-key queries in db/queries/auth/browser_sessions.sql)"},
 	{"internal/auth/fresh_authority.go", "requireOIDCOwnerSession", 1, "structural Owner under OIDC session authority (#1668), the replacement of the native Owner check"},
 	{"internal/auth/owner_invariant.go", "CountActiveOwners", 1, reasonInvariant},
 	{"internal/auth/owner_session.go", "RequireOwnerSession", 1, reasonOwnerSession},

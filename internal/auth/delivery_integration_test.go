@@ -313,10 +313,11 @@ func TestCheckDeliveryContentionNeighbourRetryExpiryAndAudit(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// A stored role set that this binary cannot interpret must not supply
-	// either the assignment or the coverage for a pending personal request.
+	// A stored role set that this binary cannot interpret (mixed directory and
+	// non-directory sources, or no assignments) must not supply either the
+	// assignment or the coverage for a pending personal request.
 	for _, change := range []string{
-		`INSERT INTO access_assignments(user_id,role,limited) VALUES($1,'auditor',false)`,
+		`INSERT INTO access_assignments(user_id,role,role_source,limited) VALUES($1,'auditor','scim',false)`,
 		`DELETE FROM access_assignments WHERE user_id=$1`,
 	} {
 		mustExec(ctx, t, pool, change, operatorB)
@@ -327,7 +328,7 @@ func TestCheckDeliveryContentionNeighbourRetryExpiryAndAudit(t *testing.T) {
 		got, err := CheckDelivery(ctx, endedTx, pendingB, time.Now().Add(time.Second))
 		_ = endedTx.Rollback(ctx)
 		if err != nil || got.Result != Close || got.Reason != string(audit.AccessDeliveryRequesterEnded) || got.Evidence.Assignment.Valid {
-			t.Fatalf("request without exactly one assignment = %+v, %v", got, err)
+			t.Fatalf("request with invalid assignment set = %+v, %v", got, err)
 		}
 	}
 

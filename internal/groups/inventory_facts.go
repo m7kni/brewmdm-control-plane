@@ -618,12 +618,7 @@ func ruleReader(ctx context.Context, tx pgx.Tx, actor auth.Session, now time.Tim
 		return nil, ErrUnavailable
 	}
 	return func(rights ...authz.Capability) bool {
-		for _, a := range resolved.Principal.Assignments {
-			if a.ID != uuid.Nil && !a.Limited && a.Capabilities.HasAll(rights...) {
-				return true
-			}
-		}
-		return false
+		return resolved.Principal.HasCompleteCapability(rights...)
 	}, nil
 }
 

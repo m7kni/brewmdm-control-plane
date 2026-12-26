@@ -209,15 +209,22 @@ func TestSCIMCreateRacesALocalDisable(t *testing.T) {
 		}
 		h.refused("a disabled user", subject)
 	}
-	// Lifecycle has the same ceiling as assignment changes. Once adopted,
-	// only the directory may disable the person. Adoption without a mapped
-	// group must already have withdrawn all access before that disable.
+	// Lifecycle has the same ceiling as assignment changes. Once linked,
+	// only the directory may disable the person. Linking keeps explicit local
+	// authority intact until a versioned mapping write adopts it (#91 AC2),
+	// and directory deactivation still disables the person and ends sessions.
 	wantAdopted := func(h *directoryHarness, user uuid.UUID, subject string, usersBefore int, created scim.User) {
 		h.t.Helper()
-		if h.wantOneDirectoryActor(subject, usersBefore) != user || h.count(`SELECT count(*) FROM users WHERE id=$1 AND state='active'`, user) != 1 {
-			h.t.Fatal("SCIM did not adopt the active assigned user")
+		if h.count(`SELECT count(*) FROM users`) != usersBefore+1 ||
+			h.count(`SELECT count(*) FROM oidc_identities WHERE subject = $1`, subject) != 1 ||
+			h.count(`SELECT count(*) FROM scim_identities WHERE external_id = $1 AND user_id = $2 AND active`, subject, user) != 1 ||
+			h.count(`SELECT count(*) FROM users WHERE id = $1 AND state = 'active'`, user) != 1 {
+			h.t.Fatal("SCIM did not link the active assigned user")
 		}
-		h.refused("a directory user without a mapping", subject)
+		id, role, source := h.userFor(subject)
+		if id != user || role != string(authz.Operator) || source != "local" {
+			h.t.Fatalf("linked actor = %s role %q source %q, want user %s local operator awaiting adoption", id, role, source, user)
+		}
 		if err := h.scim.DeactivateUser(h.ctx, h.actor, created.ID); err != nil {
 			h.t.Fatalf("directory disable: %v", err)
 		}

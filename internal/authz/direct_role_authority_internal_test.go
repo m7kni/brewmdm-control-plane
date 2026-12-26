@@ -8,9 +8,7 @@ import (
 
 // Only the exact structural boundaries below still combine their role-name
 // predicate with the preset matrix. No file-wide or seven-site exceptions.
-var retainedDirectRoleAuthority = []roleNameSite{
-	{"internal/policy/fleet_apply.go", "lockFleetApplyAuthority", 1, reasonFleetApply},
-}
+var retainedDirectRoleAuthority = []roleNameSite{}
 
 // Prospective lifecycle policy input is not current database authority. Keep
 // that one call distinct from the canonical Principal preset construction so

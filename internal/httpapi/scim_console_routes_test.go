@@ -228,7 +228,12 @@ func TestSCIMConsoleRoutes(t *testing.T) {
 	status(browser(http.MethodPut, groupPath, save, &owner, nil), http.StatusNoContent)
 	checkStored("auditor")
 
-	custom := seedProfileScopeCustomRole(ctx, t, pool, owner.session.UserID, "Directory reader", authz.FleetRead)
+	roles := customrole.NewService(pool, audit.NewPostgresAppender())
+	createdCustom, err := roles.Create(ctx, owner.session, customrole.Definition{Name: "Directory reader", Capabilities: []string{string(authz.FleetRead)}})
+	if err != nil {
+		t.Fatalf("create custom role: %v", err)
+	}
+	custom := createdCustom.ID
 	choice := `"customRoleId":"` + custom.String() + `","scope":{"kind":"groups","deviceGroupIds":[]}`
 	preview = browser(http.MethodPost, previewPath, `{"externalGroupId":"`+groupID+`",`+choice+`}`, &owner, nil)
 	status(preview, http.StatusOK)
@@ -258,8 +263,7 @@ func TestSCIMConsoleRoutes(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT NOT EXISTS(SELECT FROM access_assignments WHERE user_id=$1)`, member).Scan(&roleless); err != nil || !roleless {
 		t.Fatalf("last membership did not remove all roles: %v", err)
 	}
-	roles := customrole.NewService(pool, audit.NewPostgresAppender())
-	if _, err := roles.Retire(ctx, owner.session, custom, 1); !errors.Is(err, customrole.ErrInUse) {
+	if _, err := roles.Retire(ctx, owner.session, custom, createdCustom.Revision); !errors.Is(err, customrole.ErrInUse) {
 		t.Fatalf("retiring a role mapped to an empty group: %v", err)
 	}
 }
