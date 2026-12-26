@@ -264,6 +264,9 @@ func TestReferencedRoleCanOnlyBeRenamed(t *testing.T) {
 	}
 	checkBlocked := func() {
 		t.Helper()
+		if c, err := f.svc.List(f.ctx, f.ownerLogin); err != nil || len(c.Items) != 1 || !c.Items[0].InUse {
+			t.Fatalf("assigned role not shown in use: %v, %v", c.Items, err)
+		}
 		for _, set := range [][]string{{"fleet.read"}, {"fleet.read", "audit.read", "access.read"}, {"fleet.read", "access.read"}} {
 			if _, err := f.svc.Revise(f.ctx, f.ownerLogin, v.ID, v.Revision, customrole.Definition{Name: "Referenced reader", Capabilities: set}); !errors.Is(err, customrole.ErrInUse) {
 				t.Fatalf("revise referenced set = %v, want in use", err)
@@ -325,6 +328,9 @@ func TestEmptyMappingProtectsCustomRole(t *testing.T) {
 	f.exec(`INSERT INTO scim_group_role_mappings(connection_id,external_group_id,role,custom_role_id,configured_by_user_id,created_at,updated_at,limited) SELECT connection_id,external_group_id,'custom',$1,$2,now(),now(),true FROM scim_groups WHERE external_group_id='empty'`, v.ID, f.owner)
 	if _, err := f.svc.Revise(f.ctx, f.ownerLogin, v.ID, v.Revision, customrole.Definition{Name: "Mapped reader", Capabilities: []string{"fleet.read", "audit.read"}}); !errors.Is(err, customrole.ErrInUse) {
 		t.Fatalf("revise empty mapping: %v", err)
+	}
+	if c, err := f.svc.List(f.ctx, f.ownerLogin); err != nil || len(c.Items) != 1 || !c.Items[0].InUse {
+		t.Fatalf("mapped role not shown in use: %v, %v", c.Items, err)
 	}
 	if _, err := f.svc.Retire(f.ctx, f.ownerLogin, v.ID, v.Revision); !errors.Is(err, customrole.ErrInUse) {
 		t.Fatalf("retire empty mapping: %v", err)

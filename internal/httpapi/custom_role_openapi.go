@@ -13,9 +13,13 @@ func addCustomRoleOpenAPI(document map[string]any) {
 	capabilities := map[string]any{"type": "array", "uniqueItems": true, "maxItems": len(authz.Grantable().Values()), "items": map[string]any{"type": "string", "enum": authz.Grantable().Values()}}
 	selected := map[string]any{"type": "array", "minItems": 1, "uniqueItems": true, "maxItems": capabilities["maxItems"], "items": capabilities["items"]}
 	version := closedOpenAPIObject([]string{"id", "revision"}, map[string]any{"id": id, "revision": revision})
-	definition := closedOpenAPIObject([]string{"id", "revision", "name", "capabilities"}, map[string]any{"id": id, "revision": revision, "name": name, "capabilities": capabilities})
-	catalogue := closedOpenAPIObject([]string{"items", "grantable"}, map[string]any{
-		"items": map[string]any{"type": "array", "items": definition, "maxItems": accesscontrol.AccessControlV1LiveCustomRolesMaximum}, "grantable": capabilities,
+	definition := closedOpenAPIObject([]string{"id", "revision", "name", "capabilities", "inUse"}, map[string]any{
+		"id": id, "revision": revision, "name": name, "capabilities": capabilities,
+		"inUse": map[string]any{"type": "boolean", "description": "An assignment or directory group mapping prevents permission changes and retirement."},
+	})
+	catalogue := closedOpenAPIObject([]string{"items", "grantable", "prerequisites"}, map[string]any{
+		"prerequisites": map[string]any{"type": "object", "propertyNames": capabilities["items"], "additionalProperties": selected},
+		"items":         map[string]any{"type": "array", "items": definition, "maxItems": accesscontrol.AccessControlV1LiveCustomRolesMaximum}, "grantable": capabilities,
 	})
 	operation := func(description, code string, response, body map[string]any, existing bool) map[string]any {
 		parameters := []map[string]any{
@@ -43,7 +47,11 @@ func addCustomRoleOpenAPI(document map[string]any) {
 		if body != nil {
 			op["requestBody"] = map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": body}}}
 			responses["403"].(map[string]any)["content"] = map[string]any{"application/json": map[string]any{"schema": map[string]any{"oneOf": []any{ownerErrorBodyOpenAPI("forbidden"), ownerErrorBodyOpenAPI(stepUpRequiredCode)}}}}
-			responses["409"] = roleError("Role in use, stale revision, retired role, name in use or role limit", "custom-role-in-use", "custom-role-stale", "custom-role-conflict")
+			responses["400"].(map[string]any)["content"] = map[string]any{"application/json": map[string]any{"schema": map[string]any{"oneOf": []any{
+				ownerErrorBodyOpenAPI("invalid-request"),
+				closedOpenAPIObject([]string{"error"}, map[string]any{"error": map[string]any{"enum": []string{"custom-role-invalid-name", "custom-role-invalid-permissions"}}}),
+			}}}}
+			responses["409"] = roleError("Role in use, stale revision, retired role, name in use or role limit", "custom-role-in-use", "custom-role-stale", "custom-role-retired", "custom-role-name-in-use", "custom-role-limit")
 		}
 		if existing {
 			responses["404"] = roleError("No custom role with that ID", "custom-role-not-found")
@@ -51,7 +59,7 @@ func addCustomRoleOpenAPI(document map[string]any) {
 		return op
 	}
 	paths[customRolesPath] = map[string]any{
-		"get":  operation("List live custom roles and grantable capabilities for an OIDC Owner or Admin", "200", catalogue, nil, false),
+		"get":  operation("List live custom roles, usage, grantable capabilities and their prerequisites for an OIDC Owner or Admin", "200", catalogue, nil, false),
 		"post": operation("Create a custom role after identity-provider confirmation", "201", version, closedOpenAPIObject([]string{"name", "capabilities"}, map[string]any{"name": name, "capabilities": selected}), false),
 	}
 	paths[customRoleRevisePath] = map[string]any{"post": operation("Revise a role at the expected revision; permissions cannot change while the role is in use", "200", version, closedOpenAPIObject([]string{"name", "capabilities", "expectedRevision"}, map[string]any{"name": name, "capabilities": selected, "expectedRevision": revision}), true)}

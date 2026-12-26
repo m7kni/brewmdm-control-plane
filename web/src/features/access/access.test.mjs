@@ -201,9 +201,11 @@ test(
             return route.fulfill({
               json: {
                 grantable: ['fleet.read'],
+                prerequisites: {},
                 items: [
                   {
                     id: assignedCustomRoleId,
+                    inUse: true,
                     name: 'Lab reader',
                     capabilities: ['fleet.read'],
                     revision: 1,
@@ -1978,24 +1980,37 @@ test('an Owner can move an existing local person to a custom role', async () => 
 test('custom-role catalogue refuses role capabilities outside its grantable set', async () => {
   let items = []
   const grantable = ['fleet.read']
+  let prerequisites = {}
   const client = createAccessApiClient({
     cookies: () => '__Host-brewmdm-csrf=fixture',
     fetch: async (path, init) => {
       assert.equal(path, '/api/v1/access/custom-roles')
       assert.equal(init.headers['X-CSRF-Token'], 'fixture')
-      return Response.json({ items, grantable })
+      return Response.json({ items, grantable, prerequisites })
     },
   })
-  assert.deepEqual(await client.listCustomRoleCatalogue(), { items, grantable })
+  assert.deepEqual(await client.listCustomRoleCatalogue(), {
+    items,
+    grantable,
+    prerequisites,
+  })
   items = [
     {
       id: assignedCustomRoleId,
       name: 'Fixture reader',
+      inUse: false,
       revision: 2,
       capabilities: ['fleet.read'],
     },
   ]
-  assert.deepEqual(await client.listCustomRoleCatalogue(), { items, grantable })
+  assert.deepEqual(await client.listCustomRoleCatalogue(), {
+    items,
+    grantable,
+    prerequisites,
+  })
+  prerequisites = { 'fleet.read': ['access.mutate'] }
+  await assert.rejects(client.listCustomRoleCatalogue(), AccessConsoleAPIError)
+  prerequisites = {}
   items = [{ ...items[0], capabilities: ['access.mutate'] }]
   await assert.rejects(client.listCustomRoleCatalogue(), AccessConsoleAPIError)
 })
@@ -2440,9 +2455,19 @@ test(
                     name,
                     revision,
                     capabilities,
+                    inUse: id === assignedCustomRoleId,
                   }),
                 ),
-                grantable: ['fleet.read', 'access.read'],
+                grantable: [
+                  'fleet.read',
+                  'access.read',
+                  'scripts.run',
+                  'scripts.manage',
+                ],
+                prerequisites: {
+                  'scripts.run': ['fleet.read'],
+                  'scripts.manage': ['scripts.run', 'fleet.read'],
+                },
               },
             })
           }
@@ -2563,6 +2588,24 @@ test(
         await expect(
           page.getByRole('button', { name, exact: true }),
         ).toBeVisible()
+      await expect(
+        customRoles.getByText('In use', { exact: true }),
+      ).toBeVisible()
+      await expect(
+        customRoles.getByRole('button', { name: 'Retire' }),
+      ).toBeDisabled()
+      await customRoles.getByRole('button', { name: 'Edit' }).click()
+      const editRole = page.getByRole('dialog', { name: 'Edit role' })
+      await expect(
+        editRole.getByRole('textbox', { name: 'Role name' }),
+      ).toBeEditable()
+      await expect(
+        editRole.getByRole('checkbox', { name: 'View fleet' }),
+      ).toBeDisabled()
+      await expect(
+        editRole.getByRole('checkbox', { name: 'Manage scripts' }),
+      ).toBeDisabled()
+      await editRole.getByRole('button', { name: 'Cancel' }).click()
       assert.ok(authoringRequests.length > 0)
       assert.ok(authoringRequests.every((method) => method === 'GET'))
       await page.getByRole('tab', { name: 'People', exact: true }).click()

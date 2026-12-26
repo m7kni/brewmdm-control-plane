@@ -58,6 +58,7 @@ import {
   type LifecycleMutation,
   type AccessUserPage,
   type CustomRole,
+  type CustomRoleCatalogue,
   type UserListQuery,
   type UserSort,
 } from './access-api'
@@ -206,6 +207,7 @@ type CustomRolesView = {
   readonly items: readonly CustomRole[]
   readonly assignable: readonly CustomRole[]
   readonly grantable?: readonly string[]
+  readonly prerequisites?: CustomRoleCatalogue['prerequisites']
 }
 
 /** The role-aware access console. Server capabilities remain the authority. */
@@ -605,7 +607,11 @@ export function AccessPage({
                 roles={rolesView === null ? null : rolesView?.items}
                 authoring={
                   canMutate
-                    ? { api: accessApi, grantable: rolesView?.grantable ?? [] }
+                    ? {
+                        api: accessApi,
+                        grantable: rolesView?.grantable ?? [],
+                        prerequisites: rolesView?.prerequisites ?? {},
+                      }
                     : undefined
                 }
                 onReload={reloadCustomRoles}

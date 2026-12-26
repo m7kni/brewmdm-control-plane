@@ -132,16 +132,22 @@ func writeCustomRoleFailure(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, customrole.ErrForbidden):
 		writeFailure(w, FailureSet{Authorization: err})
-	case errors.Is(err, customrole.ErrInvalidName), errors.Is(err, customrole.ErrInvalidSet):
-		writeFailure(w, FailureSet{Schema: errInvalidRequest})
+	case errors.Is(err, customrole.ErrInvalidName):
+		writeNoStoreJSON(w, http.StatusBadRequest, map[string]string{"error": "custom-role-invalid-name"})
+	case errors.Is(err, customrole.ErrInvalidSet):
+		writeNoStoreJSON(w, http.StatusBadRequest, map[string]string{"error": "custom-role-invalid-permissions"})
 	case errors.Is(err, customrole.ErrNotFound):
 		writeNoStoreJSON(w, http.StatusNotFound, map[string]string{"error": "custom-role-not-found"})
 	case errors.Is(err, customrole.ErrInUse):
 		writeNoStoreJSON(w, http.StatusConflict, map[string]string{"error": "custom-role-in-use"})
-	case errors.Is(err, customrole.ErrRevision), errors.Is(err, customrole.ErrRetired):
+	case errors.Is(err, customrole.ErrRetired):
+		writeNoStoreJSON(w, http.StatusConflict, map[string]string{"error": "custom-role-retired"})
+	case errors.Is(err, customrole.ErrRevision):
 		writeNoStoreJSON(w, http.StatusConflict, map[string]string{"error": "custom-role-stale"})
-	case errors.Is(err, customrole.ErrNameInUse), errors.Is(err, customrole.ErrLimit):
-		writeNoStoreJSON(w, http.StatusConflict, map[string]string{"error": "custom-role-conflict"})
+	case errors.Is(err, customrole.ErrNameInUse):
+		writeNoStoreJSON(w, http.StatusConflict, map[string]string{"error": "custom-role-name-in-use"})
+	case errors.Is(err, customrole.ErrLimit):
+		writeNoStoreJSON(w, http.StatusConflict, map[string]string{"error": "custom-role-limit"})
 	default:
 		writeFailure(w, FailureSet{Dependency: err})
 	}

@@ -18,6 +18,19 @@ func Grantable() CapabilitySet {
 	)
 }
 
+// GrantablePrerequisites returns a detached copy of the editor requirements.
+// CheckImplications remains authoritative when a role is saved.
+func GrantablePrerequisites() map[Capability][]Capability {
+	grantable := Grantable()
+	result := make(map[Capability][]Capability)
+	for capability, required := range impliedReads {
+		if grantable.Has(capability) {
+			result[capability] = slices.Clone(required)
+		}
+	}
+	return result
+}
+
 // PresetOnly cannot appear in custom roles, even though Admin holds it.
 // Fleet configuration stays preset-only: an apply writes groups, profile
 // assignments and ADE definitions in one step. Reserved profile imports,
