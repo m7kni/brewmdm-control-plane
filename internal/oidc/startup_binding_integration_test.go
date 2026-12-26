@@ -731,7 +731,12 @@ func TestEmergencyReservedSubjectRefusesOrdinaryWriters(t *testing.T) {
 	identity := *h.selector().protectedIdentityID
 	// SCIM's deactivation, role recompute and correlation writes.
 	refusedWrite("SCIM deactivation", `UPDATE users SET state = 'disabled', disabled_at = clock_timestamp() WHERE id = $1`, owner)
-	refusedWrite("SCIM role recompute", `UPDATE access_assignments SET role='admin',custom_role_id=NULL WHERE user_id=$1`, owner)
+	// The assignment trigger raises its own check violation without a constraint name.
+	_, err = app.Exec(h.ctx, `UPDATE access_assignments SET role='admin',custom_role_id=NULL WHERE user_id=$1`, owner)
+	var refusal *pgconn.PgError
+	if !errors.As(err, &refusal) || refusal.Code != "23514" || refusal.Message != "protected emergency assignment" {
+		t.Fatalf("SCIM role recompute was not refused by the assignment reservation: %v", err)
+	}
 	refusedWrite("SCIM identity deactivation", `UPDATE oidc_identities SET state = 'disabled', disabled_at = clock_timestamp() WHERE id = $1`, identity)
 	refusedWrite("SCIM correlation", `INSERT INTO scim_identities (id, external_id, user_name, user_id, oidc_identity_id, active, created_at, updated_at) VALUES ($1, $2, 'directory-user', $3, $4, true, clock_timestamp(), clock_timestamp())`, uuid.New(), emergencyTestSubject, owner, identity)
 

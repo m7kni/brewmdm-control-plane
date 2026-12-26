@@ -434,16 +434,28 @@ func (f *displayFixture) execFixture(t *testing.T, query string) {
 
 func (f *displayFixture) link(t *testing.T, subject, role string) (userID, identityID uuid.UUID) {
 	t.Helper()
-	pool := f.harness.ApplicationPool()
-	if err := pool.QueryRow(f.ctx, `WITH person AS (INSERT INTO users DEFAULT VALUES RETURNING id)
+	userID = f.insertDisplayUser(t, role)
+	return userID, f.linkDisplayIdentity(t, subject, userID)
+}
+
+func (f *displayFixture) insertDisplayUser(t *testing.T, role string) uuid.UUID {
+	t.Helper()
+	var userID uuid.UUID
+	if err := f.harness.ApplicationPool().QueryRow(f.ctx, `WITH person AS (INSERT INTO users DEFAULT VALUES RETURNING id)
 INSERT INTO access_assignments(user_id,role,limited) SELECT id,$1,false FROM person RETURNING user_id`, role).Scan(&userID); err != nil {
 		t.Fatal("insert fixture user", err)
 	}
-	if err := pool.QueryRow(f.ctx, `INSERT INTO oidc_identities (connection_id, issuer, subject, user_id)
+	return userID
+}
+
+func (f *displayFixture) linkDisplayIdentity(t *testing.T, subject string, userID uuid.UUID) uuid.UUID {
+	t.Helper()
+	var identityID uuid.UUID
+	if err := f.harness.ApplicationPool().QueryRow(f.ctx, `INSERT INTO oidc_identities (connection_id, issuer, subject, user_id)
 VALUES ($1, $2, $3, $4) RETURNING id`, f.connectionID, f.issuer, subject, userID).Scan(&identityID); err != nil {
 		t.Fatal("insert fixture identity", err)
 	}
-	return userID, identityID
+	return identityID
 }
 
 func (f *displayFixture) assertCeremonyEvidence(t *testing.T, session GeneralSession, expected int) {
