@@ -83,11 +83,11 @@ func addCustomAttributeOpenAPI(document map[string]any) {
 	})
 	deviceFilter := map[string]any{
 		"name": "deviceId", "in": "query", "required": false, "schema": id,
-		"description": "One canonical lower-case, non-zero endpoint UUID. Limits observations to that endpoint and omits scripts from definition metadata. Requires the same fleet-wide read permission. Omit for the full list. Empty, repeated or unknown parameters are rejected.",
+		"description": "One canonical lower-case, non-zero endpoint UUID. Limits observations to that endpoint and omits scripts from definition metadata. A device-group scoped caller may read only permitted devices; omit for the fleet-wide list. Empty, repeated or unknown parameters are rejected.",
 	}
 	paths["/api/v1/custom-attributes"] = map[string]any{
 		"get": map[string]any{"summary": "List custom attribute definitions and agent or script observations", "security": browserSecurity, "parameters": []map[string]any{csrf[0], deviceFilter},
-			"responses": errors(map[string]any{"200": response("Custom attributes", list), "403": response("Forbidden", nil)})},
+			"responses": errors(map[string]any{"200": response("Custom attributes", list), "403": response("Forbidden", nil), "404": response("Device not found", nil)})},
 		"post": map[string]any{"summary": "Publish a custom attribute definition revision", "security": browserSecurity, "parameters": csrf, "requestBody": request(publish),
 			"responses": errors(map[string]any{"201": response("Created", definitions), "403": response("Forbidden", nil), "409": response("Conflict: the definitions changed since expectedRevision", nil)})},
 	}

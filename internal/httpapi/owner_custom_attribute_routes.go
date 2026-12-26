@@ -71,6 +71,10 @@ func (x ownerCustomAttributeRoutes) list(w http.ResponseWriter, r *http.Request)
 		definitions, values, err = x.service.List(r.Context(), session)
 	}
 	if err != nil {
+		if errors.Is(err, customattribute.ErrNotFound) {
+			writeFailure(w, FailureSet{Resource: err})
+			return
+		}
 		x.failure(w, err)
 		return
 	}
@@ -178,8 +182,6 @@ func (x ownerCustomAttributeRoutes) failure(w http.ResponseWriter, err error) {
 		writeFailure(w, FailureSet{Schema: errScriptBodyMark, Parameter: "body"})
 	} else if errors.Is(err, customattribute.ErrInvalidInput) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
-	} else if errors.Is(err, customattribute.ErrNotFound) {
-		writeFailure(w, FailureSet{Resource: err})
 	} else if errors.Is(err, customattribute.ErrForbidden) {
 		writeFailure(w, FailureSet{Authentication: err})
 	} else if errors.Is(err, customattribute.ErrRevisionConflict) {
