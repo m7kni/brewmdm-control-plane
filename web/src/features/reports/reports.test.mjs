@@ -454,7 +454,11 @@ test('parseable malformed report successes fail closed as a bounded invalid resp
     [
       'create response missing field',
       'create',
-      (({ updatedAt: _, ...value }) => value)(sampleSchedule()),
+      (() => {
+        const copy = { ...sampleSchedule() }
+        delete copy.updatedAt
+        return copy
+      })(),
     ],
     [
       'schedule missing attachCsv',
@@ -673,6 +677,14 @@ test('a report over one page names its cursor, loads the next page and joins the
   )
   assert.equal('nextCursor' in joined, false)
   assert.doesNotMatch(render(joined), /Load more rows/u)
+})
+
+test('a limited reader without supporting capabilities receives an empty report selection', async () => {
+  const client = createReportsApiClient({
+    cookies: () => '__Host-brewmdm-csrf=csrf-token',
+    fetch: async () => Response.json({ ...sampleMetadata(), types: [] }),
+  })
+  assert.deepEqual((await client.getMetadata()).types, [])
 })
 
 test('report reads and CSV exports use the same exact type and RFC3339 window facts', async () => {

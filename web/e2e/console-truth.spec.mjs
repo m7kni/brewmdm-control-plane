@@ -905,3 +905,137 @@ test('scoped operator sees only permitted groups and devices and refreshes after
   await expect(page.locator('body')).not.toContainText('Hidden Mac')
   await expect(page.locator('body')).toContainText(/not found|could not/i)
 })
+
+test('scoped auditor uses reports, exports, vulnerabilities and conformance while fleet-wide surfaces stay withheld', async ({
+  page,
+}) => {
+  const forbiddenRequests = []
+  await page.route('**/api/v1/session', (route) =>
+    route.fulfill({
+      headers: {
+        'Set-Cookie':
+          '__Host-brewmdm-csrf=synthetic; Path=/; Secure; SameSite=Strict',
+      },
+      json: {
+        authenticated: true,
+        userId: '33333333-3333-4333-8333-333333333333',
+        displayName: 'Scoped auditor',
+        role: 'auditor',
+        ownerAuthority: false,
+        deviceGroupScoped: true,
+        scope: 'general',
+        capabilities: roles.auditor,
+        idleExpiresAt: '2099-12-10T12:00:00Z',
+        absoluteExpiresAt: '2099-12-10T12:00:00Z',
+      },
+    }),
+  )
+  await page.route('**/api/v1/reports', (route) =>
+    route.fulfill({
+      json: {
+        types: [
+          'compliance-posture',
+          'software-inventory',
+          'policy-violations',
+          'operation-outcomes',
+          'endpoint-update-variants',
+          'title-patch',
+          'custom-attributes',
+        ],
+        limits: {
+          maximumWindowSeconds: 86400,
+          defaultWindowSeconds: 3600,
+          maximumRowsPerReport: 100,
+          maximumExportBytes: 65536,
+          scheduleCadenceMinimumSeconds: 3600,
+          defaultScheduleCadenceSeconds: 3600,
+          maximumRecipientsPerSchedule: 10,
+        },
+      },
+    }),
+  )
+  await page.route('**/api/v1/reports/software-inventory*', (route) =>
+    route.fulfill({
+      json: {
+        type: 'software-inventory',
+        window: { start: at, end: at },
+        generatedAt: at,
+        availability: { complete: true, notice: '' },
+        rows: [
+          {
+            kind: 'package-version',
+            packageKind: 'formula',
+            package: 'homebrew/core/git',
+            version: '1.0',
+            deviceCount: 2,
+            permitted: true,
+          },
+        ],
+      },
+    }),
+  )
+  await page.route('**/api/v1/reports/patch-compliance*', (route) => {
+    forbiddenRequests.push(route.request().url())
+    return route.fulfill({ status: 403, json: { error: 'Forbidden' } })
+  })
+  for (const fleetOnly of [
+    '**/api/v1/report-schedules*',
+    '**/api/v1/report-recipients*',
+    '**/api/v1/vulnerabilities/trend*',
+  ]) {
+    await page.route(fleetOnly, (route) => {
+      forbiddenRequests.push(route.request().url())
+      return route.fulfill({ status: 403, json: { error: 'Forbidden' } })
+    })
+  }
+  await page.route('**/api/v1/exports', (route) =>
+    route.fulfill({ json: { items: [] } }),
+  )
+
+  // Start from navigation and verify fleet-wide sections (Settings, Library, Audit log) stay absent.
+  await page.goto('/devices')
+  const nav = page.getByRole('navigation').first()
+  await expect(nav).not.toContainText('Settings')
+  await expect(nav).not.toContainText('Library')
+
+  await page.locator('a[href="/activity/reports"]').first().click()
+  await expect(page.locator('body')).toContainText(
+    'Report schedules, recipients and external delivery require fleet-wide access',
+  )
+  await expect(page.locator('a[href="/activity/audit-export"]')).toHaveCount(0)
+
+  // Open Reports via URL with unavailable patch-compliance bookmark: shows unavailable notice clearly and withholds schedules.
+  await page.goto('/activity/reports?type=patch-compliance')
+  await expect(page.locator('body')).toContainText(
+    'Patch compliance is unavailable for this session',
+  )
+  await expect(page.locator('body')).toContainText(
+    'Patch compliance (fleet-wide only)',
+  )
+  await expect(page.locator('body')).toContainText(
+    'Report schedules, recipients and external delivery require fleet-wide access',
+  )
+
+  // Open Vulnerabilities: renders findings without calling /vulnerabilities/trend and shows fleet-wide notice.
+  await page.goto('/software/vulnerabilities')
+  await expect(page.locator('body')).toContainText(
+    'Reported findings trend requires fleet-wide access',
+  )
+
+  // Open Exports: Create export omits Licences and Policy revisions.
+  await page.goto('/activity/exports')
+  await expect(page.locator('body')).toContainText(
+    'Licences and Policy revisions require fleet-wide access',
+  )
+  await page.getByRole('button', { name: 'Create export' }).click()
+  const modelSelect = page.getByLabel('Read model')
+  await expect(modelSelect).toContainText('Devices')
+  await expect(modelSelect).not.toContainText('Licences')
+  await expect(modelSelect).not.toContainText('Policy revisions')
+
+  // Open Conformance: reachable for scoped auditor.
+  await page.goto('/compliance/conformance')
+  await expect(page.getByRole('heading', { name: 'Conformance' })).toBeVisible()
+
+  expect(forbiddenRequests).toEqual([])
+})
