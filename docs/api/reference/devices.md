@@ -325,7 +325,7 @@ Read required-package adoption and provenance
 
 Revoke all authority for a managed endpoint
 
-- Agent credential: any Owner credential.
+- Agent credential: any Owner or Admin credential.
 - Parameters: `Idempotency-Key` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `deviceId` (path, required).
 - Request body: `application/json`.
 - Responses: 200 OK; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 404 Not Found; 405 Method Not Allowed; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.

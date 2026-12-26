@@ -77,7 +77,7 @@ Report effective Brew configuration
 
 ## `POST /agent/v1/catalogue/managed-items/query`
 
-Read the managed items an Owner offers this Mac in self-service, and the local user's latest request for each. A schemaVersion 1 query gets a version 1 page and a schemaVersion 2 query a version 2 page, which adds each item's description, category and icon and accepts a category filter. A schemaVersion 3 query gets a version 3 page, which also lists licensed App Store apps in storeItems. A cursor continues only a query of its own version. Items are in ascending UUID order. Follow nextCursor until null. Each encoded JSON page is at most 2097152 bytes in version 1, 4194304 bytes in version 2 and 4194304 bytes in version 3.
+Read the managed items an administrator offers this Mac in self-service, and the local user's latest request for each. A schemaVersion 1 query gets a version 1 page and a schemaVersion 2 query a version 2 page, which adds each item's description, category and icon and accepts a category filter. A schemaVersion 3 query gets a version 3 page, which also lists licensed App Store apps in storeItems. A cursor continues only a query of its own version. Items are in ascending UUID order. Follow nextCursor until null. Each encoded JSON page is at most 2097152 bytes in version 1, 4194304 bytes in version 2 and 4194304 bytes in version 3.
 
 - Request body: `application/json`.
 - Responses: 200 Success; 400 Invalid request; 401 Unauthorized; 409 Conflict; 503 Unavailable.
@@ -125,14 +125,14 @@ Accept authenticated bounded command aggregates
 Accept authenticated user-origin bounded command aggregates
 
 - Request body: `application/json` with `counters` (required), `hashRevision` (required), `truncated` (required), `windowEndedAt` (required), `windowStartedAt` (required).
-- Responses: 204 Recorded; 400 Bad Request; 401 Unauthorized; 409 Owner disabled user-origin collection; 503 Service Unavailable.
+- Responses: 204 Recorded; 400 Bad Request; 401 Unauthorized; 409 Administrator disabled user-origin collection; 503 Service Unavailable.
 
 ## `PUT /agent/v1/command-analytics/user-origin/status`
 
 Report user-origin collector availability
 
 - Request body: `application/json` with `status` (required).
-- Responses: 204 Recorded; 400 Bad Request; 401 Unauthorized; 409 Owner disabled user-origin collection; 503 Service Unavailable.
+- Responses: 204 Recorded; 400 Bad Request; 401 Unauthorized; 409 Administrator disabled user-origin collection; 503 Service Unavailable.
 
 ## `POST /agent/v1/device-facts`
 

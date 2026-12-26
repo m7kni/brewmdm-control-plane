@@ -27,7 +27,7 @@ List API tokens without bearer material
 
 Issue an API token or agent credential
 
-Requires fleet-wide access.mutate and the capability for each requested scope. Issuing an agent credential requires a fleet-wide Owner or Admin and the agent:operations scope. A browser session confirms in place. A confirmed Owner or Admin session with device-secrets.reveal can add agent:device-secrets. Only a confirmed Owner session with the required capability can add agent:enrolment-profiles or agent:enrolment-preauthorizations. The latter also requires preauthorizationGrant. An agent credential of a fleet-wide Owner or Admin can issue a new token for the same person, but cannot pass on any opt-ins or give the new token a later expiry than its own. Revoking the issuing credential does not revoke tokens it issued. The token audit events name it as the issuer.
+Requires fleet-wide access.mutate and the capability for each requested scope. Issuing an agent credential requires a fleet-wide Owner or Admin and the agent:operations scope. A browser session confirms in place. A confirmed Owner or Admin session with device-secrets.reveal can add agent:device-secrets. Only a confirmed Owner or Admin session with the required capability can add agent:enrolment-profiles or agent:enrolment-preauthorizations. The latter also requires preauthorizationGrant. An agent credential of a fleet-wide Owner or Admin can issue a new token for the same person, but cannot pass on any opt-ins or give the new token a later expiry than its own. Revoking the issuing credential does not revoke tokens it issued. The token audit events name it as the issuer.
 
 - Agent credential: `access.mutate`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
@@ -56,44 +56,44 @@ Requires the issuer's current mint authority for the stored scopes. A browser se
 
 ## `GET /api/v1/access/custom-roles`
 
-List live custom roles and grantable capabilities for an OIDC Owner
+List live custom roles and grantable capabilities for an OIDC Owner or Admin
 
-- Agent credential: any Owner credential.
+- Agent credential: any Owner or Admin credential.
 - Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
-- Responses: 200 Custom-role result; 400 Invalid transport, name or capability set; 401 Invalid session or CSRF proof; 403 OIDC Owner session required; writes require recent identity-provider confirmation; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
+- Responses: 200 Custom-role result; 400 Invalid transport, name or capability set; 401 Invalid session or CSRF proof; 403 OIDC Owner or Admin session required; writes require recent identity-provider confirmation; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
 
 ## `POST /api/v1/access/custom-roles`
 
 Create a custom role after identity-provider confirmation
 
-- Agent credential: any Owner credential.
+- Agent credential: any Owner or Admin credential.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
 - Request body: `application/json` with `capabilities` (required), `name` (required).
-- Responses: 201 Custom-role result; 400 Invalid transport, name or capability set; 401 Invalid session or CSRF proof; 403 OIDC Owner session required; writes require recent identity-provider confirmation; 409 Role in use, stale revision, retired role, name in use or role limit; 429 Too Many Requests; 503 Unavailable.
+- Responses: 201 Custom-role result; 400 Invalid transport, name or capability set; 401 Invalid session or CSRF proof; 403 OIDC Owner or Admin session required; writes require recent identity-provider confirmation; 409 Role in use, stale revision, retired role, name in use or role limit; 429 Too Many Requests; 503 Unavailable.
 
 ## `POST /api/v1/access/custom-roles/{roleId}/retire`
 
 Retire an unused role at the expected revision
 
-- Agent credential: any Owner credential.
+- Agent credential: any Owner or Admin credential.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `roleId` (path, required).
 - Request body: `application/json` with `expectedRevision` (required).
-- Responses: 200 Custom-role result; 400 Invalid transport, name or capability set; 401 Invalid session or CSRF proof; 403 OIDC Owner session required; writes require recent identity-provider confirmation; 404 No custom role with that ID; 409 Role in use, stale revision, retired role, name in use or role limit; 429 Too Many Requests; 503 Unavailable.
+- Responses: 200 Custom-role result; 400 Invalid transport, name or capability set; 401 Invalid session or CSRF proof; 403 OIDC Owner or Admin session required; writes require recent identity-provider confirmation; 404 No custom role with that ID; 409 Role in use, stale revision, retired role, name in use or role limit; 429 Too Many Requests; 503 Unavailable.
 
 ## `POST /api/v1/access/custom-roles/{roleId}/revise`
 
 Revise a role at the expected revision; permissions cannot change while the role is in use
 
-- Agent credential: any Owner credential.
+- Agent credential: any Owner or Admin credential.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `roleId` (path, required).
 - Request body: `application/json` with `capabilities` (required), `expectedRevision` (required), `name` (required).
-- Responses: 200 Custom-role result; 400 Invalid transport, name or capability set; 401 Invalid session or CSRF proof; 403 OIDC Owner session required; writes require recent identity-provider confirmation; 404 No custom role with that ID; 409 Role in use, stale revision, retired role, name in use or role limit; 429 Too Many Requests; 503 Unavailable.
+- Responses: 200 Custom-role result; 400 Invalid transport, name or capability set; 401 Invalid session or CSRF proof; 403 OIDC Owner or Admin session required; writes require recent identity-provider confirmation; 404 No custom role with that ID; 409 Role in use, stale revision, retired role, name in use or role limit; 429 Too Many Requests; 503 Unavailable.
 
 ## `GET /api/v1/access/release-gains`
 
-Owner only. Read recorded and projected access gains without applying changes. A null recordedAt denotes a projection.
+Owners and Admins can read recorded access gains. Reading never applies changes.
 
-- Agent credential: any Owner credential.
+- Agent credential: any Owner or Admin credential.
 - Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
 - Responses: 200 Success; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
 
@@ -115,7 +115,7 @@ List user lifecycle metadata
 
 ## `POST /api/v1/access/users`
 
-Preassign one role and scope by exact subject or verified email on the active provider. Requires fresh confirmation or an eligible agent credential. Admins may grant only Operator, Auditor or custom roles within their grants. An identical live assignment returns the existing user.
+Preassign one role and scope by exact subject or verified email on the active provider. Requires fresh confirmation or an eligible agent credential. Owners and Admins may preassign Admin, Operator, Auditor or custom roles. An identical live assignment returns the existing user.
 
 - Agent credential: `access.mutate`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
@@ -124,7 +124,7 @@ Preassign one role and scope by exact subject or verified email on the active pr
 
 ## `PUT /api/v1/access/users/{userId}/assignments`
 
-Replace all local assignments using the current person version. Each preset or custom role may occur once with its own scope. Owner and Admin require fleet access. Requires fresh confirmation or an eligible agent credential.
+Replace all local assignments using the current person version. Each preset or custom role may occur once with its own scope. Owner and Admin require fleet access. Only Owners may grant Owner or change another Owner. Requires fresh confirmation or an eligible agent credential.
 
 - Agent credential: `access.mutate`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `userId` (path, required).

@@ -1367,14 +1367,12 @@ WHERE session.id = $1
   AND session.scope = 'general'
   AND session.revoked_at IS NULL
   AND user_record.state = 'active' AND user_record.removed_at IS NULL
-  AND EXISTS (SELECT FROM access_assignments a WHERE a.user_id = user_record.id AND a.role = $3::text)
 FOR UPDATE OF session, user_record
 `
 
 type LockPolicyOwnerAuthorityParams struct {
 	SessionID pgtype.UUID
 	UserID    pgtype.UUID
-	OwnerRole string
 }
 
 type LockPolicyOwnerAuthorityRow struct {
@@ -1393,10 +1391,9 @@ type LockPolicyOwnerAuthorityRow struct {
 //	  AND session.scope = 'general'
 //	  AND session.revoked_at IS NULL
 //	  AND user_record.state = 'active' AND user_record.removed_at IS NULL
-//	  AND EXISTS (SELECT FROM access_assignments a WHERE a.user_id = user_record.id AND a.role = $3::text)
 //	FOR UPDATE OF session, user_record
 func (q *Queries) LockPolicyOwnerAuthority(ctx context.Context, arg LockPolicyOwnerAuthorityParams) (LockPolicyOwnerAuthorityRow, error) {
-	row := q.db.QueryRow(ctx, lockPolicyOwnerAuthority, arg.SessionID, arg.UserID, arg.OwnerRole)
+	row := q.db.QueryRow(ctx, lockPolicyOwnerAuthority, arg.SessionID, arg.UserID)
 	var i LockPolicyOwnerAuthorityRow
 	err := row.Scan(&i.FreshAt, &i.IdleExpiresAt, &i.AbsoluteExpiresAt)
 	return i, err

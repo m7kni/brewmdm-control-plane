@@ -105,7 +105,7 @@ Requires governance.read. An unavailable status is not a confirmed disconnect.
 
 Connect, replace credentials or disconnect Intune
 
-An Owner with in-session step-up, or an Owner's agent credential. If no connection is saved, omit expectedConnectionId or send null. To replace credentials or disconnect, supply the current connectionId as expectedConnectionId. Restart after a save; disconnect stops new reads immediately.
+An Owner or Admin with in-session step-up, or an issuer's agent credential. If no connection is saved, omit expectedConnectionId or send null. To replace credentials or disconnect, supply the current connectionId as expectedConnectionId. Restart after a save; disconnect stops new reads immediately.
 
 - Agent credential: `governance.mutate`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
@@ -126,7 +126,7 @@ Requires governance.read. No credential or test recipient is returned.
 
 Replace or disconnect outbound mail
 
-Requires governance.mutate. A browser needs recent session confirmation. An Owner's admitted agent credential records its exact use without browser state. Saving a null connection disconnects it. Changes apply to delivery workers after restart.
+Requires governance.mutate. A browser needs recent session confirmation. An issuer's admitted agent credential records its exact use without browser state. Saving a null connection disconnects it. Changes apply to delivery workers after restart.
 
 - Agent credential: `governance.mutate`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
@@ -179,7 +179,7 @@ Every setting the server does not need to start, with its shipped default, effec
 
 Change one runtime setting, or reset it to the product default
 
-Stores a new value, or with reset true returns the setting to following the product default, when expectedRevision is still current; a reset moves the revision on, so an edit made before it is a 409. Requires governance.mutate. Changing or resetting mdm.push.signingEndpoint requires exact Owner authority, and a browser also needs recent in-session confirmation. The change takes effect at the setting's next read. An Owner's admitted agent credential records its exact use; its settings.runtime.changed audit event omits before and after values, which remain available in Settings history. An Idempotency-Key is refused; a replay with the old revision is a 409.
+Stores a new value, or with reset true returns the setting to following the product default, when expectedRevision is still current; a reset moves the revision on, so an edit made before it is a 409. Requires governance.mutate. Changing or resetting mdm.push.signingEndpoint requires exact Owner or Admin authority, and a browser also needs recent in-session confirmation. The change takes effect at the setting's next read. An issuer's admitted agent credential records its exact use; its settings.runtime.changed audit event omits before and after values, which remain available in Settings history. An Idempotency-Key is refused; a replay with the old revision is a 409.
 
 - Agent credential: `governance.mutate`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `key` (path, required).
@@ -253,7 +253,7 @@ Returns what the settings would deliver, the omissions and every issue. Stores n
 
 Publish a saved revision
 
-Renders the revision and appends the exact profile bytes as the current publication, when expectedPublication is the latest (0 before the first) and the three digests are those of the preview the caller read. An earlier revision is rendered again, so its bytes can differ from an earlier publication's. A blocking issue refuses it and the last publication stands. Publishing delivers nothing. Requires governance.mutate. A browser uses its live session on an active credential (native for an Owner) or an active identity under OIDC session authority, with same-origin and CSRF headers. Where an Owner's agent credential is admitted, omit browser cookies and headers; the publication records its exact credential use instead of a browser session. An Idempotency-Key is refused, and publishing the current revision again returns 409.
+Renders the revision and appends the exact profile bytes as the current publication, when expectedPublication is the latest (0 before the first) and the three digests are those of the preview the caller read. An earlier revision is rendered again, so its bytes can differ from an earlier publication's. A blocking issue refuses it and the last publication stands. Publishing delivers nothing. Requires governance.mutate. A browser uses its live session on an active credential (native for an Owner) or an active identity under OIDC session authority, with same-origin and CSRF headers. Where an issuer's agent credential is admitted, omit browser cookies and headers; the publication records its exact credential use instead of a browser session. An Idempotency-Key is refused, and publishing the current revision again returns 409.
 
 - Agent credential: `governance.mutate`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
@@ -264,7 +264,7 @@ Renders the revision and appends the exact profile bytes as the current publicat
 
 Save a revision
 
-Appends a revision when expectedRevision is the latest (0 before the first). Delivers nothing. Requires operations.create. A browser uses its active credential or identity with the normal CSRF and same-origin checks. An Owner's admitted agent credential carries no browser state, and the draft records its exact use instead. An Idempotency-Key is refused; a replay with the old revision is a 409.
+Appends a revision when expectedRevision is the latest (0 before the first). Delivers nothing. Requires operations.create. A browser uses its active credential or identity with the normal CSRF and same-origin checks. An issuer's admitted agent credential carries no browser state, and the draft records its exact use instead. An Idempotency-Key is refused; a replay with the old revision is a 409.
 
 - Agent credential: `operations.create`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).

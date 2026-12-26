@@ -30,7 +30,7 @@ readMDMCohortPreview
 
 publishMDMCohort
 
-Publish a current preview as the same actor who prepared it. An issued Owner agent credential records its exact use on the publication instead of a browser session. Owner overrides retain prior desired state for unresolved targets; deadline extensions still need exact acknowledgements. A spent withdrawal preview cannot be published.
+Publish a current preview as the same actor who prepared it. An issued Owner or Admin agent credential records its exact use on the publication instead of a browser session. Owner overrides retain prior desired state for unresolved targets; deadline extensions still need exact acknowledgements. A spent withdrawal preview cannot be published.
 
 - Agent credential: `operations.create`.
 - Parameters: `Idempotency-Key` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `previewId` (path, required).

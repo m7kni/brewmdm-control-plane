@@ -27,7 +27,7 @@ Requires fresh operations.create confirmation on a browser session covering the 
 - Agent credential: `operations.create`.
 - Parameters: `Idempotency-Key` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
 - Request body: `application/json` with `displayName` (required), `enrolmentId` (required), `payload` (required), `profileIdentifier` (required), `documentId`.
-- Responses: 202 FileVault document and assignment saved; device effect not established; 400 Invalid request; 401 Unauthorized; 403 Fresh operations.create or Owner authority required for mutations; 409 Conflicting source, changed held count, or an ineligible or busy rotation target; 429 Too Many Requests; 503 Dependency unavailable.
+- Responses: 202 FileVault document and assignment saved; device effect not established; 400 Invalid request; 401 Unauthorized; 403 Fresh operations.create or Owner or Admin authority required for mutations; 409 Conflicting source, changed held count, or an ineligible or busy rotation target; 429 Too Many Requests; 503 Dependency unavailable.
 
 ## `GET /api/v1/mdm/profile-editors/filevault/schema`
 
@@ -35,7 +35,7 @@ Read the generated FileVault profile fields, optionally evaluated for an enrolme
 
 - Agent credential: `operations.read`.
 - Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `enrolmentId` (query).
-- Responses: 200 Generated field support; omits target when enrolmentId is not supplied; 400 Invalid request; 401 Unauthorized; 403 Fresh operations.create or Owner authority required for mutations; 409 Conflicting source, changed held count, or an ineligible or busy rotation target; 429 Too Many Requests; 503 Dependency unavailable.
+- Responses: 200 Generated field support; omits target when enrolmentId is not supplied; 400 Invalid request; 401 Unauthorized; 403 Fresh operations.create or Owner or Admin authority required for mutations; 409 Conflicting source, changed held count, or an ineligible or busy rotation target; 429 Too Many Requests; 503 Dependency unavailable.
 
 ## `GET /api/v1/mdm/profile-editors/filevault/{documentId}`
 
@@ -43,7 +43,7 @@ Read a FileVault editor document without certificate bytes
 
 - Agent credential: `operations.read`.
 - Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `documentId` (path, required).
-- Responses: 200 Current editor document; 400 Invalid request; 401 Unauthorized; 403 Fresh operations.create or Owner authority required for mutations; 404 Document not found or not visible; 409 Conflicting source, changed held count, or an ineligible or busy rotation target; 429 Too Many Requests; 503 Dependency unavailable.
+- Responses: 200 Current editor document; 400 Invalid request; 401 Unauthorized; 403 Fresh operations.create or Owner or Admin authority required for mutations; 404 Document not found or not visible; 409 Conflicting source, changed held count, or an ineligible or busy rotation target; 429 Too Many Requests; 503 Dependency unavailable.
 
 ## `GET /api/v1/mdm/profile-editors/filevault/{documentId}/revisions/{revisionId}/mobileconfig`
 
@@ -64,13 +64,13 @@ Requires fresh operations.create confirmation covering the document's target, do
 - Agent credential: `operations.create`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `documentId` (path, required).
 - Request body: `application/json` with `intervalMonths`.
-- Responses: 200 The document's rotation interval; 400 Invalid request; 401 Unauthorized; 403 Fresh operations.create or Owner authority required for mutations; 409 Conflicting source, changed held count, or an ineligible or busy rotation target; 429 Too Many Requests; 503 Dependency unavailable.
+- Responses: 200 The document's rotation interval; 400 Invalid request; 401 Unauthorized; 403 Fresh operations.create or Owner or Admin authority required for mutations; 409 Conflicting source, changed held count, or an ineligible or busy rotation target; 429 Too Many Requests; 503 Dependency unavailable.
 
 ## `POST /api/v1/mdm/profile-editors/pppc`
 
 Create or revise a PPPC document and persist its route intent
 
-Requires fresh operations.create authority revalidated inside one locked transaction. Saves immutable profile/document history and a desired assignment. Acceptance does not establish device effect. Replays bind actor, source, enrolment and exact bytes and return the original response. Use a browser session with CSRF or an Owner-issued agent:operations credential without browser headers or cookies. Use a custom profile identifier; the server assigns the compiled identifier.
+Requires fresh operations.create authority revalidated inside one locked transaction. Saves immutable profile/document history and a desired assignment. Acceptance does not establish device effect. Replays bind actor, source, enrolment and exact bytes and return the original response. Use a browser session with CSRF or an Owner- or Admin-issued agent:operations credential without browser headers or cookies. Use a custom profile identifier; the server assigns the compiled identifier.
 
 - Agent credential: `operations.create`.
 - Parameters: `Idempotency-Key` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
@@ -81,7 +81,7 @@ Requires fresh operations.create authority revalidated inside one locked transac
 
 Restore an enrolment-targeted PPPC resource from a fleet export
 
-Requires fresh operations.create authority with browser session and CSRF cookies, or a full-access Owner agent credential. Send one exported PPPC resource file, not the fleet root or transport envelope. The path enrolment is the destination; the resource's source enrolment is not applied. An existing assignment identity is a 409, not an update. A 202 reports evaluation_pending, not installation.
+Requires fresh operations.create authority with browser session and CSRF cookies, or a full-access Owner or Admin agent credential. Send one exported PPPC resource file, not the fleet root or transport envelope. The path enrolment is the destination; the resource's source enrolment is not applied. An existing assignment identity is a 409, not an update. A 202 reports evaluation_pending, not installation.
 
 - Agent credential: `operations.create`.
 - Parameters: `Idempotency-Key` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `enrolmentId` (path, required).
@@ -92,7 +92,7 @@ Requires fresh operations.create authority with browser session and CSRF cookies
 
 Read the generated PPPC editor descriptor, optionally evaluated for an enrolment
 
-Requires operations.read. Use a browser session with CSRF, or an Owner-issued agent:operations credential. For bearer requests omit browser headers and cookies. Content-Type and a request body are forbidden.
+Requires operations.read. Use a browser session with CSRF, or an Owner- or Admin-issued agent:operations credential. For bearer requests omit browser headers and cookies. Content-Type and a request body are forbidden.
 
 - Agent credential: `operations.read`.
 - Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `enrolmentId` (query).

@@ -21,7 +21,7 @@ Lists shipped and refused releases and one page of import history, newest first.
 
 Import a benchmark revision
 
-Records a shipped revision as the baseline's next version and creates its posture checks as a new check policy assigned to no group, in one transaction. It changes what no device is held to, grants no exception and sends nothing to any device. A revision whose imported check policy is still live, a name already used by a live policy and the live policy limit are each a 409. Requires the same Owner authority as creating a check policy, with identity.manage: a signed-in browser session, or an Owner's agent credential. Idempotency-Key is refused.
+Records a shipped revision as the baseline's next version and creates its posture checks as a new check policy assigned to no group, in one transaction. It changes what no device is held to, grants no exception and sends nothing to any device. A revision whose imported check policy is still live, a name already used by a live policy and the live policy limit are each a 409. Requires the same Owner or Admin authority as creating a check policy, with identity.manage: a signed-in browser session, or an issuer's agent credential. Idempotency-Key is refused.
 
 - Agent credential: `identity.manage`.
 - Parameters: `Content-Type` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
@@ -82,7 +82,7 @@ Lists every check policy (live first) with its platform, current revision, requi
 
 Create a compliance check policy
 
-Names a policy for one platform, picks built-in checks of that platform, lists the bundle identifiers for the restricted-apps check and optionally adds one named inventory predicate, then assigns the policy to static groups (possibly none yet). Leave ruleIds empty for a custom-only policy. The custom check runs only on devices assigned to the policy; it never runs code on a device. Optional OS version bounds require the os-current check. Overlapping versions are enforced together. Records revision 1. A dynamic group is a 409; reaching the live policy limit (limits.maxPolicies) is a 409; an unknown group is a 404; a name already used by a live policy of the platform is a 409; an unknown or other-platform check is a 400. Requires a fresh native Owner session holding identity.manage. An Idempotency-Key is refused. Nothing is sent to any device. No response is cached.
+Names a policy for one platform, picks built-in checks of that platform, lists the bundle identifiers for the restricted-apps check and optionally adds one named inventory predicate, then assigns the policy to static groups (possibly none yet). Leave ruleIds empty for a custom-only policy. The custom check runs only on devices assigned to the policy; it never runs code on a device. Optional OS version bounds require the os-current check. Overlapping versions are enforced together. Records revision 1. A dynamic group is a 409; reaching the live policy limit (limits.maxPolicies) is a 409; an unknown group is a 404; a name already used by a live policy of the platform is a 409; an unknown or other-platform check is a 400. Requires a fresh native Owner or Admin session holding identity.manage. An Idempotency-Key is refused. Nothing is sent to any device. No response is cached.
 
 - Agent credential: `identity.manage`.
 - Parameters: `Content-Type` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
@@ -103,7 +103,7 @@ Reads one policy with its revision history, newest first. Each revision is immut
 
 Retire a compliance check policy
 
-Retires a policy as a final revision and removes its group assignments: its devices fall back to their other policies or the platform default. A retired policy cannot be revised. expectedRevision must equal the current revision, else 409. Requires a fresh native Owner session holding identity.manage. No response is cached.
+Retires a policy as a final revision and removes its group assignments: its devices fall back to their other policies or the platform default. A retired policy cannot be revised. expectedRevision must equal the current revision, else 409. Requires a fresh native Owner or Admin session holding identity.manage. No response is cached.
 
 - Agent credential: `identity.manage`.
 - Parameters: `Content-Type` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `policyId` (path, required).
@@ -114,7 +114,7 @@ Retires a policy as a final revision and removes its group assignments: its devi
 
 Revise a compliance check policy
 
-Replaces a policy's name, built-in checks, optional custom check, OS version bounds and groups as a new revision; the platform never changes. Omit customCheck to remove it. Changing the predicate creates a new rule identity; exceptions for the old comparison do not carry over. expectedRevision must equal the current revision, else 409. Devices see the new revision at their next evaluation. Requires a fresh native Owner session holding identity.manage. No response is cached.
+Replaces a policy's name, built-in checks, optional custom check, OS version bounds and groups as a new revision; the platform never changes. Omit customCheck to remove it. Changing the predicate creates a new rule identity; exceptions for the old comparison do not carry over. expectedRevision must equal the current revision, else 409. Devices see the new revision at their next evaluation. Requires a fresh native Owner or Admin session holding identity.manage. No response is cached.
 
 - Agent credential: `identity.manage`.
 - Parameters: `Content-Type` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `policyId` (path, required).
@@ -125,7 +125,7 @@ Replaces a policy's name, built-in checks, optional custom check, OS version bou
 
 Grant a cohort posture exception
 
-Sets one rule of one policy aside, until expiresAt, for every device that is a member of one static device group's current revision, which the grant pins: directly, or through its device channel's verified correlation to an active agent endpoint member that is correlated to no other channel. The exception stops applying once the group has a later revision or a dynamic rule. A dynamic group, one with no revision, or a groupRevision that no longer matches under the group lock is a closed 409. Requires a fresh native Owner session holding identity.manage. Audited as posture.exception.granted with scope cohort and the group as subject, with no free text and no fact value. A rule that already has an active exception for the group under the policy is a 409; an unknown group is a 404; an Idempotency-Key is refused. Nothing is sent to any device. No response is cached.
+Sets one rule of one policy aside, until expiresAt, for every device that is a member of one static device group's current revision, which the grant pins: directly, or through its device channel's verified correlation to an active agent endpoint member that is correlated to no other channel. The exception stops applying once the group has a later revision or a dynamic rule. A dynamic group, one with no revision, or a groupRevision that no longer matches under the group lock is a closed 409. Requires a fresh native Owner or Admin session holding identity.manage. Audited as posture.exception.granted with scope cohort and the group as subject, with no free text and no fact value. A rule that already has an active exception for the group under the policy is a 409; an unknown group is a 404; an Idempotency-Key is refused. Nothing is sent to any device. No response is cached.
 
 - Agent credential: `identity.manage`.
 - Parameters: `Content-Type` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
@@ -146,7 +146,7 @@ Reads the static group's current revision and the distinct MDM enrolments covere
 
 Revoke a cohort posture exception
 
-Ends an active cohort exception early. Requires a fresh native Owner session holding identity.manage. Audited as posture.exception.revoked with scope cohort. Revocation is one-way: an expired or already revoked exception is a 409; an Idempotency-Key is refused. No response is cached.
+Ends an active cohort exception early. Requires a fresh native Owner or Admin session holding identity.manage. Audited as posture.exception.revoked with scope cohort. Revocation is one-way: an expired or already revoked exception is a 409; an Idempotency-Key is refused. No response is cached.
 
 - Agent credential: `identity.manage`.
 - Parameters: `Content-Type` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `exceptionId` (path, required).
@@ -177,7 +177,7 @@ Evaluates one device enrolment or active agent endpoint and lists any enrolment 
 
 Grant a posture exception
 
-Sets one rule aside on one device until expiresAt. Requires a fresh native Owner session holding identity.manage. Audited as posture.exception.granted with no free text and no fact value. A rule that already has an active exception is a 409; an Idempotency-Key is refused. Nothing is sent to the device. No response is cached.
+Sets one rule aside on one device until expiresAt. Requires a fresh native Owner or Admin session holding identity.manage. Audited as posture.exception.granted with no free text and no fact value. A rule that already has an active exception is a 409; an Idempotency-Key is refused. Nothing is sent to the device. No response is cached.
 
 - Agent credential: `identity.manage`.
 - Parameters: `Content-Type` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `enrolmentId` (path, required).
@@ -188,7 +188,7 @@ Sets one rule aside on one device until expiresAt. Requires a fresh native Owner
 
 Revoke a posture exception
 
-Ends an active exception early. Requires a fresh native Owner session holding identity.manage. Audited as posture.exception.revoked. Revocation is one-way: an expired or already revoked exception is a 409; an Idempotency-Key is refused. No response is cached.
+Ends an active exception early. Requires a fresh native Owner or Admin session holding identity.manage. Audited as posture.exception.revoked. Revocation is one-way: an expired or already revoked exception is a 409; an Idempotency-Key is refused. No response is cached.
 
 - Agent credential: `identity.manage`.
 - Parameters: `Content-Type` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `enrolmentId` (path, required), `exceptionId` (path, required).
@@ -221,7 +221,7 @@ Sets the number of whole days (0 through maximumDays, a limits file bound) a rel
 
 Switch a posture rule off or on
 
-Switches one rule off (or back on) across the whole policy: every device the policy covers shows the rule as switched off, and it never counts as compliant evidence. Requires a fresh native Owner session holding identity.manage. Audited as posture.rule.switched-off or posture.rule.switched-on with only the policy and rule. A rule that ships off (homebrew-current) is off until switched on here. Switching a rule to the position it already holds is a 409; an Idempotency-Key is refused. An unknown policy or rule is a 404. Nothing is sent to any device. No response is cached.
+Switches one rule off (or back on) across the whole policy: every device the policy covers shows the rule as switched off, and it never counts as compliant evidence. Requires a fresh native Owner or Admin session holding identity.manage. Audited as posture.rule.switched-off or posture.rule.switched-on with only the policy and rule. A rule that ships off (homebrew-current) is off until switched on here. Switching a rule to the position it already holds is a 409; an Idempotency-Key is refused. An unknown policy or rule is a 404. Nothing is sent to any device. No response is cached.
 
 - Agent credential: `identity.manage`.
 - Parameters: `Content-Type` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `policyId` (path, required), `ruleId` (path, required).

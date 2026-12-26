@@ -18,7 +18,7 @@ Rotate the SCIM bearer and display it once
 
 Preview effective console role changes for an SCIM mapping without saving it
 
-Requires identity.manage in a general browser session or a full-access Owner agent credential.
+Requires identity.manage in a general browser session or a full-access Owner or Admin agent credential.
 
 - Agent credential: `identity.manage`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
@@ -38,7 +38,7 @@ Set the role for an external SCIM group
 
 Read SCIM setup, group mappings and recent verified requests (no bearer material)
 
-Requires identity.manage in a general browser session or a full-access Owner agent credential.
+Requires identity.manage in a general browser session or a full-access Owner or Admin agent credential.
 
 - Agent credential: `identity.manage`.
 - Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).

@@ -120,7 +120,7 @@ Authenticated only by the signature of the saved webhook secret. A push to the s
 
 Browser session and double-submit CSRF required. Bearer and Idempotency-Key headers are refused. Suspension commits its audit and state atomically before any edit is possible. Only a fresh successful apply restores ownership.
 
-- Agent credential: any Owner credential.
+- Agent credential: any Owner or Admin credential.
 - Parameters: `X-CSRF-Token` (header), `resourceClass` (path, required), `resourceId` (path, required).
 - Request body: `application/json` with `reason` (required).
 - Responses: 200 Success; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 404 Not Found; 409 Conflict; 429 Too Many Requests; 503 Unavailable.

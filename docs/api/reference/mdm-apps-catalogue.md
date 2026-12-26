@@ -91,7 +91,7 @@ FleetRead reauthorized in one read-only repeatable-read snapshot. Routed exactly
 
 Set up a dedicated Apple Apps and Books location
 
-Requires a fresh native Owner session or an issued live Owner agent grant. Accepts the complete encoded content token. With preview true, reads Apple's location name, expiry and identifier without claiming the location or storing the token. Registration derives the identifier again from Apple and claims the confirmed exclusive location. Foreign clients or notifications on an unclaimed location are refused. An already registered location accepts an exact token replay only; a different token requires credential renewal. An admitted claim may finish at Apple, and activation requires live Owner authority. Asset refresh reports a partial catalogue observation separately from credential activation. Retry an uncertain provider result with the same token to recheck remote ownership. If the original token expired or was revoked, set recoverIncomplete to true and supply a replacement token. A fresh Owner session or a live Owner agent credential can finish registration once Apple confirms the same server still owns the selected location.
+Requires a fresh native Owner or Admin session or an issued live Owner or Admin agent grant. Accepts the complete encoded content token. With preview true, reads Apple's location name, expiry and identifier without claiming the location or storing the token. Registration derives the identifier again from Apple and claims the confirmed exclusive location. Foreign clients or notifications on an unclaimed location are refused. An already registered location accepts an exact token replay only; a different token requires credential renewal. An admitted claim may finish at Apple, and activation requires live Owner or Admin authority. Asset refresh reports a partial catalogue observation separately from credential activation. Retry an uncertain provider result with the same token to recheck remote ownership. If the original token expired or was revoked, set recoverIncomplete to true and supply a replacement token. A fresh Owner or Admin session or a live Owner or Admin agent credential can finish registration once Apple confirms the same server still owns the selected location.
 
 - Agent credential: `operations.create`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
@@ -102,9 +102,9 @@ Requires a fresh native Owner session or an issued live Owner agent grant. Accep
 
 Renew the Apple Apps and Books token for an existing location
 
-Requires an Owner browser session with recent confirmation, or an Owner's agent credential. Apple must report the selected location and this server's existing claim for the new token. No new claim is sent. The active credential and expiry change in place; assignments and ledger history are retained. If catalogue refresh is pending the server retries it on its normal schedule. No Content-Encoding, Idempotency-Key or query.
+Requires an Owner or Admin browser session with recent confirmation, or an issuer's agent credential. Apple must report the selected location and this server's existing claim for the new token. No new claim is sent. The active credential and expiry change in place; assignments and ledger history are retained. If catalogue refresh is pending the server retries it on its normal schedule. No Content-Encoding, Idempotency-Key or query.
 
-- Agent credential: any Owner credential.
+- Agent credential: any Owner or Admin credential.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `unitId` (path, required).
 - Request body: `application/json` with `contentToken` (required).
 - Responses: 200 Credential renewed; catalogue refresh recorded or pending; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
@@ -113,7 +113,7 @@ Requires an Owner browser session with recent confirmation, or an Owner's agent 
 
 Review or request removal of a managed app from one device or group
 
-Requires device.destructive. Omit confirmation to review the current device enrolments without queuing anything. Supply the returned confirmation for the same app and target, with fresh browser authority or an admitted Owner agent grant, to queue management checks. A 409 reports a changed selection, blocking intent or no eligible targets. Does not withdraw intent, reclaim a licence or run package removal. No query or Idempotency-Key.
+Requires device.destructive. Omit confirmation to review the current device enrolments without queuing anything. Supply the returned confirmation for the same app and target, with fresh browser authority or an admitted Owner or Admin agent grant, to queue management checks. A 409 reports a changed selection, blocking intent or no eligible targets. Does not withdraw intent, reclaim a licence or run package removal. No query or Idempotency-Key.
 
 - Agent credential: `device.destructive`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
