@@ -2629,6 +2629,24 @@ for (const colorScheme of ['light', 'dark'] as const) {
   }) => {
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
     await installConsole(page, { signedPackages: true, operationCancel: true })
+    await page.route(
+      (url) => url.pathname === '/api/v1/catalogue/requests',
+      (route) =>
+        route.fulfill({
+          json: {
+            items: [],
+            nextCursor: null,
+            limits: {
+              justificationUtf8BytesMaximum: 500,
+              rejectionReasonUtf8BytesMaximum: 500,
+            },
+          },
+        }),
+    )
+    await page.route(
+      (url) => url.pathname === '/api/v1/mdm/self-service/requests',
+      (route) => route.fulfill({ json: { items: [], nextCursor: null } }),
+    )
     const observedAt = new Date().toISOString()
     await page.route('**/api/v1/dashboard', (route) =>
       route.fulfill({

@@ -1,5 +1,9 @@
 import limits from '../../../../api/remediation-limits.v1.json' with { type: 'json' }
 import { ConsoleAPIError } from '../../lib/console-api-error'
+import {
+  consolePollHeaders,
+  type ConsoleReadOptions,
+} from '../../lib/console-poll'
 import { readCSRFCookie } from '../../lib/csrf-cookie'
 
 export type RemediationRing = 'canary' | 'early' | 'broad'
@@ -261,14 +265,19 @@ export async function overrideMaintenanceSchedule(
     },
   )
 }
-export async function getRemediationSettings(): Promise<
+export async function getRemediationSettings(
+  options?: ConsoleReadOptions,
+): Promise<
   RemediationSettings & {
     readonly promotedRings: readonly RemediationRing[]
     readonly excludedPackages: readonly string[]
     readonly excludedGroupIds: readonly string[]
   }
 > {
-  const v = record(await (await request('/api/v1/remediation')).json(), [
+  const response = await request('/api/v1/remediation', {
+    headers: consolePollHeaders(options?.background),
+  })
+  const v = record(await response.json(), [
     'globalEnabled',
     'minimumSeverity',
     'minimumConfidence',
