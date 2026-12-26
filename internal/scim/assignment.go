@@ -52,13 +52,20 @@ func (service *Service) applyAssignment(ctx context.Context, tx pgx.Tx, m direct
 		}
 		at = &now
 	}
-	event, err := audit.AppendRoleAssignment(ctx, tx, service.auditor, audit.RoleAssignment{User: m.User, Connection: connection, Identity: m.Identity, Source: "directory", Role: authz.Role(role)})
-	if err != nil {
-		return ErrUnavailable
+	// A scope edit does not grant a new role. Preserve pending or consumed
+	// first-use evidence, including a null pointer after audit retention.
+	var event uuid.NullUUID
+	if m.Role == nil || *m.Role != string(role) || m.Source == nil || *m.Source != "scim" {
+		key, err := audit.AppendRoleAssignment(ctx, tx, service.auditor, audit.RoleAssignment{User: m.User, Connection: connection, Identity: m.Identity, Source: "directory", Role: authz.Role(role)})
+		if err != nil {
+			return ErrUnavailable
+		}
+		event = uuid.NullUUID{UUID: key, Valid: true}
 	}
+	var err error
 	var id uuid.UUID
 	if m.Assignment.Valid {
-		err = tx.QueryRow(ctx, `UPDATE access_assignments SET role=$2,custom_role_id=NULL,role_source='scim',current_role_event_id=$3,
+		err = tx.QueryRow(ctx, `UPDATE access_assignments SET role=$2,custom_role_id=NULL,role_source='scim',current_role_event_id=coalesce($3,current_role_event_id),
  limited=$4,set_by_user_id=$5,set_at=$6 WHERE user_id=$1 AND id=$7 RETURNING id`, m.User, role, event, scope.Limited, setter, at, m.Assignment.UUID).Scan(&id)
 	} else {
 		err = tx.QueryRow(ctx, `INSERT INTO access_assignments (user_id,role,role_source,current_role_event_id,limited,set_by_user_id,set_at)

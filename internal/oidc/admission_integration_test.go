@@ -78,7 +78,7 @@ func newAdmissionHarness(t *testing.T) *admissionHarness {
 
 func (h *admissionHarness) preassign(subject string, role authz.Role) access.PreassignResult {
 	h.t.Helper()
-	got, err := h.access.Preassign(h.ctx, h.owner.session, fleetPreassignment(h.t, subject, "", role, ""))
+	got, err := h.access.Preassign(h.ctx, h.owner.session, access.PreassignRequest{Subject: subject, Role: role, Scope: access.Scope{Kind: "fleet"}})
 	if err != nil {
 		h.t.Fatalf("preassign %q: %v", subject, err)
 	}

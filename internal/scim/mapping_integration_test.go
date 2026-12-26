@@ -138,6 +138,9 @@ func TestScopedMappingPreviewAndReconciliation(t *testing.T) {
 	check(RoleOperator, true, lab, office)
 	set("other", GroupMappingChoice{Role: RoleOperator})
 	check(RoleOperator, false)
+	if d.count(`SELECT count(*) FROM access_assignments WHERE user_id=$1 AND current_role_event_id IS NULL`, user) != 1 {
+		t.Fatal("a scope-only change recreated first-use evidence")
+	}
 	if _, err := d.svc.PreviewGroupMapping(d.ctx, "other", GroupMappingChoice{Role: RoleAdmin, Scope: limited().Scope}); !errors.Is(err, ErrInvalidRole) {
 		t.Fatalf("limited Admin: %v", err)
 	}

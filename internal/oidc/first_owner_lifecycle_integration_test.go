@@ -37,7 +37,7 @@ func TestFirstEverydayOwnerDoesNotRearmAfterAccessDemotion(t *testing.T) {
 
 	lifecycle := access.NewService(h.db.ApplicationPool(), audit.NewPostgresAppender())
 	const subject = "assigned-everyday-owner"
-	assigned, err := lifecycle.Preassign(h.ctx, session, fleetPreassignment(t, subject, "", authz.Auditor, ""))
+	assigned, err := lifecycle.Preassign(h.ctx, session, access.PreassignRequest{Subject: subject, Role: authz.Auditor, Scope: access.Scope{Kind: "fleet"}})
 	if err != nil || !assigned.Created {
 		t.Fatalf("ordinary preassignment = %+v, %v", assigned, err)
 	}

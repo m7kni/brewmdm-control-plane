@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/access"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 )
@@ -181,7 +182,7 @@ func TestRoleFirstUseOrdersConcurrentAssignerEdit(t *testing.T) {
 	t.Parallel()
 	h := newDirectoryHarness(t)
 	const subject = "custom-before-edit"
-	assigned, err := h.access.Preassign(h.ctx, h.owner.session, fleetPreassignment(t, subject, "", "", h.firstUseCustomRole(t).String()))
+	assigned, err := h.access.Preassign(h.ctx, h.owner.session, access.PreassignRequest{Subject: subject, CustomRoleID: h.firstUseCustomRole(t).String(), Scope: access.Scope{Kind: "fleet"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +225,7 @@ func TestRoleFirstUseCustomGrant(t *testing.T) {
 	role := h.firstUseCustomRole(t)
 	admin := h.seedSession(string(authz.Admin), true)
 	assign := func(subject string) string {
-		got, err := h.access.Preassign(h.ctx, admin.session, fleetPreassignment(t, subject, "", "", role.String()))
+		got, err := h.access.Preassign(h.ctx, admin.session, access.PreassignRequest{Subject: subject, CustomRoleID: role.String(), Scope: access.Scope{Kind: "fleet"}})
 		if err != nil {
 			t.Fatal(err)
 		}

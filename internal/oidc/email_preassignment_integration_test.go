@@ -167,7 +167,7 @@ AND f.event_type='oidc.role-first-used' AND f.data=jsonb_build_object('assignmen
 		t.Fatalf("seed a custom role: %v", err)
 	}
 	const customAddress = "pending.custom@fixture.example.test"
-	custom, err := lifecycle.Preassign(h.ctx, admin.session, fleetPreassignment(t, "", customAddress, "", role.String()))
+	custom, err := lifecycle.Preassign(h.ctx, admin.session, access.PreassignRequest{Email: customAddress, CustomRoleID: role.String(), Scope: access.Scope{Kind: "fleet"}})
 	if err != nil || !custom.Created {
 		t.Fatalf("Admin could not queue the custom email assignment: %v", err)
 	}
