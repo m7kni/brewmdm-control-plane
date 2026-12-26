@@ -55,7 +55,7 @@ func includeDependencies(facts map[string]bool, template string) {
 type NameProtection struct{ inputs map[string]bool }
 
 func ReadNameProtection(ctx context.Context, tx pgx.Tx) (NameProtection, error) {
-	facts, template, err := readAccessFacts(ctx, tx, nil)
+	facts, template, err := readAccessFacts(ctx, tx)
 	if err != nil {
 		return NameProtection{}, err
 	}
@@ -99,9 +99,11 @@ func (before NameProtection) closeRenames(ctx context.Context, tx pgx.Tx, actor 
 	// Only the device-channel iPhone and iPad Settings operation is
 	// delegated. Qualify once, then check coverage per queued enrolment.
 	var mobileAssignments []uuid.UUID
+	var owner bool
 	if subject != uuid.Nil {
 		principal, err := auth.ResolveActiveUserPrincipal(ctx, tx, subject, auth.LockShare)
 		if err == nil {
+			owner = principal.HasPreset(authz.StructuralOwnerPresets())
 			mobileAssignments, err = auth.QualifyForList(ctx, tx, auth.Actor{Principal: principal}, auth.OperationFor("settings.rename", authz.MDMRemoteOperations))
 		}
 		if err != nil && !errors.Is(err, auth.ErrSessionUnavailable) {
@@ -125,12 +127,13 @@ func (before NameProtection) closeRenames(ctx context.Context, tx pgx.Tx, actor 
  AND q.state='queued' AND q.attempts=0 AND q.sent_at IS NULL
  AND (NOT EXISTS (
    SELECT FROM users u JOIN access_assignments a ON a.user_id=u.id
-   WHERE u.id=r.actor_user_id AND u.state='active' AND u.removed_at IS NULL HAVING count(*)=1)
-   OR (EXISTS (SELECT FROM access_assignments a WHERE a.user_id=r.actor_user_id AND a.limited) AND
+   WHERE u.id=r.actor_user_id AND u.state='active' AND u.removed_at IS NULL)
+   OR (NOT EXISTS (SELECT FROM access_assignments a WHERE a.user_id=r.actor_user_id AND NOT a.limited
+     AND (a.role='owner' OR (target.operating_system='iOS' AND a.role IN ('admin','operator')))) AND
      CASE WHEN target.operating_system='macOS' THEN $4::boolean ELSE $5::boolean END)
-   OR (r.actor_user_id=$3 AND (target.operating_system IS DISTINCT FROM 'iOS'
+   OR (r.actor_user_id=$3 AND NOT $7::boolean AND (target.operating_system IS DISTINCT FROM 'iOS'
      OR NOT access_enrolment(r.actor_user_id,$6::uuid[],false,NULL,q.enrolment_id))))
- RETURNING q.id,q.enrolment_id`, at, activated, subject, nameRestricted(after.inputs, true), nameRestricted(after.inputs, false), mobileAssignments)
+ RETURNING q.id,q.enrolment_id`, at, activated, subject, nameRestricted(after.inputs, true), nameRestricted(after.inputs, false), mobileAssignments, owner)
 	if err != nil {
 		return err
 	}

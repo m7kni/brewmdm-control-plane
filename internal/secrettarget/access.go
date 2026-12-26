@@ -2,8 +2,12 @@ package secrettarget
 
 import (
 	"context"
+	"strings"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 )
 
 // CustomAttributeFactPrefix joins an attribute predicate to its definition ID.
@@ -13,10 +17,7 @@ const accessRulesSQL = `WITH RECURSIVE edges AS (` + GroupReferenceEdgesSQL + `)
   SELECT group_id FROM access_assignment_groups
   UNION SELECT group_id FROM access_mapping_groups
  ), sources(id) AS (
-  SELECT group_id::text FROM protected_groups WHERE NOT EXISTS (
-    SELECT FROM access_assignments a JOIN users u ON u.id=a.user_id
-    WHERE u.id=$1::uuid AND u.state='active' AND u.removed_at IS NULL
-    HAVING count(*)=1 AND NOT bool_or(a.limited))
+  SELECT group_id::text FROM protected_groups
   UNION
   SELECT e.source_id FROM edges e JOIN sources s ON s.id=e.dependent_id
  )
@@ -28,25 +29,50 @@ type factReader interface {
 
 // AccessFacts returns the facts that the actor cannot edit because they
 // determine someone's device access. Follow every reference, including
-// exclusions. UNION visits a shared source once. A fleet-wide actor has no
-// such restrictions. Writers take LockGroupDelivery before authorisation in
+// exclusions. UNION visits a shared source once. An unrestricted assignment
+// exempts only the facts it can change. Writers take LockGroupDelivery before authorisation in
 // a separate statement so a concurrent scope or rule change is visible here.
 func AccessFacts(ctx context.Context, tx factReader, actor string) (map[string]bool, error) {
-	facts, template, err := readAccessFacts(ctx, tx, actor)
+	facts, template, err := readAccessFacts(ctx, tx)
+	if err != nil || len(facts) == 0 {
+		return facts, err
+	}
+	includeDependencies(facts, template)
+	fleet, err := fleetWriter(ctx, tx, actor)
 	if err != nil {
 		return nil, err
 	}
-	includeDependencies(facts, template)
+	for fact := range facts {
+		right := authz.FleetMetadataManage
+		switch {
+		case strings.HasPrefix(fact, CustomAttributeFactPrefix):
+			right = authz.CustomAttributesManage
+		case fact == "ring":
+			right = authz.FleetRingManage
+		case fact == "device_name" || fact == NameTemplateKey:
+			right = authz.MDMRemoteOperations
+		}
+		if fleet.HasCompleteCapability(right) {
+			delete(facts, fact)
+		}
+	}
 	return facts, nil
 }
 
-// A nil actor reads all access rules for the publication check. Project the
-// template in the same statement as the rules, including on read-only paths.
-func readAccessFacts(ctx context.Context, tx factReader, actor any) (map[string]bool, string, error) {
+func fleetWriter(ctx context.Context, tx factReader, actor string) (auth.Principal, error) {
+	id, err := uuid.Parse(actor)
+	if err != nil {
+		return auth.Principal{}, err
+	}
+	return auth.ReadFleetPrincipal(ctx, tx, id)
+}
+
+// Project the template in the same statement as the rules, including on read-only paths.
+func readAccessFacts(ctx context.Context, tx factReader) (map[string]bool, string, error) {
 	rows, err := tx.Query(ctx, accessRulesSQL+` SELECT DISTINCT fact.value #>> '{}',
- COALESCE((SELECT value #>> '{}' FROM runtime_settings WHERE key=$2),'') FROM sources s
+ COALESCE((SELECT value #>> '{}' FROM runtime_settings WHERE key=$1),'') FROM sources s
  JOIN device_group_rules r ON r.group_id::text=s.id
- CROSS JOIN LATERAL jsonb_path_query(r.rule, '$.**.predicate.fact') AS fact(value)`, actor, NameTemplateKey)
+ CROSS JOIN LATERAL jsonb_path_query(r.rule, '$.**.predicate.fact') AS fact(value)`, NameTemplateKey)
 	if err != nil {
 		return nil, "", err
 	}
@@ -66,10 +92,18 @@ func readAccessFacts(ctx context.Context, tx factReader, actor any) (map[string]
 // AccessPredicates returns the tests on one fact across the same access
 // groups and exclusions as AccessFacts. The values stay inside the writer.
 func AccessPredicates(ctx context.Context, tx pgx.Tx, actor, fact string) ([]AccessPredicate, error) {
+	fleet, err := fleetWriter(ctx, tx, actor)
+	right := authz.FleetMetadataRedact
+	if fact == "migration_wave" {
+		right = authz.DeviceGroupsManage
+	}
+	if err != nil || fleet.HasCompleteCapability(right) {
+		return nil, err
+	}
 	rows, err := tx.Query(ctx, accessRulesSQL+`SELECT DISTINCT p->>'op',COALESCE(p->>'value','')
  FROM sources s JOIN device_group_rules r ON r.group_id::text=s.id
  CROSS JOIN LATERAL jsonb_path_query(r.rule, '$.**.predicate') AS term(p)
- WHERE p->>'fact'=$2`, actor, fact)
+ WHERE p->>'fact'=$1`, fact)
 	if err != nil {
 		return nil, err
 	}

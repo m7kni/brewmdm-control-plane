@@ -42,25 +42,23 @@ func (store *Store) DeviceGroupScope(ctx context.Context, sessionToken []byte, o
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	var userID uuid.UUID
-	var record assignmentRecord
-	err = tx.QueryRow(ctx, `SELECT user_record.id, `+assignmentFields+`
+	rows, err := tx.Query(ctx, `SELECT `+assignmentFields+`, user_record.id
 FROM sessions AS session
-JOIN users AS user_record ON user_record.id = session.user_id`+soleAssignmentJoin+`
+JOIN users AS user_record ON user_record.id = session.user_id`+assignmentJoin+`
 WHERE session.token_digest = $1 AND session.scope = 'general'
   AND session.revoked_at IS NULL
   AND session.idle_expires_at > clock_timestamp()
   AND session.absolute_expires_at > clock_timestamp()
-  AND user_record.state = 'active' AND user_record.removed_at IS NULL`, digest[:]).Scan(
-		append([]any{&userID}, record.fields()...)...)
-	if errors.Is(err, pgx.ErrNoRows) {
+  AND user_record.state = 'active' AND user_record.removed_at IS NULL`, digest[:])
+	if err != nil {
+		return devicescope.Verdict{}, ErrDeviceGroupScopeUnavailable
+	}
+	principal, err := collectPrincipal(ctx, tx, rows, &userID, LockNone, &userID)
+	if errors.Is(err, ErrSessionUnavailable) {
 		return devicescope.Verdict{}, nil
 	}
 	if err != nil {
 		return devicescope.Verdict{}, ErrDeviceGroupScopeUnavailable
-	}
-	principal, err := record.principal(userID)
-	if err != nil {
-		return devicescope.Verdict{}, nil
 	}
 	verdict, err := deviceGroupScopeForPrincipal(ctx, tx, principal, op, targets...)
 	if err != nil {

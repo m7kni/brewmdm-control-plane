@@ -66,7 +66,7 @@ WHERE session.id = $1
   AND session.scope = 'general'
   AND session.revoked_at IS NULL
   AND user_record.state = 'active' AND user_record.removed_at IS NULL
-  AND (SELECT count(*) FROM access_assignments WHERE user_id=user_record.id)=1
+  AND EXISTS (SELECT FROM access_assignments WHERE user_id=user_record.id`+assignmentSetHaving+`)
 FOR UPDATE OF session`, sessionID, userID, identityID).Scan(&generation, &idle, &absolute)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, time.Time{}, ErrSessionUnavailable
