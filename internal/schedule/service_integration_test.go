@@ -1009,6 +1009,83 @@ func TestCreateRejectsExplicitTargetsAboveLimitWithBoundedCount(t *testing.T) {
 	}
 }
 
+func TestStoredGroupProvenanceFollowsViewerAcrossMutations(t *testing.T) {
+	ctx := t.Context()
+	h := startScheduleSchema(t)
+	owner := seedScheduleSession(ctx, t, h, "owner")
+	operator := seedScheduleSession(ctx, t, h, "operator")
+	mac := seedScheduleEndpoint(ctx, t, h, owner.UserID)
+	seedScheduleEndpointAuthority(ctx, t, h, mac)
+	seedScheduleEffectivePolicy(ctx, t, h, owner.UserID, mac)
+	s := newScheduleService(t, h)
+	source, err := s.groups.Create(ctx, groups.CreateInput{
+		UserID: owner.UserID, SessionID: owner.ID, Name: "Original group", EndpointIDs: []string{mac},
+		IdempotencyDigest: scheduleDigest("source"), RequestFingerprint: scheduleDigest("source-request"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now().UTC().Add(time.Hour)
+	input := CreateInput{Session: operator, Operation: protocol.HomebrewPolicyOperationV1Install,
+		Target:    protocol.HomebrewPackageReferenceV1{Kind: protocol.HomebrewPackageKindV1Formula, Identity: "homebrew/core/tree"},
+		Selector:  TargetSelector{GroupID: source.Group.ID, GroupRevision: 1},
+		NotBefore: start, NotAfter: start.Add(time.Hour), IdempotencyKey: "source-schedule"}
+	created, err := s.Create(ctx, input)
+	if err != nil || created.Group == nil || created.Group.GroupID != source.Group.ID {
+		t.Fatalf("initial schedule group = %+v, %v", created.Group, err)
+	}
+	createCampaign := func() (campaign.View, error) {
+		return s.campaigns.CreateResolved(ctx, campaign.CreateInput{
+			OwnerUserID: operator.UserID, SessionID: operator.ID, Operation: input.Operation, Target: input.Target,
+			IdempotencyDigest: scheduleDigest("source-campaign"), RequestFingerprint: scheduleDigest("source-campaign-create"),
+			CumulativeStageBasisPoints: []uint64{protocol.OperationCampaignV1StagedRatioBasisPointsDenominator},
+		}, func(context.Context, pgx.Tx) ([]string, *campaign.GroupProvenance, error) {
+			return []string{mac}, &campaign.GroupProvenance{GroupID: source.Group.ID, Name: created.Group.Name, Revision: 1, MembershipDigest: created.Group.MembershipDigest}, nil
+		})
+	}
+	rollout, err := createCampaign()
+	if err != nil || rollout.Group == nil || rollout.Group.GroupID != source.Group.ID {
+		t.Fatalf("initial campaign group = %+v, %v", rollout.Group, err)
+	}
+	// The same operator can still act on every target, but only via another group.
+	other := seedScheduleGroup(ctx, t, h, owner.UserID, "Other group", mac)
+	scopeScheduleUser(ctx, t, h, owner.UserID, operator.UserID, other)
+	checkSchedule := func(stage string, got Schedule, err error, state string, replay bool) {
+		t.Helper()
+		if err != nil || got.ID != created.ID || got.State != state || got.Replayed != replay || len(got.EndpointIDs) != 1 || got.EndpointIDs[0] != mac || got.Group != nil {
+			t.Errorf("%s schedule = %+v, %v; want visible Mac without source group", stage, got, err)
+		}
+	}
+	checkCampaign := func(stage string, got campaign.View, err error, state string, replay bool) {
+		t.Helper()
+		if err != nil || got.CampaignID != rollout.CampaignID || got.State != state || got.Replayed != replay || len(got.Targets) != 1 || got.Targets[0].EndpointID != mac || got.Group != nil {
+			t.Errorf("%s campaign = %+v, %v; want visible Mac without source group", stage, got, err)
+		}
+	}
+	detail, err := s.Read(ctx, operator, created.ID)
+	checkSchedule("read", detail, err, "pending", false)
+	view, err := s.campaigns.Read(ctx, operator.UserID, operator.ID, rollout.CampaignID)
+	checkCampaign("read", view, err, "active", false)
+	detail, err = s.Create(ctx, input)
+	checkSchedule("create replay", detail, err, "pending", true)
+	view, err = createCampaign()
+	checkCampaign("create replay", view, err, "active", true)
+	mutation := campaign.MutationInput{OwnerUserID: operator.UserID, SessionID: operator.ID, CampaignID: rollout.CampaignID,
+		IdempotencyDigest: scheduleDigest("source-cancel"), RequestFingerprint: scheduleDigest("source-cancel-request")}
+	for _, replay := range []bool{false, true} {
+		detail, err = s.Cancel(ctx, operator, created.ID, "source-schedule-cancel")
+		checkSchedule("cancel", detail, err, "cancelled", replay)
+		view, err = s.campaigns.Cancel(ctx, mutation)
+		checkCampaign("cancel", view, err, "cancelled", replay)
+	}
+	if full, err := s.Read(ctx, owner, created.ID); err != nil || full.Group == nil || full.Group.GroupID != source.Group.ID {
+		t.Fatalf("stored schedule provenance changed: %+v, %v", full.Group, err)
+	}
+	if full, err := s.campaigns.Read(ctx, owner.UserID, owner.ID, rollout.CampaignID); err != nil || full.Group == nil || full.Group.GroupID != source.Group.ID {
+		t.Fatalf("stored campaign provenance changed: %+v, %v", full.Group, err)
+	}
+}
+
 func TestScheduleHandoffProjectsCurrentSkippedMembers(t *testing.T) {
 	ctx := t.Context()
 	h := startScheduleSchema(t)
