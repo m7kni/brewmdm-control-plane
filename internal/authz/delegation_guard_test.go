@@ -62,7 +62,7 @@ var softwareManageCodeInventory = []softwareManageSite{
 	{"internal/mdm/pkgcatalogue/service.go", "actor.requireSoftware", 1, softwareDelegable, "shared catalogue management authority helper (intake, definitions, release source, revisions, approval, promotion, uninstall)"},
 	{"internal/mdm/pkgcatalogue/service.go", "actor.requireCapability", 1, softwareDelegable, "fleet-wide session enforcement whenever software.manage or scripts.manage is required"},
 	{"internal/mdm/pkgcatalogue/scripts.go", "Service.SetItemScripts", 1, softwareDelegable, "package script attachment requires fleet-wide software.manage and scripts.manage together"},
-	{scheduledStageFile, "actor.lockAdmission", 1, softwareReserved, "scheduled staging requires the consenting active Owner with fleet-wide software.manage"},
+	{scheduledStageFile, "actor.lockAdmission", 1, softwareReserved, "scheduled staging requires the consenting active Owner or Admin with fleet-wide software.manage"},
 	{"internal/mdm/pkgcatalogue/curated_policy.go", "actor.requireAdvancement", 2, softwareDelegable, "fresh fleet-wide software.manage for automatic advancement under approved curated policy"},
 	{"internal/mdm/pkgcatalogue/mac_request.go", "macRequest.checkDelivery", 1, softwareDelegable, "deferred package uninstall handoff fleet-wide software.manage recheck via auth.CheckDeliveryWith"},
 
@@ -157,7 +157,7 @@ func checkScheduledStageGuard(t *testing.T, repo fs.FS) {
 	}
 	for _, change := range []struct{ from, to string }{
 		{"who.user, auth.LockShare", "who.user, auth.LockNone"},
-		{"authz.StructuralOwnerPresets()", "authz.AdministrativePresets()"},
+		{"authz.AdministrativePresets()", "nil"},
 		{"(), All: []authz.Capability", "()}, {All: []authz.Capability"},
 		{"decision.Result != auth.Permit", "decision.Result == auth.Permit"},
 	} {
@@ -204,7 +204,7 @@ func scheduledStageGuard(t *testing.T, root ast.Node) bool {
 		if err != nil { return itemTarget{}, time.Time{}, err }
 		decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, auth.Operation{
 			Key: "package-catalogue.scheduled-stage", AnyOf: []auth.Requirement{{
-				Presets: authz.StructuralOwnerPresets(), All: []authz.Capability{authz.SoftwareManage},
+				Presets: authz.AdministrativePresets(), All: []authz.Capability{authz.SoftwareManage},
 			}},
 		})
 		if err != nil { return itemTarget{}, time.Time{}, err }
@@ -375,7 +375,7 @@ func compareSoftwareManageCode(findings []softwareManageFinding, inventory []sof
 		if site.class == softwareReserved && !got[0].hasAdminPresetGuard {
 			guard := "RequireFleetAdministrativeCapability"
 			if site.file == scheduledStageFile && site.scope == "actor.lockAdmission" {
-				guard = "the locked active Owner decision for scheduled staging"
+				guard = "the locked active Owner or Admin decision for scheduled staging"
 			}
 			problems = append(problems, fmt.Sprintf("%s: reserved site does not enforce %s", key, guard))
 		}

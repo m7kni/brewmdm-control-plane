@@ -99,7 +99,7 @@ func authorize(ctx context.Context, tx pgx.Tx, session auth.Session, change bool
 	if change {
 		// The native predicate takes the principal's row locks first; the
 		// capability check then reads under the same locks.
-		if auth.RequireFreshNativeOwnerSession(ctx, tx, actor, sessionID, now) != nil {
+		if auth.RequireFreshNativeAdministrativeSession(ctx, tx, actor, sessionID, now) != nil {
 			return uuid.Nil, time.Time{}, ErrForbidden
 		}
 		err = auth.RequireFreshSessionCapability(ctx, tx, actor, sessionID, now, configurationCapability)

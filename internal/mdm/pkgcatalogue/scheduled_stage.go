@@ -85,7 +85,7 @@ func (s *Service) stageScheduled(ctx context.Context, title titles.Title, candid
 }
 
 // lockAdmission preserves interactive authority. A scheduled stage instead
-// locks the consenting Owner and the live item both before fetching and when
+// locks the consenting Owner or Admin and the live item both before fetching and when
 // recording verified bytes. Neither lock spans a network request.
 func (who actor) lockAdmission(ctx context.Context, tx pgx.Tx, item uuid.UUID) (itemTarget, time.Time, error) {
 	if who.scheduled == nil {
@@ -104,7 +104,7 @@ func (who actor) lockAdmission(ctx context.Context, tx pgx.Tx, item uuid.UUID) (
 		return itemTarget{}, time.Time{}, err
 	}
 	decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, auth.Operation{
-		Key: "package-catalogue.scheduled-stage", AnyOf: []auth.Requirement{{Presets: authz.StructuralOwnerPresets(), All: []authz.Capability{authz.SoftwareManage}}},
+		Key: "package-catalogue.scheduled-stage", AnyOf: []auth.Requirement{{Presets: authz.AdministrativePresets(), All: []authz.Capability{authz.SoftwareManage}}},
 	})
 	if err != nil {
 		return itemTarget{}, time.Time{}, err

@@ -20,8 +20,8 @@ import (
 )
 
 // Capabilities. Tenant binding revisions hold private values, so saving and
-// reading one needs the fresh Owner-only endpoint-secret custody capability;
-// saving one also needs a fresh native Owner session (authorizeSave).
+// reading one needs the fresh administrative endpoint-secret custody capability;
+// saving one in a browser also needs a confirmed Owner or Admin (authorizeSave).
 // The deterministic export, diff and revision list are configuration exports,
 // which the Owner and Admin fleet-config export capability already names.
 const (
@@ -82,9 +82,8 @@ func authorize(ctx context.Context, tx pgx.Tx, session auth.Session, capability 
 	return actor, now, nil
 }
 
-// authorizeSave is the binding write authority: a fresh native Owner session
-// (the exact active native Owner credential that minted it) plus fresh
-// endpoint-secrets.manage. The native predicate runs first because it takes
+// authorizeSave checks the issuer's grant or a confirmed Owner or Admin
+// session with endpoint-secrets.manage. The session check runs first because it takes
 // the principal's row locks for update; the capability check then reads under
 // the same locks.
 func authorizeSave(ctx context.Context, tx pgx.Tx, session auth.Session) (uuid.UUID, time.Time, error) {
@@ -108,7 +107,7 @@ func authorizeSave(ctx context.Context, tx pgx.Tx, session auth.Session) (uuid.U
 	if err != nil {
 		return uuid.Nil, time.Time{}, ErrUnavailable
 	}
-	if auth.RequireFreshNativeOwnerSession(ctx, tx, actor, sessionID, now) != nil {
+	if auth.RequireFreshNativeAdministrativeSession(ctx, tx, actor, sessionID, now) != nil {
 		return uuid.Nil, time.Time{}, ErrForbidden
 	}
 	return authorize(ctx, tx, session, bindingCapability, true)

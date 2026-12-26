@@ -54,7 +54,7 @@ JOIN mdm_profiles profile ON profile.id=COALESCE(assignment.desired_profile_id,a
 		return Removal{}, err
 	}
 	if source == "editor_filevault" && session.AgentGrant != nil {
-		if err := auth.RequireAgentOwnerGrant(ctx, tx, session, authz.OperationsCreate, true); err != nil {
+		if err := auth.RequireAgentGrant(ctx, tx, session, authz.OperationsCreate, true); err != nil {
 			if errors.Is(err, auth.ErrSessionUnavailable) {
 				return Removal{}, ErrForbidden
 			}

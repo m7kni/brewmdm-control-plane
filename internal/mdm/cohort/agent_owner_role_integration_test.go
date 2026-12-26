@@ -48,16 +48,16 @@ func seedIssuedGrant(t *testing.T, h *testdb.Harness, user string) auth.Session 
 	return auth.Session{UserID: user, AgentGrant: &auth.AgentGrant{TokenID: token, UseID: use, Capability: authz.OperationsCreate}}
 }
 
-// A delegated write that a browser session needs the Owner role for asserts it
+// A delegated write that needs an administrative role asserts it
 // on the issuer itself, so a grant issued by another role never exceeds that
 // issuer's browser. A preview or publication keeps the browser's bar.
-func TestDelegatedOwnerWritesRequireTheIssuersOwnerRole(t *testing.T) {
+func TestDelegatedOwnerWritesRequireAnAdministrativeIssuer(t *testing.T) {
 	t.Parallel()
 	h := cohortDB(t)
 	for _, test := range []struct {
 		role string
 		want error
-	}{{"owner", nil}, {"admin", ErrForbidden}, {"operator", ErrForbidden}} {
+	}{{"owner", nil}, {"admin", nil}, {"operator", ErrForbidden}} {
 		t.Run(test.role, func(t *testing.T) {
 			session := seedIssuedGrant(t, h, cohortSession(t, h, test.role).UserID)
 			tx, err := h.ApplicationPool().Begin(t.Context())

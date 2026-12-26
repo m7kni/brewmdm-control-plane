@@ -50,7 +50,7 @@ func TestProductivityDocumentReopensPersistedCurrentRevision(t *testing.T) {
 	}
 	before := operatorEffects(t, f)
 	for _, change := range []struct{ name, query string }{
-		{"operations-capable admin", `UPDATE access_assignments SET role='admin' WHERE user_id=(SELECT user_id FROM sessions WHERE id=$1)`},
+		{"operations-capable operator", `UPDATE access_assignments SET role='operator' WHERE user_id=(SELECT user_id FROM sessions WHERE id=$1)`},
 		{"session without an identity", `UPDATE sessions SET oidc_identity_id=NULL WHERE id=$1`},
 	} {
 		t.Run(change.name, func(t *testing.T) {

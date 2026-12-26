@@ -18,7 +18,7 @@ import (
 )
 
 // FileVaultRotation is advisory metadata, never mutation authority or key data.
-// It is omitted when the route is off or the reader is not a fresh native Owner.
+// It is omitted when the route is off or the reader is not an Owner or Admin.
 type FileVaultRotation struct {
 	DeviceChannelID string  `json:"deviceChannelId"`
 	Available       bool    `json:"available"`
@@ -26,7 +26,7 @@ type FileVaultRotation struct {
 	State           *string `json:"state"`
 }
 
-// readerIsOwner mirrors RequireNativeOwnerSession without its mutation locks:
+// readerIsOwner mirrors RequireNativeAdministrativeSession without its mutation locks:
 // the device read transaction is READ ONLY, and every Owner route re-proves the
 // predicate. The offers it gates are shown whatever the age of the session's
 // proof (#1550): Setup Assistant release and settings commands are routine,
@@ -44,10 +44,7 @@ func readerIsOwner(ctx context.Context, tx pgx.Tx, session auth.Session) (bool, 
 	if err != nil {
 		return false, err
 	}
-	if !principal.HasPreset([]authz.Role{authz.Owner}) {
-		return false, nil
-	}
-	return true, nil
+	return principal.HasPreset(authz.AdministrativePresets()), nil
 }
 
 func readFileVaultRotation(ctx context.Context, tx pgx.Tx, session auth.Session, device string, verdict filevault.Verdict) (*FileVaultRotation, error) {

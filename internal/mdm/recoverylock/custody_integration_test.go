@@ -524,7 +524,7 @@ func TestRecoveryLockRefusesWithoutEffect(t *testing.T) {
 	x := newHarness(t)
 	ctx := context.Background()
 	mac, _ := x.enrol(t, appleSiliconMac)
-	for _, role := range []string{"admin", "operator", "auditor"} {
+	for _, role := range []string{"operator", "auditor"} {
 		before := x.counts(t)
 		if _, err := x.service.RequestChange(ctx, x.session(t, role), mac, change(recoverylock.OperationSet), key()); !errors.Is(err, recoverylock.ErrForbidden) {
 			t.Fatalf("%s change err=%v", role, err)
@@ -595,7 +595,7 @@ func TestRecoveryLockRefusesWithoutEffect(t *testing.T) {
 	if _, err = x.service.Reveal(ctx, owner, other, receipt.CredentialID, "device_recovery"); !errors.Is(err, recoverylock.ErrNotFound) {
 		t.Fatalf("wrong-device reveal err=%v", err)
 	}
-	for _, role := range []string{"admin", "auditor"} {
+	for _, role := range []string{"operator", "auditor"} {
 		if _, err = x.service.Reveal(ctx, x.session(t, role), mac, receipt.CredentialID, "device_recovery"); !errors.Is(err, recoverylock.ErrForbidden) {
 			t.Fatalf("%s reveal err=%v", role, err)
 		}
@@ -608,6 +608,9 @@ func TestRecoveryLockRefusesWithoutEffect(t *testing.T) {
 	}
 	if after := x.counts(t); after != before {
 		t.Fatalf("reveal refusals effects %v -> %v", before, after)
+	}
+	if got := x.reveal(t, x.session(t, "admin"), mac, receipt.CredentialID); got.Password == "" {
+		t.Fatal("Admin did not receive the pending password")
 	}
 	// A status read is fleet.read; a role without it is refused.
 	if _, err = x.service.Status(ctx, x.session(t, "auditor"), mac); err != nil {

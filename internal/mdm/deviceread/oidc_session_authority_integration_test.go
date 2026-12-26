@@ -77,8 +77,8 @@ func TestActionOffersUnderOIDCSessionAuthority(t *testing.T) {
 		t.Fatalf("OIDC Operator = %t %t, want neither offer", destructive, owner)
 	}
 	exec(`UPDATE access_assignments SET role = 'admin' WHERE user_id = $1`, user)
-	if destructive, owner := offers(); !destructive || owner {
-		t.Fatalf("OIDC Admin = %t %t, want the destructive offer only", destructive, owner)
+	if destructive, owner := offers(); !destructive || !owner {
+		t.Fatalf("OIDC Admin = %t %t, want both offers", destructive, owner)
 	}
 	exec(`UPDATE oidc_identities SET state = 'disabled', disabled_at = clock_timestamp() WHERE id = $1`, identity)
 	if destructive, owner := offers(); destructive || owner {

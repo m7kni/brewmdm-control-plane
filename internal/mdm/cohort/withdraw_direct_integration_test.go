@@ -441,8 +441,8 @@ func TestWithdrawAllLeavesWhatAnOrdinaryUnassignLeaves(t *testing.T) {
 }
 
 // An agent credential may withdraw a profile, and each Mac's receipt and audit
-// name that use of it. A FileVault profile needs a live Owner behind the
-// credential, as it needs a confirmed Owner in a browser.
+// name that use of it. A FileVault profile needs a live Owner or Admin behind the
+// credential, as it needs a confirmed administrator in a browser.
 func TestAgentWithdrawAllFromDirectTargets(t *testing.T) {
 	t.Parallel()
 	f := newDirectWithdrawal(t)
@@ -468,11 +468,11 @@ func TestAgentWithdrawAllFromDirectTargets(t *testing.T) {
 	}
 	before := f.left(t, macs[0])
 	f.exec(t, `UPDATE mdm_profiles SET source='editor_filevault' WHERE profile_identifier=$1`, f.identifier)
-	f.exec(t, `UPDATE access_assignments SET role='admin' WHERE user_id=$1`, f.owner.UserID)
+	f.exec(t, `UPDATE access_assignments SET role='operator' WHERE user_id=$1`, f.owner.UserID)
 	if _, err := attempt("withdraw-agent-filevault"); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("withdrawal of a FileVault profile without an Owner: %v, want forbidden", err)
+		t.Fatalf("withdrawal of a FileVault profile without an Owner or Admin: %v, want forbidden", err)
 	}
-	f.exec(t, `UPDATE access_assignments SET role='owner' WHERE user_id=$1`, f.owner.UserID)
+	f.exec(t, `UPDATE access_assignments SET role='admin' WHERE user_id=$1`, f.owner.UserID)
 	if after := f.left(t, macs[0]); !reflect.DeepEqual(after, before) {
 		t.Fatalf("the refused withdrawal left %v, was %v", after, before)
 	}

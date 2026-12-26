@@ -285,7 +285,7 @@ VALUES ($1,$2,$3,$4,1,$5,$6,'operations.create',false,$7)`, uuid.New(), bytes.Re
 	}
 }
 
-func TestArbitraryRemovalStaysOwnerOnly(t *testing.T) {
+func TestArbitraryRemovalRequiresAdministrativeAccess(t *testing.T) {
 	harness := startProfileSchema(t)
 	ctx := context.Background()
 	session := seedProfileOwnerWithRole(ctx, t, harness, "operator")
@@ -314,6 +314,10 @@ func TestArbitraryRemovalStaysOwnerOnly(t *testing.T) {
 	removal, err := service.Remove(signal, owner, enrolmentID.String(), "com.example.unassigned", "arbitrary-remove-owner")
 	if err != nil || removal.CommandUUID == "" || removal.State != "queued" || auth.StepUpRequired(signal) {
 		t.Fatalf("Owner arbitrary removal an hour after sign-in = %#v, error = %v, marked=%t", removal, err, auth.StepUpRequired(signal))
+	}
+	admin := seedProfileOwnerWithRole(ctx, t, harness, "admin")
+	if removal, err := service.Remove(ctx, admin, enrolmentID.String(), "com.example.another", "arbitrary-remove-admin"); err != nil || removal.CommandUUID == "" || removal.State != "queued" {
+		t.Fatalf("Admin arbitrary removal = %#v, error = %v", removal, err)
 	}
 }
 
@@ -796,14 +800,14 @@ FROM mdm_commands AS command WHERE command.command_uuid=$1`, first.CommandUUID).
 	}
 }
 
-func TestPostgresStoreRemovalRefusesAdminAndRollsBackAuditFailure(t *testing.T) {
+func TestPostgresStoreRemovalRefusesOperatorAndRollsBackAuditFailure(t *testing.T) {
 	t.Parallel()
 	for _, candidate := range []struct {
 		name     string
 		role     string
 		appender audit.Appender
 	}{
-		{name: "admin", role: "admin", appender: audit.NewPostgresAppender()},
+		{name: "operator", role: "operator", appender: audit.NewPostgresAppender()},
 		{name: "audit failure", role: "owner", appender: failingProfileRemovalAppender{}},
 	} {
 		t.Run(candidate.name, func(t *testing.T) {

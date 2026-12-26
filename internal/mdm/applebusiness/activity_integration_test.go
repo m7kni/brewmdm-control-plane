@@ -99,14 +99,18 @@ func TestActivityServiceAdmitsRecordsAndSubmitsOnce(t *testing.T) {
 	}
 
 	admin := d.session(t, "admin")
-	if err := AuthorizeActivities(ctx, d.pool, admin); !errors.Is(err, ErrActivityForbidden) {
+	if err := AuthorizeActivities(ctx, d.pool, admin); err != nil {
 		t.Fatalf("admin connection check: %v", err)
+	}
+	operator := d.session(t, "operator")
+	if err := AuthorizeActivities(ctx, d.pool, operator); !errors.Is(err, ErrActivityForbidden) {
+		t.Fatalf("operator connection check: %v", err)
 	}
 	if err := AuthorizeActivities(ctx, d.pool, owner); err != nil {
 		t.Fatalf("owner connection check: %v", err)
 	}
-	if _, err := service.LookupDevice(ctx, admin, "SER-B"); !errors.Is(err, ErrActivityForbidden) {
-		t.Fatalf("admin lookup: %v", err)
+	if _, err := service.LookupDevice(ctx, operator, "SER-B"); !errors.Is(err, ErrActivityForbidden) {
+		t.Fatalf("operator lookup: %v", err)
 	}
 	candidate, err := service.LookupDevice(ctx, owner, "SER-B")
 	if err != nil || candidate.ID != "dev-2" || candidate.Destination != fixtureServerID || !candidate.CanAssign || candidate.CanUnassign || !candidate.CanSchedule || candidate.CanManage {
@@ -260,7 +264,7 @@ func TestActivityServiceAdmitsRecordsAndSubmitsOnce(t *testing.T) {
 	if _, err := service.Submit(ctx, owner, ActivityInput{Type: ActivityAssignDevices, Devices: []OrgDeviceID{"dev-2"}, ConfirmedServer: "server-other"}); !errors.Is(err, ErrActivityDestinationChanged) {
 		t.Errorf("assign with a changed destination: %v", err)
 	}
-	if _, err := service.Submit(ctx, admin, ActivityInput{Type: ActivityAssignDevices, Devices: []OrgDeviceID{"dev-1"}, ConfirmedServer: fixtureServerID}); !errors.Is(err, ErrActivityForbidden) {
+	if _, err := service.Submit(ctx, operator, ActivityInput{Type: ActivityAssignDevices, Devices: []OrgDeviceID{"dev-1"}, ConfirmedServer: fixtureServerID}); !errors.Is(err, ErrActivityForbidden) {
 		t.Fatalf("a role without the ADE capability: %v", err)
 	}
 	stale := owner

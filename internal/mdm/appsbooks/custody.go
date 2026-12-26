@@ -151,7 +151,7 @@ func (c *Custody) authorizeStepUp(ctx context.Context, tx pgx.Tx, s auth.Session
 }
 
 func (c *Custody) authorizeOwner(ctx context.Context, tx pgx.Tx, s auth.Session, now time.Time, proof auth.Proof) error {
-	err := auth.RequireActorOwner(ctx, tx, s, now, proof)
+	err := auth.RequireActorAdministrative(ctx, tx, s, now, proof)
 	if errors.Is(err, auth.ErrSessionUnavailable) {
 		return ErrCustodyForbidden
 	}

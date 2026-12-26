@@ -99,7 +99,7 @@ func (store *PostgresStore) WithdrawDirectAssignmentsTx(ctx context.Context, tx 
 			return err
 		}
 		if fileVault {
-			if err := auth.RequireAgentOwnerGrant(ctx, tx, session, authz.OperationsCreate, true); err != nil {
+			if err := auth.RequireAgentGrant(ctx, tx, session, authz.OperationsCreate, true); err != nil {
 				if errors.Is(err, auth.ErrSessionUnavailable) {
 					return ErrForbidden
 				}

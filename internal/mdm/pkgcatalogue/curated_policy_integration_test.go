@@ -36,6 +36,8 @@ func testScheduledStage(t *testing.T, f deliveryFixture, release func(string, bo
 	for _, version := range []string{"10.2.5", "10.2.4", "10.3", "10.2.6"} {
 		run(version, false, noFetch)
 	}
+	// The same consenting issuer remains eligible after moving to Admin.
+	f.exec(t, `UPDATE access_assignments SET role='admin' WHERE user_id=$1`, f.owner.UserID)
 	run("10.2.7", false, nil)
 	detail, err := f.service.ReadItem(f.ctx, f.auditor, f.item, nil)
 	if err != nil || len(detail.Revisions) != 5 || detail.Revisions[0].TargetVersion != "10.2.7" || detail.Revisions[0].Approval != nil || detail.Item.ActiveRevision == nil || detail.Item.ActiveRevision.TargetVersion != "10.2.5" || len(detail.Promotions) != 5 {
@@ -56,10 +58,9 @@ func testScheduledStage(t *testing.T, f deliveryFixture, release func(string, bo
 	if f.count(t, `SELECT count(*) FROM audit_events WHERE event_type='mdm.package-catalogue.scheduled-stage' AND subject_id=$1 AND actor_user_id=$2 AND data->>'policyChangeId'=$3 AND data ? 'reason'`, f.item, f.owner.UserID, policy.ChangeID.String()) != 1 {
 		t.Fatal("missing scheduled refusal for invalid signature")
 	}
-	// An Admin can still manage software but cannot stand in for the
-	// consenting Owner. Check both sides of the network boundary.
+	// Losing administrative access stops staging on both sides of the network boundary.
 	run("10.2.8", false, func() {
-		f.exec(t, `UPDATE access_assignments SET role='admin' WHERE user_id=$1`, f.owner.UserID)
+		f.exec(t, `UPDATE access_assignments SET role='operator' WHERE user_id=$1`, f.owner.UserID)
 	})
 	run("10.2.9", false, noFetch)
 	f.exec(t, `UPDATE access_assignments SET role='owner' WHERE user_id=$1`, f.owner.UserID)
@@ -104,7 +105,7 @@ func testCuratedPolicy(t *testing.T, f deliveryFixture, first, staged pkgcatalog
 	call(http.MethodPost, path, enable, 403, nil)
 	f.exec(t, `UPDATE sessions SET fresh_at=clock_timestamp() WHERE id=$1`, f.owner.ID)
 	admin := session(f.ctx, t, f.h, "admin")
-	f.catalogueCall(t, router, admin.ID)(http.MethodPost, path, enable, 403, nil)
+	f.catalogueCall(t, router, admin.ID)(http.MethodPost, path, `{"policy":"follow-latest","curatedTitleId":"mozilla-firefox","expectedPolicyChangeId":null}`, 409, nil)
 	call(http.MethodPost, path, `{"policy":"follow-latest","curatedTitleId":"mozilla-firefox","expectedPolicyChangeId":null}`, 409, nil)
 	call(http.MethodPost, path, enable, 200, &enabled)
 	read(http.MethodGet, path, "", 200, &again)

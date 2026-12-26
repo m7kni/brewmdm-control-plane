@@ -19,7 +19,7 @@ import (
 // Other kinds recheck the actor's current capability and credential.
 // Browser session freshness was required for acceptance; an asynchronous
 // worker never reuses that session as if it were still fresh. Browser overrides
-// outside app assignments still require Owner proof. Delegated work retains the exact accepted use.
+// outside app assignments still require administrative proof. Delegated work retains the exact accepted use.
 type AcceptedCohortAuthority struct {
 	tx        pgx.Tx
 	enrolment uuid.UUID
@@ -151,7 +151,7 @@ func RequireAcceptedCohortAuthorityTx(ctx context.Context, tx pgx.Tx, scope *Tar
 		}
 		op := auth.OperationFor("cohort.materialise", authz.OperationsCreate)
 		if overridden {
-			op.AnyOf[0].Presets = []authz.Role{authz.Owner}
+			op.AnyOf[0].Presets = authz.AdministrativePresets()
 		}
 		decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, op, devicescope.Target{Kind: devicescope.TargetEnrolment, ID: a.enrolment})
 		if err != nil {

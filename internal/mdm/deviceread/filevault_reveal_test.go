@@ -14,6 +14,7 @@ import (
 func TestFileVaultRevealLocatorOmittedForAgentAndNonBrowserSessions(t *testing.T) {
 	grant := &auth.AgentGrant{TokenID: uuid.New(), UseID: uuid.New(), Capability: authz.FleetRead}
 	for name, session := range map[string]auth.Session{
+		"read grant beside a browser session":  {ReadGrant: &auth.ReadGrant{}, ID: uuid.NewString(), UserID: uuid.NewString(), Scope: auth.GeneralSession},
 		"agent or bearer grant":                {AgentGrant: grant, UserID: uuid.NewString()},
 		"agent grant beside a browser session": {AgentGrant: grant, ID: uuid.NewString(), UserID: uuid.NewString(), Scope: auth.GeneralSession},
 		"recovery session":                     {ID: uuid.NewString(), UserID: uuid.NewString(), Scope: authz.SessionScope("recovery")},

@@ -16,7 +16,7 @@ func (a deliveryAccess) allowed() bool {
 	}
 	switch *a.authority {
 	case "native_owner", "secret-owner":
-		return a.person.IsOwner()
+		return a.person.HasPreset(authz.AdministrativePresets())
 	case "remove-management":
 		return a.person.HasPreset(authz.AdministrativePresets(), authz.DeviceDestructive)
 	case "assignment-removal":

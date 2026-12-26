@@ -82,7 +82,7 @@ func (who actor) requirePolicyOwner(ctx context.Context, tx pgx.Tx) (time.Time, 
 		return now, err
 	}
 	if who.agent != nil {
-		if err := auth.RequireAgentOwnerGrant(ctx, tx, *who.agent, who.agent.AgentGrant.Capability, true); err != nil {
+		if err := auth.RequireAgentGrant(ctx, tx, *who.agent, who.agent.AgentGrant.Capability, true); err != nil {
 			if errors.Is(err, auth.ErrSessionUnavailable) {
 				return time.Time{}, ErrForbidden
 			}
@@ -90,7 +90,7 @@ func (who actor) requirePolicyOwner(ctx context.Context, tx pgx.Tx) (time.Time, 
 		}
 		return now, nil
 	}
-	err = auth.RequireFreshNativeOwnerSession(ctx, tx, who.user, who.session, now)
+	err = auth.RequireFreshNativeAdministrativeSession(ctx, tx, who.user, who.session, now)
 	if errors.Is(err, auth.ErrSessionUnavailable) {
 		return time.Time{}, ErrForbidden
 	}

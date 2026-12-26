@@ -77,6 +77,12 @@ func TestFileVaultRevealLocatorFollowsRuntimeCapabilityAndChannel(t *testing.T) 
 		}
 		return detail
 	}
+	for _, role := range []string{"owner", "admin"} {
+		detail, err := service.EnrolmentWithRuntime(ctx, sessions[role], current.String(), EnrolmentRuntime{FileVaultReveal: true, FileVaultAgentApproval: true})
+		if err != nil || detail.FileVaultReveal == nil || !detail.FileVaultReveal.AgentRevealApprovalAvailable {
+			t.Fatalf("%s browser approval unavailable: %v", role, err)
+		}
+	}
 	revealers := 0
 	for role, session := range sessions {
 		want := authz.Allows(authz.Role(role), authz.DeviceSecretsReveal)

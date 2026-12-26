@@ -540,10 +540,10 @@ func (s *Service) publish(ctx context.Context, session auth.Session, previewID, 
 				return ErrForbidden
 			}
 		}
-		if override != "" && !principal.HasPreset([]authz.Role{authz.Owner}, authz.OperationsCreate) {
+		if override != "" && !principal.HasPreset(authz.AdministrativePresets(), authz.OperationsCreate) {
 			return ErrForbidden
 		}
-		if len(acks) > 0 && !principal.HasPreset([]authz.Role{authz.Owner, authz.Admin}, authz.OperationsCreate) {
+		if len(acks) > 0 && !principal.HasPreset(authz.AdministrativePresets(), authz.OperationsCreate) {
 			return ErrForbidden
 		}
 		return nil

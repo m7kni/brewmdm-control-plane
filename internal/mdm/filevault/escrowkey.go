@@ -78,7 +78,7 @@ func (service *EscrowKeyService) PrepareFirst(ctx context.Context) (*PreparedEsc
 // write waited: no epoch or creation audit may commit from that transaction.
 func (service *EscrowKeyService) InstallFirst(ctx context.Context, tx pgx.Tx, prepared *PreparedEscrowKey, actor, session uuid.UUID) (bool, error) {
 	return service.installFirst(ctx, tx, prepared, actor, func() error {
-		return auth.RequireFreshNativeOwnerSession(ctx, tx, actor, session, time.Now().UTC())
+		return auth.RequireFreshNativeAdministrativeSession(ctx, tx, actor, session, time.Now().UTC())
 	})
 }
 

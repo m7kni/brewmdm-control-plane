@@ -728,7 +728,7 @@ func requireFileVaultOwnerTx(ctx context.Context, tx pgx.Tx, actor, session uuid
 	if session != uuid.Nil {
 		id = session.String()
 	}
-	err = auth.RequireActorOwner(ctx, tx, auth.ReadActor(ctx, actor.String(), id), now, auth.StepUp)
+	err = auth.RequireActorAdministrative(ctx, tx, auth.ReadActor(ctx, actor.String(), id), now, auth.StepUp)
 	if errors.Is(err, auth.ErrSessionUnavailable) {
 		return ErrForbidden
 	}
