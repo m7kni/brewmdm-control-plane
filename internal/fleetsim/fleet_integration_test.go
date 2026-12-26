@@ -23,7 +23,7 @@ import (
 const fleetSize = 12
 
 func TestFleetFansOutToEveryTargetExactlyOnce(t *testing.T) {
-	t.Parallel()
+	expectFleetDeferrals(t, 0)
 	ctx := context.Background()
 	harness, store, fleet := startFleet(ctx, t, fleetSize)
 

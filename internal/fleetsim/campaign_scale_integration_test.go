@@ -15,7 +15,7 @@ import (
 const busyDevices = 32
 
 func TestCampaignCompletesWithEveryDeviceAtWorkAtOnce(t *testing.T) {
-	t.Parallel()
+	expectFleetDeferrals(t, 0)
 	ctx := context.Background()
 	const targets = busyDevices + 1
 	harness, commands, fleet := startFleet(ctx, t, targets)
@@ -226,7 +226,7 @@ func TestCampaignCancellationLeavesADirectTargetAtWork(t *testing.T) {
 }
 
 func TestCampaignCompletesAcrossGeneratedChildOperationBoundary(t *testing.T) {
-	t.Parallel()
+	expectFleetDeferrals(t, 0)
 	ctx := context.Background()
 	childTargetLimit := int(protocol.OperationCommandOperationTargets)
 	if childTargetLimit < 1 {
