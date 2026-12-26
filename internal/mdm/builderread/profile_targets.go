@@ -1,27 +1,8 @@
 package builderread
 
-import (
-	"maps"
-	"slices"
+import "github.com/m7kni/brewmdm-control-plane/internal/mdm/standingprofile"
 
-	"github.com/m7kni/brewmdm-control-plane/internal/mdm/schema"
-	"github.com/m7kni/brewmdm-control-plane/internal/mdm/standingprofile"
-)
-
-var (
-	standingMacPayloadExclusions = standingPayloadExclusions("macOS")
-	standingIOSPayloadExclusions = standingPayloadExclusions("iOS")
-)
-
-func standingPayloadExclusions(os string) []string {
-	excluded := make(map[string]struct{})
-	for _, item := range schema.Items {
-		if item.Family == schema.FamilyProfile && item.Path == "" && schema.ProfilePayloadUnavailableOnOS(item.Name, os) {
-			excluded[item.Name] = struct{}{}
-		}
-	}
-	return slices.Sorted(maps.Keys(excluded))
-}
+var standingMacPayloadExclusions, standingIOSPayloadExclusions = standingprofile.PayloadExclusions()
 
 // visibleProfilesCTESQL resolves visible active enrolments and every profile
 // revision currently assigned to at least one visible enrolment through a live

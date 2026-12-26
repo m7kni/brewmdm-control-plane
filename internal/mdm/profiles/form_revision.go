@@ -319,6 +319,7 @@ func ProfileVisibleTx(ctx context.Context, tx pgx.Tx, userID uuid.UUID, qualifie
 	if userID == uuid.Nil || len(qualified) == 0 || profileID == uuid.Nil {
 		return false, nil
 	}
+	macExclusions, iosExclusions := standingprofile.PayloadExclusions()
 	var visible bool
 	err := tx.QueryRow(ctx, `WITH access_scope AS MATERIALIZED (
   SELECT fleet, group_id FROM public.access_rows($1::uuid, $2::uuid[], false, NULL::uuid[])
@@ -378,8 +379,10 @@ SELECT EXISTS (
   JOIN visible_enrolments ve ON ve.platform IN ('macos','ios') AND (a.selector_platform IS NULL OR a.selector_platform=ve.platform)
   CROSS JOIN LATERAL (SELECT r.profile_id, ve.id AS enrolment_id) pin
   LEFT JOIN LATERAL (`+standingprofile.EffectiveRevisionSQL+`) selected ON true
+  JOIN mdm_profiles body ON body.id=COALESCE(selected.profile_id, r.profile_id)
   WHERE a.authoring_kind='profile' AND a.selector_kind='all-devices' AND r.state='claim'
-    AND COALESCE(selected.profile_id, r.profile_id)=$3
+    AND body.id=$3
+    AND NOT (body.payload_types && COALESCE(CASE ve.platform WHEN 'macos' THEN $4::text[] ELSE $5::text[] END, ARRAY[]::text[]))
     AND (a.selector_platform IS DISTINCT FROM 'ios' OR NOT mdm_profile_matches_excluded_group(ve.id,
       ARRAY(SELECT x.group_id FROM mdm_standing_profile_exclusions x WHERE x.assignment_id=a.id)))
 ) OR EXISTS (
@@ -388,7 +391,7 @@ SELECT EXISTS (
   JOIN mdm_cohort_desired_revisions rev ON rev.id=t.effective_revision_id
   WHERE t.desired_present AND rev.body #>> '{proposal,kind}'='profile'
     AND (rev.body #>> '{proposal,sourceId}')::uuid=$3
-)`, userID, qualified, profileID).Scan(&visible)
+)`, userID, qualified, profileID, macExclusions, iosExclusions).Scan(&visible)
 	return visible, err
 }
 
@@ -502,6 +505,8 @@ func (service *Service) SaveFormRevision(ctx context.Context, session auth.Sessi
 	mode := "revise"
 	if request.Copy {
 		mode = "copy"
+		// Copies start at revision one. Compare retries against the stored first-install policy.
+		request.Reinstall = true
 	}
 	digest := profileDeliveryDigest("brewmdm.mdm-library-profile-form-revision/v1", []byte(session.UserID+"\x00"+sourceID.String()+"\x00"+mode+"\x00"+libraryOperationKey(session, idempotencyKey)))
 	newProfileID := uuid.NewSHA1(uuid.NameSpaceOID, digest[:])
@@ -674,7 +679,7 @@ VALUES($1,$2,$3,$4,$5,$6,$7,'raw_upload',$8)`, newProfileID, profile.ProfileIden
 				return err
 			}
 			if _, err := tx.Exec(ctx, `INSERT INTO mdm_profile_library_revisions(profile_id,profile_identifier,revision,reinstall,author_user_id)
-VALUES($1,$2,1,true,$3)`, newProfileID, targetIdentifier, actorID); err != nil {
+VALUES($1,$2,1,$3,$4)`, newProfileID, targetIdentifier, request.Reinstall, actorID); err != nil {
 				return err
 			}
 			assignmentIDs, err := upsertFormRevisionGroupAssignmentsTx(ctx, tx, session, actorID, sessionID, newProfileID, targetIdentifier, profile.DisplayName, groupIDs, now, digest)
@@ -685,7 +690,7 @@ VALUES($1,$2,1,true,$3)`, newProfileID, targetIdentifier, actorID); err != nil {
 				ProfileID:         newProfileID.String(),
 				Revision:          1,
 				ProfileIdentifier: targetIdentifier,
-				Reinstall:         true,
+				Reinstall:         request.Reinstall,
 				AssignmentIDs:     assignmentIDs,
 			}
 			return auth.RecordAgentResource(ctx, tx, newProfileID.String())
