@@ -1168,14 +1168,10 @@ func principalRetainsScopesInTx(ctx context.Context, tx pgx.Tx, principal auth.P
 		if slices.Contains(scopes, AgentEnrolmentProfiles) {
 			presets = authz.StructuralOwnerPresets()
 		}
-		decision, err := auth.Decide(ctx, tx, actor, auth.Operation{
-			Key:   "api-tokens.retain.agent",
-			AnyOf: []auth.Requirement{{All: caps, Presets: presets}},
-		})
-		if err != nil {
-			return false, err
-		}
-		return decision.Result == auth.Permit, nil
+		// Retention needs one eligible assignment with every grant, not
+		// fleet-wide access. Each agent operation checks its actual targets
+		// against the issuer's current device groups.
+		return principal.HasPreset(presets, caps...), nil
 	}
 	if hasReadScope(scopes) {
 		for _, scope := range scopes {
