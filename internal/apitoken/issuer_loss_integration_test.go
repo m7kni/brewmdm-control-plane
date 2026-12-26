@@ -68,7 +68,7 @@ func seedGroupWithEndpoint(t *testing.T, c *oidcCustody, creator uuid.UUID, name
 	return groupID, endpointID
 }
 
-func admitAgentSession(t *testing.T, ctx context.Context, service *apitoken.Service, secret, route string, capability authz.Capability) (context.Context, auth.Session, apitoken.Actor) {
+func admitAgentSession(ctx context.Context, t *testing.T, service *apitoken.Service, secret, route string, capability authz.Capability) (context.Context, auth.Session, apitoken.Actor) {
 	t.Helper()
 	actor, err := service.AdmitAgent(ctx, secret, route)
 	if err != nil {
@@ -249,7 +249,7 @@ func TestAgentCredentialSurvivesOwnerToAdminAndRechecksDeferredWork(t *testing.T
 	}
 
 	// Parent agent mints a child credential for the same issuer.
-	parentCtx, parentSession, _ := admitAgentSession(t, ctx, service, parent.Secret, "POST /api/v1/access/api-tokens", authz.AccessMutate)
+	parentCtx, parentSession, _ := admitAgentSession(ctx, t, service, parent.Secret, "POST /api/v1/access/api-tokens", authz.AccessMutate)
 	child, err := service.Mint(parentCtx, parentSession, apitoken.MintInput{
 		Name:      "child-agent",
 		Scopes:    []apitoken.Scope{apitoken.AgentOperations},
@@ -308,7 +308,7 @@ func TestAgentCredentialSurvivesOwnerToAdminAndRechecksDeferredWork(t *testing.T
 	// Direct checks after Owner -> Admin: Admin agent cannot pass
 	// RequireActorOwner, RequireAgentOwnerGrant, or Owner-only route operations,
 	// and cannot change or grant Owner.
-	adminAgentCtx, adminAgentSession, _ := admitAgentSession(t, ctx, service, parent.Secret, "PATCH /api/v1/access/users/{userId}", authz.AccessMutate)
+	adminAgentCtx, adminAgentSession, _ := admitAgentSession(ctx, t, service, parent.Secret, "PATCH /api/v1/access/users/{userId}", authz.AccessMutate)
 	if err := storepkg.WithTx(ctx, c.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		now := time.Now().UTC()
 		if err := auth.RequireActorOwner(adminAgentCtx, tx, adminAgentSession, now, auth.StepUp); !errors.Is(err, auth.ErrSessionUnavailable) {
@@ -339,7 +339,7 @@ func TestAgentCredentialSurvivesOwnerToAdminAndRechecksDeferredWork(t *testing.T
 	// declared Presets: surviving Owner -> Admin credentials keep access to
 	// Admin-compatible structural operations (e.g. device erasure) while
 	// Owner-only, mixed-route and no-operation structural checks remain Owner-only.
-	survivingStructCtx, _, _ := admitAgentSession(t, ctx, service, parent.Secret, "POST /api/v1/devices/{deviceId}/erase", "")
+	survivingStructCtx, _, _ := admitAgentSession(ctx, t, service, parent.Secret, "POST /api/v1/devices/{deviceId}/erase", "")
 	if err := storepkg.WithTx(ctx, c.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		eraseOpCtx := auth.WithOperation(survivingStructCtx, auth.Operation{
 			Key:   "POST /api/v1/devices/{deviceId}/erase",
@@ -435,7 +435,7 @@ func TestAgentCredentialSurvivesOwnerToAdminAndRechecksDeferredWork(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	dpCtx, dpSession, _ := admitAgentSession(t, ctx, service, dParent.Secret, "POST /api/v1/access/api-tokens", authz.AccessMutate)
+	dpCtx, dpSession, _ := admitAgentSession(ctx, t, service, dParent.Secret, "POST /api/v1/access/api-tokens", authz.AccessMutate)
 	dChild, err := service.Mint(dpCtx, dpSession, apitoken.MintInput{
 		Name: "disabled-child", Scopes: []apitoken.Scope{apitoken.AgentOperations}, ExpiresAt: time.Now().UTC().Add(time.Hour),
 	})
@@ -487,7 +487,7 @@ func TestAdminAgentCredentialIssuanceLimitsAndOptIns(t *testing.T) {
 
 	// Admin-issued agent credential is admitted on Admin-compatible structural
 	// operations (such as device erasure) and refused on Owner-only ones.
-	adminStructCtx, _, _ := admitAgentSession(t, ctx, service, adminPlain.Secret, "POST /api/v1/devices/{deviceId}/erase", "")
+	adminStructCtx, _, _ := admitAgentSession(ctx, t, service, adminPlain.Secret, "POST /api/v1/devices/{deviceId}/erase", "")
 	if err := storepkg.WithTx(ctx, c.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		eraseOpCtx := auth.WithOperation(adminStructCtx, auth.Operation{
 			Key:   "POST /api/v1/devices/{deviceId}/erase",
@@ -550,7 +550,7 @@ func TestAdminAgentCredentialIssuanceLimitsAndOptIns(t *testing.T) {
 	if _, err := service.List(ctx, limitedAdmin.session); !errors.Is(err, apitoken.ErrForbidden) {
 		t.Fatalf("group-limited Admin List = %v, want ErrForbidden", err)
 	}
-	limCtx, limSession, _ := admitAgentSession(t, ctx, service, limitedAgent.Secret, "GET /api/v1/devices/{deviceId}", authz.FleetRead)
+	limCtx, limSession, _ := admitAgentSession(ctx, t, service, limitedAgent.Secret, "GET /api/v1/devices/{deviceId}", authz.FleetRead)
 	if err := storepkg.WithTx(ctx, c.pool, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 		inScopeCtx := auth.WithOperation(limCtx, auth.OperationFor("GET /api/v1/devices/{deviceId}", authz.FleetRead), devicescope.Target{Kind: devicescope.TargetEndpoint, ID: inScopeEndpoint})
 		if err := auth.RequireAgentGrant(inScopeCtx, tx, limSession, authz.FleetRead, false); err != nil {
@@ -601,7 +601,7 @@ func TestAgentCredentialRotationExpiryIndependentChildrenAndOptIns(t *testing.T)
 			}
 
 			// Child never receives optional capabilities and cannot outlive its parent.
-			pCtx, pSession, _ := admitAgentSession(t, ctx, service, parent.Secret, "POST /api/v1/access/api-tokens", authz.AccessMutate)
+			pCtx, pSession, _ := admitAgentSession(ctx, t, service, parent.Secret, "POST /api/v1/access/api-tokens", authz.AccessMutate)
 			if _, err := service.Mint(pCtx, pSession, apitoken.MintInput{
 				Name:      "child-with-optin",
 				Scopes:    []apitoken.Scope{apitoken.AgentOperations, tc.optIn},
@@ -630,14 +630,14 @@ func TestAgentCredentialRotationExpiryIndependentChildrenAndOptIns(t *testing.T)
 				t.Fatalf("cross-issuer Rotate = %v, want ErrForbidden", err)
 			}
 			// Child cannot rotate an opt-in parent.
-			cCtx, cSession, _ := admitAgentSession(t, ctx, service, child.Secret, "POST /api/v1/access/api-tokens/{tokenId}/rotate", authz.AccessMutate)
+			cCtx, cSession, _ := admitAgentSession(ctx, t, service, child.Secret, "POST /api/v1/access/api-tokens/{tokenId}/rotate", authz.AccessMutate)
 			if _, err := service.Rotate(cCtx, cSession, parent.Token.ID); !errors.Is(err, apitoken.ErrForbidden) {
 				t.Fatalf("child rotating opt-in parent = %v, want ErrForbidden", err)
 			}
 
 			// Self-rotation preserves own optional permissions, caps expiry to
 			// parent expiry, and ends the predecessor's eligibility for further rotation.
-			rotCtx, rotSession, _ := admitAgentSession(t, ctx, service, parent.Secret, "POST /api/v1/access/api-tokens/{tokenId}/rotate", authz.AccessMutate)
+			rotCtx, rotSession, _ := admitAgentSession(ctx, t, service, parent.Secret, "POST /api/v1/access/api-tokens/{tokenId}/rotate", authz.AccessMutate)
 			rotated, err := service.Rotate(rotCtx, rotSession, parent.Token.ID)
 			if err != nil {
 				t.Fatalf("self-rotation: %v", err)
@@ -734,7 +734,7 @@ func TestSCIMDirectoryChangesRevokeAgentAndChildCredentials(t *testing.T) {
 	if err != nil {
 		t.Fatalf("directory Admin mint agent: %v", err)
 	}
-	pCtx, pSession, _ := admitAgentSession(t, ctx, service, parent.Secret, "POST /api/v1/access/api-tokens", authz.AccessMutate)
+	pCtx, pSession, _ := admitAgentSession(ctx, t, service, parent.Secret, "POST /api/v1/access/api-tokens", authz.AccessMutate)
 	child, err := service.Mint(pCtx, pSession, apitoken.MintInput{
 		Name: "dir-child", Scopes: []apitoken.Scope{apitoken.AgentOperations}, ExpiresAt: time.Now().UTC().Add(time.Hour),
 	})
