@@ -378,7 +378,9 @@ func resolveAppAssessmentScope(ctx context.Context, tx pgx.Tx, session auth.Sess
 		return advisoryScope{}, false, nil
 	}
 	if session.AgentGrant != nil {
-		err := auth.RequireAgentGrant(ctx, tx, session, authz.VulnerabilitiesRead, false, authz.FleetRead)
+		// Optional app evidence must belong to this exact admitted use. The
+		// agent branch checks expiry against the database clock itself.
+		err := auth.RequireActorSecondaryRead(ctx, tx, session, time.Time{}, authz.VulnerabilitiesRead, authz.FleetRead, false)
 		if errors.Is(err, auth.ErrSessionUnavailable) {
 			return advisoryScope{}, false, nil
 		}

@@ -24,12 +24,16 @@ func DeviceMember(model string) string {
 // EraseDeviceContent removes, in the erasure transaction, the content of every
 // export that names the device. An export with a device taken out of it was
 // never downloadable, so nothing of it is kept. Job and audit counts stay.
+// Package rollups name no devices. Keep their historical bytes but remove
+// the whole contributor index so only fleet readers can still open them.
 func EraseDeviceContent(ctx context.Context, tx pgx.Tx, target uuid.UUID) error {
 	if _, err := tx.Exec(ctx, `LOCK TABLE materialized_export_artifacts IN SHARE ROW EXCLUSIVE MODE NOWAIT`); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM materialized_export_artifacts WHERE export_id IN (
-		SELECT export_id FROM materialized_export_devices WHERE device_id=$1)`, target); err != nil {
+		SELECT d.export_id FROM materialized_export_devices d
+		JOIN materialized_export_jobs j ON j.id=d.export_id
+		WHERE d.device_id=$1 AND j.model <> 'package-rollups')`, target); err != nil {
 		return err
 	}
 	// The erased identifier goes too, with the rest of what its exports named.
