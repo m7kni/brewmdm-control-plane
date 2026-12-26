@@ -30,7 +30,7 @@ func AdmittedUse(ctx context.Context) uuid.NullUUID {
 const DeliveryPrincipalSQL = `(SELECT jsonb_build_object(
  'user', person.id, 'delegated', requester.agent_use_id IS NOT NULL, 'role', person.role, 'custom', custom.id, 'revision', custom.revision,
  'retired', custom.retired_at IS NOT NULL,
- 'limited', EXISTS (SELECT 1 FROM user_device_group_scopes scope WHERE scope.user_id=person.id),
+ 'limited', public.access_restricted(person.id, ARRAY[person.id], false, NULL::uuid[]),
  'grants', ARRAY(SELECT capability FROM custom_role_capabilities WHERE role_id=custom.id))
  FROM users person LEFT JOIN custom_roles custom ON custom.id=person.custom_role_id
  WHERE person.id=requester.user_id AND person.state='active' AND person.role IS NOT NULL
