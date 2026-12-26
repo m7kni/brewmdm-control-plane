@@ -94,7 +94,11 @@ func deviceGroupScopeBoundary(resolver DeviceGroupScopeResolver) func(http.Handl
 				next.ServeHTTP(writer, request)
 				return
 			}
-			route := devicescope.Route{Key: entry.key, Governed: entry.kind == routeCapability || entry.kind == routeStructural}
+			rawQuery := ""
+			if request.URL != nil {
+				rawQuery = request.URL.RawQuery
+			}
+			route := devicescope.Route{Key: entry.key, Governed: entry.kind == routeCapability || entry.kind == routeStructural, RawQuery: rawQuery}
 			if match, ok := routeMatchFromContext(request.Context()); ok {
 				route.Param = match.URLParam
 			}

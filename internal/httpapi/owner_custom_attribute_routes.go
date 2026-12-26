@@ -178,6 +178,8 @@ func (x ownerCustomAttributeRoutes) failure(w http.ResponseWriter, err error) {
 		writeFailure(w, FailureSet{Schema: errScriptBodyMark, Parameter: "body"})
 	} else if errors.Is(err, customattribute.ErrInvalidInput) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
+	} else if errors.Is(err, customattribute.ErrNotFound) {
+		writeFailure(w, FailureSet{Resource: err})
 	} else if errors.Is(err, customattribute.ErrForbidden) {
 		writeFailure(w, FailureSet{Authentication: err})
 	} else if errors.Is(err, customattribute.ErrRevisionConflict) {

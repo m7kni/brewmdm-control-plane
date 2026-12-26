@@ -31,6 +31,7 @@ var (
 	// script starts with a byte order mark, which no signed document may carry.
 	ErrScriptBodyMark = fmt.Errorf("%w: a script starts with a byte order mark", ErrInvalidInput)
 	ErrForbidden      = errors.New("custom attribute action is forbidden")
+	ErrNotFound       = errors.New("custom attribute device was not found")
 	ErrUnavailable    = errors.New("custom attribute service is unavailable")
 	// ErrRevisionConflict means the published set moved past the revision the
 	// caller built its replacement from. Nothing was written.
@@ -399,6 +400,9 @@ func (s *Service) list(ctx context.Context, session auth.Session, deviceID *uuid
 				devicescope.Target{Kind: devicescope.TargetEndpoint, ID: *deviceID})
 			if err != nil {
 				return ErrUnavailable
+			}
+			if decision.Result == auth.Invisible {
+				return ErrNotFound
 			}
 			if decision.Result != auth.Permit {
 				return ErrForbidden

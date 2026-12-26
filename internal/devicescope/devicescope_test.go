@@ -27,25 +27,31 @@ func TestScopedPersonReachesOnlyInScopeDevicesAndTheDeviceLists(t *testing.T) {
 		admitted bool
 		want     Outcome
 	}{
-		{"device read in scope", Route{"GET /api/v1/devices/{deviceId}", true, params(map[string]string{"deviceId": device})}, true, Pass},
-		{"device read out of scope is hidden", Route{"GET /api/v1/devices/{deviceId}", true, params(map[string]string{"deviceId": device})}, false, Hide},
-		{"device action out of scope is hidden", Route{"PUT /api/v1/devices/{deviceId}/update-ring", true, params(map[string]string{"deviceId": device})}, false, Hide},
-		{"enrolment action in scope", Route{"POST /api/v1/mdm/enrolments/{enrolmentId}/lost-mode", true, params(map[string]string{"enrolmentId": device})}, true, Pass},
-		{"enrolment action out of scope is hidden", Route{"POST /api/v1/mdm/enrolments/{enrolmentId}/destructive-commands", true, params(map[string]string{"enrolmentId": device})}, false, Hide},
-		{"posture read keyed by enrolment", Route{"GET /api/v1/posture/devices/{enrolmentId}", true, params(map[string]string{"enrolmentId": device})}, false, Hide},
-		{"malformed device id is hidden", Route{"GET /api/v1/devices/{deviceId}", true, params(map[string]string{"deviceId": "not-a-uuid"})}, true, Hide},
-		{"upper-case device id is hidden", Route{"GET /api/v1/devices/{deviceId}", true, params(map[string]string{"deviceId": "6F9619FF-8B86-4D01-B42D-00C04FC964FF"})}, true, Hide},
-		{"device list is narrowed", Route{"GET /api/v1/devices", true, nil}, false, Narrow},
-		{"enrolment list is narrowed", Route{"GET /api/v1/mdm/enrolments", true, nil}, false, Narrow},
-		{"group selector list is narrowed", Route{"GET /api/v1/device-groups", true, nil}, false, Narrow},
-		{"fleet-wide read is refused", Route{"GET /api/v1/policy", true, nil}, true, Refuse},
-		{"permitted group summary passes", Route{"GET /api/v1/device-groups/{groupId}", true, params(map[string]string{"groupId": device})}, true, Pass},
-		{"out-of-scope group summary is hidden", Route{"GET /api/v1/device-groups/{groupId}", true, params(map[string]string{"groupId": device})}, false, Hide},
-		{"permitted group revision passes", Route{"GET /api/v1/device-groups/{groupId}/revisions/{revision}", true, params(map[string]string{"groupId": device, "revision": "2"})}, true, Pass},
-		{"out-of-scope group revision is hidden", Route{"GET /api/v1/device-groups/{groupId}/revisions/{revision}", true, params(map[string]string{"groupId": device, "revision": "2"})}, false, Hide},
-		{"malformed group revision is hidden", Route{"GET /api/v1/device-groups/{groupId}/revisions/{revision}", true, params(map[string]string{"groupId": device, "revision": "0"})}, true, Hide},
-		{"bulk retirement is refused", Route{"POST /api/v1/device-retirements", true, nil}, true, Refuse},
-		{"ungoverned session route passes", Route{"GET /api/v1/auth/session", false, nil}, false, Pass},
+		{"device read in scope", Route{Key: "GET /api/v1/devices/{deviceId}", Governed: true, Param: params(map[string]string{"deviceId": device})}, true, Pass},
+		{"device read out of scope is hidden", Route{Key: "GET /api/v1/devices/{deviceId}", Governed: true, Param: params(map[string]string{"deviceId": device})}, false, Hide},
+		{"device action out of scope is hidden", Route{Key: "PUT /api/v1/devices/{deviceId}/update-ring", Governed: true, Param: params(map[string]string{"deviceId": device})}, false, Hide},
+		{"enrolment action in scope", Route{Key: "POST /api/v1/mdm/enrolments/{enrolmentId}/lost-mode", Governed: true, Param: params(map[string]string{"enrolmentId": device})}, true, Pass},
+		{"enrolment action out of scope is hidden", Route{Key: "POST /api/v1/mdm/enrolments/{enrolmentId}/destructive-commands", Governed: true, Param: params(map[string]string{"enrolmentId": device})}, false, Hide},
+		{"posture read keyed by enrolment", Route{Key: "GET /api/v1/posture/devices/{enrolmentId}", Governed: true, Param: params(map[string]string{"enrolmentId": device})}, false, Hide},
+		{"malformed device id is hidden", Route{Key: "GET /api/v1/devices/{deviceId}", Governed: true, Param: params(map[string]string{"deviceId": "not-a-uuid"})}, true, Hide},
+		{"upper-case device id is hidden", Route{Key: "GET /api/v1/devices/{deviceId}", Governed: true, Param: params(map[string]string{"deviceId": "6F9619FF-8B86-4D01-B42D-00C04FC964FF"})}, true, Hide},
+		{"device list is narrowed", Route{Key: "GET /api/v1/devices", Governed: true}, false, Narrow},
+		{"enrolment list is narrowed", Route{Key: "GET /api/v1/mdm/enrolments", Governed: true}, false, Narrow},
+		{"group selector list is narrowed", Route{Key: "GET /api/v1/device-groups", Governed: true}, false, Narrow},
+		{"fleet-wide read is refused", Route{Key: "GET /api/v1/policy", Governed: true}, true, Refuse},
+		{"unfiltered custom attributes collection is refused", Route{Key: "GET /api/v1/custom-attributes", Governed: true}, true, Refuse},
+		{"custom attributes with unrelated query is refused", Route{Key: "GET /api/v1/custom-attributes", Governed: true, RawQuery: "other=" + device}, true, Refuse},
+		{"filtered custom attributes in scope passes", Route{Key: "GET /api/v1/custom-attributes", Governed: true, RawQuery: "deviceId=" + device}, true, Pass},
+		{"filtered custom attributes out of scope is hidden", Route{Key: "GET /api/v1/custom-attributes", Governed: true, RawQuery: "deviceId=" + device}, false, Hide},
+		{"filtered custom attributes malformed device id is hidden", Route{Key: "GET /api/v1/custom-attributes", Governed: true, RawQuery: "deviceId=not-a-uuid"}, true, Hide},
+		{"filtered custom attributes extra query param is hidden", Route{Key: "GET /api/v1/custom-attributes", Governed: true, RawQuery: "deviceId=" + device + "&extra=1"}, true, Hide},
+		{"permitted group summary passes", Route{Key: "GET /api/v1/device-groups/{groupId}", Governed: true, Param: params(map[string]string{"groupId": device})}, true, Pass},
+		{"out-of-scope group summary is hidden", Route{Key: "GET /api/v1/device-groups/{groupId}", Governed: true, Param: params(map[string]string{"groupId": device})}, false, Hide},
+		{"permitted group revision passes", Route{Key: "GET /api/v1/device-groups/{groupId}/revisions/{revision}", Governed: true, Param: params(map[string]string{"groupId": device, "revision": "2"})}, true, Pass},
+		{"out-of-scope group revision is hidden", Route{Key: "GET /api/v1/device-groups/{groupId}/revisions/{revision}", Governed: true, Param: params(map[string]string{"groupId": device, "revision": "2"})}, false, Hide},
+		{"malformed group revision is hidden", Route{Key: "GET /api/v1/device-groups/{groupId}/revisions/{revision}", Governed: true, Param: params(map[string]string{"groupId": device, "revision": "0"})}, true, Hide},
+		{"bulk retirement is refused", Route{Key: "POST /api/v1/device-retirements", Governed: true}, true, Refuse},
+		{"ungoverned session route passes", Route{Key: "GET /api/v1/auth/session", Governed: false}, false, Pass},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			plan := PlanRoute(test.route)
@@ -63,11 +69,13 @@ func TestScopedPersonReachesOnlyInScopeDevicesAndTheDeviceLists(t *testing.T) {
 // target lookup says.
 func TestUnscopedPersonIsNeverNarrowed(t *testing.T) {
 	for _, route := range []Route{
-		{"GET /api/v1/devices/{deviceId}", true, params(map[string]string{"deviceId": device})},
-		{"GET /api/v1/devices/{deviceId}", true, params(map[string]string{"deviceId": "bad"})},
-		{"GET /api/v1/policy", true, nil},
-		{"POST /api/v1/device-retirements", true, nil},
-		{"GET /api/v1/devices", true, nil},
+		{Key: "GET /api/v1/devices/{deviceId}", Governed: true, Param: params(map[string]string{"deviceId": device})},
+		{Key: "GET /api/v1/devices/{deviceId}", Governed: true, Param: params(map[string]string{"deviceId": "bad"})},
+		{Key: "GET /api/v1/policy", Governed: true},
+		{Key: "POST /api/v1/device-retirements", Governed: true},
+		{Key: "GET /api/v1/devices", Governed: true},
+		{Key: "GET /api/v1/custom-attributes", Governed: true},
+		{Key: "GET /api/v1/custom-attributes", Governed: true, RawQuery: "deviceId=" + device},
 	} {
 		if got := Decide(PlanRoute(route), Verdict{}); got != Pass {
 			t.Errorf("%s: unscoped outcome = %d, want Pass", route.Key, got)
@@ -78,10 +86,10 @@ func TestUnscopedPersonIsNeverNarrowed(t *testing.T) {
 // Only routes a human role governs need a lookup, so the boundary costs
 // nothing for device and public routes.
 func TestOnlyGovernedRoutesNeedTheScope(t *testing.T) {
-	if plan := PlanRoute(Route{"POST /agent/v1/device-facts", false, nil}); plan.Outcome != Pass {
+	if plan := PlanRoute(Route{Key: "POST /agent/v1/device-facts", Governed: false}); plan.Outcome != Pass {
 		t.Errorf("device principal plan = %+v", plan)
 	}
-	plan := PlanRoute(Route{"GET /api/v1/mdm/enrolments/{enrolmentId}", true, params(map[string]string{"enrolmentId": device})})
+	plan := PlanRoute(Route{Key: "GET /api/v1/mdm/enrolments/{enrolmentId}", Governed: true, Param: params(map[string]string{"enrolmentId": device})})
 	if plan.Outcome != Check || plan.Target.Kind != TargetEnrolment {
 		t.Errorf("enrolment plan = %+v", plan)
 	}

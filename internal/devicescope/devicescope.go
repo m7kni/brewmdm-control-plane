@@ -66,12 +66,14 @@ const (
 )
 
 // Route is one matched request: its route authority key ("METHOD /pattern"),
-// whether a human role governs it (capability or structural authority), and
-// its path parameters.
+// whether a human role governs it (capability or structural authority), its
+// path parameters, and its raw query string (for routes whose per-device view
+// is selected by an exact query parameter).
 type Route struct {
 	Key      string
 	Governed bool
 	Param    func(name string) string
+	RawQuery string
 }
 
 // Plan is what a request needs if its caller turns out to be scoped.
@@ -178,6 +180,20 @@ func PlanRoute(route Route) Plan {
 	}
 	if scopedLists[route.Key] {
 		return Plan{Outcome: Narrow}
+	}
+	// GET /api/v1/custom-attributes?deviceId=<uuid> reads one device's
+	// observations (without script bodies); the unfiltered collection stays
+	// fleet-wide. Check the full raw query just like the route handler so extra
+	// or malformed parameters fail closed.
+	if route.Key == "GET /api/v1/custom-attributes" {
+		if raw, filtered := strings.CutPrefix(route.RawQuery, "deviceId="); filtered {
+			id, ok := parseCanonicalUUID(raw)
+			if !ok {
+				return Plan{Outcome: Hide}
+			}
+			return Plan{Outcome: Check, Target: Target{Kind: TargetEndpoint, ID: id}}
+		}
+		return Plan{Outcome: Refuse}
 	}
 	if scopedGroupReads[route.Key] {
 		raw := ""
