@@ -3,6 +3,8 @@ package authz
 import (
 	"fmt"
 	"go/ast"
+	"go/parser"
+	"go/printer"
 	"go/token"
 	"io/fs"
 	"sort"
@@ -173,6 +175,53 @@ func checkScheduledStageGuard(t *testing.T, repo fs.FS) {
 	}
 }
 
+// Scheduled work has no session. Match the straight-line decision after the
+// interactive branch, not selectors elsewhere in the method. One requirement
+// binds the preset and capability to the same assignment; no targets means
+// fleet-wide. The catalogue integration test exercises both calls across I/O.
+func scheduledStageGuard(t *testing.T, root ast.Node) bool {
+	t.Helper()
+	decl, ok := root.(*ast.FuncDecl)
+	if !ok || decl.Body == nil || len(decl.Body.List) == 0 {
+		return false
+	}
+	// Print both ASTs without source positions so layout and comments do not
+	// matter. Keep the error exits and permit check part of the contract.
+	syntax := func(node ast.Node) string {
+		var buf strings.Builder
+		if err := printer.Fprint(&buf, token.NewFileSet(), node); err != nil {
+			t.Fatal(err)
+		}
+		return buf.String()
+	}
+	interactive, ok := decl.Body.List[0].(*ast.IfStmt)
+	if !ok || interactive.Init != nil || interactive.Else != nil || syntax(interactive.Cond) != "who.scheduled == nil" {
+		return false
+	}
+	pattern, err := parser.ParseExpr(`func() {
+		principal, err := auth.ResolveActiveUserPrincipal(ctx, tx, who.user, auth.LockShare)
+		if errors.Is(err, auth.ErrSessionUnavailable) { return itemTarget{}, time.Time{}, ErrForbidden }
+		if err != nil { return itemTarget{}, time.Time{}, err }
+		decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, auth.Operation{
+			Key: "package-catalogue.scheduled-stage", AnyOf: []auth.Requirement{{
+				Presets: authz.StructuralOwnerPresets(), All: []authz.Capability{authz.SoftwareManage},
+			}},
+		})
+		if err != nil { return itemTarget{}, time.Time{}, err }
+		if decision.Result != auth.Permit { return itemTarget{}, time.Time{}, ErrForbidden }
+	}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := decl.Body.List[1:]
+	for i, want := range pattern.(*ast.FuncLit).Body.List {
+		if i >= len(got) || syntax(got[i]) != syntax(want) {
+			return false
+		}
+	}
+	return true
+}
+
 func scanSoftwareManageUses(t *testing.T, repo fs.FS) (codeFindings []softwareManageFinding, routeFindings []softwareManageFinding) {
 	t.Helper()
 	const manifestFile = "internal/httpapi/route_authority_manifest_data.go"
@@ -249,6 +298,9 @@ func scanSoftwareManageUses(t *testing.T, repo fs.FS) (codeFindings []softwareMa
 				}
 				return true
 			})
+			if rel == scheduledStageFile && scope == "actor.lockAdmission" {
+				hasAdminGuard = scheduledStageGuard(t, root)
+			}
 			ast.Inspect(root, func(node ast.Node) bool {
 				if text, matched := isSoftwareManageNode(node); matched {
 					codeFindings = append(codeFindings, softwareManageFinding{
@@ -321,7 +373,11 @@ func compareSoftwareManageCode(findings []softwareManageFinding, inventory []sof
 			continue
 		}
 		if site.class == softwareReserved && !got[0].hasAdminPresetGuard {
-			problems = append(problems, fmt.Sprintf("%s: reserved site does not enforce RequireFleetAdministrativeCapability", key))
+			guard := "RequireFleetAdministrativeCapability"
+			if site.file == scheduledStageFile && site.scope == "actor.lockAdmission" {
+				guard = "the locked active Owner decision for scheduled staging"
+			}
+			problems = append(problems, fmt.Sprintf("%s: reserved site does not enforce %s", key, guard))
 		}
 	}
 	for _, site := range inventory {
