@@ -25,15 +25,22 @@ func Grantable() CapabilitySet {
 // separately from SoftwareManage.
 func PresetOnly() CapabilitySet {
 	return capabilitySet(AccessMutate, GovernanceMutate, MDMRemoteOperations, MDMEnrolmentLinksManage,
-		FleetConfigExport, FleetConfigPlan, FleetConfigApply)
-}
-
-// OwnerReserved remains confined to the immutable Owner preset. Structural
-// Owner predicates are separate and cannot be manufactured by holding a set.
-func OwnerReserved() CapabilitySet {
-	return capabilitySet(DeviceApprove, DeviceRevoke,
+		FleetConfigExport, FleetConfigPlan, FleetConfigApply,
+		DeviceApprove, DeviceRevoke,
 		PolicyActivate, EndpointSecretsManage, VettedCommandsManage, NotificationsManage,
 		BrewfilesManage, AuditExport, SBOMExport, SBOMVerifierMetadata, IdentityManage, RemediationManage, ManageADECredential)
+}
+
+// OwnerReserved is empty: Owner-only actions require the actual Owner preset,
+// not a capability that an administrative role could inherit.
+func OwnerReserved() CapabilitySet { return capabilitySet() }
+
+// AdminCapabilityGains records the fixed release delta, including server-only
+// enrolment approval. Never infer historical gains from today's preset tiers.
+func AdminCapabilityGains() CapabilitySet {
+	return capabilitySet(DeviceApprove, DeviceRevoke, PolicyActivate, EndpointSecretsManage,
+		VettedCommandsManage, NotificationsManage, BrewfilesManage, AuditExport, SBOMExport,
+		SBOMVerifierMetadata, IdentityManage, RemediationManage, ManageADECredential, ApproveDeviceEnrollment)
 }
 
 // OwnerAssigned is presentation only: a derived difference, never assignment
