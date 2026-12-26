@@ -343,15 +343,21 @@ func TestLatestBindGuardsReDerivationAfterDrift(t *testing.T) {
 
 func seedDeviceReadSession(ctx context.Context, t *testing.T, harness *testdb.Harness) (uuid.UUID, uuid.UUID) {
 	t.Helper()
-	userID, sessionID := uuid.New(), uuid.New()
-	if _, err := rolefixture.Create(ctx, harness.ApplicationPool(), rolefixture.RoleSpec{UserID: userID, Role: "owner"}); err != nil {
+	userID, err := rolefixture.Create(ctx, harness.ApplicationPool(), rolefixture.RoleSpec{Role: "owner"})
+	if err != nil {
 		t.Fatalf("seed Owner: %v", err)
 	}
+	return userID, seedDeviceReadBrowserSession(ctx, t, harness, userID)
+}
+
+func seedDeviceReadBrowserSession(ctx context.Context, t *testing.T, harness *testdb.Harness, userID uuid.UUID) uuid.UUID {
+	t.Helper()
+	sessionID := uuid.New()
 	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO sessions (id, user_id, scope, token_digest, csrf_digest, fresh_at, created_at, last_seen_at, idle_expires_at, absolute_expires_at) VALUES ($1, $2, 'general', $3, $4, clock_timestamp(), clock_timestamp(), clock_timestamp(), clock_timestamp() + interval '1 hour', clock_timestamp() + interval '2 hours')`, sessionID, userID, bytes.Repeat([]byte{0x31}, 32), bytes.Repeat([]byte{0x32}, 32)); err != nil {
 		t.Fatalf("seed browser session: %v", err)
 	}
 	testdb.SignIn(ctx, t, harness.ApplicationPool(), sessionID)
-	return userID, sessionID
+	return sessionID
 }
 
 func TestRetriableConcurrencyFailureCoversLostRacesOnly(t *testing.T) {

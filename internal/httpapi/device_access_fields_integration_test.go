@@ -19,7 +19,7 @@ func TestAccessGroupDeviceRoutes(t *testing.T) {
 	ctx := t.Context()
 	h := startLedgerSchemaHarness(t)
 	pool := h.ApplicationPool()
-	actor, credentials := seedReadScopeSession(ctx, t, h, authz.Admin)
+	actor, credentials := seedReadScopeSession(ctx, t, h, authz.Operator)
 	owner, _ := seedReadScopeSession(ctx, t, h, authz.Owner)
 	device := seedReadScopeDevice(ctx, t, h, owner.UserID, "Access fields", time.Now().UTC())
 	outside := seedReadScopeDevice(ctx, t, h, owner.UserID, "Outside access group", time.Now().UTC())
