@@ -300,6 +300,10 @@ func TestScopedPackageCommandRechecksOfferBeforeFirstSend(t *testing.T) {
 		return uuid.MustParse(offer.ID)
 	}
 	id := queue("withdraw-before-send")
+	// A new fleet-wide read grant cannot replace the offer at first send.
+	if _, err := f.h.MigrationPool().Exec(f.ctx, `INSERT INTO access_assignments(user_id,role,limited) VALUES($1,'auditor',false)`, who.UserID); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := f.service.WithdrawSelfServiceOffer(f.ctx, f.owner, f.item, id); err != nil {
 		t.Fatal(err)
 	}
@@ -555,8 +559,7 @@ func TestPackageInstallRoleMatrixApprovalAndMixedReadInstallRoles(t *testing.T) 
 
 	// AC4: Fleet-wide read role (Auditor) + limited install role (Operator in
 	// limitedGroup) on the same actor still requires an offer or assignment.
-	// Exercise the actor-level check with genuine coverage rows; session
-	// resolution in this release deliberately accepts only one assignment.
+	// Exercise the actor-level check with the same persisted grants as the session.
 	personID := uuid.MustParse(limitedOp.UserID)
 	var auditorAssignment, limitedOperatorAssignment uuid.UUID
 	if err := f.h.MigrationPool().QueryRow(f.ctx, `SELECT id FROM access_assignments WHERE user_id=$1 AND role='operator'`, personID).Scan(&limitedOperatorAssignment); err != nil {
@@ -566,6 +569,9 @@ func TestPackageInstallRoleMatrixApprovalAndMixedReadInstallRoles(t *testing.T) 
 		t.Fatal(err)
 	}
 
+	if _, err := f.service.InstallOnMac(f.ctx, limitedOp, limitedOpMac, f.item, uuid.MustParse(f.first.ID), "mixed-read-limited-install"); !errors.Is(err, pkgcatalogue.ErrNotFound) {
+		t.Fatalf("mixed session without offer or assignment = %v, want ErrNotFound", err)
+	}
 	fleetReadLimitedInstall := auth.Actor{
 		Principal: auth.Principal{
 			UserID: personID,
