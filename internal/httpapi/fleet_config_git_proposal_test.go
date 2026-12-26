@@ -311,7 +311,10 @@ func TestGitGroupProposalThroughRouter(t *testing.T) {
 		call(http.MethodPut, gitProposalTokenPath, `{"expectedRevision":1,"token":"fixture-replacement"}`, want)
 		call(http.MethodPut, gitProposalTokenPath, `{"expectedRevision":1,"token":null}`, want)
 	}
-	setRole("admin")
+	// Issue #89 (docs/design/roles-and-scoped-access/design.md step 07): Owners
+	// and Admins may back agent credentials on fleet-config/governance routes;
+	// losing both roles (demoted to Operator) ends agent use immediately.
+	setRole("operator")
 	refused(http.StatusForbidden)
 	setRole("owner")
 	f.must(f.tokens.Revoke(f.ctx, f.owner, agent.Token.ID))

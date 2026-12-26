@@ -176,6 +176,23 @@ func combineAgentGrantOperation(ctx context.Context, presets []authz.Role, requi
 	return Operation{Key: ctxOp.Key, AnyOf: clauses}, targets, true
 }
 
+// PrincipalMatchesAgentOperation reports whether principal satisfies the
+// context-carried route Operation (if any) under agent-credential rules
+// (AdministrativePresets intersected with any explicit route Presets, and
+// excluding PersonOnly clauses). When ctx carries no Operation, it returns
+// true so service-level checks remain authoritative.
+func PrincipalMatchesAgentOperation(ctx context.Context, principal Principal) bool {
+	ctxOp, _, hasOp := OperationFromContext(ctx)
+	if !hasOp || ctxOp.Key == "" || len(ctxOp.AnyOf) == 0 {
+		return true
+	}
+	op, _, _ := combineAgentGrantOperation(ctx, authz.AdministrativePresets(), nil, false)
+	if len(op.AnyOf) == 0 {
+		return false
+	}
+	return len(qualifyAssignments(ctx, Actor{Principal: principal}, op, false)) > 0
+}
+
 // RequireAgentUse checks the credential behind an earlier admitted use again, for
 // work that was deferred since: the credential must still be live and its issuer
 // must still hold capability. A credential or issuer that no longer qualifies is

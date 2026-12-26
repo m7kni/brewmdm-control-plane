@@ -321,11 +321,26 @@ func TestPreassignByAnOwnersAgentCredentialIsLinkedToTheUse(t *testing.T) {
 		}
 	}
 
-	users := f.count(`SELECT count(*) FROM users`)
+	// Issue #89 (docs/design/roles-and-scoped-access/design.md step 07): an
+	// active Admin's agent credential may preassign within Admin's ceiling,
+	// cannot grant Owner or Admin, and an Operator cannot back a credential.
 	admin := seedLifecycleSession(f.ctx, t, f.h, authz.Admin)
+	adminAllowedCtx, adminAllowedGrant := f.agentUse(admin.UserID)
+	if got, err := f.service.Preassign(adminAllowedCtx, adminAllowedGrant, PreassignRequest{Subject: "admin-agent-custom", CustomRoleID: roleID}); err != nil || !got.Created {
+		t.Fatalf("Admin agent Preassign custom role = %+v, %v; want created", got, err)
+	}
+	users := f.count(`SELECT count(*) FROM users`)
 	adminCtx, adminGrant := f.agentUse(admin.UserID)
-	if _, err := f.service.Preassign(adminCtx, adminGrant, PreassignRequest{Subject: "admin-agent", CustomRoleID: roleID}); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("credential issued by an Admin = %v, want forbidden", err)
+	if _, err := f.service.Preassign(adminCtx, adminGrant, PreassignRequest{Subject: "admin-agent-owner", Role: authz.Owner}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("Admin agent granting Owner = %v, want invalid input", err)
+	}
+	if _, err := f.service.Preassign(adminCtx, adminGrant, PreassignRequest{Subject: "admin-agent-admin", Role: authz.Admin}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("Admin agent granting Admin = %v, want forbidden", err)
+	}
+	operator := seedLifecycleSession(f.ctx, t, f.h, authz.Operator)
+	operatorCtx, operatorGrant := f.agentUse(operator.UserID)
+	if _, err := f.service.Preassign(operatorCtx, operatorGrant, PreassignRequest{Subject: "operator-agent", CustomRoleID: roleID}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("credential issued by an Operator = %v, want forbidden", err)
 	}
 	revokedCtx, revoked := f.agentUse(f.owner.UserID)
 	if _, err := f.h.ApplicationPool().Exec(f.ctx, `UPDATE api_tokens SET revoked_at=clock_timestamp(), revoked_by_user_id=created_by_user_id WHERE id=$1`, revoked.AgentGrant.TokenID); err != nil {

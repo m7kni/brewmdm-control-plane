@@ -893,7 +893,7 @@ func requireApplyMinter(ctx context.Context, tx pgx.Tx, tokenID uuid.UUID, requi
 		return "", ErrForbidden
 	}
 	if required == AgentOperations {
-		if !principal.HasPreset(authz.AdministrativePresets(), capability) {
+		if !principal.HasPreset(authz.AdministrativePresets(), capability) || !auth.PrincipalMatchesAgentOperation(ctx, principal) {
 			return "", ErrForbidden
 		}
 		return minter.String(), nil

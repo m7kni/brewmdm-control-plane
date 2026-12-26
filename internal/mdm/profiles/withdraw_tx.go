@@ -15,6 +15,7 @@ import (
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	mdmcommand "github.com/m7kni/brewmdm-control-plane/internal/mdm/command"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/schema"
@@ -87,6 +88,24 @@ func (store *PostgresStore) WithdrawDirectAssignmentsTx(ctx context.Context, tx 
 	devices, err := readDirectWithdrawals(ctx, tx, enrolments, payloadIdentifier)
 	if err != nil {
 		return err
+	}
+	if session.AgentGrant != nil {
+		files := make([]uuid.UUID, len(devices))
+		for i, device := range devices {
+			files[i] = device.profile
+		}
+		var fileVault bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM mdm_profiles WHERE id=ANY($1::uuid[]) AND source='editor_filevault')`, files).Scan(&fileVault); err != nil {
+			return err
+		}
+		if fileVault {
+			if err := auth.RequireAgentOwnerGrant(ctx, tx, session, authz.OperationsCreate, true); err != nil {
+				if errors.Is(err, auth.ErrSessionUnavailable) {
+					return ErrForbidden
+				}
+				return err
+			}
+		}
 	}
 	sets, err := withdrawalAuthoritySets(ctx, tx, devices, payloadIdentifier)
 	if err != nil {
