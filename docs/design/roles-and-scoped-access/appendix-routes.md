@@ -237,11 +237,11 @@ be replaced. The role table above describes the intended result after those chan
 | `vulnerabilities.read` | `GET /exports`, `GET /exports/{exportID}/{format}`, `GET /vulnerabilities`, `GET /vulnerabilities/changes`, `GET /vulnerabilities/packages`, `GET /vulnerabilities/trend` |
 | `vulnerabilities.read` | `POST /exports`, `POST /mcp` |
 | `structural` (Owner, legacy test router only) | `PUT /access/users/{userId}/display-name` |
-| `structural` | `GET /access/custom-roles`, `GET /command-analytics/user-origin/control`, `GET /mdm/builder/declarations/{declarationId}/revisions/{fromRevisionId}/diff/{toRevisionId}/values`, `GET /mdm/onboarding/status`, `GET /onboarding`, `POST /access/custom-roles` |
-| `structural` | `POST /access/custom-roles/{roleId}/retire`, `POST /access/custom-roles/{roleId}/revise`, `POST /devices/{deviceId}/erase`, `POST /devices/{deviceId}/revoke`, `POST /fleet-config/ownership/{resourceClass}/{resourceId}/suspend`, `POST /mdm/ade-device-sync` |
+| `structural` | `GET /access/custom-roles`, `GET /access/upgrade-plan`, `GET /command-analytics/user-origin/control`, `GET /mdm/builder/declarations/{declarationId}/revisions/{fromRevisionId}/diff/{toRevisionId}/values`, `GET /mdm/onboarding/status`, `GET /onboarding`, `POST /access/custom-roles` |
+| `structural` | `POST /access/custom-roles/{roleId}/retire`, `POST /access/custom-roles/{roleId}/revise`, `POST /access/upgrade-plan/replacements`, `POST /devices/{deviceId}/erase`, `POST /devices/{deviceId}/revoke`, `POST /fleet-config/ownership/{resourceClass}/{resourceId}/suspend`, `POST /mdm/ade-device-sync` |
 | `structural` | `POST /mdm/ade-local-admin-policies`, `POST /mdm/apps-catalogue/locations/{unitId}/renew`, `POST /mdm/beta-choice`, `POST /mdm/enrolments/{enrolmentId}/activation-lock/policy`, `POST /mdm/enrolments/{enrolmentId}/filevault/reveal-approval`, `POST /mdm/enrolments/{enrolmentId}/recovery-lock/changes` |
 | `structural` | `POST /mdm/enrolments/{enrolmentId}/recovery-lock/reveal`, `POST /mdm/filevault/devices/{deviceChannelId}/anomalies/{anomalyAuditId}/resolve`, `POST /mdm/filevault/devices/{deviceChannelId}/recovery-key/rotations`, `POST /mdm/onboarding/recover`, `POST /mdm/onboarding/start`, `POST /mdm/onboarding/{id}/certificate` |
 | `structural` | `POST /onboarding/dismiss`, `POST /policy/activate`, `POST /policy/signing-key/change`, `POST /policy/signing-key/{epoch}/retire`, `POST /policy/terms/activate`, `POST /policy/version-ceilings/activate` |
-| `structural` | `PUT /command-analytics/user-origin/control` |
+| `structural` | `PUT /access/upgrade-plan`, `PUT /command-analytics/user-origin/control` |
 | `session` | `GET /advisory/health`, `GET /session`, `GET /session/step-up`, `POST /session/logout`, `POST /session/refresh`, `POST /session/step-up/end` |
 | `session` | `POST /session/step-up/identity-provider/cancel`, `POST /session/step-up/identity-provider/start` |

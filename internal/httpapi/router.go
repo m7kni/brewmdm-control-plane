@@ -915,6 +915,7 @@ func newRouterWithManifest(config RouterConfig, manifest map[string]routeAuthori
 		addMigrationWaveOpenAPI(document, config.MigrationWaves)
 		if config.AccessLifecycle != nil {
 			addAccessLifecycleOpenAPI(document)
+			addUpgradePlanOpenAPI(document)
 			if config.AccessLifecycle.CustomRoles != nil {
 				addCustomRoleOpenAPI(document)
 			}

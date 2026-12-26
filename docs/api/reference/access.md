@@ -97,6 +97,32 @@ List live custom roles
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
 - Responses: 200 Success; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 405 Method not allowed; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
 
+## `GET /api/v1/access/upgrade-plan`
+
+Read the release A access upgrade plan, limited people, dormant limits, directory mappings, split conflicts and Limited administrator capability losses. Strictly read-only; Owner or Owner full agent credential only.
+
+- Agent credential: any Owner credential.
+- Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
+- Responses: 200 Access upgrade plan projection; 400 Invalid request; 401 Unauthorized; 403 Owner session or Owner full agent credential required; writes require recent identity-provider confirmation; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
+
+## `PUT /api/v1/access/upgrade-plan`
+
+Confirm and save the singleton release A access upgrade plan under lock, recording access.plan.confirmed without changing live roles, scopes or pending decisions. Rejects stale versions, blockers and unequal scope unions.
+
+- Agent credential: any Owner credential.
+- Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
+- Request body: `application/json` with `confirmed` (required), `expectedVersion` (required), `mappings` (required).
+- Responses: 200 Access upgrade plan projection; 400 Invalid request; 401 Unauthorized; 403 Owner session or Owner full agent credential required; writes require recent identity-provider confirmation; 409 Stale version, unresolved blocker, unequal scope union, role conflict or directory-controlled subject; 429 Too Many Requests; 503 Unavailable.
+
+## `POST /api/v1/access/upgrade-plan/replacements`
+
+Create or reuse the exact 37-capability Limited administrator custom role and replace one local limited Admin while retaining their assigned device-group scope (including an empty group set). Refuses directory-controlled subjects, name conflicts, a full role catalogue and stale versions.
+
+- Agent credential: any Owner credential.
+- Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
+- Request body: `application/json` with `expectedVersion` (required), `userId` (required).
+- Responses: 200 Access upgrade plan projection; 400 Invalid request; 401 Unauthorized; 403 Owner session or Owner full agent credential required; writes require recent identity-provider confirmation; 409 Stale version, unresolved blocker, unequal scope union, role conflict or directory-controlled subject; 429 Too Many Requests; 503 Unavailable.
+
 ## `GET /api/v1/access/users`
 
 List user lifecycle metadata

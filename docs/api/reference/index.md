@@ -14,7 +14,7 @@ these credentials.
 
 | Area | Operations |
 | --- | --- |
-| [access](access.md) | 14 |
+| [access](access.md) | 17 |
 | [agent](agent.md) | 65 |
 | [audit-events](audit-events.md) | 11 |
 | [brewfiles](brewfiles.md) | 8 |

@@ -74,9 +74,43 @@ type MappingChange struct {
 	NextRole    ProvisionedRole `json:"nextRole"`
 }
 
-// PreviewGroupMapping shows role changes for active users, taking all their
-// mapped groups into account. It is a read, not an authority to save later.
-func (service *Service) PreviewGroupMapping(ctx context.Context, groupID string, role ProvisionedRole) ([]MappingChange, error) {
+// MemberRoleProjection is one directory member's current and projected role
+// before any mutation guard such as ErrLastOwner is applied.
+type MemberRoleProjection struct {
+	UserID         uuid.UUID
+	UserName       string
+	DisplayName    *string
+	CurrentRole    *string
+	Active         bool
+	NextRole       ProvisionedRole
+	ProtectedOwner bool
+}
+
+// ProjectMappingChanges turns a pure member projection into the active role
+// changes PreviewGroupMapping reports, refusing protected Owners with
+// ErrLastOwner only after projection.
+func ProjectMappingChanges(members []MemberRoleProjection) ([]MappingChange, error) {
+	changes := []MappingChange{}
+	for _, member := range members {
+		if member.ProtectedOwner {
+			return nil, ErrLastOwner
+		}
+		if member.Active && (member.CurrentRole == nil || *member.CurrentRole != string(member.NextRole)) {
+			changes = append(changes, MappingChange{
+				UserID:      member.UserID,
+				UserName:    member.UserName,
+				DisplayName: member.DisplayName,
+				CurrentRole: member.CurrentRole,
+				NextRole:    member.NextRole,
+			})
+		}
+	}
+	return changes, nil
+}
+
+// ProjectGroupMappingMembers reads the pure member projection for a proposed
+// mapping without failing on protected Owners.
+func (service *Service) ProjectGroupMappingMembers(ctx context.Context, groupID string, role ProvisionedRole) ([]MemberRoleProjection, error) {
 	if strings.TrimSpace(groupID) == "" {
 		return nil, ErrInvalidRequest
 	}
@@ -103,22 +137,27 @@ func (service *Service) PreviewGroupMapping(ctx context.Context, groupID string,
 		return nil, ErrUnavailable
 	}
 	defer rows.Close()
-	changes := []MappingChange{}
+	members := []MemberRoleProjection{}
 	for rows.Next() {
-		var change MappingChange
-		var active bool
-		if err := rows.Scan(&change.UserID, &change.UserName, &change.DisplayName, &change.CurrentRole, &active, &change.NextRole); err != nil {
+		var member MemberRoleProjection
+		if err := rows.Scan(&member.UserID, &member.UserName, &member.DisplayName, &member.CurrentRole, &member.Active, &member.NextRole); err != nil {
 			return nil, ErrUnavailable
 		}
-		if protectedSCIMRole(change.CurrentRole) {
-			return nil, ErrLastOwner
-		}
-		if active && (change.CurrentRole == nil || *change.CurrentRole != string(change.NextRole)) {
-			changes = append(changes, change)
-		}
+		member.ProtectedOwner = protectedSCIMRole(member.CurrentRole)
+		members = append(members, member)
 	}
 	if rows.Err() != nil {
 		return nil, ErrUnavailable
 	}
-	return changes, nil
+	return members, nil
+}
+
+// PreviewGroupMapping shows role changes for active users, taking all their
+// mapped groups into account. It is a read, not an authority to save later.
+func (service *Service) PreviewGroupMapping(ctx context.Context, groupID string, role ProvisionedRole) ([]MappingChange, error) {
+	members, err := service.ProjectGroupMappingMembers(ctx, groupID, role)
+	if err != nil {
+		return nil, err
+	}
+	return ProjectMappingChanges(members)
 }

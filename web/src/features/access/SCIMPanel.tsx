@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { Link } from 'react-router'
 import { Button, Input, NativeSelect, NativeSelectOption } from '@m7kni/ui'
 import { Table, Timestamp, type TableColumn } from '../../components'
 import { DocumentationLink } from '../../components/documentation-link'
@@ -287,6 +288,10 @@ export function SCIMPanel() {
         <DocumentationLink href={connectorGuideHrefs.directoryProvisioning}>
           Directory provisioning guide
         </DocumentationLink>
+        {' · '}
+        <Link to="/settings/people?tab=upgrade-access" className="underline">
+          Review upgrade access plan
+        </Link>
       </p>
       {read.failed ? (
         <AccessMessage failed>
