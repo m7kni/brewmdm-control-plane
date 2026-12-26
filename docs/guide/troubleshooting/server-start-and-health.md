@@ -17,6 +17,9 @@ Read the mounted-surface summary before assuming the feature is down. It separat
 
 A schema checkpoint describes committed work, not every step the process attempted. For an unknown stored digest, broken chain or interrupted upgrade, start with the [migration interruption guidance](../../server-operations.md#migration-interruption-budgets). Do not reset a database that holds deployment or incident evidence.
 
+If release B reports `access upgrade requires a newer server`, the schema digest may be unchanged.
+Follow the [multiple-role recovery instructions](../self-hosting/upgrade-backup-restore.md#enable-multiple-role-assignments).
+
 ## A probe fails or 5xx responses rise
 
 If the process probe fails, check whether HTTP traffic reaches the process. If the process probe passes but the database probe reports `not-ready`, start with the database dependency. Aggregate readiness alone does not identify which dependency is failing. See [health probes](../../monitoring.md#health-probes) for the paths and starter thresholds.

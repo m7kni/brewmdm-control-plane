@@ -142,9 +142,10 @@ Set up the [node alerts](../../monitoring.md#control-plane-nodes) before you rel
 
 ## Upgrade
 
-Some upgrades require every node to stop. For the access conversion in migration 323,
-follow [convert to role assignments](upgrade-backup-restore.md#convert-to-role-assignments).
-For other releases that support rolling upgrades, follow
+Some upgrades require every node to stop. Follow the stopped procedure to
+[cross migration 323](upgrade-backup-restore.md#convert-to-role-assignments) or
+[move from release B to multiple roles](upgrade-backup-restore.md#enable-multiple-role-assignments).
+For releases that support rolling upgrades, follow
 [upgrade several nodes](upgrade-backup-restore.md#upgrade-several-nodes).
 
 ## When a node is lost

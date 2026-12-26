@@ -126,8 +126,8 @@ The issuer confirms their identity when issuing the credential. Automation
 does not need browser step-up on each write. The server checks the grant,
 expiry, current role and device-group scope again when it commits a change.
 An Admin credential cannot perform Owner-only actions. Owner and Admin role
-assignments are always fleet-wide. Changing an issuer to a group-limited role
-ends their agent credentials because they no longer hold Owner or Admin.
+assignments are always fleet-wide. Adding a group-limited role does not narrow
+an existing Owner or Admin assignment.
 
 ## Issuing, rotating and revoking tokens from an agent credential
 

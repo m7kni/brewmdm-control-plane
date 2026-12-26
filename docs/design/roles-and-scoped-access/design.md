@@ -6,8 +6,8 @@ design_status: approved
 
 # Roles and scoped access
 
-**Design record, approved.** Release B converts to role assignments without enabling
-multiple roles or expanding Admin rights. For current behaviour, see
+**Design record, approved.** It separates multiple role assignments (step 09)
+from the later expansion of Admin rights (step 10). For current behaviour, see
 [Console identity and access](../../guide/identity/console-access.md).
 
 [Custom roles and sensitive-value access auditing](earlier-design.md)
@@ -141,7 +141,7 @@ Only an Owner acting in person may bind the emergency Owner (the designated reco
 
 Owners and Admins will assign custom roles. Add six separately selectable capabilities to `Grantable()`, the list allowed in custom roles. Device secret reveal, pending command cancellation and diagnostics changes follow device scope. FileVault recovery key reveal is the exception and requires fleet-wide access. Running scripts requires fleet read. Managing scripts includes approval and requires run and fleet read. Managing software requires fleet read. Both management capabilities require fleet-wide access. Attaching package scripts requires both. Reject missing prerequisites. To change a role in use, copy it, switch references and retire the original when unused. Even an empty directory mapping counts as a reference.
 
-A directory group selects people. Its mapping selects a role and device scope. Combine the scopes of mappings for the same role. One fleet-wide mapping makes that role fleet-wide. After the multiple-role release, each distinct matching role supplies a role assignment. Allow Admin, Operator, Auditor and active custom roles. Exclude Owner and the emergency Owner. Preview which manual role assignments directory control will replace. Reconcile changes atomically on the directory attached to the current sign-in provider. Losing the last mapping leaves no console role, even after sign-in.
+A directory group selects people. Its mapping selects a role and device scope. In step 09 each distinct matching preset or custom role supplies one role assignment. Combine the scopes of mappings for the same role only. One fleet-wide mapping makes that role fleet-wide. Allow Admin, Operator, Auditor and active custom roles. Admin must be fleet-wide. Exclude Owner and the emergency Owner. Preview the local assignments that directory control will replace, not supplement. Reconcile changes atomically on the directory attached to the current sign-in provider. Losing the last mapping leaves no console role, even after sign-in.
 
 Owners and Admins may issue agent credentials. Full access is the default and follows the issuer's current role and scope. Device secrets, enrolment profiles and single-use enrolment tokens remain off by default. An agent credential may administer tokens for its issuer. Child tokens cannot inherit optional capabilities. Preserve expiry limits, independent child revocation and rotation that retires the predecessor.
 
@@ -173,14 +173,20 @@ makes the result fleet-wide. The Owner's projected gains read in **People and ro
 changes and B writes no release gains marker. B refuses startup before serving or changing
 assignments if a committed multiple-role marker is present.
 
-**After B.** Steps 09 and 10 are separate releases, not activation settings. Stop every server
-and back up again before these upgrades. Never mix 08 and 09. Step 09 introduces multiple roles
-and step 10 expands Admin feature access. Each recomputes and records the relevant gains before
-serving. A completion marker survives audit retention.
+**Step 09.** Follow the [stopped multiple-role upgrade](../../guide/self-hosting/upgrade-backup-restore.md#enable-multiple-role-assignments).
+Before serving, reconcile stored directory memberships and record the actual gains once with
+an audit event and a durable completion marker. A subsequent start keeps the assignments and
+marker even after audit retention. A B process waiting for the startup lock reads the committed
+marker and refuses to start, as does a fresh B process. The lock does not stop already running B
+nodes. Stop all of them before starting 09.
+
+**Step 10.** The separate Admin feature expansion stays off in 09. The Owner can review the
+projection for Admins and their existing agent credentials in **Release gains**; reading it does
+not change authority. There is no activation setting for either release.
 
 ## Risks and accepted limits
 
-* Roll back an interrupted transaction. After commit the previous binary cannot serve the new schema. Before B's first operational write, restore the stopped backup with the matching image if needed. After that write, fix forward to preserve new work.
+* An interrupted access transaction rolls back if it has not committed. After B converts the schema, use its recovery cutoff above. Step 09 does not change the schema: the completion marker fences B instead. After 09 commits, repair forward.
 * Membership joins can slow lists and contention can delay delivery. Measure both against the checks below. Device-reported facts can change access. Show the warning when choosing groups.
 * An approval can support manual runs beyond its assigned group. Issued work cannot be recalled.
 * An agent credential can perform nearly every action its issuer can perform. Show its capabilities at issue and offer a narrower API token. Conflicting mapping scopes can delay the upgrade until directory groups are separated.

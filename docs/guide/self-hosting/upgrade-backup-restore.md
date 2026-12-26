@@ -30,7 +30,8 @@ If several nodes share the database, stop them all for a coherent backup.
    Compare the releases' configuration, the [PostgreSQL prerequisites](requirements.md#postgresql)
    and the numbered SQL files in `db/migrations` between those revisions. Check for
    [steps that require preparation](../../server-operations.md#before-crossing-migrations-306-and-307).
-   For migration 323, follow the [stopped access conversion](#convert-to-role-assignments).
+   Follow the stopped procedure if you are [crossing migration 323](#convert-to-role-assignments)
+   or [moving from release B to multiple roles](#enable-multiple-role-assignments).
    Start the isolated copy with the **old** image and verify it first. Keep real devices
    and outbound delivery away from the copy. Time the backup, upgrade, checks and restore
    separately. Allow time for a restore in the maintenance window.
@@ -119,8 +120,9 @@ schema beyond its migration chain. To return to the pre-upgrade state,
 empty database and file store. Use the old image and matching configuration for both
 recovery checks. Verify readiness, Owner sign-in and the saved records before redirecting
 traffic. Account for writes and device actions since the backup first. Replacing the image
-alone cannot undo those changes. For migration 323, the
-[access conversion](#convert-to-role-assignments) has a strict rollback cutoff.
+alone cannot undo those changes. The [access conversion](#convert-to-role-assignments)
+limits when you can restore the old state. After the
+[multiple-role upgrade commits](#enable-multiple-role-assignments), repair forward.
 
 ## Convert to role assignments
 
@@ -186,11 +188,48 @@ on the B schema. Take a new backup of the B state and verify the corrected image
 isolated restore before restarting normal delivery. Restoring A would erase
 writes made since the backup and cannot undo work already done on devices.
 
-**Before the next stopped access upgrade:** Review the read-only
-[projected gains](../identity/console-access.md#review-projected-access-before-the-next-upgrade)
-in B. B does not apply the projection or write a multiple-role completion marker. If a later
-release has committed that marker, B refuses startup with `access upgrade requires a newer server`
-before serving or changing assignments. Keep B nodes stopped when moving to that release.
+## Enable multiple role assignments
+
+Complete the release B conversion before moving to multiple roles. This is a
+separate stopped upgrade. It uses the same schema but changes access on first
+startup. Do not roll it out one node at a time.
+
+1. **Review access on B.** As an Owner, open **Settings > People and roles > Release gains**.
+   This projection shows the additional directory roles and device scopes that would
+   take effect. Review the matching groups on the active connection and correct any
+   unwanted access before stopping. The projection saves no plan and grants no roles.
+2. **Stop every old server and worker.** Pause directory synchronisation, writes and
+   delivery. Disable automatic restarts and take a fresh
+   [whole recovery point](#back-up-the-whole-recovery-point) while the installation is
+   stopped. Verify the restore with the matching B image on an isolated copy.
+3. **Start one node on the multiple-role release.** It applies all matching directory
+   roles from stored memberships before serving or starting workers. You do not need
+   a new sync, a setting or an approval. The assignments, the audit event and the
+   completion record commit together under the startup lock. Restarts do not apply or
+   record the gains again, even if audit retention has removed the event.
+4. **Verify access before reopening.** In **Settings > People and roles**, compare the
+   gains on **Release gains** with the B projection. In **People**, verify the roles,
+   sources and device scopes of people who matched more than one group. Check that
+   sessions and credentials follow the resulting roles, and that pending personal
+   work still requires current authority. Start the remaining nodes on the same image.
+   Resume synchronisation and delivery only after the checks pass. The projection for
+   the separate Admin expansion does not grant those rights.
+
+**If startup fails:** Keep traffic and delivery fenced. The schema checkpoint cannot
+show whether this access change committed. After the startup transaction ends, check
+for its completion record with the migration login in the application database:
+
+```sql
+SELECT applied_at FROM public.access_release_gains WHERE release = '09';
+```
+
+No row means this access transaction did not commit. Correct the cause and retry the
+multiple-role image. A row means the change committed. Release B, including a B process
+that had been waiting for the startup lock, now refuses to start with
+`access upgrade requires a newer server` before serving, synchronising or changing
+assignments. Keep B stopped. Back up the committed state and verify a corrected
+multiple-role image on an isolated restore before resuming delivery. Do not remove
+the record or replace the image with B to try to undo the change.
 
 ## Retired enrolment records
 
@@ -226,8 +265,9 @@ authorisations, usage and audit records.
 
 ## Upgrade several nodes
 
-Use this rolling procedure only when the target release does not require a stopped upgrade. To cross
-migration 323, [stop every node and convert access](#convert-to-role-assignments) instead.
+Use this rolling procedure only when the target release does not require a stopped upgrade.
+Stop every node when you [cross migration 323](#convert-to-role-assignments) or
+[move from release B to multiple roles](#enable-multiple-role-assignments).
 
 For a rolling upgrade, a newer node takes over from the older ones, and the older ones stop themselves.
 There is a short window in which some requests can fail.

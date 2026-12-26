@@ -111,15 +111,15 @@ An unknown identity cannot sign in by default. An Owner can assign a person
 explicitly, or allow just-in-time admission as Auditor after confirming the
 provider already restricts application assignment. A person the directory
 (SCIM) provisions without a mapped group has no role and cannot open a console
-session. When their groups stop mapping to any role, the role is removed, their
-sessions and API tokens end, and a `scim.user.role-changed` audit event records
-the removal. They remain active so a later mapping restores access.
+session. See [console identity and access](guide/identity/console-access.md#scim-provisions-people-and-groups)
+for how group mappings determine their assignments and device scopes.
 
-A directory mapping is the source of the role assignment for a directory-managed person. The
-server keeps existing Owners outside directory control. For the winning-role and device-group rules,
-see [console identity and access](guide/identity/console-access.md#scim-provisions-people-and-groups).
-An upgrade to assignment storage compares existing access rather than silently removing an unmatched
-role. [Resolve missing winners before conversion](guide/self-hosting/upgrade-backup-restore.md#convert-to-role-assignments).
+Membership, group and account changes reconcile directory assignments together.
+The server rechecks sessions, credentials and pending personal work against the
+remaining authority. Losing all mappings ends console sessions and revokes
+dependent credentials, but does not by itself disable the person. A later mapping
+can grant access again without reviving revoked credentials. Removing the active
+connection does not restore hand-assigned roles.
 
 A directory change reinstates a disabled person only when the request itself says `active: true`. A name, user name or
 group update never does, on PATCH, PUT or POST, so it cannot undo **Disable** in **Settings > People and roles**.
