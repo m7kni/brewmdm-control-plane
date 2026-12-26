@@ -547,13 +547,13 @@ func (r macRequest) credentialStands(ctx context.Context, tx pgx.Tx, lock bool) 
 		}
 	}
 	var person *auth.DeliveryPrincipal
-	var inScope bool
-	if err := tx.QueryRow(ctx, `SELECT device_scope_admits_enrolment(requester.user_id,$3),`+auth.DeliveryPrincipalSQL+`
- FROM (SELECT $1::uuid AS user_id,$2::uuid AS agent_use_id,false AS secrets) requester`, r.user, r.agentUse, r.enrolment).Scan(&inScope, &person); err != nil {
+	var inScope, restricted bool
+	if err := tx.QueryRow(ctx, `SELECT device_scope_admits_enrolment(requester.user_id,$3),device_scope_restricts(requester.user_id),`+auth.DeliveryPrincipalSQL+`
+ FROM (SELECT $1::uuid AS user_id,$2::uuid AS agent_use_id,false AS secrets) requester`, r.user, r.agentUse, r.enrolment).Scan(&inScope, &restricted, &person); err != nil {
 		return false, err
 	}
 	if capability == authz.SoftwareManage {
-		return person.HasFleetWide(authz.SoftwareManage), nil
+		return person.HasFleetWide(authz.SoftwareManage, restricted), nil
 	}
 	return inScope && person.Has(capability), nil
 }

@@ -173,17 +173,17 @@ func (store *Store) NextOffer(ctx context.Context, binding DeviceBinding) (proto
 			var operationID uuid.UUID
 			var requestDigest, requestJSON []byte
 			var principal *auth.DeliveryPrincipal
-			var inScope bool
+			var inScope, restricted bool
 			var needsSoftware *bool
 			var tapName, remote string
 			err = tx.QueryRow(ctx, `SELECT target.operation_id,target.active_key_id,target.active_key_fingerprint,target.authority_version,target.policy_effective_revision,target.policy_envelope_digest,target.state,target.current_delivery_attempt_id,operation.request_digest,operation.request_json,
- operation.requires_software_manage,operation.tap_name,operation.git_remote_url,device_scope_admits_endpoint(requester.user_id,target.endpoint_id),`+auth.DeliveryPrincipalSQL+`
+ operation.requires_software_manage,operation.tap_name,operation.git_remote_url,device_scope_admits_endpoint(requester.user_id,target.endpoint_id),device_scope_restricts(requester.user_id),`+auth.DeliveryPrincipalSQL+`
 			FROM tap_operation_targets target JOIN tap_operations operation ON operation.id=target.operation_id
 			CROSS JOIN LATERAL (SELECT operation.created_by_user_id AS user_id,operation.agent_use_id,false AS secrets) requester
  WHERE target.endpoint_id=$1 AND target.closed_reason IS NULL AND target.state IN ('offered','queued')
 			ORDER BY (target.state='offered') DESC,target.operation_id LIMIT 1 FOR UPDATE OF target`, endpointID).Scan(
 				&operationID, &activeKeyID, &keyFingerprint, &authorityVersion,
-				&policyRevision, &policyDigest, &state, &currentAttempt, &requestDigest, &requestJSON, &needsSoftware, &tapName, &remote, &inScope, &principal)
+				&policyRevision, &policyDigest, &state, &currentAttempt, &requestDigest, &requestJSON, &needsSoftware, &tapName, &remote, &inScope, &restricted, &principal)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return ErrNotFound
 			}
@@ -238,10 +238,10 @@ func (store *Store) NextOffer(ctx context.Context, binding DeviceBinding) (proto
 			var allowed bool
 			switch {
 			case needsSoftware != nil && *needsSoftware:
-				allowed = principal.HasFleetWide(authz.SoftwareManage)
+				allowed = principal.HasFleetWide(authz.SoftwareManage, restricted)
 			case needsSoftware != nil:
-				allowed = principal.HasFleetWide(authz.SoftwareManage) || (inScope && principal.Has(authz.OperationsCreate))
-			case principal.HasFleetWide(authz.SoftwareManage):
+				allowed = principal.HasFleetWide(authz.SoftwareManage, restricted) || (inScope && principal.Has(authz.OperationsCreate))
+			case principal.HasFleetWide(authz.SoftwareManage, restricted):
 				allowed = true
 			case inScope && principal.Has(authz.OperationsCreate):
 				if !legacyNeedsPolicy {
