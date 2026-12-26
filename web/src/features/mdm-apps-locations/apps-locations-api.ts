@@ -1,5 +1,6 @@
 import appsBooksLimits from '../../../../internal/mdm/appsbooks/apps-books-limits.v1.json' with { type: 'json' }
 import { ConsoleAPIError } from '../../lib/console-api-error.ts'
+import { exactKeys } from '../../lib/wire-json.ts'
 
 // Strict client for Apps and Books location setup and renewal. The content
 // token is write-only and never put in a URL.
@@ -91,15 +92,8 @@ function fail(): never {
   throw ConsoleAPIError.invalidResponse()
 }
 function exact(value: unknown, keys: string[]): Record<string, unknown> {
-  if (value === null || typeof value !== 'object' || Array.isArray(value))
-    return fail()
-  const record = value as Record<string, unknown>
-  if (
-    Object.keys(record).length !== keys.length ||
-    keys.some((key) => !Object.hasOwn(record, key))
-  )
-    fail()
-  return record
+  if (!exactKeys(value, keys)) return fail()
+  return value
 }
 function text(value: unknown): string {
   if (typeof value !== 'string' || value.length === 0) return fail()

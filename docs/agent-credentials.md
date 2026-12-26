@@ -193,10 +193,12 @@ For a reversible check, use an operator-authored fixture declaration with a know
 
 To [queue a script](api/reference/scripts.md), read its current revision
 and send `approvedRevision` and `deviceIds` to
-`POST /api/v1/scripts/{scriptId}/runs`. An Owner or Admin credential can approve that
-revision for this request alone. Read the same path with `GET` for reported
-runs. A receipt records a request. The Mac can still be waiting for an agent
-update or for someone to sign in.
+`POST /api/v1/scripts/{scriptId}/runs`. A credential whose issuer has fleet-wide
+`scripts.manage` can approve that revision for this request alone. A credential
+with a group-limited issuer needs a live assignment approving the revision and
+can target only Macs within the issuer's reach. Read the same path with `GET`
+for reported runs. A receipt records a request. The Mac can still be waiting
+for an agent update or for someone to sign in.
 
 ## Enrolment profiles from an agent credential
 

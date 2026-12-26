@@ -4,6 +4,7 @@ import {
   type ConsoleReadOptions,
 } from '../../lib/console-poll'
 import { readCSRFCookie } from '../../lib/csrf-cookie'
+import { record } from '../../lib/wire-json'
 
 export interface NotificationEvent {
   readonly eventType: string
@@ -209,23 +210,19 @@ export function resumeNotificationSink(
   )
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
-}
-
 function isTimestamp(value: unknown): value is string {
   return typeof value === 'string' && Number.isFinite(Date.parse(value))
 }
 
 function isEvent(value: unknown): value is NotificationEvent {
-  if (!isRecord(value) || Object.keys(value).length !== 2) return false
+  if (!record(value) || Object.keys(value).length !== 2) return false
   return (
     typeof value.eventType === 'string' && typeof value.displayName === 'string'
   )
 }
 
 function isSink(value: unknown): value is NotificationSink {
-  if (!isRecord(value) || Object.keys(value).length !== 11) return false
+  if (!record(value) || Object.keys(value).length !== 11) return false
   return (
     typeof value.id === 'string' &&
     (value.kind === 'email' ||
@@ -250,7 +247,7 @@ function isSink(value: unknown): value is NotificationSink {
 }
 
 function isSubscription(value: unknown): value is NotificationSubscription {
-  if (!isRecord(value) || Object.keys(value).length !== 6) return false
+  if (!record(value) || Object.keys(value).length !== 6) return false
   return (
     typeof value.id === 'string' &&
     typeof value.sinkId === 'string' &&

@@ -69,7 +69,7 @@ Read a script's recorded runs. The first unfiltered page includes Macs waiting f
 
 ## `POST /api/v1/scripts/{scriptId}/runs`
 
-Run now on one device or a selection of devices. Set approvedRevision to the current revision. A caller with scripts.manage approves that revision for this request. Any other caller gets 403 unless an assignment already approves it. A request with agentUpdateNeeded reaches a Mac only once its agent is updated.
+Run now on one device or a selection of devices. Set approvedRevision to the current revision. For each target device, you need one role assignment that covers it and grants both fleet.read and scripts.run. A live script assignment approving this revision counts even if it targets a different group. Without a live approval, you need one fleet-wide role assignment granting fleet.read, scripts.run and scripts.manage to approve the revision for this request alone. The request returns 403 if you lack the required rights. A request with agentUpdateNeeded reaches a Mac only once its agent is updated.
 
 - Agent credential: `scripts.run`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `scriptId` (path, required).

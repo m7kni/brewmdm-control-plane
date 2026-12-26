@@ -336,7 +336,7 @@ Read a device's recorded script runs. The first unfiltered page includes scripts
 
 - Agent credential: `scripts.run`.
 - Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `beforeDeviceId` (query), `beforeRunId` (query), `before` (query), `deviceId` (path, required), `failed` (query), `limit` (query).
-- Responses: 200 OK; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
+- Responses: 200 OK; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 404 Not Found; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
 
 ## `GET /api/v1/devices/{deviceId}/setup-progress`
 

@@ -10,6 +10,7 @@ import {
 } from '../lib/console-poll'
 import { reportUnauthenticated } from '../lib/session-signal'
 import { readCSRFCookie } from '../lib/csrf-cookie'
+import { exactKeys } from '../lib/wire-json'
 
 export interface EmergencyAccessEvent {
   readonly dismissalKey: string
@@ -203,16 +204,6 @@ const credentialAlarmKinds = new Set([
 ])
 const credentialAlarmWindows = new Set(['60d', '30d', '14d', '7d', 'expired'])
 
-function exactKeys(value: unknown, keys: readonly string[]): boolean {
-  return (
-    value !== null &&
-    typeof value === 'object' &&
-    !Array.isArray(value) &&
-    Object.keys(value).length === keys.length &&
-    keys.every((key) => Object.hasOwn(value, key))
-  )
-}
-
 function instant(value: unknown): value is string {
   return (
     typeof value === 'string' &&
@@ -224,7 +215,7 @@ function instant(value: unknown): value is string {
 export function parseCredentialAlarmRead(value: unknown): CredentialAlarmRead {
   if (!exactKeys(value, ['asOf', 'alarms']))
     throw ConsoleAPIError.invalidResponse()
-  const record = value as Record<string, unknown>
+  const record = value
   const alarms = record.alarms
   if (
     !instant(record.asOf) ||
@@ -236,7 +227,7 @@ export function parseCredentialAlarmRead(value: unknown): CredentialAlarmRead {
   for (const alarm of alarms) {
     if (!exactKeys(alarm, ['kind', 'expiresAt', 'window', 'recordedAt']))
       throw ConsoleAPIError.invalidResponse()
-    const item = alarm as Record<string, unknown>
+    const item = alarm
     if (
       typeof item.kind !== 'string' ||
       !credentialAlarmKinds.has(item.kind) ||
