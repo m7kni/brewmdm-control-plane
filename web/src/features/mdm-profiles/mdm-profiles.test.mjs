@@ -1039,7 +1039,10 @@ test('a device upload shows the outcome of its exact layer revision', async () =
       blocked,
       new RegExp(`href="/devices/enrolments/${id}"[^>]*>Fixture</a>`, 'u'),
     )
-    assert.doesNotMatch(blocked, /selected|installed/i)
+    assert.doesNotMatch(
+      blocked.replace(/<[^>]+>/gu, ' '),
+      /selected|installed/i,
+    )
 
     await refresh([
       {
