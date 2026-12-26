@@ -40,6 +40,7 @@ const (
 	MDMPackageCatalogueReleaseChecked       FoundationEventName = "mdm.package-catalogue.release-checked"
 	MDMPackageCatalogueCuratedPolicyChanged FoundationEventName = "mdm.package-catalogue.curated-policy-changed"
 	MDMPackageCatalogueCuratedPolicyApplied FoundationEventName = "mdm.package-catalogue.curated-policy-applied"
+	MDMPackageCatalogueScheduledStage       FoundationEventName = "mdm.package-catalogue.scheduled-stage"
 )
 
 // MDMPackageCatalogueRefusalReason reports whether reason is in the closed
@@ -144,7 +145,19 @@ func catalogueText(value string) bool {
 var curatedTitleSlug = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
 func validMDMPackageCatalogue(f MDMPackageCatalogue) bool {
-	if f.Actor == uuid.Nil || (f.Session == uuid.Nil) == (f.AgentCredential == uuid.Nil) || f.Item == uuid.Nil || !validAuditOccurredAt(f.At) {
+	if f.Actor == uuid.Nil || f.Item == uuid.Nil || !validAuditOccurredAt(f.At) {
+		return false
+	}
+	if f.Event == MDMPackageCatalogueScheduledStage {
+		if f.Session != uuid.Nil || f.AgentCredential != uuid.Nil || f.AgentUse != uuid.Nil || f.Policy != "" || f.PolicyChange == uuid.Nil || f.PreviousRevision == uuid.Nil || len(f.CuratedTitleID) > 64 || !curatedTitleSlug.MatchString(f.CuratedTitleID) {
+			return false
+		}
+		if f.Reason != "" {
+			return f.Revision == uuid.Nil && f.PackageSHA256 == nil && (f.Reason == "source-unavailable" || f.Reason == "source-address" || f.Reason == "unsupported")
+		}
+		return f.Revision != uuid.Nil && f.Revision != f.PreviousRevision && len(f.PackageSHA256) == 32
+	}
+	if (f.Session == uuid.Nil) == (f.AgentCredential == uuid.Nil) {
 		return false
 	}
 	if f.Event == MDMPackageCatalogueCuratedPolicyChanged || f.Event == MDMPackageCatalogueCuratedPolicyApplied {
@@ -227,7 +240,7 @@ func (e mdmPackageCatalogueEntry) record() (postgresAuditRecord, error) {
 	data := map[string]any{"schemaVersion": 1, "itemId": f.Item.String()}
 	if f.AgentCredential != uuid.Nil {
 		data["agentCredentialId"] = f.AgentCredential.String()
-	} else {
+	} else if f.Session != uuid.Nil {
 		data["sessionId"] = f.Session.String()
 	}
 	if f.AgentUse != uuid.Nil {
@@ -251,6 +264,11 @@ func (e mdmPackageCatalogueEntry) record() (postgresAuditRecord, error) {
 		data["revisionNumber"], data["packageSize"] = f.RevisionNumber, f.PackageSize
 	case MDMPackageCatalogueRevisionRefused:
 		data["reason"] = f.Reason
+	case MDMPackageCatalogueScheduledStage:
+		data["curatedTitleId"], data["policyChangeId"], data["previousRevisionId"] = f.CuratedTitleID, f.PolicyChange.String(), f.PreviousRevision.String()
+		if f.Reason != "" {
+			data["reason"] = f.Reason
+		}
 	case MDMPackageCatalogueCuratedPolicyChanged, MDMPackageCatalogueCuratedPolicyApplied:
 		data["curatedTitleId"], data["policyChangeId"], data["policy"] = f.CuratedTitleID, f.PolicyChange.String(), f.Policy
 		fallthrough

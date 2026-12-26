@@ -58,6 +58,7 @@ var softwareManageCodeInventory = []softwareManageSite{
 	{"internal/mdm/pkgcatalogue/service.go", "actor.requireSoftware", 1, softwareDelegable, "shared catalogue management authority helper (intake, definitions, release source, revisions, approval, promotion, uninstall)"},
 	{"internal/mdm/pkgcatalogue/service.go", "actor.requireCapability", 1, softwareDelegable, "fleet-wide session enforcement whenever software.manage or scripts.manage is required"},
 	{"internal/mdm/pkgcatalogue/scripts.go", "Service.SetItemScripts", 1, softwareDelegable, "package script attachment requires fleet-wide software.manage and scripts.manage together"},
+	{"internal/mdm/pkgcatalogue/scheduled_stage.go", "actor.lockAdmission", 1, softwareReserved, "scheduled staging requires the consenting active Owner with fleet-wide software.manage"},
 	{"internal/mdm/pkgcatalogue/curated_policy.go", "actor.requireAdvancement", 2, softwareDelegable, "fresh fleet-wide software.manage for automatic advancement under approved curated policy"},
 	{"internal/mdm/pkgcatalogue/mac_request.go", "macRequest.checkDelivery", 1, softwareDelegable, "deferred package uninstall handoff fleet-wide software.manage recheck via auth.CheckDeliveryWith"},
 

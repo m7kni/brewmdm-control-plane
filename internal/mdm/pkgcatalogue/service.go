@@ -312,6 +312,8 @@ type Download struct {
 type actor struct {
 	user, session, token uuid.UUID
 	agent                *auth.Session
+	// Only the release checker can stage under a saved policy, never promote.
+	scheduled *curatedAdmission
 	// apply is set for a fleet configuration apply, which has no session.
 	apply *codeownership.ApplyActor
 }
@@ -726,11 +728,7 @@ func (s *Service) admit(ctx context.Context, who actor, itemID uuid.UUID, target
 	var revision Revision
 	created := false
 	err = storepkg.WithTx(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
-		recorded, err := who.requireSoftware(ctx, tx)
-		if err != nil {
-			return err
-		}
-		current, err := loadLiveTarget(ctx, tx, itemID, true)
+		current, recorded, err := who.lockAdmission(ctx, tx, itemID)
 		if err != nil {
 			return err
 		}
@@ -738,14 +736,14 @@ func (s *Service) admit(ctx context.Context, who actor, itemID uuid.UUID, target
 			return ErrConflict
 		}
 		finish := func() error {
-			if source.curated == nil || source.curated.before.title == "" {
+			if who.scheduled != nil || source.curated == nil || source.curated.before.title == "" {
 				return nil
 			}
 			return s.advanceCurated(ctx, tx, who, current, *source.curated, &revision, created, q.digest)
 		}
 		revision, err = readRevision(ctx, tx, itemID, "r.package_sha256 = $2", q.digest[:])
 		if err == nil {
-			if revision.PackageSize != q.size {
+			if who.scheduled != nil || revision.PackageSize != q.size {
 				return ErrConflict
 			}
 			return finish()
@@ -796,6 +794,9 @@ VALUES ($1,$2,$3,$4,$5,$6,NULLIF($7::text,''),$8,$9,$10,$11,$12,$13,$14,$15,$16,
 		archiveOrigin, requestedURLDigest, archiveDigest, minimum, minimumSource, definitionFiles, verdict.TargetShortVersion); err != nil {
 		return mapUnique(err)
 	}
+	if who.scheduled != nil {
+		return s.recordScheduledStage(ctx, tx, *who.scheduled, recorded, id, q.digest[:], "")
+	}
 	return s.append(ctx, tx, audit.MDMPackageCatalogue{Event: audit.MDMPackageCatalogueRevisionAdmitted, Actor: who.user, Session: who.session, AgentCredential: who.token, Item: itemID,
 		Revision: id, RevisionNumber: number, PackageSHA256: q.digest[:], PackageSize: q.size, At: recorded})
 }
@@ -810,6 +811,10 @@ func truncate(value string) string {
 
 // refuse records a refused upload and returns its RefusedError.
 func (s *Service) refuse(ctx context.Context, who actor, item uuid.UUID, reason string, digest []byte) error {
+	if who.scheduled != nil {
+		// The worker records a single scheduled outcome, not a browser upload.
+		return RefusedError{Reason: reason}
+	}
 	err := storepkg.WithTx(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		now, err := who.requireSoftware(ctx, tx)
 		if err != nil {

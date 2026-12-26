@@ -193,6 +193,9 @@ func (s *Service) fetchAndAdmit(ctx context.Context, who actor, itemID uuid.UUID
 // refuseSource audits a fetch that delivered no package, as a refused upload
 // is audited, and reports ErrSourceUnavailable.
 func (s *Service) refuseSource(ctx context.Context, who actor, item uuid.UUID, reason string) error {
+	if who.scheduled != nil && reason == refusalSourceAddress {
+		return RefusedError{Reason: reason}
+	}
 	if err := s.refuse(ctx, who, item, reason, nil); !errors.As(err, new(RefusedError)) {
 		return err
 	}

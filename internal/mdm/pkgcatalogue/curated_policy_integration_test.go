@@ -56,6 +56,13 @@ func testScheduledStage(t *testing.T, f deliveryFixture, release func(string, bo
 	if f.count(t, `SELECT count(*) FROM audit_events WHERE event_type='mdm.package-catalogue.scheduled-stage' AND subject_id=$1 AND actor_user_id=$2 AND data->>'policyChangeId'=$3 AND data ? 'reason'`, f.item, f.owner.UserID, policy.ChangeID.String()) != 1 {
 		t.Fatal("missing scheduled refusal for invalid signature")
 	}
+	// An Admin can still manage software but cannot stand in for the
+	// consenting Owner. Check both sides of the network boundary.
+	run("10.2.8", false, func() {
+		f.exec(t, `UPDATE access_assignments SET role='admin' WHERE user_id=$1`, f.owner.UserID)
+	})
+	run("10.2.9", false, noFetch)
+	f.exec(t, `UPDATE access_assignments SET role='owner' WHERE user_id=$1`, f.owner.UserID)
 	run("10.2.8", false, func() {
 		if _, err := f.service.SetCuratedPolicy(f.ctx, f.owner, f.item, "manual", "google-chrome", *policy.ChangeID); err != nil {
 			t.Fatal(err)

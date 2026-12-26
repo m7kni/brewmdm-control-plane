@@ -92,8 +92,10 @@ Use the API under `/api/v1/mdm/package-catalogue/items/{itemId}`:
 Browser users may need in-session step-up. A full-access agent uses its issuer's current
 rights. The `mdm.package-catalogue.curated-policy-changed` and
 `mdm.package-catalogue.curated-policy-applied` events share the policy change ID and identify
-who set the choice and who imported the release. Metadata checks, including scheduled checks,
-never promote. Uploads and imports from custom or saved URLs still need manual approval.
+who set the choice and who imported the release. [Scheduled checks](guide/software-delivery/index.md#check-for-a-release)
+can stage a newer verified release but never promote it. The `mdm.package-catalogue.scheduled-stage`
+event links the attempt to the Owner's policy change. Uploads and imports from custom or saved URLs
+still need manual approval.
 
 ### Import a vendor ZIP
 

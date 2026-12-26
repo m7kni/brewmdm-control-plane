@@ -328,9 +328,11 @@ export function CuratedImportPolicySection({
         </Field>
         <p>{promotionImpact}</p>
         <p>
-          Scheduled checks never approve or promote. Custom sources and uploads
-          still need manual approval and promotion. Saving this choice does not
-          import a package or undo a promotion.
+          With Follow latest verified release, the server downloads and stages
+          newer verified packages on schedule. Scheduled checks never approve or
+          promote. Custom sources and uploads still need manual approval and
+          promotion. Saving this choice does not import a package or undo a
+          promotion.
         </p>
       </CreateDialog>
     </section>

@@ -88,12 +88,12 @@ they differ:
   (`internal/mdm/pkgcatalogue/titles`) plus the Owner's `packages.approvedPublisherTeams`
   setting, read at each use.
 - A scheduled worker reads each shipped title's reviewed release metadata, one bounded document per
-  title (no redirects, a fixed size and time budget, never an installer), and keeps the latest
+  title (no redirects, a fixed size and time budget), and keeps the latest
   version, when it was first seen and the last outcome in `mdm_package_catalogue_title_releases`.
   The Owner's `packages.releaseCheckIntervalSeconds` setting sets how often each title is due, and
   the database claim stops two instances repeating a check. A failed check keeps the last version
-  and records a safe reason. The observation is advisory: it never approves, promotes or assigns,
-  and the Title patch report reads it as `upstreamVersion`.
+  and records a safe reason. The Title patch report reads this observation as `upstreamVersion`,
+  independently of whether the worker can stage the installer.
 - Package bytes are stored under the server's data directory, `/var/lib/brewmdm/package-catalogue`,
   created by the image for the server's user. Composition refuses to start if it cannot use it.
 - An Owner may import a revision from a vendor HTTPS URL. The server fetches it once, over HTTPS
@@ -132,7 +132,17 @@ submitted by an operator is polled. Admission uses the same quarantine and verif
 the package was uploaded or fetched. By default a successful import stages a candidate for
 manual approval and promotion. Custom sources and uploads always use this path.
 
-With item-wide follow-latest consent, an authenticated curated import snapshots the title,
+With item-wide follow-latest consent, the scheduled worker uses that observation to stage a
+strictly newer release not already in the item's history. It uses the same reviewed installer,
+digest rules and signature verification as an interactive import. Before download and under lock
+at admission, the consenting user must still be an active Owner with fleet-wide `software.manage`.
+The item, policy change and active approved revision must still match. Without a recorded Owner
+there is no scheduled download. The worker commits the revision, scheduled check and
+`mdm.package-catalogue.scheduled-stage` event together. The event names the consenting Owner and
+policy change, not a browser session or agent use. A failed attempt records a safe reason.
+Scheduled staging never approves, promotes or assigns.
+
+With the same consent, an authenticated curated import snapshots the title,
 policy change ID and active revision before fetching. After verification it locks the live item,
 rechecks fresh authority and the same choice and revision, and compares signed app versions.
 Only a strictly newer version with the same dotted integer shape can advance. The release check,
