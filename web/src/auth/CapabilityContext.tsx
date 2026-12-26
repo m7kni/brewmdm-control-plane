@@ -2,6 +2,7 @@ import { createContext, useContext, useMemo, type ReactNode } from 'react'
 import {
   capabilityKeys,
   humanRoles,
+  isAdministrativeRole,
   type ConsoleCapability,
   type SessionRole,
   type SessionAssignment,
@@ -19,6 +20,8 @@ export interface CapabilityContextValue {
   // align reserved profile, data-asset and code-declaration controls with the
   // server's AdministrativePresets checks.
   readonly administrativeAuthority: boolean
+  // Require the whole operation on a single fleet-wide Owner or Admin grant.
+  readonly hasAdministrativeCapability: CapabilityContextValue['hasFleetCapability']
   // Server-issued retired-device data erasure authority (session
   // deviceDataErasureAuthority): true for built-in Owner or Admin OIDC
   // sessions when the erasure route is served, never custom roles.
@@ -97,11 +100,14 @@ export function CapabilityProvider({
       { role, limited: deviceGroupScoped && !ownerAuthority, capabilities },
     ]
     const permits =
-      (fleet: boolean) =>
+      (fleet: boolean, administrative = false) =>
       (capability: ConsoleCapability, ...prerequisites: ConsoleCapability[]) =>
         grants.some(
           (a) =>
             (!fleet || !a.limited) &&
+            (!administrative ||
+              a.role === humanRoles.Admin ||
+              (ownerAuthority && isAdministrativeRole(a.role ?? null))) &&
             a.capabilities.includes(capability) &&
             prerequisites.every((key) => a.capabilities.includes(key)),
         )
@@ -113,6 +119,7 @@ export function CapabilityProvider({
       administrativeAuthority:
         ownerAuthority ||
         grants.some((a) => a.role === humanRoles.Admin && !a.limited),
+      hasAdministrativeCapability: permits(true, true),
       deviceDataErasureAuthority: resolvedDeviceDataErasureAuthority,
       deviceGroupScoped: grants.every((a) => a.limited) && !ownerAuthority,
       appleMDMDisabled,

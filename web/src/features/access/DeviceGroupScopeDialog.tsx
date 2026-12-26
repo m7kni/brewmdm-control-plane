@@ -38,7 +38,8 @@ export function deviceGroupScopeChanged(
 }
 
 const api = createDeviceGroupsAPI()
-async function loadAllDeviceGroups(): Promise<readonly DeviceGroup[]> {
+/** Resolve group names beyond the first page for scopes and credentials. */
+export async function loadAllDeviceGroups(): Promise<readonly DeviceGroup[]> {
   const items: DeviceGroup[] = []
   const seenCursors = new Set<string>()
   let cursor: string | undefined
@@ -58,7 +59,9 @@ export function ScopeFields({
   onChange,
   disabled,
   groups,
+  emptySelection = 'No groups selected. This assignment gives access to no devices.',
 }: {
+  readonly emptySelection?: string
   readonly scope: AssignmentScope
   readonly onChange: (scope: AssignmentScope) => void
   readonly disabled: boolean
@@ -143,9 +146,7 @@ export function ScopeFields({
             />
           )}
           {selected.length === 0 ? (
-            <p className={accessCopyClassName}>
-              No groups selected. This assignment gives access to no devices.
-            </p>
+            <p className={accessCopyClassName}>{emptySelection}</p>
           ) : null}
           {reported.length > 0 ? (
             <p className={accessCopyClassName} role="note">
