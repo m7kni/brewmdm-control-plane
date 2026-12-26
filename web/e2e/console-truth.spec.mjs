@@ -1916,7 +1916,15 @@ test('scoped operator reaches signed packages and sees assigned Macs without fle
   await page.getByRole('button', { name: 'Offered Studio' }).click()
   await expect(page.locator('body')).toContainText(visibleMacId)
   await expect(page.getByRole('button', { name: 'Rename item' })).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Assign' })).toHaveCount(0)
+  await expect(
+    page.getByRole('button', { name: 'Refresh assignments' }),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('form', { name: 'Assign Offered Studio' }),
+  ).toHaveCount(0)
+  await expect(
+    page.getByRole('button', { name: 'Assign', exact: true }),
+  ).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Reconcile now' })).toHaveCount(
     0,
   )
