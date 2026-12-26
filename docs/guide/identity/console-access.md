@@ -73,11 +73,19 @@ when it moves between groups, and pagination cursors recheck current membership
 on every page. Group selectors and group summaries show only permitted groups
 and their current members, while creating, changing or deleting group rules and
 rosters stays fleet-wide. Changing to a group scope hides fleet-wide navigation.
-The person's API tokens and agent credentials are revoked when they lose
-fleet-wide access; restoring it does not revive them. A group-limited Admin cannot
-manage tokens. See [agent credentials](../../agent-credentials.md#fresh-authentication-and-the-grant).
+An Admin's existing agent credentials follow the Admin's current device groups.
+A group-limited Admin cannot manage tokens. Restoring fleet-wide access does not
+revive a revoked token. See [agent credentials](../../agent-credentials.md#fresh-authentication-and-the-grant).
 If all selected groups are deleted, the person sees no devices until you assign another group or restore fleet-wide
 access. Unverified MDM-to-agent links never widen access.
+
+Group-limited readers can open device-backed reports, saved exports,
+vulnerability views and conformance summaries calculated from their current
+authorised devices without duplicate rows. Patch compliance, the vulnerability
+trend, licences and policy revision exports, report recipients, report
+schedules, external delivery, fleet audit and connections remain fleet-wide.
+Saved export downloads recheck current group membership on access and refuse
+snapshots that include devices outside the reader's current scope.
 
 The role must have the permissions required for the action and cover its
 targets. A fleet-wide action needs a fleet-wide role. A bulk action is refused
@@ -98,14 +106,6 @@ another group, display a warning in the group rule editor and in the scope
 dialog because a device can change what it reports. Editing any fact, link,
 rule or group that decides access requires fleet-wide access, while fleet-wide
 administrators keep unrestricted editing.
-
-Group-limited readers can open device-backed reports, saved exports,
-vulnerability views and conformance summaries calculated from their current
-authorised devices without duplicate rows. Patch compliance, the vulnerability
-trend, licences and policy revision exports, report recipients, report
-schedules, external delivery, fleet audit and connections remain fleet-wide.
-Saved export downloads recheck current group membership on access and refuse
-snapshots that include devices outside the reader's current scope.
 
 ## SCIM provisions people and groups
 
