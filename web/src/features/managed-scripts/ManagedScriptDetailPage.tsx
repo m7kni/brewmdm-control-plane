@@ -3,7 +3,7 @@ import { NativeSelect, Input } from '@m7kni/ui'
 import { Link, useParams } from 'react-router'
 import { createOwnerApiClient, type OwnerApiClient } from '../../admin-api'
 import { NotFoundPage } from '../../app/NotFoundPage'
-import { useCapability } from '../../auth/CapabilityContext'
+import { useCapabilities } from '../../auth/CapabilityContext'
 import {
   Badge,
   Button,
@@ -95,6 +95,8 @@ export function ScriptAssignmentsEditor({
   scriptId,
   archived,
   canEdit = true,
+  scopedRunner = false,
+  approvedForRun = false,
   libraryOnly = false,
   runAs,
   approvedRevision,
@@ -106,6 +108,8 @@ export function ScriptAssignmentsEditor({
   readonly scriptId: string
   readonly archived: boolean
   readonly canEdit?: boolean
+  readonly scopedRunner?: boolean
+  readonly approvedForRun?: boolean
   readonly libraryOnly?: boolean
   readonly runAs: ManagedScriptExecutionContext
   readonly approvedRevision: number
@@ -311,7 +315,9 @@ export function ScriptAssignmentsEditor({
               <p className="ui-text-secondary" style={{ margin: 0 }}>
                 {archived
                   ? 'No active assignments.'
-                  : 'No groups are assigned yet.'}
+                  : scopedRunner && approvedForRun
+                    ? 'No groups in your scope are scheduled to run this script automatically. This revision is approved for Run now on Macs in your scope.'
+                    : 'No groups are assigned yet.'}
               </p>
               {canPrefillPrevious ? (
                 <p
@@ -627,8 +633,9 @@ function ScriptDetail({
   readonly ownerApi:
     Pick<OwnerApiClient, 'listDevices' | 'getDevice'> | undefined
 }) {
-  const canRead = useCapability('scripts.run')
-  const canManage = useCapability('scripts.manage')
+  const { hasCapability, deviceGroupScoped } = useCapabilities()
+  const canRead = hasCapability('scripts.run')
+  const canManage = hasCapability('scripts.manage') && !deviceGroupScoped
   const macSource = useMemo(
     () =>
       agentDeviceSource(ownerApi ?? createOwnerApiClient(), {
@@ -731,7 +738,7 @@ function ScriptDetail({
       setReviseDraft({
         interpreter: latest.interpreter,
         executionContext: latest.executionContext,
-        body: latest.body,
+        body: latest.body ?? '',
         parameters: latest.parameters,
         timeoutMilliseconds: latest.timeoutMilliseconds,
         outputBytesPerStream: latest.outputBytesPerStream,
@@ -979,7 +986,7 @@ function ScriptDetail({
           <HomebrewPathWarning
             runAs={script.executionContext}
             texts={[
-              latest.body,
+              ...(latest.body === undefined ? [] : [latest.body]),
               ...latest.parameters.map((parameter) => parameter.value),
             ]}
           />
@@ -1011,6 +1018,8 @@ function ScriptDetail({
             ),
           ].join(',')}
           canEdit={canManage}
+          scopedRunner={deviceGroupScoped && !canManage}
+          approvedForRun={script.latestRevisionApproved}
           libraryOnly={!runsOnMacs(script)}
           runAs={script.executionContext}
           approvedRevision={script.latestRevision}

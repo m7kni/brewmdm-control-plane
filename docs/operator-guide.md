@@ -27,8 +27,27 @@ these pages:
 - [Agent credentials](agent-credentials.md)
 - [Privacy for operators](operator-privacy.md)
 - [Device administration in the console](device-administration.md)
+- [Approve and run scripts](device-administration.md#managed-scripts)
 - [Server operations](server-operations.md)
 - [Back up and restore a self-hosted instance](backup-and-restore.md)
+
+## Audit a manual script run
+
+In **Library > Scripts**, a group-limited Operator can run a revision approved
+for another group. Approval covers the exact revision. The Operator's role
+covers the target Macs. Scheduled runs and retries stay in the assigned group.
+
+Find `managed-script.run-requested` for the script and revision. Match its
+actor and timestamp to the `access.delivery.decision` for each target. Follow
+that decision's request ID to the delivery decision. Check the approving
+assignment, the requester's role assignment, the target and any credential use.
+A one-off approval has no approving assignment. Neither a one-off approval nor
+a package step approves other requests. The audit omits script bodies, parameter
+values and output.
+
+The server checks each requester again even when the Mac fetches cached work.
+A different approval for the same revision can keep a request valid. A Mac can
+still report work already issued without restoring anyone's access.
 
 ## ADE host token custody
 

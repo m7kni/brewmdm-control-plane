@@ -132,7 +132,7 @@ function ScriptPreview({
       <HomebrewPathWarning
         runAs={revision.executionContext}
         texts={[
-          revision.body,
+          ...(revision.body === undefined ? [] : [revision.body]),
           ...revision.parameters.map((parameter) => parameter.value),
         ]}
       />

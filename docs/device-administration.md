@@ -157,7 +157,7 @@ An Owner or Admin's agent credential can do it within its issuer's authority. Cu
   a script that is not archived can run.
 - If an older revision names the service account, publish a new revision and choose who it runs as before approving it.
 - A signed package can run a script before and after it installs, and one to uninstall it. The package item has its own
-  approval of the exact revision, apart from any group assignment. See
+  approval of the exact revision, apart from any group assignment. It does not allow manual runs. See
   [software delivery](guide/software-delivery/index.md).
 - If you clear every approval, BrewMDM withdraws the waiting runs that Operators queued, and those of anyone whose role
   has changed since they asked. A Mac that already has a request may still run it.
@@ -167,8 +167,9 @@ An Owner or Admin's agent credential can do it within its issuer's authority. Cu
   is lost and restored between two fetches leaves the run in place. If several people asked for the same run,
   it lasts while one of them could still ask. A Mac that already started it still reports the result. The run list
   shows a run that ended before it started, with the reason. Assigned scripts, retries and package scripts do not depend on a person.
-- A person whose role covers only some device groups cannot open the script library or start a run from the console,
-  because the library covers the whole fleet. They still see script runs on the Macs in their groups.
+- If you can run scripts only on some groups, open **Library > Scripts** to see approved revisions. You can run them
+  on eligible Macs in your groups even when another group holds the only approval. You see counts and results for your
+  groups, not drafts, script bodies or other groups' assignments. Scheduled runs and retries stay with the assigned groups.
 
 ### Create a script
 

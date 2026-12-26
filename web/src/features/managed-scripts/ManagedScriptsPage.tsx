@@ -1,7 +1,7 @@
 import { Input } from '@m7kni/ui'
 import { useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router'
-import { useCapability } from '../../auth/CapabilityContext'
+import { useCapabilities } from '../../auth/CapabilityContext'
 import {
   Badge,
   Button,
@@ -64,8 +64,9 @@ export function ManagedScriptsPage({
 }: {
   readonly client?: Pick<ManagedScriptsApiClient, 'list' | 'create'>
 } = {}) {
-  const canRead = useCapability('scripts.run')
-  const canManage = useCapability('scripts.manage')
+  const { hasCapability, deviceGroupScoped } = useCapabilities()
+  const canRead = hasCapability('scripts.run')
+  const canManage = hasCapability('scripts.manage') && !deviceGroupScoped
   const navigate = useNavigate()
   const location = useLocation()
   const [{ search, sort }, setView] = useState(() =>
@@ -249,7 +250,9 @@ export function ManagedScriptsPage({
       description={
         canManage
           ? 'Write scripts that run on Macs, as root or as the signed-in user. Approve each revision for the groups or Macs that run it.'
-          : 'Open a script to read it, see its runs and run an approved revision on Macs.'
+          : deviceGroupScoped
+            ? 'Open an approved script to see its runs and run it on Macs in your scope.'
+            : 'Open a script to read it, see its runs and run an approved revision on Macs.'
       }
       filters={
         <FilterBar

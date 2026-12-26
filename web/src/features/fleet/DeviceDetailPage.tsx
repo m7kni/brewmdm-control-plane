@@ -964,7 +964,7 @@ export function DeviceDetailTabContents({
                 key={`scripts-${workspace.device.id}`}
                 deviceId={workspace.device.id}
                 deviceName={workspace.device.name}
-                canRun={!deviceGroupScoped}
+                canRun={!deviceGroupScoped || hasCapability('fleet.read')}
               />
             ) : null}
           </RecordTabGroup>
