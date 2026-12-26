@@ -191,7 +191,7 @@ func (a *Authoring) createTx(ctx context.Context, tx pgx.Tx, scope *mdm.TargetMu
 			if err := requireClaimAuthor(ctx, tx, session, actor, sessionID, input.ProfileRaw); err != nil {
 				return err
 			}
-			if err := requireLayerScopeTx(ctx, tx, session, input.SelectorKind, input.EnrolmentID, input.GroupID, input.ExcludeGroupIDs); err != nil {
+			if err := requireLayerScopeTx(ctx, tx, session, input.SelectorKind, input.EnrolmentID, input.GroupID, input.ExcludeGroupIDs, layerLibraryReads(input.LibraryProfileID)...); err != nil {
 				return err
 			}
 		}
@@ -502,7 +502,7 @@ func (a *Authoring) reviseClaimTx(ctx context.Context, tx pgx.Tx, scope *mdm.Tar
 			if group != nil {
 				targetGroup = *group
 			}
-			if err := requireLayerScopeTx(ctx, tx, session, selector, targetEnrolment, targetGroup, nil); err != nil {
+			if err := requireLayerScopeTx(ctx, tx, session, selector, targetEnrolment, targetGroup, nil, layerLibraryReads(input.LibraryProfileID)...); err != nil {
 				return err
 			}
 		}
@@ -1868,7 +1868,14 @@ func requireClaimAuthor(ctx context.Context, tx pgx.Tx, session auth.Session, ac
 	return err
 }
 
-func requireLayerScopeTx(ctx context.Context, tx pgx.Tx, session auth.Session, selectorKind string, enrolmentID, groupID uuid.UUID, excludeGroupIDs []uuid.UUID) error {
+func layerLibraryReads(profileID *uuid.UUID) []authz.Capability {
+	if profileID == nil {
+		return nil
+	}
+	return []authz.Capability{authz.FleetRead}
+}
+
+func requireLayerScopeTx(ctx context.Context, tx pgx.Tx, session auth.Session, selectorKind string, enrolmentID, groupID uuid.UUID, excludeGroupIDs []uuid.UUID, reads ...authz.Capability) error {
 	now, err := store.DatabaseNow(ctx, tx)
 	if err != nil {
 		return err
@@ -1880,29 +1887,43 @@ func requireLayerScopeTx(ctx context.Context, tx pgx.Tx, session auth.Session, s
 	if err != nil {
 		return err
 	}
-	op := auth.OperationFor("mdm.layer.author", authz.OperationsCreate)
-	var targets []devicescope.Target
+	capabilities := append([]authz.Capability{authz.OperationsCreate}, reads...)
+	if len(excludeGroupIDs) > 0 {
+		if selectorKind != "all-devices" {
+			return ErrInvalid
+		}
+		capabilities = append(capabilities, authz.DeviceGroupsRead)
+	}
+	op := auth.OperationFor("mdm.layer.author", capabilities...)
+	require := func(targets ...devicescope.Target) error {
+		decision, err := auth.Decide(ctx, tx, actor, op, targets...)
+		if err != nil {
+			return err
+		}
+		if decision.Result != auth.Permit {
+			return ErrForbidden
+		}
+		return nil
+	}
 	switch selectorKind {
 	case "device":
-		targets = append(targets, devicescope.Target{Kind: devicescope.TargetEnrolment, ID: enrolmentID})
+		return require(devicescope.Target{Kind: devicescope.TargetEnrolment, ID: enrolmentID})
 	case "group":
-		targets = append(targets, devicescope.Target{Kind: devicescope.TargetGroup, ID: groupID})
+		return require(devicescope.Target{Kind: devicescope.TargetGroup, ID: groupID})
 	case "all-devices":
-		// No targets -> fleet-wide check.
+		// Exclusions narrow delivery, not authority. First require one fleet
+		// assignment covering the complete operation, then check the groups.
+		if err := require(); err != nil || len(excludeGroupIDs) == 0 {
+			return err
+		}
+		targets := make([]devicescope.Target, len(excludeGroupIDs))
+		for i, excluded := range excludeGroupIDs {
+			targets[i] = devicescope.Target{Kind: devicescope.TargetGroup, ID: excluded}
+		}
+		return require(targets...)
 	default:
 		return ErrInvalid
 	}
-	for _, excluded := range excludeGroupIDs {
-		targets = append(targets, devicescope.Target{Kind: devicescope.TargetGroup, ID: excluded})
-	}
-	decision, err := auth.Decide(ctx, tx, actor, op, targets...)
-	if err != nil {
-		return err
-	}
-	if decision.Result != auth.Permit {
-		return ErrForbidden
-	}
-	return nil
 }
 
 func (a *Authoring) requireLayerLibraryAuthorityTx(ctx context.Context, tx pgx.Tx, session auth.Session, libraryProfileID uuid.UUID, raw []byte, selectorKind string, groupID uuid.UUID) error {
@@ -1927,7 +1948,7 @@ func (a *Authoring) requireLayerLibraryAuthorityTx(ctx context.Context, tx pgx.T
 	if err != nil {
 		return err
 	}
-	op := auth.OperationFor("mdm.layer.library.author", authz.OperationsCreate)
+	op := auth.OperationFor("mdm.layer.library.author", authz.OperationsCreate, authz.FleetRead)
 	qualified, err := auth.QualifyForList(ctx, tx, actor, op)
 	if errors.Is(err, auth.ErrSessionUnavailable) {
 		return ErrForbidden

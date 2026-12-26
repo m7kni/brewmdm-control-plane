@@ -45,17 +45,17 @@ func (a *Authoring) PreviewGroupProfile(ctx context.Context, session auth.Sessio
 		if err := auth.RequireActorSecondaryRead(ctx, tx, session, now, authz.OperationsCreate, authz.FleetRead, false); err != nil {
 			return standingReadFailure(err)
 		}
-		if err := checkStandingExclusionGroups(ctx, tx, session, []uuid.UUID{group}, false); err != nil {
+		if err := requireLayerScopeTx(ctx, tx, session, "group", uuid.Nil, group, nil, authz.FleetRead, authz.DeviceGroupsRead); err != nil {
 			return err
 		}
-		if err := requireLayerScopeTx(ctx, tx, session, "group", uuid.Nil, group, nil); err != nil {
+		if err := checkStandingExclusionGroups(ctx, tx, session, []uuid.UUID{group}, false); err != nil {
 			return err
 		}
 		actor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.OperationsCreate, auth.LockNone)
 		if err != nil {
 			return standingReadFailure(err)
 		}
-		qualified, err := auth.QualifyForList(ctx, tx, actor, auth.OperationFor("mdm.layer.group-preview", authz.OperationsCreate))
+		qualified, err := auth.QualifyForList(ctx, tx, actor, auth.OperationFor("mdm.layer.group-preview", authz.OperationsCreate, authz.FleetRead, authz.DeviceGroupsRead))
 		if err != nil {
 			return standingReadFailure(err)
 		}
