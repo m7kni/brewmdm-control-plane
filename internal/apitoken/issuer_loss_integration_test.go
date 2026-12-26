@@ -541,8 +541,10 @@ func TestAdminAgentCredentialIssuanceLimitsAndOptIns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.exec(`INSERT INTO user_device_group_scopes (user_id, set_by_user_id, set_at) VALUES ($1, $2, clock_timestamp())`, limitedAdmin.user, owner.user)
-	c.exec(`INSERT INTO user_device_group_scope_groups (user_id, group_id) VALUES ($1, $2)`, limitedAdmin.user, groupID)
+	accessSvc := access.NewService(c.pool, audit.NewPostgresAppender())
+	if err := accessSvc.SetDeviceGroupScope(ctx, owner.session, limitedAdmin.user.String(), []string{groupID.String()}); err != nil {
+		t.Fatalf("limit Admin to one group: %v", err)
+	}
 
 	if _, err := service.Mint(ctx, limitedAdmin.session, apitoken.MintInput{Name: "limited-mint", Scopes: []apitoken.Scope{apitoken.AgentOperations}, ExpiresAt: expiry}); !errors.Is(err, apitoken.ErrForbidden) {
 		t.Fatalf("group-limited Admin Mint = %v, want ErrForbidden", err)
@@ -567,6 +569,22 @@ func TestAdminAgentCredentialIssuanceLimitsAndOptIns(t *testing.T) {
 		return nil
 	}); err != nil {
 		t.Fatal(err)
+	}
+
+	if err := accessSvc.SetDeviceGroupScope(ctx, owner.session, limitedAdmin.user.String(), nil); err != nil {
+		t.Fatalf("restore fleet-wide access: %v", err)
+	}
+	if err := storepkg.WithTx(ctx, c.pool, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		restored := auth.WithOperation(limCtx, auth.OperationFor("GET /api/v1/devices/{deviceId}", authz.FleetRead), devicescope.Target{Kind: devicescope.TargetEndpoint, ID: outOfScopeEndpoint})
+		return auth.RequireAgentGrant(restored, tx, limSession, authz.FleetRead, false)
+	}); err != nil {
+		t.Fatalf("Admin agent read after restoring fleet-wide access: %v", err)
+	}
+	if err := service.Revoke(ctx, limitedAdmin.session, limitedAgent.Token.ID); err != nil {
+		t.Fatalf("revoke Admin agent: %v", err)
+	}
+	if _, err := service.AdmitAgent(ctx, limitedAgent.Secret, "GET /api/v1/devices/{deviceId}"); !errors.Is(err, apitoken.ErrUnauthorized) {
+		t.Fatalf("revoked Admin agent = %v, want ErrUnauthorized", err)
 	}
 }
 
