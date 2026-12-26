@@ -226,10 +226,10 @@ func (t *assignmentListTrace) explain(b *testing.B, pool *pgxpool.Pool) {
 		b.Fatalf("captured %d pages, want 20", len(t.pages))
 	}
 	type node struct {
-		Name     string `json:"Subplan Name"`
-		Relation string `json:"Relation Name"`
-		Loops    int    `json:"Actual Loops"`
-		Rows     int    `json:"Actual Rows"`
+		Name     string  `json:"Subplan Name"`
+		Relation string  `json:"Relation Name"`
+		Loops    int     `json:"Actual Loops"`
+		Rows     float64 `json:"Actual Rows"`
 		Plans    []node
 	}
 	var plans []struct{ Plan node }
@@ -244,7 +244,7 @@ func (t *assignmentListTrace) explain(b *testing.B, pool *pgxpool.Pool) {
 			scope = n.Loops == 1 && n.Rows == 20
 		}
 		if inScope || n.Relation == "access_assignments" || n.Relation == "access_assignment_groups" {
-			b.Logf("EXPLAIN %s %s loops=%d rows=%d", n.Name, n.Relation, n.Loops, n.Rows)
+			b.Logf("EXPLAIN %s %s loops=%d rows=%g", n.Name, n.Relation, n.Loops, n.Rows)
 			if !inScope || n.Loops > 20 {
 				b.Fatal("assignment lookup outside once-per-page scope resolution")
 			}
