@@ -8,6 +8,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/schema"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 )
@@ -430,10 +431,10 @@ func TestServerCapabilitiesStandWhileTheTargetIsUnknown(t *testing.T) {
 			c.requireListed(ctx, t, "read", token, exact)
 			// Unavailable to a read, which keeps the manifest, and not to a write.
 			queries := mdmdb.New(c.harness.ApplicationPool())
-			if _, err := readServedEligibility(ctx, queries, pgUUID(c.id)); !errors.Is(err, errEligibilityUnavailable) {
+			if _, err := readServedEligibility(ctx, queries, pgconv.ZeroToNullUUID(c.id)); !errors.Is(err, errEligibilityUnavailable) {
 				t.Fatalf("served eligibility error = %v", err)
 			}
-			if _, err := readEligibility(ctx, queries, pgUUID(c.id)); err != nil {
+			if _, err := readEligibility(ctx, queries, pgconv.ZeroToNullUUID(c.id)); err != nil {
 				t.Fatalf("write eligibility error = %v", err)
 			}
 			// The sweep is a write: it must neither withdraw the revision nor, with

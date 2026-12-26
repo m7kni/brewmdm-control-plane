@@ -14,6 +14,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 )
@@ -145,7 +146,7 @@ func (service *OperatorService) Rename(ctx context.Context, session auth.Session
 	var result OperatorResult
 	err = storepkg.WithTx(ctx, service.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		queries := mdmdb.New(service.pool).WithTx(tx)
-		if err := queries.LockMDMDeclarationManifest(ctx, pgUUID(declaration)); err != nil {
+		if err := queries.LockMDMDeclarationManifest(ctx, pgconv.ZeroToNullUUID(declaration)); err != nil {
 			return classifyOperatorMutation(err)
 		}
 		if err := service.requireRename(ctx, tx, session); err != nil {
@@ -154,7 +155,7 @@ func (service *OperatorService) Rename(ctx context.Context, session auth.Session
 		// Only declarations authored through the operator route carry a name.
 		// The check names the one origin that may be renamed, so any other
 		// origin, including one added later, is refused.
-		origin, err := queries.GetMDMDeclarationOrigin(ctx, pgUUID(declaration))
+		origin, err := queries.GetMDMDeclarationOrigin(ctx, pgconv.ZeroToNullUUID(declaration))
 		if err != nil {
 			return classifyOperatorMutation(err)
 		}

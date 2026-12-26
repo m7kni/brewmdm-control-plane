@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/statusfacts"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 )
 
@@ -50,7 +51,7 @@ func updateMigrationDeclarationEvidence(ctx context.Context, tx pgx.Tx, scope *m
 // the first complete declaration report of this migration.
 func MigrationDeclarationsInstalled(ctx context.Context, tx pgx.Tx, enrolment uuid.UUID) (bool, error) {
 	queries := mdmdb.New(tx)
-	id := pgUUID(enrolment)
+	id := pgconv.ZeroToNullUUID(enrolment)
 	rows, err := queries.GetMDMDeclarativeManifest(ctx, id)
 	if err != nil {
 		return false, err

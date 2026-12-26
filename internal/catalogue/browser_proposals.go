@@ -49,7 +49,7 @@ FROM catalogue_request_policy_proposals p
 JOIN catalogue_requests r ON r.id = p.request_id AND r.proposed_policy_revision_id = p.id
 LEFT JOIN policy_state s ON s.singleton
 LEFT JOIN policy_baselines b ON b.id = p.id
-WHERE p.id = $1 AND r.state = 'approved'`, pgUUIDText(proposalID)).Scan(
+WHERE p.id = $1 AND r.state = 'approved'`, canonicalUUID(proposalID)).Scan(
 			&requestID, &proposal.Kind, &proposal.Identity, &proposal.BaseRevision, &proposedAt, &payload, &baseIsCurrent, &activatedRevision, &activationIsCurrent,
 		)
 		if errors.Is(err, pgx.ErrNoRows) {

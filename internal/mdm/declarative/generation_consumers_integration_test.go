@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/statusfacts"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 )
@@ -189,7 +190,7 @@ func TestIngestFailureDoesNotCrossAuthenticationGeneration(t *testing.T) {
 	// Exercise the generated producer directly for a fresh failure in the new
 	// generation; a reset must not discard an explicitly supplied new failure.
 	var params mdmdb.UpsertMDMDeclarationStatusIngestParams
-	params.EnrolmentID = pgUUID(id)
+	params.EnrolmentID = pgconv.ZeroToNullUUID(id)
 	if err := h.ApplicationPool().QueryRow(ctx, `SELECT last_report_id,authentication_generation FROM mdm_declaration_status_ingest WHERE enrolment_id=$1`, id).Scan(&params.LastReportID, &params.AuthenticationGeneration); err != nil {
 		t.Fatal(err)
 	}

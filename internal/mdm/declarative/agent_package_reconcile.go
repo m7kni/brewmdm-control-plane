@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/m7kni/brewmdm-control-plane/internal/obs"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 )
@@ -107,7 +108,7 @@ func (engine *PostgresEngine) reviseAgentPackageInstall(ctx context.Context, id 
 		queries := mdmdb.New(tx)
 		// Like initial delivery and serving, revising an offer to an automatic
 		// install requires DDM to be enabled for this enrolment.
-		if _, err := queries.GetMDMEnrolmentDeclarativeState(ctx, pgUUID(enrolled)); err != nil {
+		if _, err := queries.GetMDMEnrolmentDeclarativeState(ctx, pgconv.ZeroToNullUUID(enrolled)); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				return nil
 			}
@@ -141,7 +142,7 @@ func (engine *PostgresEngine) reviseAgentPackageInstall(ctx context.Context, id 
 			return err
 		}
 		for _, enrolmentID := range affected {
-			if enrolmentID != pgUUID(enrolled) {
+			if enrolmentID != pgconv.ZeroToNullUUID(enrolled) {
 				return ErrAgentPackageReserved
 			}
 			if err := engine.finishPackagePairManifest(ctx, queries, enrolmentID, identifier, ErrAgentPackageReserved); err != nil {

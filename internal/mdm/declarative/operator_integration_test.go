@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 )
 
@@ -122,7 +123,7 @@ func TestOperatorAppSettingsNestedValidation(t *testing.T) {
 	}
 	legacyRevision := uuid.New()
 	queries := mdmdb.New(fixture.harness.AdminPool())
-	if _, err := queries.CreateMDMDeclarationRevision(ctx, mdmdb.CreateMDMDeclarationRevisionParams{ID: pgUUID(legacyRevision), DeclarationID: pgUUID(uuid.MustParse(saved.DeclarationID)), Payload: []byte(`{"Allowed":{"DeniedBinaries":[{"PathPrefix":"/"}]}}`)}); err != nil {
+	if _, err := queries.CreateMDMDeclarationRevision(ctx, mdmdb.CreateMDMDeclarationRevisionParams{ID: pgconv.ZeroToNullUUID(legacyRevision), DeclarationID: pgconv.ZeroToNullUUID(uuid.MustParse(saved.DeclarationID)), Payload: []byte(`{"Allowed":{"DeniedBinaries":[{"PathPrefix":"/"}]}}`)}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := fixture.harness.AdminPool().Exec(ctx, `UPDATE mdm_declarations SET current_revision_id=$1 WHERE id=$2`, legacyRevision, saved.DeclarationID); err != nil {

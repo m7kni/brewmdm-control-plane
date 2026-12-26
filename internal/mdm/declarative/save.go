@@ -26,6 +26,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/updateenforcement"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/validationtarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/obs"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 )
@@ -227,7 +228,7 @@ func SettleLayerProfileSyncTx(ctx context.Context, tx pgx.Tx, scope *mdmboundary
 	if err := scope.Require(tx, []uuid.UUID{enrolment}); err != nil {
 		return err
 	}
-	return settleMissedEvaluation(ctx, mdmdb.New(tx), pgUUID(enrolment))
+	return settleMissedEvaluation(ctx, mdmdb.New(tx), pgconv.ZeroToNullUUID(enrolment))
 }
 
 func (engine *PostgresEngine) saveProfileRouteLegacyTx(ctx context.Context, tx pgx.Tx, scope *mdmboundary.TargetMutationScope, request SaveRequest, settle bool) (uuid.UUID, error) {
@@ -267,7 +268,7 @@ func (engine *PostgresEngine) saveProfileRouteLegacyTx(ctx context.Context, tx p
 	}
 	queries := mdmdb.New(tx)
 	for _, id := range affected {
-		if !settle && id != pgUUID(request.EnrolmentIDs[0]) {
+		if !settle && id != pgconv.ZeroToNullUUID(request.EnrolmentIDs[0]) {
 			return uuid.Nil, mdmboundary.ErrTargetMutationSetChanged
 		}
 		if err := storeManifest(ctx, queries, id, engine.statusSubscriptionsEnabled); err != nil {
@@ -386,10 +387,10 @@ func (engine *PostgresEngine) saveTxWithOrigin(ctx context.Context, tx pgx.Tx, r
 	var currentPayload []byte
 	queries := mdmdb.New(engine.pool).WithTx(tx)
 	if declarationID != uuid.Nil {
-		if err := queries.LockMDMDeclarationManifest(ctx, pgUUID(declarationID)); err != nil {
+		if err := queries.LockMDMDeclarationManifest(ctx, pgconv.ZeroToNullUUID(declarationID)); err != nil {
 			return uuid.Nil, err
 		}
-		existingOrigin, err := queries.GetMDMDeclarationOrigin(ctx, pgUUID(declarationID))
+		existingOrigin, err := queries.GetMDMDeclarationOrigin(ctx, pgconv.ZeroToNullUUID(declarationID))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return uuid.Nil, ErrDeclarationNotFound
 		}
@@ -402,7 +403,7 @@ func (engine *PostgresEngine) saveTxWithOrigin(ctx context.Context, tx pgx.Tx, r
 		if existingOrigin != origin {
 			return uuid.Nil, ErrProfileRouteDeclarationReserved
 		}
-		existing, err := queries.GetMDMDeclarationByID(ctx, pgUUID(declarationID))
+		existing, err := queries.GetMDMDeclarationByID(ctx, pgconv.ZeroToNullUUID(declarationID))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return uuid.Nil, ErrDeclarationNotFound
 		}
@@ -448,7 +449,7 @@ func (engine *PostgresEngine) saveTxWithOrigin(ctx context.Context, tx pgx.Tx, r
 	var affected []pgtype.UUID
 	if declarationID != uuid.Nil {
 		var err error
-		affected, err = queries.ListMDMDeclarationAssignmentEnrolments(ctx, pgUUID(declarationID))
+		affected, err = queries.ListMDMDeclarationAssignmentEnrolments(ctx, pgconv.ZeroToNullUUID(declarationID))
 		if err != nil {
 			return uuid.Nil, err
 		}
@@ -459,7 +460,7 @@ func (engine *PostgresEngine) saveTxWithOrigin(ctx context.Context, tx pgx.Tx, r
 		if enrolmentID == uuid.Nil {
 			return uuid.Nil, errors.New("declaration assignment enrolment is invalid")
 		}
-		affected = appendUUIDOnce(affected, pgUUID(enrolmentID))
+		affected = appendUUIDOnce(affected, pgconv.ZeroToNullUUID(enrolmentID))
 	}
 	if len(affected) == 0 {
 		return uuid.Nil, errors.New("declaration requires an affected enrolment")
@@ -542,15 +543,15 @@ func (engine *PostgresEngine) saveTxWithOrigin(ctx context.Context, tx pgx.Tx, r
 	if declarationID == uuid.Nil {
 		declarationID = uuid.New()
 		if origin == "profile_route" || origin == "agent_package" {
-			if _, err := tx.Exec(ctx, `INSERT INTO mdm_declarations (id, declaration_class, declaration_type, identifier, origin) VALUES ($1, $2, $3, $4, $5)`, pgUUID(declarationID), request.DeclarationClass, request.DeclarationType, request.Identifier, origin); err != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO mdm_declarations (id, declaration_class, declaration_type, identifier, origin) VALUES ($1, $2, $3, $4, $5)`, pgconv.ZeroToNullUUID(declarationID), request.DeclarationClass, request.DeclarationType, request.Identifier, origin); err != nil {
 				return uuid.Nil, err
 			}
 		} else if err := queries.CreateMDMDeclaration(ctx, mdmdb.CreateMDMDeclarationParams{
-			ID: pgUUID(declarationID), DeclarationClass: request.DeclarationClass, DeclarationType: request.DeclarationType, Identifier: request.Identifier,
+			ID: pgconv.ZeroToNullUUID(declarationID), DeclarationClass: request.DeclarationClass, DeclarationType: request.DeclarationType, Identifier: request.Identifier,
 		}); err != nil {
 			return uuid.Nil, err
 		}
-		if err := queries.LockMDMDeclarationManifest(ctx, pgUUID(declarationID)); err != nil {
+		if err := queries.LockMDMDeclarationManifest(ctx, pgconv.ZeroToNullUUID(declarationID)); err != nil {
 			return uuid.Nil, err
 		}
 		if request.Asset != nil {
@@ -564,7 +565,7 @@ func (engine *PostgresEngine) saveTxWithOrigin(ctx context.Context, tx pgx.Tx, r
 				content, version = packed, pgtype.Int4{Int32: keyVersion, Valid: true}
 			}
 			if err := queries.CreateMDMDeclarationAsset(ctx, mdmdb.CreateMDMDeclarationAssetParams{
-				DeclarationID: pgUUID(declarationID), ContentType: request.Asset.ContentType, Content: content, ContentKeyVersion: version,
+				DeclarationID: pgconv.ZeroToNullUUID(declarationID), ContentType: request.Asset.ContentType, Content: content, ContentKeyVersion: version,
 			}); err != nil {
 				return uuid.Nil, err
 			}
@@ -576,7 +577,7 @@ func (engine *PostgresEngine) saveTxWithOrigin(ctx context.Context, tx pgx.Tx, r
 		if err := releaseStandingAssignment(ctx, tx, declarationID, enrolmentID); err != nil {
 			return uuid.Nil, err
 		}
-		if err := queries.CreateMDMDeclarationAssignment(ctx, mdmdb.CreateMDMDeclarationAssignmentParams{ID: pgUUID(uuid.New()), DeclarationID: pgUUID(declarationID), EnrolmentID: pgUUID(enrolmentID)}); err != nil {
+		if err := queries.CreateMDMDeclarationAssignment(ctx, mdmdb.CreateMDMDeclarationAssignmentParams{ID: pgconv.ZeroToNullUUID(uuid.New()), DeclarationID: pgconv.ZeroToNullUUID(declarationID), EnrolmentID: pgconv.ZeroToNullUUID(enrolmentID)}); err != nil {
 			return uuid.Nil, err
 		}
 	}
@@ -645,7 +646,7 @@ func (engine *PostgresEngine) saveTxWithOrigin(ctx context.Context, tx pgx.Tx, r
 			if err := insertOperatorRevision(ctx, tx, revisionID, declarationID, persistedPayload, request.Actor); err != nil {
 				return uuid.Nil, err
 			}
-		} else if _, err := queries.CreateMDMDeclarationRevision(ctx, mdmdb.CreateMDMDeclarationRevisionParams{ID: pgUUID(revisionID), DeclarationID: pgUUID(declarationID), Payload: persistedPayload}); err != nil {
+		} else if _, err := queries.CreateMDMDeclarationRevision(ctx, mdmdb.CreateMDMDeclarationRevisionParams{ID: pgconv.ZeroToNullUUID(revisionID), DeclarationID: pgconv.ZeroToNullUUID(declarationID), Payload: persistedPayload}); err != nil {
 			return uuid.Nil, err
 		}
 	}
@@ -654,7 +655,7 @@ func (engine *PostgresEngine) saveTxWithOrigin(ctx context.Context, tx pgx.Tx, r
 			return uuid.Nil, err
 		}
 	}
-	updated, err := queries.SetMDMDeclarationCurrentRevision(ctx, mdmdb.SetMDMDeclarationCurrentRevisionParams{DeclarationID: pgUUID(declarationID), RevisionID: pgUUID(revisionID)})
+	updated, err := queries.SetMDMDeclarationCurrentRevision(ctx, mdmdb.SetMDMDeclarationCurrentRevisionParams{DeclarationID: pgconv.ZeroToNullUUID(declarationID), RevisionID: pgconv.ZeroToNullUUID(revisionID)})
 	if err != nil {
 		return uuid.Nil, err
 	}
@@ -740,7 +741,7 @@ func retainAssetReference(ctx context.Context, tx pgx.Tx, id uuid.UUID, declarat
 func lockSaveTargetScope(ctx context.Context, tx pgx.Tx, request SaveRequest) (*mdmboundary.TargetMutationScope, error) {
 	ids := append([]uuid.UUID(nil), request.EnrolmentIDs...)
 	if request.DeclarationID != uuid.Nil {
-		assigned, err := mdmdb.New(tx).ListMDMDeclarationAssignmentEnrolments(ctx, pgUUID(request.DeclarationID))
+		assigned, err := mdmdb.New(tx).ListMDMDeclarationAssignmentEnrolments(ctx, pgconv.ZeroToNullUUID(request.DeclarationID))
 		if err != nil {
 			return nil, err
 		}
@@ -790,10 +791,10 @@ func (engine *PostgresEngine) assignTxWithReceiptClass(ctx context.Context, tx p
 		return assignmentReceiptUnknown, err
 	}
 	queries := mdmdb.New(engine.pool).WithTx(tx)
-	if err := queries.LockMDMDeclarationManifest(ctx, pgUUID(declarationID)); err != nil {
+	if err := queries.LockMDMDeclarationManifest(ctx, pgconv.ZeroToNullUUID(declarationID)); err != nil {
 		return assignmentReceiptUnknown, err
 	}
-	origin, err := queries.GetMDMDeclarationOrigin(ctx, pgUUID(declarationID))
+	origin, err := queries.GetMDMDeclarationOrigin(ctx, pgconv.ZeroToNullUUID(declarationID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return assignmentReceiptUnknown, ErrDeclarationNotFound
 	}
@@ -806,13 +807,13 @@ func (engine *PostgresEngine) assignTxWithReceiptClass(ctx context.Context, tx p
 	if origin == "agent_package" {
 		return assignmentReceiptUnknown, ErrAgentPackageReserved
 	}
-	if err := lockEnrolmentManifests(ctx, queries, []pgtype.UUID{pgUUID(enrolmentID)}); err != nil {
+	if err := lockEnrolmentManifests(ctx, queries, []pgtype.UUID{pgconv.ZeroToNullUUID(enrolmentID)}); err != nil {
 		return assignmentReceiptUnknown, err
 	}
 	if origin == "status_subscription" {
 		return assignmentReceiptUnknown, ErrStatusSubscriptionDeclarationReserved
 	}
-	declaration, err := queries.GetMDMDeclarationByID(ctx, pgUUID(declarationID))
+	declaration, err := queries.GetMDMDeclarationByID(ctx, pgconv.ZeroToNullUUID(declarationID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return assignmentReceiptUnknown, ErrDeclarationNotFound
 	}
@@ -845,7 +846,7 @@ func (engine *PostgresEngine) assignTxWithReceiptClass(ctx context.Context, tx p
 	if referencesProfileRouteConfiguration(declaration.DeclarationType, payload) {
 		return assignmentReceiptUnknown, ErrProfileRouteDeclarationReserved
 	}
-	if err := validateDeclarationForManifestTargets(ctx, tx, declaration.DeclarationClass, declaration.DeclarationType, declaration.Identifier, payload, []pgtype.UUID{pgUUID(enrolmentID)}, engine.customPredicatesEnabled); err != nil {
+	if err := validateDeclarationForManifestTargets(ctx, tx, declaration.DeclarationClass, declaration.DeclarationType, declaration.Identifier, payload, []pgtype.UUID{pgconv.ZeroToNullUUID(enrolmentID)}, engine.customPredicatesEnabled); err != nil {
 		return assignmentReceiptUnknown, storedPayloadRefusal(declaration.Identifier, err)
 	}
 	if err := validateRawNumbers(declaration.DeclarationType, declaration.Payload); err != nil {
@@ -870,7 +871,7 @@ func (engine *PostgresEngine) assignTxWithReceiptClass(ctx context.Context, tx p
 	if err := releaseStandingAssignment(ctx, tx, declarationID, enrolmentID); err != nil {
 		return assignmentReceiptUnknown, err
 	}
-	if err := queries.CreateMDMDeclarationAssignment(ctx, mdmdb.CreateMDMDeclarationAssignmentParams{ID: pgUUID(uuid.New()), DeclarationID: pgUUID(declarationID), EnrolmentID: pgUUID(enrolmentID)}); err != nil {
+	if err := queries.CreateMDMDeclarationAssignment(ctx, mdmdb.CreateMDMDeclarationAssignmentParams{ID: pgconv.ZeroToNullUUID(uuid.New()), DeclarationID: pgconv.ZeroToNullUUID(declarationID), EnrolmentID: pgconv.ZeroToNullUUID(enrolmentID)}); err != nil {
 		return assignmentReceiptUnknown, err
 	}
 	if deadlineMutation {
@@ -878,7 +879,7 @@ func (engine *PostgresEngine) assignTxWithReceiptClass(ctx context.Context, tx p
 			return assignmentReceiptUnknown, err
 		}
 	}
-	if err := recomputeManifest(ctx, queries, pgUUID(enrolmentID), engine.statusSubscriptionsEnabled); err != nil {
+	if err := recomputeManifest(ctx, queries, pgconv.ZeroToNullUUID(enrolmentID), engine.statusSubscriptionsEnabled); err != nil {
 		return assignmentReceiptUnknown, err
 	}
 	return class, nil
@@ -910,10 +911,10 @@ func (engine *PostgresEngine) UnassignProfileRouteLegacyTx(ctx context.Context, 
 		return ErrProfileRouteDeclarationReserved
 	}
 	queries := mdmdb.New(engine.pool).WithTx(tx)
-	if err := queries.LockMDMDeclarationManifest(ctx, pgUUID(declarationID)); err != nil {
+	if err := queries.LockMDMDeclarationManifest(ctx, pgconv.ZeroToNullUUID(declarationID)); err != nil {
 		return err
 	}
-	origin, err := queries.GetMDMDeclarationOrigin(ctx, pgUUID(declarationID))
+	origin, err := queries.GetMDMDeclarationOrigin(ctx, pgconv.ZeroToNullUUID(declarationID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrDeclarationNotFound
 	}
@@ -923,7 +924,7 @@ func (engine *PostgresEngine) UnassignProfileRouteLegacyTx(ctx context.Context, 
 	if origin != "profile_route" {
 		return ErrProfileRouteDeclarationReserved
 	}
-	if err := lockEnrolmentManifests(ctx, queries, []pgtype.UUID{pgUUID(enrolmentID)}); err != nil {
+	if err := lockEnrolmentManifests(ctx, queries, []pgtype.UUID{pgconv.ZeroToNullUUID(enrolmentID)}); err != nil {
 		return err
 	}
 	var configurationIdentifier string
@@ -938,14 +939,14 @@ func (engine *PostgresEngine) UnassignProfileRouteLegacyTx(ctx context.Context, 
 	if err := detachProfileAsset(ctx, tx, enrolmentID, configurationIdentifier); err != nil {
 		return err
 	}
-	removed, err := queries.DeleteMDMDeclarationAssignment(ctx, mdmdb.DeleteMDMDeclarationAssignmentParams{DeclarationID: pgUUID(declarationID), EnrolmentID: pgUUID(enrolmentID)})
+	removed, err := queries.DeleteMDMDeclarationAssignment(ctx, mdmdb.DeleteMDMDeclarationAssignmentParams{DeclarationID: pgconv.ZeroToNullUUID(declarationID), EnrolmentID: pgconv.ZeroToNullUUID(enrolmentID)})
 	if err != nil {
 		return err
 	}
 	if removed != 1 {
 		return ErrDeclarationNotFound
 	}
-	return recomputeManifest(ctx, queries, pgUUID(enrolmentID), engine.statusSubscriptionsEnabled)
+	return recomputeManifest(ctx, queries, pgconv.ZeroToNullUUID(enrolmentID), engine.statusSubscriptionsEnabled)
 }
 
 // unassignTx removes one assignment. A direct caller passes cohortOwner false and
@@ -959,10 +960,10 @@ func (engine *PostgresEngine) unassignTx(ctx context.Context, tx pgx.Tx, declara
 		return err
 	}
 	queries := mdmdb.New(engine.pool).WithTx(tx)
-	if err := queries.LockMDMDeclarationManifest(ctx, pgUUID(declarationID)); err != nil {
+	if err := queries.LockMDMDeclarationManifest(ctx, pgconv.ZeroToNullUUID(declarationID)); err != nil {
 		return err
 	}
-	origin, err := queries.GetMDMDeclarationOrigin(ctx, pgUUID(declarationID))
+	origin, err := queries.GetMDMDeclarationOrigin(ctx, pgconv.ZeroToNullUUID(declarationID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrDeclarationNotFound
 	}
@@ -978,7 +979,7 @@ func (engine *PostgresEngine) unassignTx(ctx context.Context, tx pgx.Tx, declara
 	if origin == "agent_package" {
 		return ErrAgentPackageReserved
 	}
-	if err := lockEnrolmentManifests(ctx, queries, []pgtype.UUID{pgUUID(enrolmentID)}); err != nil {
+	if err := lockEnrolmentManifests(ctx, queries, []pgtype.UUID{pgconv.ZeroToNullUUID(enrolmentID)}); err != nil {
 		return err
 	}
 	if !cohortOwner {
@@ -1004,7 +1005,7 @@ func (engine *PostgresEngine) unassignTx(ctx context.Context, tx pgx.Tx, declara
 			return err
 		}
 	}
-	removed, err := queries.DeleteMDMDeclarationAssignment(ctx, mdmdb.DeleteMDMDeclarationAssignmentParams{DeclarationID: pgUUID(declarationID), EnrolmentID: pgUUID(enrolmentID)})
+	removed, err := queries.DeleteMDMDeclarationAssignment(ctx, mdmdb.DeleteMDMDeclarationAssignmentParams{DeclarationID: pgconv.ZeroToNullUUID(declarationID), EnrolmentID: pgconv.ZeroToNullUUID(enrolmentID)})
 	if err != nil {
 		return err
 	}
@@ -1016,7 +1017,7 @@ func (engine *PostgresEngine) unassignTx(ctx context.Context, tx pgx.Tx, declara
 			return err
 		}
 	}
-	return recomputeManifest(ctx, queries, pgUUID(enrolmentID), engine.statusSubscriptionsEnabled)
+	return recomputeManifest(ctx, queries, pgconv.ZeroToNullUUID(enrolmentID), engine.statusSubscriptionsEnabled)
 }
 
 // Enable marks an enrolment as declarative and persists its manifest without
@@ -1029,7 +1030,7 @@ func (engine *PostgresEngine) Enable(ctx context.Context, enrolmentID uuid.UUID,
 		if err := engine.storeEnabledManifest(ctx, tx, enrolmentID, enabledBy); err != nil {
 			return err
 		}
-		return settleMissedEvaluation(ctx, mdmdb.New(tx), pgUUID(enrolmentID))
+		return settleMissedEvaluation(ctx, mdmdb.New(tx), pgconv.ZeroToNullUUID(enrolmentID))
 	})
 }
 
@@ -1050,10 +1051,10 @@ func (engine *PostgresEngine) storeEnabledManifest(ctx context.Context, tx pgx.T
 	if err := schema.ValidateTarget(target); err != nil {
 		return err
 	}
-	if err := lockEnrolmentManifests(ctx, queries, []pgtype.UUID{pgUUID(enrolmentID)}); err != nil {
+	if err := lockEnrolmentManifests(ctx, queries, []pgtype.UUID{pgconv.ZeroToNullUUID(enrolmentID)}); err != nil {
 		return err
 	}
-	declarations, err := queries.ListMDMDeclarationValidationRows(ctx, pgUUID(enrolmentID))
+	declarations, err := queries.ListMDMDeclarationValidationRows(ctx, pgconv.ZeroToNullUUID(enrolmentID))
 	if err != nil {
 		return err
 	}
@@ -1063,17 +1064,17 @@ func (engine *PostgresEngine) storeEnabledManifest(ctx context.Context, tx pgx.T
 			return err
 		}
 		payload = storedPayloadForValidation(declaration.DeclarationType, payload)
-		if err := validateDeclarationForEnrolments(ctx, tx, declaration.DeclarationClass, declaration.DeclarationType, declaration.Identifier, payload, []pgtype.UUID{pgUUID(enrolmentID)}, engine.customPredicatesEnabled); err != nil {
+		if err := validateDeclarationForEnrolments(ctx, tx, declaration.DeclarationClass, declaration.DeclarationType, declaration.Identifier, payload, []pgtype.UUID{pgconv.ZeroToNullUUID(enrolmentID)}, engine.customPredicatesEnabled); err != nil {
 			return storedPayloadRefusal(declaration.Identifier, err)
 		}
 		if err := validateRawNumbers(declaration.DeclarationType, declaration.Payload); err != nil {
 			return storedPayloadRefusal(declaration.Identifier, err)
 		}
 	}
-	if err := queries.InsertMDMEnrolmentDeclarativeState(ctx, mdmdb.InsertMDMEnrolmentDeclarativeStateParams{EnrolmentID: pgUUID(enrolmentID), EnabledBy: enabledBy}); err != nil {
+	if err := queries.InsertMDMEnrolmentDeclarativeState(ctx, mdmdb.InsertMDMEnrolmentDeclarativeStateParams{EnrolmentID: pgconv.ZeroToNullUUID(enrolmentID), EnabledBy: enabledBy}); err != nil {
 		return err
 	}
-	return storeManifest(ctx, queries, pgUUID(enrolmentID), engine.statusSubscriptionsEnabled)
+	return storeManifest(ctx, queries, pgconv.ZeroToNullUUID(enrolmentID), engine.statusSubscriptionsEnabled)
 }
 
 func validateSave(declarationClass, declarationType, identifier string, payload map[string]any, target schema.Target, customPredicatesEnabled bool) error {

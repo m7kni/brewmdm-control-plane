@@ -23,6 +23,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/deviceauthority"
 	"github.com/m7kni/brewmdm-control-plane/internal/deviceliveness"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/compliancedb"
 )
@@ -166,7 +167,7 @@ func (service *Service) acceptTx(ctx context.Context, tx pgx.Tx, input acceptanc
 	if err != nil {
 		return acceptanceResult{}, ErrUnavailable
 	}
-	devicePG := pgUUID(deviceID)
+	devicePG := pgconv.UUID(deviceID)
 	priorState, priorStatusErr := queries.LockComplianceState(ctx, devicePG)
 	if priorStatusErr != nil && !errors.Is(priorStatusErr, pgx.ErrNoRows) {
 		return acceptanceResult{}, ErrUnavailable
@@ -186,7 +187,7 @@ func (service *Service) acceptTx(ctx context.Context, tx pgx.Tx, input acceptanc
 	}
 
 	existing, err := queries.GetContainmentReport(ctx, compliancedb.GetContainmentReportParams{
-		DeviceID: devicePG, ExecutionID: pgUUID(input.executionID),
+		DeviceID: devicePG, ExecutionID: pgconv.UUID(input.executionID),
 	})
 	if err == nil {
 		if !bytes.Equal(existing.RequestDigest, input.requestDigest) {
@@ -219,25 +220,25 @@ func (service *Service) acceptTx(ctx context.Context, tx pgx.Tx, input acceptanc
 	}
 
 	if err := queries.InsertContainmentReport(ctx, compliancedb.InsertContainmentReportParams{
-		DeviceID: devicePG, ExecutionID: pgUUID(input.executionID), RequestDigest: input.requestDigest,
+		DeviceID: devicePG, ExecutionID: pgconv.UUID(input.executionID), RequestDigest: input.requestDigest,
 		Operation: string(input.report.Operation), TargetKind: string(input.report.Target.Kind), TargetIdentity: input.report.Target.Identity,
 		EffectiveRevision: input.effectiveRevision, AuthenticatedEnvelopeDigest: input.report.AuthenticatedEnvelopeDigest,
 		PlanDigest: input.report.PlanDigest, PreStateDigest: input.report.PreStateDigest,
-		PostStateDigest: pgText(input.report.PostStateDigest), Outcome: string(input.report.Outcome),
-		ComplianceStatus: complianceStatus, AcceptedAt: pgTime(now),
+		PostStateDigest: pgconv.OptionalText(input.report.PostStateDigest), Outcome: string(input.report.Outcome),
+		ComplianceStatus: complianceStatus, AcceptedAt: pgconv.Timestamptz(now.UTC()),
 	}); err != nil {
 		return acceptanceResult{}, ErrUnavailable
 	}
 	if len(input.report.UnexpectedChanges) != 0 {
 		if err := queries.InsertContainmentUnexpectedChanges(ctx, compliancedb.InsertContainmentUnexpectedChangesParams{
-			DeviceID: devicePG, ExecutionID: pgUUID(input.executionID), Changes: input.changes,
+			DeviceID: devicePG, ExecutionID: pgconv.UUID(input.executionID), Changes: input.changes,
 		}); err != nil {
 			return acceptanceResult{}, ErrUnavailable
 		}
 	}
 	state, err := queries.UpsertComplianceState(ctx, compliancedb.UpsertComplianceStateParams{
-		DeviceID: devicePG, IsViolation: containmentViolation(input.report.Outcome), AcceptedAt: pgTime(now),
-		ExecutionID: pgUUID(input.executionID), Outcome: string(input.report.Outcome),
+		DeviceID: devicePG, IsViolation: containmentViolation(input.report.Outcome), AcceptedAt: pgconv.Timestamptz(now.UTC()),
+		ExecutionID: pgconv.UUID(input.executionID), Outcome: string(input.report.Outcome),
 	})
 	if err != nil || state.Status != complianceStatus {
 		return acceptanceResult{}, ErrUnavailable
@@ -278,7 +279,7 @@ func receiptOutcome(ctx context.Context, tx pgx.Tx, deviceID pgtype.UUID, accept
 		  AND accepted_at <= $2
 		  AND outcome IN ('containment-breach', 'containment-unknown')
 		ORDER BY accepted_at DESC, execution_id DESC
-		LIMIT 1`, deviceID, pgTime(acceptedAt)).Scan(&outcome)
+		LIMIT 1`, deviceID, pgconv.Timestamptz(acceptedAt.UTC())).Scan(&outcome)
 	if err != nil {
 		return "", err
 	}
@@ -368,7 +369,7 @@ func (service *Service) Read(ctx context.Context, session auth.Session, deviceID
 		if err != nil {
 			return ErrUnavailable
 		}
-		row, err := queries.GetDeviceCompliance(ctx, pgUUID(device))
+		row, err := queries.GetDeviceCompliance(ctx, pgconv.UUID(device))
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -404,21 +405,6 @@ func (service *Service) Read(ctx context.Context, session auth.Session, deviceID
 
 func canonicalUUID(value string) (uuid.UUID, error) {
 	return canonicalid.ParseOr(value, ErrInvalidInput)
-}
-
-func pgUUID(value uuid.UUID) pgtype.UUID {
-	return pgtype.UUID{Bytes: value, Valid: true}
-}
-
-func pgTime(value time.Time) pgtype.Timestamptz {
-	return pgtype.Timestamptz{Time: value.UTC(), Valid: true}
-}
-
-func pgText(value *string) pgtype.Text {
-	if value == nil {
-		return pgtype.Text{}
-	}
-	return pgtype.Text{String: *value, Valid: true}
 }
 
 func optionalTime(value pgtype.Timestamptz) *time.Time {

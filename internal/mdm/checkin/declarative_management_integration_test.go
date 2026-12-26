@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/declarative"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/statusfacts"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 )
 
@@ -132,7 +133,7 @@ func TestSignedDDMManagementDeclarations(t *testing.T) {
 		}
 		token := before.Declarations.Activations[0].ServerToken
 		request(t, "status", fmt.Sprintf(`{"StatusItems":{"management":{"declarations":{"activations":[{"identifier":%q,"server-token":%q,"active":false,"valid":"valid","reasons":[{"code":%q}]}],"configurations":[],"assets":[],"management":[]}}},"Errors":[],"FullReport":false}`, activationID, token, reason), http.StatusOK)
-		facts, err := queries.ListMDMDeclarativeReadStatusFacts(f.ctx, mdmdb.ListMDMDeclarativeReadStatusFactsParams{EnrolmentID: pgUUID(enrolment), MaximumItems: 10})
+		facts, err := queries.ListMDMDeclarativeReadStatusFacts(f.ctx, mdmdb.ListMDMDeclarativeReadStatusFactsParams{EnrolmentID: pgconv.UUID(enrolment), MaximumItems: 10})
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/sbom/validation"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/sbomdb"
 )
@@ -142,11 +143,11 @@ func (service *Service) Bootstrap(ctx context.Context) error {
 	if err != nil {
 		return ErrUnavailable
 	}
-	if err := queries.InsertSBOMAuthority(ctx, sbomdb.InsertSBOMAuthorityParams{AuthorityID: pgUUID(authorityID), SourceID: sourceID, CreatedAt: pgTime(now)}); err != nil {
+	if err := queries.InsertSBOMAuthority(ctx, sbomdb.InsertSBOMAuthorityParams{AuthorityID: pgconv.ZeroToNullUUID(authorityID), SourceID: sourceID, CreatedAt: pgconv.ZeroToNullTimestamptz(now.UTC())}); err != nil {
 		return ErrUnavailable
 	}
 	if err := queries.InsertSBOMEpoch(ctx, sbomdb.InsertSBOMEpochParams{
-		AuthorityID: pgUUID(authorityID), Epoch: 1, State: "active", ActivatedAt: pgTime(now),
+		AuthorityID: pgconv.ZeroToNullUUID(authorityID), Epoch: 1, State: "active", ActivatedAt: pgconv.ZeroToNullTimestamptz(now.UTC()),
 		PublicKey: sealed.PublicKey, KeyFingerprint: sealed.KeyFingerprint, WrappingKeyReference: sealed.WrappingKeyReference,
 		Nonce: sealed.Nonce, Ciphertext: sealed.Ciphertext, Tag: sealed.Tag,
 	}); err != nil {
@@ -258,7 +259,7 @@ func (service *Service) readExportSnapshot(ctx context.Context, requesterID uuid
 	}
 	deviceFilter := pgtype.UUID{}
 	if scope.Type == "device" {
-		deviceFilter = pgUUID(uuid.MustParse(scope.DeviceID))
+		deviceFilter = pgconv.ZeroToNullUUID(uuid.MustParse(scope.DeviceID))
 	}
 	selectionRows, err := queries.ListSBOMInventorySelections(ctx, deviceFilter)
 	if err != nil || scope.Type == "device" && len(selectionRows) != 1 {
@@ -325,7 +326,7 @@ func (service *Service) writeExportArtifact(ctx context.Context, requesterID uui
 	}
 	deviceFilter := pgtype.UUID{}
 	if scope.Type == "device" {
-		deviceFilter = pgUUID(uuid.MustParse(scope.DeviceID))
+		deviceFilter = pgconv.ZeroToNullUUID(uuid.MustParse(scope.DeviceID))
 	}
 	selectionRows, err := queries.ListSBOMInventorySelections(ctx, deviceFilter)
 	if err != nil {
@@ -400,7 +401,7 @@ func (service *Service) Open(ctx context.Context, requester, artifactID string) 
 		return Artifact{}, ErrUnavailable
 	}
 	queries := sbomdb.New(tx)
-	row, err := queries.OpenSBOMArtifact(ctx, sbomdb.OpenSBOMArtifactParams{ArtifactID: pgUUID(requestedArtifactID), RequestedByUserID: pgUUID(requesterID), Now: pgTime(now)})
+	row, err := queries.OpenSBOMArtifact(ctx, sbomdb.OpenSBOMArtifactParams{ArtifactID: pgconv.ZeroToNullUUID(requestedArtifactID), RequestedByUserID: pgconv.ZeroToNullUUID(requesterID), Now: pgconv.ZeroToNullTimestamptz(now.UTC())})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Artifact{}, ErrNotFound
 	}
@@ -411,7 +412,7 @@ func (service *Service) Open(ctx context.Context, requester, artifactID string) 
 	if subtle.ConstantTimeCompare(verifiedBundleDigest[:], row.BundleSha256) != 1 {
 		return Artifact{}, ErrUnavailable
 	}
-	detail, err := queries.DescribeSBOMArtifact(ctx, sbomdb.DescribeSBOMArtifactParams{ArtifactID: pgUUID(requestedArtifactID), RequestedByUserID: pgUUID(requesterID)})
+	detail, err := queries.DescribeSBOMArtifact(ctx, sbomdb.DescribeSBOMArtifactParams{ArtifactID: pgconv.ZeroToNullUUID(requestedArtifactID), RequestedByUserID: pgconv.ZeroToNullUUID(requesterID)})
 	if err != nil {
 		return Artifact{}, ErrUnavailable
 	}
@@ -424,8 +425,8 @@ func (service *Service) Open(ctx context.Context, requester, artifactID string) 
 		return Artifact{}, ErrUnavailable
 	}
 	if err := queries.InsertSBOMAccessBulkRead(ctx, sbomdb.InsertSBOMAccessBulkReadParams{
-		ID: pgUUID(service.newID()), Operation: "artifact.download", ActorUserID: pgUUID(requesterID), Capability: "sbom.export",
-		ArtifactID: pgUUID(requestedArtifactID), AppliedScope: scopeJSON, ContentSha256: verifiedBundleDigest[:], OccurredAt: pgTime(now),
+		ID: pgconv.ZeroToNullUUID(service.newID()), Operation: "artifact.download", ActorUserID: pgconv.ZeroToNullUUID(requesterID), Capability: "sbom.export",
+		ArtifactID: pgconv.ZeroToNullUUID(requestedArtifactID), AppliedScope: scopeJSON, ContentSha256: verifiedBundleDigest[:], OccurredAt: pgconv.ZeroToNullTimestamptz(now.UTC()),
 	}); err != nil {
 		return Artifact{}, ErrUnavailable
 	}
@@ -483,8 +484,8 @@ func (service *Service) ExportVerifierMetadata(ctx context.Context, requester st
 		return nil, ErrUnavailable
 	}
 	if err := queries.InsertSBOMAccessBulkRead(ctx, sbomdb.InsertSBOMAccessBulkReadParams{
-		ID: pgUUID(service.newID()), Operation: "verifier-metadata.export", ActorUserID: pgUUID(requesterID), Capability: "sbom.verifier-metadata.export",
-		AppliedScope: scopeJSON, ContentSha256: digest[:], OccurredAt: pgTime(generatedAt),
+		ID: pgconv.ZeroToNullUUID(service.newID()), Operation: "verifier-metadata.export", ActorUserID: pgconv.ZeroToNullUUID(requesterID), Capability: "sbom.verifier-metadata.export",
+		AppliedScope: scopeJSON, ContentSha256: digest[:], OccurredAt: pgconv.ZeroToNullTimestamptz(generatedAt.UTC()),
 	}); err != nil {
 		return nil, ErrUnavailable
 	}
@@ -514,7 +515,7 @@ func (service *Service) auditUnsupportedEvidence(ctx context.Context, requesterI
 	if err := tx.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&occurredAt); err != nil {
 		return err
 	}
-	if err := sbomdb.New(tx).InsertSBOMUnsupportedEvidenceAudit(ctx, sbomdb.InsertSBOMUnsupportedEvidenceAuditParams{ID: pgUUID(service.newID()), RequesterUserID: pgUUID(requesterID), Format: string(format), AppliedScope: scopeJSON, AffectedComponentCount: int64(affected), OccurredAt: pgTime(occurredAt)}); err != nil {
+	if err := sbomdb.New(tx).InsertSBOMUnsupportedEvidenceAudit(ctx, sbomdb.InsertSBOMUnsupportedEvidenceAuditParams{ID: pgconv.ZeroToNullUUID(service.newID()), RequesterUserID: pgconv.ZeroToNullUUID(requesterID), Format: string(format), AppliedScope: scopeJSON, AffectedComponentCount: int64(affected), OccurredAt: pgconv.ZeroToNullTimestamptz(occurredAt.UTC())}); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -633,18 +634,18 @@ func persistArtifact(ctx context.Context, queries *sbomdb.Queries, requesterID, 
 	}
 	scopeDevice := pgtype.UUID{}
 	if artifact.Scope.Type == "device" {
-		scopeDevice = pgUUID(uuid.MustParse(artifact.Scope.DeviceID))
+		scopeDevice = pgconv.ZeroToNullUUID(uuid.MustParse(artifact.Scope.DeviceID))
 	}
 	artifactID := uuid.MustParse(artifact.ID)
-	if err := queries.InsertSBOMArtifact(ctx, sbomdb.InsertSBOMArtifactParams{ID: pgUUID(artifactID), RequestedByUserID: pgUUID(requesterID), Format: string(artifact.Format), ScopeType: artifact.Scope.Type, ScopeDeviceID: scopeDevice, SourceAt: pgTime(artifact.SourceAt), GeneratedAt: pgTime(artifact.GeneratedAt), AuthorityID: pgUUID(authorityID), SigningEpoch: int64(artifact.SigningEpoch), KeyFingerprint: mustHex(artifact.KeyFingerprint), MaximumComponents: int64(artifact.MaximumComponents), ComponentCount: int64(artifact.ComponentCount), Truncated: artifact.Truncated, DocumentLength: int64(attestation.DocumentLength), DocumentSha256: documentDigest, VerifierMetadataSha256: metadataDigest, BundleSha256: bundleDigest, Bundle: artifact.Content, CreatedAt: pgTime(artifact.GeneratedAt), ExpiresAt: pgTime(artifact.ExpiresAt)}); err != nil {
+	if err := queries.InsertSBOMArtifact(ctx, sbomdb.InsertSBOMArtifactParams{ID: pgconv.ZeroToNullUUID(artifactID), RequestedByUserID: pgconv.ZeroToNullUUID(requesterID), Format: string(artifact.Format), ScopeType: artifact.Scope.Type, ScopeDeviceID: scopeDevice, SourceAt: pgconv.ZeroToNullTimestamptz(artifact.SourceAt.UTC()), GeneratedAt: pgconv.ZeroToNullTimestamptz(artifact.GeneratedAt.UTC()), AuthorityID: pgconv.ZeroToNullUUID(authorityID), SigningEpoch: int64(artifact.SigningEpoch), KeyFingerprint: mustHex(artifact.KeyFingerprint), MaximumComponents: int64(artifact.MaximumComponents), ComponentCount: int64(artifact.ComponentCount), Truncated: artifact.Truncated, DocumentLength: int64(attestation.DocumentLength), DocumentSha256: documentDigest, VerifierMetadataSha256: metadataDigest, BundleSha256: bundleDigest, Bundle: artifact.Content, CreatedAt: pgconv.ZeroToNullTimestamptz(artifact.GeneratedAt.UTC()), ExpiresAt: pgconv.ZeroToNullTimestamptz(artifact.ExpiresAt.UTC())}); err != nil {
 		return err
 	}
 	for _, selection := range selections {
-		if err := queries.InsertSBOMArtifactInventorySelection(ctx, sbomdb.InsertSBOMArtifactInventorySelectionParams{ArtifactID: pgUUID(artifactID), DeviceID: pgUUID(uuid.MustParse(selection.DeviceID)), InventoryHeadObservationID: pgUUID(uuid.MustParse(selection.InventoryHeadObservationID)), InventoryContentObservationID: pgUUID(uuid.MustParse(selection.InventoryContentObservationID)), SourceCollectionTime: pgTime(selection.SourceCollectionTime), ContentCollectionTime: pgTime(selection.ContentCollectionTime), EvidenceDigest: mustHex(selection.EvidenceDigest), EvidenceContentHash: selection.EvidenceContentHash, EvidenceContentHashAlgorithm: pgtype.Text{String: selection.EvidenceContentHashAlgorithm, Valid: true}}); err != nil {
+		if err := queries.InsertSBOMArtifactInventorySelection(ctx, sbomdb.InsertSBOMArtifactInventorySelectionParams{ArtifactID: pgconv.ZeroToNullUUID(artifactID), DeviceID: pgconv.ZeroToNullUUID(uuid.MustParse(selection.DeviceID)), InventoryHeadObservationID: pgconv.ZeroToNullUUID(uuid.MustParse(selection.InventoryHeadObservationID)), InventoryContentObservationID: pgconv.ZeroToNullUUID(uuid.MustParse(selection.InventoryContentObservationID)), SourceCollectionTime: pgconv.ZeroToNullTimestamptz(selection.SourceCollectionTime.UTC()), ContentCollectionTime: pgconv.ZeroToNullTimestamptz(selection.ContentCollectionTime.UTC()), EvidenceDigest: mustHex(selection.EvidenceDigest), EvidenceContentHash: selection.EvidenceContentHash, EvidenceContentHashAlgorithm: pgtype.Text{String: selection.EvidenceContentHashAlgorithm, Valid: true}}); err != nil {
 			return err
 		}
 	}
-	return queries.InsertSBOMExportBulkRead(ctx, sbomdb.InsertSBOMExportBulkReadParams{ID: pgUUID(uuid.New()), ArtifactID: pgUUID(artifactID), ActorUserID: pgUUID(requesterID), Format: string(artifact.Format), AppliedScope: scopeJSON, SigningEpoch: int64(artifact.SigningEpoch), KeyFingerprint: mustHex(artifact.KeyFingerprint), MaximumComponents: int64(artifact.MaximumComponents), ComponentCount: int64(artifact.ComponentCount), Truncated: artifact.Truncated, DocumentSha256: documentDigest, VerifierMetadataSha256: metadataDigest, BundleSha256: bundleDigest, InventorySelections: receiptJSON, OccurredAt: pgTime(artifact.GeneratedAt)})
+	return queries.InsertSBOMExportBulkRead(ctx, sbomdb.InsertSBOMExportBulkReadParams{ID: pgconv.ZeroToNullUUID(uuid.New()), ArtifactID: pgconv.ZeroToNullUUID(artifactID), ActorUserID: pgconv.ZeroToNullUUID(requesterID), Format: string(artifact.Format), AppliedScope: scopeJSON, SigningEpoch: int64(artifact.SigningEpoch), KeyFingerprint: mustHex(artifact.KeyFingerprint), MaximumComponents: int64(artifact.MaximumComponents), ComponentCount: int64(artifact.ComponentCount), Truncated: artifact.Truncated, DocumentSha256: documentDigest, VerifierMetadataSha256: metadataDigest, BundleSha256: bundleDigest, InventorySelections: receiptJSON, OccurredAt: pgconv.ZeroToNullTimestamptz(artifact.GeneratedAt.UTC())})
 }
 
 type stagedUnavailableError struct {
@@ -687,7 +688,6 @@ func sameSelections(left, right []InventorySelection) bool {
 	return true
 }
 
-func pgUUID(value uuid.UUID) pgtype.UUID { return pgtype.UUID{Bytes: value, Valid: value != uuid.Nil} }
 func uuidFromPG(value pgtype.UUID) uuid.UUID {
 	if !value.Valid {
 		return uuid.Nil
@@ -700,7 +700,4 @@ func uuidString(value pgtype.UUID) string {
 		return ""
 	}
 	return id.String()
-}
-func pgTime(value time.Time) pgtype.Timestamptz {
-	return pgtype.Timestamptz{Time: value.UTC(), Valid: !value.IsZero()}
 }

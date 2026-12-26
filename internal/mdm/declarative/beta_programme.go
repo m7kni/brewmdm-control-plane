@@ -16,6 +16,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/adesync"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/betaprogramme"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/schema"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 )
 
@@ -82,7 +83,7 @@ func (engine *PostgresEngine) privateBetaPayload(ctx context.Context, request Re
 		if generation != request.AuthenticationGeneration {
 			return Response{}, ErrDeclarationNotFound
 		}
-		enrolment := pgUUID(request.EnrolmentID)
+		enrolment := pgconv.ZeroToNullUUID(request.EnrolmentID)
 		row, err := assignedRow(ctx, queries, enrolment, identifier)
 		if err != nil {
 			return Response{}, err
@@ -113,11 +114,11 @@ func (engine *PostgresEngine) privateBetaPayload(ctx context.Context, request Re
 			return Response{}, ErrDeclarationNotFound
 		}
 		binding, err := queries.GetMDMBetaCurrentRevisionBinding(ctx, mdmdb.GetMDMBetaCurrentRevisionBindingParams{
-			AuthenticationGeneration: pgUUID(generation),
+			AuthenticationGeneration: pgconv.ZeroToNullUUID(generation),
 			EnrolmentID:              enrolment,
 			Identifier:               identifier,
 			ServerToken:              selectedToken,
-			MaterialID:               pgUUID(id),
+			MaterialID:               pgconv.ZeroToNullUUID(id),
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Response{}, ErrDeclarationNotFound
@@ -148,7 +149,7 @@ func (engine *PostgresEngine) privateBetaPayload(ctx context.Context, request Re
 		}
 		if _, err := queries.InsertMDMBetaDeclarationIssuance(ctx, mdmdb.InsertMDMBetaDeclarationIssuanceParams{
 			EnrolmentID:              enrolment,
-			AuthenticationGeneration: pgUUID(generation),
+			AuthenticationGeneration: pgconv.ZeroToNullUUID(generation),
 			DeclarationID:            binding.DeclarationID,
 			RevisionID:               binding.RevisionID,
 			DeclarationIdentifier:    identifier,

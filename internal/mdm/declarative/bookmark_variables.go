@@ -12,6 +12,7 @@ import (
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/configvariable"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 )
 
 var (
@@ -89,8 +90,8 @@ WHERE enrolment.id=$1 AND enrolment.normalised_id=$2 AND enrolment.device_channe
   AND enrolment.enrolment_type='device' AND enrolment.enabled AND NOT enrolment.checked_out
   AND device.authentication_generation=$4
   AND NOT EXISTS (SELECT 1 FROM mdm_retired_device_channels WHERE device_channel_id=enrolment.device_channel_id)`,
-		pgUUID(request.EnrolmentID), request.Channel.NormalisedID, request.Channel.DeviceChannelID,
-		pgUUID(request.AuthenticationGeneration)).Scan(&serial, &udid)
+		pgconv.ZeroToNullUUID(request.EnrolmentID), request.Channel.NormalisedID, request.Channel.DeviceChannelID,
+		pgconv.ZeroToNullUUID(request.AuthenticationGeneration)).Scan(&serial, &udid)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrDeclarationNotFound
 	}

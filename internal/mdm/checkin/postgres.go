@@ -21,6 +21,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/inventory"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/platform"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/validationtarget"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 	"github.com/micromdm/nanomdm/mdm"
 	"github.com/micromdm/plist"
@@ -102,7 +103,7 @@ func (service *PostgresService) Authenticate(ctx context.Context, message *mdm.A
 		return err
 	}
 	queries := mdmdb.New(service.pool).WithTx(tx)
-	now := pgTime(service.now())
+	now := pgconv.Timestamptz(service.now().UTC())
 	scope, err := mdmboundary.LockTargetMutationScope(ctx, tx, mdmboundary.TargetMutationPlan{DeviceChannelIDs: []string{channel.DeviceChannelID}})
 	if err != nil {
 		return err
@@ -333,7 +334,7 @@ func (service *PostgresService) AuthenticateWithCertificateOutcome(ctx context.C
 			return mdmboundary.AuthenticateOutcome{}, ErrUnauthenticated
 		}
 	}
-	now := pgTime(service.now())
+	now := pgconv.Timestamptz(service.now().UTC())
 	producedGeneration, err := queries.RotateMDMAuthenticationGeneration(ctx, channel.DeviceChannelID)
 	if err != nil || !producedGeneration.Valid || uuid.UUID(producedGeneration.Bytes) == uuid.Nil {
 		if err == nil {
@@ -355,7 +356,7 @@ func (service *PostgresService) AuthenticateWithCertificateOutcome(ctx context.C
 	// A User Enrollment has no serial number to record (the guard above refused
 	// any claim of one), so its row is never written with an identifier.
 	if !channel.IsUserEnrollment() {
-		if err := queries.RecordMDMAuthenticateSerial(ctx, mdmdb.RecordMDMAuthenticateSerialParams{DeviceChannelID: channel.DeviceChannelID, SerialNumber: pgText(message.SerialNumber), UpdatedAt: now}); err != nil {
+		if err := queries.RecordMDMAuthenticateSerial(ctx, mdmdb.RecordMDMAuthenticateSerialParams{DeviceChannelID: channel.DeviceChannelID, SerialNumber: pgconv.EmptyToNullText(message.SerialNumber), UpdatedAt: now}); err != nil {
 			return mdmboundary.AuthenticateOutcome{}, err
 		}
 	}
@@ -485,9 +486,9 @@ func recordAuthenticateTarget(ctx context.Context, tx pgx.Tx, queries *mdmdb.Que
 			params.Platform, params.ModelFamily, params.OsVersion = pgtype.Text{}, pgtype.Text{}, pgtype.Text{}
 		} else {
 			unchanged := known && ip == p && f == family && (!physical.ModelIdentifier.Valid || physical.ModelIdentifier.String == "" || physical.ModelIdentifier.String == identifier)
-			params.Platform, params.ModelFamily, params.ModelIdentifier = pgText(ip), pgText(f), pgText(identifier)
+			params.Platform, params.ModelFamily, params.ModelIdentifier = pgconv.EmptyToNullText(ip), pgconv.EmptyToNullText(f), pgconv.EmptyToNullText(identifier)
 			osName = platform.OperatingSystem(ip)
-			params.OperatingSystem = pgText(osName)
+			params.OperatingSystem = pgconv.EmptyToNullText(osName)
 			if !unchanged {
 				params.OsVersion = pgtype.Text{}
 			}
@@ -497,7 +498,7 @@ func recordAuthenticateTarget(ctx context.Context, tx pgx.Tx, queries *mdmdb.Que
 		params.OsVersion = pgtype.Text{}
 		version, ok := versionValue.(string)
 		if identityUsable && ok && len(version) <= 128 && authenticateVersion.MatchString(version) {
-			params.OsVersion = pgText(version)
+			params.OsVersion = pgconv.EmptyToNullText(version)
 		}
 	}
 	if err := queries.RecordMDMAuthenticateTarget(ctx, params); err != nil {
@@ -576,7 +577,7 @@ func (service *PostgresService) TokenUpdateWithCertificate(ctx context.Context, 
 		return err
 	}
 	queries := mdmdb.New(service.pool).WithTx(tx)
-	now := pgTime(service.now())
+	now := pgconv.Timestamptz(service.now().UTC())
 	certificateDigest := sha256.Sum256(certificate.Raw)
 	if _, err := mdmboundary.LockTargetMutationScope(ctx, tx, mdmboundary.TargetMutationPlan{DeviceChannelIDs: []string{channel.DeviceChannelID}, CertificateSHA256: [][]byte{certificateDigest[:]}, RequireIssuedIdentity: true}); err != nil {
 		if errors.Is(err, mdmboundary.ErrEnrolmentRetired) {
@@ -634,7 +635,7 @@ func (service *PostgresService) TokenUpdateWithCertificate(ctx context.Context, 
 		if priorErr != nil && !errors.Is(priorErr, pgx.ErrNoRows) {
 			return priorErr
 		}
-		created, userErr := queries.UpsertMDMUser(ctx, mdmdb.UpsertMDMUserParams{UserChannelID: channel.UserChannelID, DeviceChannelID: channel.DeviceChannelID, ShortName: pgText(message.UserShortName), LongName: pgText(message.UserLongName), UpdatedAt: now})
+		created, userErr := queries.UpsertMDMUser(ctx, mdmdb.UpsertMDMUserParams{UserChannelID: channel.UserChannelID, DeviceChannelID: channel.DeviceChannelID, ShortName: pgconv.EmptyToNullText(message.UserShortName), LongName: pgconv.EmptyToNullText(message.UserLongName), UpdatedAt: now})
 		if userErr != nil {
 			return userErr
 		}
@@ -642,7 +643,7 @@ func (service *PostgresService) TokenUpdateWithCertificate(ctx context.Context, 
 			return ErrUnauthenticated
 		}
 	}
-	choice := pgUUID(uuid.New())
+	choice := pgconv.UUID(uuid.New())
 	var previousID pgtype.UUID
 	var previousCreated pgtype.Timestamptz
 	var previousTally int32
@@ -654,8 +655,8 @@ func (service *PostgresService) TokenUpdateWithCertificate(ctx context.Context, 
 		choice = previousID
 	}
 	updated, err := queries.UpsertMDMEnrolmentTokenUpdate(ctx, mdmdb.UpsertMDMEnrolmentTokenUpdateParams{
-		ID: choice, NormalisedID: channel.NormalisedID, DeviceChannelID: channel.DeviceChannelID, UserChannelID: pgText(channel.UserChannelID), EnrolmentType: channel.Type,
-		Topic: pgText(message.Topic), PushMagic: pgText(message.PushMagic), TokenHex: pgText(message.Token.String()), LastSeenAt: now,
+		ID: choice, NormalisedID: channel.NormalisedID, DeviceChannelID: channel.DeviceChannelID, UserChannelID: pgconv.EmptyToNullText(channel.UserChannelID), EnrolmentType: channel.Type,
+		Topic: pgconv.EmptyToNullText(message.Topic), PushMagic: pgconv.EmptyToNullText(message.PushMagic), TokenHex: pgconv.EmptyToNullText(message.Token.String()), LastSeenAt: now,
 		AccessRights: []byte("[]"), ServerCapabilities: []byte("[]"), DdmClientCapabilities: []byte("{}"), UpdatedAt: now,
 	})
 	if err != nil {
@@ -833,7 +834,7 @@ func (service *PostgresService) CheckOutWithCertificate(ctx context.Context, wit
 	if err = rejectUnconfiguredADE(ctx, tx, digest[:]); err != nil {
 		return err
 	}
-	params := mdmdb.GetMDMCheckOutSignerParams{EnrolmentID: id, NormalisedID: channel.NormalisedID, DeviceChannelID: channel.DeviceChannelID, UserChannelID: pgText(channel.UserChannelID), EnrolmentType: channel.Type, CertificateSha256: digest[:], CertificateDer: der, RequireIssuedIdentity: service.requireIssuedIdentity}
+	params := mdmdb.GetMDMCheckOutSignerParams{EnrolmentID: id, NormalisedID: channel.NormalisedID, DeviceChannelID: channel.DeviceChannelID, UserChannelID: pgconv.EmptyToNullText(channel.UserChannelID), EnrolmentType: channel.Type, CertificateSha256: digest[:], CertificateDer: der, RequireIssuedIdentity: service.requireIssuedIdentity}
 	queries := mdmdb.New(tx)
 	validTime := func() bool {
 		now := service.now()
@@ -848,8 +849,8 @@ func (service *PostgresService) CheckOutWithCertificate(ctx context.Context, wit
 		}
 		return err
 	}
-	checkedOutAt := pgTime(service.now())
-	updated, err := queries.DisableMDMEnrolmentForCheckOut(ctx, mdmdb.DisableMDMEnrolmentForCheckOutParams{EnrolmentID: id, NormalisedID: channel.NormalisedID, DeviceChannelID: channel.DeviceChannelID, UserChannelID: pgText(channel.UserChannelID), EnrolmentType: channel.Type, CertificateSha256: digest[:], CertificateDer: der, RequireIssuedIdentity: service.requireIssuedIdentity, UpdatedAt: checkedOutAt})
+	checkedOutAt := pgconv.Timestamptz(service.now().UTC())
+	updated, err := queries.DisableMDMEnrolmentForCheckOut(ctx, mdmdb.DisableMDMEnrolmentForCheckOutParams{EnrolmentID: id, NormalisedID: channel.NormalisedID, DeviceChannelID: channel.DeviceChannelID, UserChannelID: pgconv.EmptyToNullText(channel.UserChannelID), EnrolmentType: channel.Type, CertificateSha256: digest[:], CertificateDer: der, RequireIssuedIdentity: service.requireIssuedIdentity, UpdatedAt: checkedOutAt})
 	if err != nil {
 		return err
 	}
@@ -983,7 +984,7 @@ func escrowParams(id uuid.UUID, deviceChannelID, kind string, sealed mdmboundary
 		return mdmdb.UpsertMDMDeviceEscrowParams{}, mdmboundary.ErrEscrowUnavailable
 	}
 	return mdmdb.UpsertMDMDeviceEscrowParams{
-		ID:              pgUUID(id),
+		ID:              pgconv.UUID(id),
 		DeviceChannelID: deviceChannelID,
 		TokenKind:       kind,
 		DekGeneration:   int32(sealed.DEKGeneration), // #nosec G115 -- the equality check above proves the value is 1.
@@ -994,12 +995,6 @@ func escrowParams(id uuid.UUID, deviceChannelID, kind string, sealed mdmboundary
 		UpdatedAt:       now,
 	}, nil
 }
-
-func pgUUID(value uuid.UUID) pgtype.UUID { return pgtype.UUID{Bytes: value, Valid: true} }
-func pgTime(value time.Time) pgtype.Timestamptz {
-	return pgtype.Timestamptz{Time: value.UTC(), Valid: true}
-}
-func pgText(value string) pgtype.Text { return pgtype.Text{String: value, Valid: value != ""} }
 
 // Stable UUIDs bind the encryption manager to the actual row identity across
 // token replacement. The purpose separates bootstrap and unlock on one device.

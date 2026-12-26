@@ -32,6 +32,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/capture"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/checkinlimits"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/enrol"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 	"github.com/micromdm/nanomdm/mdm"
@@ -214,7 +215,7 @@ func (f *policyFixture) plan(t *testing.T, id uuid.UUID, channel string, cert *x
 		if sealErr != nil {
 			t.Fatal(sealErr)
 		}
-		params, paramErr := escrowParams(bootstrapID, channel, "bootstrap", bootstrap, pgTime(time.Now()))
+		params, paramErr := escrowParams(bootstrapID, channel, "bootstrap", bootstrap, pgconv.Timestamptz(time.Now().UTC()))
 		if paramErr != nil {
 			t.Fatal(paramErr)
 		}

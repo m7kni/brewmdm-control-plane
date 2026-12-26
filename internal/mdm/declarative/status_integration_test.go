@@ -21,6 +21,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/command"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/statusfacts"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/validationtarget"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	appschema "github.com/m7kni/brewmdm-control-plane/internal/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
@@ -1103,15 +1104,15 @@ func TestReplayLookupFindsTheRowTheInsertConflictedWith(t *testing.T) {
 	ctx, harness, _, enrolmentID := statusEngine(t)
 	report := []byte(`{"Errors":[],"StatusItems":{}}`)
 	query := mdmdb.New(harness.ApplicationPool())
-	id, err := query.InsertMDMDeclarationStatusReport(ctx, mdmdb.InsertMDMDeclarationStatusReportParams{ID: pgUUID(uuid.New()), EnrolmentID: pgUUID(enrolmentID), Report: report})
+	id, err := query.InsertMDMDeclarationStatusReport(ctx, mdmdb.InsertMDMDeclarationStatusReportParams{ID: pgconv.ZeroToNullUUID(uuid.New()), EnrolmentID: pgconv.ZeroToNullUUID(enrolmentID), Report: report})
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := query.GetMDMDeclarationStatusReportIDByDigest(ctx, mdmdb.GetMDMDeclarationStatusReportIDByDigestParams{EnrolmentID: pgUUID(enrolmentID), Report: []byte(`{ "StatusItems": {}, "Errors": [] }`)})
+	got, err := query.GetMDMDeclarationStatusReportIDByDigest(ctx, mdmdb.GetMDMDeclarationStatusReportIDByDigestParams{EnrolmentID: pgconv.ZeroToNullUUID(enrolmentID), Report: []byte(`{ "StatusItems": {}, "Errors": [] }`)})
 	if err != nil || got != id {
 		t.Fatalf("lookup=%#v insert=%#v err=%v", got, id, err)
 	}
-	if _, err := query.InsertMDMDeclarationStatusReport(ctx, mdmdb.InsertMDMDeclarationStatusReportParams{ID: pgUUID(uuid.New()), EnrolmentID: pgUUID(enrolmentID), Report: []byte(`{ "StatusItems": {}, "Errors": [] }`)}); !errors.Is(err, pgx.ErrNoRows) {
+	if _, err := query.InsertMDMDeclarationStatusReport(ctx, mdmdb.InsertMDMDeclarationStatusReportParams{ID: pgconv.ZeroToNullUUID(uuid.New()), EnrolmentID: pgconv.ZeroToNullUUID(enrolmentID), Report: []byte(`{ "StatusItems": {}, "Errors": [] }`)}); !errors.Is(err, pgx.ErrNoRows) {
 		t.Fatalf("second insert err=%v, want pgx.ErrNoRows", err)
 	}
 }
