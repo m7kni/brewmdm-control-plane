@@ -13,6 +13,45 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 )
 
+func TestChecklistRechecksAdministrativeAssignments(t *testing.T) {
+	ctx := t.Context()
+	source, err := dbschema.Source()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := testdb.StartWithSchema(t, source).ApplicationPool()
+	actor := uuid.New()
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id) VALUES ($1) RETURNING id)
+INSERT INTO access_assignments(user_id,role,limited) SELECT id,'operator',false FROM person`, actor); err != nil {
+		t.Fatal(err)
+	}
+	service := NewService(pool, audit.NewPostgresAppender())
+	session := auth.Session{UserID: actor.String(), Scope: authz.GeneralSession}
+	denied := func() {
+		t.Helper()
+		if _, err := service.Read(ctx, session); !errors.Is(err, ErrForbidden) {
+			t.Fatalf("read without administrative authority: %v", err)
+		}
+		if err := service.Dismiss(ctx, session); !errors.Is(err, ErrForbidden) {
+			t.Fatalf("dismiss without administrative authority: %v", err)
+		}
+	}
+	denied()
+	if _, err := pool.Exec(ctx, `INSERT INTO access_assignments(user_id,role,role_source,limited) VALUES($1,'admin','local',false)`, actor); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Dismiss(ctx, session); err != nil {
+		t.Fatal(err)
+	}
+	if view, err := service.Read(ctx, session); err != nil || !view.Dismissed {
+		t.Fatalf("Admin checklist: %+v, %v", view, err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE users SET state='disabled',disabled_at=clock_timestamp() WHERE id=$1`, actor); err != nil {
+		t.Fatal(err)
+	}
+	denied()
+}
+
 func TestChecklistReadsRealStateAndDismissesAtomicallyWithAudit(t *testing.T) {
 	ctx := context.Background()
 	source, err := dbschema.Source()

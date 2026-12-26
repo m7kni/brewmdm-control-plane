@@ -76,7 +76,7 @@ func (service *PostgresAdmission) Get(ctx context.Context, session auth.Session)
 	return policy, err
 }
 
-// Set changes the policy for an elevated structural Owner. The policy row is
+// Set changes the policy for a freshly confirmed Owner or Admin. The policy row is
 // locked under the one outer authority lock, before the actor's own rows, so a
 // concurrent sign-in (which share-locks it) and a competing writer serialise.
 // A stale revision is a conflict and writes nothing.
@@ -89,7 +89,7 @@ func (service *PostgresAdmission) Set(ctx context.Context, session auth.Session,
 	}
 	actorID, actorErr := canonicalid.Read(session.UserID)
 	sessionID, sessionErr := canonicalid.Read(session.ID)
-	if actorErr != nil || sessionErr != nil || session.Scope != auth.GeneralSession || session.AgentGrant != nil {
+	if actorErr != nil || sessionErr != nil || session.Scope != auth.GeneralSession || session.AgentGrant != nil || session.ReadGrant != nil {
 		return AdmissionPolicy{}, ErrHTTPForbidden
 	}
 	var next AdmissionPolicy
@@ -116,7 +116,7 @@ func (service *PostgresAdmission) Set(ctx context.Context, session auth.Session,
 			Key: "oidc.admission.set",
 			AnyOf: []auth.Requirement{{
 				All:        []authz.Capability{authz.AccessMutate},
-				Presets:    []authz.Role{authz.Owner},
+				Presets:    authz.AdministrativePresets(),
 				PersonOnly: true,
 			}},
 		})

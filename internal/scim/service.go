@@ -140,7 +140,7 @@ func requireActiveCredential(ctx context.Context, tx pgx.Tx, actor Actor) (uuid.
 	return connectionID, issuer, nil
 }
 
-// RotateBearer issues a replacement credential only for a fresh native Owner session.
+// RotateBearer issues a replacement credential only for a freshly confirmed Owner or Admin.
 func (service *Service) RotateBearer(ctx context.Context, session auth.Session) (string, error) {
 	if service == nil || service.pool == nil || !validMutationSession(session) || session.AgentGrant != nil || session.ReadGrant != nil {
 		return "", ErrInvalidRequest
@@ -161,7 +161,11 @@ func (service *Service) RotateBearer(ctx context.Context, session auth.Session) 
 	if connectionErr != nil && !errors.Is(connectionErr, ErrNotFound) {
 		return "", ErrUnavailable
 	}
-	if err := authorizeIdentityManage(ctx, tx, uuid.MustParse(session.UserID), uuid.MustParse(session.ID)); err != nil {
+	now, err := store.DatabaseNow(ctx, tx)
+	if err != nil {
+		return "", ErrUnavailable
+	}
+	if err := authorizeIdentityManage(ctx, tx, session, now); err != nil {
 		return "", err
 	}
 	if connectionErr != nil {
@@ -172,7 +176,6 @@ func (service *Service) RotateBearer(ctx context.Context, session auth.Session) 
 		return "", ErrUnavailable
 	}
 	digest := tokenDigest(raw)
-	now := time.Now().UTC()
 	id := uuid.NewString()
 	if _, err := tx.Exec(ctx, `UPDATE scim_bearer_credentials SET state='retired',retired_at=$1 WHERE state='active'`, now); err != nil {
 		return "", ErrUnavailable
@@ -209,7 +212,7 @@ func (service *Service) VerifyBearer(ctx context.Context, presentation string) (
 	return actor, true
 }
 
-// SetGroupMapping changes the mapping and affected user roles under the Owner's authority.
+// SetGroupMapping changes the mapping and adopts affected users under the actor's live authority.
 func (service *Service) SetGroupMapping(ctx context.Context, session auth.Session, externalGroupID string, choice GroupMappingChoice, expectedVersion string) error {
 	actorID, _, identityErr := auth.OperationIdentity(session)
 	if service == nil || service.pool == nil || identityErr != nil || session.ReadGrant != nil || strings.TrimSpace(externalGroupID) == "" {
@@ -251,10 +254,8 @@ func (service *Service) SetGroupMapping(ctx context.Context, session auth.Sessio
 	if err != nil {
 		return ErrUnavailable
 	}
-	if err := auth.RequireActorCapability(ctx, tx, session, now, authz.IdentityManage, auth.StepUp); errors.Is(err, auth.ErrSessionUnavailable) {
-		return ErrForbidden
-	} else if err != nil {
-		return ErrUnavailable
+	if err := authorizeIdentityManage(ctx, tx, session, now); err != nil {
+		return err
 	}
 	preview, current, err := mappingPreview(ctx, tx, connectionID, externalGroupID, choice, true)
 	if err != nil {
@@ -337,12 +338,18 @@ func validMutationSession(session auth.Session) bool {
 	return session.Scope == auth.GeneralSession && validUUID(session.UserID) && validUUID(session.ID)
 }
 
-func authorizeIdentityManage(ctx context.Context, tx pgx.Tx, userID, sessionID uuid.UUID) error {
-	now, err := store.DatabaseNow(ctx, tx)
-	if err != nil {
-		return ErrUnavailable
+func authorizeIdentityManage(ctx context.Context, tx pgx.Tx, session auth.Session, now time.Time) error {
+	userID, sessionID, err := auth.OperationIdentity(session)
+	if err != nil || session.ReadGrant != nil {
+		return ErrForbidden
 	}
-	if err := auth.RequireFreshSessionCapability(ctx, tx, userID, sessionID, now, authz.IdentityManage); errors.Is(err, auth.ErrSessionUnavailable) {
+	if session.AgentGrant != nil {
+		// Only mappings admit automation. The grant rechecks the administrative issuer.
+		err = auth.RequireActorCapability(ctx, tx, session, now, authz.IdentityManage, auth.StepUp)
+	} else {
+		err = auth.RequireFleetAdministrativeCapability(ctx, tx, userID, sessionID, now, true, authz.IdentityManage)
+	}
+	if errors.Is(err, auth.ErrSessionUnavailable) {
 		return ErrForbidden
 	} else if err != nil {
 		return ErrUnavailable

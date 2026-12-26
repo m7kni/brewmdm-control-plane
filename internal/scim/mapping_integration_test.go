@@ -119,6 +119,44 @@ func TestDirectoryAdoptionRechecksPendingRenamesAfterCompleteSet(t *testing.T) {
 	}
 }
 
+func TestDirectoryAdminAdoptsPeersButCannotChangeSelfOrOwners(t *testing.T) {
+	t.Parallel()
+	d := newDirectory(t)
+	d.mapping("managers", "admin")
+	d.mapping("readers", "auditor")
+	person := d.mustUpsert("directory-manager")
+	d.members("managers", person.ID)
+	d.members("readers", person.ID)
+	actor := d.userOf(person.ID)
+	d.wantRole(actor, "admin", "auditor")
+	admin := auth.Session{ID: d.session(actor).String(), UserID: actor.String(), Scope: auth.GeneralSession}
+	if err := setFleetMapping(d.ctx, d.svc, admin, "readers", RoleOperator); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("changed own secondary role: %v", err)
+	}
+	d.wantRole(actor, "admin", "auditor")
+	peer := d.signedInUser("peer", "admin", "local")
+	d.exec(`INSERT INTO access_assignments(user_id,role,role_source,limited) VALUES($1,'operator','local',false)`, peer)
+	member := d.mustUpsert("peer")
+	d.members("peers", member.ID)
+	if err := setFleetMapping(d.ctx, d.svc, admin, "peers", RoleAdmin); err != nil {
+		t.Fatal(err)
+	}
+	d.wantRole(peer, "admin")
+	if d.count(`SELECT count(*) FROM access_assignments WHERE user_id=$1 AND role='admin' AND NOT limited`, peer) != 1 {
+		t.Fatal("adopted Admin is not fleet-wide")
+	}
+	if err := setFleetMapping(d.ctx, d.svc, admin, "peers", "owner"); !errors.Is(err, ErrInvalidRole) {
+		t.Fatalf("Owner mapping: %v", err)
+	}
+	d.exec(`INSERT INTO access_assignments(user_id,role,role_source,limited) VALUES($1,'owner','local',false)`, peer)
+	if err := setFleetMapping(d.ctx, d.svc, admin, "peers", RoleOperator); !errors.Is(err, ErrLastOwner) {
+		t.Fatalf("changed member holding Owner as well as Admin: %v", err)
+	}
+	if d.count(`SELECT count(*) FROM access_assignments WHERE user_id=$1 AND role='owner'`, peer) != 1 {
+		t.Fatal("protected assignment lost")
+	}
+}
+
 func TestEmptyMappingWaitsForConcurrentRoleRetirement(t *testing.T) {
 	t.Parallel()
 	d := newDirectory(t)

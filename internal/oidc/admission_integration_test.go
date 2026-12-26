@@ -274,7 +274,7 @@ func (h *admissionHarness) callAdmission(router chi.Router, call admissionReques
 	return recorder
 }
 
-func TestAdmissionRoutesRequireAnElevatedOwnerAndARevision(t *testing.T) {
+func TestAdmissionRoutesRequireAnElevatedOwnerOrAdminAndARevision(t *testing.T) {
 	t.Parallel()
 	h := newAdmissionHarness(t)
 	router := h.admissionRoutes()
@@ -313,13 +313,23 @@ func TestAdmissionRoutesRequireAnElevatedOwnerAndARevision(t *testing.T) {
 	if recorder := h.callAdmission(router, admissionRequest{method: http.MethodGet, session: &operator}); recorder.Code != http.StatusForbidden {
 		t.Fatalf("a session without access.read reads the policy: %d", recorder.Code)
 	}
-	if recorder := h.callAdmission(router, admissionRequest{method: http.MethodPut, body: enable, session: &admin}); recorder.Code != http.StatusForbidden {
-		t.Fatalf("an Admin changes the policy: %d", recorder.Code)
+	for _, delegated := range []authpkg.Session{
+		{ID: admin.session.ID, UserID: admin.session.UserID, Scope: authpkg.GeneralSession, AgentGrant: &authpkg.AgentGrant{}},
+		{ID: admin.session.ID, UserID: admin.session.UserID, Scope: authpkg.GeneralSession, ReadGrant: &authpkg.ReadGrant{}},
+	} {
+		if _, err := h.admission.Set(h.ctx, delegated, AdmissionUpdate{ExpectedRevision: 1}); !errors.Is(err, ErrHTTPForbidden) {
+			t.Fatalf("delegated admission change: %v", err)
+		}
+		unchanged("delegated admission change")
+	}
+	agedAdmin := h.seedSession("admin", false)
+	if recorder := h.callAdmission(router, admissionRequest{method: http.MethodPut, body: enable, session: &agedAdmin}); recorder.Code != http.StatusForbidden {
+		t.Fatalf("Admin without fresh confirmation changes the policy: %d", recorder.Code)
 	}
 
 	for name, call := range map[string]admissionRequest{
 		"anonymous":        {method: http.MethodPut, body: enable},
-		"non-Owner":        {method: http.MethodPut, body: enable, session: &operator},
+		"operator":         {method: http.MethodPut, body: enable, session: &operator},
 		"aged proof":       {method: http.MethodPut, body: enable, session: &aged},
 		"foreign origin":   {method: http.MethodPut, body: enable, session: &owner, origin: "https://elsewhere.example.test"},
 		"no confirmation":  {method: http.MethodPut, body: `{"jitEnabled":true,"expectedRevision":1,"providerAssignmentRestricted":false}`, session: &owner},
@@ -330,7 +340,7 @@ func TestAdmissionRoutesRequireAnElevatedOwnerAndARevision(t *testing.T) {
 		"trailing content": {method: http.MethodPut, body: enable + `{}`, session: &owner},
 	} {
 		recorder := h.callAdmission(router, call)
-		want := map[string]int{"anonymous": 401, "non-Owner": 403, "aged proof": 403, "foreign origin": 400, "no confirmation": 400, "missing field": 400, "unknown field": 400, "zero revision": 400, "stale revision": 409, "trailing content": 400}[name]
+		want := map[string]int{"anonymous": 401, "operator": 403, "aged proof": 403, "foreign origin": 400, "no confirmation": 400, "missing field": 400, "unknown field": 400, "zero revision": 400, "stale revision": 409, "trailing content": 400}[name]
 		if recorder.Code != want {
 			t.Errorf("%s: PUT = %d %q, want %d", name, recorder.Code, recorder.Body.String(), want)
 		}
@@ -349,9 +359,13 @@ func TestAdmissionRoutesRequireAnElevatedOwnerAndARevision(t *testing.T) {
 	if replay := put(&owner, enable); replay.Code != http.StatusConflict {
 		t.Fatalf("replayed PUT = %d, want 409", replay.Code)
 	}
-	off := put(&owner, `{"jitEnabled":false,"expectedRevision":2,"providerAssignmentRestricted":false}`)
+	off := put(&admin, `{"jitEnabled":false,"expectedRevision":2,"providerAssignmentRestricted":false}`)
 	if off.Code != http.StatusOK || strings.TrimSpace(off.Body.String()) != `{"jitEnabled":false,"revision":3}` {
 		t.Fatalf("disable = %d %q", off.Code, off.Body.String())
+	}
+	if h.count(`SELECT count(*) FROM oidc_admission_policy WHERE NOT jit_enabled AND revision=3 AND updated_by_user_id=$1 AND updated_by_session_id=$2`, admin.session.UserID, admin.session.ID) != 1 ||
+		h.count(`SELECT count(*) FROM audit_events WHERE event_type='oidc.admission.changed' AND actor_user_id=$1 AND data='{"jitEnabled":false,"revision":3}'::jsonb`, admin.session.UserID) != 1 {
+		t.Fatal("Admin admission change lost its actor, session or audit fact")
 	}
 }
 

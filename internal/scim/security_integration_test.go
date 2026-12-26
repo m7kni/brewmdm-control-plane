@@ -154,7 +154,7 @@ func TestOwnerMappingIsStructurallyUnrepresentable(t *testing.T) {
 	}
 }
 
-func TestBearerRotationAndGroupMappingRequireFreshOwnerSession(t *testing.T) {
+func TestBearerRotationAndGroupMappingRequireFreshOwnerOrAdminSession(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	harness := scimHarness(t)
@@ -209,12 +209,35 @@ INSERT INTO access_assignments(user_id,role,limited) SELECT id,'admin',false FRO
 	if got := readState(t); got.mapping != RoleAdmin || got.memberRole != RoleAdmin {
 		t.Fatalf("fresh Owner's mapping did not change member role: %+v", got)
 	}
+	if err := setFleetMapping(ctx, service, admin, group, RoleAuditor); err != nil {
+		t.Fatal(err)
+	}
+	if got := readState(t); got.mapping != RoleAuditor || got.memberRole != RoleAuditor {
+		t.Fatalf("Admin did not remove mapped Admin: %+v", got)
+	}
+	if err := setFleetMapping(ctx, service, admin, group, RoleAdmin); err != nil {
+		t.Fatal(err)
+	}
+	if got := readState(t); got.mapping != RoleAdmin || got.memberRole != RoleAdmin {
+		t.Fatalf("Admin did not grant mapped Admin: %+v", got)
+	}
+	prior := bearer
+	bearer, err = service.RotateBearer(ctx, admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := service.VerifyBearer(ctx, prior); ok {
+		t.Fatal("Admin rotation left previous credential active")
+	}
+	if provisioner, ok = service.VerifyBearer(ctx, bearer); !ok {
+		t.Fatal("fresh Admin's bearer could not authenticate")
+	}
 	for _, tc := range []struct {
 		name, change string
 		session      auth.Session
 	}{
 		{"stale Owner", `fresh_at=clock_timestamp()-interval '2 hours'`, owner},
-		{"fresh Admin", "", admin},
+		{"stale Admin", `fresh_at=clock_timestamp()-interval '2 hours'`, admin},
 		{"Owner with no provider identity", "", unsigned},
 		{"expired Owner", `fresh_at=clock_timestamp(),idle_expires_at=clock_timestamp()-interval '1 second'`, owner},
 		// The previously accepted session is revoked before the write begins.
@@ -303,7 +326,11 @@ func TestBearerRotationAndGroupMappingUnderOIDCSessionAuthority(t *testing.T) {
 		t.Fatalf("mapped member role = %q, %v", role, err)
 	}
 	exec(`UPDATE access_assignments SET role='admin' WHERE user_id=$1`, actor)
-	refused("OIDC Admin", false)
+	exec(`UPDATE sessions SET fresh_at=clock_timestamp()-interval '30 minutes' WHERE user_id=$1`, actor)
+	refused("aged OIDC Admin", true)
+	exec(`UPDATE sessions SET fresh_at=clock_timestamp() WHERE user_id=$1`, actor)
+	exec(`UPDATE access_assignments SET role='operator' WHERE user_id=$1`, actor)
+	refused("OIDC Operator", false)
 }
 
 func TestSCIMMappingPreservesMappingTokenAndUserLockOrder(t *testing.T) {
