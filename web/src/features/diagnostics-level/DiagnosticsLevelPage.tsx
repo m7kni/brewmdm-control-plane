@@ -127,6 +127,7 @@ export function DiagnosticsLevelPage() {
   const [hasLoadedAdditionalOverrides, setHasLoadedAdditionalOverrides] =
     useState(false)
   const [loading, setLoading] = useState(mayReadFleet)
+  const effectiveLoading = mayReadFleet && loading
   const [params, setParams] = useSearchParams()
   const query = params.get('overrideSearch') ?? ''
   const [queryDraft, writeQuery] = useAddressDraft(query)
@@ -210,10 +211,7 @@ export function DiagnosticsLevelPage() {
   }, [api])
 
   useEffect(() => {
-    if (!mayReadFleet) {
-      setLoading(false)
-      return
-    }
+    if (!mayReadFleet) return
     const frame = window.requestAnimationFrame(() => void load())
     return () => window.cancelAnimationFrame(frame)
   }, [load, mayReadFleet])
@@ -227,7 +225,7 @@ export function DiagnosticsLevelPage() {
   async function loadMore() {
     if (
       busy ||
-      loading ||
+      effectiveLoading ||
       (!overrides.nextGroupCursor && !overrides.nextDeviceCursor)
     )
       return
@@ -403,7 +401,7 @@ export function DiagnosticsLevelPage() {
             <Button
               variant="secondary"
               icon="refresh"
-              disabled={loading || busy}
+              disabled={effectiveLoading || busy}
               onClick={() => void refreshDiagnostics()}
             >
               Refresh diagnostics
@@ -411,7 +409,9 @@ export function DiagnosticsLevelPage() {
             {mayManageScoped ? (
               <Button
                 icon="plus"
-                disabled={busy || (mayReadFleet && (loading || fleet === null))}
+                disabled={
+                  busy || (mayReadFleet && (effectiveLoading || fleet === null))
+                }
                 onClick={() => setFormOpen(true)}
               >
                 Set diagnostics levels
@@ -445,7 +445,7 @@ export function DiagnosticsLevelPage() {
               <DiagnosticsOverridesTable
                 overrides={overrides}
                 ready={fleet !== null}
-                loading={loading}
+                loading={effectiveLoading}
                 editable={mayManageScoped}
                 search={query}
                 scopeFilter={scopeFilter}
@@ -473,7 +473,7 @@ export function DiagnosticsLevelPage() {
                   </p>
                   <Button
                     variant="secondary"
-                    disabled={busy || loading}
+                    disabled={busy || effectiveLoading}
                     onClick={() => void loadMore()}
                   >
                     Load more overrides
@@ -524,7 +524,7 @@ export function DiagnosticsLevelPage() {
               />
             ) : (
               <p>
-                {loading
+                {effectiveLoading
                   ? 'Loading fleet levels.'
                   : 'Fleet levels are unavailable.'}
               </p>
@@ -544,7 +544,8 @@ export function DiagnosticsLevelPage() {
               submitLabel="Review and set"
               busy={busy}
               submitDisabled={
-                effectiveScope === 'fleet' && (loading || fleet === null)
+                effectiveScope === 'fleet' &&
+                (effectiveLoading || fleet === null)
               }
               error={dialogError === '' ? undefined : dialogError}
               onClose={() => {

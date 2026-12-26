@@ -551,11 +551,13 @@ export function PackageDeliverySection({
             </Button>
           </>
         )}
-        {hasCapability('operations.create') ? (
+        {hasCapability('operations.create') || canManageSoftware ? (
           <CatalogueInstallForm
             api={catalogue}
             busy={busy}
-            onReview={reviewCatalogue}
+            onReview={
+              hasCapability('operations.create') ? reviewCatalogue : undefined
+            }
             onUninstall={canManageSoftware ? reviewUninstall : undefined}
           />
         ) : null}
