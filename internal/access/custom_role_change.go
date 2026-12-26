@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -113,6 +114,10 @@ func (service *Service) changeToCustomRole(ctx context.Context, tx pgx.Tx, sessi
 			return ErrConflict
 		}
 	}
+	return service.applyLocalCustomRoleTx(ctx, tx, actorID, subjectID, currentRole, roleID, agent, now)
+}
+
+func (service *Service) applyLocalCustomRoleTx(ctx context.Context, tx pgx.Tx, actorID, subjectID uuid.UUID, currentRole authz.Role, roleID uuid.UUID, agent bool, now time.Time) error {
 	event, _, err := service.roleEditEvidence(ctx, tx, actorID, subjectID, authz.Custom, roleID, false)
 	if err != nil {
 		return err
