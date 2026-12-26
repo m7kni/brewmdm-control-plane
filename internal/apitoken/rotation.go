@@ -29,7 +29,7 @@ func (service *Service) Rotate(ctx context.Context, session auth.Session, tokenI
 	if service == nil || service.pool == nil {
 		return Rotation{}, ErrUnavailable
 	}
-	if session.ReadGrant != nil {
+	if session.ReadGrant != nil || session.SelectedGrant != nil {
 		return Rotation{}, ErrForbidden
 	}
 	id, err := canonicalid.Read(tokenID)
@@ -62,11 +62,15 @@ func (service *Service) Rotate(ctx context.Context, session auth.Session, tokenI
 	if createdBy != issuer {
 		return Rotation{}, ErrForbidden
 	}
-	scopes, err := tokenScopesForID(ctx, tx, id, false)
+	terms, err := readTerms(ctx, tx, id, false)
+	if errors.Is(err, ErrForbidden) {
+		return Rotation{}, ErrNotRotatable
+	}
 	if err != nil {
 		return Rotation{}, ErrUnavailable
 	}
-	by, err := service.authorizeMint(ctx, tx, session, scopes, id)
+	scopes := terms.scopes
+	by, err := service.authorizeMint(ctx, tx, session, terms, id)
 	if err != nil {
 		return Rotation{}, err
 	}
@@ -104,7 +108,7 @@ func (service *Service) Rotate(ctx context.Context, session auth.Session, tokenI
 		}
 	}
 
-	minted, err := service.mintInTx(ctx, tx, by, MintInput{Name: name, Scopes: scopes, ExpiresAt: by.notAfter, PreauthorizationGrant: grant})
+	minted, err := service.mintInTx(ctx, tx, by, MintInput{Name: name, Scopes: scopes, Actions: terms.actions, Scope: terms.scope, ExpiresAt: by.notAfter, PreauthorizationGrant: grant})
 	if err != nil {
 		return Rotation{}, err
 	}
@@ -115,7 +119,7 @@ func (service *Service) Rotate(ctx context.Context, session auth.Session, tokenI
 	if _, err := tx.Exec(ctx, `UPDATE api_tokens SET expires_at=$2 WHERE id=$1`, id, previousExpiresAt); err != nil {
 		return Rotation{}, ErrUnavailable
 	}
-	if err := by.appendAudit(ctx, tx, "rotate", id, scopes); err != nil {
+	if err := by.appendAudit(ctx, tx, "rotate", id, terms.evidence()); err != nil {
 		return Rotation{}, ErrUnavailable
 	}
 	if tx.Commit(ctx) != nil {
