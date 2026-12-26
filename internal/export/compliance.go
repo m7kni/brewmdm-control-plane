@@ -164,30 +164,45 @@ func resolveExportModelScope(ctx context.Context, tx pgx.Tx, userID string, mode
 	return scopeForPrincipalModel(ctx, tx, principal, model)
 }
 
+// Both history and individual downloads use this predicate over job j and
+// model scope s. Only treat an endpoint as an erasure reference when the
+// same export contains its verified enrolment. Count compliance subjects,
+// not references: incomplete legacy indexes and broken pairs fail closed.
+const exportJobVisibleSQL = `CASE
+	WHEN NOT s.restricted THEN true
+	WHEN j.row_count = 0 THEN j.created_by_user_id = s.person
+	WHEN j.model = 'compliance-posture-devices' THEN (
+		SELECT count(*) = j.row_count AND bool_and(CASE
+			WHEN e.id IS NOT NULL THEN public.access_enrolment(s.person,s.qualified,false,NULL::uuid[],d.device_id)
+			ELSE public.access_endpoint(s.person,s.qualified,false,NULL::uuid[],d.device_id)
+		END)
+		FROM materialized_export_devices d
+		LEFT JOIN mdm_enrolments e ON e.id = d.device_id
+		WHERE d.export_id = j.id AND NOT EXISTS (
+			SELECT FROM mdm_agent_device_correlations c
+			JOIN mdm_enrolments linked ON linked.device_channel_id = c.device_channel_id
+			JOIN materialized_export_devices subject ON subject.export_id = d.export_id AND subject.device_id = linked.id
+			WHERE c.agent_device_id = d.device_id AND c.status = 'verified'
+		)
+	)
+	ELSE (
+		SELECT count(*) > 0 AND bool_and(
+			public.access_endpoint(s.person,s.qualified,false,NULL::uuid[],d.device_id)
+			OR (j.model = 'vulnerability-findings' AND public.access_enrolment(s.person,s.qualified,false,NULL::uuid[],d.device_id))
+		)
+		FROM materialized_export_devices d WHERE d.export_id = j.id
+	)
+END`
+
 func exportJobAdmitted(ctx context.Context, tx pgx.Tx, exportID, createdBy uuid.UUID, model Model, rowCount int64, scope exportScope) (bool, error) {
 	if !scope.restricted {
 		return true, nil
 	}
-	if rowCount == 0 {
-		return createdBy == scope.userID, nil
-	}
-	// Older compliance snapshots omitted MDM-only devices from the index.
-	// Require one distinct recorded identity per compliance row before sharing.
-	minimum := int64(1)
-	if model == CompliancePostureDevices {
-		minimum = rowCount
-	}
 	var admitted bool
-	err := tx.QueryRow(ctx, `SELECT
-		(SELECT count(*) FROM materialized_export_devices d WHERE d.export_id = $1) >= $4
-		AND NOT EXISTS (
-			SELECT 1 FROM materialized_export_devices d
-			WHERE d.export_id = $1
-			  AND NOT (
-				public.access_endpoint($2::uuid, $3::uuid[], false, NULL::uuid[], d.device_id)
-				OR public.access_enrolment($2::uuid, $3::uuid[], false, NULL::uuid[], d.device_id)
-			  )
-		)`, exportID, scope.userID, scope.qualified, minimum).Scan(&admitted)
+	err := tx.QueryRow(ctx, `SELECT `+exportJobVisibleSQL+`
+		FROM (VALUES ($1::uuid,$2::uuid,$3::text,$4::bigint)) j(id,created_by_user_id,model,row_count)
+		CROSS JOIN (VALUES (true,$5::uuid,$6::uuid[])) s(restricted,person,qualified)`,
+		exportID, createdBy, model, rowCount, scope.userID, scope.qualified).Scan(&admitted)
 	return admitted, err
 }
 

@@ -288,81 +288,38 @@ func (service *Service) List(ctx context.Context) ([]HistoryItem, error) {
 		if err != nil && (delegated || !errors.Is(err, auth.ErrSessionUnavailable)) {
 			return err
 		}
-		visible := false
-		if hasSession && err == nil {
-			if _, compErr := scopeForPrincipalModel(ctx, tx, principal, CompliancePostureDevices); compErr == nil {
-				visible = true
-			} else if !errors.Is(compErr, auth.ErrSessionUnavailable) {
-				return compErr
-			}
+		if devicescope.Narrowed(ctx) && (!hasSession || err != nil) {
+			return auth.ErrSessionUnavailable
 		}
-		all, listErr := listJobs(ctx, tx, visible)
-		if listErr != nil {
-			return listErr
-		}
-		if !hasSession || err != nil {
-			if devicescope.Narrowed(ctx) {
-				return auth.ErrSessionUnavailable
-			}
-			items = all
-			return nil
-		}
-		// Preserve legacy direct-service calls (not narrowed by the HTTP route
-		// boundary) when fleet.read is absent: compliance jobs are already
-		// hidden above while HTTP callers enforce fleet.read before List.
-		if !devicescope.Narrowed(ctx) {
-			if _, fleetErr := auth.QualifyForList(ctx, tx, auth.Actor{Principal: principal}, auth.OperationFor("export.list", authz.FleetRead)); errors.Is(fleetErr, auth.ErrSessionUnavailable) {
-				items = all
-				return nil
-			} else if fleetErr != nil {
+		// Legacy direct-service readers can see ordinary jobs without a
+		// session. HTTP callers must first pass the fleet.read boundary.
+		legacy := !hasSession || err != nil
+		if !legacy && !devicescope.Narrowed(ctx) {
+			_, fleetErr := auth.QualifyForList(ctx, tx, auth.Actor{Principal: principal}, auth.OperationFor("export.list", authz.FleetRead))
+			if fleetErr != nil && !errors.Is(fleetErr, auth.ErrSessionUnavailable) {
 				return fleetErr
 			}
+			legacy = fleetErr != nil
 		}
-		type modelAccess struct {
-			allowed bool
-			scope   exportScope
-		}
-		checked := make(map[Model]modelAccess)
-		filtered := make([]HistoryItem, 0, len(all))
-		for _, item := range all {
-			access, ok := checked[item.Model]
-			if !ok {
-				scope, scopeErr := scopeForPrincipalModel(ctx, tx, principal, item.Model)
-				if scopeErr != nil {
-					if errors.Is(scopeErr, auth.ErrSessionUnavailable) {
-						access = modelAccess{allowed: false}
-					} else {
-						return scopeErr
-					}
-				} else {
-					access = modelAccess{allowed: true, scope: scope}
+		scopes := make([]historyScope, 0, len(modelColumns))
+		for _, model := range slices.Sorted(maps.Keys(modelColumns)) {
+			if legacy {
+				if model != CompliancePostureDevices {
+					scopes = append(scopes, historyScope{Model: model})
 				}
-				checked[item.Model] = access
-			}
-			if !access.allowed {
 				continue
 			}
-			if access.scope.restricted {
-				exportID, err := uuid.Parse(item.ID)
-				if err != nil {
-					return ErrUnavailable
-				}
-				createdBy, err := uuid.Parse(item.RequesterUserID)
-				if err != nil {
-					return ErrUnavailable
-				}
-				admitted, err := exportJobAdmitted(ctx, tx, exportID, createdBy, item.Model, item.RowCount, access.scope)
-				if err != nil {
-					return err
-				}
-				if !admitted {
-					continue
-				}
+			scope, scopeErr := scopeForPrincipalModel(ctx, tx, principal, model)
+			if errors.Is(scopeErr, auth.ErrSessionUnavailable) {
+				continue
 			}
-			filtered = append(filtered, item)
+			if scopeErr != nil {
+				return scopeErr
+			}
+			scopes = append(scopes, historyScope{model, scope.restricted, scope.userID, scope.qualified})
 		}
-		items = filtered
-		return nil
+		items, err = listJobs(ctx, tx, scopes)
+		return err
 	})
 	if err != nil {
 		return nil, err
@@ -370,11 +327,26 @@ func (service *Service) List(ctx context.Context) ([]HistoryItem, error) {
 	return items, nil
 }
 
-func listJobs(ctx context.Context, reader jobReader, complianceVisible bool) ([]HistoryItem, error) {
-	rows, err := reader.Query(ctx, `SELECT id::text, created_by_user_id::text, model, row_count,
-		CASE WHEN expires_at > clock_timestamp() THEN 'available' ELSE 'expired' END, created_at, expires_at
-		FROM materialized_export_jobs WHERE ($1::boolean OR model <> $2)
-		ORDER BY created_at DESC, id DESC LIMIT 100`, complianceVisible, CompliancePostureDevices)
+// A model's qualifying assignments can differ from those for another model.
+// Pass each set once, so visibility precedes the limit without per-job queries.
+type historyScope struct {
+	Model      Model       `json:"model"`
+	Restricted bool        `json:"restricted"`
+	Person     uuid.UUID   `json:"person"`
+	Qualified  []uuid.UUID `json:"qualified"`
+}
+
+func listJobs(ctx context.Context, reader jobReader, scopes []historyScope) ([]HistoryItem, error) {
+	permissions, err := json.Marshal(scopes)
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	rows, err := reader.Query(ctx, `SELECT j.id::text, j.created_by_user_id::text, j.model, j.row_count,
+		CASE WHEN j.expires_at > clock_timestamp() THEN 'available' ELSE 'expired' END, j.created_at, j.expires_at
+		FROM materialized_export_jobs j
+		JOIN jsonb_to_recordset($1::jsonb) AS s(model text, restricted boolean, person uuid, qualified uuid[]) ON s.model=j.model
+		WHERE `+exportJobVisibleSQL+`
+		ORDER BY j.created_at DESC, j.id DESC LIMIT 100`, permissions)
 	if err != nil {
 		return nil, ErrUnavailable
 	}
@@ -559,23 +531,21 @@ func (devices *exportDevices) add(ctx context.Context, tx pgx.Tx, model Model, r
 	if devices.member == "" {
 		return nil
 	}
-	value, exists := row[devices.member]
-	// An MDM-only compliance row has no agent device; track its enrolment ID so
-	// download scope rechecks cover MDM-only rows too.
-	if exists && value == nil && model == CompliancePostureDevices {
-		enrolmentText, _ := row["enrolmentId"].(string)
-		if enrolmentText == "" {
-			return ErrUnavailable
+	value := row[devices.member]
+	// The enrolment is the subject of an MDM compliance row. Also retain
+	// its agent ID so erasing the endpoint still removes the artifact.
+	if model == CompliancePostureDevices {
+		if enrolment, _ := row["enrolmentId"].(string); enrolment != "" {
+			if value != nil {
+				endpoint, _ := value.(string)
+				id, err := uuid.Parse(endpoint)
+				if err != nil {
+					return ErrUnavailable
+				}
+				devices.pending[id] = true
+			}
+			value = enrolment
 		}
-		id, err := uuid.Parse(enrolmentText)
-		if err != nil {
-			return ErrUnavailable
-		}
-		devices.pending[id] = true
-		if len(devices.pending) < exportCursorRows {
-			return nil
-		}
-		return devices.flush(ctx, tx)
 	}
 	text, _ := value.(string)
 	id, err := uuid.Parse(text)
