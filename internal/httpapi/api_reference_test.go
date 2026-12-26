@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 )
 
 var updateAPIReference = flag.Bool("update-api-reference", false, "rewrite docs/api/reference")
@@ -171,9 +173,18 @@ func renderAPIReferenceOperation(page *strings.Builder, document, agent map[stri
 		}
 	}
 	var facts []string
-	if capability, ok := agent[operation.method+" "+operation.path].(string); ok {
+	key := operation.method + " " + operation.path
+	if capability, ok := agent[key].(string); ok {
 		if capability == "" {
-			facts = append(facts, "Agent credential: any Owner credential.")
+			// The empty capability does not distinguish structural presets.
+			presets := "Owner"
+			for _, clause := range buildRouteOperation(key, routeAuthorityManifest[key]).AnyOf {
+				if !clause.PersonOnly && slices.Contains(clause.Presets, authz.Admin) {
+					presets = "Owner or Admin"
+					break
+				}
+			}
+			facts = append(facts, "Agent credential: any "+presets+" credential.")
 		} else {
 			facts = append(facts, "Agent credential: `"+capability+"`.")
 		}
