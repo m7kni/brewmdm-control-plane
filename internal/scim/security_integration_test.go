@@ -784,30 +784,40 @@ func TestConcurrentFirstProvisioningConverges(t *testing.T) {
 	if _, err := witness.Exec(ctx, `SELECT id FROM oidc_identities WHERE id=$1 FOR UPDATE`, oidcIdentityID); err != nil {
 		t.Fatalf("witness lock OIDC identity: %v", err)
 	}
-	results := make(chan error, 2)
+	type result struct {
+		id  string
+		err error
+	}
+	results := make(chan result, 2)
 	for range 2 {
 		go func() {
-			_, err := service.UpsertUser(ctx, Actor{CredentialID: actor.String()}, User{ExternalID: "first-subject", UserName: "first@example.test", Active: true})
-			results <- err
+			saved, err := service.UpsertUser(ctx, Actor{CredentialID: actor.String()}, User{ExternalID: "first-subject", UserName: "first@example.test", Active: true})
+			results <- result{saved.ID, err}
 		}()
 	}
 	waitForLockWaiters(ctx, t, harness, "oidc_identities", 2)
 	if err := witness.Rollback(ctx); err != nil {
 		t.Fatalf("release provisioning witness: %v", err)
 	}
-	for range 2 {
+	var ids [2]string
+	for i := range ids {
 		select {
-		case err := <-results:
-			if err != nil {
-				t.Errorf("concurrent first provisioning: %v", err)
+		case got := <-results:
+			if got.err != nil {
+				t.Errorf("concurrent first provisioning: %v", got.err)
 			}
+			ids[i] = got.id
 		case <-time.After(10 * time.Second):
 			t.Fatal("concurrent first provisioning did not complete")
 		}
 	}
 	var identities int
-	if err := harness.ApplicationPool().QueryRow(ctx, `SELECT count(*) FROM scim_identities WHERE external_id='first-subject'`).Scan(&identities); err != nil || identities != 1 {
+	var persisted string
+	if err := harness.ApplicationPool().QueryRow(ctx, `SELECT count(*) OVER (), id::text FROM scim_identities WHERE external_id='first-subject'`).Scan(&identities, &persisted); err != nil || identities != 1 {
 		t.Fatalf("SCIM identities=%d err=%v, want exactly one", identities, err)
+	}
+	if ids[0] != persisted || ids[1] != persisted {
+		t.Fatalf("upserts returned %v, want both to return %s", ids, persisted)
 	}
 }
 
