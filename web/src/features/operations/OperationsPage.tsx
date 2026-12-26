@@ -118,12 +118,12 @@ export function OperationsPage() {
 }
 
 function OperationLists() {
-  const { hasCapability } = useCapabilities()
+  const { hasCapability, deviceGroupScoped } = useCapabilities()
   const api = useMemo(() => createOperationsApiClient(), [])
   const adminApi = useMemo(() => createOwnerApiClient(), [])
   const mayRead = hasCapability('operations.read')
   const mayCreate = hasCapability('operations.create')
-  const mayAddTap = hasCapability('software.manage')
+  const mayAddTap = hasCapability('software.manage') && !deviceGroupScoped
   const mayCancel = hasCapability('operations.cancel')
   const [parameters, setParameters] = useSearchParams()
   const queryKey = operationListQueryKey(parameters)

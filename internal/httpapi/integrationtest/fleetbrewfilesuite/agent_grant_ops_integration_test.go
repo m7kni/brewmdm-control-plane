@@ -483,7 +483,7 @@ func TestOpsAgentGrantDelegatesHomebrewOperationWrites(t *testing.T) {
 		_, err := scheduleService.Cancel(c, s, id, "recheck-"+uuid.NewString())
 		return err
 	})
-	add("tap operation", "POST /api/v1/tap-operations", authz.OperationsCreate, tap.ErrForbidden, func(c context.Context, s auth.Session, _ bool) error {
+	add("tap operation", "POST /api/v1/tap-operations", authz.SoftwareManage, tap.ErrForbidden, func(c context.Context, s auth.Session, _ bool) error {
 		_, err := tapService.Create(c, tap.AuthorInput{OwnerUserID: s.UserID, Agent: &s, IdempotencyDigest: digest(), RequestFingerprint: digest(),
 			TapName: "example/tools", GitRemoteURL: "https://github.com/example/homebrew-tools", TargetEndpointIDs: []string{newEndpoint(false)}})
 		return err

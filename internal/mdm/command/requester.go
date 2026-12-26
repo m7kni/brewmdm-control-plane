@@ -6,10 +6,11 @@ import (
 )
 
 type deliveryAccess struct {
-	authority *string
-	delegated bool
-	inScope   bool
-	person    *auth.DeliveryPrincipal
+	authority  *string
+	delegated  bool
+	inScope    bool
+	restricted bool
+	person     *auth.DeliveryPrincipal
 }
 
 func (a deliveryAccess) allowed() bool {
@@ -37,7 +38,7 @@ func (a deliveryAccess) allowed() bool {
 	case string(authz.OperationsCreate):
 		return a.person.Has(authz.OperationsCreate)
 	case string(authz.SoftwareManage):
-		return a.person.Has(authz.SoftwareManage)
+		return a.person.HasFleetWide(authz.SoftwareManage, a.restricted)
 	case string(authz.DeviceSecretsReveal):
 		return a.person.Has(authz.DeviceSecretsReveal)
 	default:

@@ -30,6 +30,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	brewcrypto "github.com/m7kni/brewmdm-control-plane/internal/crypto"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	mdmcommand "github.com/m7kni/brewmdm-control-plane/internal/mdm/command"
 	"github.com/m7kni/brewmdm-control-plane/internal/runtimesettings"
@@ -124,9 +125,10 @@ func requireOwner(ctx context.Context, tx pgx.Tx, actor, sessionID uuid.UUID) er
 	return nil
 }
 
-// requirePasswordAuthority rechecks the password capability in the transaction.
-// Browsers need fresh proof; agents need the explicit Device secrets grant.
-func requirePasswordAuthority(ctx context.Context, tx pgx.Tx, actor, sessionID uuid.UUID) error {
+// requirePasswordAuthority rechecks the password capability and enrolment scope
+// in the transaction. Browsers need fresh proof; agents need the explicit
+// Device secrets grant.
+func requirePasswordAuthority(ctx context.Context, tx pgx.Tx, actor, sessionID, enrolment uuid.UUID) error {
 	var err error
 	if sessionID == uuid.Nil {
 		err = auth.RequireAgentOperation(ctx, tx, actor, PasswordCapability, true)
@@ -135,7 +137,7 @@ func requirePasswordAuthority(ctx context.Context, tx pgx.Tx, actor, sessionID u
 		if clockErr != nil {
 			return clockErr
 		}
-		err = auth.RequireFreshSessionCapability(ctx, tx, actor, sessionID, now, PasswordCapability)
+		err = auth.RequireTargetedSessionCapability(ctx, tx, actor, sessionID, now, PasswordCapability, true, devicescope.Target{Kind: devicescope.TargetEnrolment, ID: enrolment})
 	}
 	if errors.Is(err, auth.ErrSessionUnavailable) {
 		return ErrForbidden
@@ -400,7 +402,7 @@ func (s *Service) RequestRotation(ctx context.Context, session auth.Session, enr
 			return err
 		}
 		defer func() { _ = tx.Rollback(ctx) }()
-		return requirePasswordAuthority(ctx, tx, actor, sessionID)
+		return requirePasswordAuthority(ctx, tx, actor, sessionID, enrolment)
 	}(); err != nil {
 		return Receipt{}, err
 	}
@@ -425,7 +427,7 @@ func (s *Service) RequestRotation(ctx context.Context, session auth.Session, enr
 	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, "brewmdm.mdm-ade-local-admin-receipt/v1:"+hex.EncodeToString(digest[:])); err != nil {
 		return Receipt{}, err
 	}
-	if err = requirePasswordAuthority(ctx, tx, actor, sessionID); err != nil {
+	if err = requirePasswordAuthority(ctx, tx, actor, sessionID, enrolment); err != nil {
 		return Receipt{}, err
 	}
 	var storedFingerprint, storedBody []byte
@@ -451,7 +453,7 @@ func (s *Service) RequestRotation(ctx context.Context, session auth.Session, enr
 		return Receipt{}, err
 	}
 	// Row locks may outlast the freshness window: re-prove after them.
-	if err = requirePasswordAuthority(ctx, tx, actor, sessionID); err != nil {
+	if err = requirePasswordAuthority(ctx, tx, actor, sessionID, enrolment); err != nil {
 		return Receipt{}, err
 	}
 	now, err := store.DatabaseNow(ctx, tx)
@@ -472,7 +474,7 @@ func (s *Service) RequestRotation(ctx context.Context, session auth.Session, enr
 	if _, err = tx.Exec(ctx, `INSERT INTO mdm_remote_operation_receipts(idempotency_digest,actor_user_id,request_fingerprint,response_json,created_at) VALUES($1,$2,$3,$4,$5)`, digest[:], actor, fingerprint[:], body, now); err != nil {
 		return Receipt{}, err
 	}
-	if err = requirePasswordAuthority(ctx, tx, actor, sessionID); err != nil {
+	if err = requirePasswordAuthority(ctx, tx, actor, sessionID, enrolment); err != nil {
 		return Receipt{}, err
 	}
 	if err = tx.Commit(ctx); err != nil {
@@ -622,7 +624,7 @@ func (s *Service) Reveal(ctx context.Context, session auth.Session, enrolment, c
 			return heldSecret{}, err
 		}
 		defer func() { _ = tx.Rollback(ctx) }()
-		if err = requirePasswordAuthority(ctx, tx, actor, sessionID); err != nil {
+		if err = requirePasswordAuthority(ctx, tx, actor, sessionID, enrolment); err != nil {
 			return heldSecret{}, err
 		}
 		v, channel, err := revealableVersion(ctx, tx, enrolment, credential)
@@ -651,7 +653,7 @@ func (s *Service) Reveal(ctx context.Context, session auth.Session, enrolment, c
 	if _, err = mdmboundary.LockTargetMutationScope(ctx, tx, mdmboundary.TargetMutationPlan{EnrolmentIDs: []uuid.UUID{enrolment}}); err != nil {
 		return Reveal{}, err
 	}
-	if err = requirePasswordAuthority(ctx, tx, actor, sessionID); err != nil {
+	if err = requirePasswordAuthority(ctx, tx, actor, sessionID, enrolment); err != nil {
 		return Reveal{}, err
 	}
 	v, channel, err := revealableVersion(ctx, tx, enrolment, credential)
@@ -685,7 +687,7 @@ WHERE enrolment_id=$1 AND id=$2 AND first_revealed_at IS NULL`, enrolment, crede
 	if err = s.appender.Append(ctx, tx, entry); err != nil {
 		return Reveal{}, err
 	}
-	if err = requirePasswordAuthority(ctx, tx, actor, sessionID); err != nil {
+	if err = requirePasswordAuthority(ctx, tx, actor, sessionID, enrolment); err != nil {
 		return Reveal{}, err
 	}
 	if err = tx.Commit(ctx); err != nil {

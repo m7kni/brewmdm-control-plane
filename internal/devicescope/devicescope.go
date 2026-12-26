@@ -153,8 +153,6 @@ var bodyTargetedActions = map[string]bodyTargetMode{
 	"POST /api/v1/operation-schedules":                          bodyEndpointsOrGroupRevision,
 	"POST /api/v1/tap-operations":                               bodyEndpointsOrGroupRevision,
 	"POST /api/v1/commands":                                     bodyEndpointsOrGroupRevision,
-	"POST /api/v1/mdm/applications":                             bodyEnrolmentID,
-	"POST /api/v1/mdm/applications/agent":                       bodyEnrolmentID,
 	"POST /api/v1/mdm/inventory-queries":                        bodyEnrolmentID,
 	"POST /api/v1/mdm/package-catalogue/items/{itemId}/install": bodyEnrolmentID,
 	"POST /api/v1/mdm/apps-catalogue/removals":                  bodyAppRemovalTarget,

@@ -60,3 +60,19 @@ func (d *DeliveryPrincipal) Has(right authz.Capability) bool {
 	p, err := resolvedPrincipal(d.User, d.Role, customRole{id: d.Custom, revision: d.Revision, retired: d.Retired, stored: d.Grants})
 	return err == nil && p.HasCompleteCapability(right)
 }
+
+// HasFleetWide reports whether the delivery principal holds right on an
+// unrestricted (fleet-wide) assignment. Callers supply restricted from the
+// delivery query's scope check so delivery stays compatible with predecessor
+// schemas while step 06 migrates delivery queries together. Owners stay
+// fleet-wide; group-limited non-Owner assignments return false.
+func (d *DeliveryPrincipal) HasFleetWide(right authz.Capability, restricted bool) bool {
+	if d == nil || d.User == uuid.Nil || (d.Delegated && !authz.CanIssueAgentGrant(d.Role)) {
+		return false
+	}
+	if restricted && !authz.IsStructuralOwner(d.Role) {
+		return false
+	}
+	p, err := resolvedPrincipal(d.User, d.Role, customRole{id: d.Custom, revision: d.Revision, retired: d.Retired, stored: d.Grants})
+	return err == nil && p.HasCompleteCapability(right)
+}

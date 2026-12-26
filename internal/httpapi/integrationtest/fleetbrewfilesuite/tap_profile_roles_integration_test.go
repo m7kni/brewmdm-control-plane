@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/campaign"
 	"github.com/m7kni/brewmdm-control-plane/internal/command"
 	"github.com/m7kni/brewmdm-control-plane/internal/fleetconfig"
@@ -311,6 +312,34 @@ func TestNewTapNeedsAdminOrOwner(t *testing.T) {
 	if state, reason := due(moved); state != "failed" || reason != "creator-authority-unavailable" {
 		t.Fatalf("schedule from a moved tap ended %s %s", state, reason)
 	}
+
+	// Issue #84 AC3: a custom role with software.manage + fleet.read alone adds
+	// and changes taps directly without operations.create, but cannot install or
+	// schedule. A custom role with both software.manage and operations.create
+	// introduces taps on installs and schedules only while fleet-wide.
+	tapManager := s.custom("custom tap manager", authz.FleetRead, authz.SoftwareManage)
+	customSoftware := s.custom("custom software manager", authz.FleetRead, authz.SoftwareManage, authz.OperationsRead, authz.OperationsCreate)
+	scopedSoftware := s.custom("scoped software manager", authz.FleetRead, authz.SoftwareManage, authz.OperationsRead, authz.OperationsCreate)
+	s.limitToGroup(scopedSoftware.user, uuid.Nil)
+
+	const directTap = "customtap/tools"
+	s.refusedWithout("scoped custom manager cannot add a tap", tapTables, addTap(directTap, github("customtap"), mac()), scopedSoftware)
+	s.accepted("custom tap manager adds a new tap without operations.create", tapManager, addTap(directTap, github("customtap"), mac()), http.StatusCreated)
+	s.accepted("custom tap manager changes a tap without operations.create", tapManager, addTap(directTap, movedTo("customtap"), mac()), http.StatusCreated)
+	for route, install := range installs {
+		s.refusedWithout("custom tap manager without operations.create cannot install by "+route, tapTables, install(directTap+"/jq", mac()), tapManager)
+		s.refusedWithout("scoped custom manager cannot install from a new tap by "+route, tapTables, install("scopednew/tools/jq", mac()), scopedSoftware)
+		s.accepted("custom software manager installs from a new tap by "+route, customSoftware, install("customnew"+route+"/tools/jq", mac()), http.StatusCreated)
+	}
+	customSched := s.accepted("custom software manager schedules an install from a new tap", customSoftware, installs["schedule"]("customsched/tools/jq", mac()), http.StatusCreated)
+	if state, reason := due(customSched); state != "materialized" {
+		t.Fatalf("fleet-wide custom software manager schedule ended %s %s", state, reason)
+	}
+	customScopedLater := s.accepted("custom software manager schedules an install before being scoped", customSoftware, installs["schedule"]("customlater/tools/jq", mac()), http.StatusCreated)
+	s.limitToGroup(customSoftware.user, uuid.Nil)
+	if state, reason := due(customScopedLater); state != "failed" || reason != "creator-authority-unavailable" {
+		t.Fatalf("schedule whose custom creator was later limited to a group ended %s %s", state, reason)
+	}
 }
 
 type profileFixture struct {
@@ -393,9 +422,10 @@ func TestCustomProfileNeedsAdminOrOwner(t *testing.T) {
 	upload := func(f profileFixture) softwareRequest {
 		return keyedJSON("/api/v1/mdm/profiles", fmt.Sprintf(`{"enrolmentId":%q,"profile":%q}`, mac, f.raw(t)))
 	}
+	customSoftware := s.custom("custom software manager", authz.FleetRead, authz.SoftwareManage, authz.OperationsRead, authz.OperationsCreate)
 	step := func(name string, who softwareCaller, request softwareRequest, want int) *httptest.ResponseRecorder {
 		t.Helper()
-		s.refusedWithout(name, profileTables, request, s.operator, s.auditor)
+		s.refusedWithout(name, profileTables, request, s.operator, s.auditor, customSoftware)
 		return s.accepted(name, who, request, want)
 	}
 	group := kit.group("Profile target")
@@ -456,14 +486,20 @@ func TestCustomProfileNeedsAdminOrOwner(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	benchmarkTo := func(raw []byte) softwareRequest {
-		return keyedJSON("/api/v1/mdm/layer-assignments", fmt.Sprintf(`{"authoringKind":"profile","selector":{"kind":"group","groupId":%q},"displayName":"Fixture","claim":{"profile":{"rawBase64":%q}}}`, group, base64.StdEncoding.EncodeToString(raw)))
+	benchmarkTo := func(targetGroup string, raw []byte) softwareRequest {
+		return keyedJSON("/api/v1/mdm/layer-assignments", fmt.Sprintf(`{"authoringKind":"profile","selector":{"kind":"group","groupId":%q},"displayName":"Fixture","claim":{"profile":{"rawBase64":%q}}}`, targetGroup, base64.StdEncoding.EncodeToString(raw)))
 	}
-	s.accepted("assign a shipped benchmark", s.operator, benchmarkTo(shipped), http.StatusCreated)
-	s.refusedWithout("assign an edited benchmark", profileTables, benchmarkTo(append(shipped, '\n')), s.operator, s.auditor)
+	customGroup := kit.group("Profile target custom")
+	if w := kit.console(http.MethodPut, "/api/v1/mdm/device-groups/"+customGroup+"/layer-priority", `{"priority":20}`, "profile-roles-priority-2"); w.Code != http.StatusOK {
+		t.Fatalf("custom priority: %d %s", w.Code, w.Body)
+	}
+	s.accepted("assign a shipped benchmark", s.operator, benchmarkTo(group, shipped), http.StatusCreated)
+	s.accepted("custom software manager assigns a shipped benchmark", customSoftware, benchmarkTo(customGroup, shipped), http.StatusCreated)
+	s.refusedWithout("assign an edited benchmark", profileTables, benchmarkTo(group, append(shipped, '\n')), s.operator, s.auditor, customSoftware)
 
 	s.accepted("save a settings form", s.operator, upload(form("com.example.form")), http.StatusAccepted)
 	s.accepted("save a settings form again", s.operator, upload(form("com.example.form")), http.StatusAccepted)
+	s.accepted("custom software manager saves a settings form", customSoftware, upload(form("com.example.form.custom")), http.StatusAccepted)
 	s.refusedWithout("save a settings form", profileTables, upload(form("com.example.form")), s.auditor)
 
 	// The agent's trust profile stays, for any role. An Owner may ask a Mac to

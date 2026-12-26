@@ -1378,6 +1378,7 @@ function enrolmentSectionBoundary(
   authority = {
     role: 'owner',
     ownerAuthority: true,
+    administrativeAuthority: true,
     hasCapability: (capability) =>
       capability === 'fleet.read' ||
       capability === 'device-secrets.reveal' ||

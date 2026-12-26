@@ -27,7 +27,7 @@ export const capabilityLabels: Readonly<Record<ConsoleCapability, string>> = {
   'operations.create': 'start operations',
   'operations.cancel': 'cancel operations',
   'software.manage':
-    'add software, taps and custom profiles, and approve and promote packages',
+    'add software and Homebrew taps, and approve and promote packages',
   'policy.read': 'view policies',
   'policy.activate': 'activate policies',
   'access.read': 'view users and roles',

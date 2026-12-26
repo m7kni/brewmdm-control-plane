@@ -365,20 +365,30 @@ export function CustomRolesPanel({
                   <legend>Permissions</legend>
                   <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,16rem),1fr))] gap-2">
                     {authoring.grantable.map((key) => (
-                      <label key={key} className="flex items-center gap-2">
-                        <Checkbox
-                          checked={selected.includes(key)}
-                          disabled={busy}
-                          onCheckedChange={(checked) => {
-                            setSelected((current) =>
-                              checked
-                                ? [...current, key]
-                                : current.filter((entry) => entry !== key),
-                            )
-                          }}
-                        />
-                        {capabilityLabel(key)}
-                      </label>
+                      <div key={key} className="flex flex-col gap-1">
+                        <label className="flex items-center gap-2">
+                          <Checkbox
+                            checked={selected.includes(key)}
+                            disabled={busy}
+                            onCheckedChange={(checked) => {
+                              setSelected((current) =>
+                                checked
+                                  ? [...current, key]
+                                  : current.filter((entry) => entry !== key),
+                              )
+                            }}
+                          />
+                          {capabilityLabel(key)}
+                        </label>
+                        {key === 'software.manage' ? (
+                          <p className="pl-6 text-xs text-ink-muted">
+                            Includes adding or changing Homebrew taps. Only
+                            Owners and Admins can import profiles, manage
+                            reusable data files or save declarations that
+                            deliver code.
+                          </p>
+                        ) : null}
+                      </div>
                     ))}
                   </div>
                 </fieldset>

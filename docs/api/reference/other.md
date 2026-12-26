@@ -579,7 +579,7 @@ List operation campaigns, newest first
 
 ## `POST /api/v1/operation-campaigns`
 
-An install of a package named in full, as owner/tap/package, adds that tap to a device that does not have it. Unless the tap is already set up, this requires software.manage (Owner or Admin). A tap is set up when the newest tap operation for its name used the default remote, or when the policy of every target device trusts it with that remote.
+An install of a package named in full, as owner/tap/package, adds that tap to a device that does not have it. Unless the tap is already set up, this also requires fleet-wide software.manage alongside operations.create. A tap is set up when the newest tap operation for its name used the default remote, or when the policy of every target device trusts it with that remote.
 
 - Agent credential: `operations.create`.
 - Parameters: `Idempotency-Key` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
@@ -622,7 +622,7 @@ List one-off UTC operation schedules
 
 ## `POST /api/v1/operation-schedules`
 
-An install of a package named in full, as owner/tap/package, adds that tap to a device that does not have it. Unless the tap is already set up, this requires software.manage (Owner or Admin). A tap is set up when the newest tap operation for its name used the default remote, or when the policy of every target device trusts it with that remote. The schedule checks this again when it runs.
+An install of a package named in full, as owner/tap/package, adds that tap to a device that does not have it. Unless the tap is already set up, this also requires fleet-wide software.manage alongside operations.create. A tap is set up when the newest tap operation for its name used the default remote, or when the policy of every target device trusts it with that remote. The schedule checks this again when it runs.
 
 - Agent credential: `operations.create`.
 - Parameters: `Idempotency-Key` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
@@ -665,7 +665,7 @@ List immutable Owner operations Send exactly Accept: text/csv to export matching
 
 ## `POST /api/v1/operations`
 
-An install of a package named in full, as owner/tap/package, adds that tap to a device that does not have it. Unless the tap is already set up, this requires software.manage (Owner or Admin). A tap is set up when the newest tap operation for its name used the default remote, or when the policy of every target device trusts it with that remote. A full-access agent credential can request a direct Linux formula operation on one active device. Use homebrew-install, homebrew-upgrade or homebrew-uninstall with a tap-qualified formula and one targetEndpointIds entry. The Linux agent needs a live session with the contained executor and its signed policy. Installs and upgrades require a current bottle for the device architecture and must satisfy version ceilings. Version locks are advisory. The agent checks upgrade holds. Linux targets cannot be scheduled or selected in bulk.
+An install of a package named in full, as owner/tap/package, adds that tap to a device that does not have it. Unless the tap is already set up, this also requires fleet-wide software.manage alongside operations.create. A tap is set up when the newest tap operation for its name used the default remote, or when the policy of every target device trusts it with that remote. A full-access agent credential can request a direct Linux formula operation on one active device. Use homebrew-install, homebrew-upgrade or homebrew-uninstall with a tap-qualified formula and one targetEndpointIds entry. The Linux agent needs a live session with the contained executor and its signed policy. Installs and upgrades require a current bottle for the device architecture and must satisfy version ceilings. Version locks are advisory. The agent checks upgrade holds. Linux targets cannot be scheduled or selected in bulk.
 
 - Agent credential: `operations.create`.
 - Parameters: `Idempotency-Key` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
@@ -871,9 +871,9 @@ Read the control plane nodes that serve this deployment
 
 Author one immutable public tap operation
 
-Tap operations are switched off: a valid request is refused with 409 and nothing is queued. The request still requires operations.create.
+Tap operations are switched off: a valid request is refused with 409 and nothing is queued. Adding or changing a tap requires fleet-wide software.manage alone (without operations.create); using an already-configured tap requires operations.create.
 
-- Agent credential: `operations.create`.
+- Agent credential: `software.manage`.
 - Parameters: `Idempotency-Key` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
 - Request body: `application/json` with `schemaVersion` (required), `tap` (required), `targetEndpointIds`, `targetGroup`.
 - Responses: 201 Tap operation authored; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 404 Not Found; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.

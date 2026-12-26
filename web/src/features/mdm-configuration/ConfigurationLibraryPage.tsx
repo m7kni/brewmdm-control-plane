@@ -467,14 +467,19 @@ export function ConfigurationLibraryPage() {
 }
 
 function LibraryRoute() {
-  const { hasCapability } = useCapabilities()
+  const { hasCapability, administrativeAuthority, deviceGroupScoped } =
+    useCapabilities()
   const { state, retry, refresh } = useLibrary()
   return (
     <ConfigurationLibraryView
       state={state}
       onRetry={state.kind === 'loaded' ? refresh : retry}
       onImported={refresh}
-      canImport={hasCapability('software.manage')}
+      canImport={
+        administrativeAuthority &&
+        hasCapability('software.manage') &&
+        !deviceGroupScoped
+      }
       canReadProfileTools={hasCapability('operations.read')}
     />
   )

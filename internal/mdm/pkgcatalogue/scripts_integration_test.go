@@ -3,6 +3,7 @@ package pkgcatalogue_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -14,12 +15,15 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
+	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/inventory"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue/flatpkg/flatpkgtest"
 	"github.com/m7kni/brewmdm-control-plane/internal/policy"
 	"github.com/m7kni/brewmdm-control-plane/internal/scriptwork"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 	"github.com/m7kni/brewmdm-protocol/go/protocol"
 )
 
@@ -273,6 +277,47 @@ func TestPackageScriptsAreApprovedByExactRevision(t *testing.T) {
 	for _, role := range []string{"operator", "auditor"} {
 		f.catalogueCall(t, router, session(f.ctx, t, f.h, role).ID)(http.MethodPost, "/scripts", both, http.StatusForbidden, nil)
 	}
+	customRoleSession := func(name string, scoped bool, caps ...authz.Capability) auth.Session {
+		t.Helper()
+		roleID, userID, sid := uuid.New(), uuid.New(), uuid.New()
+		token := sha256.Sum256([]byte("token:" + sid.String()))
+		csrf := sha256.Sum256([]byte("csrf:" + sid.String()))
+		if _, err := f.h.MigrationPool().Exec(f.ctx, `INSERT INTO custom_roles(id,name,revision,created_by_user_id,created_at,updated_by_user_id,updated_at) VALUES($1,$2,1,$3,clock_timestamp(),$3,clock_timestamp())`, roleID, name+"-"+roleID.String()[:8], f.owner.UserID); err != nil {
+			t.Fatal(err)
+		}
+		for _, cap := range caps {
+			if _, err := f.h.MigrationPool().Exec(f.ctx, `INSERT INTO custom_role_capabilities(role_id,capability) VALUES($1,$2)`, roleID, string(cap)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := f.h.MigrationPool().Exec(f.ctx, `INSERT INTO users(id,role,state,custom_role_id) VALUES($1,$2,'active',$3)`, userID, string(authz.Custom), roleID); err != nil {
+			t.Fatal(err)
+		}
+		if scoped {
+			if _, err := f.h.MigrationPool().Exec(f.ctx, `INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,clock_timestamp())`, userID, f.owner.UserID); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := f.h.MigrationPool().Exec(f.ctx, `INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),'infinity','infinity')`, sid, userID, token[:], csrf[:]); err != nil {
+			t.Fatal(err)
+		}
+		testdb.SignIn(f.ctx, t, f.h.MigrationPool(), sid)
+		return auth.Session{ID: sid.String(), UserID: userID.String(), Scope: authz.GeneralSession}
+	}
+	// Issue #84 AC2: attaching package scripts requires both software.manage and
+	// scripts.manage at fleet-wide scope. Holding either capability alone, or
+	// holding both under a device-group limit, is refused.
+	for _, tc := range []struct {
+		name   string
+		scoped bool
+		caps   []authz.Capability
+	}{
+		{"software manager alone", false, []authz.Capability{authz.FleetRead, authz.SoftwareManage}},
+		{"script manager alone", false, []authz.Capability{authz.FleetRead, authz.ScriptsRun, authz.ScriptsManage}},
+		{"scoped software and script manager", true, []authz.Capability{authz.FleetRead, authz.SoftwareManage, authz.ScriptsRun, authz.ScriptsManage}},
+	} {
+		f.catalogueCall(t, router, customRoleSession(tc.name, tc.scoped, tc.caps...).ID)(http.MethodPost, "/scripts", both, http.StatusForbidden, nil)
+	}
 	refused := func(method, path, body string, status int, want string) {
 		t.Helper()
 		var out struct{ Error string }
@@ -329,6 +374,11 @@ func TestPackageScriptsAreApprovedByExactRevision(t *testing.T) {
 		t.Fatalf("after detaching the other script = %+v", got)
 	}
 	f.attach(t, nil, nil)
+	// A fleet-wide custom holder with both software.manage and scripts.manage can
+	// attach and detach package scripts.
+	combined := customRoleSession("software and script manager", false, authz.FleetRead, authz.SoftwareManage, authz.ScriptsRun, authz.ScriptsManage)
+	f.catalogueCall(t, router, combined.ID)(http.MethodPost, "/scripts", scriptsBody(t, &scriptChoice{post, 1}, nil), http.StatusOK, nil)
+	f.catalogueCall(t, router, combined.ID)(http.MethodPost, "/scripts", scriptsBody(t, nil, nil), http.StatusOK, nil)
 	detail = pkgcatalogue.ItemDetail{}
 	f.call(http.MethodGet, "", "", http.StatusOK, &detail)
 	if detail.Scripts != nil {

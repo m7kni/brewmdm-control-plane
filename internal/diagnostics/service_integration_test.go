@@ -424,3 +424,99 @@ func startDiagnosticsSchema(t *testing.T) *testdb.Harness {
 	}
 	return testdb.StartWithSchema(t, source)
 }
+
+// Issue #84 AC8: a group-limited custom role holding diagnostics.manage and
+// fleet.read manages diagnostic levels for covered devices and groups, is
+// refused after a device moves out of the group, and cannot change fleet-wide
+// diagnostic defaults (which remain global).
+func TestCustomRoleDiagnosticsScopeAndGlobalDefaults(t *testing.T) {
+	harness := startDiagnosticsSchema(t)
+	ctx := context.Background()
+	owner := seedDiagnosticsOwner(ctx, t, harness)
+	deviceID := seedDiagnosticsDevice(ctx, t, harness)
+	outsideID := seedDiagnosticsDevice(ctx, t, harness)
+	groupID := seedDiagnosticsGroup(ctx, t, harness, owner.UserID, deviceID)
+	service := NewService(harness.ApplicationPool(), audit.NewPostgresAppender())
+	levels := Levels{Daemon: agentdiagnostics.LevelV1Debug, Containment: agentdiagnostics.LevelV1Info, RootHelper: agentdiagnostics.LevelV1Error}
+
+	seedCustom := func(name string, limitGroup string) auth.Session {
+		t.Helper()
+		roleID, userID, sid := uuid.New(), uuid.New(), uuid.New()
+		tok, csrf := sha256.Sum256([]byte("diag-t:"+sid.String())), sha256.Sum256([]byte("diag-c:"+sid.String()))
+		if err := pgx.BeginFunc(ctx, harness.MigrationPool(), func(tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, `INSERT INTO custom_roles(id,name,revision,created_by_user_id,created_at,updated_by_user_id,updated_at) VALUES($1,$2,1,$3,clock_timestamp(),$3,clock_timestamp())`, roleID, name+"-"+roleID.String()[:8], owner.UserID); err != nil {
+				return err
+			}
+			for _, cap := range []authz.Capability{authz.FleetRead, authz.DiagnosticsManage} {
+				if _, err := tx.Exec(ctx, `INSERT INTO custom_role_capabilities(role_id,capability) VALUES($1,$2)`, roleID, string(cap)); err != nil {
+					return err
+				}
+			}
+			if _, err := tx.Exec(ctx, `INSERT INTO users(id,role,state,custom_role_id) VALUES($1,$2,'active',$3)`, userID, string(authz.Custom), roleID); err != nil {
+				return err
+			}
+			if limitGroup != "" {
+				if _, err := tx.Exec(ctx, `INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,clock_timestamp())`, userID, owner.UserID); err != nil {
+					return err
+				}
+				if _, err := tx.Exec(ctx, `INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, userID, limitGroup); err != nil {
+					return err
+				}
+			}
+			_, err := tx.Exec(ctx, `INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 hours')`, sid, userID, tok[:], csrf[:])
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		testdb.SignIn(ctx, t, harness.MigrationPool(), sid)
+		return auth.Session{ID: sid.String(), UserID: userID.String(), Scope: authz.GeneralSession}
+	}
+
+	scoped := seedCustom("Scoped diagnostics", groupID)
+	fleetWide := seedCustom("Fleet diagnostics", "")
+
+	// Positive in covered group and covered device; refused on outside device.
+	if err := service.SetDevice(ctx, scoped, deviceID, levels, 60); err != nil {
+		t.Fatalf("scoped SetDevice(covered) = %v", err)
+	}
+	if err := service.SetGroup(ctx, scoped, groupID, levels, 60); err != nil {
+		t.Fatalf("scoped SetGroup(covered) = %v", err)
+	}
+	if err := service.SetDevice(ctx, scoped, outsideID, levels, 60); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("scoped SetDevice(outside) = %v, want forbidden", err)
+	}
+
+	// Fleet diagnostic defaults remain global.
+	if err := service.SetFleet(ctx, scoped, levels, 60); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("scoped SetFleet = %v, want forbidden", err)
+	}
+	if err := service.ClearFleet(ctx, scoped); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("scoped ClearFleet = %v, want forbidden", err)
+	}
+	if err := service.SetFleet(ctx, fleetWide, levels, 60); err != nil {
+		t.Fatalf("fleetWide SetFleet = %v", err)
+	}
+	if err := service.ClearFleet(ctx, fleetWide); err != nil {
+		t.Fatalf("fleetWide ClearFleet = %v", err)
+	}
+
+	// Moving the device out of the group refuses further writes.
+	if err := pgx.BeginFunc(ctx, harness.MigrationPool(), func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `INSERT INTO device_group_revisions(group_id,revision,previous_revision,name_snapshot,membership_digest,created_by_user_id,created_at) VALUES($1,2,1,'diagnostics group',$2,$3,clock_timestamp())`, groupID, make([]byte, 32), owner.UserID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE device_groups SET current_revision=2,updated_at=clock_timestamp() WHERE id=$1`, groupID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `SELECT end_device_group_memberships($1,2,NULL,NULL)`, groupID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.SetDevice(ctx, scoped, deviceID, levels, 60); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("scoped SetDevice(after move out) = %v, want forbidden", err)
+	}
+	if err := service.ClearDevice(ctx, scoped, deviceID); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("scoped ClearDevice(after move out) = %v, want forbidden", err)
+	}
+}

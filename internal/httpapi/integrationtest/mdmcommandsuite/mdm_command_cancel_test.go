@@ -2,19 +2,23 @@ package mdmcommandsuite
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
-	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/httpapi"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/command"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 	"github.com/micromdm/plist"
 )
@@ -310,4 +314,96 @@ func TestMDMCommandCancellationWakesWorkBehindDeferredCommand(t *testing.T) {
 	cancellationState(ctx, t, h, first, "cancelled", 1, false, true)
 	checkWake(true)
 	cancellationPoll(ctx, t, queue, enrolment, next)
+}
+
+// Issue #84 AC8: a group-limited custom role holding device.commands.cancel and
+// fleet.read cancels pending commands for covered enrolments and is refused
+// after the enrolment moves out of the group.
+func TestMDMCommandCancellationCustomRoleGroupScope(t *testing.T) {
+	t.Parallel()
+	_, _, _, h := productionMDMProfileRemovalRouter(t, "admin")
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	pool := h.ApplicationPool()
+	router := cancellationRouter(t, pool)
+	queue := command.NewPostgresQueue(pool)
+	svc := command.NewCancellation(pool, audit.NewPostgresAppender())
+	enrolment := uuid.MustParse(settingsTestEnrolment)
+	expires := time.Now().Add(time.Hour)
+
+	var ownerID uuid.UUID
+	if err := h.MigrationPool().QueryRow(ctx, `SELECT id FROM users LIMIT 1`).Scan(&ownerID); err != nil {
+		t.Fatal(err)
+	}
+	groupID := uuid.New()
+	roleID, userID, sid := uuid.New(), uuid.New(), uuid.New()
+	tok, csrf := make([]byte, 32), make([]byte, 32)
+	_, _ = rand.Read(tok)
+	_, _ = rand.Read(csrf)
+	tokDigest, csrfDigest := auth.SessionCredentialDigests(tok, csrf)
+	if err := pgx.BeginFunc(ctx, h.MigrationPool(), func(tx pgx.Tx) error {
+		for _, stmt := range []struct {
+			sql  string
+			args []any
+		}{
+			{`INSERT INTO device_groups(id,name,current_revision,created_by_user_id,created_at,updated_at) VALUES($1,'Cancel group',1,$2,clock_timestamp(),clock_timestamp())`, []any{groupID, ownerID}},
+			{`INSERT INTO device_group_revisions(group_id,revision,name_snapshot,membership_digest,created_by_user_id,created_at) VALUES($1,1,'Cancel group',$2,$3,clock_timestamp())`, []any{groupID, make([]byte, 32), ownerID}},
+			{`INSERT INTO device_group_enrolment_membership_spans(group_id,added_revision,enrolment_id) VALUES($1,1,$2)`, []any{groupID, enrolment}},
+			{`INSERT INTO custom_roles(id,name,revision,created_by_user_id,created_at,updated_by_user_id,updated_at) VALUES($1,'Scoped canceller',1,$2,clock_timestamp(),$2,clock_timestamp())`, []any{roleID, ownerID}},
+			{`INSERT INTO custom_role_capabilities(role_id,capability) VALUES($1,'fleet.read'),($1,'device.commands.cancel')`, []any{roleID}},
+			{`INSERT INTO users(id,role,state,custom_role_id) VALUES($1,$2,'active',$3)`, []any{userID, string(authz.Custom), roleID}},
+			{`INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,clock_timestamp())`, []any{userID, ownerID}},
+			{`INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, []any{userID, groupID}},
+			{`INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 hours')`, []any{sid, userID, tokDigest[:], csrfDigest[:]}},
+		} {
+			if _, err := tx.Exec(ctx, stmt.sql, stmt.args...); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	testdb.SignIn(ctx, t, h.MigrationPool(), sid)
+	session := auth.Session{ID: sid.String(), UserID: userID.String(), Scope: authz.GeneralSession}
+
+	// Positive in covered group.
+	first := cancellationEnqueue(ctx, t, queue, enrolment, "RestartDevice", expires)
+	out := httptest.NewRecorder()
+	router.ServeHTTP(out, cancellationRequest(ctx, tok, csrf, enrolment, first))
+	if out.Code != http.StatusOK {
+		t.Fatalf("covered custom cancel = %d %s, want 200", out.Code, out.Body.String())
+	}
+	cancellationState(ctx, t, h, first, "cancelled", 0, false, true)
+
+	// Move the enrolment out of the group: both HTTP and direct service refuse.
+	if err := pgx.BeginFunc(ctx, h.MigrationPool(), func(tx pgx.Tx) error {
+		for _, stmt := range []struct {
+			sql  string
+			args []any
+		}{
+			{`INSERT INTO device_group_revisions(group_id,revision,previous_revision,name_snapshot,membership_digest,created_by_user_id,created_at) VALUES($1,2,1,'Cancel group',$2,$3,clock_timestamp())`, []any{groupID, make([]byte, 32), ownerID}},
+			{`UPDATE device_groups SET current_revision=2,updated_at=clock_timestamp() WHERE id=$1`, []any{groupID}},
+			{`SELECT end_device_group_memberships($1,2,NULL,NULL)`, []any{groupID}},
+		} {
+			if _, err := tx.Exec(ctx, stmt.sql, stmt.args...); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	second := cancellationEnqueue(ctx, t, queue, enrolment, "RestartDevice", expires)
+	out = httptest.NewRecorder()
+	router.ServeHTTP(out, cancellationRequest(ctx, tok, csrf, enrolment, second))
+	if out.Code != http.StatusNotFound && out.Code != http.StatusForbidden {
+		t.Fatalf("out-of-scope custom HTTP cancel = %d %s, want 404 or 403", out.Code, out.Body.String())
+	}
+	if _, err := svc.Cancel(ctx, session, enrolment, uuid.MustParse(second)); !errors.Is(err, command.ErrCancelForbidden) {
+		t.Fatalf("out-of-scope direct Cancel = %v, want forbidden", err)
+	}
+	if _, err := svc.CancelAll(ctx, session, enrolment); !errors.Is(err, command.ErrCancelForbidden) {
+		t.Fatalf("out-of-scope direct CancelAll = %v, want forbidden", err)
+	}
 }

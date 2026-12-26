@@ -437,11 +437,11 @@ var routeAuthorityManifest = map[string]routeAuthority{
 	"GET /api/v1/mdm/declarations":                                                                               needs(authz.FleetRead),
 	"GET /api/v1/mdm/declarations/{declarationId}/document":                                                      ownerOnly(authz.OperationsCreate),
 	"GET /api/v1/mdm/declarations/{declarationId}/assignments":                                                   needs(authz.FleetRead),
-	"POST /api/v1/mdm/declarations":                                                                              needs(authz.OperationsCreate, authz.SoftwareManage).withAnyOf(reqAll(authz.OperationsCreate), reqAll(authz.OperationsCreate, authz.SoftwareManage)), // operations.create; software.manage too for a declaration that carries code
+	"POST /api/v1/mdm/declarations":                                                                              needs(authz.OperationsCreate, authz.SoftwareManage).withAnyOf(reqAll(authz.OperationsCreate), reqPresets(authz.AdministrativePresets(), authz.OperationsCreate, authz.SoftwareManage)), // operations.create; Owner/Admin with software.manage for a declaration that carries code
 	"PUT /api/v1/mdm/declarations/{declarationId}/display-name":                                                  needs(authz.OperationsCreate),
 	"POST /api/v1/mdm/declarations/assignments":                                                                  needs(authz.OperationsCreate),
 	"POST /api/v1/mdm/declarations/unassignments":                                                                needs(authz.OperationsCreate),
-	"POST /api/v1/mdm/declarations/upload":                                                                       needs(authz.OperationsCreate, authz.SoftwareManage).withAnyOf(reqAll(authz.OperationsCreate), reqAll(authz.OperationsCreate, authz.SoftwareManage)), // operations.create; software.manage too for a declaration that carries code
+	"POST /api/v1/mdm/declarations/upload":                                                                       needs(authz.OperationsCreate, authz.SoftwareManage).withAnyOf(reqAll(authz.OperationsCreate), reqPresets(authz.AdministrativePresets(), authz.OperationsCreate, authz.SoftwareManage)), // operations.create; Owner/Admin with software.manage for a declaration that carries code
 	"GET /api/v1/mdm/device-correlations/suggestions":                                                            needs(authz.DeviceGroupsManage),
 	"POST /api/v1/mdm/device-correlations/{deviceChannelId}/resolutions":                                         needs(authz.DeviceGroupsManage),
 	"GET /api/v1/mdm/device-groups/{groupId}/layer-priority":                                                     needs(authz.OperationsRead),
@@ -581,20 +581,20 @@ var routeAuthorityManifest = map[string]routeAuthority{
 	"POST /api/v1/mdm/filevault/devices/{deviceChannelId}/recovery-key/rotations":             ownerOnly().withAgentGrant(apitoken.AgentDeviceSecrets),
 	"GET /api/v1/mdm/filevault/enrolments/{enrolmentId}/anomalies":                            needs(authz.OperationsRead),
 	"POST /api/v1/mdm/inventory-queries":                                                      needs(authz.OperationsCreate),
-	"POST /api/v1/mdm/layer-assignments":                                                      needs(authz.OperationsCreate, authz.SoftwareManage).withAnyOf(reqAll(authz.OperationsCreate), reqAll(authz.OperationsCreate, authz.SoftwareManage)), // software.manage for a claim with a profile file; a FileVault layer also needs the fresh native Owner step-up
-	"POST /api/v1/mdm/layer-assignments/group-preview":                                        needs(authz.OperationsCreate),                                                                                                                       // the preview also checks fleet and any referenced groups
-	"POST /api/v1/mdm/layer-assignments/mobile-preview":                                       needs(authz.OperationsCreate),                                                                                                                       // the preview also checks fleet and any referenced groups
+	"POST /api/v1/mdm/layer-assignments":                                                      needs(authz.OperationsCreate, authz.SoftwareManage).withAnyOf(reqAll(authz.OperationsCreate), reqPresets(authz.AdministrativePresets(), authz.OperationsCreate, authz.SoftwareManage)), // Owner/Admin with software.manage for a claim with a profile file; a FileVault layer also needs the fresh native Owner step-up
+	"POST /api/v1/mdm/layer-assignments/group-preview":                                        needs(authz.OperationsCreate),                                                                                                                                                          // the preview also checks fleet and any referenced groups
+	"POST /api/v1/mdm/layer-assignments/mobile-preview":                                       needs(authz.OperationsCreate),                                                                                                                                                          // the preview also checks fleet and any referenced groups
 	"GET /api/v1/mdm/layer-assignments":                                                       needs(authz.OperationsRead),
 	"GET /api/v1/mdm/layer-assignments/{assignmentId}":                                        needs(authz.OperationsRead),
 	"GET /api/v1/mdm/layer-assignments/{assignmentId}/members":                                needs(authz.OperationsRead),
-	"POST /api/v1/mdm/layer-assignments/{assignmentId}/revisions":                             needs(authz.OperationsCreate, authz.SoftwareManage).withAnyOf(reqAll(authz.OperationsCreate), reqAll(authz.OperationsCreate, authz.SoftwareManage)), // software.manage for a claim with a profile file; a FileVault layer also needs the fresh native Owner step-up
+	"POST /api/v1/mdm/layer-assignments/{assignmentId}/revisions":                             needs(authz.OperationsCreate, authz.SoftwareManage).withAnyOf(reqAll(authz.OperationsCreate), reqPresets(authz.AdministrativePresets(), authz.OperationsCreate, authz.SoftwareManage)), // Owner/Admin with software.manage for a claim with a profile file; a FileVault layer also needs the fresh native Owner step-up
 	"GET /api/v1/mdm/layering/composer":                                                       needs(authz.OperationsRead),
 	"PUT /api/v1/mdm/layering/composer":                                                       needs(authz.OperationsCreate),
 	"POST /api/v1/mdm/onboarding/recover":                                                     ownerOnly(),
 	"POST /api/v1/mdm/onboarding/start":                                                       ownerOnly(),
 	"GET /api/v1/mdm/onboarding/status":                                                       ownerOnly().withAgentCapability(authz.OperationsRead),
 	"POST /api/v1/mdm/onboarding/{id}/certificate":                                            ownerOnly(),
-	"POST /api/v1/mdm/profile-editors/custom-preferences":                                     ownerOnly(authz.OperationsCreate, authz.SoftwareManage).withAnyOf(reqAll(authz.OperationsCreate, authz.SoftwareManage)), // always checks software.manage
+	"POST /api/v1/mdm/profile-editors/custom-preferences":                                     ownerOnly(authz.OperationsCreate, authz.SoftwareManage).withAnyOf(reqPresets(authz.AdministrativePresets(), authz.OperationsCreate, authz.SoftwareManage)), // Owner/Admin with software.manage
 	"POST /api/v1/mdm/profile-editors/filevault":                                              ownerOnly(authz.OperationsCreate),
 	"GET /api/v1/mdm/profile-editors/filevault/schema":                                        needs(authz.OperationsRead),
 	"GET /api/v1/mdm/profile-editors/filevault/{documentId}":                                  needs(authz.OperationsRead),
@@ -606,9 +606,9 @@ var routeAuthorityManifest = map[string]routeAuthority{
 	"POST /api/v1/mdm/profile-editors/sysext":                                                 ownerOnly(authz.OperationsCreate).withAnyOf(reqAll(authz.OperationsCreate)),
 	"GET /api/v1/mdm/profile-editors/sysext/schema":                                           needs(authz.OperationsRead),
 	"GET /api/v1/mdm/profile-editors/sysext/{documentId}":                                     needs(authz.OperationsRead),
-	"POST /api/v1/mdm/profiles":                                                               needs(authz.OperationsCreate, authz.SoftwareManage).withAnyOf(reqAll(authz.OperationsCreate), reqAll(authz.OperationsCreate, authz.SoftwareManage)), // operations.create; software.manage too for a custom profile
+	"POST /api/v1/mdm/profiles":                                                               needs(authz.OperationsCreate, authz.SoftwareManage).withAnyOf(reqAll(authz.OperationsCreate), reqPresets(authz.AdministrativePresets(), authz.OperationsCreate, authz.SoftwareManage)), // operations.create; Owner/Admin with software.manage for a custom profile
 	"GET /api/v1/mdm/profile-targets/{profileId}":                                             needs(authz.OperationsRead),
-	"POST /api/v1/mdm/profiles/library/{profileId}/revisions":                                 needs(authz.OperationsCreate, authz.SoftwareManage).withAnyOf(reqAll(authz.OperationsCreate, authz.SoftwareManage)), // always checks software.manage
+	"POST /api/v1/mdm/profiles/library/{profileId}/revisions":                                 needs(authz.OperationsCreate, authz.SoftwareManage).withAnyOf(reqPresets(authz.AdministrativePresets(), authz.OperationsCreate, authz.SoftwareManage)), // Owner/Admin with software.manage
 	"GET /api/v1/mdm/profiles/enrolments/{enrolmentId}":                                       needs(authz.OperationsRead),
 	"GET " + mdmAssignmentDownloadPath:                                                        needs(authz.OperationsRead),
 	"GET " + mdmProfileDownloadPath:                                                           needs(authz.OperationsRead),
@@ -619,7 +619,7 @@ var routeAuthorityManifest = map[string]routeAuthority{
 	"GET " + mdmProfileDeliveryIssuesPath:                                                     needs(authz.OperationsRead),
 	"POST " + mdmProfileDeliveryRetryPath:                                                     needs(authz.OperationsCreate),
 	"POST /api/v1/mdm/profiles/removals":                                                      ownerOnly(authz.OperationsCreate).withAnyOf(reqAll(authz.OperationsCreate)),
-	"POST /api/v1/mdm/profiles/restore/{enrolmentId}":                                         ownerOnly(authz.OperationsCreate, authz.SoftwareManage).withAnyOf(reqAll(authz.OperationsCreate, authz.SoftwareManage)), // always checks software.manage
+	"POST /api/v1/mdm/profiles/restore/{enrolmentId}":                                         ownerOnly(authz.OperationsCreate, authz.SoftwareManage).withAnyOf(reqPresets(authz.AdministrativePresets(), authz.OperationsCreate, authz.SoftwareManage)), // Owner/Admin with software.manage
 	"GET /api/v1/mdm/uncorrelated-enrolments":                                                 needs(authz.FleetRead),
 	"GET /api/v1/notifications/events":                                                        needs(authz.NotificationsManage),
 	"GET /api/v1/notifications/sinks":                                                         needs(authz.NotificationsManage),
@@ -701,7 +701,7 @@ var routeAuthorityManifest = map[string]routeAuthority{
 	"POST /api/v1/session/refresh":                                                            browserSessionOnly,
 	"GET /api/v1/system/info":                                                                 unauthenticated,
 	"GET /api/v1/system/nodes":                                                                needs(authz.GovernanceRead),
-	"POST /api/v1/tap-operations":                                                             needs(authz.OperationsCreate, authz.SoftwareManage).withAnyOf(reqAll(authz.OperationsCreate), reqAll(authz.OperationsCreate, authz.SoftwareManage)), // operations.create; software.manage too for a tap that is not set up already
+	"POST /api/v1/tap-operations":                                                             needs(authz.OperationsCreate, authz.SoftwareManage).withAnyOf(reqAll(authz.OperationsCreate), reqAll(authz.SoftwareManage)), // fleet-wide software.manage alone for a new or changed tap; operations.create for a tap that is set up already
 	"GET /api/v1/taps":                                                                        needs(authz.FleetRead),
 	"GET /api/v1/version-locks":                                                               needs(authz.FleetRead),
 	"GET /api/v1/version-locks/assignments":                                                   needs(authz.FleetRead),

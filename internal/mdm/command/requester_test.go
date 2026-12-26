@@ -46,3 +46,24 @@ func TestDelegatedDeliveryRequiresCurrentIssuer(t *testing.T) {
 		t.Fatal("delegated access survived loss of issuer authority")
 	}
 }
+
+func TestSoftwareManageDeliveryRequiresUnrestrictedScope(t *testing.T) {
+	right := string(authz.SoftwareManage)
+	custom := &auth.DeliveryPrincipal{
+		User:     uuid.New(),
+		Role:     authz.Custom,
+		Custom:   uuid.New(),
+		Revision: 1,
+		Grants:   []string{string(authz.FleetRead), string(authz.SoftwareManage)},
+	}
+	if !(deliveryAccess{authority: &right, inScope: true, restricted: false, person: custom}).allowed() {
+		t.Fatal("unrestricted custom role with software.manage was refused")
+	}
+	if (deliveryAccess{authority: &right, inScope: true, restricted: true, person: custom}).allowed() {
+		t.Fatal("group-restricted custom role with software.manage was allowed")
+	}
+	owner := &auth.DeliveryPrincipal{User: uuid.New(), Role: authz.Owner}
+	if !(deliveryAccess{authority: &right, inScope: true, restricted: true, person: owner}).allowed() {
+		t.Fatal("structural owner was refused software.manage delivery")
+	}
+}

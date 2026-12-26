@@ -378,7 +378,23 @@ func (a actor) requireCapability(ctx context.Context, tx pgx.Tx, capability auth
 		}
 		return now, nil
 	}
-	for _, needed := range append([]authz.Capability{capability}, also...) {
+	required := append([]authz.Capability{capability}, also...)
+	fleetOnly := false
+	for _, needed := range required {
+		if needed == authz.SoftwareManage || needed == authz.ScriptsManage {
+			fleetOnly = true
+			break
+		}
+	}
+	if fleetOnly {
+		if err := auth.RequireFleetSessionCapabilities(ctx, tx, a.user, a.session, now, false, required...); errors.Is(err, auth.ErrSessionUnavailable) {
+			return time.Time{}, ErrForbidden
+		} else if err != nil {
+			return time.Time{}, err
+		}
+		return now, nil
+	}
+	for _, needed := range required {
 		if err := auth.RequireRoutineSessionCapability(ctx, tx, a.user, a.session, now, needed); errors.Is(err, auth.ErrSessionUnavailable) {
 			return time.Time{}, ErrForbidden
 		} else if err != nil {

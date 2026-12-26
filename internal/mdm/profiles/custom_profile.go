@@ -45,8 +45,10 @@ func FromSettingsForm(raw []byte) bool {
 	return payloadType != managedPreferencesType && payloadType != loginScriptsType && custompref.IsGeneratedProfileType(payloadType)
 }
 
-// RequireCustomProfileAuthority is the authority to add a custom profile, or to
-// replace one. Only Owners and Admins hold software.manage. An agent credential
+// RequireCustomProfileAuthority reserves profile imports, custom profiles,
+// protected replacements and layer file claims to built-in Owner and Admin
+// presets holding operations.create and software.manage fleet-wide. Custom
+// roles with software.manage never satisfy this check. An agent credential
 // keeps the operations.create grant of its route, and its issuing Owner must
 // hold software.manage too.
 func RequireCustomProfileAuthority(ctx context.Context, tx pgx.Tx, session auth.Session) error {
@@ -58,7 +60,7 @@ func RequireCustomProfileAuthority(ctx context.Context, tx pgx.Tx, session auth.
 		return err
 	}
 	return requireBrowserCapability(ctx, tx, session, func(userID, sessionID uuid.UUID, now time.Time) error {
-		return auth.RequireRoutineSessionCapability(ctx, tx, userID, sessionID, now, authz.SoftwareManage)
+		return auth.RequireFleetAdministrativeCapability(ctx, tx, userID, sessionID, now, false, authz.OperationsCreate, authz.SoftwareManage)
 	})
 }
 

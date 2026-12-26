@@ -34,9 +34,25 @@ for broader administration, Operator for day-to-day fleet operations, and
 Auditor for read-only oversight. For example, Admins write and approve
 scripts, and Operators run only approved ones: see
 [managed scripts](../../device-administration.md#managed-scripts). These labels are not
-substitutes for the server's checks. A route can require a capability, the actual Owner role, and
+substitutes for the server's checks. A route can require a capability, the actual Owner or Admin role, and
 fresh proof. Custom roles use explicitly granted capabilities; a capability
-with the same name as one held by an Owner does not make the holder an Owner.
+with the same name as one held by an Owner or Admin does not make the holder an Owner or Admin.
+
+Custom roles can delegate script execution (`scripts.run`, which requires
+`fleet.read`), fleet-wide script management (`scripts.manage`, which requires
+`scripts.run` and `fleet.read`), fleet-wide software management
+(`software.manage`, which requires `fleet.read` and covers package catalogue
+operations, caller-supplied application delivery, and adding or changing
+Homebrew taps), device secret reveals (`device-secrets.reveal`, requiring
+`fleet.read`; local administrator passwords and Activation Lock bypass codes
+follow device scope while FileVault recovery key reveal remains fleet-wide),
+pending MDM command cancellation (`device.commands.cancel`, requiring
+`fleet.read`), and diagnostics level changes (`diagnostics.manage`, requiring
+`fleet.read`; fleet defaults remain global). Profile imports, protected profile
+replacements, reusable data files, and code-bearing declarations stay reserved
+to Owners and Admins. Attaching scripts to a catalogue package requires both
+`software.manage` and `scripts.manage`. Referenced custom roles can be renamed
+but their capabilities remain immutable while in use.
 
 For locally managed people, review role assignments in **People and roles**.
 For directory-managed people, fix the group membership or mapping instead. The

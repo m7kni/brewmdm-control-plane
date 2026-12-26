@@ -628,12 +628,22 @@ export function ConfigurationDetail({
       : ''
   const kind = kindText(item)
   const isDeclaration = item.kind === 'declaration'
-  const { hasCapability, ownerAuthority, sessionIdentity } = useCapabilities()
+  const {
+    hasCapability,
+    ownerAuthority,
+    administrativeAuthority,
+    deviceGroupScoped,
+    sessionIdentity,
+  } = useCapabilities()
   const canChange = hasCapability('operations.create')
+  const canManageReserved =
+    administrativeAuthority &&
+    hasCapability('software.manage') &&
+    !deviceGroupScoped
   const editable =
     canEdit(item) &&
     (item.class !== 'asset' || (ownerAuthority && canChange)) &&
-    (hasCapability('software.manage') || !carriesSoftware(item.type ?? ''))
+    (canManageReserved || !carriesSoftware(item.type ?? ''))
   const archiveScope = useMemo(
     () => ({ identity: sessionIdentity, key: crypto.randomUUID() }),
     [sessionIdentity],
@@ -739,8 +749,7 @@ export function ConfigurationDetail({
               Duplicate
             </Button>
           ) : null}
-          {hasCapability('software.manage') &&
-          item.libraryRevision !== undefined ? (
+          {canManageReserved && item.libraryRevision !== undefined ? (
             <LibraryProfileReplace item={item} onReplaced={onWithdrawn} />
           ) : null}
         </>

@@ -912,7 +912,8 @@ export function DeviceDetailTabContents({
               deviceId={workspace.device.id}
               mayRevealFileVault={
                 workspace.device.platform === 'macos' &&
-                hasCapability('device-secrets.reveal')
+                hasCapability('device-secrets.reveal') &&
+                !deviceGroupScoped
               }
             />
           </RecordTabGroup>

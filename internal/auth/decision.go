@@ -635,6 +635,20 @@ func (p Principal) HasCompleteCapability(capabilities ...authz.Capability) bool 
 	return false
 }
 
+// HasFleetCapability reports whether at least one unrestricted (fleet-wide)
+// assignment on principal holds all listed capabilities, checked through Decide
+// inside tx.
+func HasFleetCapability(ctx context.Context, tx pgx.Tx, principal Principal, capabilities ...authz.Capability) (bool, error) {
+	if tx == nil || len(capabilities) == 0 {
+		return false, nil
+	}
+	decision, err := Decide(ctx, tx, Actor{Principal: principal}, OperationFor("fleet.capability", capabilities...))
+	if err != nil {
+		return false, err
+	}
+	return decision.Result == Permit, nil
+}
+
 // HasPreset reports whether at least one assignment on p holds one of presets
 // (and every listed capability, if any).
 func (p Principal) HasPreset(presets []authz.Role, capabilities ...authz.Capability) bool {

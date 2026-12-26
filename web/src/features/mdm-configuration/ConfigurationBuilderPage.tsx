@@ -989,7 +989,13 @@ function BuilderWorkspace({
   readonly onRelaySelected?: (selected: boolean) => void
 }) {
   const navigate = useNavigate()
-  const { ownerAuthority, hasCapability, sessionIdentity } = useCapabilities()
+  const {
+    ownerAuthority,
+    administrativeAuthority,
+    deviceGroupScoped,
+    hasCapability,
+    sessionIdentity,
+  } = useCapabilities()
   // The hint controls visibility, not whether this session can stage or save.
   const relayWriteEligible =
     'protectedRelayWriteEligible' in sessionIdentity &&
@@ -1464,7 +1470,11 @@ function BuilderWorkspace({
     return idempotency.current.key
   }
 
-  const canSaveProfile = hasCapability('software.manage')
+  const canManageReserved =
+    administrativeAuthority &&
+    hasCapability('software.manage') &&
+    !deviceGroupScoped
+  const canSaveProfile = canManageReserved
   const saveProfile = async (
     profileType: BuilderType,
     enrolmentIds: readonly string[],
@@ -1946,8 +1956,8 @@ function BuilderWorkspace({
           <FailureCard failure={failure} onRetry={() => undefined} />
         ) : null}
         <Picker
-          canImport={hasCapability('software.manage')}
-          canManageSoftware={hasCapability('software.manage')}
+          canImport={canManageReserved}
+          canManageSoftware={canManageReserved}
           types={types}
           view={pickerView}
           onViewChange={setPickerView}
@@ -2055,8 +2065,7 @@ function BuilderWorkspace({
     failure?.kind === 'identifier-taken' ? failure.message : null
   const canSaveUnassigned = editId !== undefined && family === 'declaration'
   const softwareRefused =
-    carriesSoftware(type.payloadType, payload) &&
-    !hasCapability('software.manage')
+    carriesSoftware(type.payloadType, payload) && !canManageReserved
   const current =
     libraryState.kind === 'loaded'
       ? libraryState.library.items.find((item) => item.id === editId)

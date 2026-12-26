@@ -15,29 +15,55 @@ import (
 	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
 )
 
-// requireSoftwareAuthority establishes the actor's authority to add a source of
-// software. An agent credential keeps the operations.create grant of its route,
-// and its issuing Owner must hold software.manage too. Errors are returned as
-// RequireOperationWriteAuthority returns them.
-func requireSoftwareAuthority(ctx context.Context, tx pgx.Tx, agent *auth.Session, owner, session uuid.UUID, now time.Time) error {
+// requireTapSoftwareAuthority establishes fleet-wide software.manage authority
+// for a direct tap creation or change without requiring operations.create.
+func requireTapSoftwareAuthority(ctx context.Context, tx pgx.Tx, agent *auth.Session, owner, session uuid.UUID, now time.Time) error {
+	if agent != nil {
+		if agent.UserID != owner.String() {
+			return auth.ErrSessionUnavailable
+		}
+		return auth.RequireAgentGrant(ctx, tx, *agent, authz.SoftwareManage, true)
+	}
+	return auth.RequireFleetSessionCapability(ctx, tx, owner, session, now, authz.SoftwareManage, false)
+}
+
+// requireInstallSoftwareAuthority establishes fleet-wide software.manage
+// authority for an install operation that would add a tap. An agent credential
+// keeps the operations.create grant of its route, and its issuing Owner must
+// hold software.manage too.
+func requireInstallSoftwareAuthority(ctx context.Context, tx pgx.Tx, agent *auth.Session, owner, session uuid.UUID, now time.Time) error {
 	if agent != nil {
 		if agent.UserID != owner.String() {
 			return auth.ErrSessionUnavailable
 		}
 		return auth.RequireAgentGrant(ctx, tx, *agent, authz.OperationsCreate, true, authz.SoftwareManage)
 	}
-	return auth.RequireRoutineSessionCapability(ctx, tx, owner, session, now, authz.SoftwareManage)
+	return auth.RequireFleetSessionCapability(ctx, tx, owner, session, now, authz.SoftwareManage, false)
 }
 
-// RequireInstallAuthority requires software.manage for an install that would add
-// a new tap. Homebrew adds and trusts the tap of a package named in full, as
-// owner/tap/package, when the Mac does not have it. An upgrade or an uninstall
-// adds no tap. The caller has already checked operations.create.
+// RequireTapRouteAuthority admits a direct tap operation before idempotency
+// lookup when the caller holds fleet-wide software.manage (without requiring
+// operations.create) or operations.create for an already-configured tap.
+func RequireTapRouteAuthority(ctx context.Context, tx pgx.Tx, agent *auth.Session, owner, session uuid.UUID, now time.Time) error {
+	err := requireTapSoftwareAuthority(ctx, tx, agent, owner, session, now)
+	if err == nil || !errors.Is(err, auth.ErrSessionUnavailable) {
+		return err
+	}
+	if agent != nil {
+		return err
+	}
+	return RequireOperationWriteAuthority(ctx, tx, nil, owner, session, now, authz.OperationsCreate)
+}
+
+// RequireInstallAuthority requires fleet-wide software.manage for an install
+// that would add a new tap. Homebrew adds and trusts the tap of a package named
+// in full, as owner/tap/package, when the Mac does not have it. An upgrade or
+// an uninstall adds no tap. The caller has already checked operations.create.
 func RequireInstallAuthority(ctx context.Context, tx pgx.Tx, agent *auth.Session, owner, session uuid.UUID, now time.Time, operation protocol.HomebrewPolicyOperationV1, target protocol.HomebrewPackageReferenceV1, endpoints []uuid.UUID) error {
 	if !namesTap(operation, target) {
 		return nil
 	}
-	refused := requireSoftwareAuthority(ctx, tx, agent, owner, session, now)
+	refused := requireInstallSoftwareAuthority(ctx, tx, agent, owner, session, now)
 	if !errors.Is(refused, auth.ErrSessionUnavailable) {
 		return refused
 	}
@@ -49,14 +75,15 @@ func RequireInstallAuthority(ctx context.Context, tx pgx.Tx, agent *auth.Session
 	return nil
 }
 
-// RequireTapAuthority reports whether the request needed software.manage.
-// The caller has already checked operations.create.
+// RequireTapAuthority reports whether the request needed fleet-wide
+// software.manage. New or changed taps require software.manage alone without
+// operations.create; already-configured taps also admit operations.create.
 func RequireTapAuthority(ctx context.Context, tx pgx.Tx, agent *auth.Session, owner, session uuid.UUID, now time.Time, name, remote string, endpoints []uuid.UUID) (bool, error) {
 	setUp, err := TapSetUp(ctx, tx, name, remote, endpoints, uuid.Nil)
 	if err != nil || setUp {
 		return false, err
 	}
-	return true, requireSoftwareAuthority(ctx, tx, agent, owner, session, now)
+	return true, requireTapSoftwareAuthority(ctx, tx, agent, owner, session, now)
 }
 
 // namesTap reports whether Homebrew would add a tap that the target names.

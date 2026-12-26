@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	brewcrypto "github.com/m7kni/brewmdm-control-plane/internal/crypto"
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
@@ -195,5 +196,88 @@ func TestFileVaultRevealBurstRaisesOneNoticeAtThreshold(t *testing.T) {
 		if n := bursts(); n != want {
 			t.Fatalf("after %d reveals bursts=%d want %d", i, n, want)
 		}
+	}
+}
+
+// Issue #84 AC8: FileVault recovery key reveal remains fleet-wide. A fleet-wide
+// custom role holding device-secrets.reveal and fleet.read succeeds inside its
+// fresh step-up window (and fails when stale), while a group-limited custom
+// holder is refused even when the group covers the Mac's enrolment.
+func TestFileVaultRevealRemainsFleetWideForCustomRoles(t *testing.T) {
+	t.Parallel()
+	const prk = "AAAA-BBBB-CCCC-DDDD-EEEE-7777"
+	f := newRepairFixture(t)
+	revealReady(f, prk)
+	service := NewRevealService(f.h.ApplicationPool(), revealCustody(f))
+
+	groupID := uuid.New()
+	if err := pgx.BeginFunc(f.ctx, f.h.MigrationPool(), func(tx pgx.Tx) error {
+		if _, err := tx.Exec(f.ctx, `INSERT INTO device_groups(id,name,current_revision,created_by_user_id,created_at,updated_at) VALUES($1,'FileVault group',1,$2,clock_timestamp(),clock_timestamp())`, groupID, f.owner); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(f.ctx, `INSERT INTO device_group_revisions(group_id,revision,name_snapshot,membership_digest,created_by_user_id,created_at) VALUES($1,1,'FileVault group',$2,$3,clock_timestamp())`, groupID, make([]byte, 32), f.owner); err != nil {
+			return err
+		}
+		_, err := tx.Exec(f.ctx, `INSERT INTO device_group_enrolment_membership_spans(group_id,added_revision,enrolment_id) VALUES($1,1,$2)`, groupID, f.enrolment)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	seedCustom := func(name string, limitGroup uuid.UUID, fresh bool) revealCaller {
+		t.Helper()
+		roleID, userID, sid := uuid.New(), uuid.New(), uuid.New()
+		caller := revealCaller{token: make([]byte, 32), csrf: make([]byte, 32)}
+		if _, err := rand.Read(caller.token); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := rand.Read(caller.csrf); err != nil {
+			t.Fatal(err)
+		}
+		tok, csrf := auth.SessionCredentialDigests(caller.token, caller.csrf)
+		if err := pgx.BeginFunc(f.ctx, f.h.MigrationPool(), func(tx pgx.Tx) error {
+			if _, err := tx.Exec(f.ctx, `INSERT INTO custom_roles(id,name,revision,created_by_user_id,created_at,updated_by_user_id,updated_at) VALUES($1,$2,1,$3,clock_timestamp(),$3,clock_timestamp())`, roleID, name+"-"+roleID.String()[:8], f.owner); err != nil {
+				return err
+			}
+			for _, cap := range []authz.Capability{authz.FleetRead, authz.DeviceSecretsReveal} {
+				if _, err := tx.Exec(f.ctx, `INSERT INTO custom_role_capabilities(role_id,capability) VALUES($1,$2)`, roleID, string(cap)); err != nil {
+					return err
+				}
+			}
+			if _, err := tx.Exec(f.ctx, `INSERT INTO users(id,role,state,custom_role_id) VALUES($1,$2,'active',$3)`, userID, string(authz.Custom), roleID); err != nil {
+				return err
+			}
+			if limitGroup != uuid.Nil {
+				if _, err := tx.Exec(f.ctx, `INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,clock_timestamp())`, userID, f.owner); err != nil {
+					return err
+				}
+				if _, err := tx.Exec(f.ctx, `INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, userID, limitGroup); err != nil {
+					return err
+				}
+			}
+			freshExpr := `clock_timestamp()`
+			if !fresh {
+				freshExpr = `clock_timestamp()-interval '1 hour'`
+			}
+			_, err := tx.Exec(f.ctx, `INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,`+freshExpr+`,clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 hours')`, sid, userID, tok[:], csrf[:])
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		testdb.SignIn(f.ctx, f.t, f.h.MigrationPool(), sid)
+		return caller
+	}
+
+	scoped := seedCustom("Scoped secrets", groupID, true)
+	if got, err := revealOnce(f, service, scoped); !errors.Is(err, ErrRevealForbidden) || got.RecoveryKey != "" {
+		t.Fatalf("scoped custom role FileVault reveal = key:%t err:%v, want forbidden", got.RecoveryKey != "", err)
+	}
+	staleFleet := seedCustom("Stale fleet secrets", uuid.Nil, false)
+	if got, err := revealOnce(f, service, staleFleet); !errors.Is(err, ErrRevealForbidden) || got.RecoveryKey != "" {
+		t.Fatalf("stale fleet custom role FileVault reveal = key:%t err:%v, want forbidden", got.RecoveryKey != "", err)
+	}
+	freshFleet := seedCustom("Fresh fleet secrets", uuid.Nil, true)
+	if got, err := revealOnce(f, service, freshFleet); err != nil || got.RecoveryKey != prk {
+		t.Fatalf("fresh fleet custom role FileVault reveal = match:%t err:%v", got.RecoveryKey == prk, err)
 	}
 }

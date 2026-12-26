@@ -16,6 +16,7 @@ function mockGrant(sessionIdentity: object, canRead: boolean) {
   return Object.freeze<CapabilityContextValue>({
     role: 'operator',
     ownerAuthority: false,
+    administrativeAuthority: false,
     deviceDataErasureAuthority: false,
     deviceGroupScoped: false,
     appleMDMDisabled: false,

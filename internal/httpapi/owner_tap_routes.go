@@ -47,7 +47,7 @@ func MountTapRoutes(router chi.Router, config TapRoutesConfig) error {
 	}
 	routes := tapRoutes{config: config, browser: ownerEnrollmentRoutes{sessions: config.Sessions, expectedOrigin: config.ExpectedOrigin}}
 	router.Method(http.MethodGet, "/api/v1/taps", agentOperation{authz.FleetRead, routes.list})
-	router.Method(http.MethodPost, "/api/v1/tap-operations", agentOperation{authz.OperationsCreate, routes.create})
+	router.Method(http.MethodPost, "/api/v1/tap-operations", agentOperation{authz.SoftwareManage, routes.create})
 	return nil
 }
 

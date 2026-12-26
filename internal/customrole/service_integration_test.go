@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	dbschema "github.com/m7kni/brewmdm-control-plane/db/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/access"
+	"github.com/m7kni/brewmdm-control-plane/internal/apitoken"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
@@ -433,5 +434,163 @@ func TestCustomRolesByAnOwnersAgentCredential(t *testing.T) {
 	}
 	if err := <-lockResult; !errors.Is(err, customrole.ErrForbidden) {
 		t.Fatalf("Create after committed token revocation = %v, want forbidden", err)
+	}
+}
+
+// Issue #84 AC1 and AC4: the six delegated script, software and device
+// capabilities require their declared prerequisites, remain immutable while
+// referenced apart from renaming, convey nothing when retired or incomplete,
+// and never unlock full agent credential issuance.
+func TestDelegatedScriptSoftwareAndDeviceVocabulary(t *testing.T) {
+	f := start(t)
+	f.confirm(f.ownerLogin, f.identity)
+
+	cat, err := f.svc.List(f.ctx, f.ownerLogin)
+	if err != nil {
+		t.Fatalf("List = %v", err)
+	}
+	for _, want := range []authz.Capability{
+		authz.ScriptsRun,
+		authz.ScriptsManage,
+		authz.SoftwareManage,
+		authz.DeviceSecretsReveal,
+		authz.MDMCommandsCancel,
+		authz.DiagnosticsManage,
+	} {
+		if !slices.Contains(cat.Grantable, want) {
+			t.Fatalf("catalog grantable capabilities missing %q: %v", want, cat.Grantable)
+		}
+	}
+
+	// Missing prerequisites are rejected.
+	for _, bad := range []struct {
+		name string
+		caps []string
+	}{
+		{"scripts.run without fleet.read", []string{"scripts.run"}},
+		{"software.manage without fleet.read", []string{"software.manage"}},
+		{"device-secrets.reveal without fleet.read", []string{"device-secrets.reveal"}},
+		{"device.commands.cancel without fleet.read", []string{"device.commands.cancel"}},
+		{"diagnostics.manage without fleet.read", []string{"diagnostics.manage"}},
+		{"scripts.manage without scripts.run", []string{"fleet.read", "scripts.manage"}},
+		{"scripts.manage without fleet.read", []string{"scripts.run", "scripts.manage"}},
+	} {
+		if _, err := f.svc.Create(f.ctx, f.ownerLogin, customrole.Definition{Name: bad.name, Capabilities: bad.caps}); !errors.Is(err, customrole.ErrInvalidSet) {
+			t.Fatalf("Create(%s) = %v, want invalid set", bad.name, err)
+		}
+	}
+
+	// Valid combinations succeed.
+	swCaps := []string{"fleet.read", "software.manage", "operations.read", "operations.create"}
+	validRoles := map[string]customrole.Version{}
+	for name, caps := range map[string][]string{
+		"Script runner":      {"fleet.read", "scripts.run"},
+		"Script manager":     {"fleet.read", "scripts.run", "scripts.manage"},
+		"Software manager":   swCaps,
+		"Secret desk":        {"fleet.read", "device-secrets.reveal"},
+		"Command canceller":  {"fleet.read", "device.commands.cancel"},
+		"Diagnostics helper": {"fleet.read", "diagnostics.manage"},
+	} {
+		validRoles[name] = f.create(name, caps...)
+	}
+
+	accessSvc := access.NewService(f.h.ApplicationPool(), audit.NewPostgresAppender())
+	swRole := validRoles["Software manager"]
+	assigned, err := accessSvc.Preassign(f.ctx, f.ownerLogin, access.PreassignRequest{
+		Subject:      "custom-software-holder",
+		CustomRoleID: swRole.ID.String(),
+	})
+	if err != nil {
+		t.Fatalf("Preassign software manager = %v", err)
+	}
+
+	// Referenced role can be renamed, cannot change capabilities or retire.
+	if _, err := f.svc.Revise(f.ctx, f.ownerLogin, swRole.ID, swRole.Revision, customrole.Definition{
+		Name:         "Software manager",
+		Capabilities: []string{"fleet.read", "software.manage"},
+	}); !errors.Is(err, customrole.ErrInUse) {
+		t.Fatalf("revise referenced software manager capabilities = %v, want in use", err)
+	}
+	if _, err := f.svc.Retire(f.ctx, f.ownerLogin, swRole.ID, swRole.Revision); !errors.Is(err, customrole.ErrInUse) {
+		t.Fatalf("retire referenced software manager = %v, want in use", err)
+	}
+	renamed, err := f.svc.Revise(f.ctx, f.ownerLogin, swRole.ID, swRole.Revision, customrole.Definition{
+		Name:         "Renamed software manager",
+		Capabilities: swCaps,
+	})
+	if err != nil || renamed.ID != swRole.ID || renamed.Revision != 2 {
+		t.Fatalf("rename referenced software manager = %+v, %v", renamed, err)
+	}
+
+	// Full agent credential issuance remains separate from software.manage.
+	swSession := auth.Session{ID: uuid.NewString(), UserID: assigned.UserID, Scope: authz.GeneralSession}
+	tok, csrf := sha256.Sum256([]byte("sw-tok")), sha256.Sum256([]byte("sw-csrf"))
+	f.exec(`INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 hours')`,
+		swSession.ID, assigned.UserID, tok[:], csrf[:])
+	testdb.SignIn(f.ctx, t, f.h.ApplicationPool(), swSession.ID)
+	tokenSvc, err := apitoken.NewService(f.h.ApplicationPool())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tokenSvc.Mint(f.ctx, swSession, apitoken.MintInput{
+		Name:      "Attempted agent token",
+		Scopes:    []apitoken.Scope{apitoken.AgentOperations},
+		ExpiresAt: time.Now().UTC().Add(time.Hour),
+	}); !errors.Is(err, apitoken.ErrForbidden) {
+		t.Fatalf("custom software manager Mint(agent:operations) = %v, want forbidden", err)
+	}
+
+	// Retired and incomplete roles convey no new capabilities and cannot be assigned.
+	retiredRole, err := f.svc.Retire(f.ctx, f.ownerLogin, validRoles["Diagnostics helper"].ID, validRoles["Diagnostics helper"].Revision)
+	if err != nil {
+		t.Fatalf("Retire unused role = %v", err)
+	}
+	if _, err := accessSvc.Preassign(f.ctx, f.ownerLogin, access.PreassignRequest{
+		Subject:      "retired-holder",
+		CustomRoleID: retiredRole.ID.String(),
+	}); err == nil {
+		t.Fatal("Preassign accepted a retired custom role")
+	}
+
+	incompleteRoleID := uuid.New()
+	f.exec(`INSERT INTO custom_roles(id,name,revision,created_by_user_id,created_at,updated_by_user_id,updated_at) VALUES($1,'Incomplete scripts',1,$2,clock_timestamp(),$2,clock_timestamp())`, incompleteRoleID, f.owner)
+	f.exec(`INSERT INTO custom_role_capabilities(role_id,capability) VALUES($1,'fleet.read'),($1,'scripts.manage')`, incompleteRoleID)
+	if _, err := accessSvc.Preassign(f.ctx, f.ownerLogin, access.PreassignRequest{
+		Subject:      "incomplete-holder",
+		CustomRoleID: incompleteRoleID.String(),
+	}); !errors.Is(err, access.ErrForbidden) {
+		t.Fatalf("Preassign(incomplete custom role) = %v, want forbidden", err)
+	}
+	// Even if a holder row references an incomplete or retired role directly,
+	// effective capability resolution drops missing-prerequisite capabilities and
+	// retired roles yield nothing.
+	for _, tc := range []struct {
+		name   string
+		roleID uuid.UUID
+		absent authz.Capability
+	}{
+		{"incomplete scripts.manage", incompleteRoleID, authz.ScriptsManage},
+		{"retired diagnostics.manage", retiredRole.ID, authz.DiagnosticsManage},
+	} {
+		userID, sid := uuid.New(), uuid.New()
+		t1, c1 := sha256.Sum256([]byte("t:"+sid.String())), sha256.Sum256([]byte("c:"+sid.String()))
+		f.exec(`INSERT INTO users(id,role,state,custom_role_id) VALUES($1,$2,'active',$3)`, userID, string(authz.Custom), tc.roleID)
+		f.exec(`INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 hours')`,
+			sid, userID, t1[:], c1[:])
+		testdb.SignIn(f.ctx, t, f.h.ApplicationPool(), sid)
+		var principal auth.Principal
+		if err := store.WithTx(f.ctx, f.h.ApplicationPool(), pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+			now, err := store.DatabaseNow(f.ctx, tx)
+			if err != nil {
+				return err
+			}
+			principal, err = auth.ResolveSessionPrincipal(f.ctx, tx, userID, sid, now, auth.LockNone)
+			return err
+		}); err != nil {
+			t.Fatalf("%s: ResolveSessionPrincipal = %v", tc.name, err)
+		}
+		if principal.HasCompleteCapability(tc.absent) {
+			t.Fatalf("%s: unexpectedly conveyed %s", tc.name, tc.absent)
+		}
 	}
 }

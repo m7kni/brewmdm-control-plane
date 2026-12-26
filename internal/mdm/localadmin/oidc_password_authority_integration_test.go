@@ -1,10 +1,12 @@
 package localadmin_test
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -12,9 +14,12 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/httpapi"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/localadmin"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 )
 
 const localAdminBrowserOrigin = "https://console.example.test"
@@ -188,5 +193,91 @@ WHERE q.enrolment_id=$1 AND c.request_type='SetAutoAdminPassword'`, enrolment, r
 	}
 	if total != 2*want || revealed != want || rotated != want || queued != want || exact != want {
 		t.Fatalf("audit total=%d reveal=%d rotation=%d; queued=%d exact sealed target=%d; want %d of each effect", total, revealed, rotated, queued, exact, want)
+	}
+}
+
+// Issue #84 AC8: a group-limited custom role holding device-secrets.reveal and
+// fleet.read reveals and rotates local admin passwords inside its fresh step-up
+// window for covered enrolments, refuses stale proofs, and is refused after the
+// enrolment moves out of the group.
+func TestCustomRoleLocalAdminRevealRespectsGroupScopeAndFreshness(t *testing.T) {
+	t.Parallel()
+	x := newHarness(t)
+	owner := x.session(t, "owner")
+	router, err := httpapi.NewRouter(httpapi.RouterConfig{
+		ReleaseVersion: "test", Ready: revealFixtureReadiness{}, OIDCSessionAuthority: true,
+		MDMLocalAdmin: &httpapi.MDMLocalAdminRoutesConfig{Sessions: auth.NewStore(x.app), Service: x.service, ExpectedOrigin: localAdminBrowserOrigin},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	enrolment, credential := x.created(t, owner)
+	x.reportAccounts(t, enrolment, "fleetadmin")
+
+	groupID := uuid.New()
+	if err := pgx.BeginFunc(t.Context(), x.h.MigrationPool(), func(tx pgx.Tx) error {
+		if _, err := tx.Exec(t.Context(), `INSERT INTO device_groups(id,name,current_revision,created_by_user_id,created_at,updated_at) VALUES($1,'Local admin group',1,$2,clock_timestamp(),clock_timestamp())`, groupID, owner.UserID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(t.Context(), `INSERT INTO device_group_revisions(group_id,revision,name_snapshot,membership_digest,created_by_user_id,created_at) VALUES($1,1,'Local admin group',$2,$3,clock_timestamp())`, groupID, make([]byte, 32), owner.UserID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(t.Context(), `INSERT INTO device_group_enrolment_membership_spans(group_id,added_revision,enrolment_id) VALUES($1,1,$2)`, groupID, enrolment)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	roleID, userID, sid := uuid.New(), uuid.New(), uuid.New()
+	x.exec(t, `INSERT INTO custom_roles(id,name,revision,created_by_user_id,created_at,updated_by_user_id,updated_at) VALUES($1,'Scoped local admin desk',1,$2,clock_timestamp(),$2,clock_timestamp())`, roleID, owner.UserID)
+	x.exec(t, `INSERT INTO custom_role_capabilities(role_id,capability) VALUES($1,'fleet.read'),($1,'device-secrets.reveal')`, roleID)
+	x.exec(t, `INSERT INTO users(id,role,state,custom_role_id) VALUES($1,$2,'active',$3)`, userID, string(authz.Custom), roleID)
+	x.exec(t, `INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,clock_timestamp())`, userID, owner.UserID)
+	x.exec(t, `INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, userID, groupID)
+	tok := sha256.Sum256([]byte("token" + sid.String()))
+	csrf := sha256.Sum256([]byte("csrf" + sid.String()))
+	x.exec(t, `INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour')`, sid, userID, tok[:], csrf[:])
+	testdb.SignIn(context.Background(), t, x.h.MigrationPool(), sid)
+	actor := auth.Session{ID: sid.String(), UserID: userID.String(), Scope: authz.GeneralSession}
+
+	post := x.localAdminOIDCPost(t, router, actor)
+	path := "/api/v1/mdm/enrolments/" + enrolment.String() + "/local-admin"
+	revealBody := `{"credentialId":"` + credential.String() + `","reasonCode":"device_recovery"}`
+
+	// Stale proof refuses with step-up required.
+	x.localAdminProof(t, actor, false)
+	assertLocalAdminRefusal(t, post(path+"/reveal", revealBody, ""), http.StatusForbidden, true)
+
+	// Fresh proof reveals and rotates while the enrolment is covered.
+	x.localAdminProof(t, actor, true)
+	w := post(path+"/reveal", revealBody, "")
+	var revealed localadmin.Reveal
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &revealed) != nil || revealed.Password == "" {
+		t.Fatalf("covered custom reveal = HTTP %d", w.Code)
+	}
+	w = post(path+"/rotations", `{}`, "custom-local-admin-rotation")
+	if w.Code != http.StatusAccepted {
+		t.Fatalf("covered custom rotation = HTTP %d %s, want 202", w.Code, w.Body.String())
+	}
+
+	// Move the enrolment out of the group: both HTTP and direct service refuse.
+	if err := pgx.BeginFunc(t.Context(), x.h.MigrationPool(), func(tx pgx.Tx) error {
+		if _, err := tx.Exec(t.Context(), `INSERT INTO device_group_revisions(group_id,revision,previous_revision,name_snapshot,membership_digest,created_by_user_id,created_at) VALUES($1,2,1,'Local admin group',$2,$3,clock_timestamp())`, groupID, make([]byte, 32), owner.UserID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(t.Context(), `UPDATE device_groups SET current_revision=2,updated_at=clock_timestamp() WHERE id=$1`, groupID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(t.Context(), `SELECT end_device_group_memberships($1,2,NULL,NULL)`, groupID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if w := post(path+"/reveal", revealBody, ""); w.Code != http.StatusNotFound && w.Code != http.StatusForbidden {
+		t.Fatalf("out-of-scope custom HTTP reveal = HTTP %d, want 404 or 403", w.Code)
+	}
+	if _, err := x.service.Reveal(t.Context(), actor, enrolment, credential, "device_recovery"); !errors.Is(err, localadmin.ErrForbidden) {
+		t.Fatalf("out-of-scope direct Reveal = %v, want forbidden", err)
 	}
 }

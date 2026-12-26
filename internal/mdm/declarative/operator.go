@@ -1009,6 +1009,9 @@ func operatorActorOf(session auth.Session) (operatorActor, error) {
 
 // requireActor applies the routine browser session check, or rechecks the
 // live grant and its issuing Owner with both locked through commit.
+// Declarations that carry code or reusable data assets (who.software) are
+// reserved to built-in Owner and Admin presets holding operations.create and
+// software.manage fleet-wide.
 func (service *OperatorService) requireActor(ctx context.Context, tx pgx.Tx, who operatorActor) error {
 	if who.agent != nil {
 		// The grant names the route's capability; the issuer must hold both.
@@ -1021,11 +1024,17 @@ func (service *OperatorService) requireActor(ctx context.Context, tx pgx.Tx, who
 		}
 		return nil
 	}
-	capability := authz.OperationsCreate
 	if who.software {
-		capability = authz.SoftwareManage
+		now, err := storepkg.DatabaseNow(ctx, tx)
+		if err != nil {
+			return ErrOperatorUnavailable
+		}
+		if err := auth.RequireFleetAdministrativeCapability(ctx, tx, who.user, who.session, now, false, authz.OperationsCreate, authz.SoftwareManage); err != nil {
+			return classifyOperatorAuthority(err)
+		}
+		return nil
 	}
-	return service.requireRoutine(ctx, tx, who.user, who.session, capability)
+	return service.requireRoutine(ctx, tx, who.user, who.session, authz.OperationsCreate)
 }
 
 // requireRoutine is declaration authoring and assignment authority on the

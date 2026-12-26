@@ -111,7 +111,7 @@ func (service *Store) NextOffer(ctx context.Context, binding DeviceBinding) (pro
 			}
 			for {
 				var previousBlock string
-				var personal, inScope bool
+				var personal, inScope, restricted bool
 				var needsSoftware *bool
 				var principal *auth.DeliveryPrincipal
 				target := lockedTargetState{linux: linux}
@@ -125,7 +125,7 @@ func (service *Store) NextOffer(ctx context.Context, binding DeviceBinding) (pro
 			campaign_child.campaign_id,campaign_child.stage_number,coalesce(target.offer_block_reason,''),target.requires_software_manage,
  requester.user_id IS NOT NULL AND NOT EXISTS (SELECT FROM remediation_automatic_actions a WHERE a.operation_id=operation.id)
  AND NOT EXISTS (SELECT FROM operation_schedules s WHERE s.operation_id=operation.id OR s.campaign_id=campaign_child.campaign_id),
- device_scope_admits_endpoint(requester.user_id,target.endpoint_id), ` + auth.DeliveryPrincipalSQL + `
+ device_scope_admits_endpoint(requester.user_id,target.endpoint_id), device_scope_restricts(requester.user_id), ` + auth.DeliveryPrincipalSQL + `
 		FROM operation_targets AS target
 		JOIN operations AS operation ON operation.id=target.operation_id
  CROSS JOIN LATERAL (SELECT operation.creator_user_id AS user_id,target.agent_use_id,false AS secrets) requester
@@ -149,7 +149,7 @@ func (service *Store) NextOffer(ctx context.Context, binding DeviceBinding) (pro
 					&target.operationID, &target.endpointID, &target.activeKeyID, &target.activeKeyFingerprint, &target.authorityVersion,
 					&target.policyRevision, &target.policyDigest, &target.state, &current, &target.expiresAt,
 					&target.requestDigest, &target.commandKind, &target.packageKind, &target.packageID, &target.caskUpgradePolicy,
-					&campaignID, &campaignStage, &previousBlock, &needsSoftware, &personal, &inScope, &principal)
+					&campaignID, &campaignStage, &previousBlock, &needsSoftware, &personal, &inScope, &restricted, &principal)
 				if errors.Is(err, pgx.ErrNoRows) {
 					committedError = ErrNotFound
 					return nil
@@ -234,7 +234,7 @@ func (service *Store) NextOffer(ctx context.Context, binding DeviceBinding) (pro
 				// including one after a lost lease, needs a current decision.
 				if (!resume || expiredLease) && personal {
 					allowed := inScope && principal.Has(authz.OperationsCreate)
-					if allowed && target.commandKind == "homebrew-install" && !principal.Has(authz.SoftwareManage) {
+					if allowed && target.commandKind == "homebrew-install" && !principal.HasFleetWide(authz.SoftwareManage, restricted) {
 						if needsSoftware == nil {
 							// An older writer recorded the person but not the extra right.
 							// Stay in shared policy_state mode so NextOffer never upgrades

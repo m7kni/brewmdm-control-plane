@@ -257,6 +257,7 @@ test('the custom preference editor is reachable for an Owner or Admin and hidden
   for (const [role, ownerAuthority] of [
     ['owner', true],
     ['admin', false],
+    ['custom', false],
     ['operator', false],
     ['viewer', false],
   ]) {

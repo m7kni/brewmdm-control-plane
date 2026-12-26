@@ -299,7 +299,7 @@ func (s *Service) publish(ctx context.Context, session auth.Session, previewID, 
 				if session.AgentGrant != nil {
 					err = auth.RequireAgentGrant(ctx, tx, session, authz.OperationsCreate, true, extra...)
 				} else {
-					err = auth.RequireRoutineSessionCapability(ctx, tx, actor, sid, now, authz.SoftwareManage)
+					err = auth.RequireFleetSessionCapabilities(ctx, tx, actor, sid, now, false, authz.OperationsCreate, authz.SoftwareManage)
 				}
 				if err != nil {
 					return ErrForbidden
@@ -534,8 +534,11 @@ func (s *Service) publish(ctx context.Context, session auth.Session, previewID, 
 		if err != nil {
 			return ErrForbidden
 		}
-		if len(extra) > 0 && !principal.HasCompleteCapability(authz.OperationsCreate, authz.SoftwareManage) {
-			return ErrForbidden
+		if len(extra) > 0 {
+			fleetAllowed, err := auth.HasFleetCapability(ctx, tx, principal, authz.OperationsCreate, authz.SoftwareManage)
+			if err != nil || !fleetAllowed {
+				return ErrForbidden
+			}
 		}
 		if override != "" && !principal.HasPreset([]authz.Role{authz.Owner}, authz.OperationsCreate) {
 			return ErrForbidden

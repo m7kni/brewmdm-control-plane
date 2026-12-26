@@ -232,18 +232,6 @@ func TestExtractBodyTargetsAndDecideTargets(t *testing.T) {
 			want:     []Target{{Kind: TargetEndpoint, ID: first}},
 		},
 		{
-			name:     "mdm application install",
-			routeKey: "POST /api/v1/mdm/applications",
-			body:     `{"enrolmentId":"` + device + `"}`,
-			want:     []Target{{Kind: TargetEnrolment, ID: first}},
-		},
-		{
-			name:     "mdm agent application install",
-			routeKey: "POST /api/v1/mdm/applications/agent",
-			body:     `{"enrolmentId":"` + device + `"}`,
-			want:     []Target{{Kind: TargetEnrolment, ID: first}},
-		},
-		{
 			name:     "mdm inventory query",
 			routeKey: "POST /api/v1/mdm/inventory-queries",
 			body:     `{"enrolmentId":"` + device + `","requestType":"DeviceInformation"}`,

@@ -42,10 +42,10 @@ const (
 	OperationsRead          Capability = "operations.read"
 	OperationsCreate        Capability = "operations.create"
 	OperationsCancel        Capability = "operations.cancel"
-	// SoftwareManage puts new software, or an administrator's own code, in reach
-	// of a Mac: adding, approving and promoting catalogue packages, one-off
-	// delivery from an address and declarations that carry code. Assigning and
-	// installing software that is already approved needs operations.create.
+	// SoftwareManage delegates fleet-wide package catalogue management,
+	// caller-supplied application package delivery and Homebrew tap creation
+	// or changes. Profile imports, protected replacements, reusable data files
+	// and code-bearing declarations additionally require AdministrativePresets.
 	SoftwareManage          Capability = "software.manage"
 	PolicyRead              Capability = "policy.read"
 	PolicyActivate          Capability = "policy.activate"
@@ -83,8 +83,9 @@ const (
 	// also require DeviceDestructive and the session's step-up proof.
 	MDMRemoteOperations Capability = "mdm.remote-operations"
 	// DeviceSecretsReveal gates device secret reveals and managed administrator
-	// password rotation. It belongs to the Owner and Admin presets only and is
-	// never grantable to a custom role. Each operation checks its own session proof.
+	// password rotation. Local admin password and Activation Lock bypass code
+	// reveals follow device scope; FileVault recovery key reveal remains
+	// fleet-wide. Each operation checks its own session proof.
 	DeviceSecretsReveal Capability = "device-secrets.reveal"
 	FleetConfigExport   Capability = "fleet-config:export"
 	FleetConfigPlan     Capability = "fleet-config:plan"
@@ -267,6 +268,8 @@ var impliedReads = map[Capability][]Capability{
 	CustomAttributesManage:  {CustomAttributesRead},
 	VettedCommandsRun:       {CommandsRead},
 	DeviceDestructive:       {FleetRead},
+	DeviceSecretsReveal:     {FleetRead},
+	DiagnosticsManage:       {FleetRead},
 	MDMRemoteOperations:     {FleetRead},
 	MDMCommandsCancel:       {FleetRead},
 	ScriptsManage:           {ScriptsRun, FleetRead},

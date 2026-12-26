@@ -2,30 +2,30 @@ package authz
 
 import "slices"
 
-// Grantable is the closed vocabulary that a future custom role may hold.
+// Grantable is the closed vocabulary that a custom role may hold.
 // It is explicit, not derived from Admin: adding an administrative capability
 // to a preset must never silently make it grantable.
 func Grantable() CapabilitySet {
 	return capabilitySet(
 		FleetRead, VulnerabilitiesRead, FleetMetadataRead, FleetMetadataManage, FleetMetadataRedact,
 		DeviceGroupsRead, DeviceGroupsManage, FleetRingRead, FleetRingManage, EndpointUpdateRead, EndpointUpdateManage,
-		OperationsRead, OperationsCreate, OperationsCancel, PolicyRead, AccessRead, GovernanceRead,
+		OperationsRead, OperationsCreate, OperationsCancel, SoftwareManage, PolicyRead, AccessRead, GovernanceRead,
 		CatalogueRequestsRead, CatalogueRequestsManage, ReportsRead, ReportsManage,
 		BrewConfigurationRead, BrewConfigurationManage, CommandsRead, CommandsRun,
-		CustomAttributesRead, CustomAttributesManage, ConformanceRead, MDMLostModeManage, MDMLocationRead,
-		AuditRead, VettedCommandsRun, DeviceDestructive,
+		CustomAttributesRead, CustomAttributesManage, ConformanceRead, DiagnosticsManage,
+		MDMLostModeManage, MDMLocationRead, DeviceSecretsReveal, MDMCommandsCancel,
+		AuditRead, VettedCommandsRun, DeviceDestructive, ScriptsManage, ScriptsRun,
 	)
 }
 
 // PresetOnly cannot appear in custom roles, even though Admin holds it.
-// DiagnosticsManage joined Admin for #359 (Admin edits diagnostics levels);
-// it stays out of Grantable so the custom-role CHECK is unchanged. The script
-// capabilities stay out for the same reason. SoftwareManage is the Owner and
-// Admin decision on what may run on a Mac. Fleet configuration is theirs too: an
-// apply writes groups, profile assignments and ADE definitions in one step.
+// Fleet configuration stays preset-only: an apply writes groups, profile
+// assignments and ADE definitions in one step. Reserved profile imports,
+// reusable data files and code-bearing declarations check AdministrativePresets
+// separately from SoftwareManage.
 func PresetOnly() CapabilitySet {
-	return capabilitySet(AccessMutate, GovernanceMutate, DeviceSecretsReveal, DiagnosticsManage, MDMRemoteOperations, MDMCommandsCancel, MDMEnrolmentLinksManage,
-		ScriptsManage, ScriptsRun, SoftwareManage, FleetConfigExport, FleetConfigPlan, FleetConfigApply)
+	return capabilitySet(AccessMutate, GovernanceMutate, MDMRemoteOperations, MDMEnrolmentLinksManage,
+		FleetConfigExport, FleetConfigPlan, FleetConfigApply)
 }
 
 // OwnerReserved remains confined to the immutable Owner preset. Structural

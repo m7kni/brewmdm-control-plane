@@ -499,6 +499,203 @@ test('group delivery matches a reported phone name to its enrolment', async ({
   await expect(dialog).toContainText('Pilot phone')
 })
 
+test('custom role editor shows the six delegated capabilities and the software.manage boundary note', async ({
+  page,
+}) => {
+  await page.route('**/api/v1/access/custom-roles', (route) =>
+    route.fulfill({
+      json: {
+        items: [],
+        grantable: [
+          'fleet.read',
+          'scripts.run',
+          'scripts.manage',
+          'software.manage',
+          'device-secrets.reveal',
+          'device.commands.cancel',
+          'diagnostics.manage',
+        ],
+      },
+    }),
+  )
+  await page.goto('/settings/people?tab=roles')
+  await page.getByRole('button', { name: 'New role' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText(
+    'Includes adding or changing Homebrew taps. Only Owners and Admins can import profiles, manage reusable data files or save declarations that deliver code.',
+  )
+  for (const label of [
+    'Run scripts',
+    'Manage scripts',
+    'Manage software',
+    'Device secrets: Reveal',
+    'Cancel device commands',
+    'Manage diagnostics',
+  ]) {
+    await expect(dialog).toContainText(label)
+  }
+})
+
+test('custom software manager sees package catalogue controls but not reserved profile imports', async ({
+  page,
+}) => {
+  await page.route('**/api/v1/session', (route) =>
+    route.fulfill({
+      headers: {
+        'Set-Cookie':
+          '__Host-brewmdm-csrf=synthetic; Path=/; Secure; SameSite=Strict',
+      },
+      json: {
+        authenticated: true,
+        userId: '33333333-3333-4333-8333-333333333339',
+        displayName: 'Custom software manager',
+        role: 'custom',
+        ownerAuthority: false,
+        scope: 'general',
+        capabilities: [
+          'fleet.read',
+          'software.manage',
+          'operations.read',
+          'operations.create',
+        ],
+        idleExpiresAt: '2099-12-10T12:00:00Z',
+        absoluteExpiresAt: '2099-12-10T12:00:00Z',
+      },
+    }),
+  )
+  await page.goto('/library/signed-packages')
+  await expect(
+    page.getByRole('button', { name: 'Add a catalogue item' }),
+  ).toBeVisible()
+  await page.goto('/library')
+  await expect(
+    page.getByRole('link', { name: 'New configuration' }),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('button', { name: 'Import profile' }),
+  ).toHaveCount(0)
+})
+
+test('group-limited diagnostics manager can set group and device overrides without fleet defaults', async ({
+  page,
+}) => {
+  await page.route('**/api/v1/session', (route) =>
+    route.fulfill({
+      headers: {
+        'Set-Cookie':
+          '__Host-brewmdm-csrf=synthetic; Path=/; Secure; SameSite=Strict',
+      },
+      json: {
+        authenticated: true,
+        userId: '33333333-3333-4333-8333-333333333340',
+        displayName: 'Scoped diagnostics manager',
+        role: 'custom',
+        ownerAuthority: false,
+        deviceGroupScoped: true,
+        scope: 'general',
+        capabilities: [
+          'fleet.read',
+          'endpoint.update.read',
+          'diagnostics.manage',
+        ],
+        idleExpiresAt: '2099-12-10T12:00:00Z',
+        absoluteExpiresAt: '2099-12-10T12:00:00Z',
+      },
+    }),
+  )
+  await page.goto('/devices')
+  await page.getByRole('link', { name: 'Diagnostics', exact: true }).click()
+  await expect(page).toHaveURL(/\/settings\/diagnostics$/u)
+  await expect(
+    page.getByText(
+      'Fleet default diagnostics levels require fleet-wide access.',
+    ),
+  ).toBeVisible()
+  await page.getByRole('button', { name: 'Set diagnostics levels' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Set diagnostics levels' })
+  await expect(dialog).toBeVisible()
+  const scopeSelect = dialog.getByLabel('Apply to')
+  await expect(scopeSelect.locator('option[value="fleet"]')).toHaveCount(0)
+  await expect(scopeSelect.locator('option[value="group"]')).toHaveCount(1)
+  await expect(scopeSelect.locator('option[value="device"]')).toHaveCount(1)
+})
+
+test('minimal diagnostics.manage custom role without endpoint.update.read reaches Settings > Diagnostics and can set levels', async ({
+  page,
+}) => {
+  let fleetReadAttempts = 0
+  let deviceGroupScoped = false
+  await page.route('**/api/v1/session', (route) =>
+    route.fulfill({
+      headers: {
+        'Set-Cookie':
+          '__Host-brewmdm-csrf=synthetic; Path=/; Secure; SameSite=Strict',
+      },
+      json: {
+        authenticated: true,
+        userId: '33333333-3333-4333-8333-333333333341',
+        displayName: 'Minimal diagnostics helper',
+        role: 'custom',
+        ownerAuthority: false,
+        ...(deviceGroupScoped ? { deviceGroupScoped: true } : {}),
+        scope: 'general',
+        capabilities: ['fleet.read', 'diagnostics.manage'],
+        idleExpiresAt: '2099-12-10T12:00:00Z',
+        absoluteExpiresAt: '2099-12-10T12:00:00Z',
+      },
+    }),
+  )
+  await page.route('**/api/v1/diagnostics-levels*', (route) => {
+    if (route.request().method() === 'GET') {
+      fleetReadAttempts += 1
+      return route.fulfill({ status: 403, json: { error: 'forbidden' } })
+    }
+    return route.fulfill({ status: 204, body: '' })
+  })
+
+  // Fleet-wide minimal role reaches Settings > Diagnostics through main nav.
+  await page.goto('/devices')
+  await page.getByRole('link', { name: 'Settings', exact: true }).click()
+  await page.getByRole('link', { name: 'Diagnostics', exact: true }).click()
+  await expect(page).toHaveURL(/\/settings\/diagnostics$/u)
+  await expect(
+    page.getByRole('button', { name: 'Set diagnostics levels' }),
+  ).toBeEnabled()
+  await page.getByRole('button', { name: 'Set diagnostics levels' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Set diagnostics levels' })
+  await expect(dialog).toBeVisible()
+  const scopeSelect = dialog.getByLabel('Apply to')
+  await expect(scopeSelect.locator('option[value="fleet"]')).toHaveCount(1)
+  await expect(scopeSelect.locator('option[value="group"]')).toHaveCount(1)
+  await expect(scopeSelect.locator('option[value="device"]')).toHaveCount(1)
+  await expect(
+    dialog.getByRole('button', { name: 'Review and set' }),
+  ).toBeEnabled()
+
+  // Group-scoped minimal role has no Settings nav, and reaches Diagnostics
+  // through the Devices action bar shortcut without knowing the URL.
+  deviceGroupScoped = true
+  await page.goto('/devices')
+  await expect(
+    page.getByRole('link', { name: 'Settings', exact: true }),
+  ).toHaveCount(0)
+  await page.getByRole('link', { name: 'Diagnostics', exact: true }).click()
+  await expect(page).toHaveURL(/\/settings\/diagnostics$/u)
+  await expect(
+    page.getByRole('button', { name: 'Set diagnostics levels' }),
+  ).toBeEnabled()
+  await page.getByRole('button', { name: 'Set diagnostics levels' }).click()
+  const scopedDialog = page.getByRole('dialog', {
+    name: 'Set diagnostics levels',
+  })
+  await expect(scopedDialog).toBeVisible()
+  const scopedSelect = scopedDialog.getByLabel('Apply to')
+  await expect(scopedSelect.locator('option[value="fleet"]')).toHaveCount(0)
+  await expect(scopedSelect.locator('option[value="group"]')).toHaveCount(1)
+  await expect(scopedSelect.locator('option[value="device"]')).toHaveCount(1)
+  expect(fleetReadAttempts).toBe(0)
+})
+
 test('API tokens navigation offers agent credentials to Admin without Owner-only opt-ins and refuses Auditor', async ({
   page,
 }) => {

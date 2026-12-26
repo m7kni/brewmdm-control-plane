@@ -61,7 +61,7 @@ func addTapOpenAPI(document map[string]any) {
 	schemas["TapOperationV1"] = createResponse
 	paths["/api/v1/tap-operations"] = map[string]any{"post": map[string]any{
 		"summary":     "Author one immutable public tap operation",
-		"description": "Tap operations are switched off: a valid request is refused with 409 and nothing is queued. The request still requires operations.create.",
+		"description": "Tap operations are switched off: a valid request is refused with 409 and nothing is queued. Adding or changing a tap requires fleet-wide software.manage alone (without operations.create); using an already-configured tap requires operations.create.",
 		"security":    browserSecurity,
 		"parameters": []map[string]any{
 			{"name": "Origin", "in": "header", "required": true, "schema": map[string]any{"type": "string", "format": "uri"}},
@@ -79,4 +79,4 @@ func addTapOpenAPI(document map[string]any) {
 }
 
 // installTapAuthorityDescription covers each route that can start an install.
-const installTapAuthorityDescription = "An install of a package named in full, as owner/tap/package, adds that tap to a device that does not have it. Unless the tap is already set up, this requires software.manage (Owner or Admin). A tap is set up when the newest tap operation for its name used the default remote, or when the policy of every target device trusts it with that remote."
+const installTapAuthorityDescription = "An install of a package named in full, as owner/tap/package, adds that tap to a device that does not have it. Unless the tap is already set up, this also requires fleet-wide software.manage alongside operations.create. A tap is set up when the newest tap operation for its name used the default remote, or when the policy of every target device trusts it with that remote."
