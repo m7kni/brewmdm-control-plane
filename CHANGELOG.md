@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.1.6](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.5...v0.1.6) (2026-12-26)
+
+
+### Features
+
+* **access:** convert people and directory grants to scoped assignments ([#233](https://github.com/m7kni/brewmdm-control-plane/issues/233)) ([3e1d904](https://github.com/m7kni/brewmdm-control-plane/commit/3e1d904af7b7b8f46ba199265cfb1ac5dd0d4588))
+* **devices:** show progress and refresh bulk command delivery ([#247](https://github.com/m7kni/brewmdm-control-plane/issues/247)) ([d5f358c](https://github.com/m7kni/brewmdm-control-plane/commit/d5f358c59122c5c3fff2166af15089932d5676c0))
+* **groups:** create and evaluate a rule-based group in one action ([#245](https://github.com/m7kni/brewmdm-control-plane/issues/245)) ([fde504a](https://github.com/m7kni/brewmdm-control-plane/commit/fde504a409e22768111dddaaabf6ad93c6b51798))
+
+
+### Bug Fixes
+
+* **api:** document script approval limits and hidden history ([#235](https://github.com/m7kni/brewmdm-control-plane/issues/235)) ([08e7410](https://github.com/m7kni/brewmdm-control-plane/commit/08e7410dc612aadf7a3b73f9cc727bc8c57cc8b9))
+* **configuration:** show eligible devices by name and protect edited drafts ([#246](https://github.com/m7kni/brewmdm-control-plane/issues/246)) ([a42f75a](https://github.com/m7kni/brewmdm-control-plane/commit/a42f75ab71e7b6f95aa324831e069436962477a9))
+
 ## [0.1.5](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.4...v0.1.5) (2026-12-26)
 
 
