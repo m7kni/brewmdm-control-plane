@@ -59,9 +59,7 @@ const (
 	reasonOwnerSession     = "command analytics user-origin control (section 2.3, RequireOwnerSession)"
 	reasonActivation       = "Homebrew policy activation (section 2.3)"
 	reasonFleetApply       = "fleet-config apply (section 2.3)"
-	reasonOnboarding       = "onboarding read and dismiss (section 2.3)"
 	reasonCohort           = "MDM cohort profile roles and overrides (section 2.3)"
-	reasonDisplayName      = "native display names (section 2.3)"
 	reasonInvariant        = "Owner invariants: last active Owner (section 2.3)"
 	reasonSCIM             = "SCIM cannot grant or mutate an Owner; mapping priority over built-in roles (section 2.3)"
 	reasonNotRole          = "not a role: the declaration origin vocabulary also has \"operator\""
@@ -78,7 +76,6 @@ const (
 	reasonConsoleVocab     = "console role vocabulary: type unions, role pickers and labels (section 3.5; S7 reworks)"
 	reasonConsoleParser    = "console role vocabulary parser (section 7 item 8 keeps the session parser)"
 	reasonPreassignCeiling = "preassignment never grants Owner: an Owner comes only from the configured emergency selector (#1667; #1656 public contracts); a grant ceiling, not request authority"
-	reasonAdmissionOwner   = "the just-in-time admission policy write needs an elevated structural Owner (#1667; #1656 public contracts)"
 	reasonJITAuditor       = "just-in-time admission assigns only Auditor (#1667 AC1); an assignment, not request authority"
 	reasonRotationSource   = "not authority: FileVault rotation requester provenance, owner or schedule (BMC-0441; the gate is RequireFreshNativeOwnerSession)"
 )
@@ -205,7 +202,6 @@ var roleNameAllowlist = []roleNameSite{
 	{"internal/access/email_preassignment.go", "canChangeRoleWhileEmailPending", 1, reasonPreassignCeiling},
 	{"internal/access/lifecycle_policy.go", "ReadLifecyclePolicy", 5, reasonInvariant + "; the role list is the lifecycle option vocabulary"},
 	{"internal/access/preassign.go", "ValidPreassignRequest", 1, reasonPreassignCeiling},
-	{"internal/access/service.go", "Service.SetNativeDisplayName", 1, reasonDisplayName},
 	{"internal/access/service.go", "authorized", 6, reasonLifecycleS6},
 	{"internal/accessread/service.go", "roleCapabilitySets", 4, reasonProjection},
 	{"internal/auth/browser_sessions.go", "displayRole", 4, reasonProjection + " (display only, matching the People sort key)"},
@@ -217,7 +213,6 @@ var roleNameAllowlist = []roleNameSite{
 	{"internal/auth/owner_invariant.go", "CountActiveOwners", 1, reasonInvariant},
 	{"internal/auth/owner_session.go", "RequireOwnerSession", 1, reasonOwnerSession},
 	{"internal/authz/authz.go", "<package>", 8, reasonVocabulary},
-	{"internal/authz/authz.go", "Allows", 1, reasonVocabulary},
 	{"internal/authz/capability_tiers.go", "OwnerAssigned", 1, reasonVocabulary},
 	{"internal/authz/authz.go", "ValidRole", 4, reasonVocabulary},
 	{"internal/fleetsim/fleet.go", "Fleet.seedOwner", 1, reasonFleetsim},
@@ -250,13 +245,10 @@ var roleNameAllowlist = []roleNameSite{
 	{"internal/mdm/remoteops/remove_management.go", "CanRemoveManagement", 2, "exact RemoveManagement browser intent reserves device.destructive to Owner and Admin under the owner ruling; live step-up is checked separately"},
 	{"internal/mdm/updateenforcement/continuity.go", "RequireAcknowledgingRole", 2, "exact update-deadline acknowledgement by live Owner/Admin; ordinary OperationsCreate authority remains required"},
 	{"internal/mdm/schema/extensible_sso_editor_generated.go", "<package>", 4, "not a role: Apple Platform SSO local account Admin mode, two help descriptions and two enum values; not BrewMDM authority"},
-	{"internal/oidc/admission_http.go", "PostgresAdmission.Set", 1, reasonAdmissionOwner},
 	{"internal/oidc/email_preassignment.go", "pendingEmailClaim.consume", 1, reasonPreassignCeiling},
 	{"internal/oidc/admission_policy.go", "insertJITUser", 1, reasonJITAuditor},
 	{"internal/oidc/emergency.go", "Service.lockOrCreateProtectedOwner", 2, "configured emergency Owner bootstrap and locked validation of the reserved assignment"},
 	{"internal/oidc/first_owner.go", "Service.completeFirstOwner", 2, "first everyday Owner bootstrap (#2533): check for an ordinary Owner and make the one-time assignment; neither is request authority"},
-	{"internal/onboarding/service.go", "Service.Dismiss", 1, reasonOnboarding},
-	{"internal/onboarding/service.go", "Service.Read", 1, reasonOnboarding},
 	{"internal/policy/activation.go", "lockSessionOwnerAuthority", 1, reasonActivation},
 	{"internal/policy/fleet_apply.go", "lockFleetApplyAuthority", 1, reasonFleetApply},
 	{"internal/scim/mapping.go", "GroupMappingChoice.validate", 1, "mapped Admin access must cover the fleet"},

@@ -248,15 +248,7 @@ func adminAdditions(ctx context.Context, tx pgx.Tx) ([]UserGain, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	// Freeze the 09-to-10 difference, including the separate server enrolment
-	// permission. Newer presets must not change a historical upgrade.
-	added := []authz.Capability{
-		authz.ApproveDeviceEnrollment, authz.AuditExport, authz.BrewfilesManage,
-		authz.DeviceApprove, authz.DeviceRevoke, authz.EndpointSecretsManage,
-		authz.IdentityManage, authz.ManageADECredential, authz.NotificationsManage,
-		authz.PolicyActivate, authz.RemediationManage, authz.SBOMExport,
-		authz.SBOMVerifierMetadata, authz.VettedCommandsManage,
-	}
+	added := authz.AdminCapabilityGains().Values()
 	gains := []UserGain{}
 	for rows.Next() {
 		var gain UserGain
