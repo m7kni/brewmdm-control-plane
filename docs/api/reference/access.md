@@ -89,6 +89,14 @@ Revise a role at the expected revision; permissions cannot change while the role
 - Request body: `application/json` with `capabilities` (required), `expectedRevision` (required), `name` (required).
 - Responses: 200 Custom-role result; 400 Invalid transport, name or capability set; 401 Invalid session or CSRF proof; 403 OIDC Owner session required; writes require recent identity-provider confirmation; 404 No custom role with that ID; 409 Role in use, stale revision, retired role, name in use or role limit; 429 Too Many Requests; 503 Unavailable.
 
+## `GET /api/v1/access/release-gains`
+
+Owner only. Read projected access gains without applying changes. A null recordedAt denotes a projection.
+
+- Agent credential: any Owner credential.
+- Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
+- Responses: 200 Success; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
+
 ## `GET /api/v1/access/roles`
 
 List live custom roles
@@ -96,32 +104,6 @@ List live custom roles
 - Agent credential: `access.read`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
 - Responses: 200 Success; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 405 Method not allowed; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
-
-## `GET /api/v1/access/upgrade-plan`
-
-Read the release A access upgrade plan, limited people, dormant limits, directory mappings, split conflicts and Limited administrator capability losses. Strictly read-only; Owner or Owner full agent credential only.
-
-- Agent credential: any Owner credential.
-- Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
-- Responses: 200 Access upgrade plan projection; 400 Invalid request; 401 Unauthorized; 403 Owner session or Owner full agent credential required; writes require recent identity-provider confirmation; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
-
-## `PUT /api/v1/access/upgrade-plan`
-
-Confirm and save the singleton release A access upgrade plan under lock, recording access.plan.confirmed without changing live roles, scopes or pending decisions. Rejects stale versions, blockers and unequal scope unions.
-
-- Agent credential: any Owner credential.
-- Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
-- Request body: `application/json` with `confirmed` (required), `expectedVersion` (required), `mappings` (required).
-- Responses: 200 Access upgrade plan projection; 400 Invalid request; 401 Unauthorized; 403 Owner session or Owner full agent credential required; writes require recent identity-provider confirmation; 409 Stale version, unresolved blocker, unequal scope union, role conflict or directory-controlled subject; 429 Too Many Requests; 503 Unavailable.
-
-## `POST /api/v1/access/upgrade-plan/replacements`
-
-Create or reuse the exact 37-capability Limited administrator custom role and replace one local limited Admin while retaining their assigned device-group scope (including an empty group set). Refuses directory-controlled subjects, name conflicts, a full role catalogue and stale versions.
-
-- Agent credential: any Owner credential.
-- Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
-- Request body: `application/json` with `expectedVersion` (required), `userId` (required).
-- Responses: 200 Access upgrade plan projection; 400 Invalid request; 401 Unauthorized; 403 Owner session or Owner full agent credential required; writes require recent identity-provider confirmation; 409 Stale version, unresolved blocker, unequal scope union, role conflict or directory-controlled subject; 429 Too Many Requests; 503 Unavailable.
 
 ## `GET /api/v1/access/users`
 
@@ -133,27 +115,27 @@ List user lifecycle metadata
 
 ## `POST /api/v1/access/users`
 
-Elevated structural Owner preassigns Admin, Operator, Auditor or a custom role; an elevated Admin preassigns Operator, Auditor or a custom role whose capabilities they all hold, by exact provider subject or email. An agent credential an Owner issued may do either with that Owner's authority, without browser step-up; the user and audit event are linked to the credential use. An email remains pending until the active provider verifies it at sign-in, then only issuer and subject identify the account. Mints no session or secret. An identical live local assignment returns the existing user.
+Preassign one role and scope by exact subject or verified email on the active provider. Requires fresh confirmation or an eligible agent credential. Admins may grant only Operator, Auditor or custom roles within their grants. An identical live assignment returns the existing user.
 
 - Agent credential: `access.mutate`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
 - Request body: `application/json`.
-- Responses: 200 Identical live local assignment already existed; 201 User preassigned; 400 Invalid request; 401 Unauthorized; 403 Forbidden or step-up required; 409 Conflicting, disabled, SCIM-managed, reserved or removed assignment; 429 Too Many Requests; 503 Unavailable.
+- Responses: 200 Identical live assignment already existed; 201 Success; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
 
-## `PATCH /api/v1/access/users/{userId}`
+## `PUT /api/v1/access/users/{userId}/assignments`
 
-Change a human account lifecycle state. A change to a custom role needs an elevated Owner or Admin (for a non-Owner, non-Admin target) and a live role whose capabilities they all hold; an Owner's agent credential carries the issuing Owner's authority without browser step-up; a directory-managed person is refused.
-
-- Agent credential: `access.mutate`.
-- Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `userId` (path, required).
-- Request body: `application/json`.
-- Responses: 204 Lifecycle updated; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 409 Lifecycle conflict; 429 Too Many Requests; 503 Unavailable.
-
-## `PUT /api/v1/access/users/{userId}/device-group-scope`
-
-Scope a person's role assignment to device groups, or make it fleet-wide with null. A scoped person sees and acts only on devices that are current members of those groups and reaches no fleet-wide object; an Owner is always fleet-wide. The same authority as a role change, with in-place step-up for browser sessions or an Owner's agent credential without step-up. A new scope revokes the person's API tokens. Unknown groups are a conflict.
+Replace one local assignment and its scope using the current person version. Owner and Admin require fleet access. Requires fresh confirmation or an eligible agent credential.
 
 - Agent credential: `access.mutate`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `userId` (path, required).
-- Request body: `application/json` with `deviceGroupIds` (required).
-- Responses: 204 Lifecycle updated; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 409 Lifecycle conflict; 429 Too Many Requests; 503 Unavailable.
+- Request body: `application/json` with `assignments` (required), `expectedVersion` (required).
+- Responses: 200 Success; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
+
+## `POST /api/v1/access/users/{userId}/lifecycle`
+
+Disable, reinstate or remove a person with fresh confirmation or an eligible agent credential.
+
+- Agent credential: `access.mutate`.
+- Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `userId` (path, required).
+- Request body: `application/json` with `action` (required).
+- Responses: 204 Success; 400 Invalid request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Unavailable.
