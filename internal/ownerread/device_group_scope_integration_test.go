@@ -3,6 +3,7 @@ package ownerread
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"testing"
 	"time"
@@ -256,5 +257,103 @@ func TestAccessGroupListControls(t *testing.T) {
 	}
 	if got := fields(owner); len(got) > 0 {
 		t.Errorf("fleet-wide fields = %v", got)
+	}
+}
+
+func TestScopedDeviceReadsGroupFilterFieldPermissionsAndMove(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	h := startAuthoritativeOwnerReadSchema(t)
+	owner := seedOwnerReadSession(ctx, t, h, "owner", "general", "active", false)
+	operator := seedOwnerReadSession(ctx, t, h, "operator", "general", "active", false)
+	auditor := seedOwnerReadSession(ctx, t, h, "auditor", "general", "active", false)
+	service := newOwnerReadTestService(t, h, 10)
+	now := time.Now().UTC()
+
+	inDev := seedOwnerReadDevice(ctx, t, h, owner.UserID, "London Mac", "lab", now.Add(-2*time.Hour))
+	outDev := seedOwnerReadDevice(ctx, t, h, owner.UserID, "Paris Mac", "lab", now.Add(-time.Hour))
+
+	permittedGroup := uuid.NewString()
+	hiddenGroup := uuid.NewString()
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := h.ApplicationPool().Exec(ctx, sql, args...); err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+	}
+	tx, err := h.ApplicationPool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	for _, stmt := range []struct {
+		sql  string
+		args []any
+	}{
+		{`INSERT INTO device_groups(id,name,current_revision,created_by_user_id,created_at,updated_at) VALUES($1,'London',1,$2,$3,$3),($4,'Paris',1,$2,$3,$3)`, []any{permittedGroup, owner.UserID, now, hiddenGroup}},
+		{`INSERT INTO device_group_revisions(group_id,revision,name_snapshot,membership_digest,created_by_user_id,created_at) VALUES($1,1,'London',$2,$3,$4),($5,1,'Paris',$2,$3,$4)`, []any{permittedGroup, make([]byte, 32), owner.UserID, now, hiddenGroup}},
+		{`INSERT INTO device_group_membership_spans(group_id,added_revision,endpoint_id) VALUES($1,1,$2),($3,1,$2),($3,1,$4)`, []any{permittedGroup, inDev, hiddenGroup, outDev}},
+	} {
+		if _, err := tx.Exec(ctx, stmt.sql, stmt.args...); err != nil {
+			t.Fatalf("seed groups: %v", err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, userID := range []string{operator.UserID, auditor.UserID} {
+		exec(`INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,$3)`, userID, owner.UserID, now)
+		exec(`INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, userID, permittedGroup)
+	}
+	exec(`UPDATE managed_endpoints SET update_ring='early' WHERE id=$1`, inDev)
+
+	// AC1 + AC2: Group filter on device list cannot probe membership of an out-of-scope group.
+	narrowed := devicescope.WithNarrowed(ctx)
+	probed, err := service.ListDevicesQuery(narrowed, operator, ListQuery{
+		Sort:      "name",
+		Direction: "asc",
+		Filters:   map[string]string{"group": hiddenGroup},
+	})
+	if err != nil || len(probed.Items) != 0 {
+		t.Fatalf("ListDevicesQuery(group=hidden) = %+v, %v; want empty", probed.Items, err)
+	}
+
+	// AC1: Field permissions on device detail: auditor holds fleet.ring.read, operator does not.
+	auditorDev, err := service.Device(ctx, auditor, inDev)
+	if err != nil || auditorDev.UpdateRing == nil || *auditorDev.UpdateRing != "early" {
+		t.Fatalf("auditor Device() ring = %v, err=%v; want early", auditorDev.UpdateRing, err)
+	}
+	operatorDev, err := service.Device(ctx, operator, inDev)
+	if err != nil || operatorDev.UpdateRing != nil {
+		t.Fatalf("operator Device() ring = %v, err=%v; want nil", operatorDev.UpdateRing, err)
+	}
+
+	// AC1: Timeline and history follow current membership and fail with ErrNotFound after a move.
+	timelineBefore, err := service.Timeline(ctx, operator, inDev, "")
+	if err != nil || len(timelineBefore.Items) == 0 {
+		t.Fatalf("Timeline while in scope = %+v, %v", timelineBefore, err)
+	}
+	exec(`INSERT INTO device_group_revisions(group_id,revision,previous_revision,name_snapshot,membership_digest,created_by_user_id,created_at) VALUES($1,2,1,'London',$2,$3,$4)`,
+		permittedGroup, make([]byte, 32), owner.UserID, now)
+	if _, err := h.MigrationPool().Exec(ctx, `UPDATE device_group_membership_spans SET removed_revision=2 WHERE group_id=$1 AND endpoint_id=$2 AND removed_revision=9223372036854775807`, permittedGroup, inDev); err != nil {
+		t.Fatalf("close membership span: %v", err)
+	}
+	exec(`UPDATE device_groups SET current_revision=2 WHERE id=$1`, permittedGroup)
+
+	if _, err := service.Device(ctx, operator, inDev); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("Device after move = %v, want ErrNotFound", err)
+	}
+	if _, err := service.Timeline(ctx, operator, inDev, ""); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("Timeline after move = %v, want ErrNotFound", err)
+	}
+	if _, err := service.InventoryHistory(ctx, operator, inDev, ""); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("InventoryHistory after move = %v, want ErrNotFound", err)
+	}
+
+	// AC2: Deleting the only assigned group leaves an empty scope (0 devices), never fleet-wide access.
+	exec(`SELECT fleet_config_delete_resource('group',$1)`, permittedGroup)
+	emptyDevices, err := service.ListDevices(narrowed, operator, "")
+	if err != nil || len(emptyDevices.Items) != 0 {
+		t.Fatalf("ListDevices after group deletion = %+v, %v; want empty", emptyDevices.Items, err)
 	}
 }

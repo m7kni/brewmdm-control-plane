@@ -756,3 +756,152 @@ test('API tokens navigation offers agent credentials to Admin without Owner-only
   })
   expect(directStatus).toBe(403)
 })
+
+test('scoped operator sees only permitted groups and devices and refreshes after a move', async ({
+  page,
+}) => {
+  const permittedGroupId = '44444444-4444-4444-8444-444444444441'
+  const visibleDeviceId = '44444444-4444-4444-8444-444444444442'
+  const hiddenDeviceId = '44444444-4444-4444-8444-444444444443'
+  let movedOut = false
+
+  await page.route('**/api/v1/session', (route) =>
+    route.fulfill({
+      headers: {
+        'Set-Cookie':
+          '__Host-brewmdm-csrf=synthetic; Path=/; Secure; SameSite=Strict',
+      },
+      json: {
+        authenticated: true,
+        userId: '33333333-3333-4333-8333-333333333333',
+        displayName: 'Scoped operator',
+        role: 'operator',
+        ownerAuthority: false,
+        deviceGroupScoped: true,
+        scope: 'general',
+        capabilities: roles.operator,
+        idleExpiresAt: '2099-12-10T12:00:00Z',
+        absoluteExpiresAt: '2099-12-10T12:00:00Z',
+      },
+    }),
+  )
+  await page.route('**/api/v1/devices?*', (route) => {
+    const base = structuredClone(consoleAnswer('/api/v1/devices'))
+    const sample = base.items[0]
+    return route.fulfill({
+      json: {
+        ...base,
+        items: movedOut
+          ? []
+          : [
+              {
+                ...sample,
+                id: visibleDeviceId,
+                name: 'London Mac',
+                deviceName: 'London Mac',
+              },
+            ],
+        nextCursor: null,
+      },
+    })
+  })
+  await page.route('**/api/v1/devices', (route) => {
+    const base = structuredClone(consoleAnswer('/api/v1/devices'))
+    const sample = base.items[0]
+    return route.fulfill({
+      json: {
+        ...base,
+        items: movedOut
+          ? []
+          : [
+              {
+                ...sample,
+                id: visibleDeviceId,
+                name: 'London Mac',
+                deviceName: 'London Mac',
+              },
+            ],
+        nextCursor: null,
+      },
+    })
+  })
+  await page.route('**/api/v1/mdm/enrolments*', (route) =>
+    route.fulfill({ json: { enrolments: [], nextCursor: null } }),
+  )
+  await page.route('**/api/v1/device-groups', (route) =>
+    route.fulfill({
+      json: {
+        items: [
+          {
+            ownership: null,
+            id: permittedGroupId,
+            name: 'London team',
+            description: 'Permitted group',
+            kind: 'static',
+            currentRevision: 1,
+            memberCount: movedOut ? 0 : 1,
+            endpointCount: movedOut ? 0 : 1,
+            createdAt: at,
+            updatedAt: at,
+          },
+        ],
+        nextCursor: null,
+      },
+    }),
+  )
+  await page.route(`**/api/v1/device-groups/${permittedGroupId}`, (route) =>
+    route.fulfill({
+      json: {
+        result: {
+          group: {
+            ownership: null,
+            id: permittedGroupId,
+            name: 'London team',
+            description: 'Permitted group',
+            kind: 'static',
+            currentRevision: 1,
+            memberCount: movedOut ? 0 : 1,
+            endpointCount: movedOut ? 0 : 1,
+            createdAt: at,
+            updatedAt: at,
+          },
+          revision: {
+            groupId: permittedGroupId,
+            revision: 1,
+            name: 'London team',
+            description: 'Permitted group',
+            membershipDigest: 'A'.repeat(43),
+            endpointIds: movedOut ? [] : [visibleDeviceId],
+            mdmMembers: [],
+            createdByUserId: '33333333-3333-4333-8333-333333333333',
+            createdAt: at,
+          },
+          replayed: false,
+        },
+      },
+    }),
+  )
+  await page.route(`**/api/v1/devices/${hiddenDeviceId}*`, (route) =>
+    route.fulfill({
+      status: 404,
+      json: {
+        error: 'not-found',
+        cause: 'device was not found',
+        retryable: false,
+        requestId: 'req-hidden-device',
+      },
+    }),
+  )
+
+  await page.goto('/devices')
+  await expect(page.locator('body')).toContainText('London Mac')
+  await expect(page.locator('body')).not.toContainText('Hidden Mac')
+
+  movedOut = true
+  await page.getByRole('button', { name: 'Refresh' }).click()
+  await expect(page.locator('body')).not.toContainText('London Mac')
+
+  await page.goto(`/devices/${hiddenDeviceId}`)
+  await expect(page.locator('body')).not.toContainText('Hidden Mac')
+  await expect(page.locator('body')).toContainText(/not found|could not/i)
+})

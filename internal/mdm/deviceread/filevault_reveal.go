@@ -85,6 +85,10 @@ func enrolmentFileVaultReveal(ctx context.Context, tx pgx.Tx, session auth.Sessi
 	if !fleetAllowed {
 		return nil, nil
 	}
+	permitted, err := enrolmentActionPermitted(ctx, tx, auth.Actor{Principal: principal}, id, "mdm.filevault.reveal", authz.DeviceSecretsReveal)
+	if err != nil || !permitted {
+		return nil, err
+	}
 	var channel string
 	err = tx.QueryRow(ctx, fileVaultRevealChannelSQL, id).Scan(&channel)
 	if errors.Is(err, pgx.ErrNoRows) {

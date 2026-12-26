@@ -6,11 +6,56 @@ import (
 	"slices"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/groups/textpredicate"
 	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
+	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
 const fieldDirectory = secrettarget.DirectoryLink
+
+func requireEndpointScope(ctx context.Context, tx pgx.Tx, session auth.Session, deviceID, opKey string, capability authz.Capability) error {
+	return requireEndpointsScope(ctx, tx, session, []string{deviceID}, opKey, capability)
+}
+
+func requireEndpointsScope(ctx context.Context, tx pgx.Tx, session auth.Session, deviceIDs []string, opKey string, capability authz.Capability) error {
+	if len(deviceIDs) == 0 {
+		return ErrInvalidInput
+	}
+	targets := make([]devicescope.Target, 0, len(deviceIDs))
+	for _, deviceID := range deviceIDs {
+		id, err := canonicalid.Read(deviceID)
+		if err != nil {
+			return ErrInvalidInput
+		}
+		targets = append(targets, devicescope.Target{Kind: devicescope.TargetEndpoint, ID: id})
+	}
+	now, err := storepkg.DatabaseNow(ctx, tx)
+	if err != nil {
+		return ErrUnavailable
+	}
+	actor, err := auth.ResolveActorForSession(ctx, tx, session, now, capability, auth.LockNone)
+	if errors.Is(err, auth.ErrSessionUnavailable) {
+		return ErrForbidden
+	}
+	if err != nil {
+		return ErrUnavailable
+	}
+	decision, err := auth.Decide(ctx, tx, actor, auth.OperationFor(opKey, capability), targets...)
+	if err != nil {
+		return ErrUnavailable
+	}
+	if decision.Result == auth.Invisible {
+		return ErrNotFound
+	}
+	if decision.Result != auth.Permit {
+		return ErrForbidden
+	}
+	return nil
+}
 
 // Return field names only. The console needs neither group IDs nor rule values.
 func readOnlyFields(ctx context.Context, tx pgx.Tx, actor string, visible ...string) ([]string, error) {

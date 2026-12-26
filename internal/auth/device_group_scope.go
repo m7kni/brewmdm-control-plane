@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -98,7 +99,11 @@ func deviceGroupScopeForPrincipal(ctx context.Context, tx pgx.Tx, principal Prin
 		if err != nil {
 			return devicescope.Verdict{}, err
 		}
-		return devicescope.Verdict{Restricted: true, Admitted: false, Forbidden: readable}, nil
+		var failed []devicescope.Target
+		if readable {
+			failed = slices.Clone(targets)
+		}
+		return devicescope.Verdict{Restricted: true, Admitted: false, Forbidden: readable, FailedTargets: failed}, nil
 	}
 	restricted, err := AccessRestricted(ctx, tx, actor, qualified)
 	if err != nil {
@@ -122,8 +127,7 @@ func deviceGroupScopeForPrincipal(ctx context.Context, tx pgx.Tx, principal Prin
 		ids[i] = target.ID
 		revisions[i] = rev
 	}
-	var admitted bool
-	err = tx.QueryRow(ctx, `SELECT COALESCE(bool_and(
+	rows, err := tx.Query(ctx, `SELECT
 	CASE req.kind
 		WHEN 'endpoint' THEN public.access_endpoint($1::uuid, $2::uuid[], false, NULL::uuid[], req.target_id)
 		WHEN 'enrolment' THEN public.access_enrolment($1::uuid, $2::uuid[], false, NULL::uuid[], req.target_id)
@@ -132,19 +136,44 @@ func deviceGroupScopeForPrincipal(ctx context.Context, tx pgx.Tx, principal Prin
 		WHEN 'group' THEN public.access_group($1::uuid, $2::uuid[], false, NULL::uuid[], req.target_id, NULL::bigint)
 		WHEN 'group-revision' THEN req.target_revision > 0 AND public.access_group($1::uuid, $2::uuid[], false, NULL::uuid[], req.target_id, req.target_revision)
 		ELSE false
-	END
-), false)
-FROM unnest($3::text[], $4::uuid[], $5::bigint[]) AS req(kind, target_id, target_revision)`,
-		principal.UserID, qualified, kinds, ids, revisions).Scan(&admitted)
+	END AS admitted
+FROM unnest($3::text[], $4::uuid[], $5::bigint[]) WITH ORDINALITY AS req(kind, target_id, target_revision, ord)
+ORDER BY req.ord`,
+		principal.UserID, qualified, kinds, ids, revisions)
 	if err != nil {
 		return devicescope.Verdict{}, err
 	}
-	if admitted {
+	defer rows.Close()
+	var failed []devicescope.Target
+	idx := 0
+	for rows.Next() {
+		if idx >= len(targets) {
+			return devicescope.Verdict{}, errors.New("device group scope returned unexpected rows")
+		}
+		var admitted bool
+		if err := rows.Scan(&admitted); err != nil {
+			return devicescope.Verdict{}, err
+		}
+		if !admitted {
+			failed = append(failed, targets[idx])
+		}
+		idx++
+	}
+	if err := rows.Err(); err != nil {
+		return devicescope.Verdict{}, err
+	}
+	if idx != len(targets) {
+		return devicescope.Verdict{}, errors.New("device group scope returned incomplete rows")
+	}
+	if len(failed) == 0 {
 		return devicescope.Verdict{Restricted: true, Admitted: true}, nil
 	}
 	readable, err := ReadableTargets(ctx, tx, actor, targets...)
 	if err != nil {
 		return devicescope.Verdict{}, err
 	}
-	return devicescope.Verdict{Restricted: true, Admitted: false, Forbidden: readable}, nil
+	if !readable {
+		return devicescope.Verdict{Restricted: true, Admitted: false, Forbidden: false}, nil
+	}
+	return devicescope.Verdict{Restricted: true, Admitted: false, Forbidden: true, FailedTargets: failed}, nil
 }

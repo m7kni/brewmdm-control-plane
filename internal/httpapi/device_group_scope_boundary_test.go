@@ -25,6 +25,7 @@ const (
 type deviceGroupScopeFake struct {
 	restricted bool
 	forbidden  bool
+	readable   map[string]bool
 	inScope    map[string]bool
 	err        error
 	calls      int
@@ -47,13 +48,29 @@ func (fake *deviceGroupScopeFake) DeviceGroupScope(_ context.Context, token []by
 		return devicescope.Verdict{}, fake.err
 	}
 	admitted := len(targets) > 0
+	var failed []devicescope.Target
 	for _, target := range targets {
 		if !fake.inScope[target.ID.String()] {
 			admitted = false
-			break
+			failed = append(failed, target)
 		}
 	}
-	return devicescope.Verdict{Restricted: fake.restricted, Admitted: admitted, Forbidden: fake.forbidden && !admitted}, nil
+	forbidden := fake.forbidden && !admitted
+	if !admitted && len(targets) > 0 && fake.readable != nil {
+		allReadable := true
+		for _, target := range targets {
+			if !fake.readable[target.ID.String()] {
+				allReadable = false
+				break
+			}
+		}
+		forbidden = allReadable
+	}
+	var reported []devicescope.Target
+	if forbidden {
+		reported = failed
+	}
+	return devicescope.Verdict{Restricted: fake.restricted, Admitted: admitted, Forbidden: forbidden, FailedTargets: reported}, nil
 }
 
 // scopedTestRouter mounts both boundaries in the order NewRouter does, over
@@ -77,25 +94,29 @@ func scopedTestRouter(t *testing.T, resolver DeviceGroupScopeResolver) http.Hand
 		_, _ = writer.Write(body)
 	}
 	manifest := map[string]routeAuthority{
-		"GET /api/v1/devices":                                    needs(authz.FleetRead),
-		"GET /api/v1/devices/{deviceId}":                         needs(authz.FleetRead),
-		"GET /api/v1/devices/{deviceId}/messages":                needs(authz.OperationsRead),
-		"POST /api/v1/device-messages/{targetKind}/{targetId}":   needs(authz.OperationsCreate),
-		"PUT /api/v1/devices/{deviceId}/update-ring":             needs(authz.FleetRingManage),
-		"GET /api/v1/mdm/enrolments":                             needs(authz.FleetRead),
-		"POST /api/v1/mdm/enrolments/{enrolmentId}/lost-mode":    needs(authz.MDMLostModeManage),
-		"POST /api/v1/devices/{deviceId}/revoke":                 ownerOnly(),
-		"GET /api/v1/policy":                                     needs(authz.PolicyRead),
-		"GET /api/v1/device-groups/{groupId}":                    needs(authz.DeviceGroupsRead),
-		"PUT /api/v1/device-groups/{groupId}/members":            needs(authz.DeviceGroupsManage),
-		"PUT /api/v1/device-groups/{groupId}/diagnostics-levels": needs(authz.DiagnosticsManage),
-		"PUT /api/v1/mdm/device-groups/{groupId}/layer-priority": needs(authz.OperationsCreate),
-		"PUT /api/v1/version-locks/group-locks/{groupId}":        needs(authz.PolicyActivate),
-		"POST /api/v1/device-retirements":                        needs(authz.DeviceRevoke),
-		"POST /api/v1/operations":                                needs(authz.OperationsCreate),
-		"POST /api/v1/mdm/apps-catalogue/removals":               needs(authz.DeviceDestructive),
-		"PUT /api/v1/custom-attributes/values":                   needs(authz.CustomAttributesManage),
-		"GET /api/v1/scope-fixture/session":                      anySession,
+		"GET /api/v1/devices":                                      needs(authz.FleetRead),
+		"GET /api/v1/devices/{deviceId}":                           needs(authz.FleetRead),
+		"GET /api/v1/devices/{deviceId}/messages":                  needs(authz.OperationsRead),
+		"POST /api/v1/device-messages/{targetKind}/{targetId}":     needs(authz.OperationsCreate),
+		"PUT /api/v1/devices/{deviceId}/update-ring":               needs(authz.FleetRingManage),
+		"GET /api/v1/mdm/enrolments":                               needs(authz.FleetRead),
+		"POST /api/v1/mdm/enrolments/{enrolmentId}/lost-mode":      needs(authz.MDMLostModeManage),
+		"POST /api/v1/devices/{deviceId}/revoke":                   ownerOnly(),
+		"GET /api/v1/policy":                                       needs(authz.PolicyRead),
+		"GET /api/v1/device-groups":                                needs(authz.DeviceGroupsRead),
+		"GET /api/v1/device-groups/{groupId}":                      needs(authz.DeviceGroupsRead),
+		"GET /api/v1/device-groups/{groupId}/revisions/{revision}": needs(authz.DeviceGroupsRead),
+		"GET /api/v1/device-groups/{groupId}/rule":                 needs(authz.DeviceGroupsRead),
+		"DELETE /api/v1/device-groups/{groupId}":                   needs(authz.DeviceGroupsManage),
+		"PUT /api/v1/device-groups/{groupId}/members":              needs(authz.DeviceGroupsManage),
+		"PUT /api/v1/device-groups/{groupId}/diagnostics-levels":   needs(authz.DiagnosticsManage),
+		"PUT /api/v1/mdm/device-groups/{groupId}/layer-priority":   needs(authz.OperationsCreate),
+		"PUT /api/v1/version-locks/group-locks/{groupId}":          needs(authz.PolicyActivate),
+		"POST /api/v1/device-retirements":                          needs(authz.DeviceRevoke),
+		"POST /api/v1/operations":                                  needs(authz.OperationsCreate),
+		"POST /api/v1/mdm/apps-catalogue/removals":                 needs(authz.DeviceDestructive),
+		"PUT /api/v1/custom-attributes/values":                     needs(authz.CustomAttributesManage),
+		"GET /api/v1/scope-fixture/session":                        anySession,
 	}
 	for key := range manifest {
 		method, pattern, _ := strings.Cut(key, " ")
@@ -322,8 +343,38 @@ func TestDeviceGroupScopeBulkAndGroupActions(t *testing.T) {
 			want:   http.StatusTeapot,
 		},
 		{
-			name:   "fleet-wide group read stays refused even for an assigned scope group",
+			name:   "permitted group summary passes",
 			method: http.MethodGet,
+			target: "/api/v1/device-groups/" + scopedGroup,
+			want:   http.StatusTeapot,
+		},
+		{
+			name:   "out-of-scope group summary hides as not found",
+			method: http.MethodGet,
+			target: "/api/v1/device-groups/" + outsideGroup,
+			want:   http.StatusNotFound,
+		},
+		{
+			name:   "permitted group revision passes",
+			method: http.MethodGet,
+			target: "/api/v1/device-groups/" + scopedGroup + "/revisions/2",
+			want:   http.StatusTeapot,
+		},
+		{
+			name:   "out-of-scope group revision hides as not found",
+			method: http.MethodGet,
+			target: "/api/v1/device-groups/" + outsideGroup + "/revisions/2",
+			want:   http.StatusNotFound,
+		},
+		{
+			name:   "group rule definition stays refused even for an assigned scope group",
+			method: http.MethodGet,
+			target: "/api/v1/device-groups/" + scopedGroup + "/rule",
+			want:   http.StatusForbidden,
+		},
+		{
+			name:   "group deletion stays refused even for an assigned scope group",
+			method: http.MethodDelete,
 			target: "/api/v1/device-groups/" + scopedGroup,
 			want:   http.StatusForbidden,
 		},
@@ -453,5 +504,83 @@ func TestDeviceGroupScopeBoundaryPassesOperationAndDistinguishesForbiddenFromHid
 	scopedTestRouter(t, hiddenFake).ServeHTTP(respHidden, scopedRequest(http.MethodPut, "/api/v1/devices/"+outside+"/update-ring", true))
 	if respHidden.Code != http.StatusNotFound {
 		t.Fatalf("unreadable device action status = %d, want 404: %s", respHidden.Code, respHidden.Body)
+	}
+}
+
+// Moving a device out of scope refreshes list/group reads and atomically
+// refuses a mixed batch. Failed targets are named ONLY when every target in
+// the batch is readable; otherwise hidden and missing targets return the exact
+// same redacted refusal (#86 AC2/AC3).
+func TestDeviceGroupScopeMoveAndBatchFailureRedaction(t *testing.T) {
+	outside := uuid.NewString()
+	missing := uuid.NewString()
+	fake := &deviceGroupScopeFake{
+		restricted: true,
+		inScope:    map[string]bool{scopedDevice: true, otherScopedDevice: true, scopedGroup: true},
+		readable:   map[string]bool{scopedDevice: true, otherScopedDevice: true},
+	}
+	router := scopedTestRouter(t, fake)
+
+	// Group selector list is narrowed for scoped callers.
+	groupList := httptest.NewRecorder()
+	router.ServeHTTP(groupList, scopedRequest(http.MethodGet, "/api/v1/device-groups", true))
+	if groupList.Code != http.StatusTeapot || groupList.Header().Get("X-Fixture-Narrowed") != "true" {
+		t.Fatalf("group list = %d narrowed=%q, want 418 narrowed", groupList.Code, groupList.Header().Get("X-Fixture-Narrowed"))
+	}
+
+	// Both devices in scope: batch write passes before the move.
+	batchBody := `{"command":"brew_upgrade","targetEndpointIds":["` + scopedDevice + `","` + otherScopedDevice + `"]}`
+	before := httptest.NewRequest(http.MethodPost, "/api/v1/operations", strings.NewReader(batchBody))
+	metadataCookies(before)
+	recBefore := httptest.NewRecorder()
+	router.ServeHTTP(recBefore, before)
+	if recBefore.Code != http.StatusTeapot {
+		t.Fatalf("batch before move = %d, want 418: %s", recBefore.Code, recBefore.Body)
+	}
+
+	// Move otherScopedDevice out of scope (and out of readable targets):
+	// mixed batch is atomically refused and does NOT leak the moved ID.
+	delete(fake.inScope, otherScopedDevice)
+	delete(fake.readable, otherScopedDevice)
+	afterHidden := httptest.NewRequest(http.MethodPost, "/api/v1/operations", strings.NewReader(batchBody))
+	metadataCookies(afterHidden)
+	recHidden := httptest.NewRecorder()
+	router.ServeHTTP(recHidden, afterHidden)
+
+	missingBody := `{"command":"brew_upgrade","targetEndpointIds":["` + scopedDevice + `","` + missing + `"]}`
+	afterMissing := httptest.NewRequest(http.MethodPost, "/api/v1/operations", strings.NewReader(missingBody))
+	metadataCookies(afterMissing)
+	recMissing := httptest.NewRecorder()
+	router.ServeHTTP(recMissing, afterMissing)
+	if recHidden.Code != http.StatusForbidden || recMissing.Code != http.StatusForbidden {
+		t.Fatalf("after move hidden=%d missing=%d, want 403", recHidden.Code, recMissing.Code)
+	}
+	if strings.Contains(recHidden.Body.String(), otherScopedDevice) || strings.Contains(recMissing.Body.String(), missing) {
+		t.Fatalf("unreadable/missing batch leaked target id: hidden=%s missing=%s", recHidden.Body, recMissing.Body)
+	}
+
+	// When EVERY target in the batch IS readable (e.g. Fleet Auditor + Lab
+	// Operator), the refusal names only the uncovered target(s).
+	fake.readable[otherScopedDevice] = true
+	fake.readable[outside] = true
+	afterReadable := httptest.NewRequest(http.MethodPost, "/api/v1/operations", strings.NewReader(batchBody))
+	metadataCookies(afterReadable)
+	recReadable := httptest.NewRecorder()
+	router.ServeHTTP(recReadable, afterReadable)
+	if recReadable.Code != http.StatusForbidden {
+		t.Fatalf("readable mixed batch = %d, want 403", recReadable.Code)
+	}
+	if !strings.Contains(recReadable.Body.String(), otherScopedDevice) || strings.Contains(recReadable.Body.String(), scopedDevice) {
+		t.Fatalf("readable mixed batch cause = %s, want failed target %s only", recReadable.Body, otherScopedDevice)
+	}
+
+	// If even one target in the batch is unreadable, redact ALL failed targets.
+	mixedWithHidden := `{"command":"brew_upgrade","targetEndpointIds":["` + scopedDevice + `","` + otherScopedDevice + `","` + missing + `"]}`
+	reqRedacted := httptest.NewRequest(http.MethodPost, "/api/v1/operations", strings.NewReader(mixedWithHidden))
+	metadataCookies(reqRedacted)
+	recRedacted := httptest.NewRecorder()
+	router.ServeHTTP(recRedacted, reqRedacted)
+	if recRedacted.Code != http.StatusForbidden || strings.Contains(recRedacted.Body.String(), otherScopedDevice) || strings.Contains(recRedacted.Body.String(), missing) {
+		t.Fatalf("batch containing an unreadable target must redact all targets: %d %s", recRedacted.Code, recRedacted.Body)
 	}
 }

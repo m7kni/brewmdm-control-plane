@@ -71,6 +71,10 @@ func (x ownerCustomAttributeRoutes) list(w http.ResponseWriter, r *http.Request)
 		definitions, values, err = x.service.List(r.Context(), session)
 	}
 	if err != nil {
+		if errors.Is(err, customattribute.ErrNotFound) {
+			writeFailure(w, FailureSet{Resource: err})
+			return
+		}
 		x.failure(w, err)
 		return
 	}
