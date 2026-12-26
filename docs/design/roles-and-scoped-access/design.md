@@ -7,7 +7,7 @@ design_status: approved
 # Roles and scoped access
 
 **Design record, approved.** It separates multiple role assignments (step 09)
-from the later expansion of Admin rights (step 10). For current behaviour, see
+from the expansion of Admin rights (step 10). For current behaviour, see
 [Console identity and access](../../guide/identity/console-access.md).
 
 [Custom roles and sensitive-value access auditing](earlier-design.md)
@@ -23,8 +23,8 @@ must reach the same decision. The storage change must preserve effective access.
 
 | Role | Approved behaviour |
 | --- | --- |
-| Owner | Will keep all capabilities and may issue agent credentials |
-| Admin | Will have fleet-wide feature access including policy activation, saved Homebrew checks and agent credentials |
+| Owner | Fleet-wide feature access plus the protected Owner actions |
+| Admin | Fleet-wide feature access including policy activation, saved Homebrew checks and agent credentials, without protected Owner actions |
 | Operator | Will use every settings form and see approved scripts for devices they can operate |
 | Auditor | Will remain read-only and get reports for permitted devices |
 | Custom | Will keep existing capabilities. Administrators can delegate six more capabilities |
@@ -125,17 +125,19 @@ An office Operator may use **Run now** on an office Mac even if the only approva
 
 **Software sources.** Adding or changing a Homebrew package source (a tap) requires only fleet-wide `software.manage`. Check install rights separately for an install. Check every Mac at delivery. Using an existing tap needs ordinary operation rights. Only Owners and Admins may import profiles, create or replace reusable data files or save declarations that deliver code. A declaration describes configuration for a device.
 
-**Saved Homebrew checks.** Owners and Admins will edit, target and schedule these read-only commands. A custom role needs `vetted-commands.run`, `commands.run` and `commands.read` to run one. Refuse the whole check if any default or fixed group target falls outside the role assignment. Operators retain ordinary commands.
+**Saved Homebrew checks.** Owners and Admins save, target and schedule these read-only commands. A custom role needs `vetted-commands.run`, `commands.run` and `commands.read` together on a complete assignment for each target. Refuse the whole run if a default device or pinned group target is outside current coverage. Filter results, history and skipped targets. Operators retain ordinary commands.
 
 ### People and automation
 
-Admins will assign, change and remove Admin and lower roles directly and through mappings. Only Owners may act on Owners or grant Owner. No self-changes or removal of the last active Owner. Preserve fresh personal confirmation.
+Admins can assign, change and remove Admin and lower roles, directly and through mappings. Apply the same ceiling to a mapping's effects as to a direct change. Only Owners may act on Owners or grant Owner, and no mapping can grant Owner. Refuse self-changes and loss of the last active Owner. Preserve fresh personal confirmation.
 
-Admins will have all of the following capabilities, including server enrolment.
+Step 10 adds these capabilities to Admin, enforced with the current fleet-wide role:
 
-* Devices and policy will add `device.approve`, `device.revoke`, `policy.activate`, `endpoint-secrets.manage`, `mdm.ade.manage` and `approve_device_enrollment`.
-* Administration will add `vetted-commands.manage`, `notifications.manage`, `brewfiles.manage`, `identity.manage` and `remediation.manage`.
-* Exports will add `audit.export`, `sbom.export` and `sbom.verifier-metadata.export`.
+* Devices and policy: `device.approve`, `device.revoke`, `policy.activate`, `endpoint-secrets.manage` and `mdm.ade.manage`.
+* Administration: `vetted-commands.manage`, `notifications.manage`, `brewfiles.manage`, `identity.manage` and `remediation.manage`.
+* Exports: `audit.export`, `sbom.export` and `sbom.verifier-metadata.export`.
+
+The separate server enrolment approval check (`approve_device_enrollment`) also admits Admin.
 
 Only an Owner acting in person may bind the emergency Owner (the designated recovery identity) or the sign-in provider. Only people may change sign-in admission, rotate the directory provisioning secret, approve an agent credential's request for a disk recovery key or perform browser session actions (sign-in, inspection, refresh, sign-out and identity confirmation). Only people may add optional agent credential capabilities.
 
@@ -180,13 +182,16 @@ marker even after audit retention. A B process waiting for the startup lock read
 marker and refuses to start, as does a fresh B process. The lock does not stop already running B
 nodes. Stop all of them before starting 09.
 
-**Step 10.** The separate Admin feature expansion stays off in 09. The Owner can review the
-projection for Admins and their existing agent credentials in **Release gains**; reading it does
-not change authority. There is no activation setting for either release.
+**Step 10.** Follow the [stopped Admin access upgrade](../../guide/self-hosting/upgrade-backup-restore.md#expand-admin-access).
+In 09, **Release gains** only projects the expansion. Step 10 applies it before serving, for local
+and directory Admins and their existing full agent credentials. Record the gains with a separate
+audit event and completion record. Preserve the assignments created in 09. There is no activation
+setting or separate approval. Older processes must stay stopped and will refuse on a committed 10
+marker.
 
 ## Risks and accepted limits
 
-* An interrupted access transaction rolls back if it has not committed. After B converts the schema, use its recovery cutoff above. Step 09 does not change the schema: the completion marker fences B instead. After 09 commits, repair forward.
+* An interrupted access transaction rolls back if it has not committed. After B converts the schema, use its recovery cutoff above. Step 09 does not change the schema: the completion marker fences B instead. After 09 or 10 commits, repair forward.
 * Membership joins can slow lists and contention can delay delivery. Measure both against the checks below. Device-reported facts can change access. Show the warning when choosing groups.
 * An approval can support manual runs beyond its assigned group. Issued work cannot be recalled.
 * An agent credential can perform nearly every action its issuer can perform. Show its capabilities at issue and offer a narrower API token. Conflicting mapping scopes can delay the upgrade until directory groups are separated.

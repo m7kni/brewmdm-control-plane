@@ -24,8 +24,10 @@ requires a complete fleet-wide assignment. Session and structural checks are lis
 
 ## Roles after implementation
 
-The table describes the final design, including the expansion of Admin rights.
-The custom column indicates whether an Owner or Admin may include the capability in a
+The table describes the final design, including the expansion of Admin rights
+in step 10. A full agent credential uses its actual issuer's current role, not
+a substitute Owner identity. Person-only and protected Owner actions keep
+their separate checks. The custom column indicates whether an Owner or Admin may include the capability in a
 custom role. Prerequisites, personal confirmation and restrictions on particular operations
 still apply. For example, revealing a FileVault recovery key requires fleet-wide access.
 

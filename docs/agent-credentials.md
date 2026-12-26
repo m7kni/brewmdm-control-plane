@@ -125,9 +125,12 @@ works with configuration. Use the HTTP API for these individual operations.
 The issuer confirms their identity when issuing the credential. Automation
 does not need browser step-up on each write. The server checks the grant,
 expiry, current role and device-group scope again when it commits a change.
-An Admin credential cannot perform Owner-only actions. Owner and Admin role
-assignments are always fleet-wide. Adding a group-limited role does not narrow
-an existing Owner or Admin assignment.
+The Admin access expansion applies to existing full agent credentials without
+reissuing them. A credential still acts as its actual issuer. It does not make
+an Admin an Owner or substitute for a person on restricted routes. See
+[console identity and access](guide/identity/console-access.md#give-people-a-role-at-the-right-source)
+for the role limits. Owner and Admin assignments are always fleet-wide. Adding
+a group-limited role does not narrow either assignment.
 
 ## Issuing, rotating and revoking tokens from an agent credential
 

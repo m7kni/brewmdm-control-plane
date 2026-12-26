@@ -108,10 +108,10 @@ Verify any package files you stored separately.
 
 ## Upgrade the copy
 
-If the target image applies migration 323 or enables multiple roles on a release B
-installation, rehearse the respective stopped procedure:
-[convert to role assignments](upgrade-backup-restore.md#convert-to-role-assignments)
-or [enable multiple role assignments](upgrade-backup-restore.md#enable-multiple-role-assignments).
+Rehearse the stopped procedure if the target image
+[converts to role assignments](upgrade-backup-restore.md#convert-to-role-assignments),
+[enables multiple role assignments](upgrade-backup-restore.md#enable-multiple-role-assignments) or
+[expands Admin access](upgrade-backup-restore.md#expand-admin-access).
 
 1. In the restored lab, record the [committed checkpoint](upgrade-backup-restore.md#read-the-committed-checkpoint)
    and a few device records. Repeat [the backup](#back-up-the-lab) with a new
