@@ -863,7 +863,15 @@ window.fetch = async (input, init) => {
               { ...mobile, enrolmentId: id(4), osVersion: '26.8' },
             ]
           : previewRetry
-            ? [...enrolments, { ...enrolments[0]!, enrolmentId: id(20) }]
+            ? [
+                ...enrolments,
+                {
+                  ...enrolments[0]!,
+                  enrolmentId: id(20),
+                  deviceName: 'Fixture group workbench',
+                  serialNumber: 'FIXTURE-GROUP-SERIAL',
+                },
+              ]
             : enrolments,
         nextCursor: null,
       })

@@ -804,7 +804,7 @@ test(
         .fill('example.test.targets')
       await page.getByRole('button', { name: 'Next: targets' }).click()
       const direct = page.getByRole('checkbox', {
-        name: new RegExp(`^${targetID(1)}\\s*include\\s*Mac$`, 'u'),
+        name: /^Fixture workbench · FIXTURE-MAC-SERIAL\s*include\s*Mac$/u,
       })
       await direct.check()
       const include = page.getByRole('checkbox', {
@@ -1000,10 +1000,13 @@ test(
   () =>
     withRelayBuilder(async ({ page, button, endpoint, identifier }) => {
       const device = page.getByRole('checkbox', {
-        name: /00000000-0000-4000-8000-000000000001/,
+        name: /^Mac\s*include\s*Mac$/u,
       })
       await button('Next: targets').click()
       await device.check()
+      await expect(
+        page.getByRole('region', { name: 'Preview before publish' }),
+      ).toContainText(targetID(1))
       await button('‹ Configure').click()
       await expect(endpoint).toHaveValue('https://relay.invalid/')
 
@@ -1076,13 +1079,16 @@ for (const { title, kind, fields, file } of credentialCases) {
         const fileName = page.getByText('fixture-bytes.txt', { exact: true })
         const next = button('Next: targets')
         const publish = button('Publish to 1 device')
+        const macDevice = () =>
+          page.getByRole('checkbox', {
+            name: /^Mac\s*include\s*Mac$/u,
+          })
         const toTargets = async () => {
           await next.click()
-          await page
-            .getByRole('checkbox', {
-              name: /00000000-0000-4000-8000-000000000001/,
-            })
-            .check()
+          await macDevice().check()
+          await expect(
+            page.getByRole('region', { name: 'Preview before publish' }),
+          ).toContainText(targetID(1))
         }
         await page
           .getByRole('link', { name: 'New configuration' })
@@ -1114,11 +1120,7 @@ for (const { title, kind, fields, file } of credentialCases) {
         // The fake receiver independently sees the built asset, not just input
         // values. It refuses every credential write, leaving the draft unsaved.
         await next.click()
-        await expect(
-          page.getByRole('checkbox', {
-            name: /00000000-0000-4000-8000-000000000001/,
-          }),
-        ).toBeChecked()
+        await expect(macDevice()).toBeChecked()
         await publish.click()
         await expect(root).toHaveAttribute(
           'data-fixture-credential-save',
@@ -1217,8 +1219,11 @@ test(
       const next = button('Next: targets')
       await next.click()
       await page
-        .getByRole('checkbox', { name: /00000000-0000-4000-8000-000000000001/ })
+        .getByRole('checkbox', { name: /^Mac\s*include\s*Mac$/u })
         .check()
+      await expect(
+        page.getByRole('region', { name: 'Preview before publish' }),
+      ).toContainText(targetID(1))
       await button('Publish to 1 device').click()
       await expect(page.locator('#root')).toHaveAttribute(
         'data-fixture-save',
@@ -1333,7 +1338,7 @@ test(
       const checkDevice = () =>
         page
           .getByRole('checkbox', {
-            name: /00000000-0000-4000-8000-000000000001/,
+            name: /^Mac\s*include\s*Mac$/u,
           })
           .check()
       const publish = () => click('Publish to 1 device')
