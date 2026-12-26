@@ -389,6 +389,28 @@ func TestScopedReportsExportsAndGlobalBoundariesThroughHTTP(t *testing.T) {
 		t.Fatalf("GET /exports (limited) leaked owner job or missed scoped job: %s", listLimited.Body.String())
 	}
 
+	// Revocation does not remove the last inventory from the fleet rollup.
+	// It must not allow a scoped reader to recover the hidden contribution.
+	exec(`UPDATE managed_endpoints SET status='revoked',revoked_at=clock_timestamp() WHERE id=$1`, macHidden)
+	unrestricted := call(http.MethodPost, "/api/v1/exports", ownerCreds, `{"model":"package-rollups"}`, "owner-rollup-after-revocation")
+	var fleetRollup export.Job
+	if unrestricted.Code != http.StatusCreated || json.Unmarshal(unrestricted.Body.Bytes(), &fleetRollup) != nil || fleetRollup.RowCount != 1 {
+		t.Fatalf("fleet rollup after revocation = %d, rows %d", unrestricted.Code, fleetRollup.RowCount)
+	}
+	rollupPath := "/api/v1/exports/" + fleetRollup.ID + "/"
+	full := call(http.MethodGet, rollupPath+"json", ownerCreds, "", "")
+	if full.Code != http.StatusOK || json.Unmarshal(full.Body.Bytes(), &rollupDoc) != nil || len(rollupDoc.Rows) != 1 || rollupDoc.Rows[0].DevicesInstalled != 3 {
+		t.Fatalf("fleet rollup lost a contributor: status %d", full.Code)
+	}
+	for _, format := range []string{"json", "csv"} {
+		if got := call(http.MethodGet, rollupPath+format, limitedCreds, "", ""); got.Code != http.StatusForbidden {
+			t.Errorf("fleet rollup with a revoked contributor: %s = %d, want 403", format, got.Code)
+		}
+	}
+	if got := call(http.MethodGet, "/api/v1/exports", limitedCreds, "", ""); got.Code != http.StatusOK || strings.Contains(got.Body.String(), fleetRollup.ID) {
+		t.Errorf("history admitted a fleet rollup with a revoked contributor: status %d", got.Code)
+	}
+
 	// Hidden newer jobs must not crowd the reader's jobs out of history.
 	exec(`WITH newer AS (
 		INSERT INTO materialized_export_jobs (id,created_by_user_id,idempotency_digest,model,source_at,row_count,created_at,expires_at)
