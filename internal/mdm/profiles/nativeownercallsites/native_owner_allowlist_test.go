@@ -42,24 +42,23 @@ func TestNativeOwnerCallSiteAllowlist(t *testing.T) {
 	t.Parallel()
 	root := filepath.Join("..", "..", "..")
 	want := []string{
-		"apitoken/service.go:authorizeMint:RequireActorOwner",
-		"auditstream/service.go:requireOwner:RequireActorOwner",
-		"groups/secret_targets.go:requireCheckPolicyAuthority:RequireFreshNativeOwnerSession",
-		"mdm/activationlock/service.go:requireOwnerStepUp:RequireFreshNativeOwnerSession",
-		"mdm/appsbooks/custody.go:authorizeOwner:RequireActorOwner(proof)",
-		"mdm/baseline/postgres.go:authorizeSave:RequireFreshNativeOwnerSession",
-		"mdm/builderread/owner_values.go:ReadRevisionDiffValues:RequireFreshNativeOwnerSession",
+		"auditstream/service.go:requireOwner:RequireActorAdministrative",
+		"groups/secret_targets.go:requireCheckPolicyAuthority:RequireFreshNativeAdministrativeSession",
+		"mdm/activationlock/service.go:requireOwnerStepUp:RequireFreshNativeAdministrativeSession",
+		"mdm/appsbooks/custody.go:authorizeOwner:RequireActorAdministrative(proof)",
+		"mdm/baseline/postgres.go:authorizeSave:RequireFreshNativeAdministrativeSession",
+		"mdm/builderread/owner_values.go:ReadRevisionDiffValues:RequireFreshNativeAdministrativeSession",
 		"mdm/declarative/document.go:ReadProductivityDocument:requireFreshNative",
 		"mdm/declarative/document.go:ReadProductivityDocument:requireFreshNative",
-		"mdm/declarative/operator.go:requireFreshNative:RequireFreshNativeOwnerSession",
+		"mdm/declarative/operator.go:requireFreshNative:RequireFreshNativeAdministrativeSession",
 		// An external enrolment issuer seals its CA's challenge and decides where new
 		// device identities come from: save, activate and retire are step-up actions (#4355).
-		"mdm/enrolissuer/postgres.go:authorize:RequireFreshNativeOwnerSession",
+		"mdm/enrolissuer/postgres.go:authorize:RequireFreshNativeAdministrativeSession",
 		// Pin both entries into the escrow writer and each of its four proof points.
 		// FileVault editor saves, first-epoch setup via the editor, rotation
 		// schedules and layered form saves moved to fresh operations.create under #93
 		// (AC1/AC2) while preserving step-up confirmation.
-		"mdm/filevault/escrowkey.go:InstallFirst:RequireFreshNativeOwnerSession",
+		"mdm/filevault/escrowkey.go:InstallFirst:RequireFreshNativeAdministrativeSession",
 		"mdm/filevault/escrowkey.go:InstallFirst:installFirst",
 		"mdm/filevault/escrowkey.go:InstallFirstForEditor:RequireEditorOwner",
 		"mdm/filevault/escrowkey.go:InstallFirstForEditor:installFirst",
@@ -67,17 +66,17 @@ func TestNativeOwnerCallSiteAllowlist(t *testing.T) {
 		"mdm/filevault/escrowkey.go:installFirst:recheckEscrowOwner",
 		"mdm/filevault/escrowkey.go:installFirst:recheckEscrowOwner",
 		"mdm/filevault/escrowkey.go:installFirst:recheckEscrowOwner",
-		"mdm/filevault/resolution.go:ResolveAnomaly:RequireFreshNativeOwnerSession",
-		"mdm/filevault/rotation/rotation.go:requireOwner:RequireFreshNativeOwnerSession",
+		"mdm/filevault/resolution.go:ResolveAnomaly:RequireFreshNativeAdministrativeSession",
+		"mdm/filevault/rotation/rotation.go:requireOwner:RequireFreshNativeAdministrativeSession",
 		"mdm/layercompose/authoring.go:authorizeFileVaultClaimTx:requireFileVaultOwnerTx",
-		"mdm/layercompose/authoring.go:requireFileVaultOwnerTx:RequireActorOwner",
+		"mdm/layercompose/authoring.go:requireFileVaultOwnerTx:RequireActorAdministrative",
 		"mdm/layercompose/q4_adapter.go:ExcludeFileVault:requireFileVaultEditorAuthor",
 		"mdm/layercompose/q4_adapter.go:ExcludeFileVault:requireFileVaultEditorAuthor",
 		"mdm/layercompose/q4_adapter.go:upsertProfile:requireFileVaultEditorAuthor",
 		"mdm/layercompose/q4_adapter.go:requireFileVaultEditorAuthor:RequireEditorOwner",
 		"mdm/layercompose/withdraw.go:authorizeFileVaultRetractionsTx:requireFileVaultOwnerTx",
-		"mdm/localadmin/service.go:requireOwner:RequireFreshNativeOwnerSession",
-		"mdm/pkgcatalogue/curated_policy.go:requirePolicyOwner:RequireFreshNativeOwnerSession",
+		"mdm/localadmin/service.go:requireOwner:RequireFreshNativeAdministrativeSession",
+		"mdm/pkgcatalogue/curated_policy.go:requirePolicyOwner:RequireFreshNativeAdministrativeSession",
 		// Five browser proof points plus the delegated exclusion's final recheck.
 		"mdm/profiles/editor_filevault.go:SaveFileVaultEditor:InstallFirstForEditor",
 		"mdm/profiles/editor_filevault.go:SaveFileVaultEditor:requireFileVaultEditorOwnerTx",
@@ -88,24 +87,26 @@ func TestNativeOwnerCallSiteAllowlist(t *testing.T) {
 		"mdm/profiles/editor_filevault.go:SaveFileVaultEditor:requireFileVaultEditorOwnerTx",
 		"mdm/profiles/editor_filevault.go:requireFileVaultEditorOwnerTx:RequireEditorOwner",
 		"mdm/profiles/postgres.go:storeProfileWithMode:requireFileVaultEditorOwnerTx",
-		"mdm/recoverylock/service.go:requireOwner:RequireFreshNativeOwnerSession",
-		"mdm/servicecert/service.go:authorize:RequireFreshNativeOwnerSession",
+		"mdm/recoverylock/service.go:requireOwner:RequireFreshNativeAdministrativeSession",
+		"mdm/servicecert/service.go:authorize:RequireFreshNativeAdministrativeSession",
 		// Changing or retiring the policy signing key decides what every Mac trusts.
-		"policy/key_change.go:changeKeys:RequireFreshNativeOwnerSession",
+		"policy/key_change.go:changeKeys:RequireFreshNativeAdministrativeSession",
 		// The delegated half of the upgrade-safety check. Its browser half needs a
-		// fresh identity-provider Owner session.
-		"policy/activation.go:publishFleetTx:RequireActorOwner",
+		// fresh administrative session.
+		"policy/activation.go:publishFleetTx:RequireActorAdministrative",
+		// Changing where the deployment sends its MDM push signing bearer requires step-up.
+		"runtimesettings/store.go:write:RequireFreshNativeAdministrativeSession",
 	}
 	wantRoutine := []string{
-		"codeownership/suspend.go:Suspend:RequireNativeOwnerSession",
-		"httpapi/mdm_onboarding_service.go:requirePushCustodyOwner:RequireActorOwner",
-		"mdm/appsbooks/custody.go:authorizeOwner:RequireActorOwner(proof)",
-		"mdm/profiles/postgres.go:RemoveAndEnqueue:RequireActorOwner",
-		"mdm/remoteops/service.go:requireBrowserAuthority:RequireNativeOwnerSession",
-		"mdm/servicecert/service.go:authorize:RequireNativeOwnerSession",
-		"mdm/settings/service.go:Enqueue:RequireNativeOwnerSession",
-		"policy/activation.go:lockSessionOwnerAuthority:RequireNativeOwnerSession",
-		"posture/service.go:write:RequireNativeOwnerSession",
+		"codeownership/suspend.go:Suspend:RequireNativeAdministrativeSession",
+		"httpapi/mdm_onboarding_service.go:requirePushCustodyOwner:RequireActorAdministrative",
+		"mdm/appsbooks/custody.go:authorizeOwner:RequireActorAdministrative(proof)",
+		"mdm/profiles/postgres.go:RemoveAndEnqueue:RequireActorAdministrative",
+		"mdm/remoteops/service.go:requireBrowserAuthority:RequireNativeAdministrativeSession",
+		"mdm/servicecert/service.go:authorize:RequireNativeAdministrativeSession",
+		"mdm/settings/service.go:Enqueue:RequireNativeAdministrativeSession",
+		"policy/activation.go:lockSessionOwnerAuthority:RequireNativeAdministrativeSession",
+		"posture/service.go:write:RequireNativeAdministrativeSession",
 	}
 	wantVariants := []string{
 		"mdm/appsbooks/custody.go:Quarantine:tx",
@@ -223,14 +224,14 @@ func TestNativeOwnerCallSiteAllowlist(t *testing.T) {
 					name = fn.Sel.Name
 				}
 				switch name {
-				case "RequireFreshNativeOwnerSession", "requireFreshNativeOwner", "requireFreshNative",
+				case "RequireFreshNativeOwnerSession", "RequireFreshNativeAdministrativeSession", "requireFreshNativeOwner", "requireFreshNative",
 					"InstallFirst", "InstallFirstForEditor", "installFirst", "recheckEscrowOwner",
 					"RequireEditorOwner", "requireFileVaultEditorOwnerTx", "requireFileVaultEditorAuthor", "requireFileVaultOwnerTx":
 					got = append(got, filepath.ToSlash(relative)+":"+function.Name.Name+":"+name)
-				case "RequireNativeOwnerSession", "requireNative":
+				case "RequireNativeOwnerSession", "RequireNativeAdministrativeSession", "requireNative":
 					gotRoutine = append(gotRoutine, filepath.ToSlash(relative)+":"+function.Name.Name+":"+name)
-				case "RequireActorOwner":
-					// The shared check for a person or an Owner's agent credential
+				case "RequireActorOwner", "RequireActorAdministrative":
+					// The shared check for a person or an administrative agent credential
 					// names its proof as the last argument.
 					site := filepath.ToSlash(relative) + ":" + function.Name.Name + ":" + name
 					proof, _ := call.Args[len(call.Args)-1].(*ast.SelectorExpr)

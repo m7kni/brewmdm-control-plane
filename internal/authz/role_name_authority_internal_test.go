@@ -55,10 +55,7 @@ type roleNameSite struct {
 // the presentation checks S7 removes. S1c removed the report-schedule gate.
 const (
 	reasonVocabulary       = "authz vocabulary: the role enum and the legacy role switch (section 2.1; S2a folds the legacy names)"
-	reasonNativeStepUp     = "native Owner step-up (section 2.3, RequireFreshNativeOwnerSession)"
 	reasonOwnerSession     = "command analytics user-origin control (section 2.3, RequireOwnerSession)"
-	reasonActivation       = "Homebrew policy activation (section 2.3)"
-	reasonFleetApply       = "fleet-config apply (section 2.3)"
 	reasonCohort           = "MDM cohort profile roles and overrides (section 2.3)"
 	reasonInvariant        = "Owner invariants: last active Owner (section 2.3)"
 	reasonSCIM             = "SCIM cannot grant or mutate an Owner; mapping priority over built-in roles (section 2.3)"
@@ -229,18 +226,15 @@ var roleNameAllowlist = []roleNameSite{
 	{"internal/mdm/cohort/choices.go", "Service.Choices", 1, reasonNotRole},
 	{"internal/mdm/cohort/capture_reads.go", "Service.readNativeDeclarations", 2, reasonNotRole},
 	{"internal/mdm/cohort/native_conflicts.go", "Service.nativeConfigurationGuard", 1, reasonNotRole},
-	{"internal/mdm/cohort/role.go", "requireOwnerRole", 1, reasonCohort},
-	{"internal/mdm/cohort/service.go", "Service.publish", 3, reasonCohort + "; exact deadline extensions additionally require Owner/Admin acknowledgement"},
+	{"internal/mdm/cohort/role.go", "requireOwnerRole", 2, reasonCohort},
 	{"internal/mdm/cohort/withdraw_all.go", "resolveWithdrawalConfiguration", 1, reasonNotRole},
 	{"internal/mdm/cohort/snapshot.go", "Service.resolveBody", 1, reasonNotRole},
-	{"internal/mdm/cohort_authority.go", "RequireAcceptedCohortAuthorityTx", 1, reasonCohort},
 	{"internal/mdm/declarative/asset_revision.go", "PrepareAndSealAssetRevision", 1, reasonNotRole},
 	{"internal/mdm/declarative/cohort.go", "PostgresEngine.ReadCohortDeclarationTx", 1, reasonNotRole},
 	{"internal/mdm/declarative/display_name.go", "OperatorService.Rename", 1, reasonNotRole},
 	{"internal/mdm/declarative/document.go", "OperatorService.ReadProductivityDocument", 1, reasonNotRole},
 	{"internal/mdm/declarative/save.go", "PostgresEngine.saveTx", 1, reasonNotRole},
 	{"internal/mdm/declarative/save.go", "PostgresEngine.saveTxWithOrigin", 3, reasonNotRole},
-	{"internal/mdm/deviceread/filevault_rotation.go", "readerIsOwner", 1, reasonNativeStepUp + "; read-only FileVault rotation, Setup Assistant release and iOS Settings command action offers mirror their existing POSTs' Owner predicate; advisory only, each POST re-proves authority"},
 	{"internal/mdm/filevault/rotation/rotation.go", "ownerRequester.record", 1, reasonRotationSource},
 	{"internal/mdm/remoteops/remove_management.go", "CanRemoveManagement", 2, "exact RemoveManagement browser intent reserves device.destructive to Owner and Admin under the owner ruling; live step-up is checked separately"},
 	{"internal/mdm/updateenforcement/continuity.go", "RequireAcknowledgingRole", 2, "exact update-deadline acknowledgement by live Owner/Admin; ordinary OperationsCreate authority remains required"},
@@ -249,8 +243,6 @@ var roleNameAllowlist = []roleNameSite{
 	{"internal/oidc/admission_policy.go", "insertJITUser", 1, reasonJITAuditor},
 	{"internal/oidc/emergency.go", "Service.lockOrCreateProtectedOwner", 2, "configured emergency Owner bootstrap and locked validation of the reserved assignment"},
 	{"internal/oidc/first_owner.go", "Service.completeFirstOwner", 2, "first everyday Owner bootstrap (#2533): check for an ordinary Owner and make the one-time assignment; neither is request authority"},
-	{"internal/policy/activation.go", "lockSessionOwnerAuthority", 1, reasonActivation},
-	{"internal/policy/fleet_apply.go", "lockFleetApplyAuthority", 1, reasonFleetApply},
 	{"internal/scim/mapping.go", "GroupMappingChoice.validate", 1, "mapped Admin access must cover the fleet"},
 	{"internal/scim/service.go", "<package>", 3, reasonSCIM},
 	{"internal/scim/service.go", "ProvisionedRole.valid", 3, reasonSCIM},
@@ -264,7 +256,7 @@ var roleNameAllowlist = []roleNameSite{
 	{"web/src/auth-client.ts", "<file>", 4, reasonConsoleVocab + ": shared wire values used by the session parser"},
 	{"web/src/features/access/AccessPage.tsx", "<file>", 4, reasonConsoleVocab},
 	{"web/src/features/access/AssignUserPanel.tsx", "<file>", 4, reasonConsoleVocab + ": the preassignment role picker and its default"},
-	{"web/src/features/access/access-api.ts", "<file>", 7, reasonConsoleParser + " (4); " + reasonConsoleS7 + " (1); " + reasonPreassignCeiling + ", restated in the console type and answer parser (2)"},
+	{"web/src/features/access/access-api.ts", "<file>", 8, reasonConsoleParser + " (4); " + reasonConsoleS7 + " (1); " + reasonPreassignCeiling + ", restated in the console type and answer parser (2); release-gains Admin projection parser (1)"},
 	{"web/src/features/fleet/FleetPage.tsx", "<file>", 1, reasonConsoleVocab + " (a label)"},
 	{"web/src/features/fleet/device-actions-menu.tsx", "<file>", 1, reasonConsoleS7},
 	{"web/src/features/fleet/device-groups-panel.tsx", "<file>", 1, reasonNotRoleLabel},
