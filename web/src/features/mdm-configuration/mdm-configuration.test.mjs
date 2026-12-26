@@ -520,9 +520,13 @@ test(
       await expect(
         page.getByRole('heading', { name: 'Copy of Fixture profile' }),
       ).toBeVisible()
+      const target = page.getByRole('combobox', { name: 'Individual device' })
+      await expect(target).toHaveValue('')
       await expect(
-        page.getByRole('combobox', { name: 'Individual device' }),
-      ).toHaveValue('')
+        target.getByRole('option', {
+          name: /Fixture workbench.*FIXTURE-MAC-SERIAL/u,
+        }),
+      ).toHaveAttribute('value', targetID(1))
       await page.getByText('Copied settings', { exact: true }).click()
       await expect(page.getByText(/app\.example\.extension/u)).toBeVisible()
       await expect(
@@ -2049,6 +2053,124 @@ test(
           showRecoveryKey: false,
         },
       })
+    })
+  },
+)
+
+test(
+  'builder pickers let an untouched FileVault draft leave without a warning',
+  { timeout: 60_000 },
+  async () => {
+    await withTargetBuilder('?starters-anomaly', async (page) => {
+      await page.getByRole('button', { name: 'FileVault', exact: true }).click()
+      await expect(
+        page.getByRole('heading', { name: 'New FileVault profile' }),
+      ).toBeVisible()
+      await page.getByRole('link', { name: 'Back to library' }).click()
+      await expect(
+        page.locator('html'),
+        'untouched FileVault must not block navigation',
+      ).toHaveAttribute('data-router-url', '/library')
+    })
+  },
+)
+
+test(
+  'builder pickers retry failed reads and offer only named Mac device enrolments in FileVault and privacy',
+  { timeout: 60_000 },
+  async () => {
+    await withTargetBuilder('?picker-retry', async (page) => {
+      await expect(
+        page.getByRole('heading', {
+          name: 'The configuration types could not be loaded',
+        }),
+      ).toBeVisible()
+      const retry = page.getByRole('button', { name: 'Try again', exact: true })
+      await retry.click()
+      await page.getByRole('button', { name: 'FileVault', exact: true }).click()
+      await expect(
+        page.getByText('The device list could not be loaded.', {
+          exact: false,
+        }),
+      ).toBeVisible()
+      await retry.click()
+      const expectMacOptions = async (id) => {
+        await expect(
+          page.getByText('2 Choose device and configure', { exact: true }),
+        ).toBeVisible()
+        await expect(
+          page.getByText('3 Targets and preview', { exact: true }),
+        ).toHaveCount(0)
+        const picker = page.locator(id)
+        await expect(
+          picker.getByRole('option', {
+            name: /Fixture workbench.*FIXTURE-MAC-SERIAL/u,
+          }),
+        ).toHaveAttribute('value', targetID(11))
+        await expect(picker.locator('option')).toHaveCount(2)
+        await picker.selectOption(targetID(11))
+      }
+      await expectMacOptions('#filevault-enrolment')
+      await page.getByRole('button', { name: /Choose type/u }).click()
+      await page
+        .getByRole('button', { name: 'Profile payloads', exact: true })
+        .click()
+      await page
+        .getByRole('button', { name: /Fixture privacy preferences/u })
+        .click()
+      await expectMacOptions('#pppc-enrolment')
+      await page
+        .getByRole('button', { name: 'Load editor', exact: true })
+        .click()
+      await page
+        .getByLabel('Profile name', { exact: true })
+        .fill('Edited fixture privacy profile')
+      await page.getByRole('link', { name: 'Back to library' }).click()
+      const dialog = page.getByRole('dialog', {
+        name: 'Discard unsaved changes?',
+      })
+      await expect(dialog).toBeVisible()
+      await dialog.getByRole('button', { name: 'Keep editing' }).click()
+      await expect(
+        page.getByLabel('Profile name', { exact: true }),
+      ).toHaveValue('Edited fixture privacy profile')
+    })
+  },
+)
+
+test(
+  'builder pickers keep checked direct targets when searching by serial number',
+  { timeout: 60_000 },
+  async () => {
+    await withTargetBuilder('?picker-retry', async (page) => {
+      const retry = page.getByRole('button', { name: 'Try again', exact: true })
+      await retry.click()
+      await page
+        .getByRole('button', { name: 'Profile payloads', exact: true })
+        .click()
+      await page.getByRole('button', { name: /Login Window/u }).click()
+      await page
+        .getByLabel('Identifier', { exact: true })
+        .fill('example.test.targets')
+      await page.getByRole('button', { name: 'Next: targets' }).click()
+      await retry.click()
+      const mac = page.getByRole('checkbox', {
+        name: /Fixture workbench.*FIXTURE-MAC-SERIAL/u,
+      })
+      await mac.check()
+      const search = page.getByRole('searchbox', {
+        name: 'Search individual devices',
+      })
+      await search.fill('does-not-match')
+      await expect(mac).toHaveCount(0)
+      await expect(
+        page.getByRole('button', { name: 'Publish to 1 device', exact: true }),
+      ).toBeVisible()
+      await search.fill('FIXTURE-MAC-SERIAL')
+      await expect(mac).toBeChecked()
+      await expect(
+        page.getByRole('checkbox', { name: /include\s*iPad$/u }),
+      ).toHaveCount(0)
     })
   },
 )
