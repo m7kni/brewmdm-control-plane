@@ -176,7 +176,7 @@ async function attentionDashboard(t, capabilities) {
   const content = page.locator('#console-content')
   const attention = content.getByRole('table', { name: 'Attention findings' })
   await expect(
-    content.getByRole('heading', { name: 'Fleet health' }),
+    content.getByRole('heading', { name: 'Fleet health', exact: true }),
   ).toBeVisible({ timeout: 15_000 })
   return { page, content, attention, calls, state }
 }
@@ -210,7 +210,9 @@ test(
     await check(
       attention
         .getByRole('row')
-        .filter({ has: requestsLink })
+        .filter({
+          has: page.getByRole('link', { name: softwareFinding, exact: true }),
+        })
         .getByRole('cell', { name: '2+', exact: true }),
     ).toBeVisible()
     await check(
@@ -248,7 +250,7 @@ test(
     state.halted = false
     await page.goBack()
     await check(
-      content.getByRole('heading', { name: 'Fleet health' }),
+      content.getByRole('heading', { name: 'Fleet health', exact: true }),
     ).toBeVisible()
     await check(
       content.getByText('Review items', { exact: true }),
@@ -278,7 +280,12 @@ test(
     await check(
       fleetReader.attention
         .getByRole('row')
-        .filter({ has: managedOnly })
+        .filter({
+          has: fleetReader.page.getByRole('link', {
+            name: softwareFinding,
+            exact: true,
+          }),
+        })
         .getByRole('cell', { name: '1', exact: true }),
     ).toBeVisible()
     await check(
