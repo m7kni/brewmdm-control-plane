@@ -50,6 +50,23 @@ func TestRoleFixtureLifecycleAndScopes(t *testing.T) {
 		t.Fatalf("Read roleless = %+v, err=%v", rolelessRec, err)
 	}
 
+	assignmentID := func() uuid.UUID {
+		t.Helper()
+		var id uuid.UUID
+		if err := tx.QueryRow(ctx, `SELECT id FROM access_assignments WHERE user_id=$1`, rolelessID).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	assertUnassigned := func() {
+		t.Helper()
+		var exists bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM access_assignments WHERE user_id=$1)`, rolelessID).Scan(&exists); err != nil || exists {
+			t.Fatalf("roleless user has assignment = %v, err=%v", exists, err)
+		}
+	}
+	assertUnassigned()
+
 	// Set preset role and populated scope.
 	groupA, groupB := uuid.New(), uuid.New()
 	for _, group := range []uuid.UUID{groupA, groupB} {
@@ -60,6 +77,10 @@ func TestRoleFixtureLifecycleAndScopes(t *testing.T) {
 	}
 	if err := rolefixture.Set(ctx, tx, rolefixture.RoleSpec{UserID: rolelessID, Role: "operator", Source: "local"}); err != nil {
 		t.Fatalf("Set operator: %v", err)
+	}
+	id := assignmentID()
+	if id == rolelessID {
+		t.Fatal("new fixture must exercise a distinct assignment ID")
 	}
 	if err := rolefixture.SetScope(ctx, tx, rolefixture.ScopeSpec{
 		UserID:      rolelessID,
@@ -77,6 +98,14 @@ func TestRoleFixtureLifecycleAndScopes(t *testing.T) {
 		t.Fatalf("Read populated = %+v, want role=operator limited=true groups=%v (err=%v)", popRec, wantGroups, err)
 	}
 
+	if err := rolefixture.Set(ctx, tx, rolefixture.RoleSpec{UserID: rolelessID, Role: "auditor", Source: "local"}); err != nil {
+		t.Fatal(err)
+	}
+	changed, err := rolefixture.Read(ctx, tx, rolelessID)
+	if err != nil || assignmentID() != id || changed.Role != "auditor" || !changed.Limited || !changed.SetByUserID.Valid || changed.SetByUserID.UUID != ownerID || !changed.SetAt.Equal(now) || !slices.Equal(changed.GroupIDs, wantGroups) {
+		t.Fatalf("role change did not preserve assignment and scope: %+v, err=%v", changed, err)
+	}
+
 	// Empty limit (Limited true, zero groups) stays distinct from fleet-wide.
 	if err := rolefixture.SetScope(ctx, tx, rolefixture.ScopeSpec{
 		UserID:      rolelessID,
@@ -91,12 +120,12 @@ func TestRoleFixtureLifecycleAndScopes(t *testing.T) {
 		t.Fatalf("Read empty limit = %+v, want limited=true non-nil empty groups (err=%v)", emptyRec, err)
 	}
 
-	// Fleet-wide clears the scope row.
+	// Fleet-wide clears the limit and its attribution.
 	if err := rolefixture.SetScope(ctx, tx, rolefixture.ScopeSpec{UserID: rolelessID, Limited: false}); err != nil {
 		t.Fatalf("SetScope fleet: %v", err)
 	}
 	fleetRec, err := rolefixture.Read(ctx, tx, rolelessID)
-	if err != nil || fleetRec.Limited || fleetRec.GroupIDs != nil {
+	if err != nil || fleetRec.Limited || fleetRec.GroupIDs != nil || fleetRec.SetByUserID.Valid || !fleetRec.SetAt.IsZero() {
 		t.Fatalf("Read fleet = %+v, want limited=false nil groups (err=%v)", fleetRec, err)
 	}
 
@@ -104,6 +133,7 @@ func TestRoleFixtureLifecycleAndScopes(t *testing.T) {
 	if err := rolefixture.Clear(ctx, tx, rolelessID); err != nil {
 		t.Fatalf("Clear: %v", err)
 	}
+	assertUnassigned()
 	clearedRec, err := rolefixture.Read(ctx, tx, rolelessID)
 	if err != nil || clearedRec.Role != "" || clearedRec.Source != "" {
 		t.Fatalf("Read cleared = %+v, err=%v", clearedRec, err)
