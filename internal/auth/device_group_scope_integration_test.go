@@ -20,8 +20,8 @@ func scopeFixtureSession(ctx context.Context, t *testing.T, harness *testdb.Harn
 		t.Fatal(err)
 	}
 	token, csrf := secretDigest("brewmdm.session-token/v1", credentials.SessionToken), secretDigest("brewmdm.session-csrf/v1", credentials.CSRFToken)
-	var userID uuid.UUID
-	if err := harness.ApplicationPool().QueryRow(ctx, `INSERT INTO users(role,state) VALUES($1,'active') RETURNING id`, role).Scan(&userID); err != nil {
+	userID := uuid.New()
+	if _, err := harness.ApplicationPool().Exec(ctx, seedPresetSQL, userID, role); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO sessions(user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at)
@@ -95,10 +95,11 @@ func TestDeviceGroupScopeVerdictFollowsCurrentGroupMembership(t *testing.T) {
 	if got := verdict(personToken, endpoint(outside)); got.Restricted {
 		t.Fatalf("unscoped person = %+v, want unrestricted", got)
 	}
-	for _, user := range []uuid.UUID{person, owner} {
-		exec(`INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,clock_timestamp())`, user, map[uuid.UUID]uuid.UUID{person: owner, owner: person}[user])
-		exec(`INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, user, inGroup)
+	if _, err := harness.ApplicationPool().Exec(ctx, `UPDATE access_assignments SET limited=true WHERE user_id=$1`, owner); err == nil {
+		t.Fatal("a limited Owner must be refused")
 	}
+	exec(`UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=clock_timestamp() WHERE user_id=$1`, person, owner)
+	exec(`INSERT INTO access_assignment_groups(assignment_id,group_id) VALUES($1,$2)`, storedAssignmentID(t, harness, person), inGroup)
 	if got := verdict(personToken, endpoint(inside)); !got.Restricted || !got.Admitted {
 		t.Fatalf("in-scope device = %+v, want restricted and admitted", got)
 	}
@@ -111,7 +112,7 @@ func TestDeviceGroupScopeVerdictFollowsCurrentGroupMembership(t *testing.T) {
 	if got := verdict(ownerToken, endpoint(outside)); got.Restricted {
 		t.Fatalf("Owner = %+v, want unrestricted whatever is stored", got)
 	}
-	exec(`DELETE FROM user_device_group_scope_groups WHERE group_id=$1`, inGroup)
+	exec(`DELETE FROM access_assignment_groups WHERE group_id=$1`, inGroup)
 	if got := verdict(personToken, endpoint(inside)); !got.Restricted || got.Admitted {
 		t.Fatalf("after the scope group went = %+v, want restricted with nothing in scope", got)
 	}
@@ -166,8 +167,8 @@ func TestDeviceGroupScopeBulkTargetsAndGroupRevisions(t *testing.T) {
 		t.Fatalf("unscoped zero-target = %+v, want unrestricted", got)
 	}
 
-	exec(`INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,clock_timestamp())`, person, owner)
-	exec(`INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2),($1,$3)`, person, groupA, groupB)
+	exec(`UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=clock_timestamp() WHERE user_id=$1`, person, owner)
+	exec(`INSERT INTO access_assignment_groups(assignment_id,group_id) VALUES($1,$2),($1,$3)`, storedAssignmentID(t, harness, person), groupA, groupB)
 
 	if got := check(personToken); !got.Restricted || got.Admitted {
 		t.Fatalf("scoped zero-target = %+v, want restricted and not admitted", got)

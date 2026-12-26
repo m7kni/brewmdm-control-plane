@@ -21,8 +21,7 @@ const (
 )
 
 // Assignment is one role assignment held by a Principal, resolved within the
-// caller's transaction. In release A a person holds at most one assignment,
-// whose ID is their user ID.
+// caller's transaction. ID names the assignment, not the person.
 type Assignment struct {
 	ID           uuid.UUID
 	Role         authz.Role

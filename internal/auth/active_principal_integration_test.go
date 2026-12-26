@@ -27,9 +27,10 @@ func TestActiveUserPrincipalPresetsAndClosedModes(t *testing.T) {
 		{"operator", false, false}, {"auditor", false, false},
 	} {
 		id := uuid.New()
-		if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,$2,'active')`, id, tc.role); err != nil {
+		if _, err := h.ApplicationPool().Exec(ctx, seedPresetSQL, id, tc.role); err != nil {
 			t.Fatal(err)
 		}
+		assignmentID := storedAssignmentID(t, h, id)
 		testdb.EnsureIdentity(ctx, t, h.ApplicationPool(), id)
 		for _, mode := range []LockMode{LockNone, LockShare} {
 			options := pgx.TxOptions{}
@@ -42,7 +43,7 @@ func TestActiveUserPrincipalPresetsAndClosedModes(t *testing.T) {
 			}
 			defer func(tx pgx.Tx) { _ = tx.Rollback(ctx) }(tx)
 			p, err := ResolveActiveUserPrincipal(ctx, tx, id, mode)
-			if err != nil || p.UserID != id || len(p.Assignments) != 1 || p.Assignments[0].ID != id ||
+			if err != nil || p.UserID != id || len(p.Assignments) != 1 || p.Assignments[0].ID != assignmentID ||
 				string(p.Assignments[0].Role) != tc.role || p.Assignments[0].CustomRoleID.Valid ||
 				p.Assignments[0].RoleRevision != 0 || p.Assignments[0].Capabilities.Has(authz.FleetConfigPlan) != tc.plan ||
 				p.Assignments[0].Capabilities.Has(authz.AccessMutate) != tc.manage {
@@ -70,7 +71,7 @@ func TestActiveUserPrincipalPresetsAndClosedModes(t *testing.T) {
 		}
 	}
 	validID := uuid.New()
-	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, validID); err != nil {
+	if _, err := h.ApplicationPool().Exec(ctx, seedPresetSQL, validID, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	testdb.EnsureIdentity(ctx, t, h.ApplicationPool(), validID)
@@ -99,7 +100,7 @@ func TestActiveUserPrincipalPreservesUnlockedAndSharedMinterModes(t *testing.T) 
 	defer cancel()
 	h := startAuthSchema(t)
 	id := uuid.New()
-	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, id); err != nil {
+	if _, err := h.ApplicationPool().Exec(ctx, seedPresetSQL, id, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	testdb.EnsureIdentity(ctx, t, h.ApplicationPool(), id)

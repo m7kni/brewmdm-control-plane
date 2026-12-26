@@ -20,8 +20,9 @@ func TestMintOIDCGeneralSessionV1RevalidatesAuthorityAndObeysCallerRollback(t *t
 
 	activeUser := uuid.New()
 	disabledUser := uuid.New()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id, role, state, disabled_at) VALUES
-($1, 'auditor', 'active', NULL), ($2, 'auditor', 'disabled', clock_timestamp())`, activeUser, disabledUser); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH people AS (INSERT INTO users (id, state, disabled_at) VALUES
+($1, 'active', NULL), ($2, 'disabled', clock_timestamp()) RETURNING id)
+INSERT INTO access_assignments(user_id,role,limited) SELECT id,'auditor',false FROM people`, activeUser, disabledUser); err != nil {
 		t.Fatalf("seed OIDC session users: %v", err)
 	}
 	connectionID := seedOIDCSessionConnection(ctx, t, harness)
@@ -67,7 +68,7 @@ func TestMintOIDCGeneralSessionV1GrantsCurrentCapabilitiesWhileItsProofIsFresh(t
 	ctx := context.Background()
 
 	ownerID := uuid.New()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id, role, state) VALUES ($1, 'owner', 'active')`, ownerID); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, seedPresetSQL, ownerID, "owner"); err != nil {
 		t.Fatalf("seed OIDC owner: %v", err)
 	}
 	connectionID := seedOIDCSessionConnection(ctx, t, harness)
@@ -154,10 +155,24 @@ func TestMintOIDCGeneralSessionV1RefusesInactiveOrMismatchedIdentityAuthority(t 
 			name: "identity belongs to another user",
 			mutate: func(ctx context.Context, t *testing.T, harness *testdb.Harness, _, _ uuid.UUID) uuid.UUID {
 				otherUser := uuid.New()
-				if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id, role, state) VALUES ($1, 'owner', 'active')`, otherUser); err != nil {
+				if _, err := harness.ApplicationPool().Exec(ctx, seedPresetSQL, otherUser, "owner"); err != nil {
 					t.Fatalf("seed mismatched OIDC user: %v", err)
 				}
 				return otherUser
+			},
+		},
+		{
+			name: "no assignment",
+			mutate: func(ctx context.Context, t *testing.T, harness *testdb.Harness, _, userID uuid.UUID) uuid.UUID {
+				mustExec(ctx, t, harness.ApplicationPool(), `DELETE FROM access_assignments WHERE user_id=$1`, userID)
+				return userID
+			},
+		},
+		{
+			name: "multiple assignments",
+			mutate: func(ctx context.Context, t *testing.T, harness *testdb.Harness, _, userID uuid.UUID) uuid.UUID {
+				mustExec(ctx, t, harness.ApplicationPool(), `INSERT INTO access_assignments(user_id,role,limited) VALUES($1,'auditor',false)`, userID)
+				return userID
 			},
 		},
 		{
@@ -183,7 +198,7 @@ func TestMintOIDCGeneralSessionV1RefusesInactiveOrMismatchedIdentityAuthority(t 
 			harness := startAuthSchema(t)
 			ctx := context.Background()
 			userID := uuid.New()
-			if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id, role, state) VALUES ($1, 'owner', 'active')`, userID); err != nil {
+			if _, err := harness.ApplicationPool().Exec(ctx, seedPresetSQL, userID, "owner"); err != nil {
 				t.Fatalf("seed OIDC Owner: %v", err)
 			}
 			connectionID := seedOIDCSessionConnection(ctx, t, harness)
