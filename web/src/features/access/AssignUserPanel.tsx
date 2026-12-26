@@ -1,5 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Button, Input, NativeSelect, NativeSelectOption } from '@m7kni/ui'
+import { humanRoles, type AssignmentScope } from '../../auth-client'
+import { ScopeFields, fleetScope } from './DeviceGroupScopeDialog'
 import { CreateDrawer } from '../../components/create-drawer'
 import { ConsoleAPIError } from '../../lib/console-api-error'
 import type {
@@ -71,7 +73,7 @@ export function AssignUserPanel({
   readonly canAssignPresets: boolean
   readonly api: Pick<
     AccessApiClient,
-    'assignUser' | 'listUsers' | 'mutateUser' | 'listCustomRoles'
+    'assignUser' | 'listUsers' | 'setAssignment' | 'listCustomRoles'
   >
   readonly onAssigned: () => Promise<boolean>
 }) {
@@ -80,6 +82,7 @@ export function AssignUserPanel({
   const [identifier, setIdentifier] = useState('')
   const defaultChoice = canAssignPresets ? 'auditor' : ''
   const [choice, setChoice] = useState(defaultChoice)
+  const [draftScope, setDraftScope] = useState<AssignmentScope>(fleetScope)
   const [customRoles, setCustomRoles] = useState<readonly AccessCustomRole[]>(
     [],
   )
@@ -144,9 +147,12 @@ export function AssignUserPanel({
   const customChoice = choice.startsWith(customPrefix)
   const role = (customChoice ? '' : choice) as AssignableRole
   const customRoleId = customChoice ? choice.slice(customPrefix.length) : ''
+  const scope = role === humanRoles.Admin ? fleetScope : draftScope
   const validTarget =
     mode === 'directory'
       ? !customChoice &&
+        selected?.assignments[0]?.source !== 'scim' &&
+        selected?.assignments[0]?.source !== 'emergency' &&
         selected?.lifecycle.changeRoleOptions.includes(role) === true
       : identifier.trim() !== '' && choice !== ''
   const busy = state === 'submitting'
@@ -158,6 +164,7 @@ export function AssignUserPanel({
 
   function showDirectoryPage(nextCursor?: string) {
     setSelectedID('')
+    setDraftScope(fleetScope)
     setCursor(nextCursor)
     setDirectoryRevision((previous) => previous + 1)
   }
@@ -181,7 +188,7 @@ export function AssignUserPanel({
     setMessage(null)
     try {
       if (mode === 'directory' && selected !== undefined) {
-        await api.mutateUser(selected.id, { action: 'change-role', role })
+        await api.setAssignment(selected.id, selected.version, { role, scope })
         showDirectoryPage(cursor)
         setMessage(
           'Role changed on the existing directory account. Directory group mappings can replace this role on the next sync.',
@@ -190,7 +197,9 @@ export function AssignUserPanel({
         const value = identifier.trim()
         const target = mode === 'email' ? { email: value } : { subject: value }
         const result = await api.assignUser(
-          customChoice ? { ...target, customRoleId } : { ...target, role },
+          customChoice
+            ? { ...target, customRoleId, scope }
+            : { ...target, role, scope },
         )
         setIdentifier('')
         setMessage(
@@ -232,6 +241,7 @@ export function AssignUserPanel({
           (mode !== 'email' ||
             identifier.trim() !== '' ||
             selectedID !== '' ||
+            draftScope.kind === 'groups' ||
             choice !== defaultChoice)
         }
       >
@@ -305,13 +315,20 @@ export function AssignUserPanel({
                 <AccessField
                   id="access-assign-directory-person"
                   label="Directory person"
-                  hint="This changes the role on the existing account. Directory group mappings can replace it on the next sync."
+                  hint="Only accounts that allow a local role change can be assigned here."
                 >
                   <NativeSelect
                     required
                     disabled={busy}
                     value={selectedID}
-                    onChange={(event) => setSelectedID(event.target.value)}
+                    onChange={(event) => {
+                      const id = event.target.value
+                      setSelectedID(id)
+                      setDraftScope(
+                        people.find((person) => person.id === id)
+                          ?.assignments[0]?.scope ?? fleetScope,
+                      )
+                    }}
                   >
                     <NativeSelectOption value="">
                       Choose a person
@@ -401,7 +418,20 @@ export function AssignUserPanel({
           {roleNote === null ? null : (
             <p className={accessCopyClassName}>{roleNote}</p>
           )}
-          {selected?.role === role ? (
+          {role === humanRoles.Admin ? (
+            <p className={accessCopyClassName}>Admin applies to all devices.</p>
+          ) : (
+            <ScopeFields
+              scope={scope}
+              onChange={setDraftScope}
+              disabled={busy}
+            />
+          )}
+          {selected?.lifecycle.disable.reasons.includes('directory-managed') ? (
+            <p className={accessCopyClassName}>
+              Manage this person’s role through directory group mappings.
+            </p>
+          ) : selected?.assignments[0]?.role === role ? (
             <p className={accessCopyClassName}>
               This person already holds that role.
             </p>

@@ -1,4 +1,10 @@
-import { humanRoles } from '../../auth-client'
+import {
+  humanRoles,
+  isAssignmentScope,
+  isRoleChoice,
+  type AssignmentScope,
+  type RoleAssignment,
+} from '../../auth-client'
 import { ConsoleAPIError } from '../../lib/console-api-error'
 import { readCSRFCookie } from '../../lib/session-elevation'
 
@@ -15,6 +21,7 @@ export type SCIMGroup = {
   readonly externalGroupId: string
   readonly displayName: string | null
   readonly memberCount: number
+  readonly scope: AssignmentScope
   readonly role: SCIMRole
   readonly lastPushedAt: string | null
 }
@@ -38,18 +45,25 @@ export type SCIMStatus = {
 }
 
 export type SCIMMapping = {
+  readonly scope: AssignmentScope
   readonly externalGroupId: string
   readonly role: SCIMRole
 }
 
 export type SCIMPreview = {
+  readonly version: string
   readonly observedAt: string
   readonly changes: readonly {
     readonly userId: string
     readonly userName: string
     readonly displayName: string | null
+    readonly active: boolean
     readonly currentRole: string | null
+    readonly currentCustomRoleId: string | null
+    readonly currentSource: RoleAssignment['source']
+    readonly currentScope: AssignmentScope | null
     readonly nextRole: SCIMRole
+    readonly nextScope: AssignmentScope
   }[]
 }
 
@@ -60,6 +74,14 @@ export function validSCIMGroupId(value: string): boolean {
 
 export function isSCIMRole(value: unknown): value is SCIMRole {
   return scimRoles.some((role) => role === value)
+}
+
+function validMapping({ externalGroupId, role, scope }: SCIMMapping) {
+  return (
+    validSCIMGroupId(externalGroupId) &&
+    isSCIMRole(role) &&
+    isRoleChoice({ role, scope })
+  )
 }
 
 export function createSCIMClient(
@@ -86,7 +108,9 @@ export function createSCIMClient(
   }
   const mappingOptions = (
     method: 'POST' | 'PUT',
-    body: SCIMMapping | { role: SCIMRole },
+    body:
+      | SCIMMapping
+      | { role: SCIMRole; scope: AssignmentScope; expectedVersion: string },
   ) => ({
     method,
     headers: { 'Content-Type': 'application/json' },
@@ -102,6 +126,7 @@ export function createSCIMClient(
         typeof body.baseUrl !== 'string' ||
         typeof body.connectionConfigured !== 'boolean' ||
         !Array.isArray(body.groups) ||
+        !body.groups.every(validMapping) ||
         !Array.isArray(body.requests)
       )
         throw ConsoleAPIError.invalidResponse()
@@ -116,23 +141,41 @@ export function createSCIMClient(
       return body.token
     },
     async preview(mapping: SCIMMapping): Promise<SCIMPreview> {
+      if (!validMapping(mapping)) throw ConsoleAPIError.fromHTTPStatus(400)
       const body = (await (
         await call('group-mappings/preview', mappingOptions('POST', mapping))
       ).json()) as SCIMPreview
       if (
         !body ||
+        typeof body.version !== 'string' ||
+        !/^[a-f0-9]{64}$/u.test(body.version) ||
         !Array.isArray(body.changes) ||
+        !body.changes.every(
+          (person) =>
+            typeof person.active === 'boolean' &&
+            typeof person.userId === 'string' &&
+            typeof person.userName === 'string' &&
+            (person.currentRole === null
+              ? person.currentScope === null
+              : isAssignmentScope(person.currentScope)) &&
+            isSCIMRole(person.nextRole) &&
+            isRoleChoice({ role: person.nextRole, scope: person.nextScope }),
+        ) ||
         typeof body.observedAt !== 'string'
       )
         throw ConsoleAPIError.invalidResponse()
       return body
     },
-    async save(mapping: SCIMMapping) {
-      if (!validSCIMGroupId(mapping.externalGroupId))
+    async save(mapping: SCIMMapping, expectedVersion: string) {
+      if (!validMapping(mapping) || !/^[a-f0-9]{64}$/u.test(expectedVersion))
         throw ConsoleAPIError.fromHTTPStatus(400)
       await call(
         `group-mappings/${encodeURIComponent(mapping.externalGroupId)}`,
-        mappingOptions('PUT', { role: mapping.role }),
+        mappingOptions('PUT', {
+          role: mapping.role,
+          scope: mapping.scope,
+          expectedVersion,
+        }),
       )
     },
   }

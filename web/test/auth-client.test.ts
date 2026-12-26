@@ -906,6 +906,36 @@ test('the session view carries the server ownerAuthority and refuses a contradic
   assert.equal(anonymous.ownerAuthority, false)
 })
 
+test('a session keeps its single assignment and rejects contradictory role or scope projections', async () => {
+  const read = (body: unknown) =>
+    createAuthClient({ fetch: async () => Response.json(body) }).getSession()
+  const assignment = {
+    id: '55555555-5555-4555-8555-555555555555',
+    role: 'operator',
+    limited: true,
+  }
+  const session = {
+    ...validSession,
+    role: 'operator',
+    ownerAuthority: false,
+    deviceGroupScoped: true,
+    assignments: [assignment],
+  }
+  assert.deepEqual((await read(session)).assignments, [assignment])
+  for (const assignments of [
+    [],
+    [assignment, assignment],
+    [{ ...assignment, limited: false }],
+    [{ ...assignment, role: 'auditor' }],
+    [{ ...assignment, role: 'admin' }],
+  ])
+    await assert.rejects(read({ ...session, assignments }), AuthClientError)
+  await assert.rejects(
+    read({ ...anonymousServerView, assignments: [assignment] }),
+    AuthClientError,
+  )
+})
+
 test('the session view carries deviceGroupScoped and refuses contradictions (#2927)', async () => {
   const read = (body: unknown) =>
     createAuthClient({ fetch: async () => Response.json(body) }).getSession()

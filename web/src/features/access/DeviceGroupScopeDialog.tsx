@@ -1,114 +1,190 @@
-import { useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { Button } from '@m7kni/ui'
+import type { AssignmentScope } from '../../auth-client'
 import { Dialog } from '../../components'
 import { SavedGroupMultiPicker } from '../../components/saved-group-picker'
-import type { DeviceGroup } from '../fleet/device-groups-api'
+import {
+  createDeviceGroupsAPI,
+  type DeviceGroup,
+} from '../fleet/device-groups-api'
 import type { AccessUser } from './access-api'
 import { AccessMessage, accessCopyClassName } from './access-presentation'
 
-export type DeviceGroupScopeMode = 'fleet' | 'groups'
+export const fleetScope = { kind: 'fleet' } as const
 
-/** Concise summary of a person's device-group scope for the People table. */
 export function deviceGroupScopeLabel(
-  user: Pick<AccessUser, 'deviceGroupScope'>,
+  scope?: AssignmentScope,
+  groups: readonly Pick<DeviceGroup, 'id' | 'name'>[] = [],
 ): string {
-  const scope = user.deviceGroupScope
-  if (scope === undefined) return 'All devices'
-  if (scope.length === 0) return 'Scoped (no groups)'
-  if (scope.length === 1) return scope[0]!.name
-  if (scope.length === 2) return `${scope[0]!.name}, ${scope[1]!.name}`
-  return `${scope[0]!.name}, ${scope[1]!.name} +${scope.length - 2}`
+  if (!scope) return 'No assignment'
+  if (scope.kind === 'fleet') return 'All devices'
+  if (scope.deviceGroupIds.length === 0) return 'No devices'
+  return scope.deviceGroupIds
+    .map((id) => groups.find((group) => group.id === id)?.name ?? id)
+    .join(', ')
 }
 
-/** Validation note for the group-scope editor before saving. */
-export function deviceGroupScopeSelectionError(
-  mode: DeviceGroupScopeMode,
-  selectedIds: readonly string[],
-): string | null {
-  if (mode === 'groups' && selectedIds.length === 0)
-    return 'Select at least one device group, or choose All devices to clear the scope.'
-  return null
-}
-
-/** Whether the editor's draft differs from the person's current saved scope. */
 export function deviceGroupScopeChanged(
-  user: Pick<AccessUser, 'deviceGroupScope'>,
-  mode: DeviceGroupScopeMode,
-  selectedIds: readonly string[],
+  current: AssignmentScope,
+  draft: AssignmentScope,
 ): boolean {
-  if (mode === 'fleet') return user.deviceGroupScope !== undefined
-  if (user.deviceGroupScope === undefined) return selectedIds.length > 0
-  const current = user.deviceGroupScope.map(({ id }) => id).sort()
-  const draft = [...new Set(selectedIds)].sort()
+  if (current.kind !== 'groups' || draft.kind !== 'groups')
+    return current.kind !== draft.kind
+  const ids = new Set(current.deviceGroupIds)
   return (
-    current.length !== draft.length ||
-    current.some((id, index) => id !== draft[index])
+    ids.size !== draft.deviceGroupIds.length ||
+    draft.deviceGroupIds.some((id) => !ids.has(id))
   )
 }
 
-export type DeviceGroupScopeDialogProps = {
-  readonly user: AccessUser | null
-  readonly groups: readonly DeviceGroup[]
-  readonly groupsLoading?: boolean
-  readonly groupsError?: string | null
-  readonly onRetryGroups?: () => void
+const api = createDeviceGroupsAPI()
+async function loadAllDeviceGroups(): Promise<readonly DeviceGroup[]> {
+  const items: DeviceGroup[] = []
+  const seenCursors = new Set<string>()
+  let cursor: string | undefined
+  for (;;) {
+    const page = await api.list(cursor === undefined ? {} : { cursor })
+    items.push(...page.items)
+    if (page.nextCursor === null || seenCursors.has(page.nextCursor)) break
+    seenCursors.add(page.nextCursor)
+    cursor = page.nextCursor
+  }
+  return items
+}
+
+/** Load the catalogue once per editor, only when a group limit is selected. */
+export function ScopeFields({
+  scope,
+  onChange,
+  disabled,
+  groups,
+}: {
+  readonly scope: AssignmentScope
+  readonly onChange: (scope: AssignmentScope) => void
+  readonly disabled: boolean
+  readonly groups?: readonly DeviceGroup[]
+}) {
+  const name = useId()
+  const [catalogue, setCatalogue] = useState<readonly DeviceGroup[] | null>()
+  const available = groups ?? catalogue
+  useEffect(() => {
+    if (scope.kind !== 'groups' || available !== undefined) return
+    let current = true
+    void loadAllDeviceGroups().then(
+      (items) => {
+        if (current) setCatalogue(items)
+      },
+      () => {
+        if (current) setCatalogue(null)
+      },
+    )
+    return () => {
+      current = false
+    }
+  }, [scope.kind, available])
+  const selected = scope.kind === 'groups' ? scope.deviceGroupIds : []
+  const reported =
+    available?.filter(
+      (group) => selected.includes(group.id) && group.deviceReportedMembership,
+    ) ?? []
+  return (
+    <fieldset className="flex flex-col gap-2">
+      <legend className="text-sm font-medium text-ink">Access scope</legend>
+      <label className="flex items-start gap-2 text-sm text-ink">
+        <input
+          type="radio"
+          name={name}
+          value="fleet"
+          checked={scope.kind === 'fleet'}
+          disabled={disabled}
+          onChange={() => onChange(fleetScope)}
+        />
+        All devices (fleet-wide)
+      </label>
+      <label className="flex items-start gap-2 text-sm text-ink">
+        <input
+          type="radio"
+          name={name}
+          value="groups"
+          checked={scope.kind === 'groups'}
+          disabled={disabled}
+          onChange={() => onChange({ kind: 'groups', deviceGroupIds: [] })}
+        />
+        Selected device groups
+      </label>
+      {scope.kind === 'groups' ? (
+        <>
+          {available === undefined ? (
+            <p className={accessCopyClassName}>Loading device groups…</p>
+          ) : available === null ? (
+            <>
+              <AccessMessage failed>
+                Device groups could not be loaded.
+              </AccessMessage>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={disabled}
+                onClick={() => setCatalogue(undefined)}
+              >
+                Try again
+              </Button>
+            </>
+          ) : (
+            <SavedGroupMultiPicker
+              label="Assigned device groups"
+              groups={available}
+              selected={selected}
+              onChange={(deviceGroupIds) =>
+                onChange({ kind: 'groups', deviceGroupIds })
+              }
+              disabled={disabled}
+            />
+          )}
+          {selected.length === 0 ? (
+            <p className={accessCopyClassName}>
+              No groups selected. This assignment gives access to no devices.
+            </p>
+          ) : null}
+          {reported.length > 0 ? (
+            <p className={accessCopyClassName} role="note">
+              Warning: {reported.map((group) => group.name).join(', ')}{' '}
+              {reported.length === 1 ? 'uses' : 'use'} device-reported facts for
+              membership. A device can change its own reported facts.
+            </p>
+          ) : null}
+        </>
+      ) : null}
+    </fieldset>
+  )
+}
+
+type DialogProps = {
+  readonly user: AccessUser
+  readonly groups?: readonly DeviceGroup[]
   readonly submitting?: boolean
   readonly error?: string | null
   readonly onClose: () => void
   readonly onSave: (
     user: AccessUser,
-    deviceGroupIds: readonly string[] | null,
+    scope: AssignmentScope,
   ) => Promise<void> | void
 }
 
-/** Modal editor to set, edit, or clear a person's device-group scope. */
-export function DeviceGroupScopeDialog(props: DeviceGroupScopeDialogProps) {
-  if (props.user === null) return null
-  return (
-    <DeviceGroupScopeEditor key={props.user.id} {...props} user={props.user} />
-  )
-}
-
-function DeviceGroupScopeEditor({
+export function DeviceGroupScopeDialog({
   user,
   groups,
-  groupsLoading = false,
-  groupsError = null,
-  onRetryGroups,
   submitting = false,
   error = null,
   onClose,
   onSave,
-}: Omit<DeviceGroupScopeDialogProps, 'user'> & { readonly user: AccessUser }) {
-  const [mode, setMode] = useState<DeviceGroupScopeMode>(() =>
-    user.deviceGroupScope === undefined ? 'fleet' : 'groups',
-  )
-  const [selectedIds, setSelectedIds] = useState<readonly string[]>(
-    () => user.deviceGroupScope?.map(({ id }) => id) ?? [],
-  )
+}: DialogProps) {
+  const current = user.assignments[0]?.scope
+  const [scope, setScope] = useState(current)
+  if (!scope || !current) return null
   const personName =
     user.displayName ?? user.ssoProfile?.name ?? user.email ?? 'this person'
-  const selectionError = deviceGroupScopeSelectionError(mode, selectedIds)
-  const changed = deviceGroupScopeChanged(user, mode, selectedIds)
-  const deviceReportedGroups =
-    mode === 'groups'
-      ? groups.filter(
-          (group) =>
-            selectedIds.includes(group.id) &&
-            group.deviceReportedMembership === true,
-        )
-      : []
-  const canSave =
-    !submitting &&
-    changed &&
-    selectionError === null &&
-    !(mode === 'groups' && groupsLoading)
-
-  const submit = () => {
-    if (!canSave) return
-    void onSave(user, mode === 'fleet' ? null : [...new Set(selectedIds)])
-  }
-
   return (
     <Dialog
       open
@@ -122,7 +198,10 @@ function DeviceGroupScopeEditor({
           <Button variant="outline" disabled={submitting} onClick={onClose}>
             Cancel
           </Button>
-          <Button disabled={!canSave} onClick={submit}>
+          <Button
+            disabled={submitting || !deviceGroupScopeChanged(current, scope)}
+            onClick={() => void onSave(user, scope)}
+          >
             {submitting ? 'Saving…' : 'Save scope'}
           </Button>
         </>
@@ -130,89 +209,15 @@ function DeviceGroupScopeEditor({
     >
       <div className="flex flex-col gap-4">
         <p className={accessCopyClassName}>
-          Choose whether this person manages the whole fleet or only devices in
-          selected device groups. Saving a group scope hides fleet-wide
-          navigation and revokes any existing API tokens for this person.
+          A group limit hides fleet-wide navigation and can revoke API tokens
+          that need wider access.
         </p>
-        <fieldset className="flex flex-col gap-2">
-          <legend className="text-sm font-medium text-ink">Access scope</legend>
-          <label className="flex items-start gap-2 text-sm text-ink">
-            <input
-              type="radio"
-              name={`device-scope-mode-${user.id}`}
-              value="fleet"
-              checked={mode === 'fleet'}
-              disabled={submitting}
-              onChange={() => setMode('fleet')}
-            />
-            <span>
-              <strong>All devices (fleet-wide)</strong> - full access granted by
-              their role.
-            </span>
-          </label>
-          <label className="flex items-start gap-2 text-sm text-ink">
-            <input
-              type="radio"
-              name={`device-scope-mode-${user.id}`}
-              value="groups"
-              checked={mode === 'groups'}
-              disabled={submitting}
-              onChange={() => setMode('groups')}
-            />
-            <span>
-              <strong>Selected device groups</strong> - only devices currently
-              in the assigned groups.
-            </span>
-          </label>
-        </fieldset>
-        {user.deviceGroupScope !== undefined &&
-        user.deviceGroupScope.length === 0 ? (
-          <p className={accessCopyClassName}>
-            Every device group previously assigned to this scope has been
-            deleted. This person currently sees no devices until you assign at
-            least one group or choose All devices.
-          </p>
-        ) : null}
-        {mode === 'groups' ? (
-          groupsLoading ? (
-            <p className={accessCopyClassName}>Loading device groups…</p>
-          ) : groupsError !== null ? (
-            <div className="flex flex-col gap-2">
-              <AccessMessage failed>{groupsError}</AccessMessage>
-              {onRetryGroups ? (
-                <div>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    disabled={submitting}
-                    onClick={onRetryGroups}
-                  >
-                    Try again
-                  </Button>
-                </div>
-              ) : null}
-            </div>
-          ) : (
-            <SavedGroupMultiPicker
-              label="Assigned device groups"
-              groups={groups}
-              selected={selectedIds}
-              onChange={setSelectedIds}
-              disabled={submitting}
-            />
-          )
-        ) : null}
-        {deviceReportedGroups.length > 0 ? (
-          <p className={accessCopyClassName} role="note">
-            Warning:{' '}
-            {deviceReportedGroups.map((group) => group.name).join(', ')}{' '}
-            {deviceReportedGroups.length === 1 ? 'uses' : 'use'} device-reported
-            facts for membership. A device can change its own reported facts.
-          </p>
-        ) : null}
-        {selectionError !== null ? (
-          <p className={accessCopyClassName}>{selectionError}</p>
-        ) : null}
+        <ScopeFields
+          scope={scope}
+          groups={groups}
+          onChange={setScope}
+          disabled={submitting}
+        />
         {error !== null ? <AccessMessage failed>{error}</AccessMessage> : null}
       </div>
     </Dialog>
