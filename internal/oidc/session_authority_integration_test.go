@@ -233,11 +233,12 @@ func TestAgedSensitiveActionPromptsOnceAndSucceedsInTheSameSession(t *testing.T)
 }
 
 // A role that may not do it is refused as ever, without being asked to
-// re-authenticate, elevated or not.
+// re-authenticate, elevated or not. An Admin now holds admission management
+// and is prompted when aged and admitted after step-up.
 func TestDeniedCapabilityIsNeverPrompted(t *testing.T) {
 	t.Parallel()
 	h := newElevationHarness(t)
-	for _, role := range []string{"admin", "operator", "auditor"} {
+	for _, role := range []string{"operator", "auditor"} {
 		session := h.signInAs(role+"-subject", role, 30*time.Minute)
 		if code, marked := h.sensitive(session); code != http.StatusForbidden || marked {
 			t.Fatalf("%s aged = %d marked=%t, want an unprompted refusal", role, code, marked)
@@ -248,6 +249,16 @@ func TestDeniedCapabilityIsNeverPrompted(t *testing.T) {
 		if code, marked := h.sensitive(session); code != http.StatusForbidden || marked {
 			t.Fatalf("%s elevated = %d marked=%t, want an unprompted refusal", role, code, marked)
 		}
+	}
+	admin := h.signInAs("admin-subject", "admin", 30*time.Minute)
+	if code, marked := h.sensitive(admin); code != http.StatusForbidden || !marked {
+		t.Fatalf("admin aged = %d marked=%t, want a step-up refusal", code, marked)
+	}
+	if result := h.answer(h.beginStepUp(admin), freshClaims("admin-subject"), nil); result != "confirmed" {
+		t.Fatalf("admin step-up = %q", result)
+	}
+	if code, marked := h.sensitive(admin); code != http.StatusOK || marked {
+		t.Fatalf("admin elevated = %d marked=%t, want 200", code, marked)
 	}
 }
 

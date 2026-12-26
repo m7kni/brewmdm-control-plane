@@ -783,6 +783,7 @@ test('Owner and Admin read both recorded releases in People and roles while Audi
       },
     }),
   )
+  await expect(page).toHaveURL(/tab=release-gains/)
   await page.reload()
   await expect(
     page.getByRole('heading', { name: 'Release 10: recorded' }),

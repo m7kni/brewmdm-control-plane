@@ -23,6 +23,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/command"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/policy"
 	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
@@ -484,8 +485,9 @@ func (s *Service) PrepareScheduleInTx(ctx context.Context, tx pgx.Tx, now time.T
 		return nil, ErrInvalid
 	}
 	// Check the whole operation before looking up checks, even when none are runnable.
+	// Each associated check narrows and verifies its own default and pinned targets below.
 	ctx = auth.WithOperation(ctx, command.SavedCheckOperation())
-	if err := auth.RequireActiveUserCapability(ctx, tx, actor, authz.VettedCommandsRun); err != nil {
+	if err := auth.RequireActiveUserCapability(devicescope.WithNarrowed(ctx), tx, actor, authz.VettedCommandsRun); err != nil {
 		if errors.Is(err, auth.ErrSessionUnavailable) {
 			return nil, ErrForbidden
 		}
@@ -565,6 +567,9 @@ func (s *Service) PrepareScheduleInTx(ctx context.Context, tx pgx.Tx, now time.T
 		}
 		if err != nil {
 			return nil, ErrUnavailable
+		}
+		if len(kept) == 0 {
+			continue
 		}
 		item.endpoints = kept
 		runnable = append(runnable, item)

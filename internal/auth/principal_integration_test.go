@@ -40,7 +40,7 @@ func TestSessionPrincipalPresetContract(t *testing.T) {
 		}
 		if p.UserID != userID || len(p.Assignments) != 1 || p.Assignments[0].ID != storedAssignmentID(t, harness, userID) ||
 			p.Assignments[0].Role != authz.Admin || p.Assignments[0].CustomRoleID.Valid || p.Assignments[0].RoleRevision != 0 ||
-			!p.Assignments[0].Capabilities.Has(authz.AccessMutate) || p.Assignments[0].Capabilities.Has(authz.ManageAuthenticators) || p.Assignments[0].Capabilities.Has(authz.DeviceRevoke) {
+			!p.Assignments[0].Capabilities.Has(authz.AccessMutate) || !p.Assignments[0].Capabilities.Has(authz.DeviceRevoke) || p.Assignments[0].Capabilities.Has(authz.ManageAuthenticators) || p.HasPreset(authz.StructuralOwnerPresets()) {
 			t.Fatalf("mode %d: wrong preset principal: %+v", mode, p)
 		}
 		if err = tx.Rollback(ctx); err != nil {

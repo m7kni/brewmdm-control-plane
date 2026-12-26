@@ -251,6 +251,48 @@ func TestSavedCheckUsesCompleteCurrentAssignment(t *testing.T) {
 	}
 }
 
+func TestScheduledMaterializationSkipsTargetlessAssociatedCheck(t *testing.T) {
+	ctx := t.Context()
+	h := startVettedSchema(t)
+	owner, _, one, two := seedVettedAuthority(ctx, t, h)
+	pool := h.ApplicationPool()
+	runner := &vettedRunner{}
+	service := NewService(pool, runner)
+	erasedCheck, err := service.Save(ctx, owner, SaveInput{Name: "erased target check", Subcommand: command.CommandDoctor, TargetEndpointIDs: []string{one}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	healthyCheck, err := service.Save(ctx, owner, SaveInput{Name: "healthy target check", Subcommand: command.CommandDoctor, TargetEndpointIDs: []string{two}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	schedule := uuid.NewString()
+	if _, err := h.AdminPool().Exec(ctx, `INSERT INTO operation_schedules(id,creator_user_id,command_kind,package_kind,package_identity,not_before,not_after,state,created_at) VALUES($1,$2,'homebrew-upgrade','formula','curl',now(),now()+interval '1 hour','pending',now())`, schedule, owner.UserID); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.AssociateSchedule(ctx, owner, erasedCheck.ID, schedule); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.AssociateSchedule(ctx, owner, healthyCheck.ID, schedule); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate erasure of the first check's only default target, leaving it with no default or group targets.
+	if _, err := h.AdminPool().Exec(ctx, `DELETE FROM vetted_command_default_targets WHERE vetted_command_id=$1`, erasedCheck.ID); err != nil {
+		t.Fatal(err)
+	}
+	var runs []Run
+	if err := store.WithTx(ctx, pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		var err error
+		runs, err = service.MaterializeScheduleInTx(ctx, tx, time.Now(), schedule, owner.UserID)
+		return err
+	}); err != nil {
+		t.Fatalf("MaterializeScheduleInTx with targetless check: %v", err)
+	}
+	if len(runs) != 1 || runs[0].CheckID != healthyCheck.ID || runner.calls != 1 || len(runner.endpoints) != 1 || len(runner.endpoints[0]) != 1 || runner.endpoints[0][0] != two {
+		t.Fatalf("runs=%+v calls=%d endpoints=%v, want only healthy check on %s", runs, runner.calls, runner.endpoints, two)
+	}
+}
+
 func TestSavedCheckScheduleKeepsAgentUseOnQueuedCommand(t *testing.T) {
 	ctx := t.Context()
 	h := startVettedSchema(t)

@@ -492,7 +492,7 @@ func TestOIDCMobileSettingsRoleAndIssuedRights(t *testing.T) {
 				if code := browser.signIn(provider, subject, nil); code != http.StatusSeeOther {
 					t.Fatalf("sign-in = %d, want 303", code)
 				}
-				if view := browser.session(h, false, false); view["role"] != tc.role || view["userId"] != actor {
+				if view := browser.session(h, tc.role == "admin", tc.role == "admin"); view["role"] != tc.role || view["userId"] != actor {
 					t.Fatalf("session did not identify the %s actor", tc.role)
 				}
 			}

@@ -520,6 +520,11 @@ export function AccessPage({
     const next = new URLSearchParams(parameters)
     next.set('tab', tab)
     setParameters(next)
+    const serialized = next.toString()
+    if (serialized !== urlKey) {
+      writtenURL.current = serialized
+      urlWriter.current(next)
+    }
   }
   const tabs = accessTabs(section, {
     includeReleaseGains: canReviewReleaseGains,
