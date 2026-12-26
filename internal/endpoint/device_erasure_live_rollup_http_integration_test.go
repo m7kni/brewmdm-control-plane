@@ -205,6 +205,12 @@ func runErasureHTTP(t *testing.T, contended bool) {
 	if got := erasedEvents(t, fixture); got != 1 {
 		t.Fatalf("device.erased events = %d, want 1", got)
 	}
+	// Rollups contain no identifiers. Keep the aggregate for fleet readers,
+	// but never authorise it from an incomplete set of surviving contributors.
+	var indexed int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM materialized_export_devices WHERE export_id=$1`, history.ID).Scan(&indexed); err != nil || indexed != 0 {
+		t.Fatalf("historical rollup contributor index after erasure: %d, %v", indexed, err)
+	}
 	for _, old := range []stored{oldJSON, oldCSV} {
 		got := readHistory(old.Format)
 		if !bytes.Equal(got.content, old.content) || !got.Job.ExpiresAt.Equal(old.Job.ExpiresAt) {
