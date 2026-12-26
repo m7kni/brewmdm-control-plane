@@ -1,5 +1,6 @@
 import { ConsoleAPIError } from '../../lib/console-api-error'
 import { readCSRFCookie } from '../../lib/csrf-cookie'
+import { exactKeys } from '../../lib/wire-json'
 
 function csrf(): string {
   const value = readCSRFCookie(document.cookie)
@@ -64,15 +65,8 @@ type PushSetupReadiness = Readonly<
 >
 
 function exactRecord(value: unknown, keys: string[]): Record<string, unknown> {
-  if (
-    value === null ||
-    typeof value !== 'object' ||
-    Array.isArray(value) ||
-    Object.keys(value).length !== keys.length ||
-    !keys.every((key) => Object.hasOwn(value, key))
-  )
-    throw ConsoleAPIError.invalidResponse()
-  return value as Record<string, unknown>
+  if (!exactKeys(value, keys)) throw ConsoleAPIError.invalidResponse()
+  return value
 }
 
 // Preserve sub-millisecond ordering: PostgreSQL observations have microseconds,

@@ -1,5 +1,6 @@
 import { ConsoleAPIError } from '../../lib/console-api-error'
 import { readCSRFCookie } from '../../lib/csrf-cookie'
+import { exactKeys } from '../../lib/wire-json'
 
 export type AuditExportFormat = 'json' | 'csv'
 export type AuditExportRangePreset = '24h' | '7d' | '30d' | 'custom'
@@ -138,7 +139,7 @@ function validLocalCommandOutcome(
   value: unknown,
 ): value is LocalCommandOutcome {
   return (
-    closedRecord(value, ['commandKind', 'disposition']) &&
+    exactKeys(value, ['commandKind', 'disposition']) &&
     typeof value.commandKind === 'string' &&
     Object.hasOwn(localCommandLabels, value.commandKind) &&
     typeof value.disposition === 'string' &&
@@ -322,11 +323,11 @@ export function createAuditExportApiClient(
       )
       try {
         const value: unknown = await response.json()
-        if (!closedRecord(value, ['items']) || !Array.isArray(value.items))
+        if (!exactKeys(value, ['items']) || !Array.isArray(value.items))
           throw ConsoleAPIError.invalidResponse()
         return value.items.map((item) => {
           if (
-            !closedRecord(item, ['id', 'name']) ||
+            !exactKeys(item, ['id', 'name']) ||
             typeof item.id !== 'string' ||
             typeof item.name !== 'string'
           )
@@ -361,7 +362,7 @@ export function createAuditExportApiClient(
         throw ConsoleAPIError.invalidResponse()
       }
       if (
-        !closedRecord(value, [
+        !exactKeys(value, [
           'items',
           'hasMore',
           'windowTruncated',
@@ -399,7 +400,7 @@ export function createAuditExportApiClient(
           'localCommandOutcome',
         ]
         if (
-          !closedRecord(item, [
+          !exactKeys(item, [
             ...keys,
             ...optional.filter((key) => Object.hasOwn(item ?? {}, key)),
           ]) ||
@@ -423,7 +424,7 @@ export function createAuditExportApiClient(
           if (
             (item.eventType !== 'export.materialized' &&
               item.eventType !== 'export.downloaded') ||
-            !closedRecord(summary, ['kind', 'scope', 'rowCount']) ||
+            !exactKeys(summary, ['kind', 'scope', 'rowCount']) ||
             summary.kind !== 'compliance-posture-devices' ||
             summary.scope !== 'devices' ||
             parseCountValue(summary.rowCount) === null
@@ -453,7 +454,7 @@ export function createAuditExportApiClient(
       const response = await get('/api/v1/audit-events/exports')
       try {
         const value = (await response.json()) as unknown
-        if (!closedRecord(value, ['items']) || !Array.isArray(value.items))
+        if (!exactKeys(value, ['items']) || !Array.isArray(value.items))
           throw new Error('invalid history')
         return value.items.map(parseHistoryItem)
       } catch {
@@ -465,7 +466,7 @@ export function createAuditExportApiClient(
       try {
         const value = (await response.json()) as unknown
         if (
-          !closedRecord(value, ['items']) ||
+          !exactKeys(value, ['items']) ||
           !Array.isArray(value.items) ||
           value.items.some((item) => typeof item !== 'string' || item === '')
         )
@@ -542,7 +543,7 @@ async function parseDownloadResponse(
 
 function parseHistoryItem(value: unknown): AuditExportHistoryItem {
   if (
-    !closedRecord(value, [
+    !exactKeys(value, [
       'id',
       'requestedByUserId',
       'format',
@@ -658,31 +659,18 @@ function parseScope(value: unknown): AuditExportRequest['scope'] | null {
 
 function validChanges(value: unknown): boolean {
   return (
-    closedRecord(value, ['before', 'after']) ||
-    (closedRecord(value, ['before', 'after', 'field']) &&
+    exactKeys(value, ['before', 'after']) ||
+    (exactKeys(value, ['before', 'after', 'field']) &&
       typeof value.field === 'string')
   )
 }
 
 function validBoundary(value: unknown): boolean {
-  if (!closedRecord(value, ['at', 'id'])) return false
+  if (!exactKeys(value, ['at', 'id'])) return false
   return (
     typeof value.at === 'string' &&
     !Number.isNaN(Date.parse(value.at)) &&
     typeof value.id === 'string'
-  )
-}
-
-function closedRecord(
-  value: unknown,
-  keys: readonly string[],
-): value is Record<string, unknown> {
-  return (
-    value !== null &&
-    typeof value === 'object' &&
-    !Array.isArray(value) &&
-    Object.keys(value).length === keys.length &&
-    keys.every((key) => Object.hasOwn(value, key))
   )
 }
 

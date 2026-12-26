@@ -1,4 +1,5 @@
 import { ConsoleAPIError } from '../../lib/console-api-error'
+import { record } from '../../lib/wire-json'
 
 export interface VersionCeiling {
   readonly package: {
@@ -271,7 +272,4 @@ function count(value: unknown): value is number {
 }
 function nullableString(value: unknown): value is string | null {
   return value === null || typeof value === 'string'
-}
-function record(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }

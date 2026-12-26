@@ -1,3 +1,5 @@
+import { exactKeys } from '../../lib/wire-json.ts'
+
 export interface AgentPackageStatus {
   readonly deliveryId: string
   readonly declarationIdentifier: string
@@ -17,9 +19,6 @@ export interface AgentPackageStatus {
 export function isAgentPackageStatus(
   value: unknown,
 ): value is AgentPackageStatus {
-  if (typeof value !== 'object' || value === null || Array.isArray(value))
-    return false
-  const row = value as Record<string, unknown>
   const keys = [
     'deliveryId',
     'declarationIdentifier',
@@ -34,11 +33,8 @@ export function isAgentPackageStatus(
     'observedAt',
     'reportId',
   ]
-  if (
-    Object.keys(row).length !== keys.length ||
-    !keys.every((key) => Object.hasOwn(row, key))
-  )
-    return false
+  if (!exactKeys(value, keys)) return false
+  const row = value
   const text = (value: unknown): value is string =>
     typeof value === 'string' && value.length > 0
   const uuid = (value: unknown) =>

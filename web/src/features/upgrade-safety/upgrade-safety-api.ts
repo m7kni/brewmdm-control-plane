@@ -1,5 +1,6 @@
 import { ConsoleAPIError } from '../../lib/console-api-error'
 import { readCSRFCookie } from '../../lib/session-elevation'
+import { exactKeys } from '../../lib/wire-json'
 
 export const upgradeSafetyStates = {
   evaluating: 'Evaluating',
@@ -172,19 +173,6 @@ function parseItem(value: unknown): UpgradeDeferral {
     offerLeaseElapsed,
     acceptedAt,
   }
-}
-
-function exactKeys(
-  value: unknown,
-  keys: readonly string[],
-): value is Record<string, unknown> {
-  return (
-    value !== null &&
-    typeof value === 'object' &&
-    !Array.isArray(value) &&
-    Object.keys(value).length === keys.length &&
-    keys.every((key) => Object.hasOwn(value, key))
-  )
 }
 
 function knownKey<T extends object>(

@@ -1,6 +1,7 @@
 import { parseOwnership, type CodeOwnership } from '../code-ownership/ownership'
 import { ConsoleAPIError } from '../../lib/console-api-error'
 import { readCSRFCookie } from '../../lib/csrf-cookie'
+import { record } from '../../lib/wire-json'
 export interface BrewfileTargetGroup {
   readonly groupId: string
   readonly revision: number
@@ -45,9 +46,6 @@ export interface BrewfileHistory {
   readonly applicationReason: string | null
   readonly applicationAt: string | null
   readonly applicationSeenAt: string | null
-}
-function record(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 function parseBrewfile(value: unknown): Brewfile {
   if (

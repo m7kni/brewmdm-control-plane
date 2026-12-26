@@ -2,6 +2,7 @@ import adminLimits from '../../../../api/admin-api-limits.v1.json' with { type: 
 import { ConsoleAPIError } from '../../lib/console-api-error'
 import { deviceRecordHref } from '../device-record/device-record-addressing'
 import { readCSRFCookie } from '../../lib/csrf-cookie'
+import { exactKeys } from '../../lib/wire-json'
 
 export type CollectionStatus = 'empty' | 'complete' | 'partial'
 export type AssignmentOwnership = 'direct' | 'cohort' | 'all-devices'
@@ -84,15 +85,8 @@ function record(
   value: unknown,
   keys: readonly string[],
 ): Record<string, unknown> {
-  if (value === null || typeof value !== 'object' || Array.isArray(value))
-    throw ConsoleAPIError.invalidResponse()
-  const object = value as Record<string, unknown>
-  if (
-    Object.keys(object).length !== keys.length ||
-    keys.some((key) => !Object.hasOwn(object, key))
-  )
-    throw ConsoleAPIError.invalidResponse()
-  return object
+  if (!exactKeys(value, keys)) throw ConsoleAPIError.invalidResponse()
+  return value
 }
 function status(value: unknown): value is CollectionStatus {
   return value === 'empty' || value === 'complete' || value === 'partial'
