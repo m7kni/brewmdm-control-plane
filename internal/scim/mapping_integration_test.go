@@ -64,12 +64,16 @@ func TestEmptyMappingWaitsForConcurrentRoleRetirement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	retirer := uuid.New()
+	d.exec(`INSERT INTO users(id) VALUES ($1)`, retirer)
 	retiring, err := d.h.ApplicationPool().Begin(d.ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = retiring.Rollback(d.ctx) }()
-	if _, err := retiring.Exec(d.ctx, `UPDATE custom_roles SET retired_at=clock_timestamp(),retired_by_user_id=$2,revision=revision+1 WHERE id=$1`, id, d.owner); err != nil {
+	// Retire as a distinct user so the FK KEY SHARE on users does not block
+	// SetGroupMapping's actor user lock before it reaches custom_roles FOR SHARE.
+	if _, err := retiring.Exec(d.ctx, `UPDATE custom_roles SET retired_at=clock_timestamp(),retired_by_user_id=$2,revision=revision+1 WHERE id=$1`, id, retirer); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan error, 1)
