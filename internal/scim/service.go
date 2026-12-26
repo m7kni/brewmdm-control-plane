@@ -1022,10 +1022,8 @@ func (service *Service) recomputeRoles(ctx context.Context, tx pgx.Tx, targets [
 	if err != nil || len(members) != len(targets) {
 		return ErrUnavailable
 	}
-	for i, m := range members {
-		if i >= len(targets) {
-			return ErrUnavailable
-		}
+	for i := 0; i < len(members) && i < len(targets); i++ {
+		m := members[i]
 		item := &targets[i]
 		if item.user != m.User {
 			return ErrConflict
