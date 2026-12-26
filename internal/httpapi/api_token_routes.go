@@ -83,6 +83,14 @@ func (routes apiTokenRoutes) list(writer http.ResponseWriter, request *http.Requ
 	writeNoStoreJSON(writer, http.StatusOK, map[string]any{"items": tokens})
 }
 
+var apiTokenActionScopeSchema = strictObject{
+	fields: map[string]strictRule{
+		"kind":           {kind: strictString},
+		"deviceGroupIds": {kind: strictStringArray},
+	},
+	required: required("kind"),
+}
+
 var apiTokenPreauthorizationGrantSchema = strictObject{
 	fields: map[string]strictRule{
 		"targetGroupId":          {kind: strictString},
@@ -94,7 +102,7 @@ var apiTokenPreauthorizationGrantSchema = strictObject{
 }
 
 func (routes apiTokenRoutes) mint(writer http.ResponseWriter, request *http.Request) {
-	if !routes.browser.validSchemaRequest(request) || headerPresent(request, "Authorization") || headerPresent(request, "Content-Encoding") || headerPresent(request, "Idempotency-Key") {
+	if request.URL.RawQuery != "" || request.URL.ForceQuery || !routes.browser.validSchemaRequest(request) || headerPresent(request, "Authorization") || headerPresent(request, "Content-Encoding") || headerPresent(request, "Idempotency-Key") {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -103,22 +111,39 @@ func (routes apiTokenRoutes) mint(writer http.ResponseWriter, request *http.Requ
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
-	// Reject duplicate fields before asking for confirmation. One mint has
-	// one name, one exact set of scopes and one expiry.
+	// Check presence, not length: even an empty scopes array cannot be
+	// combined with selected actions. The service checks the action set and
+	// live issuer rights in the same transaction as issuance.
 	fields, err := decodeStrictObject(raw, strictObject{
 		fields: map[string]strictRule{
 			"name":                  {kind: strictString},
 			"scopes":                {kind: strictStringArray},
+			"actions":               {kind: strictStringArray},
+			"scope":                 {kind: strictObjectKind, object: apiTokenActionScopeSchema},
 			"expiresAt":             {kind: strictString},
 			"preauthorizationGrant": {kind: strictObjectKind, object: apiTokenPreauthorizationGrantSchema},
 		},
-		required: required("name", "scopes", "expiresAt"),
+		required: required("name", "expiresAt"),
 	})
 	var input apitoken.MintInput
 	var timestamp string
-	if err != nil || json.Unmarshal(fields["name"], &input.Name) != nil || json.Unmarshal(fields["scopes"], &input.Scopes) != nil || json.Unmarshal(fields["expiresAt"], &timestamp) != nil {
+	if err != nil || json.Unmarshal(fields["name"], &input.Name) != nil || json.Unmarshal(fields["expiresAt"], &timestamp) != nil {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
+	}
+	if scopes, legacy := fields["scopes"]; legacy {
+		if fields["actions"] != nil || fields["scope"] != nil || json.Unmarshal(scopes, &input.Scopes) != nil {
+			writeFailure(writer, FailureSet{Schema: errInvalidRequest})
+			return
+		}
+	} else {
+		var scope apitoken.ActionScope
+		if fields["preauthorizationGrant"] != nil || json.Unmarshal(fields["actions"], &input.Actions) != nil || len(input.Actions) == 0 || json.Unmarshal(fields["scope"], &scope) != nil ||
+			!(scope.Kind == "fleet" && scope.DeviceGroupIDs == nil || scope.Kind == "groups" && len(scope.DeviceGroupIDs) > 0) {
+			writeFailure(writer, FailureSet{Schema: errInvalidRequest})
+			return
+		}
+		input.Scope = &scope
 	}
 	if rawGrant, hasGrant := fields["preauthorizationGrant"]; hasGrant {
 		grant, ok := parseAPITokenPreauthorizationGrant(rawGrant)

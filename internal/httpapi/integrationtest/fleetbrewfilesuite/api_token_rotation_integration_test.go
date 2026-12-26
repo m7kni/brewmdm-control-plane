@@ -17,6 +17,22 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/httpapi"
 )
 
+func (kit *agentKit) tokenBrowserPost(session auth.Session, path, body string) *httptest.ResponseRecorder {
+	kit.t.Helper()
+	creds, err := auth.NewSessionCredentials(auth.GeneralSession, rand.Reader)
+	if err != nil {
+		kit.t.Fatal(err)
+	}
+	token := profileRemovalHTTPDigest("brewmdm.session-token/v1", creds.SessionToken)
+	csrf := profileRemovalHTTPDigest("brewmdm.session-csrf/v1", creds.CSRFToken)
+	if _, err := kit.pool.Exec(kit.ctx, "UPDATE sessions SET token_digest=$2,csrf_digest=$3 WHERE id=$1", session.ID, token[:], csrf[:]); err != nil {
+		kit.t.Fatal(err)
+	}
+	browser := *kit
+	browser.session, browser.csrf = creds.SessionToken, creds.CSRFToken
+	return browser.console(http.MethodPost, path, body, "")
+}
+
 func TestAPITokenRotationPreservesExactAuthorityAndOverlap(t *testing.T) {
 	t.Parallel()
 	kit := newAgentKit(t, func(kit *agentKit, _ *httpapi.RouterConfig) { kit.tokens.EnableReadScopes() })
@@ -34,27 +50,9 @@ func TestAPITokenRotationPreservesExactAuthorityAndOverlap(t *testing.T) {
 	rotate := func() int { return kit.console(http.MethodPost, path, "", "").Code }
 	before := kit.snapshot("api_tokens", "api_token_scopes", "api_token_audit_events")
 
-	browser := func(session auth.Session, path string) *httptest.ResponseRecorder {
-		t.Helper()
-		creds, err := auth.NewSessionCredentials(auth.GeneralSession, rand.Reader)
-		if err != nil {
-			t.Fatal(err)
-		}
-		token := profileRemovalHTTPDigest("brewmdm.session-token/v1", creds.SessionToken)
-		csrf := profileRemovalHTTPDigest("brewmdm.session-csrf/v1", creds.CSRFToken)
-		if _, err := kit.pool.Exec(kit.ctx, "UPDATE sessions SET token_digest=$2,csrf_digest=$3 WHERE id=$1", session.ID, token[:], csrf[:]); err != nil {
-			t.Fatal(err)
-		}
-		r := kit.request(http.MethodPost, path, "", "")
-		addBrowserSessionCredentials(r, creds.SessionToken, creds.CSRFToken)
-		r.Header.Set("Origin", agentKitOrigin)
-		r.Header.Set("Sec-Fetch-Mode", "cors")
-		r.Header.Set("Sec-Fetch-Site", "same-origin")
-		return kit.serve(r)
-	}
 	for _, role := range []authz.Role{authz.Admin, authz.Owner} {
 		other := seedAPITokenBrowserSession(kit.ctx, t, kit.h, role)
-		if got := browser(other, path).Code; got != http.StatusForbidden {
+		if got := kit.tokenBrowserPost(other, path, "").Code; got != http.StatusForbidden {
 			t.Errorf("different issuer (%s) got %d, want 403", role, got)
 		}
 	}
@@ -166,7 +164,7 @@ func TestAPITokenRotationPreservesExactAuthorityAndOverlap(t *testing.T) {
 	if err := kit.pool.QueryRow(kit.ctx, `SELECT expires_at FROM api_tokens WHERE id=$1`, read.Token.ID).Scan(&adminExpiry); err != nil {
 		t.Fatal(err)
 	}
-	w = browser(admin, collection+"/"+read.Token.ID+"/rotate")
+	w = kit.tokenBrowserPost(admin, collection+"/"+read.Token.ID+"/rotate", "")
 	var adminResult struct {
 		Token             apitoken.Token
 		PreviousExpiresAt time.Time

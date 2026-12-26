@@ -930,16 +930,44 @@ func TestReadScopedTokenRoutesMatchOpenAPI(t *testing.T) {
 	if code := f.get("/api/v1/devices", secret).Code; code != http.StatusOK {
 		t.Fatalf("exercised read route = %d", code)
 	}
-	if tokenSchema, _ := json.Marshal(enabled["components"].(map[string]any)["schemas"].(map[string]any)["APITokenV1"]); !strings.Contains(string(tokenSchema), "fleet:read") {
-		t.Fatalf("enabled token schema lacks the read scopes: %s", tokenSchema)
+	// Selected actions share three spellings with legacy scopes. Check the
+	// actual scope properties, not unrelated action names in the document.
+	checkScopes := func(doc map[string]any, want bool) {
+		t.Helper()
+		schemas := doc["components"].(map[string]any)["schemas"].(map[string]any)
+		post := doc["paths"].(map[string]any)["/api/v1/access/api-tokens"].(map[string]any)["post"].(map[string]any)
+		mint := post["requestBody"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"]
+		items := schemas["APITokenActionsV1"].(map[string]any)["items"].(map[string]any)
+		actions := items["enum"].([]any)
+		if len(actions) != 7 {
+			t.Fatalf("unexpected selected actions: %v", actions)
+		}
+		for _, action := range []string{"fleet:read", "policy:read", "vulnerabilities:read", "scripts:read", "scripts:run", "packages:read", "packages:install"} {
+			if !slices.Contains(actions, any(action)) {
+				t.Errorf("selected token discovery lacks %s", action)
+			}
+		}
+		for name, schema := range map[string]any{"mint": mint, "token": schemas["APITokenV1"], "audit": schemas["APITokenAuditEventV1"]} {
+			properties := schema.(map[string]any)["properties"].(map[string]any)
+			if properties["actions"].(map[string]any)["$ref"] != "#/components/schemas/APITokenActionsV1" || properties["scope"] == nil || properties["expiresAt"] == nil {
+				t.Errorf("%s lacks selected terms or expiry", name)
+			}
+			scopes, _ := json.Marshal(properties["scopes"])
+			for _, scope := range []string{"fleet:read", "vulnerabilities:read", "policy:read"} {
+				if strings.Contains(string(scopes), scope) != want {
+					t.Fatalf("%s scopes = %s, want %s present: %t", name, scopes, scope, want)
+				}
+			}
+		}
 	}
+	checkScopes(enabled, true)
 
-	// Default off: the same database and token, a composition that never enabled
-	// read scopes. No marker, no scope string, and the credential is refused,
-	// including on an existing Owner-agent route.
+	// Default off: no legacy read marker or scope, and the credential is
+	// refused, including on an existing Owner-agent route.
 	off := newReadScopeFixtureOnHarness(t, f, false)
 	disabled, text := document(off.router)
-	for _, needle := range []string{"x-brewmdm-required-token-scope", "x-brewmdm-read-scope-operations", "x-brewmdm-token-scope-response", "fleet:read", "vulnerabilities:read", "policy:read", "ScopedDevicePageV1"} {
+	checkScopes(disabled, false)
+	for _, needle := range []string{"x-brewmdm-required-token-scope", "x-brewmdm-read-scope-operations", "x-brewmdm-token-scope-response", "ScopedDevicePageV1"} {
 		if strings.Contains(text, needle) {
 			t.Fatalf("default-off document contains %q", needle)
 		}
