@@ -82,7 +82,8 @@ func seedSCIMMemberForUpgradeTest(ctx context.Context, t *testing.T, h *testdb.H
 		testdb.SeedStartupBoundIdentity(ctx, t, h.ApplicationPool(), oidcID.String(), userID)
 	}
 	scimID := uuid.New()
-	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO scim_identities (id, connection_id, external_id, user_name, user_id, oidc_identity_id, active, created_at, updated_at) VALUES ($1,$2,$3,$4,$5,$6,true,clock_timestamp(),clock_timestamp())`, scimID, connID, extID, userName, userID, oidcID); err != nil {
+	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO scim_identities (id, connection_id, external_id, user_name, user_id, oidc_identity_id, oidc_issuer, oidc_subject, active, created_at, updated_at)
+		SELECT $1,$2,$3,$4,$5,id,issuer,subject,true,clock_timestamp(),clock_timestamp() FROM oidc_identities WHERE id=$6`, scimID, connID, extID, userName, userID, oidcID); err != nil {
 		t.Fatal(err)
 	}
 	for _, groupID := range extGroups {
