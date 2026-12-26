@@ -1182,6 +1182,7 @@ test('limited operator opens static editor forms and builder types with zero vis
   await page.getByRole('link', { name: 'New configuration' }).first().click()
   await expect(page.getByLabel('Search types')).toBeVisible()
   expect(builderTypesFetched).toBe(true)
+  await page.getByLabel('Search types').fill('Screen Sharing Host Settings')
   const descriptor = page.waitForResponse(
     '**/api/v1/mdm/builder/types/declaration/screensharing.host.settings',
   )

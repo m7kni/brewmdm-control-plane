@@ -177,21 +177,6 @@ var scopedDeclarationTargetsSQL = `SELECT h.id, ` + DeclarationStateSQL(`h.decla
   LEFT JOIN mdm_declaration_assignments materialised USING (declaration_id,enrolment_id)
   LEFT JOIN reported rep ON materialised.id IS NOT NULL AND rep.enrolment_id = a.enrolment_id AND rep.report_key = h.report_key AND rep.identifier = h.identifier`
 
-// declarationTargetsSQL classifies each assignment against its enrolment's
-// expanded report, exactly as the device Declarations tab classifies drift.
-var declarationTargetsSQL = `SELECT h.id, ` + DeclarationStateSQL(`h.declaration_class`) + ` AS state,
-  (h.declaration_class = 'configuration' AND NOT EXISTS (
-    SELECT 1 FROM mdm_declaration_assignments act
-    JOIN mdm_declarations activation ON activation.id = act.declaration_id AND activation.declaration_class = 'activation'
-    JOIN mdm_declaration_revisions activation_revision ON activation_revision.id = activation.current_revision_id AND activation_revision.declaration_id = activation.id
-    WHERE act.enrolment_id = a.enrolment_id
-      AND jsonb_typeof(activation_revision.payload -> 'StandardConfigurations') = 'array'
-      AND activation_revision.payload -> 'StandardConfigurations' ? h.identifier)) AS unactivated
-  FROM heads h
-  JOIN intended a ON a.declaration_id = h.id
-  LEFT JOIN mdm_declaration_assignments materialised USING (declaration_id,enrolment_id)
-  LEFT JOIN reported rep ON materialised.id IS NOT NULL AND rep.enrolment_id = a.enrolment_id AND rep.report_key = h.report_key AND rep.identifier = h.identifier`
-
 const declarationIntentSQL = `
   , standing AS MATERIALIZED (
     SELECT r.declaration_id, a.id, a.selector_platform
