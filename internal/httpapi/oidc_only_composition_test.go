@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/m7kni/brewmdm-protocol/go/browserauth"
 
@@ -521,8 +522,15 @@ func TestOIDCOnlyCompositionOpenAPIDescribesOnlyWhatItServes(t *testing.T) {
 			t.Errorf("the session view still carries %s", name)
 		}
 	}
-	if len(required) != 9 || len(properties) != 15 {
-		t.Errorf("session view = %d required of %d properties, want 9 of 15", len(required), len(properties))
+	if len(required) != 9 || len(properties) != 16 {
+		t.Errorf("session view = %d required of %d properties, want 9 of 16", len(required), len(properties))
+	}
+	assignments := properties["assignments"].(map[string]any)
+	item := assignments["items"].(map[string]any)
+	if slices.Contains(required, any("assignments")) || !reflect.DeepEqual(assignments["type"], []any{"array", "null"}) ||
+		!reflect.DeepEqual(manifestSortedKeys(item["properties"].(map[string]any)), []string{"customRoleId", "id", "limited", "role"}) ||
+		!reflect.DeepEqual(item["required"], []any{"id", "limited"}) {
+		t.Error("unexpected session assignments schema")
 	}
 	for _, hint := range []string{"appleMDMDisabled", "linuxEnrolmentDisabled"} {
 		field, ok := properties[hint].(map[string]any)
@@ -678,6 +686,7 @@ func TestOIDCOnlyBrowserSessionReturnsTheExactProjection(t *testing.T) {
 	t.Parallel()
 	idle := time.Date(2026, 8, 5, 20, 0, 0, 0, time.UTC)
 	signedIn := auth.BrowserSessionView{
+		Assignments:   []auth.Assignment{{ID: uuid.MustParse("33333333-3333-4333-8333-333333333333"), Role: authz.Auditor}},
 		Authenticated: true, UserID: "22222222-2222-4222-8222-222222222222", Role: authz.Auditor, Scope: authz.GeneralSession,
 		IdleExpiresAt: idle, AbsoluteExpiresAt: idle.Add(time.Hour),
 	}
@@ -686,9 +695,9 @@ func TestOIDCOnlyBrowserSessionReturnsTheExactProjection(t *testing.T) {
 		t.Fatal(err)
 	}
 	for want, view := range map[string]auth.BrowserSessionView{
-		`{"authenticated":false,"userId":null,"displayName":null,"role":null,"capabilities":[],"scope":null,"ownerAuthority":false,"idleExpiresAt":null,"absoluteExpiresAt":null}`:                                                                                                          {},
-		`{"authenticated":false,"userId":null,"displayName":null,"role":null,"capabilities":[],"scope":null,"ownerAuthority":false,"idleExpiresAt":null,"absoluteExpiresAt":null,"endReason":"idle-timeout"}`:                                                                               {EndReason: auth.SessionEndedIdleTimeout},
-		`{"authenticated":true,"userId":"22222222-2222-4222-8222-222222222222","displayName":null,"role":"auditor","capabilities":` + string(capabilities) + `,"scope":"general","ownerAuthority":false,"idleExpiresAt":"2026-08-05T20:00:00Z","absoluteExpiresAt":"2026-08-05T21:00:00Z"}`: signedIn,
+		`{"authenticated":false,"userId":null,"displayName":null,"role":null,"capabilities":[],"scope":null,"ownerAuthority":false,"idleExpiresAt":null,"absoluteExpiresAt":null}`:                                                                                                                                                                                                         {},
+		`{"authenticated":false,"userId":null,"displayName":null,"role":null,"capabilities":[],"scope":null,"ownerAuthority":false,"idleExpiresAt":null,"absoluteExpiresAt":null,"endReason":"idle-timeout"}`:                                                                                                                                                                              {EndReason: auth.SessionEndedIdleTimeout},
+		`{"assignments":[{"id":"33333333-3333-4333-8333-333333333333","role":"auditor","limited":false}],"authenticated":true,"userId":"22222222-2222-4222-8222-222222222222","displayName":null,"role":"auditor","capabilities":` + string(capabilities) + `,"scope":"general","ownerAuthority":false,"idleExpiresAt":"2026-08-05T20:00:00Z","absoluteExpiresAt":"2026-08-05T21:00:00Z"}`: signedIn,
 	} {
 		router := chi.NewRouter()
 		store := browserSessionStoreStub{get: func(context.Context, []byte, []byte) (auth.BrowserSessionView, error) { return view, nil }}
