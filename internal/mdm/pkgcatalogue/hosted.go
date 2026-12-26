@@ -343,7 +343,7 @@ func (s *Service) OpenHostedPackage(ctx context.Context, id uuid.UUID, access de
 	}); err != nil {
 		return HostedPackage{}, err
 	}
-	file, err := s.store.open(ctx, hosted.sha256, hosted.size)
+	file, err := s.openRevisionObject(ctx, hosted.item, hosted.revision, hosted.sha256, hosted.size)
 	if err != nil {
 		return HostedPackage{}, err
 	}

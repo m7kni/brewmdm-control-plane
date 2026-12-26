@@ -193,6 +193,9 @@ func (s *Service) resolveInstall(ctx context.Context, tx pgx.Tx, enrolment, item
 	if len(digest) != len(desired.sha256) {
 		return appinstall.Input{}, uuid.Nil, uuid.Nil, ErrObjectUnavailable
 	}
+	if err := s.prepareBuilds(ctx, tx, locked); err != nil {
+		return appinstall.Input{}, uuid.Nil, uuid.Nil, err
+	}
 	copy(desired.sha256[:], digest)
 	packageURL := desired.sourceURL
 	hostedOrigin := s.hostedOrigin(&desired)

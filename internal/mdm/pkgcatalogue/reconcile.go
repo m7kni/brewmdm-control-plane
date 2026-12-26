@@ -894,7 +894,8 @@ func parseAfter(after string) (uuid.UUID, error) {
 }
 
 // ReadAssignmentStatus evaluates one page of the item's assigned enrolments
-// in one read-only snapshot. It needs fleet.read and queues nothing.
+// in one snapshot. It can fill missing package metadata but queues nothing.
+// It needs fleet.read.
 func (s *Service) ReadAssignmentStatus(ctx context.Context, session auth.Session, itemID uuid.UUID, after string) (AssignmentStatus, error) {
 	who, err := packageActor(session)
 	if err != nil {
@@ -909,7 +910,7 @@ func (s *Service) ReadAssignmentStatus(ctx context.Context, session auth.Session
 		return AssignmentStatus{}, err
 	}
 	out := AssignmentStatus{ItemID: itemID.String(), Delivery: s.deliveryState(), Targets: []TargetStatus{}}
-	err = storepkg.WithTx(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+	err = storepkg.WithTx(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead}, func(tx pgx.Tx) error {
 		now, sc, err := who.resolveScope(ctx, tx, session, opCatalogueStatus, authz.FleetRead, auth.LockNone)
 		if err != nil {
 			return err
@@ -925,6 +926,9 @@ func (s *Service) ReadAssignmentStatus(ctx context.Context, session auth.Session
 		}
 		item, err := loadCatalogueItem(ctx, tx, itemID, false)
 		if err != nil {
+			return err
+		}
+		if err := s.prepareBuilds(ctx, tx, item); err != nil {
 			return err
 		}
 		var page []assignedEnrolment
@@ -1003,6 +1007,9 @@ func (s *Service) Reconcile(ctx context.Context, session auth.Session, itemID uu
 		}
 		if item.retired {
 			return ErrConflict
+		}
+		if err := s.prepareBuilds(ctx, tx, item); err != nil {
+			return err
 		}
 		// One use records one resource: the item it reconciled.
 		if err := auth.RecordAgentResource(ctx, tx, itemID.String()); err != nil {
