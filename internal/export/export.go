@@ -813,11 +813,13 @@ func scopedModelQuery(model Model, base string, scope exportScope) string {
 
 func recordPackageRollupDevices(ctx context.Context, tx pgx.Tx, exportID uuid.UUID, scope exportScope) error {
 	if !scope.restricted {
+		// Fleet rollups include retained inventory even after revocation.
+		// Only the scoped aggregate below filters on active endpoints.
 		_, err := tx.Exec(ctx, `INSERT INTO materialized_export_devices (export_id, device_id)
 			SELECT DISTINCT $1::uuid, package.device_id
 			FROM device_homebrew_inventory_current_packages package
-			JOIN managed_endpoints endpoint ON endpoint.id = package.device_id
-			WHERE endpoint.status = 'active'
+			JOIN homebrew_inventory_package_rollups USING (kind,tap_key,token)
+			JOIN homebrew_inventory_package_installation_rollups USING (kind,tap_key,token)
 			ON CONFLICT DO NOTHING`, exportID)
 		return err
 	}
