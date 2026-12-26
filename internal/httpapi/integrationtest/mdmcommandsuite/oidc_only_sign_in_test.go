@@ -25,6 +25,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/accessread"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/config"
 	brewcrypto "github.com/m7kni/brewmdm-control-plane/internal/crypto"
 	"github.com/m7kni/brewmdm-control-plane/internal/httpapi"
@@ -319,8 +320,12 @@ func assertOIDCOnlySessionMembers(t *testing.T, h *testdb.Harness, view map[stri
 		if err := h.AdminPool().QueryRow(t.Context(), `SELECT id::text,role FROM access_assignments WHERE user_id=$1 AND NOT limited`, view["userId"]).Scan(&id, &role); err != nil {
 			t.Fatal(err)
 		}
-		grants := []any{map[string]any{"id": id, "role": role, "limited": false}}
-		if view["role"] != role || !reflect.DeepEqual(view["assignments"], grants) {
+		var capabilities []any
+		for _, capability := range authz.Capabilities(authz.Role(role)) {
+			capabilities = append(capabilities, string(capability))
+		}
+		grants := []any{map[string]any{"id": id, "role": role, "limited": false, "capabilities": capabilities}}
+		if view["role"] != role || !reflect.DeepEqual(view["capabilities"], capabilities) || !reflect.DeepEqual(view["assignments"], grants) {
 			t.Fatal("session did not project exactly the signed-in user's preset assignment")
 		}
 	}
