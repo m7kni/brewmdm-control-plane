@@ -1831,7 +1831,6 @@ var handwritten = map[digest]Metadata{
 	{0x4f5c0404858edb77, 0xc263c1f9030e941f}: {Name: "deviceread.Service.RebindRefusals#2", Operation: "SELECT"},
 	{0x4f62f35995d3375d, 0xaffe8066a8daa6a1}: {Name: "pkgcatalogue.Service.SetSelfServiceOffer", Operation: "SELECT"},
 	{0x4f74b47302f63d09, 0x6c94235aac416706}: {Name: "checkin.PostgresService.tokenUpdateOwnedOnce#6", Operation: "SELECT"},
-	{0x4f9223a80a35d273, 0xaf46d68f91a1f984}: {Name: "secrettarget.NameProtection.closeRenames", Operation: "UPDATE"},
 	{0x4faa5dda26aa84a9, 0x6d2aa6e289ab2a18}: {Name: "mdm.CloseActivationLockHold", Operation: "UPDATE"},
 	{0x4face16b68835717, 0x868c7567d323ffcc}: {Name: "agentrollout.Service.origins", Operation: "SELECT"},
 	{0x4fb0b7f959222b9c, 0x1561aa63130c0e2b}: {Name: "devicemessage.ListAppNotices", Operation: "SELECT"},
