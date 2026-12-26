@@ -267,6 +267,28 @@ END;
 $$;
 ALTER TABLE users DROP COLUMN role,DROP COLUMN custom_role_id,DROP COLUMN role_source,DROP COLUMN current_role_event_id;
 
+-- A limited assignment may cover no devices. Keep [] distinct from fleet-wide null.
+ALTER TABLE audit_events DROP CONSTRAINT audit_events_device_scope_check;
+ALTER TABLE audit_events ADD CONSTRAINT audit_events_device_scope_check CHECK (
+    event_type <> 'access.user.device-scope.changed' OR (
+        actor_user_id IS NOT NULL
+        AND actor_user_id <> '00000000-0000-0000-0000-000000000000'::uuid
+        AND actor_device_id IS NULL
+        AND subject_id IS NOT NULL
+        AND subject_id <> '00000000-0000-0000-0000-000000000000'::uuid
+        AND subject_id <> actor_user_id
+        AND jsonb_typeof(data) = 'object'
+        AND data ?& ARRAY['schemaVersion', 'deviceGroupIds']
+        AND data - ARRAY['schemaVersion', 'deviceGroupIds'] = '{}'::jsonb
+        AND data -> 'schemaVersion' = '1'::jsonb
+        AND (jsonb_typeof(data -> 'deviceGroupIds') = 'null' OR (
+            jsonb_typeof(data -> 'deviceGroupIds') = 'array'
+            AND NOT jsonb_path_exists(data -> 'deviceGroupIds',
+                '$[*] ? (@.type() != "string" || !(@ like_regex "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"))')
+        ))
+    ) IS TRUE
+) NOT VALID;
+
 -- Store the authoriser independently of audit retention. Only a unique retained
 -- decision for this exact choice establishes consent. Otherwise renewal is due.
 ALTER TABLE mdm_package_catalogue_items ADD COLUMN curated_authorised_by_user_id uuid REFERENCES users(id),

@@ -1,6 +1,6 @@
 -- brewmdm-migration: 323
 -- from-digest: 18fb9843eceb77acaa95aadd97529130cae0fc9ca51d77f4061261ebb8d9a47f
--- to-digest: 93bc1dacacb3bb7ee92e2d360bc270d092a35b9789c1223b4658e986abd39ad7
+-- to-digest: 4d7b088943039dfe15f4e569bc30df82204b3b3606b70907611fe6b9055bdd06
 -- All writers are stopped. Neither the role conversion nor the ledger can
 -- commit if the confirmed inputs or the resulting effective access differ.
 LOCK TABLE users,scim_identities,scim_group_memberships,scim_group_role_mappings,access_plan,
@@ -269,6 +269,28 @@ BEGIN
 END;
 $$;
 ALTER TABLE users DROP COLUMN role,DROP COLUMN custom_role_id,DROP COLUMN role_source,DROP COLUMN current_role_event_id;
+
+-- A limited assignment may cover no devices. Keep [] distinct from fleet-wide null.
+ALTER TABLE audit_events DROP CONSTRAINT audit_events_device_scope_check;
+ALTER TABLE audit_events ADD CONSTRAINT audit_events_device_scope_check CHECK (
+    event_type <> 'access.user.device-scope.changed' OR (
+        actor_user_id IS NOT NULL
+        AND actor_user_id <> '00000000-0000-0000-0000-000000000000'::uuid
+        AND actor_device_id IS NULL
+        AND subject_id IS NOT NULL
+        AND subject_id <> '00000000-0000-0000-0000-000000000000'::uuid
+        AND subject_id <> actor_user_id
+        AND jsonb_typeof(data) = 'object'
+        AND data ?& ARRAY['schemaVersion', 'deviceGroupIds']
+        AND data - ARRAY['schemaVersion', 'deviceGroupIds'] = '{}'::jsonb
+        AND data -> 'schemaVersion' = '1'::jsonb
+        AND (jsonb_typeof(data -> 'deviceGroupIds') = 'null' OR (
+            jsonb_typeof(data -> 'deviceGroupIds') = 'array'
+            AND NOT jsonb_path_exists(data -> 'deviceGroupIds',
+                '$[*] ? (@.type() != "string" || !(@ like_regex "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"))')
+        ))
+    ) IS TRUE
+) NOT VALID;
 
 -- Store the authoriser independently of audit retention. Only a unique retained
 -- decision for this exact choice establishes consent. Otherwise renewal is due.
