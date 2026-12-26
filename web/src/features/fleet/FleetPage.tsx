@@ -2077,7 +2077,8 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
               Device details
             </Button>
           ) : null}
-          {hasCapability('endpoint.update.read') ? (
+          {hasCapability('endpoint.update.read') ||
+          hasCapability('diagnostics.manage') ? (
             <Button variant="secondary" href="/settings/diagnostics">
               Diagnostics
             </Button>

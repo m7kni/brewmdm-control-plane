@@ -603,7 +603,8 @@ test('group-limited diagnostics manager can set group and device overrides witho
       },
     }),
   )
-  await page.goto('/settings/diagnostics')
+  await page.goto('/devices')
+  await page.getByRole('link', { name: 'Diagnostics', exact: true }).click()
   await expect(page).toHaveURL(/\/settings\/diagnostics$/u)
   await expect(
     page.getByText(
@@ -623,6 +624,7 @@ test('minimal diagnostics.manage custom role without endpoint.update.read reache
   page,
 }) => {
   let fleetReadAttempts = 0
+  let deviceGroupScoped = false
   await page.route('**/api/v1/session', (route) =>
     route.fulfill({
       headers: {
@@ -635,6 +637,7 @@ test('minimal diagnostics.manage custom role without endpoint.update.read reache
         displayName: 'Minimal diagnostics helper',
         role: 'custom',
         ownerAuthority: false,
+        ...(deviceGroupScoped ? { deviceGroupScoped: true } : {}),
         scope: 'general',
         capabilities: ['fleet.read', 'diagnostics.manage'],
         idleExpiresAt: '2099-12-10T12:00:00Z',
@@ -649,6 +652,8 @@ test('minimal diagnostics.manage custom role without endpoint.update.read reache
     }
     return route.fulfill({ status: 204, body: '' })
   })
+
+  // Fleet-wide minimal role reaches Settings > Diagnostics through main nav.
   await page.goto('/devices')
   await page.getByRole('link', { name: 'Settings', exact: true }).click()
   await page.getByRole('link', { name: 'Diagnostics', exact: true }).click()
@@ -666,6 +671,28 @@ test('minimal diagnostics.manage custom role without endpoint.update.read reache
   await expect(
     dialog.getByRole('button', { name: 'Review and set' }),
   ).toBeEnabled()
+
+  // Group-scoped minimal role has no Settings nav, and reaches Diagnostics
+  // through the Devices action bar shortcut without knowing the URL.
+  deviceGroupScoped = true
+  await page.goto('/devices')
+  await expect(
+    page.getByRole('link', { name: 'Settings', exact: true }),
+  ).toHaveCount(0)
+  await page.getByRole('link', { name: 'Diagnostics', exact: true }).click()
+  await expect(page).toHaveURL(/\/settings\/diagnostics$/u)
+  await expect(
+    page.getByRole('button', { name: 'Set diagnostics levels' }),
+  ).toBeEnabled()
+  await page.getByRole('button', { name: 'Set diagnostics levels' }).click()
+  const scopedDialog = page.getByRole('dialog', {
+    name: 'Set diagnostics levels',
+  })
+  await expect(scopedDialog).toBeVisible()
+  const scopedSelect = scopedDialog.getByLabel('Apply to')
+  await expect(scopedSelect.locator('option[value="fleet"]')).toHaveCount(0)
+  await expect(scopedSelect.locator('option[value="group"]')).toHaveCount(1)
+  await expect(scopedSelect.locator('option[value="device"]')).toHaveCount(1)
   expect(fleetReadAttempts).toBe(0)
 })
 
