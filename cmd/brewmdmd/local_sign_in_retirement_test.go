@@ -307,10 +307,12 @@ func seedPreRetirementOwner(ctx context.Context, t *testing.T, h *testdb.Harness
 	}); err != nil {
 		t.Fatalf("seed predecessor Owner and session: %v", err)
 	}
-	return userID, identityID, consoleAccount{
-		session: &http.Cookie{Name: "__Host-brewmdm-session", Value: base64.RawURLEncoding.EncodeToString(credentials.SessionToken)},
-		csrf:    &http.Cookie{Name: "__Host-brewmdm-csrf", Value: base64.RawURLEncoding.EncodeToString(credentials.CSRFToken)},
+	cookies, err := http.ParseCookie("__Host-brewmdm-session=" + base64.RawURLEncoding.EncodeToString(credentials.SessionToken) +
+		"; __Host-brewmdm-csrf=" + base64.RawURLEncoding.EncodeToString(credentials.CSRFToken))
+	if err != nil || len(cookies) != 2 {
+		t.Fatal("invalid predecessor request cookies")
 	}
+	return userID, identityID, consoleAccount{session: cookies[0], csrf: cookies[1]}
 }
 
 func seedPreRetirementCredential(ctx context.Context, t *testing.T, h *testdb.Harness, owner uuid.UUID) string {

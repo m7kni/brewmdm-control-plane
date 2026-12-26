@@ -13,7 +13,7 @@ import (
 )
 
 // Read the version before the write, outside the service transaction, as a caller does.
-func displayed(t *testing.T, service *Service, ctx context.Context, user string) AssignmentProjection {
+func displayed(ctx context.Context, t *testing.T, service *Service, user string) AssignmentProjection {
 	t.Helper()
 	tx, err := service.pool.Begin(ctx)
 	if err != nil {
@@ -27,15 +27,15 @@ func displayed(t *testing.T, service *Service, ctx context.Context, user string)
 	return result
 }
 
-func assignChoice(t *testing.T, service *Service, ctx context.Context, actor auth.Session, user string, choice RoleChoice) error {
+func assignChoice(ctx context.Context, t *testing.T, service *Service, actor auth.Session, user string, choice RoleChoice) error {
 	t.Helper()
-	_, err := service.SetAssignments(ctx, actor, user, AssignmentSet{Assignments: []RoleChoice{choice}, ExpectedVersion: displayed(t, service, ctx, user).Version})
+	_, err := service.SetAssignments(ctx, actor, user, AssignmentSet{Assignments: []RoleChoice{choice}, ExpectedVersion: displayed(ctx, t, service, user).Version})
 	return err
 }
 
-func assignScope(t *testing.T, service *Service, ctx context.Context, actor auth.Session, user string, groups []string) error {
+func assignScope(ctx context.Context, t *testing.T, service *Service, actor auth.Session, user string, groups []string) error {
 	t.Helper()
-	current := displayed(t, service, ctx, user)
+	current := displayed(ctx, t, service, user)
 	choice := current.Assignments[0].RoleChoice
 	choice.Scope = Scope{Kind: "fleet"}
 	if groups != nil {
@@ -45,10 +45,10 @@ func assignScope(t *testing.T, service *Service, ctx context.Context, actor auth
 	return err
 }
 
-func applyTestAction(t *testing.T, service *Service, ctx context.Context, actor auth.Session, user, action string, role authz.Role) error {
+func applyTestAction(ctx context.Context, t *testing.T, service *Service, actor auth.Session, user, action string, role authz.Role) error {
 	t.Helper()
 	if action == replaceAssignments {
-		return assignChoice(t, service, ctx, actor, user, RoleChoice{Role: role, Scope: Scope{Kind: "fleet"}})
+		return assignChoice(ctx, t, service, actor, user, RoleChoice{Role: role, Scope: Scope{Kind: "fleet"}})
 	}
 	return service.ChangeLifecycle(ctx, actor, user, action)
 }
@@ -57,7 +57,7 @@ func TestAssignmentReplacementRefusesStaleOrConflictingInput(t *testing.T) {
 	t.Parallel()
 	f := newProvisioningFixture(t)
 	person := seedLifecycleSession(f.ctx, t, f.h, authz.Operator)
-	before := displayed(t, f.service, f.ctx, person.UserID)
+	before := displayed(f.ctx, t, f.service, person.UserID)
 	choice := RoleChoice{Role: authz.Auditor, Scope: Scope{Kind: "fleet"}}
 	set := func(version string, choices ...RoleChoice) error {
 		_, err := f.service.SetAssignments(f.ctx, f.owner, person.UserID, AssignmentSet{ExpectedVersion: version, Assignments: choices})
@@ -81,7 +81,7 @@ func TestAssignmentReplacementRefusesStaleOrConflictingInput(t *testing.T) {
 	if err := set(before.Version, RoleChoice{Role: authz.Auditor, Scope: Scope{Kind: "groups", DeviceGroupIDs: []string{uuid.NewString()}}}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("unknown group: %v", err)
 	}
-	if f.count(`SELECT count(*) FROM audit_events WHERE subject_id=$1`, person.UserID) != 0 || displayed(t, f.service, f.ctx, person.UserID).Version != before.Version {
+	if f.count(`SELECT count(*) FROM audit_events WHERE subject_id=$1`, person.UserID) != 0 || displayed(f.ctx, t, f.service, person.UserID).Version != before.Version {
 		t.Fatal("refusal committed a role, scope or audit event")
 	}
 	// Competing saves from the same projection cannot overwrite one another.
@@ -90,7 +90,8 @@ func TestAssignmentReplacementRefusesStaleOrConflictingInput(t *testing.T) {
 		go func() { results <- set(before.Version, RoleChoice{Role: role, Scope: Scope{Kind: "fleet"}}) }()
 	}
 	a, b := <-results, <-results
-	if !(a == nil && errors.Is(b, ErrConflict) || b == nil && errors.Is(a, ErrConflict)) {
+	oneWinner := a == nil && errors.Is(b, ErrConflict) || b == nil && errors.Is(a, ErrConflict)
+	if !oneWinner {
 		t.Fatalf("competing saves: %v / %v", a, b)
 	}
 	if f.count(`SELECT count(*) FROM access_assignments a JOIN audit_events e ON e.id=a.current_role_event_id WHERE a.id=$1 AND a.user_id=$2 AND a.role IN ('admin','auditor') AND a.role_source='local' AND e.subject_id=a.user_id AND e.actor_user_id=$3 AND e.event_type='user.role-assigned'`, before.Assignments[0].ID, person.UserID, f.owner.UserID) != 1 || f.count(`SELECT count(*) FROM audit_events WHERE event_type='user.role.changed' AND subject_id=$1`, person.UserID) != 1 {
@@ -133,7 +134,7 @@ func TestScopedAssignmentKeepsEmptyLimitsAndEvidence(t *testing.T) {
 	if _, err := f.service.Preassign(f.ctx, f.owner, request); !errors.Is(err, ErrConflict) {
 		t.Fatalf("scope conflict: %v", err)
 	}
-	before := displayed(t, f.service, f.ctx, person.UserID)
+	before := displayed(f.ctx, t, f.service, person.UserID)
 	ids := []string{one, two}
 	slices.Sort(ids)
 	if before.Assignments[0].ID == person.UserID || !slices.Equal(before.Assignments[0].Scope.DeviceGroupIDs, ids) {
@@ -153,7 +154,7 @@ func TestScopedAssignmentKeepsEmptyLimitsAndEvidence(t *testing.T) {
 	}
 	custom := f.customRole("Limited administrator", string(authz.FleetRead))
 	empty.Role, empty.CustomRoleID = "", custom
-	if err := assignChoice(t, f.service, f.ctx, f.owner, person.UserID, empty); err != nil {
+	if err := assignChoice(f.ctx, t, f.service, f.owner, person.UserID, empty); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.service.ChangeLifecycle(f.ctx, f.owner, person.UserID, Disable); err != nil {
@@ -171,7 +172,7 @@ func TestScopedAssignmentKeepsEmptyLimitsAndEvidence(t *testing.T) {
 	if f.count(`SELECT count(*) FROM access_assignments WHERE user_id=$1`, person.UserID) != 0 || f.count(`SELECT count(*) FROM users WHERE id=$1 AND removed_at IS NOT NULL AND state='disabled'`, person.UserID) != 1 {
 		t.Fatal("removal retained a live assignment or lost the tombstone")
 	}
-	if err := assignChoice(t, f.service, f.ctx, f.owner, person.UserID, empty); !errors.Is(err, ErrConflict) {
+	if err := assignChoice(f.ctx, t, f.service, f.owner, person.UserID, empty); !errors.Is(err, ErrConflict) {
 		t.Fatalf("removed assignment recreated: %v", err)
 	}
 }

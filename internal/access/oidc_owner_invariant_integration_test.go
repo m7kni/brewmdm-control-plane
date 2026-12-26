@@ -25,20 +25,20 @@ func TestLastOIDCOwnerSurvivesALocalOnlyOwner(t *testing.T) {
 		role   authz.Role
 	}{{replaceAssignments, authz.Admin}, {Disable, ""}, {Remove, ""}} {
 		for name, actor := range map[string]auth.Session{"itself": f.owner, "a local-only Owner": local} {
-			if err := applyTestAction(t, f.service, f.ctx, actor, f.owner.UserID, change.action, change.role); !errors.Is(err, ErrForbidden) || usable() != 1 {
+			if err := applyTestAction(f.ctx, t, f.service, actor, f.owner.UserID, change.action, change.role); !errors.Is(err, ErrForbidden) || usable() != 1 {
 				t.Fatalf("%s of the last OIDC Owner by %s = %v, usable %d", change.action, name, err, usable())
 			}
 		}
 	}
 	// The OIDC Owner may demote the local-only one, and remains.
-	if err := assignChoice(t, f.service, f.ctx, f.owner, local.UserID, RoleChoice{Role: authz.Admin, Scope: Scope{Kind: "fleet"}}); err != nil || usable() != 1 {
+	if err := assignChoice(f.ctx, t, f.service, f.owner, local.UserID, RoleChoice{Role: authz.Admin, Scope: Scope{Kind: "fleet"}}); err != nil || usable() != 1 {
 		t.Fatalf("demotion of the local-only Owner = %v, usable %d", err, usable())
 	}
 	if _, err := f.h.MigrationPool().Exec(f.ctx, `UPDATE access_assignments SET role = 'owner' WHERE user_id = $1`, uuid.MustParse(local.UserID)); err != nil {
 		t.Fatal(err)
 	}
 	bindIdentity(f.ctx, t, f.h, local)
-	if err := assignChoice(t, f.service, f.ctx, local, f.owner.UserID, RoleChoice{Role: authz.Admin, Scope: Scope{Kind: "fleet"}}); err != nil || usable() != 0 {
+	if err := assignChoice(f.ctx, t, f.service, local, f.owner.UserID, RoleChoice{Role: authz.Admin, Scope: Scope{Kind: "fleet"}}); err != nil || usable() != 0 {
 		t.Fatalf("demotion by the same Owner with an identity = %v, usable %d: the refusals above prove nothing", err, usable())
 	}
 }

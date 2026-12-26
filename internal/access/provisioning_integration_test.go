@@ -207,7 +207,7 @@ func TestPreassignCustomRoleObeysCeilingsAndAChangeToAPresetClearsIt(t *testing.
 	}
 
 	// Access can change a custom-role user to a preset: the custom role is cleared.
-	if err := assignChoice(t, f.service, f.ctx, f.owner, got.UserID, RoleChoice{Role: authz.Operator, Scope: Scope{Kind: "fleet"}}); err != nil {
+	if err := assignChoice(f.ctx, t, f.service, f.owner, got.UserID, RoleChoice{Role: authz.Operator, Scope: Scope{Kind: "fleet"}}); err != nil {
 		t.Fatalf("replacement of a custom-role user = %v", err)
 	}
 	if n := f.count(`SELECT count(*) FROM access_assignments WHERE user_id=$1 AND role='operator' AND custom_role_id IS NULL AND role_source='local'`, got.UserID); n != 1 {
@@ -219,10 +219,10 @@ func TestPreassignCustomRoleObeysCeilingsAndAChangeToAPresetClearsIt(t *testing.
 		t.Fatal(err)
 	}
 	admin := seedLifecycleSession(f.ctx, t, f.h, authz.Admin)
-	if err := assignChoice(t, f.service, f.ctx, admin, again.UserID, RoleChoice{Role: authz.Admin, Scope: Scope{Kind: "fleet"}}); !errors.Is(err, ErrForbidden) {
+	if err := assignChoice(f.ctx, t, f.service, admin, again.UserID, RoleChoice{Role: authz.Admin, Scope: Scope{Kind: "fleet"}}); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("Admin granting Admin = %v, want forbidden", err)
 	}
-	if err := assignChoice(t, f.service, f.ctx, admin, again.UserID, RoleChoice{Role: authz.Auditor, Scope: Scope{Kind: "fleet"}}); err != nil {
+	if err := assignChoice(f.ctx, t, f.service, admin, again.UserID, RoleChoice{Role: authz.Auditor, Scope: Scope{Kind: "fleet"}}); err != nil {
 		t.Fatalf("Admin moving a custom-role user to Auditor = %v", err)
 	}
 }
@@ -445,7 +445,7 @@ WHERE d.use_event_id=$1 AND e.actor_user_id=$2 AND e.subject_id=$3 AND e.actor_d
 	}
 
 	ctx, grant := f.agentUse(f.owner.UserID)
-	if err := assignChoice(t, f.service, ctx, grant, subject.UserID, RoleChoice{Role: authz.Admin, Scope: Scope{Kind: "fleet"}}); err != nil {
+	if err := assignChoice(ctx, t, f.service, grant, subject.UserID, RoleChoice{Role: authz.Admin, Scope: Scope{Kind: "fleet"}}); err != nil {
 		t.Fatalf("agent assignment = %v", err)
 	}
 	if n := f.count(`SELECT count(*) FROM api_agent_resource_effects WHERE use_event_id=$1 AND resource_id=$2`, grant.AgentGrant.UseID, subject.UserID); n != 1 {
@@ -454,7 +454,7 @@ WHERE d.use_event_id=$1 AND e.actor_user_id=$2 AND e.subject_id=$3 AND e.actor_d
 	requireRoleEdit(grant.AgentGrant.UseID, authz.Admin, "")
 
 	ctx, grant = f.agentUse(f.owner.UserID)
-	if err := assignChoice(t, f.service, ctx, grant, subject.UserID, RoleChoice{CustomRoleID: roleID, Scope: Scope{Kind: "fleet"}}); err != nil {
+	if err := assignChoice(ctx, t, f.service, grant, subject.UserID, RoleChoice{CustomRoleID: roleID, Scope: Scope{Kind: "fleet"}}); err != nil {
 		t.Fatalf("agent custom assignment = %v", err)
 	}
 	if n := f.count(`SELECT count(*) FROM access_assignments WHERE user_id=$1 AND role='custom' AND custom_role_id=$2`, subject.UserID, roleID); n != 1 {
@@ -466,7 +466,7 @@ WHERE d.use_event_id=$1 AND e.actor_user_id=$2 AND e.subject_id=$3 AND e.actor_d
 	requireRoleEdit(grant.AgentGrant.UseID, authz.Custom, roleID)
 
 	ctx, grant = f.agentUse(f.owner.UserID)
-	if err := assignScope(t, f.service, ctx, grant, subject.UserID, []string{groupID}); err != nil {
+	if err := assignScope(ctx, t, f.service, grant, subject.UserID, []string{groupID}); err != nil {
 		t.Fatalf("agent scope replacement = %v", err)
 	}
 	if n := f.count(`SELECT count(*) FROM access_assignment_groups g JOIN access_assignments a ON a.id=g.assignment_id WHERE a.user_id=$1 AND g.group_id=$2`, subject.UserID, groupID); n != 1 {
@@ -499,35 +499,35 @@ WHERE d.use_event_id=$1 AND e.actor_user_id=$2 AND e.subject_id=$3 AND e.actor_d
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := assignChoice(t, f.service, adminCtx, adminGrant, other.UserID, RoleChoice{Role: authz.Owner, Scope: Scope{Kind: "fleet"}}); !errors.Is(err, ErrForbidden) {
+	if err := assignChoice(adminCtx, t, f.service, adminGrant, other.UserID, RoleChoice{Role: authz.Owner, Scope: Scope{Kind: "fleet"}}); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("Admin agent granting Owner = %v, want forbidden", err)
 	}
-	if err := assignChoice(t, f.service, adminCtx, adminGrant, f.owner.UserID, RoleChoice{Role: authz.Admin, Scope: Scope{Kind: "fleet"}}); !errors.Is(err, ErrForbidden) {
+	if err := assignChoice(adminCtx, t, f.service, adminGrant, f.owner.UserID, RoleChoice{Role: authz.Admin, Scope: Scope{Kind: "fleet"}}); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("Admin agent demoting Owner = %v, want forbidden", err)
 	}
 	if err := f.service.ChangeLifecycle(adminCtx, adminGrant, otherAdmin.UserID, Disable); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("Admin agent disabling Admin = %v, want forbidden", err)
 	}
-	if err := assignChoice(t, f.service, adminCtx, adminGrant, other.UserID, RoleChoice{Role: authz.Auditor, Scope: Scope{Kind: "fleet"}}); err != nil {
+	if err := assignChoice(adminCtx, t, f.service, adminGrant, other.UserID, RoleChoice{Role: authz.Auditor, Scope: Scope{Kind: "fleet"}}); err != nil {
 		t.Fatalf("Admin agent assignment (Operator to Auditor) = %v, want nil", err)
 	}
 	adminCtx, adminGrant = f.agentUse(admin.UserID)
-	if err := assignChoice(t, f.service, adminCtx, adminGrant, other.UserID, RoleChoice{CustomRoleID: roleID, Scope: Scope{Kind: "fleet"}}); err != nil {
+	if err := assignChoice(adminCtx, t, f.service, adminGrant, other.UserID, RoleChoice{CustomRoleID: roleID, Scope: Scope{Kind: "fleet"}}); err != nil {
 		t.Fatalf("Admin agent custom assignment = %v, want nil", err)
 	}
 	adminCtx, adminGrant = f.agentUse(admin.UserID)
-	if err := assignScope(t, f.service, adminCtx, adminGrant, other.UserID, []string{groupID}); err != nil {
+	if err := assignScope(adminCtx, t, f.service, adminGrant, other.UserID, []string{groupID}); err != nil {
 		t.Fatalf("Admin agent scope replacement = %v, want nil", err)
 	}
 	operator := seedLifecycleSession(f.ctx, t, f.h, authz.Operator)
 	opCtx, opGrant := f.agentUse(operator.UserID)
-	if err := assignChoice(t, f.service, opCtx, opGrant, other.UserID, RoleChoice{Role: authz.Auditor, Scope: Scope{Kind: "fleet"}}); !errors.Is(err, ErrForbidden) {
+	if err := assignChoice(opCtx, t, f.service, opGrant, other.UserID, RoleChoice{Role: authz.Auditor, Scope: Scope{Kind: "fleet"}}); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("Operator agent assignment = %v, want forbidden", err)
 	}
-	if err := assignChoice(t, f.service, opCtx, opGrant, other.UserID, RoleChoice{CustomRoleID: roleID, Scope: Scope{Kind: "fleet"}}); !errors.Is(err, ErrForbidden) {
+	if err := assignChoice(opCtx, t, f.service, opGrant, other.UserID, RoleChoice{CustomRoleID: roleID, Scope: Scope{Kind: "fleet"}}); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("Operator agent custom assignment = %v, want forbidden", err)
 	}
-	if err := assignScope(t, f.service, opCtx, opGrant, other.UserID, []string{groupID}); !errors.Is(err, ErrForbidden) {
+	if err := assignScope(opCtx, t, f.service, opGrant, other.UserID, []string{groupID}); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("Operator agent scope replacement = %v, want forbidden", err)
 	}
 }
@@ -586,7 +586,7 @@ SELECT connection_id, 'break-glass-subject', 'emergency', 1, $2, $1, clock_times
 		action string
 		role   authz.Role
 	}{{replaceAssignments, authz.Auditor}, {Disable, ""}, {Remove, ""}} {
-		if err := applyTestAction(t, f.service, f.ctx, f.owner, protectedID.String(), action.action, action.role); !errors.Is(err, ErrConflict) {
+		if err := applyTestAction(f.ctx, t, f.service, f.owner, protectedID.String(), action.action, action.role); !errors.Is(err, ErrConflict) {
 			t.Errorf("%s of the protected emergency Owner = %v, want a conflict", action.action, err)
 		}
 	}
@@ -622,7 +622,7 @@ func TestChangeRoleOnADirectoryManagedUserKeepsTheDirectoryAsItsSource(t *testin
 	}
 	change := func(user string, role authz.Role, want string) {
 		t.Helper()
-		if err := assignChoice(t, f.service, f.ctx, f.owner, user, RoleChoice{Role: role, Scope: Scope{Kind: "fleet"}}); err != nil {
+		if err := assignChoice(f.ctx, t, f.service, f.owner, user, RoleChoice{Role: role, Scope: Scope{Kind: "fleet"}}); err != nil {
 			t.Fatalf("change role: %v", err)
 		}
 		if f.count(`SELECT count(*) FROM access_assignments WHERE user_id=$1 AND role=$2 AND role_source=$3`, user, string(role), want) != 1 {
@@ -631,7 +631,7 @@ func TestChangeRoleOnADirectoryManagedUserKeepsTheDirectoryAsItsSource(t *testin
 	}
 	directory := managed("directory-subject")
 	for _, role := range []authz.Role{authz.Operator, authz.Owner} {
-		if err := assignChoice(t, f.service, f.ctx, f.owner, directory, RoleChoice{Role: role, Scope: Scope{Kind: "fleet"}}); !errors.Is(err, ErrConflict) {
+		if err := assignChoice(f.ctx, t, f.service, f.owner, directory, RoleChoice{Role: role, Scope: Scope{Kind: "fleet"}}); !errors.Is(err, ErrConflict) {
 			t.Fatalf("directory override to %s: %v", role, err)
 		}
 	}

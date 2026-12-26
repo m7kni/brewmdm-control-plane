@@ -28,7 +28,7 @@ func TestLifecycleManagesAUserWithNoRole(t *testing.T) {
 	if _, err := harness.ApplicationPool().Exec(ctx, `DELETE FROM access_assignments WHERE user_id=$1`, given.UserID); err != nil {
 		t.Fatal(err)
 	}
-	if err := assignChoice(t, service, ctx, owner, given.UserID, RoleChoice{Role: authz.Auditor, Scope: Scope{Kind: "fleet"}}); err != nil {
+	if err := assignChoice(ctx, t, service, owner, given.UserID, RoleChoice{Role: authz.Auditor, Scope: Scope{Kind: "fleet"}}); err != nil {
 		t.Fatalf("give a role-less user a role: %v", err)
 	}
 	if role := roleOf(given.UserID); role == nil || *role != "auditor" {

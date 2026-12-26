@@ -137,7 +137,7 @@ func TestLifecycleEffectsAndAuditCommitTogether(t *testing.T) {
 	// assignment, which the provisioning tests cover.
 	target := seedLocalSession(ctx, t, harness, authz.Operator)
 	service := NewService(harness.ApplicationPool(), audit.NewPostgresAppender())
-	if err := assignChoice(t, service, ctx, owner, target.UserID, RoleChoice{Role: authz.Auditor, Scope: Scope{Kind: "fleet"}}); err != nil {
+	if err := assignChoice(ctx, t, service, owner, target.UserID, RoleChoice{Role: authz.Auditor, Scope: Scope{Kind: "fleet"}}); err != nil {
 		t.Fatalf("change role: %v", err)
 	}
 	// The identity is the authority that Reinstate requires the user to keep.
@@ -204,7 +204,7 @@ func TestLifecycleMutationNeedsAnInPlaceStepUp(t *testing.T) {
 		role   authz.Role
 	}{{replaceAssignments, authz.Auditor}, {Disable, ""}} {
 		signal := auth.WithStepUpSignal(ctx)
-		if err := applyTestAction(t, service, signal, owner, target.UserID, action.action, action.role); !errors.Is(err, ErrForbidden) || !auth.StepUpRequired(signal) {
+		if err := applyTestAction(signal, t, service, owner, target.UserID, action.action, action.role); !errors.Is(err, ErrForbidden) || !auth.StepUpRequired(signal) {
 			t.Fatalf("stale %s = %v, step-up marked=%t; want a marked refusal", action.action, err, auth.StepUpRequired(signal))
 		}
 	}
@@ -220,7 +220,7 @@ func TestLifecycleMutationNeedsAnInPlaceStepUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	signal := auth.WithStepUpSignal(ctx)
-	if err := assignChoice(t, service, signal, owner, target.UserID, RoleChoice{Role: authz.Auditor, Scope: Scope{Kind: "fleet"}}); err != nil || auth.StepUpRequired(signal) {
+	if err := assignChoice(signal, t, service, owner, target.UserID, RoleChoice{Role: authz.Auditor, Scope: Scope{Kind: "fleet"}}); err != nil || auth.StepUpRequired(signal) {
 		t.Fatalf("in-window role change = %v, marked=%t", err, auth.StepUpRequired(signal))
 	}
 	if err := harness.ApplicationPool().QueryRow(ctx, `SELECT (SELECT role FROM access_assignments WHERE user_id=$1)`, target.UserID).Scan(&role); err != nil || role != "auditor" {
@@ -266,7 +266,7 @@ func TestLifecycleClassifiesActorLookupFailureAsUnavailable(t *testing.T) {
 		t.Fatal(err)
 	}
 	service := NewService(harness.ApplicationPool(), audit.NewPostgresAppender())
-	err := assignChoice(t, service, ctx, owner, target.UserID, RoleChoice{Role: authz.Auditor, Scope: Scope{Kind: "fleet"}})
+	err := assignChoice(ctx, t, service, owner, target.UserID, RoleChoice{Role: authz.Auditor, Scope: Scope{Kind: "fleet"}})
 	if !errors.Is(err, ErrUnavailable) || errors.Is(err, ErrForbidden) {
 		t.Fatalf("actor lookup database failure = %v, want unavailable only", err)
 	}
@@ -307,7 +307,7 @@ func TestLifecycleClassifiesRoleUpdateFailureAsUnavailable(t *testing.T) {
 		t.Fatal(err)
 	}
 	service := NewService(harness.ApplicationPool(), audit.NewPostgresAppender())
-	err := assignChoice(t, service, ctx, owner, target.UserID, RoleChoice{Role: authz.Auditor, Scope: Scope{Kind: "fleet"}})
+	err := assignChoice(ctx, t, service, owner, target.UserID, RoleChoice{Role: authz.Auditor, Scope: Scope{Kind: "fleet"}})
 	if !errors.Is(err, ErrUnavailable) || errors.Is(err, ErrConflict) {
 		t.Fatalf("role update database failure = %v, want unavailable only", err)
 	}
