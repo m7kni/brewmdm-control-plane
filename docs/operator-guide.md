@@ -533,7 +533,7 @@ capability's state and what still needs setup.
 
 FileVault escrow runs wherever Apple device management is configured. A Mac
 must send the recovery key itself, as Apple documents; other shapes are
-rejected and shown as unusable escrow. An authorised Owner or Admin can reveal
+rejected and shown as unusable escrow. A person with fleet-wide `device-secrets.reveal` can reveal
 it from the Mac's enrolment configuration after confirming their sign-in in
 place. To let an agent reveal it once, the credential's issuing Owner must
 review and approve the current generation on that same Mac's enrolment. The
@@ -796,7 +796,7 @@ automatically to your organisation. The setting ships off. It needs:
 
 BrewMDM asks Apple for the lock while the device waits in Setup Assistant and
 releases the device once Apple has answered. It creates the bypass code first and
-keeps it, so an Owner or Admin can reveal it from the device record. It asks for
+keeps it, so a person with `device-secrets.reveal` covering the device can reveal it from the device record. It asks for
 up to four devices at once, longest wait first, so one slow answer does not stop
 the others. When BrewMDM itself fails to make a request, it tries that device
 again after 10 seconds, then waits longer each time, up to a minute.

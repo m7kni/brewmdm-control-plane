@@ -56,11 +56,13 @@ func TestNativeOwnerCallSiteAllowlist(t *testing.T) {
 		// device identities come from: save, activate and retire are step-up actions (#4355).
 		"mdm/enrolissuer/postgres.go:authorize:RequireFreshNativeOwnerSession",
 		// Pin both entries into the escrow writer and each of its four proof points.
+		// FileVault editor saves, first-epoch setup via the editor, rotation
+		// schedules and layered form saves moved to fresh operations.create under #93
+		// (AC1/AC2) while preserving step-up confirmation.
 		"mdm/filevault/escrowkey.go:InstallFirst:RequireFreshNativeOwnerSession",
 		"mdm/filevault/escrowkey.go:InstallFirst:installFirst",
-		"mdm/filevault/escrowkey.go:InstallFirstForEditor:InstallFirst",
+		"mdm/filevault/escrowkey.go:InstallFirstForEditor:RequireEditorOwner",
 		"mdm/filevault/escrowkey.go:InstallFirstForEditor:installFirst",
-		"mdm/filevault/escrowkey.go:RequireEditorOwner:RequireFreshNativeOwnerSession",
 		"mdm/filevault/escrowkey.go:installFirst:recheckEscrowOwner",
 		"mdm/filevault/escrowkey.go:installFirst:recheckEscrowOwner",
 		"mdm/filevault/escrowkey.go:installFirst:recheckEscrowOwner",
@@ -71,9 +73,8 @@ func TestNativeOwnerCallSiteAllowlist(t *testing.T) {
 		"mdm/layercompose/authoring.go:requireFileVaultOwnerTx:RequireActorOwner",
 		"mdm/layercompose/q4_adapter.go:ExcludeFileVault:requireFileVaultEditorAuthor",
 		"mdm/layercompose/q4_adapter.go:ExcludeFileVault:requireFileVaultEditorAuthor",
-		"mdm/layercompose/q4_adapter.go:UpsertProfile:requireFileVaultEditorAuthor",
+		"mdm/layercompose/q4_adapter.go:upsertProfile:requireFileVaultEditorAuthor",
 		"mdm/layercompose/q4_adapter.go:requireFileVaultEditorAuthor:RequireEditorOwner",
-		"mdm/layercompose/q4_adapter.go:requireFileVaultEditorAuthor:requireFileVaultOwnerTx",
 		"mdm/layercompose/withdraw.go:authorizeFileVaultRetractionsTx:requireFileVaultOwnerTx",
 		"mdm/localadmin/service.go:requireOwner:RequireFreshNativeOwnerSession",
 		"mdm/pkgcatalogue/curated_policy.go:requirePolicyOwner:RequireFreshNativeOwnerSession",
@@ -86,8 +87,7 @@ func TestNativeOwnerCallSiteAllowlist(t *testing.T) {
 		"mdm/profiles/editor_filevault.go:SaveFileVaultEditor:requireFileVaultEditorOwnerTx",
 		"mdm/profiles/editor_filevault.go:SaveFileVaultEditor:requireFileVaultEditorOwnerTx",
 		"mdm/profiles/editor_filevault.go:requireFileVaultEditorOwnerTx:RequireEditorOwner",
-		"mdm/profiles/editor_filevault_rotation.go:requireFreshFileVaultOwnerTx:RequireFreshNativeOwnerSession",
-		"mdm/profiles/postgres.go:storeProfile:requireFileVaultEditorOwnerTx",
+		"mdm/profiles/postgres.go:storeProfileWithMode:requireFileVaultEditorOwnerTx",
 		"mdm/recoverylock/service.go:requireOwner:RequireFreshNativeOwnerSession",
 		"mdm/servicecert/service.go:authorize:RequireFreshNativeOwnerSession",
 		// Changing or retiring the policy signing key decides what every Mac trusts.

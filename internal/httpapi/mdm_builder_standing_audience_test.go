@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/builderread"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 )
 
 func TestMDMBuilderLibraryStandingProfileUsesServedPayloads(t *testing.T) {
@@ -70,7 +72,51 @@ VALUES($1,$2,$3,$4)`, uuid.New(), declaration, f.tablet, assignment)
 	}
 }
 
+func TestScopedSearchUsesStandingDeclarationAudience(t *testing.T) {
+	t.Parallel()
+	f := newStandingAudienceFixture(t)
+	ctx, pool := t.Context(), f.h.ApplicationPool()
+	owner := seedProfileScopeActor(ctx, t, f.h, "owner", nil)
+	router, _ := buildFullProfileScopeRouter(t, pool)
+	declaration, revision := uuid.New(), uuid.New()
+	f.exec(`INSERT INTO mdm_declarations(id,declaration_class,declaration_type,identifier) VALUES($1,'activation','com.apple.activation.simple','com.example.standing-search')`, declaration)
+	f.exec(`INSERT INTO mdm_declaration_revisions(id,declaration_id,payload) VALUES($1,$2,'{"StandardConfigurations":[]}'::jsonb)`, revision, declaration)
+	f.exec(`UPDATE mdm_declarations SET current_revision_id=$1 WHERE id=$2`, revision, declaration)
+	assignment := f.stand("native-declaration", nil, revision, "macos")
+	// The Mac is eligible but not yet materialised. The tablet has a stale row.
+	f.exec(`INSERT INTO mdm_declaration_assignments(id,declaration_id,enrolment_id,standing_assignment_id) VALUES($1,$2,$3,$4)`, uuid.New(), declaration, f.tablet, assignment)
+	for _, tc := range []struct {
+		name    string
+		device  uuid.UUID
+		visible bool
+	}{{"Mac", f.reader.enrolment, true}, {"Tablet", f.tablet, false}} {
+		reader := seedProfileScopeActor(ctx, t, f.h, "auditor", nil)
+		group := seedProfileScopeGroup(ctx, t, pool, owner.session.UserID, tc.name, 0, tc.device)
+		scopeActorToGroups(ctx, t, pool, owner.session.UserID, reader, group)
+		list := sendProfileScopeHTTP(router, reader, http.MethodGet, mdmBuilderLibraryPath, "")
+		search := sendProfileScopeHTTP(router, reader, http.MethodPost, mdmBuilderLibraryPath+"/search", `{"search":"standing-search"}`)
+		for operation, rec := range map[string]*httptest.ResponseRecorder{"library": list, "search": search} {
+			var page struct {
+				Items []struct {
+					ID string `json:"id"`
+				} `json:"items"`
+			}
+			if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &page) != nil || page.Items == nil {
+				t.Fatalf("%s %s response: %d %s", tc.name, operation, rec.Code, rec.Body)
+			}
+			if tc.visible && (len(page.Items) != 1 || page.Items[0].ID != declaration.String()) || !tc.visible && len(page.Items) != 0 {
+				t.Errorf("%s %s results = %+v, want declaration visible=%t", tc.name, operation, page.Items, tc.visible)
+			}
+		}
+	}
+	var onlyTarget uuid.UUID
+	if err := pool.QueryRow(ctx, `SELECT enrolment_id FROM mdm_declaration_assignments WHERE declaration_id=$1 AND (SELECT count(*) FROM mdm_declaration_assignments WHERE declaration_id=$1)=1`, declaration).Scan(&onlyTarget); err != nil || onlyTarget != f.tablet {
+		t.Fatalf("read changed materialised targets: %v, %v", onlyTarget, err)
+	}
+}
+
 type standingAudienceFixture struct {
+	h      *testdb.Harness
 	reader mountedSyncIdentity
 	tablet uuid.UUID
 	exec   func(string, ...any)
@@ -100,7 +146,7 @@ func newStandingAudienceFixture(t *testing.T) standingAudienceFixture {
 		exec(`UPDATE mdm_devices d SET platform=$2,model_family=$3,operating_system=$4
 FROM mdm_enrolments e WHERE d.device_channel_id=e.device_channel_id AND e.id=$1`, device.id, device.platform, device.family, device.os)
 	}
-	return standingAudienceFixture{reader: reader, tablet: tablet.enrolment, exec: exec, read: builderReadServerHTTP(t, pool)}
+	return standingAudienceFixture{h: h, reader: reader, tablet: tablet.enrolment, exec: exec, read: builderReadServerHTTP(t, pool)}
 }
 
 func (f standingAudienceFixture) stand(kind string, profile, revision, platform any) uuid.UUID {

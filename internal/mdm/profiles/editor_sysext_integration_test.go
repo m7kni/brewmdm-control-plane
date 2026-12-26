@@ -98,8 +98,15 @@ func TestSystemExtensionsEditorAuthenticatedSave(t *testing.T) {
 	}
 	pppc := PPPCEditorSaveRequest(request)
 	pppc.Payload = []byte(`{"Services":{"AddressBook":[{"Identifier":"app.example.app","IdentifierType":"bundleID","CodeRequirement":"identifier app.example.app","Authorization":"Allow"}]}}`)
+	if _, err := service.GetPPPCEditor(ctx, session, first.Document.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("PPPC read of system extensions document = %v, want not found", err)
+	}
 	if _, err := service.SavePPPCEditor(ctx, session, pppc, "sysext-editor-pppc-collision"); !errors.Is(err, ErrConflict) {
 		t.Fatalf("PPPC kind collision=%v", err)
+	}
+	unchanged, err := service.GetSystemExtensionsEditor(ctx, session, first.Document.ID)
+	if err != nil || !reflect.DeepEqual(unchanged, document) {
+		t.Fatalf("kind collision changed the original document: %v", err)
 	}
 }
 
