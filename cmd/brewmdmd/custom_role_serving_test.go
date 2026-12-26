@@ -91,6 +91,7 @@ func TestServingOIDCCustomRoleLifecycle(t *testing.T) {
 		ID           string
 		Revision     int64
 		Name         string
+		InUse        bool
 		Capabilities []authz.Capability
 	}
 	list := func() []definition {
@@ -98,10 +99,17 @@ func TestServingOIDCCustomRoleLifecycle(t *testing.T) {
 		response := console.browserRequest(owner, http.MethodGet, path, "")
 		assertStatus(response, http.StatusOK)
 		var view struct {
-			Items     []definition
-			Grantable []authz.Capability
+			Items         []definition
+			Grantable     []authz.Capability
+			Prerequisites map[authz.Capability][]authz.Capability
 		}
 		decode(response, &view)
+		if got := view.Prerequisites[authz.ScriptsManage]; !slices.Equal(got, []authz.Capability{authz.ScriptsRun, authz.FleetRead}) {
+			t.Fatalf("scripts.manage prerequisites = %v, want scripts.run and fleet.read", got)
+		}
+		if _, ok := view.Prerequisites[authz.MDMRemoteOperations]; ok {
+			t.Fatal("catalogue offered prerequisites for a preset-only permission")
+		}
 		if !slices.Contains(view.Grantable, authz.FleetRead) || slices.Contains(view.Grantable, authz.EndpointSecretsManage) || slices.Contains(view.Grantable, authz.AccessMutate) || view.Items == nil {
 			t.Fatalf("catalogue grant ceiling or empty shape wrong: %v", view.Grantable)
 		}
@@ -127,12 +135,22 @@ func TestServingOIDCCustomRoleLifecycle(t *testing.T) {
 	for _, set := range []string{`["endpoint-secrets.manage"]`, `["access.mutate"]`, `["fleet.read","fleet.read"]`, `[]`} {
 		post(owner, path, `{"name":"Fixture rejected","capabilities":`+set+`}`, http.StatusBadRequest)
 	}
-	post(owner, path, `{"name":"Owner","capabilities":["fleet.read"]}`, http.StatusBadRequest)
+	refused := func(url, body string, status int, code string) {
+		t.Helper()
+		var failure struct{ Error string }
+		decode(post(owner, url, body, status), &failure)
+		if failure.Error != code {
+			t.Fatalf("refusal = %q, want %q", failure.Error, code)
+		}
+	}
+	refused(path, `{"name":"Owner","capabilities":["fleet.read"]}`, http.StatusBadRequest, "custom-role-invalid-name")
+	refused(path, `{"name":"Incomplete","capabilities":["scripts.manage"]}`, http.StatusBadRequest, "custom-role-invalid-permissions")
 	var created definition
 	decode(post(owner, path, create, http.StatusCreated), &created)
 	if uuid.Validate(created.ID) != nil || created.Revision != 1 {
 		t.Fatalf("bad committed version: %+v", created)
 	}
+	refused(path, create, http.StatusConflict, "custom-role-name-in-use")
 	resource := path + "/" + created.ID
 	post(owner, resource+"/revise", `{"name":"Fixture fleet reader","capabilities":["fleet.read"],"expectedRevision":1}`, http.StatusOK)
 	if roles := list(); len(roles) != 1 || roles[0].ID != created.ID || roles[0].Name != "Fixture fleet reader" || roles[0].Revision != 2 || !slices.Equal(roles[0].Capabilities, []authz.Capability{authz.FleetRead}) {
@@ -144,6 +162,9 @@ func TestServingOIDCCustomRoleLifecycle(t *testing.T) {
 	decode(post(owner, "/api/v1/access/users", `{"subject":"`+subject+`","customRoleId":"`+created.ID+`","scope":{"kind":"fleet"}}`, http.StatusCreated), &assigned)
 	if uuid.Validate(assigned.UserID) != nil || assigned.CustomRoleID != created.ID {
 		t.Fatalf("wrong assignment: %+v", assigned)
+	}
+	if roles := list(); len(roles) != 1 || !roles[0].InUse {
+		t.Fatal("preassignment did not mark the role in use")
 	}
 	reader := console.signIn(subject)
 	if status := console.call(reader, http.MethodGet, "/api/v1/devices", "", nil); status != http.StatusOK {
@@ -203,14 +224,17 @@ func TestServingOIDCCustomRoleLifecycle(t *testing.T) {
 	if status := console.call(existingAccount, http.MethodGet, "/api/v1/devices", "", nil); status != http.StatusOK {
 		t.Fatalf("fleet read after the change: %d", status)
 	}
-	post(owner, resource+"/retire", `{"expectedRevision":2}`, http.StatusConflict)
+	refused(resource+"/retire", `{"expectedRevision":2}`, http.StatusConflict, "custom-role-in-use")
 	console.confirmIdentityProvider(owner, oidcOnlySubject)
 	for _, holder := range []string{assigned.UserID, existing.UserID} {
 		if status := console.call(owner, http.MethodPut, "/api/v1/access/users/"+holder+"/assignments", assignmentSet(holder, `"role":"auditor"`), nil); status != http.StatusOK {
 			t.Fatalf("unassign role: %d", status)
 		}
 	}
-	post(owner, resource+"/retire", `{"expectedRevision":1}`, http.StatusConflict)
+	if roles := list(); len(roles) != 1 || roles[0].InUse {
+		t.Fatal("role still marked in use after removing assignments")
+	}
+	refused(resource+"/retire", `{"expectedRevision":1}`, http.StatusConflict, "custom-role-stale")
 	post(owner, resource+"/retire", `{"expectedRevision":2}`, http.StatusOK)
 	if len(list()) != 0 {
 		t.Fatal("retired role still listed")
