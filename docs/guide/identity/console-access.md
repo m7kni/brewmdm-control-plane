@@ -56,16 +56,26 @@ search result, attachment, detail view and action. History follows the device
 when it moves between groups, and pagination cursors recheck current membership
 on every page. Group selectors and group summaries show only permitted groups
 and their current members, while creating, changing or deleting group rules and
-rosters stays fleet-wide. Changing to a group scope hides fleet-wide navigation
-and revokes the person's API tokens. If all selected groups are deleted, the
-person sees no devices until you assign another group or restore fleet-wide
+rosters stays fleet-wide. Changing to a group scope hides fleet-wide navigation.
+The person's API tokens and agent credentials are revoked when they lose
+fleet-wide access; restoring it does not revive them. A group-limited Admin cannot
+manage tokens. See [agent credentials](../../agent-credentials.md#fresh-authentication-and-the-grant).
+If all selected groups are deleted, the person sees no devices until you assign another group or restore fleet-wide
 access. Unverified MDM-to-agent links never widen access.
 
 The role must have the permissions required for the action and cover its
 targets. A fleet-wide action needs a fleet-wide role. A bulk action is refused
-if any target is outside the permitted scope. A request for an unreadable
-device can return 404; a readable device on which the action is forbidden can
-return 403.
+if any target is outside the permitted scope, including an excluded group. A
+pinned group revision is accessible only while its recorded members remain within
+current reach. After upgrading, restrict an integration using a scoped account to
+permitted targets and excluded groups; otherwise its bulk requests are refused.
+A request for an unreadable device can return 404; a readable device on which the action is forbidden can
+return 403. When every target in a refused batch is readable, the response can
+identify the targets outside the action scope.
+
+For a group-limited API caller, `GET /api/v1/custom-attributes` requires the
+sole query parameter `deviceId` with a canonical device UUID. The unfiltered
+collection remains fleet-wide.
 
 Dynamic groups whose rules depend on device-reported facts, directly or through
 another group, display a warning in the group rule editor and in the scope
@@ -115,8 +125,9 @@ Choose a credential in **Settings > API tokens** according to the job.
 - For [fleet configuration](../../configuration-from-git.md), choose **New API token**
   and select the operations the job needs.
 - For administration, **New agent credential** delegates the issuing Owner or Admin's
-  current authority and limits. Moving between Owner and Admin keeps the credential and
-  changes its rights in either direction. Losing both roles or disabling the issuer
+  current authority and limits. Moving between Owner and Admin keeps an eligible credential
+  and changes its rights in either direction. Owner-only enrolment opt-ins are revoked
+  with the credential when the issuer becomes an Admin. Losing both roles or disabling the issuer
   revokes it permanently, and restoring the role does not revive it. It can issue other
   tokens for its issuer without passing on optional permissions, and send destructive
   commands. Read [agent credentials](../../agent-credentials.md) before granting it.

@@ -86,8 +86,9 @@ Code: `web/src/lib/step-up.ts`. See [Console identity and access](guide/identity
 Active Owners and Admins may issue a full-access agent credential. It carries only its issuer's current rights
 and limits on every console route open to automation, including issuing and rotating tokens for that issuer
 without passing on optional capabilities. Its use is attributed and audited. Moving between Owner and Admin
-keeps the credential and changes its rights in either direction; losing both roles, disablement, expiry or
-revocation ends it permanently, and reinstatement never revives it. Binding the emergency Owner or the
+keeps an eligible credential and changes its rights in either direction. A credential with an Owner-only
+enrolment opt-in is revoked if the issuer becomes an Admin. Losing both roles, disablement, expiry or
+revocation ends a credential permanently, and reinstatement never revives it. Binding the emergency Owner or the
 identity provider, changing sign-in admission, rotating the directory provisioning secret, browser session
 ceremonies, adding optional agent capabilities and approving a recovery-key request stay with a person.
 
