@@ -190,6 +190,7 @@ func checkDeliveryAttempt(ctx context.Context, tx pgx.Tx, p Pending, deadline ti
 		return nil
 	})
 
+	var credentialExpiry time.Time
 	commitDecision := func(d Delivery) (Delivery, obs.DeliveryDeferralReason, bool, error) {
 		if time.Until(deadline) <= 0 {
 			return rollbackDefer(obs.DeliveryDeferredTimeout, false)
@@ -197,6 +198,9 @@ func checkDeliveryAttempt(ctx context.Context, tx pgx.Tx, p Pending, deadline ti
 		var now time.Time
 		if err := sp.QueryRow(ctx, `SELECT clock_timestamp(), set_config('statement_timeout', $1, true)`, pgx.QueryExecModeExec, prevTimeout).Scan(&now, nil); err != nil {
 			return classifyErr(err)
+		}
+		if d.Result == Allow && !credentialExpiry.IsZero() && !credentialExpiry.After(now) {
+			d.Result, d.Reason = Close, string(audit.AccessDeliveryCredentialEnded)
 		}
 		if !p.ExpiresAt.IsZero() && !p.ExpiresAt.After(now) {
 			d.Result, d.Reason = Close, string(audit.AccessDeliveryExpired)
@@ -285,10 +289,10 @@ func checkDeliveryAttempt(ctx context.Context, tx pgx.Tx, p Pending, deadline ti
 			})
 		}
 
+		actor = Actor{Principal: principal, TokenUse: p.TokenUse}
 		if p.TokenUse.Valid {
-			var tokenID, actorUserID uuid.UUID
-			err := sp.QueryRow(ctx, `SELECT actor_token_id, actor_user_id FROM api_token_audit_events WHERE id=$1 AND operation='use' AND actor_user_id IS NOT NULL`, p.TokenUse.UUID).Scan(&tokenID, &actorUserID)
-			if errors.Is(err, pgx.ErrNoRows) || (err == nil && actorUserID != p.UserID) {
+			actor, credentialExpiry, err = deliveryTokenActor(ctx, sp, p, principal)
+			if errors.Is(err, ErrSessionUnavailable) || (err == nil && !credentialExpiry.After(dbNow)) {
 				return commitDecision(Delivery{
 					Result:   Close,
 					Reason:   string(audit.AccessDeliveryCredentialEnded),
@@ -297,33 +301,8 @@ func checkDeliveryAttempt(ctx context.Context, tx pgx.Tx, p Pending, deadline ti
 			}
 			if err != nil {
 				return classifyErr(err)
-			}
-			var revoked, hasAgentScope bool
-			var expiresAt time.Time
-			err = sp.QueryRow(ctx, `SELECT t.revoked_at IS NOT NULL, t.expires_at,
-EXISTS(SELECT 1 FROM api_token_scopes s WHERE s.token_id=t.id AND s.scope='agent:operations')
-FROM api_tokens t WHERE t.id=$1 AND t.created_by_user_id=$2 FOR SHARE NOWAIT`, tokenID, p.UserID).Scan(&revoked, &expiresAt, &hasAgentScope)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return commitDecision(Delivery{
-					Result:   Close,
-					Reason:   string(audit.AccessDeliveryCredentialEnded),
-					Evidence: Evidence{Target: p.Target, TokenUse: p.TokenUse},
-				})
-			}
-			if err != nil {
-				return classifyErr(err)
-			}
-			principal.restrictToAgentGrants()
-			if revoked || !expiresAt.After(dbNow) || !hasAgentScope || len(principal.Assignments) == 0 {
-				return commitDecision(Delivery{
-					Result:   Close,
-					Reason:   string(audit.AccessDeliveryCredentialEnded),
-					Evidence: Evidence{Target: p.Target, TokenUse: p.TokenUse},
-				})
 			}
 		}
-
-		actor = Actor{Principal: principal, TokenUse: p.TokenUse}
 		if len(qualifyAssignments(ctx, actor, p.Operation, false)) == 0 {
 			return commitDecision(Delivery{
 				Result:   Close,
@@ -406,6 +385,56 @@ FROM api_tokens t WHERE t.id=$1 AND t.created_by_user_id=$2 FOR SHARE NOWAIT`, t
 		}
 	}
 	return commitDecision(out)
+}
+
+// OpKeyPackageInstallDelivery identifies the one-target approved package
+// handoff. Never use it for generic operations or package management.
+const OpKeyPackageInstallDelivery = "packages.install.deliver"
+
+func deliveryTokenActor(ctx context.Context, tx pgx.Tx, p Pending, principal Principal) (Actor, time.Time, error) {
+	var tokenID uuid.UUID
+	var user uuid.NullUUID
+	err := tx.QueryRow(ctx, `SELECT actor_token_id, actor_user_id FROM api_token_audit_events
+ WHERE id=$1 AND operation='use' AND actor_kind='api-token' AND actor_token_id=subject_token_id`, p.TokenUse.UUID).Scan(&tokenID, &user)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Actor{}, time.Time{}, ErrSessionUnavailable
+	}
+	if err != nil {
+		return Actor{}, time.Time{}, err
+	}
+	if !user.Valid {
+		grant := SelectedGrant{TokenID: tokenID, UseID: p.TokenUse.UUID}
+		switch {
+		case p.Operation.Key == "managedscript.run-now.deliver" && p.Target.Kind == devicescope.TargetEndpoint:
+			grant.Action = "scripts:run"
+		case p.Operation.Key == OpKeyPackageInstallDelivery && (p.Target.Kind == devicescope.TargetEnrolment || p.Target.Kind == devicescope.TargetEndpoint) && len(p.AdditionalEndpoints) == 0:
+			grant.Action = "packages:install"
+		default:
+			return Actor{}, time.Time{}, ErrSessionUnavailable
+		}
+		var terms selectedTerms
+		if err := terms.load(ctx, tx, p.UserID, grant, " FOR SHARE OF t NOWAIT"); err != nil {
+			return Actor{}, time.Time{}, err
+		}
+		actor, err := terms.actor(principal, grant)
+		return actor, terms.expiry, err
+	}
+	principal.restrictToAgentGrants()
+	if user.UUID != p.UserID || len(principal.Assignments) == 0 {
+		return Actor{}, time.Time{}, ErrSessionUnavailable
+	}
+	var expiry time.Time
+	err = tx.QueryRow(ctx, `SELECT t.expires_at FROM api_tokens t
+ WHERE t.id=$1 AND t.created_by_user_id=$2 AND t.revoked_at IS NULL
+ AND EXISTS(SELECT FROM api_token_scopes WHERE token_id=t.id AND scope='agent:operations')
+ AND NOT EXISTS(SELECT FROM access_token_limits WHERE token_id=t.id) FOR SHARE OF t NOWAIT`, tokenID, p.UserID).Scan(&expiry)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Actor{}, time.Time{}, ErrSessionUnavailable
+	}
+	if err != nil {
+		return Actor{}, time.Time{}, err
+	}
+	return Actor{Principal: principal, TokenUse: p.TokenUse}, expiry, nil
 }
 
 func classifyDeliveryError(ctx context.Context, err error) (obs.DeliveryDeferralReason, bool) {
@@ -497,6 +526,7 @@ const DeliveryPrincipalSQL = `(SELECT jsonb_build_object(
    JOIN api_token_scopes s ON s.token_id=t.id AND s.scope='agent:operations'
    WHERE e.id=requester.agent_use_id AND e.operation='use' AND e.actor_user_id=person.id
    AND t.created_by_user_id=person.id AND t.revoked_at IS NULL AND t.expires_at>clock_timestamp()
+   AND NOT EXISTS (SELECT FROM access_token_limits WHERE token_id=t.id)
    AND (NOT requester.secrets OR EXISTS (SELECT FROM api_token_scopes extra WHERE extra.token_id=t.id AND extra.scope='` + AgentDeviceSecretsScope + `'))))
  AND ` + activeOIDCActorSQL + `)`
 

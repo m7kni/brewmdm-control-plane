@@ -43,7 +43,7 @@ func RequireAgentOwnerGrant(ctx context.Context, tx pgx.Tx, session Session, cap
 
 func requireAgentGrant(ctx context.Context, tx pgx.Tx, session Session, capability authz.Capability, mutation, structuralOwner bool, extra ...authz.Capability) error {
 	grant := session.AgentGrant
-	if tx == nil || grant == nil || grant.Capability != capability || grant.TokenID == uuid.Nil || grant.UseID == uuid.Nil || session.ID != "" || session.Scope != "" {
+	if tx == nil || grant == nil || session.SelectedGrant != nil || session.ReadGrant != nil || grant.Capability != capability || grant.TokenID == uuid.Nil || grant.UseID == uuid.Nil || session.ID != "" || session.Scope != "" {
 		return ErrSessionUnavailable
 	}
 	user, err := canonicalid.Read(session.UserID)
@@ -59,7 +59,8 @@ func requireAgentGrant(ctx context.Context, tx pgx.Tx, session Session, capabili
 	err = tx.QueryRow(ctx, `SELECT t.expires_at FROM api_tokens t
 JOIN api_token_scopes s ON s.token_id=t.id AND s.scope='agent:operations'
 JOIN api_token_audit_events e ON e.actor_token_id=t.id AND e.id=$3 AND e.actor_user_id=t.created_by_user_id AND e.operation='use'
-WHERE t.id=$1 AND t.created_by_user_id=$2 AND t.revoked_at IS NULL`+lock, grant.TokenID, user, grant.UseID).Scan(&expiry)
+WHERE t.id=$1 AND t.created_by_user_id=$2 AND t.revoked_at IS NULL
+AND NOT EXISTS (SELECT FROM access_token_limits WHERE token_id=t.id)`+lock, grant.TokenID, user, grant.UseID).Scan(&expiry)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrSessionUnavailable
 	}
@@ -281,6 +282,9 @@ func RequireAgentOwnerOperation(ctx context.Context, tx pgx.Tx, user uuid.UUID, 
 // OperationIdentity keeps a bearer use distinct from any browser session. An
 // empty session identifier is valid only on an admitted agent grant.
 func OperationIdentity(session Session) (uuid.UUID, uuid.UUID, error) {
+	if session.SelectedGrant != nil {
+		return uuid.Nil, uuid.Nil, ErrSessionUnavailable
+	}
 	user, err := canonicalid.Read(session.UserID)
 	if err != nil {
 		return uuid.Nil, uuid.Nil, ErrSessionUnavailable
@@ -298,7 +302,7 @@ func OperationIdentity(session Session) (uuid.UUID, uuid.UUID, error) {
 // AgentUseID attributes a stored effect to the admitted credential use.
 // Callers must already have rechecked the actor in the effect transaction.
 func (session Session) AgentUseID() uuid.NullUUID {
-	if grant := session.AgentGrant; grant != nil && grant.UseID != uuid.Nil {
+	if grant := session.AgentGrant; session.SelectedGrant == nil && grant != nil && grant.UseID != uuid.Nil {
 		return uuid.NullUUID{UUID: grant.UseID, Valid: true}
 	}
 	return uuid.NullUUID{}
@@ -309,6 +313,9 @@ func (session Session) AgentUseID() uuid.NullUUID {
 func OperationDigest(session Session, browserKey string) [sha256.Size]byte {
 	if session.AgentGrant != nil {
 		browserKey = "brewmdm.agent-operation/v1:" + session.AgentGrant.TokenID.String() + ":" + browserKey
+	}
+	if grant := session.SelectedGrant; grant != nil {
+		browserKey = "brewmdm.selected-operation/v1:" + grant.TokenID.String() + ":" + grant.Action + ":" + browserKey
 	}
 	return sha256.Sum256([]byte(browserKey))
 }
@@ -426,6 +433,9 @@ func requireAgentEnrolmentProfileGrant(ctx context.Context, tx pgx.Tx, session S
 // RequireActorCapabilityRead checks the actual credential inside the caller's
 // read snapshot. The supplied session can identify either a browser or an agent.
 func RequireActorCapabilityRead(ctx context.Context, tx pgx.Tx, actor Session, now time.Time, capability authz.Capability) error {
+	if actor.SelectedGrant != nil {
+		return ErrSessionUnavailable
+	}
 	if actor.ReadGrant != nil {
 		return RequireReadGrant(ctx, tx, actor, capability)
 	}
@@ -445,6 +455,9 @@ func RequireActorCapabilityRead(ctx context.Context, tx pgx.Tx, actor Session, n
 // request's exact admitted use and recheck both capabilities on its live issuer.
 // A scoped read token cannot borrow the issuer's other capabilities.
 func RequireActorSecondaryRead(ctx context.Context, tx pgx.Tx, actor Session, now time.Time, primary, read authz.Capability, mutation bool) error {
+	if actor.SelectedGrant != nil {
+		return ErrSessionUnavailable
+	}
 	if actor.ReadGrant != nil {
 		if primary != read {
 			return ErrSessionUnavailable
@@ -488,7 +501,7 @@ func WithoutAdmittedAgent(ctx context.Context) context.Context {
 
 func AdmittedAgent(ctx context.Context) (Session, bool) {
 	actor, ok := ctx.Value(admittedAgentKey{}).(Session)
-	return actor, ok && actor.AgentGrant != nil
+	return actor, ok && actor.AgentGrant != nil && actor.SelectedGrant == nil
 }
 
 // ReadActor preserves browser identity for legacy read APIs. An empty session

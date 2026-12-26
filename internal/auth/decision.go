@@ -581,7 +581,7 @@ func AccessRestricted(ctx context.Context, tx pgx.Tx, actor Actor, qualified []u
 // issuer or read-scoped token issuer) inside tx so list and detail services
 // never pass NULL actors to access_* SQL functions.
 func ResolveActorForSession(ctx context.Context, tx pgx.Tx, session Session, now time.Time, capability authz.Capability, mode LockMode) (Actor, error) {
-	if tx == nil || !authz.ValidCapability(capability) {
+	if tx == nil || session.SelectedGrant != nil || !authz.ValidCapability(capability) {
 		return Actor{}, ErrSessionUnavailable
 	}
 	if session.ReadGrant != nil {

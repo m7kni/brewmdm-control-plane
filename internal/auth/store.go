@@ -213,6 +213,7 @@ func authorizeSessionWithin(ctx context.Context, tx pgx.Tx, tokenDigest, csrfDig
 type Session struct {
 	AgentGrant    *AgentGrant
 	ReadGrant     *ReadGrant
+	SelectedGrant *SelectedGrant
 	ID            string
 	UserID        string
 	Scope         authz.SessionScope
