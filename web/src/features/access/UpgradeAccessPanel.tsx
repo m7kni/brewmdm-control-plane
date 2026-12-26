@@ -390,11 +390,13 @@ export function UpgradeAccessPanel({
       key: 'carryOverAutomatically',
       header: 'Upgrade handling',
       render: (person) =>
-        person.carryOverAutomatically
-          ? 'Carries over automatically'
-          : person.missingWinner
-            ? 'Missing winning directory mapping'
-            : `Directory mapping (${person.matchingMappings.filter((m) => m.winning).length} winning)`,
+        person.removed
+          ? 'Permanently removed. The role and limit stay in history only. Confirmation grants no access.'
+          : person.carryOverAutomatically
+            ? 'Carries over automatically'
+            : person.missingWinner
+              ? 'Missing winning directory mapping'
+              : `Directory mapping (${person.matchingMappings.filter((m) => m.winning).length} winning)`,
     },
   ]
 
@@ -534,11 +536,11 @@ export function UpgradeAccessPanel({
         label="Limited administrators"
       >
         <p className={accessCopyClassName}>
-          Each limited administrator must be resolved explicitly before
-          upgrading: grant fleet-wide access or replace the role while keeping
-          their current device-group limit. Directory-controlled people must be
-          changed through directory group mappings rather than local
-          replacement.
+          Each limited administrator who has not been permanently removed must
+          be resolved explicitly before upgrading: grant fleet-wide access or
+          replace the role while keeping their current device-group limit.
+          Directory-controlled people must be changed through directory group
+          mappings rather than local replacement.
         </p>
         {limitedAdmins.length === 0 ? (
           <DataEmptyState

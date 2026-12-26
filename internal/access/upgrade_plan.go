@@ -98,7 +98,7 @@ type UpgradePersonMappingMatch struct {
 	Winning         bool    `json:"winning"`
 }
 
-// UpgradeLimitedPerson is one person in access_before with an active group limit.
+// UpgradeLimitedPerson includes historical limits on permanently removed accounts.
 type UpgradeLimitedPerson struct {
 	UserID                    string                      `json:"userId"`
 	DisplayName               *string                     `json:"displayName"`
@@ -827,7 +827,7 @@ func readUpgradePlanTx(ctx context.Context, tx pgx.Tx) (UpgradePlanView, upgrade
 
 	// 6. Read all relevant people in access_before (limited, SCIM-sourced, or matching any mapping).
 	personRows, err := tx.Query(ctx, `SELECT b.user_id, b.role, b.custom_role_id, c.name, b.role_source, b.limited, b.groups,
-			u.display_name, u.state, u.removed_at IS NOT NULL,
+			u.display_name, u.state, u.removed_at,
 			(SELECT si.user_name FROM public.scim_identities si WHERE si.user_id = b.user_id ORDER BY si.active DESC, si.id LIMIT 1),
 			EXISTS(SELECT 1 FROM public.scim_identities si WHERE si.user_id = b.user_id)
 		FROM public.access_before b
@@ -854,18 +854,32 @@ func readUpgradePlanTx(ctx context.Context, tx pgx.Tx) (UpgradePlanView, upgrade
 		directoryManaged  bool
 	}
 	var people []personRecord
+	var removedPeople []string
 	personByID := map[uuid.UUID]personRecord{}
 	memberInputs := []scim.DirectoryMemberScopeInput{}
 	for personRows.Next() {
 		var p personRecord
+		var removedAt *time.Time
 		if err := personRows.Scan(
 			&p.userID, &p.role, &p.customRoleID, &p.customRoleName, &p.roleSource, &p.limited, &p.groups,
-			&p.displayName, &p.state, &p.removed, &p.directoryUsername, &p.directoryManaged,
+			&p.displayName, &p.state, &removedAt, &p.directoryUsername, &p.directoryManaged,
 		); err != nil {
 			personRows.Close()
 			return UpgradePlanView{}, upgradePlanRawState{}, ErrUnavailable
 		}
+		p.removed = removedAt != nil
 		people = append(people, p)
+		// Removal is terminal, unlike disablement. Keep the stored role and
+		// limit in the review but never project an assignment from a former
+		// member or require a directory winner for them.
+		if removedAt != nil {
+			removedPeople = append(removedPeople, p.userID.String())
+			// access_snapshot retains roles but not lifecycle dates.
+			if confirmedAt != nil && removedAt.After(*confirmedAt) {
+				planMatchesSnapshot = false
+			}
+			continue
+		}
 		personByID[p.userID] = p
 		roleCopy := p.role
 		memberInputs = append(memberInputs, scim.DirectoryMemberScopeInput{
@@ -989,7 +1003,7 @@ func readUpgradePlanTx(ctx context.Context, tx pgx.Tx) (UpgradePlanView, upgrade
 				Winning:         m.precedence == 1,
 			})
 		}
-		isAdmin := p.role == string(authz.Admin)
+		isAdmin := !p.removed && p.role == string(authz.Admin)
 		isSCIM := p.roleSource != nil && *p.roleSource == "scim"
 		var customRoleIDStr *string
 		if p.customRoleID.Valid {
@@ -1039,9 +1053,9 @@ func readUpgradePlanTx(ctx context.Context, tx pgx.Tx) (UpgradePlanView, upgrade
 			DirectoryManaged:          p.directoryManaged,
 			Scope:                     UpgradeScope{Kind: UpgradeScopeGroups, DeviceGroupIDs: groupStrings},
 			EmptyLimit:                len(groupStrings) == 0,
-			CarryOverAutomatically:    !isAdmin && !isSCIM,
+			CarryOverAutomatically:    !p.removed && !isAdmin && !isSCIM,
 			NeedsAdminResolution:      isAdmin,
-			DirectoryAdminRestoreRisk: dirAdminRisk,
+			DirectoryAdminRestoreRisk: !p.removed && dirAdminRisk,
 			MissingWinner:             memberEval.MissingWinner,
 			MatchingMappings:          matches,
 			LostCapabilities:          lostCaps,
@@ -1185,6 +1199,7 @@ func readUpgradePlanTx(ctx context.Context, tx pgx.Tx) (UpgradePlanView, upgrade
 
 	version, err := computeUpgradePlanVersion(
 		currentSnapshotBytes,
+		removedPeople,
 		planExists,
 		confirmedByStr,
 		confirmedAtUTC,
@@ -1267,6 +1282,7 @@ func buildRoleAlternatives(liveRoles []liveRoleRow) []UpgradeRoleAlternative {
 
 func computeUpgradePlanVersion(
 	snapshotJSON []byte,
+	removedPeople []string,
 	planExists bool,
 	confirmedBy *string,
 	confirmedAt *time.Time,
@@ -1318,6 +1334,7 @@ func computeUpgradePlanVersion(
 	}
 	payload := struct {
 		Snapshot        any                `json:"snapshot"`
+		RemovedPeople   []string           `json:"removedPeople,omitempty"`
 		PlanExists      bool               `json:"planExists"`
 		ConfirmedBy     *string            `json:"confirmedBy"`
 		ConfirmedAt     *string            `json:"confirmedAt"`
@@ -1328,6 +1345,7 @@ func computeUpgradePlanVersion(
 		CatalogueFull   bool               `json:"catalogueFull"`
 	}{
 		Snapshot:        snapshotValue,
+		RemovedPeople:   removedPeople,
 		PlanExists:      planExists,
 		ConfirmedBy:     confirmedBy,
 		ConfirmedAt:     confirmedAtStr,

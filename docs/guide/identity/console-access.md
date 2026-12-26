@@ -107,7 +107,12 @@ nothing. It lists every group-limited person, empty or dormant device-group
 limits, directory accounts whose stored role has no matching winning mapping,
 and every directory group mapping that needs a scope decision.
 
-Limited Admins must be resolved explicitly before confirming: grant fleet-wide
+Permanently removed people remain visible under **Other limited people**.
+Confirm the plan even if only removed people are listed. Their roles and
+limits stay in history and grant no access. A disabled account that has not
+been removed can return, so its role still needs review.
+
+For each remaining limited Admin, choose explicitly before confirming: grant fleet-wide
 Admin or replace the role while keeping their current device-group limit. For a
 locally managed limited Admin, the page offers the ready-made **Limited
 administrator** custom role with the 37 eligible capabilities from the
