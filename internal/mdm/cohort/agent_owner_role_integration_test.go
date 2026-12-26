@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
-	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -14,14 +13,17 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 )
 
-// issuerRoleTx answers the grant check's issuer-role read as Owner, so a grant
-// whose issuer is not an Owner passes it: the state in which some other role may
-// issue a grant.
-type issuerRoleTx struct{ pgx.Tx }
+// issuerRoleTx restores the test role at the grant expiry check, after the
+// grant has resolved an Owner but before the separate write restriction.
+type issuerRoleTx struct {
+	pgx.Tx
+	setRole func(string)
+	role    string
+}
 
 func (tx issuerRoleTx) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
-	if strings.HasPrefix(sql, `SELECT role FROM users WHERE id=$1 AND state='active' AND role IS NOT NULL`) {
-		sql = `SELECT 'owner'::text FROM users WHERE id=$1 AND state='active' FOR SHARE`
+	if sql == "SELECT clock_timestamp()" {
+		tx.setRole(tx.role)
 	}
 	return tx.Tx.QueryRow(ctx, sql, args...)
 }
@@ -63,19 +65,29 @@ func TestDelegatedOwnerWritesRequireTheIssuersOwnerRole(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer func() { _ = tx.Rollback(context.WithoutCancel(t.Context())) }()
-			actor, issued := uuid.MustParse(session.UserID), issuerRoleTx{tx}
+			actor := uuid.MustParse(session.UserID)
+			setRole := func(role string) {
+				t.Helper()
+				if tag, err := tx.Exec(t.Context(), `UPDATE access_assignments SET role=$2 WHERE user_id=$1`, actor, role); err != nil || tag.RowsAffected() != 1 {
+					t.Fatalf("assign %s: %v, %v", role, tag, err)
+				}
+			}
+			issued := func() pgx.Tx {
+				setRole("owner")
+				return issuerRoleTx{tx, setRole, test.role}
+			}
 			// The control: the grant itself is good, so only the role can refuse.
-			if _, err := requireAgentWriter(t.Context(), issued, session); err != nil {
+			if _, err := requireAgentWriter(t.Context(), issued(), session); err != nil {
 				t.Fatalf("grant of a %s: %v", test.role, err)
 			}
-			if _, err := requirePublisherOrAgent(t.Context(), issued, session, actor, uuid.Nil); err != nil {
+			if _, err := requirePublisherOrAgent(t.Context(), issued(), session, actor, uuid.Nil); err != nil {
 				t.Fatalf("delegated publisher issued by a %s: %v", test.role, err)
 			}
-			now, err := requireOwnerOrAgent(t.Context(), issued, session, actor, uuid.Nil)
+			now, err := requireOwnerOrAgent(t.Context(), issued(), session, actor, uuid.Nil)
 			if !errors.Is(err, test.want) || (err == nil) == now.IsZero() {
 				t.Fatalf("delegated Owner write issued by a %s = %v, %v; want %v", test.role, now, err, test.want)
 			}
-			// Without the Owner answer the grant itself is refused, as today.
+			// Check the live assignment without the simulated role change.
 			if _, err := requireOwnerOrAgent(t.Context(), tx, session, actor, uuid.Nil); !errors.Is(err, test.want) {
 				t.Fatalf("delegated Owner write by a live %s issuer = %v; want %v", test.role, err, test.want)
 			}

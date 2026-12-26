@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
-	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -14,14 +13,17 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 )
 
-// issuerRoleTx answers the grant check's issuer-role read as Owner, so a grant
-// whose issuer is not an Owner passes it: the state in which some other role may
-// issue a grant.
-type issuerRoleTx struct{ pgx.Tx }
+// issuerRoleTx restores the test role at the grant expiry check, after the
+// grant has resolved an Owner but before the separate acknowledgement check.
+type issuerRoleTx struct {
+	pgx.Tx
+	setRole func(string)
+	role    string
+}
 
 func (tx issuerRoleTx) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
-	if strings.HasPrefix(sql, `SELECT role FROM users WHERE id=$1 AND state='active' AND role IS NOT NULL`) {
-		sql = `SELECT 'owner'::text FROM users WHERE id=$1 AND state='active' FOR SHARE`
+	if sql == "SELECT clock_timestamp()" {
+		tx.setRole(tx.role)
 	}
 	return tx.Tx.QueryRow(ctx, sql, args...)
 }
@@ -62,12 +64,21 @@ func TestDelegatedMajorWithdrawalRequiresTheIssuersAcknowledgingRole(t *testing.
 				t.Fatal(err)
 			}
 			defer func() { _ = tx.Rollback(context.WithoutCancel(t.Context())) }()
-			issued := issuerRoleTx{tx}
+			setRole := func(role string) {
+				t.Helper()
+				if tag, err := tx.Exec(t.Context(), `UPDATE access_assignments SET role=$2 WHERE user_id=$1`, session.UserID, role); err != nil || tag.RowsAffected() != 1 {
+					t.Fatalf("assign %s: %v, %v", role, tag, err)
+				}
+			}
+			issued := func() pgx.Tx {
+				setRole("owner")
+				return issuerRoleTx{tx, setRole, test.role}
+			}
 			// The control: the grant itself is good, so only the role can refuse.
-			if err := auth.RequireAgentGrant(t.Context(), issued, session, authz.OperationsCreate, true); err != nil {
+			if err := auth.RequireAgentGrant(t.Context(), issued(), session, authz.OperationsCreate, true); err != nil {
 				t.Fatalf("grant of a %s: %v", test.role, err)
 			}
-			now, err := requireAgentWithdrawal(t.Context(), issued, session, uuid.MustParse(session.UserID))
+			now, err := requireAgentWithdrawal(t.Context(), issued(), session, uuid.MustParse(session.UserID))
 			if !errors.Is(err, test.want) || (err == nil) == now.IsZero() {
 				t.Fatalf("delegated withdrawal issued by a %s = %v, %v; want %v", test.role, now, err, test.want)
 			}

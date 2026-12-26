@@ -27,6 +27,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/statusfacts"
 	appschema "github.com/m7kni/brewmdm-control-plane/internal/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb/rolefixture"
 	"github.com/micromdm/nanomdm/mdm"
 	"github.com/micromdm/nanomdm/test/protocol"
 	"github.com/micromdm/plist"
@@ -477,7 +478,7 @@ func TestSignedStatusAndCheckOutRecheckLineageRetirementAfterWait(t *testing.T) 
 			// proxy. This does not call a live owner, enrollment or custody endpoint.
 			actor, receipt := uuid.New(), uuid.New()
 			key := sha256.Sum256([]byte(receipt.String()))
-			if _, err := retirer.Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, actor); err != nil {
+			if _, err := rolefixture.Create(ctx, retirer, rolefixture.RoleSpec{UserID: actor, Role: "owner"}); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := retirer.Exec(ctx, `INSERT INTO mdm_enrolment_retirement_receipts(id,idempotency_digest,actor_user_id,request_fingerprint,target_enrolment_id,device_channel_id,retired_at,enrolment_count,identity_count,lineage_count,parked_command_count) VALUES($1,$2,$3,$2,$4,$5,clock_timestamp(),1,1,1,0)`, receipt, key[:], actor, id, channel); err != nil {

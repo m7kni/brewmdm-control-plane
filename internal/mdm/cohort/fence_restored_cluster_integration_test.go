@@ -126,11 +126,24 @@ func TestRestoredBackupRefusesItsPreviewsAfterTheSignInUpgrade(t *testing.T) {
 		t.Fatal("missing local sign-in retirement migration")
 	}
 	ctx := t.Context()
-	_, saved, owner, request, _ := publicationFixtureOn(t, testdb.StartWithSchema(t, fingerprinttest.SnapshotSource(t, source, index)))
+	saved := testdb.StartWithSchema(t, fingerprinttest.SnapshotSource(t, source, index))
+	user := uuid.New()
+	// The snapshot predates both assignment storage and current_role_event_id.
+	if _, err := saved.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, user); err != nil {
+		t.Fatal(err)
+	}
+	priorOwner := signInCohortUser(t, saved, user, uuid.New())
+	_, _, _, request, _ := publicationFixtureOn(t, saved, priorOwner, func(issuance uuid.UUID) error {
+		_, err := saved.ApplicationPool().Exec(ctx, `INSERT INTO mdm_cohort_profile_roles(issuance_id,role,actor_user_id,session_id,annotated_at) VALUES($1,'server',$2,$3,clock_timestamp())`, issuance, user, priorOwner.ID)
+		return err
+	})
 	// Today's code cannot preview on the old schema, so an upgraded copy makes
 	// the preview and its row goes into the database that is backed up.
 	upgraded := saved.RestoredCopy(t)
 	fingerprinttest.Apply(ctx, t, upgraded, source)
+	// Use the same fresh session on both copies, independent of upgrade revocations.
+	sid := uuid.New()
+	owner := signInCohortUser(t, upgraded, user, sid)
 	previewer, err := NewService(upgraded.ApplicationPool())
 	if err != nil {
 		t.Fatal(err)
@@ -150,6 +163,7 @@ func TestRestoredBackupRefusesItsPreviewsAfterTheSignInUpgrade(t *testing.T) {
 
 	h := saved.RestoredCopy(t)
 	fingerprinttest.Apply(ctx, t, h, source)
+	owner = signInCohortUser(t, h, user, sid)
 	service, err := NewService(h.ApplicationPool())
 	if err != nil {
 		t.Fatal(err)

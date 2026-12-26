@@ -26,7 +26,8 @@ func TestProfileReconcilePreservesDelegatedReceiptAgentUse(t *testing.T) {
 		sql  string
 		args []any
 	}{
-		{`INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, []any{issuer}},
+		{`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, []any{issuer}},
 		{`INSERT INTO api_tokens(id,name,token_digest,created_by_user_id,created_at,expires_at) VALUES($1,'profile receipt fixture',$2,$3,clock_timestamp(),clock_timestamp()+interval '1 hour')`, []any{credentialRow, digest[:], issuer}},
 		{`INSERT INTO api_token_scopes(token_id,scope) VALUES($1,'agent:operations')`, []any{credentialRow}},
 		{`INSERT INTO api_token_audit_events(id,operation,actor_kind,actor_user_id,actor_token_id,subject_token_id,scopes,request_operation,occurred_at) VALUES($1,'use','api-token',$2,$3,$3,ARRAY['agent:operations'],'profile-upload',clock_timestamp())`, []any{use, issuer, credentialRow}},

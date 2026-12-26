@@ -154,8 +154,9 @@ func TestStandingProfileChecksAccessAtSave(t *testing.T) {
 			if reason == "disabled" {
 				f.disable(t, f.author)
 			} else {
+				f.author = layerSession(t, f.h, "operator")
 				owner := layerSession(t, f.h, "owner")
-				if _, err := f.h.ApplicationPool().Exec(t.Context(), `INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,now())`, f.author.UserID, owner.UserID); err != nil {
+				if _, err := f.h.ApplicationPool().Exec(t.Context(), `UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=now() WHERE user_id=$1`, f.author.UserID, owner.UserID); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -195,7 +196,7 @@ func TestStandingProfileRetryKeepsAssignment(t *testing.T) {
 				f.disable(t, b)
 			}
 			if mode == "out of scope" {
-				if _, err := pool.Exec(ctx, `INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,now())`, b.UserID, f.author.UserID); err != nil {
+				if _, err := pool.Exec(ctx, `UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=now() WHERE user_id=$1`, b.UserID, f.author.UserID); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -243,9 +244,10 @@ func TestStandingProfileChecksScopeAtWithdrawal(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	f := newStandingProfile(t)
+	f.author = layerSession(t, f.h, "operator")
 	saved := f.upload(t)
 	owner := layerSession(t, f.h, "owner")
-	if _, err := f.h.ApplicationPool().Exec(ctx, `INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,now())`, f.author.UserID, owner.UserID); err != nil {
+	if _, err := f.h.ApplicationPool().Exec(ctx, `UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=now() WHERE user_id=$1`, f.author.UserID, owner.UserID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.service.Remove(ctx, f.author, f.enrolment.String(), saved.ProfileIdentifier, "outside-scope-withdraw"); !errors.Is(err, profiles.ErrForbidden) {

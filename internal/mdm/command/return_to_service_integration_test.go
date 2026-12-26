@@ -283,7 +283,13 @@ func seedProfileQueue(ctx context.Context, t *testing.T, h *testdb.Harness, lega
 			t.Fatalf("queue fixture rows=%d err=%v", tag.RowsAffected(), err)
 		}
 	}
-	exec(`INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, actor)
+	if legacy {
+		// The 275 snapshot predates assignment storage and role evidence.
+		exec(`INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, actor)
+	} else {
+		exec(`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, actor)
+	}
 	exec(`INSERT INTO mdm_scep_identities(certificate_sha256,certificate_der,expires_at,device_channel_id) VALUES(sha256(convert_to($1,'UTF8')),convert_to($1,'UTF8'),clock_timestamp()+interval '1 day',$1)`, channel)
 	exec(`INSERT INTO mdm_profiles(id,profile_identifier,profile_uuid,raw_profile,raw_sha256,payload_types,source)
 		VALUES($1,'test.example.rts.wifi',$1,$2,sha256($2),ARRAY['com.apple.wifi.managed'],'raw_upload')`, profile, []byte("synthetic-rts-wifi-material"))

@@ -1258,7 +1258,7 @@ func TestProfileReplacementPreservesServedPredecessorWithoutOwnerGate(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := harness.ApplicationPool().Exec(ctx, `UPDATE users SET role='admin' WHERE id=$1`, session.UserID); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `UPDATE access_assignments SET role='admin' WHERE user_id=$1`, session.UserID); err != nil {
 		t.Fatal(err)
 	}
 	second, err := service.Upload(ctx, session, enrolment.String(), raw, "replace-final-pppc-payload")

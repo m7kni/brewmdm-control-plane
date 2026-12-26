@@ -15,6 +15,7 @@ import (
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/adebridge"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/declarative"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb/rolefixture"
 	"github.com/micromdm/nanomdm/mdm"
 )
 
@@ -54,7 +55,7 @@ func TestSignedPlatformAndGenerationEndpointFence(t *testing.T) {
 		t.Fatal(err)
 	}
 	endpoint, owner := uuid.New(), uuid.New()
-	if _, err := pool.Exec(ctx, `INSERT INTO users(id,role) VALUES($1,'owner')`, owner); err != nil {
+	if _, err := rolefixture.Create(ctx, pool, rolefixture.RoleSpec{UserID: owner, Role: "owner"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO managed_endpoints(id,name,endpoint_update_variant,status,created_at,enrollment_approving_owner_user_id,platform,homebrew_prefix) VALUES($1,'agent','test','active',clock_timestamp(),$2,'macos','/opt/homebrew')`, endpoint, owner); err != nil {
@@ -178,7 +179,7 @@ func TestSignedCheckOutWaitsForBusyEndpoint(t *testing.T) {
 	requireSignedStatus(ctx, t, signer, raceAuthenticate(channel), 200)
 	requireSignedStatus(ctx, t, signer, raceToken(t, channel, "A"), 200)
 	endpoint, owner := uuid.New(), uuid.New()
-	if _, err := pool.Exec(ctx, `INSERT INTO users(id,role) VALUES($1,'owner')`, owner); err != nil {
+	if _, err := rolefixture.Create(ctx, pool, rolefixture.RoleSpec{UserID: owner, Role: "owner"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO managed_endpoints(id,name,endpoint_update_variant,status,created_at,enrollment_approving_owner_user_id,platform,homebrew_prefix) VALUES($1,'agent','test','active',clock_timestamp(),$2,'macos','/opt/homebrew')`, endpoint, owner); err != nil {
@@ -249,7 +250,7 @@ func TestSignedCheckOutRetriesBusyChannel(t *testing.T) {
 	requireSignedStatus(ctx, t, signer, raceAuthenticate(channel), 200)
 	requireSignedStatus(ctx, t, signer, raceToken(t, channel, "A"), 200)
 	endpoint, owner := uuid.New(), uuid.New()
-	if _, err := pool.Exec(ctx, `INSERT INTO users(id,role) VALUES($1,'owner')`, owner); err != nil {
+	if _, err := rolefixture.Create(ctx, pool, rolefixture.RoleSpec{UserID: owner, Role: "owner"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO managed_endpoints(id,name,endpoint_update_variant,status,created_at,enrollment_approving_owner_user_id,platform,homebrew_prefix) VALUES($1,'agent','test','active',clock_timestamp(),$2,'macos','/opt/homebrew')`, endpoint, owner); err != nil {

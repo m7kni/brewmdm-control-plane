@@ -44,7 +44,17 @@ func TestQueuedProfileHandoffIsNotCheckinAuthority(t *testing.T) {
 			other, _, _ := f.device(t, "profile-unrelated")
 			channel := "profile-" + tc.name
 			current, cert, enrolment := f.device(t, channel)
-			plan := f.plan(t, enrolment, channel, cert, true)
+			var plan uuid.UUID
+			if tc.issued {
+				plan = f.plan(t, enrolment, channel, cert, true)
+			} else {
+				// The 275 snapshot predates assignment storage and role evidence.
+				actor := uuid.New()
+				if _, err := h.MigrationPool().Exec(f.ctx, `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, actor); err != nil {
+					t.Fatal(err)
+				}
+				plan = f.planForActor(t, enrolment, channel, cert, true, actor)
+			}
 			handoff := seedPendingProfileHandoff(t, f, plan, tc.expired, tc.stale, tc.issued)
 			before := profileHandoffSnapshot(t, f, handoff)
 			custody := f.custodySnapshot(t, plan)

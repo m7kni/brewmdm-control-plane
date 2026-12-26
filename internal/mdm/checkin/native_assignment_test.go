@@ -27,7 +27,7 @@ func TestSignedMacActivationBindsOnlyTheCurrentDirectoryIdentity(t *testing.T) {
 			signer := sha256.Sum256(f.cert.Raw)
 			exec(`INSERT INTO oidc_connections (issuer,client_id,client_secret_reference,client_secret_version_locator,token_endpoint_auth_method,redirect_uri,discovery_document_uri,discovery_document_digest,authorization_endpoint,token_endpoint,jwks_uri,config_revision,config_digest)
 VALUES ('https://issuer.example.test','client','secret://oidc/test','version/1','client_secret_basic','https://console.example.test/callback','https://issuer.example.test/discovery',sha256('d'),'https://issuer.example.test/authorize','https://issuer.example.test/token','https://issuer.example.test/jwks',1,sha256('c'))`)
-			exec(`INSERT INTO users(id,role,state) VALUES ($1,NULL,'active')`, user)
+			exec(`INSERT INTO users(id,state) VALUES($1,'active')`, user)
 			exec(`INSERT INTO oidc_identities(id,connection_id,issuer,subject,user_id) SELECT $1,id,issuer,'employee',$2 FROM oidc_connections`, identity, user)
 			exec(`INSERT INTO scim_identities(id,external_id,user_name,user_id,oidc_identity_id,oidc_issuer,oidc_subject,active,created_at,updated_at)
 VALUES(gen_random_uuid(),'employee','employee@example.test',$1,$2,'https://issuer.example.test','employee',true,clock_timestamp(),clock_timestamp())`, user, identity)
@@ -69,7 +69,7 @@ FROM mdm_issued_profile_identities WHERE certificate_sha256=$3`, user, identity,
 				t.Fatalf("employee devices: %#v err=%v", devices, err)
 			}
 			var once bool
-			if err := f.pool.QueryRow(f.ctx, `SELECT count(*)=1 AND bool_and(data->>'assignmentId'=$3 AND actor_user_id=$2) AND (SELECT role IS NULL FROM users WHERE id=$2)
+			if err := f.pool.QueryRow(f.ctx, `SELECT count(*)=1 AND bool_and(data->>'assignmentId'=$3 AND actor_user_id=$2) AND (SELECT NOT EXISTS(SELECT FROM access_assignments WHERE user_id=$2) FROM users WHERE id=$2)
 FROM audit_events WHERE event_type='mdm.directory-assignment.set' AND subject_id=$1`, target, user, current.ID).Scan(&once); err != nil || !once {
 				t.Fatalf("expected one assignment attributed to the roleless employee: %v", err)
 			}

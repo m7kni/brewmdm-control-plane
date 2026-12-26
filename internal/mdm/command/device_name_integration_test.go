@@ -20,7 +20,8 @@ func TestADEDeviceNameReconcilesObservedDrift(t *testing.T) {
 		query string
 		args  []any
 	}{
-		{`INSERT INTO users (id,role,state) VALUES ($1,'owner','active')`, []any{owner}},
+		{`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, []any{owner}},
 		{`INSERT INTO runtime_settings (key,value,revision,updated_by_user_id,updated_by_session_id,updated_at) VALUES ('mdm.ade.deviceNameTemplate',to_jsonb($1::text),1,$2,$3,clock_timestamp())`, []any{"Lab-{{SERIAL}}", owner, uuid.New()}},
 		{`UPDATE mdm_devices SET serial_number='TESTSERIAL' WHERE device_channel_id=$1`, []any{channel}},
 		{`UPDATE mdm_enrolments SET ade=true WHERE id=$1`, []any{id}},
