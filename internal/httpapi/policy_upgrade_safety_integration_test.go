@@ -126,7 +126,7 @@ func TestPolicyTermsAcceptUpgradeSafety(t *testing.T) {
 	publish(4, "not-required", strings.Replace(rule(`0`), "homebrew/core/hello", "homebrew/core/tree", 1), http.StatusBadRequest)
 	publish(4, "mixed-terms", rule(`0`)+`,"allowedTaps":[]`, http.StatusBadRequest)
 	publish(1, "null", rule(`null`), http.StatusOK) // replay after step-up, no second publication
-	exec(`UPDATE users SET role='admin' WHERE id=$1`, f.owner.UserID)
+	exec(`UPDATE access_assignments SET role='admin' WHERE user_id=$1`, f.owner.UserID)
 	refusal = publish(4, "admin", rule(`0`), http.StatusForbidden)
 	if strings.Contains(refusal.Body.String(), "step-up-required") {
 		t.Fatalf("an Admin was offered Owner step-up: %s", refusal.Body.String())
@@ -171,7 +171,7 @@ func TestPolicyTermsAcceptUpgradeSafety(t *testing.T) {
 	if err := f.h.ApplicationPool().QueryRow(f.ctx, `SELECT current_baseline_revision,(SELECT count(*) FROM operations),(SELECT count(*) FROM policy_upgrade_requirements) FROM policy_state`).Scan(&revision, &operations, &anchors); err != nil || revision != 4 || operations != 0 || anchors != 0 {
 		t.Fatalf("authoring produced revision=%d operations=%d anchors=%d err=%v", revision, operations, anchors, err)
 	}
-	exec(`UPDATE users SET role='owner' WHERE id=$1`, f.owner.UserID)
+	exec(`UPDATE access_assignments SET role='owner' WHERE user_id=$1`, f.owner.UserID)
 	if response := call(http.MethodPost, path, "clear-policy-tap-terms", terms(4, `[]`)); response.Code != http.StatusOK {
 		t.Fatalf("clear policy remotes: %d %s", response.Code, response.Body.String())
 	}

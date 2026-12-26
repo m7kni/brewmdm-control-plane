@@ -163,7 +163,7 @@ func TestFleetConfigHTTPBearerExportPlanAndReadOnlyState(t *testing.T) {
 	// The server-side current role, not the browser session projection, owns
 	// refusal.
 	for role, want := range map[string]int{"admin": 200, "operator": 403, "auditor": 403} {
-		if _, err = h.ApplicationPool().Exec(ctx, `UPDATE users SET role=$2 WHERE id=$1`, session.UserID, role); err != nil {
+		if _, err = h.ApplicationPool().Exec(ctx, `UPDATE access_assignments SET role=$2 WHERE user_id=$1`, session.UserID, role); err != nil {
 			t.Fatal(err)
 		}
 		r := send("export", "", body, func(r *http.Request) {
@@ -174,7 +174,7 @@ func TestFleetConfigHTTPBearerExportPlanAndReadOnlyState(t *testing.T) {
 			t.Fatalf("browser %s=%d %s", role, r.Code, r.Body.String())
 		}
 	}
-	if _, err = h.ApplicationPool().Exec(ctx, `UPDATE users SET role='owner' WHERE id=$1`, session.UserID); err != nil {
+	if _, err = h.ApplicationPool().Exec(ctx, `UPDATE access_assignments SET role='owner' WHERE user_id=$1`, session.UserID); err != nil {
 		t.Fatal(err)
 	}
 	// Real default 60/minute token window, including the first successful export

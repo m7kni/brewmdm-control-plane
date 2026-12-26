@@ -44,7 +44,8 @@ func TestFleetConfigProductionComposition(t *testing.T) {
 		}
 	}
 	user := uuid.New()
-	exec(`INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, user)
+	exec(`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, user)
 	type presentation struct {
 		id          uuid.UUID
 		credentials auth.SessionCredentials
@@ -256,10 +257,10 @@ func TestFleetConfigProductionComposition(t *testing.T) {
 			t.Run(route.path+"/"+tc.name, func(_ *testing.T) { assertStatus(send("POST", path, route.body, tc.p, tc.mutate), tc.status, tc.code) })
 		}
 		for _, role := range []string{"operator", "auditor"} {
-			exec(`UPDATE users SET role=$2 WHERE id=$1`, user, role)
+			exec(`UPDATE access_assignments SET role=$2 WHERE user_id=$1`, user, role)
 			assertStatus(send("POST", path, route.body, &owner, nil), 403, "forbidden")
 		}
-		exec(`UPDATE users SET role='owner' WHERE id=$1`, user)
+		exec(`UPDATE access_assignments SET role='owner' WHERE user_id=$1`, user)
 	}
 	const planPath = "/api/v1/fleet-config/plan"
 	configurationCounts := func() []int64 {

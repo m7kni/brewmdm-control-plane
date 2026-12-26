@@ -546,7 +546,8 @@ func productionOwnerEndpointLogStreamRouter(t *testing.T) (http.Handler, ownerEn
 	csrf := bytes.Repeat([]byte{0x22}, int(browserauth.BrowserAuthGeneralSessionCsrfTokenBytes))
 	tokenDigest := ownerEndpointLogSecretDigest("brewmdm.session-token/v1", token)
 	csrfDigest := ownerEndpointLogSecretDigest("brewmdm.session-csrf/v1", csrf)
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state,created_at) VALUES($1,'operator','active',clock_timestamp())`, userID); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES($1,'active',clock_timestamp()) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'operator',false FROM person`, userID); err != nil {
 		t.Fatalf("seed production browser user: %v", err)
 	}
 	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,created_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour')`, sessionID, userID, tokenDigest[:], csrfDigest[:]); err != nil {
@@ -554,7 +555,8 @@ func productionOwnerEndpointLogStreamRouter(t *testing.T) (http.Handler, ownerEn
 	}
 	testdb.SignIn(ctx, t, harness.ApplicationPool(), sessionID)
 	deviceID := uuid.NewString()
-	if _, err := harness.ApplicationPool().Exec(ctx, `WITH owner AS (INSERT INTO users(id,role,state) VALUES(gen_random_uuid(),'owner','active') RETURNING id)
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(state) VALUES('active') RETURNING id),
+owner AS (INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person RETURNING user_id AS id)
 INSERT INTO managed_endpoints(id,name,endpoint_update_variant,status,created_at,enrollment_approving_owner_user_id,platform,homebrew_prefix) SELECT $1,'production endpoint log test','test','active',clock_timestamp(),owner.id,'macos','/opt/homebrew' FROM owner`, deviceID); err != nil {
 		t.Fatalf("seed production endpoint: %v", err)
 	}

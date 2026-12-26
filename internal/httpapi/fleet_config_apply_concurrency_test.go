@@ -58,7 +58,7 @@ func TestFleetApplyAuthorityChangesAfterAdmission(t *testing.T) {
 			if change == "revocation" {
 				err = f.tokens.Revoke(f.ctx, f.owner, f.apply.Token.ID)
 			} else {
-				_, err = f.h.ApplicationPool().Exec(f.ctx, `UPDATE users SET role='operator' WHERE id=$1`, f.owner.UserID)
+				_, err = f.h.ApplicationPool().Exec(f.ctx, `UPDATE access_assignments SET role='operator' WHERE user_id=(SELECT id FROM users WHERE id=$1 FOR UPDATE)`, f.owner.UserID)
 			}
 			if err != nil {
 				t.Fatal(err)
@@ -106,7 +106,7 @@ func TestFleetApplyAuthoritySerializationIsRetryable(t *testing.T) {
 			case "token":
 				_, err = f.h.ApplicationPool().Exec(f.ctx, `UPDATE api_tokens SET last_used_at=clock_timestamp() WHERE id=$1`, f.apply.Token.ID)
 			default:
-				_, err = f.h.ApplicationPool().Exec(f.ctx, `UPDATE users SET role=role WHERE id=$1`, f.owner.UserID)
+				_, err = f.h.ApplicationPool().Exec(f.ctx, `SELECT id FROM users WHERE id=$1 FOR UPDATE`, f.owner.UserID)
 			}
 			if err != nil {
 				t.Fatal(err)

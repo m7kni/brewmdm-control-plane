@@ -227,7 +227,7 @@ func TestAdminDrivesPreprodAndProdFromOneRepository(t *testing.T) {
 		// Authority is the Admin's current role, not the token's history.
 		role := func(role authz.Role) {
 			t.Helper()
-			if _, err := pool.Exec(f.ctx, `UPDATE users SET role=$2 WHERE id=$1`, admin.UserID, string(role)); err != nil {
+			if _, err := pool.Exec(f.ctx, `UPDATE access_assignments SET role=$2 WHERE user_id=$1`, admin.UserID, string(role)); err != nil {
 				t.Fatal(err)
 			}
 		}

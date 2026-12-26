@@ -84,7 +84,7 @@ func TestS1cMountedPresetAuthorityAndFieldFiltering(t *testing.T) {
 		{"owner", 200, 200, true}, {"admin", 200, 200, true}, {"operator", 401, 403, false}, {"auditor", 200, 403, true},
 	} {
 		t.Run(tc.role, func(t *testing.T) {
-			if _, err := f.h.ApplicationPool().Exec(f.ctx, `UPDATE users SET role=$2 WHERE id=$1`, f.session.UserID, tc.role); err != nil {
+			if _, err := f.h.ApplicationPool().Exec(f.ctx, `UPDATE access_assignments SET role=$2 WHERE user_id=$1`, f.session.UserID, tc.role); err != nil {
 				t.Fatal(err)
 			}
 			projection := f.request(t, r, http.MethodGet, "/api/v1/session", "")

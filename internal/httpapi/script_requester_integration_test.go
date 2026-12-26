@@ -59,16 +59,34 @@ func (f *scriptRequesterFixture) request(t *testing.T, caller scriptCaller, scri
 	return reply.Requests[slices.IndexFunc(reply.Requests, func(item managedscript.RunRequest) bool { return item.DeviceID == macs[0].id })].ID
 }
 
-func (f *scriptRequesterFixture) role(t *testing.T, who scriptCaller, role authz.Role) {
+func (f *scriptRequesterFixture) role(t *testing.T, who scriptCaller, role authz.Role, groups ...string) {
 	t.Helper()
-	if err := f.roles.Mutate(t.Context(), f.admin.session, who.session.UserID, access.ChangeRole, role); err != nil {
+	ctx := t.Context()
+	tx, err := f.h.ApplicationPool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	current, err := access.ReadAssignments(ctx, tx, who.session.UserID)
+	if rollbackErr := tx.Rollback(ctx); rollbackErr != nil {
+		t.Fatal(rollbackErr)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	scope := access.Scope{Kind: "fleet"}
+	if groups != nil {
+		scope = access.Scope{Kind: "groups", DeviceGroupIDs: groups}
+	}
+	if _, err := f.roles.SetAssignments(ctx, f.admin.session, who.session.UserID, access.AssignmentSet{
+		ExpectedVersion: current.Version, Assignments: []access.RoleChoice{{Role: role, Scope: scope}},
+	}); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func (f *scriptRequesterFixture) disable(t *testing.T, who scriptCaller) {
 	t.Helper()
-	if err := f.roles.Mutate(t.Context(), f.admin.session, who.session.UserID, access.Disable, ""); err != nil {
+	if err := f.roles.ChangeLifecycle(t.Context(), f.admin.session, who.session.UserID, access.Disable); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -118,9 +136,7 @@ func TestRunNowEndsWithItsRequestersRight(t *testing.T) {
 		{"role changed", f.script, func() scriptCaller { return f.people.person(authz.Operator) }, func(t *testing.T, who scriptCaller) { f.role(t, who, authz.Auditor) }},
 		{"account disabled", f.script, func() scriptCaller { return f.people.person(authz.Operator) }, f.disable},
 		{"Mac left their scope", f.script, func() scriptCaller { return f.people.person(authz.Operator) }, func(t *testing.T, who scriptCaller) {
-			if err := f.roles.SetDeviceGroupScope(t.Context(), f.admin.session, who.session.UserID, []string{elsewhere}); err != nil {
-				t.Fatal(err)
-			}
+			f.role(t, who, authz.Operator, elsewhere)
 		}},
 		// An Admin's own approval ends with their right to approve.
 		{"may no longer approve", unapproved, func() scriptCaller { return f.people.person(authz.Admin) }, func(t *testing.T, who scriptCaller) { f.role(t, who, authz.Operator) }},

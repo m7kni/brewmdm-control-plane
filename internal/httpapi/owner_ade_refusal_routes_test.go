@@ -41,7 +41,8 @@ func TestOwnerADEMinimumRefusals(t *testing.T) {
 			t.Fatalf("fixture write did not affect one row: %v", err)
 		}
 	}
-	exec(t, `INSERT INTO users(id,role) VALUES($1,'operator')`, userID)
+	exec(t, `WITH person AS (INSERT INTO users(id) VALUES($1) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'operator',false FROM person`, userID)
 	var initialSeen, initialIdle time.Time
 	if err := pool.QueryRow(ctx, `INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at)
 VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp()-interval '1 minute',clock_timestamp()+interval '1 hour',clock_timestamp()+interval '2 hours')
@@ -238,15 +239,17 @@ RETURNING last_seen_at,idle_expires_at`, sessionID, userID, token[:], csrf[:]).S
 
 	// The preset Auditor retains FleetRead. A valid persisted custom role can
 	// omit it while keeping the same live general browser session.
-	exec(t, `UPDATE users SET role='auditor' WHERE id=$1`, userID)
+	exec(t, `UPDATE access_assignments SET role='auditor' WHERE user_id=$1`, userID)
 	assertJSON(t, get(router, func(r *http.Request) { r.Header.Del("Origin") }), want)
 	t.Run("general custom role without fleet authority", func(t *testing.T) {
 		roleID := uuid.New()
 		exec(t, `INSERT INTO custom_roles (id, name, revision, created_by_user_id, created_at, updated_by_user_id, updated_at)
 VALUES ($1, 'Refusal Test Role', 1, $2, clock_timestamp(), $2, clock_timestamp())`, roleID, userID)
 		exec(t, `INSERT INTO custom_role_capabilities (role_id, capability) VALUES ($1, $2)`, roleID, authz.CatalogueRequestsRead)
-		exec(t, `UPDATE users SET role='custom', custom_role_id=$2 WHERE id=$1`, userID, roleID)
-		t.Cleanup(func() { exec(t, `UPDATE users SET role='auditor', custom_role_id=NULL WHERE id=$1`, userID) })
+		exec(t, `UPDATE access_assignments SET role='custom', custom_role_id=$2 WHERE user_id=$1`, userID, roleID)
+		t.Cleanup(func() {
+			exec(t, `UPDATE access_assignments SET role='auditor', custom_role_id=NULL WHERE user_id=$1`, userID)
+		})
 		if _, err := sessions.AuthorizeSession(ctx, creds.SessionToken, creds.CSRFToken, authz.GeneralSession); err != nil {
 			t.Fatalf("live general custom-role session: %v", err)
 		}
