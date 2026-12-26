@@ -48,6 +48,39 @@ func NewManagedScript(fact ManagedScript) (Entry, error) {
 	return managedScriptEntry{fact}, nil
 }
 
+// ManagedScriptRunDecision links one queued manual script run request to its
+// approval basis (the approving managed_script_assignments.id, or null for a
+// fleet-wide scripts.manage one-off approval) and the requester's effective
+// assignment covering the target Mac. It carries no script body, parameter
+// values or output.
+type ManagedScriptRunDecision struct {
+	Actor      uuid.UUID
+	RequestID  uuid.UUID
+	Target     uuid.UUID
+	Assignment uuid.NullUUID
+	Approval   uuid.NullUUID
+	TokenUse   uuid.NullUUID
+	At         time.Time
+}
+
+// NewManagedScriptRunDecision builds the queue-time access.delivery.decision
+// audit entry paired with managed-script.run-requested.
+func NewManagedScriptRunDecision(fact ManagedScriptRunDecision) (Entry, error) {
+	if fact.Actor == uuid.Nil {
+		return nil, errors.New("invalid managed script run decision audit")
+	}
+	return NewAccessDeliveryDecision(AccessDeliveryDecisionFact{
+		Actor:      uuid.NullUUID{UUID: fact.Actor, Valid: true},
+		RequestID:  fact.RequestID,
+		Target:     fact.Target,
+		Assignment: fact.Assignment,
+		Approval:   fact.Approval,
+		TokenUse:   fact.TokenUse,
+		Reason:     AccessDeliveryAllowed,
+		At:         fact.At.UTC(),
+	})
+}
+
 func validManagedScript(f ManagedScript) bool {
 	if f.Actor == uuid.Nil || f.Script == uuid.Nil || !validAuditOccurredAt(f.At) ||
 		(f.Session == uuid.Nil) == (f.AgentCredential == uuid.Nil) || (f.AgentUse != uuid.Nil) != (f.AgentCredential != uuid.Nil) {

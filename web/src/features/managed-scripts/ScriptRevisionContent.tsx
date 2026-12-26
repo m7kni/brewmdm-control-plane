@@ -46,17 +46,27 @@ export function ScriptRevisionContent({
   readonly previousRevision?: ManagedScriptRevision
 }) {
   const [comparing, setComparing] = useState(false)
-  const showDiff = comparing && previousRevision !== undefined
+  const hasBody = revision.body !== undefined && revision.body !== ''
+  const canCompare =
+    previousRevision !== undefined &&
+    hasBody &&
+    previousRevision.body !== undefined &&
+    previousRevision.body !== ''
+  const showDiff = comparing && canCompare
   const settingChanges = useMemo(
     () =>
-      showDiff
+      showDiff && previousRevision !== undefined
         ? diffRevisionSettings(previousRevision, revision)
         : ([] as readonly RevisionSettingChange[]),
     [previousRevision, revision, showDiff],
   )
   const lineHunks = useMemo(
     () =>
-      showDiff ? diffScriptLines(previousRevision.body, revision.body) : [],
+      showDiff &&
+      previousRevision?.body !== undefined &&
+      revision.body !== undefined
+        ? diffScriptLines(previousRevision.body, revision.body)
+        : [],
     [previousRevision, revision.body, showDiff],
   )
 
@@ -68,7 +78,7 @@ export function ScriptRevisionContent({
         marginTop: 'var(--space-3)',
       }}
     >
-      {previousRevision === undefined ? null : (
+      {!canCompare ? null : (
         <div
           style={{
             display: 'flex',
@@ -200,21 +210,23 @@ export function ScriptRevisionContent({
               </ul>
             </div>
           ) : null}
-          <pre
-            style={{
-              margin: 0,
-              padding: 'var(--space-3)',
-              overflowX: 'auto',
-              borderRadius: 'var(--radius-md)',
-              background: 'var(--surface-inset)',
-              fontFamily: 'var(--font-mono)',
-              fontSize: 'var(--text-xs)',
-              whiteSpace: 'pre-wrap',
-              wordBreak: 'break-word',
-            }}
-          >
-            {revision.body}
-          </pre>
+          {hasBody ? (
+            <pre
+              style={{
+                margin: 0,
+                padding: 'var(--space-3)',
+                overflowX: 'auto',
+                borderRadius: 'var(--radius-md)',
+                background: 'var(--surface-inset)',
+                fontFamily: 'var(--font-mono)',
+                fontSize: 'var(--text-xs)',
+                whiteSpace: 'pre-wrap',
+                wordBreak: 'break-word',
+              }}
+            >
+              {revision.body}
+            </pre>
+          ) : null}
         </>
       )}
     </div>

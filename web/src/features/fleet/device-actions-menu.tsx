@@ -90,10 +90,10 @@ export function DeviceActionsMenu({
     !appleMDMDisabled &&
     (isOwner ||
       (platform === 'macos' && hasCapability('mdm.remote-operations')))
-  // The script library is fleet-wide, so a person limited to device groups
-  // cannot open it to choose a script.
   const canRunScript =
-    platform === 'macos' && hasCapability('scripts.run') && !deviceGroupScoped
+    platform === 'macos' &&
+    hasCapability('scripts.run') &&
+    (!deviceGroupScoped || hasCapability('fleet.read'))
   const showFleetChange = showMDMFleetChange || canRunScript
   const canDiscoverInventory =
     !appleMDMDisabled &&

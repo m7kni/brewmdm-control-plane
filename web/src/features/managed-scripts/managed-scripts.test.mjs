@@ -878,3 +878,44 @@ test('ScriptRevisionContent and ScriptAssignmentsEditor expose comparison and pr
   )
   assert.doesNotMatch(alreadyAssigned, /Load previous assignments/u)
 })
+
+test('scoped script runners omit script bodies and unrelated assignment text', () => {
+  const withoutBody = renderToStaticMarkup(
+    createElement(ScriptRevisionContent, {
+      revision: {
+        revision: 1,
+        createdAt: '2026-12-13T10:00:00Z',
+        interpreter: 'zsh',
+        executionContext: 'root',
+        parameters: [{ name: 'PARAM_MODE', value: 'check' }],
+        timeoutMilliseconds: 30_000,
+        outputBytesPerStream: 4096,
+      },
+    }),
+  )
+  assert.match(withoutBody, /PARAM_MODE/u)
+  assert.doesNotMatch(withoutBody, /<pre/u)
+
+  const scopedAssignments = renderToStaticMarkup(
+    createElement(
+      MemoryRouter,
+      null,
+      createElement(ScriptAssignmentsEditor, {
+        scriptId: '11111111-1111-4111-8111-111111111111',
+        archived: false,
+        canEdit: false,
+        scopedRunner: true,
+        approvedForRun: true,
+        libraryOnly: false,
+        runAs: 'root',
+        approvedRevision: 1,
+        assignments: [],
+        previousAssignments: [],
+        client: { setAssignments: async () => ({ assignments: [] }) },
+        onSaved: () => {},
+      }),
+    ),
+  )
+  assert.match(scopedAssignments, /approved for Run now on Macs in your scope/u)
+  assert.doesNotMatch(scopedAssignments, /Review assignments/u)
+})

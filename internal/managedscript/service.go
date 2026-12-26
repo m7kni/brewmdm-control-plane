@@ -173,22 +173,28 @@ func closeUnapprovedRuns(ctx context.Context, tx pgx.Tx, script uuid.UUID, now t
 }
 
 // hasAsked reports whether the caller already has a row in an open run, made in the
-// same way: in person, or with the same credential. A row from before a change of
-// role does not count, because it may have relied on someone else's approval.
-func hasAsked(ctx context.Context, tx pgx.Tx, who actor, script, device uuid.UUID, revision int64, expires time.Time) (bool, error) {
+// same way: in person, or with the same credential, and returns that row's ID.
+// A row from before a change of role does not count, because it may have relied
+// on someone else's approval.
+func hasAsked(ctx context.Context, tx pgx.Tx, who actor, script, device uuid.UUID, revision int64, expires time.Time) (uuid.UUID, bool, error) {
 	var credential uuid.NullUUID
 	if who.agent != nil {
 		credential = uuid.NullUUID{UUID: who.agent.TokenID, Valid: true}
 	}
-	var asked bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM managed_script_run_requests q
+	var existing uuid.UUID
+	err := tx.QueryRow(ctx, `SELECT q.id FROM managed_script_run_requests q
 		WHERE q.device_id=$1 AND q.script_id=$2 AND q.script_revision=$3 AND q.origin='run-now' AND q.expires_at=$4 AND q.completed_at IS NULL AND q.requested_by_user_id=$5
 		AND (SELECT actor_token_id FROM api_token_audit_events WHERE id=`+requestAgentUse+`) IS NOT DISTINCT FROM $6::uuid
-		AND NOT EXISTS (SELECT 1 FROM audit_events e WHERE e.subject_id=$5 AND e.event_type IN ('user.role.changed','scim.user.role-changed') AND e.occurred_at>=q.requested_at))`,
-		device, script, revision, expires, who.user, credential).Scan(&asked); err != nil {
-		return false, ErrUnavailable
+		AND NOT EXISTS (SELECT 1 FROM audit_events e WHERE e.subject_id=$5 AND e.event_type IN ('user.role.changed','scim.user.role-changed') AND e.occurred_at>=q.requested_at)
+		ORDER BY q.requested_at, q.id LIMIT 1`,
+		device, script, revision, expires, who.user, credential).Scan(&existing)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, false, nil
 	}
-	return asked, nil
+	if err != nil {
+		return uuid.Nil, false, ErrUnavailable
+	}
+	return existing, true, nil
 }
 
 func (a actor) fact(event audit.FoundationEventName, script uuid.UUID, at time.Time) audit.ManagedScript {
@@ -552,9 +558,36 @@ func (s *Service) RunNow(ctx context.Context, session auth.Session, scriptID str
 		for i, device := range devices {
 			targets[i] = devicescope.Target{Kind: devicescope.TargetEndpoint, ID: device}
 		}
-		who, err := authorize(ctx, tx, session, now, authz.ScriptsRun, targets...)
+		if session.AgentGrant != nil && session.ID != "" {
+			return ErrForbidden
+		}
+		resolved, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.ScriptsRun, auth.LockShare)
+		if errors.Is(err, auth.ErrSessionUnavailable) {
+			return ErrForbidden
+		}
 		if err != nil {
-			return err
+			return ErrUnavailable
+		}
+		var who actor
+		if session.AgentGrant != nil {
+			who = actor{user: resolved.Principal.UserID, agent: session.AgentGrant}
+		} else {
+			sid, sidErr := canonicalid.Read(session.ID)
+			if sidErr != nil {
+				return ErrForbidden
+			}
+			who = actor{user: resolved.Principal.UserID, session: sid}
+		}
+		decision, err := auth.Decide(ctx, tx, resolved, auth.OperationFor("managedscript.run-now", authz.FleetRead, authz.ScriptsRun), targets...)
+		if err != nil {
+			return ErrUnavailable
+		}
+		if decision.Result != auth.Permit {
+			return ErrForbidden
+		}
+		assignmentByDevice := make(map[uuid.UUID]uuid.NullUUID, len(decision.Evidence))
+		for _, ev := range decision.Evidence {
+			assignmentByDevice[ev.Target.ID] = ev.Assignment
 		}
 		var revision int64
 		if err := tx.QueryRow(ctx, `SELECT latest_revision FROM managed_scripts WHERE id=$1 AND archived_at IS NULL FOR SHARE`, id).Scan(&revision); err != nil {
@@ -566,18 +599,28 @@ func (s *Service) RunNow(ctx context.Context, session auth.Session, scriptID str
 		if err := validateDeliveryTarget(ctx, tx, id, revision, approvedRevision); err != nil {
 			return err
 		}
-		manages, err := managesScripts(ctx, tx, who.user)
-		if err != nil {
-			return err
-		}
-		if !manages {
-			approved, err := revisionApproved(ctx, tx, id, revision)
+		// Resolve approval for the immutable revision separately from target
+		// coverage. Any live assignment naming this exact revision approves it;
+		// without one, only a fleet-wide scripts.manage holder may grant a
+		// one-off approval for this request alone.
+		var approvalID uuid.NullUUID
+		var approvingAssignment uuid.UUID
+		err = tx.QueryRow(ctx, `SELECT a.id FROM managed_script_assignments a
+			WHERE a.script_id=$1 AND a.removed_at IS NULL AND a.approved_revision=$2
+			ORDER BY a.id LIMIT 1 FOR SHARE`, id, revision).Scan(&approvingAssignment)
+		switch {
+		case err == nil:
+			approvalID = uuid.NullUUID{UUID: approvingAssignment, Valid: true}
+		case errors.Is(err, pgx.ErrNoRows):
+			manageDecision, err := auth.Decide(ctx, tx, resolved, auth.OperationFor("managedscript.run-now.manage", authz.FleetRead, authz.ScriptsRun, authz.ScriptsManage))
 			if err != nil {
-				return err
+				return ErrUnavailable
 			}
-			if !approved {
+			if manageDecision.Result != auth.Permit {
 				return ErrForbidden
 			}
+		default:
+			return ErrUnavailable
 		}
 		var active, unable int
 		// The lock orders this against each Mac's fetch and report, which take the
@@ -609,17 +652,18 @@ func (s *Service) RunNow(ctx context.Context, session auth.Session, scriptID str
 			agentUse = uuid.NullUUID{UUID: who.agent.UseID, Valid: true}
 		}
 		expires := now.Add(time.Duration(limits.RunNowWindowSeconds) * time.Second)
+		auditEntries := make([]audit.Entry, 0, len(devices)+1)
 		for _, device := range devices {
 			var request RunRequest
 			var requestID uuid.UUID
 			err := tx.QueryRow(ctx, `SELECT id, script_revision, expires_at FROM managed_script_run_requests WHERE device_id=$1 AND script_id=$2 AND origin='run-now' AND completed_at IS NULL AND expires_at > $3 AND script_revision=$4 ORDER BY requested_at,id LIMIT 1`,
 				device, id, now.Add(requestLead()), revision).Scan(&requestID, &request.ScriptRevision, &request.ExpiresAt)
-			row, asked := uuid.New(), false
+			row, existingRow, asked := uuid.New(), uuid.Nil, false
 			if errors.Is(err, pgx.ErrNoRows) {
 				requestID, request.ScriptRevision, request.ExpiresAt = row, revision, expires
 			} else if err != nil {
 				return ErrUnavailable
-			} else if asked, err = hasAsked(ctx, tx, who, id, device, revision, request.ExpiresAt); err != nil {
+			} else if existingRow, asked, err = hasAsked(ctx, tx, who, id, device, revision, request.ExpiresAt); err != nil {
 				return err
 			}
 			if err == nil {
@@ -628,12 +672,30 @@ func (s *Service) RunNow(ctx context.Context, session auth.Session, scriptID str
 					return err
 				}
 			}
+			auditRequestID := row
 			if !asked {
 				if _, err := tx.Exec(ctx, `INSERT INTO managed_script_run_requests(id,script_id,script_revision,device_id,origin,requested_by_user_id,requested_at,expires_at,agent_use_id) VALUES($1,$2,$3,$4,'run-now',$5,$6,$7,$8)`,
 					row, id, revision, device, who.user, now, request.ExpiresAt, agentUse); err != nil {
 					return ErrUnavailable
 				}
+			} else if existingRow != uuid.Nil {
+				auditRequestID = existingRow
+			} else {
+				auditRequestID = requestID
 			}
+			decisionEntry, err := audit.NewManagedScriptRunDecision(audit.ManagedScriptRunDecision{
+				Actor:      who.user,
+				RequestID:  auditRequestID,
+				Target:     device,
+				Assignment: assignmentByDevice[device],
+				Approval:   approvalID,
+				TokenUse:   agentUse,
+				At:         now,
+			})
+			if err != nil {
+				return ErrUnavailable
+			}
+			auditEntries = append(auditEntries, decisionEntry)
 			request.ID, request.DeviceID = requestID.String(), device.String()
 			requests = append(requests, request)
 		}
@@ -652,6 +714,9 @@ func (s *Service) RunNow(ctx context.Context, session auth.Session, scriptID str
 		fact.Revision, fact.DeviceCount = revision, len(devices)
 		if err := appendAudit(ctx, tx, fact); err != nil {
 			return err
+		}
+		if len(auditEntries) > 0 && audit.NewPostgresAppender().AppendSet(ctx, tx, auditEntries) != nil {
+			return ErrUnavailable
 		}
 		if err := auth.RecordAgentResource(ctx, tx, id.String()); err != nil {
 			return ErrUnavailable

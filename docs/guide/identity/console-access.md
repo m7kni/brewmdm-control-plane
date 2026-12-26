@@ -122,6 +122,13 @@ request instead. Work already released to a device keeps its receipt and runs to
 completion, while a standing assignment follows its current published group
 membership.
 
+Scoped script runners (`scripts.run` with `fleet.read`) can open
+**Library > Scripts** to see live approved revisions and run them on eligible
+Macs inside their assigned groups, even when the approving assignment targets a
+different group. List, detail, history and direct links omit drafts, script
+bodies, unrelated assignments, unrelated group names and other devices' output.
+Scheduled script runs and automatic retries stay tied to their assigned groups.
+
 In **Signed packages**, Owners, Admins and fleet-wide Operators can install any
 approved catalogue package on a Mac without a standing assignment or offer. A
 group-limited person sees only approved packages assigned or offered to at least

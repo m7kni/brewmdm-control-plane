@@ -1306,7 +1306,7 @@ export function DevicesBulkBar({
       {allowedSelection &&
       platform === 'macos' &&
       hasCapability('scripts.run') &&
-      !deviceGroupScoped ? (
+      (!deviceGroupScoped || hasCapability('fleet.read')) ? (
         <BulkRunScriptAction
           rows={rows}
           client={scriptsClient}

@@ -1372,6 +1372,7 @@ test('a device-group scoped session hides fleet-wide sections, tabs, settings an
 
   const richCapabilities = [
     'fleet.read',
+    'scripts.run',
     'device-groups.read',
     'operations.read',
     'policy.read',
@@ -1474,6 +1475,24 @@ test('a device-group scoped session hides fleet-wide sections, tabs, settings an
     delete globalThis.window
   }
   assert.match(scopedShell, /href="\/devices"/u)
+  assert.match(scopedShell, /href="\/library\/signed-packages"/u)
+  const libraryTabs = renderInRouter(
+    createElement(
+      CapabilityProvider,
+      {
+        role: 'operator',
+        ownerAuthority: false,
+        deviceGroupScoped: true,
+        sessionIdentity: {},
+        capabilities: richCapabilities,
+      },
+      createElement(SectionTabs),
+    ),
+    '/library/signed-packages',
+  )
+  assert.match(libraryTabs, /href="\/library\/scripts"/u)
+  assert.match(libraryTabs, /href="\/library\/signed-packages"/u)
+  assert.doesNotMatch(libraryTabs, /href="\/library"/u)
   assert.match(scopedShell, /href="\/activity"/u)
   assert.match(ownerShell, /href="\/activity"/u)
   assert.doesNotMatch(scopedShell, /href="\/activity\/audit-export"/u)

@@ -102,11 +102,12 @@ func ParameterSources() []string {
 	return []string{SourceDeviceName, SourceSerialNumber, SourceUserEmail}
 }
 
-// Draft is the content of one revision.
+// Draft is the content of one revision. Body is omitted in detail responses
+// served to group-limited script runners.
 type Draft struct {
 	Interpreter          string      `json:"interpreter"`
 	ExecutionContext     string      `json:"executionContext"`
-	Body                 string      `json:"body"`
+	Body                 string      `json:"body,omitempty"`
 	Parameters           []Parameter `json:"parameters"`
 	TimeoutMilliseconds  int         `json:"timeoutMilliseconds"`
 	OutputBytesPerStream int         `json:"outputBytesPerStream"`
