@@ -42,9 +42,12 @@ type Pending struct {
 	// FleetCapability is an independent fleet-wide prerequisite, such as
 	// changing a software source as part of an otherwise targeted install.
 	FleetCapability authz.Capability
-	Target          devicescope.Target
-	ExpiresAt       time.Time
-	SystemPurpose   string
+	// LockRequesterForUpdate takes a nested writer's required lock strength
+	// at the normal requester lock position.
+	LockRequesterForUpdate bool
+	Target                 devicescope.Target
+	ExpiresAt              time.Time
+	SystemPurpose          string
 }
 
 // Delivery is the decision returned by CheckDelivery, including the closed
@@ -62,7 +65,7 @@ type DeliveryProductCheck func(ctx context.Context, tx pgx.Tx, actor Actor, deci
 
 // CheckDelivery rechecks authority, credential use, expiry and current
 // published group membership inside an entry savepoint using non-blocking locks
-// (FOR SHARE NOWAIT), bounded to the earlier of deadline and 100 ms from entry.
+// (NOWAIT), bounded to the earlier of deadline and 100 ms from entry.
 //
 // On lock contention (SQLSTATE 55P03) it rolls back the entry savepoint and
 // retries at most once after 10 to 50 ms jitter if time remains. On exhaustion,
@@ -231,8 +234,13 @@ func checkDeliveryAttempt(ctx context.Context, tx pgx.Tx, p Pending, deadline ti
 		var customRoleID uuid.NullUUID
 		var state string
 		var removed bool
-		err := sp.QueryRow(ctx, `SELECT role, custom_role_id, state, removed_at IS NOT NULL FROM users WHERE id=$1 FOR SHARE NOWAIT`, p.UserID).Scan(
-			&rawRole, &customRoleID, &state, &removed)
+		var user pgx.Row
+		if p.LockRequesterForUpdate {
+			user = sp.QueryRow(ctx, `SELECT role, custom_role_id, state, removed_at IS NOT NULL FROM users WHERE id=$1 FOR UPDATE NOWAIT`, p.UserID)
+		} else {
+			user = sp.QueryRow(ctx, `SELECT role, custom_role_id, state, removed_at IS NOT NULL FROM users WHERE id=$1 FOR SHARE NOWAIT`, p.UserID)
+		}
+		err := user.Scan(&rawRole, &customRoleID, &state, &removed)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return commitDecision(Delivery{
 				Result:   Close,

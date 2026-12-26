@@ -63,7 +63,7 @@ func (service *Service) Read(ctx context.Context, session auth.Session, schedule
 		if err != nil {
 			return ErrUnavailable
 		}
-		result, err = loadSchedule(ctx, tx, id)
+		result, err = loadScheduleWithSkips(ctx, tx, id, targetplatform.VisibleGroupSkips(accessActor.Principal.UserID, qualified))
 		if err != nil {
 			return err
 		}
@@ -343,9 +343,10 @@ SELECT schedule.id,schedule.creator_user_id,schedule.command_kind,schedule.packa
 	if rows.Err() != nil {
 		return nil, ErrUnavailable
 	}
+	skips := targetplatform.VisibleGroupSkips(userID, qualified)
 	for index := range items {
 		if group := items[index].Group; group != nil {
-			if group.Skipped, err = targetplatform.SkippedInGroup(ctx, tx, group.GroupID, group.Revision); err != nil {
+			if group.Skipped, err = skips(ctx, tx, group.GroupID, group.Revision); err != nil {
 				return nil, ErrUnavailable
 			}
 		}

@@ -70,7 +70,8 @@ func (service *Store) Read(ctx context.Context, input ReadInput) (OperationView,
 			return err
 		}
 		if result.Group != nil {
-			if result.Group.Skipped, err = targetplatform.SkippedInGroup(ctx, tx, result.Group.GroupID, result.Group.Revision); err != nil {
+			skips := targetplatform.VisibleGroupSkips(accessActor.Principal.UserID, qualified)
+			if result.Group.Skipped, err = skips(ctx, tx, result.Group.GroupID, result.Group.Revision); err != nil {
 				return ErrUnavailable
 			}
 		}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -31,12 +32,30 @@ func DropLinux(ctx context.Context, tx pgx.Tx, targets []string) ([]string, erro
 	return kept, nil
 }
 
-// SkippedInGroup names the Linux members of one group revision. The revision's
-// membership does not change, so a later read gives the same answer.
+// GroupSkips reads the skipped endpoints to include with group provenance.
+type GroupSkips func(context.Context, pgx.Tx, string, uint64) ([]Skipped, error)
+
+const skippedMembers = `SELECT member.endpoint_id::text FROM device_group_memberships AS member
+	JOIN managed_endpoints AS endpoint ON endpoint.id=member.endpoint_id AND endpoint.platform='linux'
+	WHERE member.group_id=$1 AND member.revision=$2`
+
+// VisibleGroupSkips intersects the original revision with the caller's current
+// endpoint access, including access through other qualifying groups.
+func VisibleGroupSkips(userID uuid.UUID, qualified []uuid.UUID) GroupSkips {
+	return func(ctx context.Context, tx pgx.Tx, groupID string, revision uint64) ([]Skipped, error) {
+		return platformSkips(queryIDs(ctx, tx, skippedMembers+`
+			AND public.access_endpoint($3::uuid,$4::uuid[],false,NULL::uuid[],member.endpoint_id)
+			ORDER BY member.endpoint_id`, groupID, revision, userID, qualified))
+	}
+}
+
+// SkippedInGroup names all Linux members of the revision. Use VisibleGroupSkips
+// for a caller who may not have access to every historical member.
 func SkippedInGroup(ctx context.Context, tx pgx.Tx, groupID string, revision uint64) ([]Skipped, error) {
-	linux, err := queryIDs(ctx, tx, `SELECT member.endpoint_id::text FROM device_group_memberships AS member
-		JOIN managed_endpoints AS endpoint ON endpoint.id=member.endpoint_id AND endpoint.platform='linux'
-		WHERE member.group_id=$1 AND member.revision=$2 ORDER BY member.endpoint_id`, groupID, revision)
+	return platformSkips(queryIDs(ctx, tx, skippedMembers+` ORDER BY member.endpoint_id`, groupID, revision))
+}
+
+func platformSkips(linux []string, err error) ([]Skipped, error) {
 	if err != nil {
 		return nil, err
 	}
