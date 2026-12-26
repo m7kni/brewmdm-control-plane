@@ -1905,7 +1905,12 @@ test('scoped office operator opens Library > Scripts, sees approved revision wit
   await expect(dialog).toContainText('Office Mac')
   await expect(dialog).not.toContainText('Lab Mac')
 
-  await dialog.getByText('Office Mac', { exact: true }).click()
+  const office = dialog.getByRole('checkbox', {
+    name: 'Select Office Mac',
+    exact: true,
+  })
+  await office.check()
+  await expect(office).toBeChecked()
   const sent = page.waitForRequest(
     (request) =>
       request.method() === 'POST' &&
