@@ -214,55 +214,111 @@ func sameTimePtr(a, b *time.Time) bool {
 	return a.Equal(*b)
 }
 
-type encodedDevice struct {
-	device    ade.Device
-	raw       []byte
-	effective time.Time
-	deleted   bool
+// Bound the arrays sent in one statement, independently of Apple page sizes.
+const deviceBatchSize = 1000
+
+type deviceBatch struct {
+	serials                                  []string
+	deleted                                  []bool
+	profiles, statuses                       []*string
+	opSerials, opTypes, opDates, opDocuments []string
+	waves                                    []projectionWave
 }
 
-func encodeDevices(dst []encodedDevice, devices []ade.Device, until time.Time) ([]encodedDevice, error) {
-	for _, d := range devices {
-		raw, err := json.Marshal(d)
-		if err != nil {
-			return nil, ErrUnavailable
+type projectionWave struct {
+	serials, documents []string
+	seconds            []int64
+	nanos              []int
+	deleted            []bool
+}
+
+func encodeDevices(pages []syncPage) ([]deviceBatch, error) {
+	type operation struct{ serial, kind, date string }
+	operations := make(map[operation]int)
+	occurrences := make(map[string]int)
+	var batches []deviceBatch
+	var b *deviceBatch
+	for _, page := range pages {
+		for _, d := range page.devices {
+			if b == nil || len(b.serials) == deviceBatchSize {
+				batches = append(batches, deviceBatch{})
+				b = &batches[len(batches)-1]
+				clear(operations)
+				clear(occurrences)
+			}
+			raw, err := json.Marshal(d)
+			if err != nil {
+				return nil, ErrUnavailable
+			}
+			document := string(raw)
+			effective, deleted := page.until, false
+			if d.OpType != nil && d.OpDate != nil {
+				effective, deleted = *d.OpDate, *d.OpType == "deleted"
+				// Keep the last document per exact UTC instant. Across batches
+				// the database upsert performs the same replacement.
+				key := operation{d.SerialNumber, string(*d.OpType), effective.UTC().Format(time.RFC3339Nano)}
+				if i, ok := operations[key]; ok {
+					b.opDocuments[i] = document
+				} else {
+					operations[key] = len(b.opDocuments)
+					b.opSerials = append(b.opSerials, key.serial)
+					b.opTypes = append(b.opTypes, key.kind)
+					b.opDates = append(b.opDates, key.date)
+					b.opDocuments = append(b.opDocuments, document)
+				}
+			}
+			b.serials = append(b.serials, d.SerialNumber)
+			b.deleted = append(b.deleted, deleted)
+			b.profiles = append(b.profiles, d.ProfileUUID)
+			b.statuses = append(b.statuses, (*string)(d.ProfileStatus))
+
+			// PostgreSQL cannot update a conflict target twice in one statement.
+			// Apply the nth appearance of each serial in the nth wave, so even
+			// equal-time corrections count as separate readback writes.
+			n := occurrences[d.SerialNumber]
+			occurrences[d.SerialNumber]++
+			if n == len(b.waves) {
+				b.waves = append(b.waves, projectionWave{})
+			}
+			w := &b.waves[n]
+			w.serials = append(w.serials, d.SerialNumber)
+			w.documents = append(w.documents, document)
+			w.seconds = append(w.seconds, effective.Unix())
+			w.nanos = append(w.nanos, effective.Nanosecond())
+			w.deleted = append(w.deleted, deleted)
 		}
-		effective := until
-		deleted := false
-		if d.OpType != nil && d.OpDate != nil {
-			effective = *d.OpDate
-			deleted = *d.OpType == "deleted"
-		}
-		dst = append(dst, encodedDevice{
-			device:    d,
-			raw:       raw,
-			effective: effective,
-			deleted:   deleted,
-		})
 	}
-	return dst, nil
+	return batches, nil
 }
 
-func applyEncodedDevices(ctx context.Context, tx pgx.Tx, serverID, receiptID string, devices []encodedDevice) (int64, error) {
+func applyEncodedDevices(ctx context.Context, tx pgx.Tx, serverID, receiptID string, batches []deviceBatch) (int64, error) {
 	var readbackRows int64
-	for _, d := range devices {
-		if d.device.OpType != nil && d.device.OpDate != nil {
-			// The duplicate operation identity is exact UTC nanoseconds. The later
-			// appearance replaces its document, including across pages and sync runs.
-			if _, err := tx.Exec(ctx, `INSERT INTO mdm_ade_device_operations(server_id,serial_number,op_type,op_date,document) VALUES($1,$2,$3,$4,$5) ON CONFLICT(server_id,serial_number,op_type,op_date) DO UPDATE SET document=EXCLUDED.document`, serverID, d.device.SerialNumber, string(*d.device.OpType), d.effective.UTC().Format(time.RFC3339Nano), d.raw); err != nil {
+	for _, b := range batches {
+		if len(b.opSerials) > 0 {
+			if _, err := tx.Exec(ctx, `INSERT INTO mdm_ade_device_operations(server_id,serial_number,op_type,op_date,document)
+ SELECT $1,serial,kind,op_date,doc::jsonb FROM unnest($2::text[],$3::text[],$4::text[],$5::text[]) AS ops(serial,kind,op_date,doc)
+ ON CONFLICT(server_id,serial_number,op_type,op_date) DO UPDATE SET document=EXCLUDED.document`, serverID, b.opSerials, b.opTypes, b.opDates, b.opDocuments); err != nil {
 				return 0, ErrUnavailable
 			}
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO mdm_ade_bridge_observations(receipt_id,serial_number,deleted,profile_uuid,profile_status) VALUES($1,$2,$3,$4,$5)`, receiptID, d.device.SerialNumber, d.deleted, d.device.ProfileUUID, d.device.ProfileStatus); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO mdm_ade_bridge_observations(receipt_id,serial_number,deleted,profile_uuid,profile_status)
+ SELECT $1::uuid,* FROM unnest($2::text[],$3::boolean[],$4::text[],$5::text[])`, receiptID, b.serials, b.deleted, b.profiles, b.statuses); err != nil {
 			return 0, ErrUnavailable
 		}
-		// Chronology, not page order, chooses the serial projection. Equal dates
-		// intentionally accept the latest appearance (including a corrected repeat).
-		tag, err := tx.Exec(ctx, `WITH applied AS (INSERT INTO mdm_ade_devices(server_id,serial_number,document,effective_second,effective_nanosecond,deleted) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(server_id,serial_number) DO UPDATE SET document=EXCLUDED.document,effective_second=EXCLUDED.effective_second,effective_nanosecond=EXCLUDED.effective_nanosecond,deleted=EXCLUDED.deleted WHERE (EXCLUDED.effective_second,EXCLUDED.effective_nanosecond)>=(mdm_ade_devices.effective_second,mdm_ade_devices.effective_nanosecond) RETURNING server_id,serial_number) INSERT INTO mdm_ade_bridge_readbacks(server_id,serial_number,receipt_id) SELECT server_id,serial_number,$7::uuid FROM applied ON CONFLICT(server_id,serial_number) DO UPDATE SET receipt_id=EXCLUDED.receipt_id`, serverID, d.device.SerialNumber, d.raw, d.effective.Unix(), d.effective.Nanosecond(), d.deleted, receiptID)
-		if err != nil {
-			return 0, ErrUnavailable
+		for _, w := range b.waves {
+			tag, err := tx.Exec(ctx, `WITH applied AS (
+ INSERT INTO mdm_ade_devices(server_id,serial_number,document,effective_second,effective_nanosecond,deleted)
+ SELECT $1,serial,doc::jsonb,secs,nanos,deleted FROM unnest($2::text[],$3::text[],$4::bigint[],$5::integer[],$6::boolean[]) AS devices(serial,doc,secs,nanos,deleted)
+ ON CONFLICT(server_id,serial_number) DO UPDATE SET document=EXCLUDED.document,effective_second=EXCLUDED.effective_second,effective_nanosecond=EXCLUDED.effective_nanosecond,deleted=EXCLUDED.deleted
+ WHERE (EXCLUDED.effective_second,EXCLUDED.effective_nanosecond)>=(mdm_ade_devices.effective_second,mdm_ade_devices.effective_nanosecond)
+ RETURNING server_id,serial_number)
+ INSERT INTO mdm_ade_bridge_readbacks(server_id,serial_number,receipt_id) SELECT server_id,serial_number,$7::uuid FROM applied
+ ON CONFLICT(server_id,serial_number) DO UPDATE SET receipt_id=EXCLUDED.receipt_id`, serverID, w.serials, w.documents, w.seconds, w.nanos, w.deleted, receiptID)
+			if err != nil {
+				return 0, ErrUnavailable
+			}
+			readbackRows += tag.RowsAffected()
 		}
-		readbackRows += tag.RowsAffected()
 	}
 	return readbackRows, nil
 }
@@ -282,17 +338,9 @@ func (s *PostgresStore) commitSync(ctx context.Context, state preparedSync, full
 			return 0, ErrInvalid
 		}
 	}
-	totalDevices := 0
-	for _, page := range pages {
-		totalDevices += len(page.devices)
-	}
-	encoded := make([]encodedDevice, 0, totalDevices)
-	var err error
-	for _, page := range pages {
-		encoded, err = encodeDevices(encoded, page.devices, page.until)
-		if err != nil {
-			return 0, err
-		}
+	encoded, err := encodeDevices(pages)
+	if err != nil {
+		return 0, err
 	}
 	tx, err := s.begin(ctx)
 	if err != nil {
@@ -382,7 +430,7 @@ func (s *postgresSync) Reset(ctx context.Context) error {
 	return nil
 }
 func (s *postgresSync) Apply(ctx context.Context, devices []ade.Device, until time.Time) error {
-	encoded, err := encodeDevices(make([]encodedDevice, 0, len(devices)), devices, until)
+	encoded, err := encodeDevices([]syncPage{{devices: devices, until: until}})
 	if err != nil {
 		return err
 	}
