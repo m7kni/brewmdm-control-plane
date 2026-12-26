@@ -398,7 +398,8 @@ func RequireAcknowledgingActor(ctx context.Context, tx pgx.Tx, session auth.Sess
 // whose grant and issuer the caller has already rechecked and locked.
 func RequireAcknowledgingRole(ctx context.Context, tx pgx.Tx, actor uuid.UUID) error {
 	var role authz.Role
-	err := tx.QueryRow(ctx, `SELECT role FROM users WHERE id=$1 AND role IS NOT NULL`, actor).Scan(&role)
+	err := tx.QueryRow(ctx, `SELECT a.role FROM users u JOIN access_assignments a ON a.user_id=u.id
+ WHERE u.id=$1 AND u.state='active' AND u.removed_at IS NULL`, actor).Scan(&role)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrAcknowledgementForbidden
 	}

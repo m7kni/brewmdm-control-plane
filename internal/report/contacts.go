@@ -38,7 +38,8 @@ func eligibleContactSQL(idExpression string) string {
  JOIN oidc_identities provider ON provider.id = oidc_contact.oidc_identity_id AND provider.user_id = oidc_contact.user_id
  JOIN oidc_connections connection ON connection.id = provider.connection_id
  WHERE oidc_contact.id = ` + idExpression + `
- AND account.state = 'active' AND account.role IS NOT NULL
+ AND account.state = 'active' AND account.removed_at IS NULL
+ AND EXISTS (SELECT FROM access_assignments a WHERE a.user_id = account.id)
  AND provider.state = 'active' AND connection.state = 'active'
  AND ((oidc_contact.source = 'oidc' AND oidc_contact.state = 'verified')
    OR (oidc_contact.source = 'oidc_directory' AND oidc_contact.state = 'directory'

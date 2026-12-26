@@ -70,7 +70,8 @@ func finiteRevealExpiry(t time.Time) pgtype.Timestamptz {
 
 func requireOrdinaryApprovalIssuer(run *revealRun, tx pgx.Tx, owner uuid.UUID) error {
 	var ordinary bool
-	if err := tx.QueryRow(run.ctx, `SELECT role_source IS DISTINCT FROM 'emergency' FROM users WHERE id=$1`, owner).Scan(&ordinary); err != nil {
+	if err := tx.QueryRow(run.ctx, `SELECT EXISTS (SELECT FROM access_assignments
+ WHERE user_id=$1 AND role_source IS DISTINCT FROM 'emergency')`, owner).Scan(&ordinary); err != nil {
 		return err
 	}
 	if !ordinary {

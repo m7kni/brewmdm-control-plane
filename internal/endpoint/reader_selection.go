@@ -77,7 +77,8 @@ const readerCandidates = `WITH candidates AS (
 func readerQueueOwner(ctx context.Context, tx pgx.Tx, user string) (bool, error) {
 	var role authz.Role
 	var available bool
-	if err := tx.QueryRow(ctx, `SELECT role,EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid='device_enrollment_approvals'::regclass AND attname='reader_occurrence_id') FROM users WHERE id=$1 AND state='active'`, user).Scan(&role, &available); err != nil || !available || !authz.IsStructuralOwner(role) {
+	if err := tx.QueryRow(ctx, `SELECT a.role,EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid='device_enrollment_approvals'::regclass AND attname='reader_occurrence_id')
+ FROM users u JOIN access_assignments a ON a.user_id=u.id WHERE u.id=$1 AND u.state='active' AND u.removed_at IS NULL`, user).Scan(&role, &available); err != nil || !available || !authz.IsStructuralOwner(role) {
 		return false, err
 	}
 	return true, nil
