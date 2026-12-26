@@ -7512,6 +7512,15 @@ test('bulk inventory reports eligible, skipped and submitted targets separately'
   assert.match(review.props.blastRadius, /Eligible: 2\. Skipped: 1\./)
   assert.deepEqual(submitted, [])
   review.props.onConfirm()
+  await settleRead()
+  const sending = findElement(
+    harness.render(props),
+    (node) =>
+      node.props?.role === 'status' &&
+      typeof node.props.children === 'string' &&
+      node.props.children.includes('Sending MDM commands'),
+  )
+  assert.match(sending?.props.children ?? '', /1 of 2 devices processed/)
   // A filter can change the checked rows while the reviewed request settles.
   harness.render({ ...props, rows: [rows.find((row) => row.agent !== null)] })
   pending.resolve(commandUuid)
@@ -7525,12 +7534,8 @@ test('bulk inventory reports eligible, skipped and submitted targets separately'
   assert.deepEqual(queuedReceiptHrefs(links), [
     `/devices/enrolments/${mac.enrolmentId}?tab=activity&amp;command=${commandUuid}`,
   ])
-  const receipt = findElement(
-    links,
-    (node) => node.props?.commandUuid === commandUuid,
-  )
-  const delivery = createDeviceFactsHookHarness(receipt.type)
-  const renderDelivery = () => delivery.render(receipt.props)
+  const delivery = createDeviceFactsHookHarness(links.type)
+  const renderDelivery = () => delivery.render(links.props)
   const refresh = async () => {
     clickLabel(renderDelivery(), 'Refresh delivery')
     await settleRead()
@@ -7561,6 +7566,14 @@ test('bulk inventory reports eligible, skipped and submitted targets separately'
 function queuedReceiptHrefs(links) {
   const markup = renderToStaticMarkup(createElement(MemoryRouter, null, links))
   return [...markup.matchAll(/href="([^"]+)"/g)].map(([, href]) => href)
+}
+
+function bulkOutcomeRows(view) {
+  const list = renderRoutedMarkup(view).match(
+    /<ul aria-label="Bulk MDM command results">(.*?)<\/ul>/s,
+  )
+  assert.ok(list, 'renders a bulk results list')
+  return [...list[1].matchAll(/<li>(.*?)<\/li>/gs)].map(([, item]) => item)
 }
 
 test('bulk command review overlaps a bounded set of reads and stops scheduling when cancelled', async () => {
@@ -7719,15 +7732,8 @@ test('bulk Lost Mode reviews the complete result and links only queued command r
     renderRoutedMarkup(outcome),
     /Eligible at review: 2\. Skipped: 100\. Submitted: 2\./,
   )
-  const results = findElement(
-    outcome,
-    (node) => node.props?.['aria-label'] === 'Bulk MDM command results',
-  )
-  const outcomeFor = (id) =>
-    findElement(
-      results,
-      (node) => node.type === 'li' && node.props.children.join('').includes(id),
-    )?.props.children.join('')
+  const results = bulkOutcomeRows(outcome)
+  const outcomeFor = (id) => results.find((item) => item.includes(id))
   assert.match(outcomeFor(iPhone.enrolmentId), /Queued/)
   assert.match(outcomeFor(iPad.enrolmentId), /Refused/)
   assert.match(
@@ -7738,15 +7744,9 @@ test('bulk Lost Mode reviews the complete result and links only queued command r
     outcomeFor(extraPhones[99].enrolmentId),
     /Skipped.*Requires a supervised/,
   )
-  const markup = renderToStaticMarkup(
-    createElement(MemoryRouter, null, results),
-  )
-  assert.deepEqual(
-    [...markup.matchAll(/href="([^"]+)"/g)].map(([, href]) => href),
-    [
-      `/devices/enrolments/${iPhone.enrolmentId}?tab=activity&amp;command=${commandUuid}`,
-    ],
-  )
+  assert.deepEqual(queuedReceiptHrefs(outcome), [
+    `/devices/enrolments/${iPhone.enrolmentId}?tab=activity&amp;command=${commandUuid}`,
+  ])
 })
 
 test('bulk power commands keep the role split and stop after declined step-up', async (t) => {
@@ -7843,16 +7843,10 @@ test('bulk power commands keep the role split and stop after declined step-up', 
       command: 'ShutDownDevice',
     },
   ])
-  const results = findElement(
-    harness.render(refreshed),
-    (node) => node.props?.['aria-label'] === 'Bulk MDM command results',
-  )
+  const results = bulkOutcomeRows(harness.render(refreshed))
+  assert.match(results[0], /Refused: sign-in confirmation did not complete/)
   assert.match(
-    results.props.children[0].props.children.join(''),
-    /Refused: sign-in confirmation did not complete/,
-  )
-  assert.match(
-    results.props.children[1].props.children.join(''),
+    results[1],
     /Not sent after a session or sign-in confirmation refusal/,
   )
 })
@@ -7980,24 +7974,15 @@ test('bulk restart rechecks the dual-channel identity and queues only the confir
         body: { command: 'RestartDevice' },
       })),
   )
-  const results = findElement(
-    harness.render(props),
-    (node) => node.props?.['aria-label'] === 'Bulk MDM command results',
-  )
-  assert.equal(results.props.children.length, 4)
+  const outcome = harness.render(props)
+  const results = bulkOutcomeRows(outcome)
+  assert.equal(results.length, 4)
   assert.match(
-    results.props.children
-      .find((item) =>
-        item.props.children.join('').includes(refused.enrolmentId),
-      )
-      .props.children.join(''),
+    results.find((item) => item.includes(refused.enrolmentId)),
     /Skipped: Issued access rights do not permit this action/,
   )
-  const markup = renderToStaticMarkup(
-    createElement(MemoryRouter, null, results),
-  )
   assert.deepEqual(
-    [...markup.matchAll(/href="([^"]+)"/g)].map(([, href]) => href).sort(),
+    queuedReceiptHrefs(outcome).sort(),
     [...receipts]
       .map(
         ([id, uuid]) =>
