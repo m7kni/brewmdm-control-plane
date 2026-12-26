@@ -201,12 +201,13 @@ func requireCustomPrincipal(t *testing.T, r resolution, seed customRoleSeed, rev
 		t.Fatalf("%s: custom role did not resolve: %v", r.label, r.err)
 	}
 	p := r.principal
-	if p.UserID != seed.user || p.Role != customRoleValue || p.CustomRoleID != (uuid.NullUUID{UUID: seed.role, Valid: true}) || p.RoleRevision != revision {
-		t.Fatalf("%s: principal identity = user %s role %q id %+v revision %d, want user %s role custom id %s revision %d",
-			r.label, p.UserID, p.Role, p.CustomRoleID, p.RoleRevision, seed.user, seed.role, revision)
+	if p.UserID != seed.user || len(p.Assignments) != 1 || p.Assignments[0].ID != seed.user ||
+		p.Assignments[0].Role != customRoleValue || p.Assignments[0].CustomRoleID != (uuid.NullUUID{UUID: seed.role, Valid: true}) || p.Assignments[0].RoleRevision != revision {
+		t.Fatalf("%s: principal identity = user %s assignments %+v, want user %s role custom id %s revision %d",
+			r.label, p.UserID, p.Assignments, seed.user, seed.role, revision)
 	}
 	for _, capability := range everyCapability() {
-		if want := slices.Contains(held, capability); p.Capabilities.Has(capability) != want {
+		if want := slices.Contains(held, capability); p.Assignments[0].Capabilities.Has(capability) != want {
 			t.Errorf("%s: Has(%s) = %t, want %t", r.label, capability, !want, want)
 		}
 	}
@@ -538,12 +539,14 @@ func TestCustomRolePrincipalLeavesPresetsUnchanged(t *testing.T) {
 		userID, sessionID := seedSignedInSession(ctx, t, h, string(role))
 		preset := authz.Preset(role)
 		for _, r := range resolveEveryWay(ctx, t, h, userID, sessionID) {
-			if r.err != nil || r.principal.UserID != userID || r.principal.Role != role || r.principal.CustomRoleID.Valid || r.principal.RoleRevision != 0 {
+			if r.err != nil || r.principal.UserID != userID || len(r.principal.Assignments) != 1 ||
+				r.principal.Assignments[0].ID != userID || r.principal.Assignments[0].Role != role ||
+				r.principal.Assignments[0].CustomRoleID.Valid || r.principal.Assignments[0].RoleRevision != 0 {
 				t.Fatalf("%s %s: %+v, %v", role, r.label, r.principal, r.err)
 			}
 			for _, capability := range everyCapability() {
-				if r.principal.Capabilities.Has(capability) != preset.Has(capability) {
-					t.Errorf("%s %s: Has(%s) = %t, preset says %t", role, r.label, capability, r.principal.Capabilities.Has(capability), preset.Has(capability))
+				if r.principal.Assignments[0].Capabilities.Has(capability) != preset.Has(capability) {
+					t.Errorf("%s %s: Has(%s) = %t, preset says %t", role, r.label, capability, r.principal.Assignments[0].Capabilities.Has(capability), preset.Has(capability))
 				}
 			}
 		}

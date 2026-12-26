@@ -61,7 +61,7 @@ func PendingWork(ctx context.Context, tx pgx.Tx, device uuid.UUID) ([]Work, erro
 	rows, err := tx.Query(ctx, `SELECT q.id,s.id,r.revision,q.origin,r.execution_context,r.interpreter,r.body,r.parameters,r.timeout_milliseconds,r.output_bytes_per_stream,NULL::integer,q.expires_at,
  q.requested_by_user_id, `+requestAgentUse+`,
  EXISTS (SELECT FROM managed_script_assignments a WHERE a.script_id=s.id AND a.removed_at IS NULL AND a.approved_revision=r.revision),
- q.requested_by_user_id IS NULL OR device_scope_admits_endpoint(q.requested_by_user_id,q.device_id)
+ q.origin='retry' AND q.requested_by_user_id IS NULL
  FROM managed_script_run_requests q
  JOIN managed_scripts s ON s.id=q.script_id AND s.archived_at IS NULL AND s.latest_revision=q.script_revision
  JOIN managed_script_revisions r ON r.script_id=q.script_id AND r.revision=q.script_revision

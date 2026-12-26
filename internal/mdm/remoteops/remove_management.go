@@ -32,7 +32,7 @@ type RemoveManagementState struct {
 // CanRemoveManagement is the browser role and capability gate for this intent.
 // Target eligibility and fresh authority are checked separately.
 func CanRemoveManagement(principal auth.Principal) bool {
-	return (principal.Role == authz.Owner || principal.Role == authz.Admin) && principal.Capabilities.Has(authz.DeviceDestructive)
+	return principal.HasPreset([]authz.Role{authz.Owner, authz.Admin}, authz.DeviceDestructive)
 }
 
 func requireRemovalAuthority(ctx context.Context, tx pgx.Tx, actor, session uuid.UUID, now time.Time) error {

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -131,6 +132,132 @@ func walkManifestRouter(t *testing.T, handler http.Handler) map[string]bool {
 		t.Fatal("route inventory found no routes")
 	}
 	return walked
+}
+
+// TestEveryGovernedRouteCompilesExplicitOperation verifies AC1: every governed
+// route compiles a non-empty auth.Operation with explicit AnyOf clauses, and
+// multi-capability routes cannot omit withAnyOf.
+func TestEveryGovernedRouteCompilesExplicitOperation(t *testing.T) {
+	t.Parallel()
+	for _, key := range manifestSortedKeys(routeAuthorityManifest) {
+		decl := routeAuthorityManifest[key]
+		if err := validateManifestDeclaration(key, decl, true); err != nil {
+			t.Errorf("validateManifestDeclaration(%s): %v", key, err)
+		}
+		op := buildRouteOperation(key, decl)
+		switch decl.kind {
+		case routeCapability, routeStructural, routeToken:
+			if op.Key != key {
+				t.Errorf("%s: operation key = %q, want %q", key, op.Key, key)
+			}
+			if len(op.AnyOf) == 0 {
+				t.Errorf("%s: governed route compiled empty AnyOf", key)
+			}
+			for idx, clause := range op.AnyOf {
+				if len(clause.All) == 0 && len(clause.Presets) == 0 {
+					t.Errorf("%s: AnyOf[%d] is empty", key, idx)
+				}
+			}
+		default:
+			if op.Key != "" || len(op.AnyOf) != 0 {
+				t.Errorf("%s: non-governed route (%s) must not compile an Operation, got %+v", key, decl.kind, op)
+			}
+		}
+	}
+
+	// A multi-capability declaration without explicit withAnyOf must fail.
+	if err := validateManifestDeclaration("POST /api/v1/example", needs(authz.OperationsCreate, authz.SoftwareManage), false); err == nil {
+		t.Fatal("validateManifestDeclaration accepted a multi-capability route without explicit withAnyOf")
+	}
+	// A capability-less structural route with a preset-less withAnyOf clause must fail.
+	if err := validateManifestDeclaration("POST /api/v1/example", ownerOnly().withAnyOf(reqAll(authz.OperationsCreate)), false); err == nil {
+		t.Fatal("validateManifestDeclaration accepted a structural route withAnyOf clause lacking presets")
+	}
+}
+
+var designInventoryRoutePattern = regexp.MustCompile("`(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|ANY) (/[^`]+)`")
+
+// TestDesignRouteInventoryMatchesBothRouterCompositions verifies AC4: the
+// route inventory in docs/design/roles-and-scoped-access/appendix-routes.md
+// matches both the OIDC-only production router and the legacy test router by
+// unique (method, path) pair, and PUT /api/v1/access/users/{userId}/display-name
+// appears only in the legacy test router with Owner authority.
+func TestDesignRouteInventoryMatchesBothRouterCompositions(t *testing.T) {
+	t.Parallel()
+	raw, err := os.ReadFile(filepath.Join("..", "..", "docs", "design", "roles-and-scoped-access", "appendix-routes.md"))
+	if err != nil {
+		t.Fatalf("read design route inventory: %v", err)
+	}
+	_, section, ok := strings.Cut(string(raw), "## Routes by capability")
+	if !ok {
+		t.Fatal("appendix-routes.md is missing '## Routes by capability'")
+	}
+	docRoutes := make(map[string]bool)
+	for _, match := range designInventoryRoutePattern.FindAllStringSubmatch(section, -1) {
+		docRoutes[match[1]+" /api/v1"+match[2]] = true
+	}
+	if len(docRoutes) == 0 {
+		t.Fatal("parsed zero routes from appendix-routes.md")
+	}
+
+	legacyWalked := walkFullRouter(t)
+	oidcWalked := walkedRoutes(t, composeFullManifestRouter(t, oidcOnlyManifestConfig(t)))
+
+	const legacyDisplayNameRoute = "PUT /api/v1/access/users/{userId}/display-name"
+	if !legacyWalked[legacyDisplayNameRoute] {
+		t.Fatalf("%s must be mounted on the legacy test router", legacyDisplayNameRoute)
+	}
+	if oidcWalked[legacyDisplayNameRoute] {
+		t.Fatalf("%s must not be mounted on the OIDC-only router", legacyDisplayNameRoute)
+	}
+	displayDecl, ok := routeAuthorityManifest[legacyDisplayNameRoute]
+	if !ok || displayDecl.kind != routeStructural {
+		t.Fatalf("%s manifest declaration = %+v (present=%t), want routeStructural (Owner)", legacyDisplayNameRoute, displayDecl, ok)
+	}
+	displayOp := buildRouteOperation(legacyDisplayNameRoute, displayDecl)
+	if len(displayOp.AnyOf) != 1 || !reflect.DeepEqual(displayOp.AnyOf[0].Presets, authz.StructuralOwnerPresets()) {
+		t.Fatalf("%s operation = %+v, want structural Owner preset", legacyDisplayNameRoute, displayOp)
+	}
+
+	isConsoleOrTokenRoute := func(key string) bool {
+		decl, ok := routeAuthorityManifest[key]
+		if !ok {
+			return false
+		}
+		switch decl.kind {
+		case routeCapability, routeStructural, routeToken, routeSession:
+			return true
+		default:
+			return false
+		}
+	}
+
+	unionConsole := make(map[string]bool)
+	for key := range legacyWalked {
+		if isConsoleOrTokenRoute(key) {
+			unionConsole[key] = true
+		}
+	}
+	for key := range oidcWalked {
+		if isConsoleOrTokenRoute(key) {
+			unionConsole[key] = true
+		}
+	}
+
+	var problems []string
+	for _, key := range manifestSortedKeys(docRoutes) {
+		if !unionConsole[key] {
+			problems = append(problems, "in appendix-routes.md only: "+key)
+		}
+	}
+	for _, key := range manifestSortedKeys(unionConsole) {
+		if !docRoutes[key] {
+			problems = append(problems, "in router composition only: "+key)
+		}
+	}
+	if len(problems) > 0 {
+		t.Fatalf("appendix-routes.md inventory drifted from mounted router compositions:\n%s", strings.Join(problems, "\n"))
+	}
 }
 
 // composeFullManifestRouter builds the production router from config.

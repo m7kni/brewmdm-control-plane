@@ -112,7 +112,18 @@ func (service *PostgresAdmission) Set(ctx context.Context, session auth.Session,
 			}
 			return ErrUnavailable
 		}
-		if principal.Role != authz.Owner || !principal.Capabilities.Has(authz.AccessMutate) {
+		decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, auth.Operation{
+			Key: "oidc.admission.set",
+			AnyOf: []auth.Requirement{{
+				All:        []authz.Capability{authz.AccessMutate},
+				Presets:    []authz.Role{authz.Owner},
+				PersonOnly: true,
+			}},
+		})
+		if err != nil {
+			return ErrUnavailable
+		}
+		if decision.Result != auth.Permit {
 			return ErrHTTPForbidden
 		}
 		if err := auth.RequireFreshGeneralSession(ctx, tx, actorID, sessionID, now); err != nil {

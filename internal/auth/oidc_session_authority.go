@@ -141,8 +141,9 @@ func requireOIDCSessionAuthority(ctx context.Context, tx pgx.Tx, userID, session
 	if err != nil {
 		return false, now, err
 	}
-	if !principal.Capabilities.Has(capability) {
-		return false, principal.observedAt, nil
+	allowed, err := decidePrincipalCapability(ctx, tx, principal, uuid.NullUUID{}, capability, fresh)
+	if err != nil {
+		return false, principal.observedAt, err
 	}
-	return freshEnough(ctx, fresh, principal.oidc.provedAt, principal.observedAt), principal.observedAt, nil
+	return allowed, principal.observedAt, nil
 }

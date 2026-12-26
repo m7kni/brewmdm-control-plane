@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 	"unicode/utf8"
 
@@ -134,20 +135,21 @@ func (service *Service) preassign(ctx context.Context, tx pgx.Tx, session auth.S
 	}
 	// Owner assigns Admin, Operator, Auditor or a custom role within their
 	// grants; Admin assigns Operator, Auditor or a custom role within their grants.
-	if !principal.Capabilities.Has(authz.AccessMutate) {
-		return PreassignResult{}, ErrForbidden
+	actorRole, actorCaps, err := requireGlobalAccessMutate(ctx, tx, session, principal)
+	if err != nil {
+		return PreassignResult{}, err
 	}
 	if request.CustomRoleID == "" {
-		if !authorized(principal.Role, "", false, ChangeRole, request.Role) {
+		if !authorized(actorRole, "", false, ChangeRole, request.Role) {
 			return PreassignResult{}, ErrForbidden
 		}
-	} else if !authorized(principal.Role, "", false, changeToCustomRoleAction, "") {
+	} else if !authorized(actorRole, "", false, changeToCustomRoleAction, "") {
 		return PreassignResult{}, ErrForbidden
 	}
 	// Do not ask for a fresh proof for a role the caller cannot assign.
 	var customRoleID uuid.UUID
 	if request.CustomRoleID != "" {
-		customRoleID, err = lockAssignableCustomRole(ctx, tx, principal, request.CustomRoleID)
+		customRoleID, err = lockAssignableCustomRole(ctx, tx, actorCaps, request.CustomRoleID)
 		if err != nil {
 			return PreassignResult{}, err
 		}
@@ -278,14 +280,44 @@ func resolveAccessPrincipal(ctx context.Context, tx pgx.Tx, session auth.Session
 	return auth.ResolveActiveUserPrincipal(ctx, tx, actorID, auth.LockShare)
 }
 
+// requireGlobalAccessMutate checks access.mutate globally via Decide and
+// returns the highest qualifying assignment's role and capabilities.
+func requireGlobalAccessMutate(ctx context.Context, tx pgx.Tx, session auth.Session, principal auth.Principal) (authz.Role, authz.CapabilitySet, error) {
+	decision, err := auth.Decide(ctx, tx, auth.Actor{
+		Principal: principal,
+		TokenUse:  session.AgentUseID(),
+	}, auth.OperationFor("access.mutate", authz.AccessMutate))
+	if err != nil {
+		return "", authz.CapabilitySet{}, ErrUnavailable
+	}
+	if decision.Result != auth.Permit {
+		return "", authz.CapabilitySet{}, ErrForbidden
+	}
+	for _, assignment := range principal.Assignments {
+		if assignment.Capabilities.Has(authz.AccessMutate) && authz.IsStructuralOwner(assignment.Role) {
+			return assignment.Role, assignment.Capabilities, nil
+		}
+	}
+	for _, assignment := range principal.Assignments {
+		if assignment.Capabilities.Has(authz.AccessMutate) && slices.Contains(decision.Qualified, assignment.ID) {
+			return assignment.Role, assignment.Capabilities, nil
+		}
+	}
+	return "", authz.CapabilitySet{}, ErrForbidden
+}
+
 // RecheckCustomPreassignment checks a still-pending custom assignment against
 // the active assigner's delegation ceiling, without requiring a new session.
 func RecheckCustomPreassignment(ctx context.Context, tx pgx.Tx, actor, role uuid.UUID) error {
 	principal, err := auth.ResolveActiveUserPrincipal(ctx, tx, actor, auth.LockShare)
-	if err != nil || !principal.Capabilities.Has(authz.AccessMutate) || !authorized(principal.Role, "", false, changeToCustomRoleAction, "") {
+	if err != nil {
 		return ErrForbidden
 	}
-	_, err = lockAssignableCustomRole(ctx, tx, principal, role.String())
+	actorRole, actorCaps, err := requireGlobalAccessMutate(ctx, tx, auth.Session{}, principal)
+	if err != nil || !authorized(actorRole, "", false, changeToCustomRoleAction, "") {
+		return ErrForbidden
+	}
+	_, err = lockAssignableCustomRole(ctx, tx, actorCaps, role.String())
 	return err
 }
 
@@ -293,7 +325,7 @@ func RecheckCustomPreassignment(ctx context.Context, tx pgx.Tx, actor, role uuid
 // ceiling: every capability the role grants must be one the acting Owner or
 // Admin itself holds.
 // A missing or retired role is refused as invalid input.
-func lockAssignableCustomRole(ctx context.Context, tx pgx.Tx, principal auth.Principal, value string) (uuid.UUID, error) {
+func lockAssignableCustomRole(ctx context.Context, tx pgx.Tx, actorCaps authz.CapabilitySet, value string) (uuid.UUID, error) {
 	roleID, err := canonicalUUID(value)
 	if err != nil {
 		return uuid.Nil, ErrInvalidInput
@@ -313,7 +345,7 @@ func lockAssignableCustomRole(ctx context.Context, tx pgx.Tx, principal auth.Pri
 	if err != nil {
 		return uuid.Nil, ErrUnavailable
 	}
-	if !WithinCeiling(principal.Capabilities, stored) {
+	if !WithinCeiling(actorCaps, stored) {
 		return uuid.Nil, ErrForbidden
 	}
 	return roleID, nil

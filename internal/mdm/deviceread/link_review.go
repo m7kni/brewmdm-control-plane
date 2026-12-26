@@ -58,7 +58,14 @@ func requireLinkReviewer(ctx context.Context, tx pgx.Tx, session auth.Session) e
 	}
 	// The group management capability is grantable. Reviewing links is
 	// reserved to the built-in presets that carry it.
-	if principal.CustomRoleID.Valid || !principal.Capabilities.Has(authz.DeviceGroupsManage) {
+	allowed := false
+	for _, assignment := range principal.Assignments {
+		if assignment.ID != uuid.Nil && !assignment.CustomRoleID.Valid && assignment.Capabilities.Has(authz.DeviceGroupsManage) {
+			allowed = true
+			break
+		}
+	}
+	if !allowed {
 		return ErrForbidden
 	}
 	return nil

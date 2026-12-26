@@ -58,7 +58,7 @@ func (service *Service) liveReadScopes(ctx context.Context, admitted presentatio
 	}
 	live := make([]Scope, 0, len(selected))
 	for _, scope := range selected {
-		if capability, ok := CapabilityForScope(scope); IsReadScope(scope) && ok && principal.Capabilities.Has(capability) {
+		if capability, ok := CapabilityForScope(scope); IsReadScope(scope) && ok && principal.HasCompleteCapability(capability) {
 			live = append(live, scope)
 		}
 	}

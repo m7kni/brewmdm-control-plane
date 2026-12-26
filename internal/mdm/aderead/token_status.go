@@ -142,7 +142,7 @@ func setupCatalogueOwner(ctx context.Context, tx pgx.Tx, session auth.Session, n
 		return false, err
 	}
 	principal, err := auth.ResolveSessionPrincipal(ctx, tx, userID, sessionID, now, auth.LockNone)
-	return err == nil && authz.IsStructuralOwner(principal.Role), err
+	return err == nil && principal.HasPreset(authz.StructuralOwnerPresets()), err
 }
 
 func (out *BetaCatalogue) read(ctx context.Context, tx pgx.Tx, server, version string) error {

@@ -29,7 +29,11 @@ func RequireActiveUserCapability(ctx context.Context, tx pgx.Tx, userID uuid.UUI
 		return ErrSessionUnavailable
 	}
 	principal, err := resolveActiveUserPrincipal(ctx, tx, userID)
-	if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, ErrSessionUnavailable) || err == nil && !principal.Capabilities.Has(capability) {
+	allowed := false
+	if err == nil {
+		allowed, err = decidePrincipalCapability(ctx, tx, principal, uuid.NullUUID{}, capability, false)
+	}
+	if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, ErrSessionUnavailable) || err == nil && !allowed {
 		obs.RecordAuthorizationDecision(ctx, capability, obs.DecisionDenied)
 		return ErrSessionUnavailable
 	}
@@ -48,7 +52,11 @@ func RequireSessionCapabilityRead(ctx context.Context, tx pgx.Tx, userID, sessio
 		return ErrSessionUnavailable
 	}
 	principal, err := ResolveSessionPrincipal(ctx, tx, userID, sessionID, now, LockNone)
-	if errors.Is(err, ErrSessionUnavailable) || err == nil && !principal.Capabilities.Has(capability) {
+	allowed := false
+	if err == nil {
+		allowed, err = decidePrincipalCapability(ctx, tx, principal, uuid.NullUUID{}, capability, false)
+	}
+	if errors.Is(err, ErrSessionUnavailable) || err == nil && !allowed {
 		obs.RecordAuthorizationDecision(ctx, capability, obs.DecisionDenied)
 		return ErrSessionUnavailable
 	}
@@ -71,7 +79,11 @@ func RequireSessionCapability(ctx context.Context, tx pgx.Tx, userID, sessionID 
 		return ErrSessionUnavailable
 	}
 	principal, err := ResolveSessionPrincipal(ctx, tx, userID, sessionID, now, LockUpdate)
-	if errors.Is(err, ErrSessionUnavailable) || err == nil && !principal.Capabilities.Has(capability) {
+	allowed := false
+	if err == nil {
+		allowed, err = decidePrincipalCapability(ctx, tx, principal, uuid.NullUUID{}, capability, false)
+	}
+	if errors.Is(err, ErrSessionUnavailable) || err == nil && !allowed {
 		obs.RecordAuthorizationDecision(ctx, capability, obs.DecisionDenied)
 		return ErrSessionUnavailable
 	}

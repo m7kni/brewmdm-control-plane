@@ -58,5 +58,5 @@ func (d *DeliveryPrincipal) Has(right authz.Capability) bool {
 		return false
 	}
 	p, err := resolvedPrincipal(d.User, d.Role, customRole{id: d.Custom, revision: d.Revision, retired: d.Retired, stored: d.Grants})
-	return err == nil && p.Capabilities.Has(right)
+	return err == nil && p.HasCompleteCapability(right)
 }

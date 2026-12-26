@@ -114,9 +114,9 @@ const (
 // reserves before anything records it belongs here too.
 func KnownFoundationEventNames() []string {
 	return []string{
-		"access.delivery.decision",
-		"access.plan.confirmed",
-		"access.release.gains",
+		string(AccessDeliveryDecision),
+		string(AccessPlanConfirmed),
+		string(AccessReleaseGains),
 		string(CustomRoleCreated),
 		string(CustomRoleRetired),
 		string(CustomRoleUpdated),
@@ -1457,6 +1457,12 @@ func postgresEvent(entry Entry) (postgresAuditRecord, error) {
 	case customRoleEntry:
 		return typed.record()
 	case userDeviceScopeEntry:
+		return typed.record()
+	case accessDeliveryDecisionEntry:
+		return typed.record()
+	case accessPlanConfirmedEntry:
+		return typed.record()
+	case accessReleaseGainsEntry:
 		return typed.record()
 	case sessionElevationEndedEntry:
 		return typed.record()

@@ -114,7 +114,7 @@ func TestDeviceGroupScopeIsStoredAuditedAndRevokesTokens(t *testing.T) {
 	restricts := func(endpoint string) (bool, bool) {
 		t.Helper()
 		var restricted, admitted bool
-		if err := harness.ApplicationPool().QueryRow(ctx, `SELECT device_scope_restricts($1), device_scope_admits_endpoint($1,$2)`, person.UserID, endpoint).Scan(&restricted, &admitted); err != nil {
+		if err := harness.ApplicationPool().QueryRow(ctx, `SELECT public.access_restricted($1::uuid, ARRAY[$1::uuid], false, NULL::uuid[]), public.access_endpoint($1::uuid, ARRAY[$1::uuid], false, NULL::uuid[], $2::uuid)`, person.UserID, endpoint).Scan(&restricted, &admitted); err != nil {
 			t.Fatal(err)
 		}
 		return restricted, admitted

@@ -107,7 +107,11 @@ func canReadDevicePosture(ctx context.Context, tx pgx.Tx, session auth.Session) 
 	if errors.Is(err, auth.ErrSessionUnavailable) {
 		return false, nil
 	}
-	return err == nil && principal.Capabilities.Has(authz.ReportsRead) && principal.Capabilities.Has(authz.FleetRead), err
+	if err != nil {
+		return false, err
+	}
+	decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, auth.OperationFor("report.compliance-rows", authz.ReportsRead, authz.FleetRead))
+	return err == nil && decision.Result == auth.Permit, err
 }
 
 var errPostureRowLimit = errors.New("device posture row limit reached")

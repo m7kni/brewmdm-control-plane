@@ -5,7 +5,10 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/deviceassignment"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 )
 
 func TestNativeMetadataAssignmentAndDetailsStayOnExactEnrolment(t *testing.T) {
@@ -177,5 +180,85 @@ func TestNativeMetadataAssignmentAndDetailsStayOnExactEnrolment(t *testing.T) {
 	view, err = service.ReadNativeMetadata(ctx, reader, id)
 	if err != nil || view.Details.AssetTag.Value == nil || *view.Details.AssetTag.Value != asset {
 		t.Fatalf("logical name replaced unrelated details: %+v, %v", view, err)
+	}
+}
+
+// TestReadNativeMetadataAllowsAuditorAndReadOnlyCustomRoleWithinScope verifies
+// that ReadNativeMetadata checks FleetMetadataRead (not FleetMetadataManage)
+// against the target scope so Auditors and read-only custom roles can read
+// covered enrolments while writes still require FleetMetadataManage and
+// out-of-scope enrolments stay hidden as ErrNotFound.
+func TestReadNativeMetadataAllowsAuditorAndReadOnlyCustomRoleWithinScope(t *testing.T) {
+	t.Parallel()
+	h := startDeviceMetadataSchema(t)
+	ctx := t.Context()
+	service := newDeviceMetadataService(t, h)
+	owner := seedDeviceMetadataSession(ctx, t, h, "owner")
+	auditor := seedDeviceMetadataSession(ctx, t, h, "auditor")
+	scopedAuditor := seedDeviceMetadataSession(ctx, t, h, "auditor")
+
+	exec := func(statement string, args ...any) {
+		t.Helper()
+		if _, err := h.MigrationPool().Exec(ctx, statement, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Seed a read-only custom role holding only fleet.metadata.read (+ fleet.read).
+	customRoleID, customUserID, customSessionID := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	exec(`INSERT INTO custom_roles(id,name,revision,created_by_user_id,created_at,updated_by_user_id,updated_at) VALUES($1,'Metadata Reader',1,$2,clock_timestamp(),$2,clock_timestamp())`, customRoleID, owner.UserID)
+	exec(`INSERT INTO custom_role_capabilities(role_id,capability) VALUES($1,'fleet.read'),($1,'fleet.metadata.read')`, customRoleID)
+	exec(`INSERT INTO users(id,role,custom_role_id,state) VALUES($1,'custom',$2,'active')`, customUserID, customRoleID)
+	exec(`INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),'infinity'::timestamptz,'infinity'::timestamptz)`, customSessionID, customUserID, metadataDigest(customSessionID+"token"), metadataDigest(customSessionID+"csrf"))
+	testdb.SignIn(ctx, t, h.ApplicationPool(), customSessionID)
+	customReader := auth.Session{ID: customSessionID, UserID: customUserID, Scope: authz.GeneralSession}
+
+	// Seed two enrolments and place only coveredID in scopeGroup.
+	coveredID, outsideID, scopeGroup := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	for _, target := range []string{coveredID, outsideID} {
+		exec(`INSERT INTO mdm_devices(device_channel_id,platform,model_family,operating_system,os_version,authentication_generation) VALUES($1,'macos','Mac','macOS','26.0',gen_random_uuid())`, target)
+		exec(`INSERT INTO mdm_enrolments(id,normalised_id,device_channel_id,enrolment_type,enabled,token_update_tally,topic,push_magic,token_hex) VALUES($1::uuid,$1::uuid::text,$1::uuid::text,'device',true,1,'fixture','fixture','01')`, target)
+	}
+	exec(`WITH g AS (
+		INSERT INTO device_groups(id,name,current_revision,created_by_user_id,created_at,updated_at)
+		VALUES($1,'Covered Enrolments',1,$2,clock_timestamp(),clock_timestamp()) RETURNING id
+	)
+	INSERT INTO device_group_revisions(group_id,revision,name_snapshot,membership_digest,created_by_user_id,created_at)
+	SELECT id,1,'Covered Enrolments',$3,$2,clock_timestamp() FROM g`, scopeGroup, owner.UserID, make([]byte, 32))
+	exec(`INSERT INTO device_group_enrolment_membership_spans(group_id,added_revision,enrolment_id) VALUES($1,1,$2::uuid)`, scopeGroup, coveredID)
+	for _, uid := range []string{scopedAuditor.UserID, customReader.UserID} {
+		exec(`INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1::uuid,$2::uuid,clock_timestamp())`, uid, owner.UserID)
+		exec(`INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1::uuid,$2::uuid)`, uid, scopeGroup)
+	}
+
+	asset := "TAG-42"
+	if _, err := service.SetNativeDetails(ctx, owner, coveredID, "owner-seed-covered", map[string]*string{"assetTag": &asset}); err != nil {
+		t.Fatalf("owner seed covered: %v", err)
+	}
+
+	// Unscoped Auditor, scoped Auditor, and scoped read-only custom role can all
+	// read covered native metadata, while writes still require FleetMetadataManage.
+	for name, caller := range map[string]auth.Session{
+		"unscoped auditor":     auditor,
+		"scoped auditor":       scopedAuditor,
+		"scoped custom reader": customReader,
+	} {
+		view, err := service.ReadNativeMetadata(ctx, caller, coveredID)
+		if err != nil || view.Details.AssetTag.Value == nil || *view.Details.AssetTag.Value != asset {
+			t.Fatalf("%s ReadNativeMetadata(covered) = %+v, err=%v; want assetTag %q", name, view.Details, err, asset)
+		}
+		if _, err := service.SetNativeDetails(ctx, caller, coveredID, "deny-write-"+name, map[string]*string{"assetTag": &asset}); !errors.Is(err, ErrForbidden) {
+			t.Fatalf("%s SetNativeDetails(covered) err = %v, want ErrForbidden", name, err)
+		}
+	}
+
+	// Scoped readers must not observe outsideID.
+	for name, caller := range map[string]auth.Session{
+		"scoped auditor":       scopedAuditor,
+		"scoped custom reader": customReader,
+	} {
+		if _, err := service.ReadNativeMetadata(ctx, caller, outsideID); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("%s ReadNativeMetadata(outside) err = %v, want ErrNotFound", name, err)
+		}
 	}
 }

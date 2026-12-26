@@ -311,6 +311,20 @@ func IsFresh(provedAt, now time.Time) bool {
 // Owner predicate. The console's ownerAuthority session member is this answer.
 func IsStructuralOwner(role Role) bool { return role == Owner }
 
+// StructuralOwnerPresets returns the closed preset slice for structural Owner
+// operations.
+func StructuralOwnerPresets() []Role { return []Role{Owner} }
+
+// AdministrativePresets returns the built-in Owner and Admin presets for
+// operations reserved to administrative roles.
+func AdministrativePresets() []Role { return []Role{Owner, Admin} }
+
+// SessionProjectedCapability reports whether capability belongs to the browser
+// session projection enum (excluding server-only and retired atoms).
+func SessionProjectedCapability(capability Capability) bool {
+	return slices.Contains(SessionCapabilityNames(), string(capability))
+}
+
 // CanIssueAgentGrant ties unattended administration to a current structural Owner.
 func CanIssueAgentGrant(role Role) bool { return IsStructuralOwner(role) }
 

@@ -9,17 +9,19 @@ import (
 	"net/http"
 
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
+	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-protocol/go/browserauth"
 	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
 )
 
 // DeviceGroupScopeResolver reads a browser session's device-group scope
-// (#2927); auth.Store implements it. Passing no targets checks only whether
-// the session is restricted; passing one or more targets requires every target
-// to be inside the caller's scope for Admitted to be true.
+// (#2927) for an explicit access operation; auth.Store implements it. Passing
+// no targets checks only whether the qualifying role assignments for op are
+// restricted; passing one or more targets requires every target to be covered
+// by a complete qualifying assignment for Admitted to be true.
 type DeviceGroupScopeResolver interface {
-	DeviceGroupScope(context.Context, []byte, ...devicescope.Target) (devicescope.Verdict, error)
+	DeviceGroupScope(context.Context, []byte, auth.Operation, ...devicescope.Target) (devicescope.Verdict, error)
 }
 
 var (
@@ -69,6 +71,12 @@ func deviceGroupScopeBoundary(resolver DeviceGroupScopeResolver) func(http.Handl
 				next.ServeHTTP(writer, request)
 				return
 			}
+			// Carry the path target alongside the compiled operation so
+			// services (including bearer token paths) evaluate Decide against
+			// the exact target rather than treating a targeted route as global.
+			if plan.Target.Kind != devicescope.TargetNone && entry.operation.Key != "" {
+				request = request.WithContext(auth.WithOperation(request.Context(), entry.operation, plan.Target))
+			}
 			// Leave requests without a session pair to the route's authoriser.
 			sessionToken, _, ok := ownerEnrollmentCredentials(request)
 			if !ok {
@@ -76,9 +84,13 @@ func deviceGroupScopeBoundary(resolver DeviceGroupScopeResolver) func(http.Handl
 				return
 			}
 			if plan.Outcome == devicescope.CheckBody {
-				verdict, err := resolver.DeviceGroupScope(request.Context(), sessionToken)
+				verdict, err := resolver.DeviceGroupScope(request.Context(), sessionToken, entry.operation)
 				if err != nil {
 					writeFailure(writer, FailureSet{Dependency: err})
+					return
+				}
+				if verdict.Forbidden {
+					writeFailure(writer, FailureSet{Authorization: errOutOfScopeTarget})
 					return
 				}
 				if !verdict.Restricted {
@@ -103,12 +115,15 @@ func deviceGroupScopeBoundary(resolver DeviceGroupScopeResolver) func(http.Handl
 					writeFailure(writer, FailureSet{Authorization: errOutOfScopeTarget})
 					return
 				}
-				targetVerdict, err := resolver.DeviceGroupScope(request.Context(), sessionToken, targets...)
+				targetVerdict, err := resolver.DeviceGroupScope(request.Context(), sessionToken, entry.operation, targets...)
 				if err != nil {
 					writeFailure(writer, FailureSet{Dependency: err})
 					return
 				}
 				if devicescope.DecideTargets(targets, targetVerdict) == devicescope.Pass {
+					if entry.operation.Key != "" {
+						request = request.WithContext(auth.WithOperation(request.Context(), entry.operation, targets...))
+					}
 					next.ServeHTTP(writer, request)
 					return
 				}
@@ -118,9 +133,9 @@ func deviceGroupScopeBoundary(resolver DeviceGroupScopeResolver) func(http.Handl
 			var verdict devicescope.Verdict
 			var err error
 			if plan.Target.Kind == devicescope.TargetNone {
-				verdict, err = resolver.DeviceGroupScope(request.Context(), sessionToken)
+				verdict, err = resolver.DeviceGroupScope(request.Context(), sessionToken, entry.operation)
 			} else {
-				verdict, err = resolver.DeviceGroupScope(request.Context(), sessionToken, plan.Target)
+				verdict, err = resolver.DeviceGroupScope(request.Context(), sessionToken, entry.operation, plan.Target)
 			}
 			if err != nil {
 				writeFailure(writer, FailureSet{Dependency: err})

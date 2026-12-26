@@ -567,7 +567,11 @@ func requireRuntimePolicySessionCapability(ctx context.Context, tx pgx.Tx, userI
 		return ErrRuntimePolicyForbidden
 	}
 	principal, err := auth.ResolveSessionPrincipal(ctx, tx, userID, sessionID, now, auth.LockUpdate)
-	if err != nil || !principal.Capabilities.Has(capability) {
+	if err != nil {
+		return ErrRuntimePolicyForbidden
+	}
+	decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, auth.OperationFor("retention.runtime-policy."+string(capability), capability))
+	if err != nil || decision.Result != auth.Permit {
 		return ErrRuntimePolicyForbidden
 	}
 	return nil
@@ -590,7 +594,11 @@ func RequireGovernanceMutation(ctx context.Context, tx pgx.Tx, userID, sessionID
 // (owner decision P4, #1550), and never marks the read step-up-required.
 func GovernanceWriteAvailable(ctx context.Context, tx pgx.Tx, session auth.Session, now time.Time) bool {
 	principal, err := auth.ObserveActorPrincipal(ctx, tx, session, now)
-	return err == nil && principal.Capabilities.Has(authz.GovernanceMutate)
+	if err != nil {
+		return false
+	}
+	decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal, TokenUse: session.AgentUseID()}, auth.OperationFor("retention.governance.write", authz.GovernanceMutate))
+	return err == nil && decision.Result == auth.Permit
 }
 
 // checkFreshGovernanceMutation is the shared retention authority (its name
@@ -601,7 +609,11 @@ func checkFreshGovernanceMutation(ctx context.Context, tx pgx.Tx, userID, sessio
 		return ErrRuntimePolicyForbidden
 	}
 	principal, err := auth.ResolveSessionPrincipal(ctx, tx, userID, sessionID, now, mode)
-	if err != nil || !principal.Capabilities.Has(authz.GovernanceMutate) {
+	if err != nil {
+		return ErrRuntimePolicyForbidden
+	}
+	decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, auth.OperationFor("retention.governance.write", authz.GovernanceMutate))
+	if err != nil || decision.Result != auth.Permit {
 		return ErrRuntimePolicyForbidden
 	}
 	return nil

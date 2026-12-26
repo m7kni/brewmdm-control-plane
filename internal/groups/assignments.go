@@ -95,7 +95,7 @@ func (r *AssignmentReader) ReadAssignedItems(ctx context.Context, session auth.S
 		} else {
 			principal, err = auth.ResolveSessionPrincipal(ctx, tx, userID, sessionID, now, auth.LockNone)
 		}
-		if errors.Is(err, auth.ErrSessionUnavailable) || err == nil && !principal.Capabilities.Has(authz.DeviceGroupsRead) {
+		if errors.Is(err, auth.ErrSessionUnavailable) || err == nil && !principal.HasCompleteCapability(authz.DeviceGroupsRead) {
 			return ErrForbidden
 		}
 		if err != nil {
@@ -112,7 +112,7 @@ func (r *AssignmentReader) ReadAssignedItems(ctx context.Context, session auth.S
 			if !runtimes.allows(source.kind) {
 				continue // The corresponding runtime read is off, even for an Owner.
 			}
-			if !principal.Capabilities.Has(source.capability) {
+			if !principal.HasCompleteCapability(authz.DeviceGroupsRead, source.capability) {
 				result.Restricted = true
 				continue // Do not read rows, existence, or counts from a denied source.
 			}
@@ -122,7 +122,7 @@ func (r *AssignmentReader) ReadAssignedItems(ctx context.Context, session auth.S
 		}
 		// Endpoint secret metadata is device-secret authority, which an agent
 		// grant does not carry: the grant sees the list as restricted.
-		canReadSecrets = !delegated && principal.Capabilities.Has(authz.EndpointSecretsManage)
+		canReadSecrets = !delegated && principal.HasCompleteCapability(authz.DeviceGroupsRead, authz.EndpointSecretsManage)
 		return nil
 	})
 	if err != nil {

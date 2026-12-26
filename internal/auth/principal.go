@@ -11,26 +11,6 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 )
 
-// Principal is current database authority, resolved within the caller's
-// transaction. For a preset, CustomRoleID is null and RoleRevision is 0. For
-// authz.Custom, CustomRoleID names the user's role and RoleRevision is the
-// revision observed (under lock in the locking modes); Capabilities is the
-// stored set intersected with authz.Grantable(), empty when the role is retired.
-type Principal struct {
-	UserID       uuid.UUID
-	Role         authz.Role
-	CustomRoleID uuid.NullUUID
-	RoleRevision int64
-	Capabilities authz.CapabilitySet
-
-	// observedAt is sampled after authority locks, never before a lock wait.
-	observedAt time.Time
-
-	// oidc is the session's OIDC provenance. A principal resolved without a
-	// session has none.
-	oidc oidcProvenance
-}
-
 // LockMode selects the authority lock strength. Enrollment uses shared locks;
 // ordinary mutations use update locks; read-only snapshots take none.
 type LockMode uint8
@@ -321,8 +301,14 @@ func customPrincipal(userID uuid.UUID, role customRole) (Principal, error) {
 		capabilities = authz.CustomRoleSet(role.stored)
 	}
 	return Principal{
-		UserID: userID, Role: authz.Custom, CustomRoleID: uuid.NullUUID{UUID: role.id, Valid: true},
-		RoleRevision: role.revision, Capabilities: capabilities,
+		UserID: userID,
+		Assignments: []Assignment{{
+			ID:           userID,
+			Role:         authz.Custom,
+			CustomRoleID: uuid.NullUUID{UUID: role.id, Valid: true},
+			RoleRevision: role.revision,
+			Capabilities: capabilities,
+		}},
 	}, nil
 }
 
@@ -330,5 +316,12 @@ func presetPrincipal(userID uuid.UUID, role authz.Role) (Principal, error) {
 	if !authz.ValidRole(role) {
 		return Principal{}, ErrSessionUnavailable
 	}
-	return Principal{UserID: userID, Role: role, Capabilities: authz.Preset(role)}, nil
+	return Principal{
+		UserID: userID,
+		Assignments: []Assignment{{
+			ID:           userID,
+			Role:         role,
+			Capabilities: authz.Preset(role),
+		}},
+	}, nil
 }

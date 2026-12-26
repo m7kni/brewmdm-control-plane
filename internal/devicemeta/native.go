@@ -16,6 +16,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/deviceassignment"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
@@ -55,7 +56,7 @@ func (service *Service) ReadNativeMetadata(ctx context.Context, session auth.Ses
 			return err
 		}
 		target := uuid.MustParse(id)
-		if err := requireNativeMetadataScope(ctx, tx, session, target); err != nil {
+		if err := requireNativeMetadataScope(ctx, tx, session, target, authz.FleetMetadataRead, "devicemeta.native.read"); err != nil {
 			return err
 		}
 		var exists bool
@@ -203,13 +204,28 @@ ON CONFLICT(enrolment_id) DO UPDATE SET
 	return nil
 }
 
-func requireNativeMetadataScope(ctx context.Context, tx pgx.Tx, session auth.Session, target uuid.UUID) error {
-	var admitted bool
-	if err := tx.QueryRow(ctx, `SELECT NOT device_scope_restricts($1::uuid) OR device_scope_admits_enrolment($1::uuid,$2)`, session.UserID, target).Scan(&admitted); err != nil {
+func requireNativeMetadataScope(ctx context.Context, tx pgx.Tx, session auth.Session, target uuid.UUID, capability authz.Capability, opKey string) error {
+	now, err := store.DatabaseNow(ctx, tx)
+	if err != nil {
 		return ErrUnavailable
 	}
-	if !admitted {
+	actor, err := auth.ResolveActorForSession(ctx, tx, session, now, capability, auth.LockNone)
+	if errors.Is(err, auth.ErrSessionUnavailable) {
+		return ErrForbidden
+	}
+	if err != nil {
+		return ErrUnavailable
+	}
+	decision, err := auth.Decide(ctx, tx, actor, auth.OperationFor(opKey, capability),
+		devicescope.Target{Kind: devicescope.TargetEnrolment, ID: target})
+	if err != nil {
+		return ErrUnavailable
+	}
+	if decision.Result == auth.Invisible {
 		return ErrNotFound
+	}
+	if decision.Result != auth.Permit {
+		return ErrForbidden
 	}
 	return nil
 }
@@ -247,7 +263,7 @@ func (service *Service) mutateNative(ctx context.Context, session auth.Session, 
 		if err := lockMutationReceipt(ctx, tx, digest[:]); err != nil {
 			return err
 		}
-		if err := requireNativeMetadataScope(ctx, tx, session, target); err != nil {
+		if err := requireNativeMetadataScope(ctx, tx, session, target, authz.FleetMetadataManage, "devicemeta.native.mutate"); err != nil {
 			return err
 		}
 		generation, err := deviceassignment.NativeGenerationTx(ctx, tx, target)

@@ -148,7 +148,7 @@ func RequireAcceptedCohortAuthorityTx(ctx context.Context, tx pgx.Tx, scope *Tar
 		if err != nil {
 			return nil, err
 		}
-		if !principal.Capabilities.Has(authz.OperationsCreate) || (overridden && principal.Role != authz.Owner) {
+		if !principal.HasCompleteCapability(authz.OperationsCreate) || (overridden && !principal.HasPreset([]authz.Role{authz.Owner}, authz.OperationsCreate)) {
 			return nil, errors.New("accepted cohort authority is no longer current")
 		}
 	}

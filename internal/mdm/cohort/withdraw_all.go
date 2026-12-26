@@ -19,7 +19,9 @@ import (
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/declarative"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/layercompose"
@@ -418,13 +420,23 @@ func (w *Withdrawer) WithdrawAll(ctx context.Context, session auth.Session, requ
 
 		// A profile withdrawal is a standing change for the whole set.
 		// Check it together after the target locks, before retiring any intent.
-		if configuration.kind == audit.ConfigurationKindProfile {
-			var admitted bool
-			if err := tx.QueryRow(ctx, `SELECT NOT device_scope_restricts($1) OR NOT EXISTS (
- SELECT FROM unnest($2::uuid[]) target(id) WHERE device_scope_admits_enrolment($1,target.id) IS NOT TRUE)`, actor, enrolments).Scan(&admitted); err != nil {
+		if configuration.kind == audit.ConfigurationKindProfile && len(enrolments) > 0 {
+			principal, err := auth.ResolveActiveUserPrincipal(ctx, tx, actor, auth.LockNone)
+			if err != nil {
+				if errors.Is(err, auth.ErrSessionUnavailable) {
+					return ErrForbidden
+				}
 				return err
 			}
-			if !admitted {
+			targets := make([]devicescope.Target, len(enrolments))
+			for i, id := range enrolments {
+				targets[i] = devicescope.Target{Kind: devicescope.TargetEnrolment, ID: id}
+			}
+			decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal, TokenUse: session.AgentUseID()}, auth.OperationFor("cohort.withdraw.profile", authz.OperationsCreate), targets...)
+			if err != nil {
+				return err
+			}
+			if decision.Result != auth.Permit {
 				return ErrForbidden
 			}
 		}

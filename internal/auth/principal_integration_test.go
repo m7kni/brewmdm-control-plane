@@ -38,7 +38,9 @@ func TestSessionPrincipalPresetContract(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if p.UserID != userID || p.Role != authz.Admin || p.CustomRoleID.Valid || p.RoleRevision != 0 || !p.Capabilities.Has(authz.AccessMutate) || p.Capabilities.Has(authz.ManageAuthenticators) || p.Capabilities.Has(authz.DeviceRevoke) {
+		if p.UserID != userID || len(p.Assignments) != 1 || p.Assignments[0].ID != userID ||
+			p.Assignments[0].Role != authz.Admin || p.Assignments[0].CustomRoleID.Valid || p.Assignments[0].RoleRevision != 0 ||
+			!p.Assignments[0].Capabilities.Has(authz.AccessMutate) || p.Assignments[0].Capabilities.Has(authz.ManageAuthenticators) || p.Assignments[0].Capabilities.Has(authz.DeviceRevoke) {
 			t.Fatalf("mode %d: wrong preset principal: %+v", mode, p)
 		}
 		if err = tx.Rollback(ctx); err != nil {
@@ -58,7 +60,7 @@ func TestSessionPrincipalPresetContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, err := ResolveSessionPrincipal(ctx, tx, userID, sessionID, now, LockUpdate)
-	if err != nil || p.Role != authz.Auditor || p.Capabilities.Has(authz.AccessMutate) || !p.Capabilities.Has(authz.ReportsRead) {
+	if err != nil || len(p.Assignments) != 1 || p.Assignments[0].Role != authz.Auditor || p.Assignments[0].Capabilities.Has(authz.AccessMutate) || !p.Assignments[0].Capabilities.Has(authz.ReportsRead) {
 		t.Fatalf("current role not resolved: %+v, %v", p, err)
 	}
 	if _, err = tx.Exec(ctx, `UPDATE sessions SET revoked_at=clock_timestamp() WHERE id=$1`, sessionID); err != nil {
@@ -90,7 +92,7 @@ func TestSessionPrincipalRefusesAnotherPersonsSession(t *testing.T) {
 		for _, mode := range []LockMode{LockNone, LockUpdate, LockShare} {
 			err := pgx.BeginFunc(ctx, harness.ApplicationPool(), func(tx pgx.Tx) error {
 				principal, err := ResolveSessionPrincipal(ctx, tx, tc.user, tc.session, time.Now(), mode)
-				if err == nil && (principal.UserID != tc.user || principal.Role != tc.role) {
+				if err == nil && (principal.UserID != tc.user || len(principal.Assignments) != 1 || principal.Assignments[0].Role != tc.role) {
 					t.Errorf("%s, mode %d: resolved %+v", tc.name, mode, principal)
 				}
 				return err
@@ -146,7 +148,7 @@ func TestSessionPrincipalInfinityExpiryContract(t *testing.T) {
 				defer func() { _ = tx.Rollback(ctx) }()
 				principal, err := ResolveSessionPrincipal(ctx, tx, userID, sessionID, now, mode)
 				if tc.live {
-					if err != nil || principal.Role != authz.Owner || !principal.Capabilities.Has(authz.FleetRead) {
+					if err != nil || len(principal.Assignments) != 1 || principal.Assignments[0].Role != authz.Owner || !principal.Assignments[0].Capabilities.Has(authz.FleetRead) {
 						t.Errorf("mode %d: live infinite expiry principal=%+v err=%v", mode, principal, err)
 					}
 				} else if !errors.Is(err, ErrSessionUnavailable) {

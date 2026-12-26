@@ -25,7 +25,14 @@ func RequireFreshOIDCDeviceErasureSession(ctx context.Context, tx pgx.Tx, userID
 	if err != nil {
 		return err
 	}
-	if !authz.CanEraseDeviceData(principal.Role) {
+	erasureAllowed := false
+	for _, assignment := range principal.Assignments {
+		if assignment.ID != uuid.Nil && authz.CanEraseDeviceData(assignment.Role) {
+			erasureAllowed = true
+			break
+		}
+	}
+	if !erasureAllowed {
 		return ErrSessionUnavailable
 	}
 	if !freshEnough(ctx, true, principal.oidc.provedAt, principal.observedAt) {
@@ -81,7 +88,7 @@ func requireOIDCOwnerSession(ctx context.Context, tx pgx.Tx, userID, sessionID u
 	switch {
 	case err != nil:
 		return freshSessionRefusal(ctx, obs.CauseSessionFreshnessPrincipalUnresolved)
-	case principal.Role != authz.Owner:
+	case !principal.HasPreset([]authz.Role{authz.Owner}):
 		return freshSessionRefusal(ctx, obs.CauseSessionFreshnessRoleNotOwner)
 	case !freshEnough(ctx, fresh, principal.oidc.provedAt, principal.observedAt):
 		return freshSessionRefusal(ctx, obs.CauseSessionFreshnessOutsideWindow)

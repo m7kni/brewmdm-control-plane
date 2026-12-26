@@ -460,7 +460,11 @@ func browserSession(session auth.Session) (uuid.UUID, uuid.UUID, bool) {
 
 func writeAvailable(ctx context.Context, tx pgx.Tx, session auth.Session, now time.Time) bool {
 	principal, err := auth.ObserveActorPrincipal(ctx, tx, session, now)
-	return err == nil && principal.Capabilities.Has(WriteCapability)
+	if err != nil {
+		return false
+	}
+	decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal, TokenUse: session.AgentUseID()}, auth.OperationFor("runtimesettings.write", WriteCapability))
+	return err == nil && decision.Result == auth.Permit
 }
 
 // followsDefaultMarker is the stored value of a setting an Owner has reset: the
