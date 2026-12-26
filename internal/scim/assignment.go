@@ -2,34 +2,76 @@ package scim
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
+	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
+	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
-// applyAssignment runs only when role, provenance or effective scope changed.
-// A replay must not resurrect first-use evidence consumed at sign-in or expired
-// by retention. Keep the assignment key stable across changes to its limits.
-func (service *Service) applyAssignment(ctx context.Context, tx pgx.Tx, m directoryMember, connection uuid.UUID, role ProvisionedRole, scope MappingScope, actorKind, actorID string, now time.Time) error {
-	if role == "" {
-		tag, err := tx.Exec(ctx, `DELETE FROM access_assignments WHERE id=$1 AND user_id=$2`, m.Assignment, m.User)
+// ReconcileAllAssignments applies every current directory match inside the
+// caller's startup transaction. The caller owns the release lock and marker.
+func ReconcileAllAssignments(ctx context.Context, tx pgx.Tx) error {
+	if err := secrettarget.LockGroupWriter(ctx, tx); err != nil {
+		return err
+	}
+	if err := auth.AcquireOwnerInvariantLock(ctx, tx); err != nil {
+		return err
+	}
+	rows, err := tx.Query(ctx, `SELECT s.id::text FROM scim_identities s JOIN oidc_connections c ON c.id=s.connection_id AND c.state='active' ORDER BY s.user_id`)
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	now, err := store.DatabaseNow(ctx, tx)
+	if err != nil {
+		return err
+	}
+	service := Service{auditor: audit.NewPostgresAppender()}
+	return service.lockAndRecomputeRoles(ctx, tx, ids, "startup", "", now)
+}
+
+// Reconcile by role identity, so adding or removing a different role cannot
+// rotate the assignment ID or recreate consumed first-use evidence.
+func (service *Service) applyAssignments(ctx context.Context, tx pgx.Tx, m directoryMember, connection uuid.UUID, next []directoryAssignment, now time.Time) error {
+	for _, old := range m.Current {
+		if slices.ContainsFunc(next, old.sameRole) {
+			continue
+		}
+		tag, err := tx.Exec(ctx, `DELETE FROM access_assignments WHERE id=$1 AND user_id=$2`, old.ID, m.User)
 		if err != nil || tag.RowsAffected() != 1 {
 			return ErrUnavailable
 		}
-		if m.Scope.Limited && secrettarget.PublishAccessChange(ctx, tx) != nil {
-			return ErrUnavailable
-		}
-		return nil
 	}
+	for _, a := range next {
+		var old directoryAssignment
+		if i := slices.IndexFunc(m.Current, a.sameRole); i >= 0 {
+			old = m.Current[i]
+		}
+		if !a.equal(old) {
+			if err := service.writeAssignment(ctx, tx, m, connection, old, a, now); err != nil {
+				return err
+			}
+		}
+	}
+	return secrettarget.PublishAccessChange(ctx, tx)
+}
+
+func (service *Service) writeAssignment(ctx context.Context, tx pgx.Tx, m directoryMember, connection uuid.UUID, old, a directoryAssignment, now time.Time) error {
 	var prior secrettarget.NameProtection
 	var setter uuid.NullUUID
 	var at *time.Time
-	if scope.Limited {
-		if err := checkScopeGroups(ctx, tx, scope); err != nil {
+	custom := uuid.NullUUID{UUID: a.CustomRoleID, Valid: a.CustomRoleID != uuid.Nil}
+	if a.Limited {
+		if err := checkScopeGroups(ctx, tx, a.choice().Scope); err != nil {
 			return err
 		}
 		var err error
@@ -37,26 +79,20 @@ func (service *Service) applyAssignment(ctx context.Context, tx pgx.Tx, m direct
 		if err != nil {
 			return ErrUnavailable
 		}
-		// The standing policy is set by the administrator, never the SCIM
-		// credential. For a union use the most recently configured winner.
-		if actorKind == "scim-credential" {
-			err = tx.QueryRow(ctx, `SELECT m.configured_by_user_id FROM scim_group_memberships gm
+		// Attribute the union to the latest standing policy for this role, never
+		// to a provisioning credential or the editor of an unrelated mapping.
+		err = tx.QueryRow(ctx, `SELECT m.configured_by_user_id FROM scim_group_memberships gm
  JOIN scim_group_role_mappings m USING(connection_id,external_group_id)
- WHERE gm.connection_id=$1 AND gm.scim_identity_id=$2 AND m.role=$3
- ORDER BY m.updated_at DESC,m.external_group_id COLLATE "C" LIMIT 1`, connection, m.SCIM, role).Scan(&setter)
-			if err != nil {
-				return ErrUnavailable
-			}
-		} else {
-			setter = uuid.NullUUID{UUID: uuid.MustParse(actorID), Valid: true}
+ WHERE gm.connection_id=$1 AND gm.scim_identity_id=$2 AND m.role=$3 AND m.custom_role_id IS NOT DISTINCT FROM $4
+ ORDER BY m.updated_at DESC,m.external_group_id COLLATE "C" LIMIT 1`, connection, m.SCIM, a.Role, custom).Scan(&setter)
+		if err != nil {
+			return ErrUnavailable
 		}
 		at = &now
 	}
-	// A scope edit does not grant a new role. Preserve pending or consumed
-	// first-use evidence, including a null pointer after audit retention.
 	var event uuid.NullUUID
-	if m.Role == nil || *m.Role != string(role) || m.Source == nil || *m.Source != "scim" {
-		key, err := audit.AppendRoleAssignment(ctx, tx, service.auditor, audit.RoleAssignment{User: m.User, Connection: connection, Identity: m.Identity, Source: "directory", Role: authz.Role(role)})
+	if old.Source != "scim" {
+		key, err := audit.AppendRoleAssignment(ctx, tx, service.auditor, audit.RoleAssignment{User: m.User, Connection: connection, Identity: m.Identity, Source: "directory", Role: authz.Role(a.Role), CustomRole: a.CustomRoleID})
 		if err != nil {
 			return ErrUnavailable
 		}
@@ -64,31 +100,28 @@ func (service *Service) applyAssignment(ctx context.Context, tx pgx.Tx, m direct
 	}
 	var err error
 	var id uuid.UUID
-	if m.Assignment.Valid {
-		err = tx.QueryRow(ctx, `UPDATE access_assignments SET role=$2,custom_role_id=NULL,role_source='scim',current_role_event_id=coalesce($3,current_role_event_id),
- limited=$4,set_by_user_id=$5,set_at=$6 WHERE user_id=$1 AND id=$7 RETURNING id`, m.User, role, event, scope.Limited, setter, at, m.Assignment.UUID).Scan(&id)
+	if old.ID != uuid.Nil {
+		err = tx.QueryRow(ctx, `UPDATE access_assignments SET role_source='scim',current_role_event_id=coalesce($3,current_role_event_id),
+ limited=$4,set_by_user_id=$5,set_at=$6 WHERE user_id=$1 AND id=$2 RETURNING id`, m.User, old.ID, event, a.Limited, setter, at).Scan(&id)
 	} else {
-		err = tx.QueryRow(ctx, `INSERT INTO access_assignments (user_id,role,role_source,current_role_event_id,limited,set_by_user_id,set_at)
- VALUES ($1,$2,'scim',$3,$4,$5,$6) RETURNING id`, m.User, role, event, scope.Limited, setter, at).Scan(&id)
+		err = tx.QueryRow(ctx, `INSERT INTO access_assignments(user_id,role,role_source,current_role_event_id,limited,set_by_user_id,set_at,custom_role_id)
+ VALUES ($1,$2,'scim',$3,$4,$5,$6,$7) RETURNING id`, m.User, a.Role, event, a.Limited, setter, at, custom).Scan(&id)
 	}
 	if err != nil {
 		return ErrUnavailable
 	}
-	if m.Scope.Limited {
+	if old.Limited {
 		if _, err := tx.Exec(ctx, `DELETE FROM access_assignment_groups WHERE assignment_id=$1`, id); err != nil {
 			return ErrUnavailable
 		}
 	}
-	if scope.Limited {
-		if _, err := tx.Exec(ctx, `INSERT INTO access_assignment_groups (assignment_id,group_id) SELECT $1,unnest($2::uuid[])`, id, scope.GroupIDs); err != nil {
+	if a.Limited {
+		if _, err := tx.Exec(ctx, `INSERT INTO access_assignment_groups (assignment_id,group_id) SELECT $1,unnest($2::uuid[])`, id, a.Groups); err != nil {
 			return ErrUnavailable
 		}
 		if err := prior.CloseRenamesAfterScopeChange(ctx, tx, setter.UUID, m.User, now); err != nil {
 			return ErrUnavailable
 		}
-	}
-	if (scope.Limited || m.Scope.Limited) && secrettarget.PublishAccessChange(ctx, tx) != nil {
-		return ErrUnavailable
 	}
 	return nil
 }

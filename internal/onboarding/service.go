@@ -44,7 +44,6 @@ func (service *Service) Read(ctx context.Context, session auth.Session) (View, e
 	if service == nil || service.pool == nil || (session.AgentGrant == nil && session.Scope != authz.GeneralSession) {
 		return View{}, ErrForbidden
 	}
-	var role string
 	var view View
 	err := storepkg.WithTx(ctx, service.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 		if session.AgentGrant != nil {
@@ -53,17 +52,16 @@ func (service *Service) Read(ctx context.Context, session auth.Session) (View, e
 			}
 		}
 		return tx.QueryRow(ctx, `
-		SELECT a.role,
-		       EXISTS (SELECT 1 FROM managed_endpoints WHERE status = 'active'),
+		SELECT EXISTS (SELECT 1 FROM managed_endpoints WHERE status = 'active'),
 		       EXISTS (SELECT 1 FROM device_enrollment_approvals WHERE decision = 'approved'),
 		       EXISTS (SELECT 1 FROM policy_state WHERE current_baseline_revision > 0),
 		       EXISTS (SELECT 1 FROM notification_sinks),
 		       EXISTS (SELECT 1 FROM users AS other_user WHERE other_user.id <> users.id),
 		       EXISTS (SELECT 1 FROM oidc_connections WHERE state = 'active'),
 		       EXISTS (SELECT 1 FROM onboarding_checklist_state)
-		FROM users JOIN access_assignments a ON a.user_id=users.id AND NOT a.limited
-		WHERE users.id = $1 AND users.state = 'active' AND users.removed_at IS NULL`, session.UserID).Scan(
-			&role, &view.DeviceEnrolled, &view.ClaimApproved, &view.PolicyActivated,
+		FROM users JOIN access_assignments a ON a.user_id=users.id AND NOT a.limited AND a.role=$2
+		WHERE users.id = $1 AND users.state = 'active' AND users.removed_at IS NULL`, session.UserID, authz.Owner).Scan(
+			&view.DeviceEnrolled, &view.ClaimApproved, &view.PolicyActivated,
 			&view.NotificationSink, &view.AdministratorInvited, &view.IdentityConnected, &view.Dismissed,
 		)
 	})
@@ -72,9 +70,6 @@ func (service *Service) Read(ctx context.Context, session auth.Session) (View, e
 	}
 	if err != nil {
 		return View{}, err
-	}
-	if role != string(authz.Owner) {
-		return View{}, ErrForbidden
 	}
 	return view, nil
 }
@@ -95,9 +90,9 @@ func (service *Service) Dismiss(ctx context.Context, session auth.Session) error
 				return ErrForbidden
 			}
 		}
-		var role string
-		if err := tx.QueryRow(ctx, `SELECT a.role FROM users u JOIN access_assignments a ON a.user_id=u.id AND NOT a.limited
-		WHERE u.id=$1 AND u.state='active' AND u.removed_at IS NULL FOR UPDATE OF u,a`, actor).Scan(&role); err != nil || role != string(authz.Owner) {
+		var owner bool
+		if err := tx.QueryRow(ctx, `SELECT true FROM users u JOIN access_assignments a ON a.user_id=u.id AND NOT a.limited AND a.role=$2
+ WHERE u.id=$1 AND u.state='active' AND u.removed_at IS NULL FOR UPDATE OF u,a`, actor, authz.Owner).Scan(&owner); err != nil || !owner {
 			return ErrForbidden
 		}
 		var inserted bool

@@ -1384,6 +1384,30 @@ func TestSCIMFollowsTheActiveNamespaceAfterApply(t *testing.T) {
 		t.Fatal(err)
 	}
 	retiredUser := h.ordinaryUser("directory-member", "auditor")
+	oldCredential := uuid.New()
+	if _, err := app.Exec(h.ctx, `INSERT INTO scim_bearer_credentials(id,token_digest,state,created_at) VALUES($1,sha256('previous-directory'),'active',clock_timestamp())`, oldCredential); err != nil {
+		t.Fatal(err)
+	}
+	oldService, err := scim.NewService(app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldActor := scim.Actor{CredentialID: oldCredential.String()}
+	oldMember, err := oldService.UpsertUser(h.ctx, oldActor, scim.User{ExternalID: "directory-member", UserName: "member@example.test", Active: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, role := range []string{"auditor", "operator"} {
+		if _, err := app.Exec(h.ctx, `INSERT INTO scim_group_role_mappings(connection_id,external_group_id,role,configured_by_user_id,created_at,updated_at) SELECT id,$1,$1,$2,clock_timestamp(),clock_timestamp() FROM oidc_connections WHERE state='active'`, role, retiredUser); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := oldService.ReplaceGroup(h.ctx, oldActor, scim.Group{ID: role, DisplayName: role, Members: []string{oldMember.ID}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if h.count(`SELECT count(*) FROM access_assignments WHERE user_id=$1 AND role_source='scim'`, retiredUser) != 2 {
+		t.Fatal("expected two previous directory roles")
+	}
 	h.idp.clientSecrets.Store("brewmdm-console-b", emergencyTestSecret)
 	swapped := startupTrustFor(t, h.idp, map[string]string{"BREWMDM_OIDC_CLIENT_ID": "brewmdm-console-b"})
 	if _, err := PreflightStartupBinding(h.ctx, app, swapped, h.idp.server.Client()); err != nil {
@@ -1391,6 +1415,9 @@ func TestSCIMFollowsTheActiveNamespaceAfterApply(t *testing.T) {
 	}
 	if applied, err := ApplyStartupBinding(h.ctx, app, swapped, audit.NewPostgresAppender()); err != nil || applied.Change != audit.OIDCBindingNamespace {
 		t.Fatalf("namespace apply = %+v, %v", applied, err)
+	}
+	if h.count(`SELECT count(*) FROM access_assignments WHERE user_id=$1`, retiredUser) != 0 {
+		t.Fatal("retired namespace retained directory authority")
 	}
 	currentUser := h.ordinaryUser("directory-member", "auditor")
 	credential := uuid.New()

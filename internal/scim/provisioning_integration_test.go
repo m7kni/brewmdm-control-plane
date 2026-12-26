@@ -3,6 +3,7 @@ package scim
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -109,24 +110,20 @@ func (d *directory) role(user uuid.UUID) (role *string, source *string, state st
 	return role, source, state
 }
 
-func (d *directory) wantRole(user uuid.UUID, want string) {
+func (d *directory) wantRole(user uuid.UUID, want ...string) {
 	d.t.Helper()
-	role, source, _ := d.role(user)
-	got := ""
-	if role != nil {
-		got = *role
+	if len(want) == 1 && want[0] == "" {
+		want = nil
 	}
-	if got != want {
-		d.t.Fatalf("role = %q, want %q", got, want)
+	var got []string
+	if err := d.h.ApplicationPool().QueryRow(d.ctx, `SELECT ARRAY(SELECT role FROM access_assignments WHERE user_id=$1 AND role_source='scim' ORDER BY role COLLATE "C")`, user).Scan(&got); err != nil {
+		d.t.Fatal(err)
 	}
-	if want == "" {
-		if source != nil || d.count(`SELECT count(*) FROM scim_identities WHERE user_id=$1`, user) != 1 {
-			d.t.Fatal("roleless directory member lost its binding or retained an assignment")
-		}
-		return
+	if !slices.Equal(got, want) || d.count(`SELECT count(*) FROM access_assignments WHERE user_id=$1`, user) != len(want) {
+		d.t.Fatalf("directory roles = %v, want only %v", got, want)
 	}
-	if source == nil || *source != "scim" {
-		d.t.Fatalf("role_source = %v, want scim", source)
+	if len(want) == 0 && d.count(`SELECT count(*) FROM scim_identities WHERE user_id=$1`, user) != 1 {
+		d.t.Fatal("roleless directory member lost its binding")
 	}
 }
 
@@ -358,7 +355,7 @@ func TestDirectoryRoleLifecycle(t *testing.T) {
 	if d.count("SELECT count(*) FROM sessions WHERE user_id=$1", user) != 0 {
 		t.Fatal("a user with no mapped group holds a session (#1589)")
 	}
-	// Single-role precedence is Admin, Operator, Auditor.
+	// Every distinct match counts, including roles below Admin.
 	d.members("auditors", saved.ID)
 	d.wantRole(user, "auditor")
 	session := d.session(user)
@@ -366,17 +363,24 @@ func TestDirectoryRoleLifecycle(t *testing.T) {
 		t.Fatal("an Auditor session holds an Operator permission")
 	}
 	d.members("operators", saved.ID)
-	d.wantRole(user, "operator")
+	d.wantRole(user, "auditor", "operator")
 	d.members("admins", saved.ID)
-	d.wantRole(user, "admin")
+	d.wantRole(user, "admin", "auditor", "operator")
+	d.mustUpsert("member-subject")
+	d.wantRole(user, "admin", "auditor", "operator")
 	if !d.canOperate(user, session) {
 		t.Fatal("the existing session does not carry the mapped role")
 	}
 	apply, export := d.token(user, "fleet-config:apply"), d.token(user, "fleet:read")
 	// Reducing the role revokes disallowed scopes and leaves the session with
 	// the reduced role, never a stale permission.
-	d.members("admins")
-	d.wantRole(user, "operator")
+	if err := d.svc.DeleteGroup(d.ctx, d.actor, "admins"); err != nil {
+		t.Fatal(err)
+	}
+	d.wantRole(user, "auditor", "operator")
+	if !d.canOperate(user, session) || d.tokenRevoked(export) {
+		t.Fatal("losing Admin revoked surviving authority")
+	}
 	d.members("operators")
 	d.wantRole(user, "auditor")
 	if d.canOperate(user, session) {
