@@ -46,8 +46,11 @@ type Pending struct {
 	// at the normal requester lock position.
 	LockRequesterForUpdate bool
 	Target                 devicescope.Target
-	ExpiresAt              time.Time
-	SystemPurpose          string
+	// AdditionalEndpoints belong to the same indivisible dispatch as Target.
+	// All must be covered; the audit names the first failure or Target on success.
+	AdditionalEndpoints []uuid.UUID
+	ExpiresAt           time.Time
+	SystemPurpose       string
 }
 
 // Delivery is the decision returned by CheckDelivery, including the closed
@@ -381,10 +384,24 @@ FROM api_tokens t WHERE t.id=$1 AND t.created_by_user_id=$2 FOR SHARE NOWAIT`, t
 
 	// Re-read published group membership in a later statement under the held lease.
 	var targets []devicescope.Target
-	if p.Target.Kind != devicescope.TargetNone {
-		targets = []devicescope.Target{p.Target}
+	failed := p.Target
+	var decision Decision
+	if len(p.AdditionalEndpoints) == 0 {
+		if p.Target.Kind != devicescope.TargetNone {
+			targets = []devicescope.Target{p.Target}
+		}
+		decision, err = Decide(ctx, sp, actor, p.Operation, targets...)
+	} else {
+		if p.Target.Kind != devicescope.TargetEndpoint {
+			return rollbackDefer(obs.DeliveryDeferredUnavailable, false)
+		}
+		targets = make([]devicescope.Target, 1+len(p.AdditionalEndpoints))
+		targets[0] = p.Target
+		for i, id := range p.AdditionalEndpoints {
+			targets[i+1] = devicescope.Target{Kind: devicescope.TargetEndpoint, ID: id}
+		}
+		decision, err = decideCoverage(ctx, sp, actor, p.Operation, &failed, targets...)
 	}
-	decision, err := Decide(ctx, sp, actor, p.Operation, targets...)
 	if err != nil {
 		return classifyErr(err)
 	}
@@ -392,7 +409,7 @@ FROM api_tokens t WHERE t.id=$1 AND t.created_by_user_id=$2 FOR SHARE NOWAIT`, t
 		return commitDecision(Delivery{
 			Result:   Close,
 			Reason:   string(audit.AccessDeliveryScopeEnded),
-			Evidence: Evidence{Target: p.Target, TokenUse: p.TokenUse},
+			Evidence: Evidence{Target: failed, TokenUse: p.TokenUse},
 		})
 	}
 

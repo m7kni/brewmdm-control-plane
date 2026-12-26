@@ -168,6 +168,12 @@ func allGroupTargets(targets []devicescope.Target) bool {
 // invalid clauses or uncovered targets fail closed. Storage errors return an
 // error and never Permit.
 func Decide(ctx context.Context, tx pgx.Tx, actor Actor, op Operation, targets ...devicescope.Target) (Decision, error) {
+	return decideCoverage(ctx, tx, actor, op, nil, targets...)
+}
+
+// auditFailure is only for a dispatch audit. Never put an unreadable
+// endpoint in Decision.FailedTargets or return its identity to the requester.
+func decideCoverage(ctx context.Context, tx pgx.Tx, actor Actor, op Operation, auditFailure *devicescope.Target, targets ...devicescope.Target) (Decision, error) {
 	if tx == nil {
 		return Decision{Result: Deny}, ErrSessionUnavailable
 	}
@@ -197,7 +203,7 @@ func Decide(ctx context.Context, tx pgx.Tx, actor Actor, op Operation, targets .
 		personArg = actor.Principal.UserID
 		idsArg = qualified
 	}
-	return decideQualified(ctx, tx, actor, personArg, idsArg, qualified, tokenGroupsArg, targets...)
+	return decideQualified(ctx, tx, actor, personArg, idsArg, qualified, tokenGroupsArg, auditFailure, targets...)
 }
 
 func qualifyingStructuralOwner(principal Principal, qualified []uuid.UUID) (uuid.UUID, bool) {
@@ -215,7 +221,7 @@ func qualifyingStructuralOwner(principal Principal, qualified []uuid.UUID) (uuid
 	return best, found
 }
 
-func decideQualified(ctx context.Context, tx pgx.Tx, actor Actor, personArg, idsArg any, qualified []uuid.UUID, tokenGroupsArg any, targets ...devicescope.Target) (Decision, error) {
+func decideQualified(ctx context.Context, tx pgx.Tx, actor Actor, personArg, idsArg any, qualified []uuid.UUID, tokenGroupsArg any, auditFailure *devicescope.Target, targets ...devicescope.Target) (Decision, error) {
 	ownerAssignmentID, isFleetOwner := uuid.Nil, false
 	if !actor.SystemJob && actor.TokenGroups == nil {
 		ownerAssignmentID, isFleetOwner = qualifyingStructuralOwner(actor.Principal, qualified)
@@ -376,6 +382,10 @@ ORDER BY req.ord`, personArg, idsArg, actor.SystemJob, tokenGroupsArg, kinds, id
 	}
 	if allAdmitted {
 		return Decision{Result: Permit, Qualified: qualified, Evidence: evidence}, nil
+	}
+	if auditFailure != nil {
+		*auditFailure = failed[0]
+		return Decision{Result: Deny, Qualified: qualified}, nil
 	}
 	if !actor.SystemJob {
 		readable, err := ReadableTargets(ctx, tx, actor, targets...)

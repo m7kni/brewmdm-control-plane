@@ -588,48 +588,45 @@ func (service *Service) RunNextDue(ctx context.Context) (bool, error) {
 		}
 		fetchDeadline, _ := ctx.Deadline()
 		dispatchOp := auth.OperationFor("operation-schedules.dispatch", authz.OperationsCreate)
-		var allowedPending auth.Pending
-		var allowedDecision auth.Delivery
-		for idx, endpointID := range endpoints {
-			pending := auth.Pending{
-				RequestID: id,
-				UserID:    creator,
-				TokenUse:  tokenUse,
-				Operation: dispatchOp,
-				// Saved checks require FOR UPDATE on the creator. Take it before
-				// the materialisation advisory lock, never upgrade behind it.
-				LockRequesterForUpdate: service.savedChecks != nil,
-				Target:                 devicescope.Target{Kind: devicescope.TargetEndpoint, ID: endpointID},
-				ExpiresAt:              notAfter,
+		// One schedule is one dispatch. Check every frozen endpoint under
+		// the same requester locks, group lease and delivery budget.
+		allowedPending := auth.Pending{
+			RequestID: id,
+			UserID:    creator,
+			TokenUse:  tokenUse,
+			Operation: dispatchOp,
+			// Saved checks require FOR UPDATE on the creator. Take it before
+			// the materialisation advisory lock, never upgrade behind it.
+			LockRequesterForUpdate: service.savedChecks != nil,
+			Target:                 devicescope.Target{Kind: devicescope.TargetEndpoint, ID: endpoints[0]},
+			AdditionalEndpoints:    endpoints[1:],
+			ExpiresAt:              notAfter,
+		}
+		allowedDecision, err := auth.CheckDelivery(ctx, tx, allowedPending, fetchDeadline)
+		if err != nil {
+			return ErrUnavailable
+		}
+		switch allowedDecision.Result {
+		case auth.Defer:
+			worked = false
+			return dispatchDeferral(allowedDecision)
+		case auth.Close:
+			if allowedDecision.Reason == string(audit.AccessDeliveryExpired) {
+				if err := service.terminalize(ctx, tx, id, now, "expired", "window-expired"); err != nil {
+					return err
+				}
+			} else {
+				if err := service.terminalize(ctx, tx, id, now, "failed", "creator-authority-unavailable"); err != nil {
+					return err
+				}
 			}
-			decision, err := auth.CheckDelivery(ctx, tx, pending, fetchDeadline)
-			if err != nil {
+			if entry, err := auth.DeliveryAuditEntry(allowedPending, allowedDecision, now); err != nil || service.appender.Append(ctx, tx, entry) != nil {
 				return ErrUnavailable
 			}
-			switch decision.Result {
-			case auth.Defer:
-				worked = false
-				return dispatchDeferral(decision)
-			case auth.Close:
-				if decision.Reason == string(audit.AccessDeliveryExpired) {
-					if err := service.terminalize(ctx, tx, id, now, "expired", "window-expired"); err != nil {
-						return err
-					}
-				} else {
-					if err := service.terminalize(ctx, tx, id, now, "failed", "creator-authority-unavailable"); err != nil {
-						return err
-					}
-				}
-				if entry, err := auth.DeliveryAuditEntry(pending, decision, now); err != nil || service.appender.Append(ctx, tx, entry) != nil {
-					return ErrUnavailable
-				}
-				return nil
-			case auth.Allow:
-				if idx == 0 {
-					allowedPending = pending
-					allowedDecision = decision
-				}
-			}
+			return nil
+		case auth.Allow:
+		default:
+			return ErrUnavailable
 		}
 		if service.windowGate != nil {
 			var overridden bool
