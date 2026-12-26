@@ -174,8 +174,10 @@ func checkDeliveryAttempt(ctx context.Context, tx pgx.Tx, p Pending, deadline ti
 	if budgetMS <= 0 {
 		return rollbackDefer(obs.DeliveryDeferredTimeout, false)
 	}
+	// Both timeout queries take only text. Send each in one exchange even
+	// on a cold connection, without a separate prepare/describe round trip.
 	if err := sp.QueryRow(ctx, `WITH prior AS MATERIALIZED (SELECT current_setting('statement_timeout') AS timeout)
-		SELECT timeout, clock_timestamp(), set_config('statement_timeout', $1, true) FROM prior`, fmt.Sprintf("%dms", budgetMS)).Scan(&prevTimeout, &dbNow, nil); err != nil {
+		SELECT timeout, clock_timestamp(), set_config('statement_timeout', $1, true) FROM prior`, pgx.QueryExecModeExec, fmt.Sprintf("%dms", budgetMS)).Scan(&prevTimeout, &dbNow, nil); err != nil {
 		return classifyErr(err)
 	}
 
@@ -184,7 +186,7 @@ func checkDeliveryAttempt(ctx context.Context, tx pgx.Tx, p Pending, deadline ti
 			return rollbackDefer(obs.DeliveryDeferredTimeout, false)
 		}
 		var now time.Time
-		if err := sp.QueryRow(ctx, `SELECT clock_timestamp(), set_config('statement_timeout', $1, true)`, prevTimeout).Scan(&now, nil); err != nil {
+		if err := sp.QueryRow(ctx, `SELECT clock_timestamp(), set_config('statement_timeout', $1, true)`, pgx.QueryExecModeExec, prevTimeout).Scan(&now, nil); err != nil {
 			return classifyErr(err)
 		}
 		if !p.ExpiresAt.IsZero() && !p.ExpiresAt.After(now) {
@@ -361,6 +363,22 @@ FROM api_tokens t WHERE t.id=$1 AND t.created_by_user_id=$2 FOR SHARE NOWAIT`, t
 		}
 	}
 
+	// An endpoint grant can never supply a missing fleet-wide prerequisite.
+	// Decide that first: a slow or unavailable membership lookup must not
+	// defer a request whose requester is already known to lack authority.
+	if p.FleetCapability != "" {
+		fleet, err := Decide(ctx, sp, actor, OperationFor("delivery.fleet", p.FleetCapability))
+		if err != nil {
+			return classifyErr(err)
+		}
+		if fleet.Result != Permit {
+			return commitDecision(Delivery{
+				Result: Close, Reason: string(audit.AccessDeliveryRequesterEnded),
+				Evidence: Evidence{Target: p.Target, TokenUse: p.TokenUse},
+			})
+		}
+	}
+
 	// Re-read published group membership in a later statement under the held lease.
 	var targets []devicescope.Target
 	if p.Target.Kind != devicescope.TargetNone {
@@ -376,19 +394,6 @@ FROM api_tokens t WHERE t.id=$1 AND t.created_by_user_id=$2 FOR SHARE NOWAIT`, t
 			Reason:   string(audit.AccessDeliveryScopeEnded),
 			Evidence: Evidence{Target: p.Target, TokenUse: p.TokenUse},
 		})
-	}
-
-	if p.FleetCapability != "" {
-		fleet, err := Decide(ctx, sp, actor, OperationFor("delivery.fleet", p.FleetCapability))
-		if err != nil {
-			return classifyErr(err)
-		}
-		if fleet.Result != Permit {
-			return commitDecision(Delivery{
-				Result: Close, Reason: string(audit.AccessDeliveryRequesterEnded),
-				Evidence: Evidence{Target: p.Target, TokenUse: p.TokenUse},
-			})
-		}
 	}
 
 	ev := Evidence{Target: p.Target, TokenUse: p.TokenUse}
