@@ -39,6 +39,20 @@ func RequireActorCapability(ctx context.Context, tx pgx.Tx, actor Session, now t
 	return requireLockedSessionCapability(ctx, tx, user, session, now, capability, bool(proof))
 }
 
+// RequireActorAdministrative locks a live Owner or Admin session or the admitted
+// grant and its issuer. Only an explicit administrative route can admit an
+// Admin credential with no named capability.
+func RequireActorAdministrative(ctx context.Context, tx pgx.Tx, actor Session, now time.Time, proof Proof) error {
+	if actor.AgentGrant != nil {
+		return requireAdmittedGrant(ctx, tx, actor, false)
+	}
+	user, session, err := OperationIdentity(actor)
+	if err != nil || actor.ReadGrant != nil {
+		return ErrSessionUnavailable
+	}
+	return requireAdministrativeSession(ctx, tx, user, session, now, bool(proof), LockUpdate)
+}
+
 // RequireActorOwner is RequireActorCapability for a change that needs the Owner
 // role itself.
 func RequireActorOwner(ctx context.Context, tx pgx.Tx, actor Session, now time.Time, proof Proof) error {

@@ -125,12 +125,22 @@ func TestOIDCSessionAuthorityDecidesEveryCapability(t *testing.T) {
 				})
 			}
 			owner := role == authz.Owner
+			administrative := owner || role == authz.Admin
 			for _, tc := range []struct {
 				name    string
 				allowed bool
 				prompt  bool
 				run     func(context.Context, pgx.Tx, time.Time) error
 			}{
+				{"administrative read", administrative, false, func(ctx context.Context, tx pgx.Tx, now time.Time) error {
+					return RequireOIDCAdministrativeSessionRead(ctx, tx, actor.user, actor.session, now)
+				}},
+				{"administrative change", administrative, false, func(ctx context.Context, tx pgx.Tx, now time.Time) error {
+					return RequireNativeAdministrativeSession(ctx, tx, actor.user, actor.session, now)
+				}},
+				{"administrative step-up", administrative && fresh, administrative && !fresh, func(ctx context.Context, tx pgx.Tx, now time.Time) error {
+					return RequireFreshNativeAdministrativeSession(ctx, tx, actor.user, actor.session, now)
+				}},
 				{"structural Owner", owner, false, func(ctx context.Context, tx pgx.Tx, now time.Time) error {
 					return RequireNativeOwnerSession(ctx, tx, actor.user, actor.session, now)
 				}},

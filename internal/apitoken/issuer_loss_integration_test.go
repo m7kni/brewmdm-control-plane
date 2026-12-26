@@ -280,11 +280,10 @@ func TestAgentCredentialSurvivesOwnerToAdminAndRechecksDeferredWork(t *testing.T
 		t.Fatalf("parent agent mint child: %v", err)
 	}
 
-	// Queue (record admitted uses for) both an Owner-only action and an
-	// Admin-capable action while the issuer is still an Owner.
-	ownerOnlyUse, err := service.AdmitAgent(ctx, parent.Secret, "POST /api/v1/policy/activate")
+	// Record uses before the issuer loses structural Owner authority.
+	policyUse, err := service.AdmitAgent(ctx, parent.Secret, "POST /api/v1/policy/activate")
 	if err != nil {
-		t.Fatalf("admit Owner-only action: %v", err)
+		t.Fatalf("admit policy activation: %v", err)
 	}
 	structuralOwnerUse, err := service.AdmitAgent(ctx, parent.Secret, "POST /api/v1/devices/{deviceId}/revoke")
 	if err != nil {
@@ -300,13 +299,12 @@ func TestAgentCredentialSurvivesOwnerToAdminAndRechecksDeferredWork(t *testing.T
 		t.Fatalf("demote Owner -> Admin: %v", err)
 	}
 
-	// Plain agent, device-secrets agent and child survive; Owner-only opt-in
-	// (enrolment profiles) is revoked.
+	// Both administrative roles retain all explicit opt-ins.
 	if c.count(`SELECT count(*) FROM api_tokens WHERE id=ANY($1::uuid[]) AND revoked_at IS NULL`, []uuid.UUID{uuid.MustParse(parent.Token.ID), uuid.MustParse(secretsAgent.Token.ID), uuid.MustParse(child.Token.ID)}) != 3 {
 		t.Fatal("Owner -> Admin revoked an eligible agent or child credential")
 	}
-	if c.count(`SELECT count(*) FROM api_tokens WHERE id=$1 AND revoked_at IS NOT NULL`, enrolProfileAgent.Token.ID) != 1 {
-		t.Fatal("Owner -> Admin did not revoke an enrolment-profiles agent credential")
+	if use, err := service.AdmitGrantedAgent(ctx, enrolProfileAgent.Secret, "POST /api/v1/mdm/enrolment-profiles", apitoken.AgentEnrolmentProfiles); err != nil || use.MintedByUserID != issuer.user.String() {
+		t.Fatalf("Owner -> Admin enrolment grant: %+v, %v", use, err)
 	}
 
 	// Deferred delivery recheck after Owner -> Admin: Admin-capable work still
@@ -315,8 +313,8 @@ func TestAgentCredentialSurvivesOwnerToAdminAndRechecksDeferredWork(t *testing.T
 		if err := auth.RequireAgentUse(ctx, tx, adminCapableUse.UseID, authz.OperationsCreate, true); err != nil {
 			t.Fatalf("deferred Admin-capable work after Owner -> Admin = %v, want nil", err)
 		}
-		if err := auth.RequireAgentUse(ctx, tx, ownerOnlyUse.UseID, authz.PolicyActivate, true); !errors.Is(err, auth.ErrSessionUnavailable) {
-			t.Fatalf("deferred policy.activate work after Owner -> Admin = %v, want ErrSessionUnavailable", err)
+		if err := auth.RequireAgentUse(ctx, tx, policyUse.UseID, authz.PolicyActivate, true); err != nil {
+			t.Fatalf("deferred policy.activate work after Owner -> Admin: %v", err)
 		}
 		if err := auth.RequireAgentUse(ctx, tx, structuralOwnerUse.UseID, "", true); !errors.Is(err, auth.ErrSessionUnavailable) {
 			t.Fatalf("deferred structural Owner work after Owner -> Admin = %v, want ErrSessionUnavailable", err)
@@ -332,6 +330,9 @@ func TestAgentCredentialSurvivesOwnerToAdminAndRechecksDeferredWork(t *testing.T
 	adminAgentCtx, adminAgentSession, _ := admitAgentSession(ctx, t, service, parent.Secret, "PUT /api/v1/access/users/{userId}/assignments", authz.AccessMutate)
 	if err := storepkg.WithTx(ctx, c.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		now := time.Now().UTC()
+		if err := auth.RequireActorAdministrative(adminAgentCtx, tx, adminAgentSession, now, auth.StepUp); err != nil {
+			t.Fatalf("Admin agent administrative authority: %v", err)
+		}
 		if err := auth.RequireActorOwner(adminAgentCtx, tx, adminAgentSession, now, auth.StepUp); !errors.Is(err, auth.ErrSessionUnavailable) {
 			t.Fatalf("Admin agent RequireActorOwner = %v, want ErrSessionUnavailable", err)
 		}
@@ -406,7 +407,7 @@ func TestAgentCredentialSurvivesOwnerToAdminAndRechecksDeferredWork(t *testing.T
 		t.Fatalf("promote Admin -> Owner: %v", err)
 	}
 	if err := storepkg.WithTx(ctx, c.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
-		if err := auth.RequireAgentUse(ctx, tx, ownerOnlyUse.UseID, authz.PolicyActivate, true); err != nil {
+		if err := auth.RequireAgentUse(ctx, tx, policyUse.UseID, authz.PolicyActivate, true); err != nil {
 			t.Fatalf("policy.activate after Admin -> Owner = %v, want nil", err)
 		}
 		if err := auth.RequireAgentUse(ctx, tx, structuralOwnerUse.UseID, "", true); err != nil {
@@ -422,7 +423,7 @@ func TestAgentCredentialSurvivesOwnerToAdminAndRechecksDeferredWork(t *testing.T
 	if err := c.assign(ctx, actorOwner.session, issuer.user, access.RoleChoice{Role: authz.Operator}); err != nil {
 		t.Fatalf("demote Owner -> Operator: %v", err)
 	}
-	if c.count(`SELECT count(*) FROM api_tokens WHERE id=ANY($1::uuid[]) AND revoked_at IS NOT NULL`, []uuid.UUID{uuid.MustParse(parent.Token.ID), uuid.MustParse(secretsAgent.Token.ID), uuid.MustParse(child.Token.ID)}) != 3 {
+	if c.count(`SELECT count(*) FROM api_tokens WHERE id=ANY($1::uuid[]) AND revoked_at IS NOT NULL`, []uuid.UUID{uuid.MustParse(parent.Token.ID), uuid.MustParse(secretsAgent.Token.ID), uuid.MustParse(child.Token.ID), uuid.MustParse(enrolProfileAgent.Token.ID)}) != 4 {
 		t.Fatal("losing both Owner and Admin did not revoke parent and child credentials")
 	}
 	for name, secret := range map[string]string{"parent": parent.Secret, "child": child.Secret} {
@@ -528,9 +529,9 @@ func TestAdminAgentCredentialIssuanceLimitsAndOptIns(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Admin cannot mint Owner-only opt-ins before step 10.
-	if _, err := service.Mint(ctx, admin.session, apitoken.MintInput{Name: "admin-enrol", Scopes: []apitoken.Scope{apitoken.AgentOperations, apitoken.AgentEnrolmentProfiles}, ExpiresAt: expiry}); !errors.Is(err, apitoken.ErrForbidden) {
-		t.Fatalf("Admin mint agent:enrolment-profiles = %v, want ErrForbidden", err)
+	// The confirmed Admin may grant either enrolment opt-in.
+	if _, err := service.Mint(ctx, admin.session, apitoken.MintInput{Name: "admin-enrol", Scopes: []apitoken.Scope{apitoken.AgentOperations, apitoken.AgentEnrolmentProfiles}, ExpiresAt: expiry}); err != nil {
+		t.Fatalf("Admin mint agent:enrolment-profiles: %v", err)
 	}
 	groupID, inScopeEndpoint := seedGroupWithEndpoint(t, c, owner.user, "Admin Scope Group")
 	_, outOfScopeEndpoint := seedGroupWithEndpoint(t, c, owner.user, "Other Scope Group")
@@ -543,8 +544,8 @@ func TestAdminAgentCredentialIssuanceLimitsAndOptIns(t *testing.T) {
 			MaximumLifetimeSeconds: 3600,
 		},
 		ExpiresAt: expiry,
-	}); !errors.Is(err, apitoken.ErrForbidden) {
-		t.Fatalf("Admin mint agent:enrolment-preauthorizations = %v, want ErrForbidden", err)
+	}); err != nil {
+		t.Fatalf("Admin mint agent:enrolment-preauthorizations: %v", err)
 	}
 
 	// Operator, Auditor and Custom roles cannot mint agent credentials.
@@ -647,6 +648,7 @@ func TestAgentCredentialRotationExpiryIndependentChildrenAndOptIns(t *testing.T)
 	}{
 		{"Owner", authz.Owner, apitoken.AgentEnrolmentProfiles},
 		{"Admin", authz.Admin, apitoken.AgentDeviceSecrets},
+		{"Admin profiles", authz.Admin, apitoken.AgentEnrolmentProfiles},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			issuer := c.minter(tc.role, 0)

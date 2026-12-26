@@ -75,7 +75,7 @@ func (service *Service) liveReadScopes(ctx context.Context, admitted presentatio
 }
 
 // AdmitExactRead is the masked-read-only form of AdmitRead. It never considers
-// an Owner agent credential, which has a different, unmasked response contract.
+// a full agent credential, which has a different, unmasked response contract.
 func (service *Service) AdmitExactRead(ctx context.Context, presentation string, scope Scope) (Actor, error) {
 	// An empty operation label disables the legacy agent alternative in
 	// authorizeUseInTx. Named read bookkeeping does not store an operation label.

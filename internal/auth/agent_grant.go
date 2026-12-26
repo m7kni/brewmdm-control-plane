@@ -222,7 +222,7 @@ ORDER BY t.id,u.id FOR SHARE OF t,u NOWAIT`, uses)
 	return err
 }
 
-// AgentDeviceSecretsScope is a separate, opt-in permission on an Owner grant.
+// AgentDeviceSecretsScope is a separate, opt-in permission on an agent grant.
 const AgentDeviceSecretsScope = "agent:device-secrets"
 
 // RequireAgentDeviceSecrets rechecks both the route authority and the extra
@@ -279,7 +279,7 @@ func RequireAgentOwnerOperation(ctx context.Context, tx pgx.Tx, user uuid.UUID, 
 }
 
 // OperationIdentity keeps a bearer use distinct from any browser session. An
-// empty session identifier is valid only on an admitted Owner grant.
+// empty session identifier is valid only on an admitted agent grant.
 func OperationIdentity(session Session) (uuid.UUID, uuid.UUID, error) {
 	user, err := canonicalid.Read(session.UserID)
 	if err != nil {
@@ -305,7 +305,7 @@ func (session Session) AgentUseID() uuid.NullUUID {
 }
 
 // OperationDigest keeps receipt keys distinct between browser and bearer
-// calls and between two credentials issued by the same Owner.
+// calls and between two credentials issued by the same person.
 func OperationDigest(session Session, browserKey string) [sha256.Size]byte {
 	if session.AgentGrant != nil {
 		browserKey = "brewmdm.agent-operation/v1:" + session.AgentGrant.TokenID.String() + ":" + browserKey
@@ -313,17 +313,17 @@ func OperationDigest(session Session, browserKey string) [sha256.Size]byte {
 	return sha256.Sum256([]byte(browserKey))
 }
 
-// AgentEnrolmentProfilesScope is the named capability an Owner gives an agent
+// AgentEnrolmentProfilesScope is the named capability a person gives an agent
 // credential, beside agent:operations, to issue MDM enrolment profiles. The
 // apitoken package mints and admits it.
 const AgentEnrolmentProfilesScope = "agent:enrolment-profiles"
 
-// AgentEnrolmentPreauthorizationsScope is the named capability an Owner gives
+// AgentEnrolmentPreauthorizationsScope is the named capability a person gives
 // an agent credential, beside agent:operations, to mint single-use enrolment
 // pre-authorisations within fixed bounds.
 const AgentEnrolmentPreauthorizationsScope = "agent:enrolment-preauthorizations"
 
-// AgentPreauthorizationGrant holds the immutable bounds an Owner fixed when
+// AgentPreauthorizationGrant holds the immutable bounds the issuer fixed when
 // granting an agent credential the single-use enrolment pre-authorisation scope.
 type AgentPreauthorizationGrant struct {
 	TargetGroupID          uuid.UUID
@@ -333,7 +333,7 @@ type AgentPreauthorizationGrant struct {
 	TokenExpiresAt         time.Time
 }
 
-// RequireAgentPreauthorizationGrant rechecks the admitted use, the live Owner
+// RequireAgentPreauthorizationGrant rechecks the admitted use, the live issuer
 // holding approve_device_enrollment, the explicit scope and the stored grant
 // bounds, holding token, grant and issuer locks through commit.
 func RequireAgentPreauthorizationGrant(ctx context.Context, tx pgx.Tx, session Session) (AgentPreauthorizationGrant, error) {
@@ -342,7 +342,7 @@ func RequireAgentPreauthorizationGrant(ctx context.Context, tx pgx.Tx, session S
 
 // RequireAgentPreauthorizationIssuer checks that the credential use that minted
 // a pre-authorisation would still be allowed to mint one: a device may use the
-// authorisation only while its issuing credential and Owner still hold the
+// authorisation only while its issuing credential and issuer still hold the
 // grant. With lock set the locks are held through commit; a read snapshot
 // passes false.
 func RequireAgentPreauthorizationIssuer(ctx context.Context, tx pgx.Tx, userID, tokenID, useID uuid.UUID, lock bool) (AgentPreauthorizationGrant, error) {
@@ -391,7 +391,7 @@ WHERE g.token_id=$1`+grantLock, session.AgentGrant.TokenID).Scan(
 // an MDM enrolment profile. Beyond the live grant it requires, held through
 // commit, the named capability on this exact credential. The principal resolver
 // has already required the issuer's active OIDC identity, so a grant never
-// outlives the Owner's own authority to issue.
+// outlives the issuer's own authority to issue.
 func RequireAgentEnrolmentProfileGrant(ctx context.Context, tx pgx.Tx, session Session) error {
 	return requireAgentEnrolmentProfileGrant(ctx, tx, session, true)
 }
@@ -405,7 +405,7 @@ func RequireEnrolmentProfileIssuer(ctx context.Context, tx pgx.Tx, userID, token
 }
 
 func requireAgentEnrolmentProfileGrant(ctx context.Context, tx pgx.Tx, session Session, lock bool) error {
-	if err := RequireAgentOwnerGrant(ctx, tx, session, authz.IdentityManage, lock); err != nil {
+	if err := RequireAgentGrant(ctx, tx, session, authz.IdentityManage, lock); err != nil {
 		return err
 	}
 	suffix := ""

@@ -344,6 +344,30 @@ func TestOIDCBearerUseNeedsNoBrowserAndFollowsItsMinter(t *testing.T) {
 	}
 }
 
+func TestFleetConfigurationFollowsLiveAdministrativeAssignment(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	c := startOIDCCustody(t)
+	service := newAdmissionService(t, c.pool, 1000)
+	for _, entry := range admissionEntries() {
+		t.Run(entry.name, func(t *testing.T) {
+			issuer := c.minter(authz.Admin, 0)
+			c.exec(`INSERT INTO access_assignments(user_id,role,limited) VALUES($1,'operator',true)`, issuer.user)
+			minted, err := service.Mint(ctx, issuer.session, custodyInput(entry.scope))
+			if err != nil || minted.Token.CreatedByUserID != issuer.user.String() {
+				t.Fatalf("Admin mint: %+v, %v", minted.Token, err)
+			}
+			if err := entry.use(ctx, service, c.pool, minted.Secret); err != nil {
+				t.Fatalf("Admin use: %v", err)
+			}
+			c.exec(`DELETE FROM access_assignments WHERE user_id=$1 AND role='admin'`, issuer.user)
+			if err := entry.use(ctx, service, c.pool, minted.Secret); !errors.Is(err, apitoken.ErrForbidden) {
+				t.Fatalf("only limited Operator remains: %v, want ErrForbidden", err)
+			}
+		})
+	}
+}
+
 // The business transaction rechecks the exact admitted use: authority lost
 // between admission and the effect refuses the effect, for a delegated agent
 // call and for an apply alike.
@@ -353,12 +377,12 @@ func TestOIDCAdmittedUseIsRecheckedInTheBusinessTransaction(t *testing.T) {
 	service := newAdmissionService(t, c.pool, 1000)
 	ctx := context.Background()
 	withdrawals := map[string]string{
-		"identity":           `UPDATE oidc_identities SET state = 'disabled', disabled_at = clock_timestamp() WHERE user_id = $1`,
-		"user":               `UPDATE users SET state = 'disabled', disabled_at = clock_timestamp() WHERE id = $1`,
-		"role":               `UPDATE access_assignments SET role = 'operator' WHERE user_id = $1`,
-		"last assignment":    `DELETE FROM access_assignments WHERE user_id=$1`,
-		"ambiguous role set": `INSERT INTO access_assignments(user_id,role,role_source,limited) VALUES($1,'operator','scim',true)`,
-		"token":              `UPDATE api_tokens SET revoked_at = clock_timestamp(), revoked_by_user_id = $1 WHERE created_by_user_id = $1`,
+		"identity":                 `UPDATE oidc_identities SET state = 'disabled', disabled_at = clock_timestamp() WHERE user_id = $1`,
+		"user":                     `UPDATE users SET state = 'disabled', disabled_at = clock_timestamp() WHERE id = $1`,
+		"role":                     `UPDATE access_assignments SET role = 'operator' WHERE user_id = $1`,
+		"last assignment":          `DELETE FROM access_assignments WHERE user_id=$1`,
+		"mixed assignment sources": `INSERT INTO access_assignments(user_id,role,limited,role_source) VALUES($1,'operator',true,'scim')`,
+		"token":                    `UPDATE api_tokens SET revoked_at = clock_timestamp(), revoked_by_user_id = $1 WHERE created_by_user_id = $1`,
 	}
 	inTx := func(run func(pgx.Tx) error) error {
 		return storepkg.WithTx(ctx, c.pool, pgx.TxOptions{}, run)

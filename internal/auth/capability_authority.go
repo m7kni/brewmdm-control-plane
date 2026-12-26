@@ -129,8 +129,8 @@ func RequireRoutineRawProfileSession(ctx context.Context, tx pgx.Tx, userID, ses
 }
 
 // RequireFreshAgentCredentialSession checks access.mutate with fresh session
-// proof for agent credential issuance. The issuer must separately require Owner
-// authority in the same transaction.
+// proof for agent credential issuance. The issuer must separately require an
+// Owner or Admin assignment in the same transaction.
 func RequireFreshAgentCredentialSession(ctx context.Context, tx pgx.Tx, userID, sessionID uuid.UUID, now time.Time) error {
 	return requireLockedSessionCapability(ctx, tx, userID, sessionID, now, authz.AccessMutate, true)
 }

@@ -29,7 +29,8 @@ func TestSessionCapabilityAuthorityUsesDatabaseRoleAndSessionState(t *testing.T)
 	}{
 		{role: "owner", capability: authz.GovernanceMutate, allowed: true},
 		{role: "admin", capability: authz.AccessMutate, allowed: true},
-		{role: "admin", capability: authz.DeviceRevoke, allowed: false},
+		{role: "admin", capability: authz.DeviceRevoke, allowed: true},
+		{role: "operator", capability: authz.DeviceRevoke, allowed: false},
 		{role: "operator", capability: authz.OperationsCreate, allowed: true},
 		{role: "operator", capability: authz.AccessRead, allowed: false},
 		{role: "auditor", capability: authz.OperationsRead, allowed: true},
@@ -298,7 +299,7 @@ func TestEnrollmentAuthorityShareLocksSerializeAuthorityChanges(t *testing.T) {
 			return err
 		}},
 		{name: "role demotion", update: func(ctx context.Context, tx pgx.Tx, userID, _ uuid.UUID) error {
-			_, err := tx.Exec(ctx, `UPDATE access_assignments SET role='admin' WHERE user_id=$1`, userID)
+			_, err := tx.Exec(ctx, `UPDATE access_assignments SET role='operator' WHERE user_id=$1`, userID)
 			return err
 		}},
 		// A deactivation disables the user before the identity, so the user row
