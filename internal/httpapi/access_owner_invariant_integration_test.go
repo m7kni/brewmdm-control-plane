@@ -17,6 +17,8 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/accessread"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/policyread"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 )
@@ -126,7 +128,7 @@ func TestAccessHTTPProtectsTheLastActiveOwner(t *testing.T) {
 	}
 
 	limited, limitedLogin := signIn("operator")
-	if _, err := h.ApplicationPool().Exec(ctx, `UPDATE access_assignments SET limited=true WHERE user_id=$1`, limited.UserID); err != nil {
+	if _, err := h.ApplicationPool().Exec(ctx, `UPDATE access_assignments SET limited=true,role_source='local' WHERE user_id=$1`, limited.UserID); err != nil {
 		t.Fatal(err)
 	}
 	limitedSession := call(limitedLogin, http.MethodGet, "/api/v1/session", "")
@@ -137,6 +139,85 @@ func TestAccessHTTPProtectsTheLastActiveOwner(t *testing.T) {
 	if limitedSession.Code != http.StatusOK || json.Unmarshal(limitedSession.Body.Bytes(), &limitedView) != nil || !limitedView.DeviceGroupScoped || len(limitedView.Assignments) != 1 || !limitedView.Assignments[0].Limited {
 		t.Fatalf("empty group limit absent from session: %d %+v", limitedSession.Code, limitedView)
 	}
+
+	t.Run("edit one of two local assignments", func(t *testing.T) {
+		pool := h.ApplicationPool()
+		lab := seedProfileScopeEnrolment(ctx, t, pool, "lab")
+		office := seedProfileScopeEnrolment(ctx, t, pool, "office")
+		group := seedProfileScopeGroup(ctx, t, pool, owner.UserID, "Lab", 0, lab)
+		people := call(ownerLogin, http.MethodGet, "/api/v1/access/users?role=operator", "")
+		var page accessread.UserPage
+		if people.Code != http.StatusOK || json.Unmarshal(people.Body.Bytes(), &page) != nil || len(page.Items) != 1 || page.Items[0].ID != limited.UserID || len(page.Items[0].Assignments) != 1 {
+			t.Fatalf("operator page: %d %s", people.Code, people.Body)
+		}
+		path := "/api/v1/access/users/" + limited.UserID + "/assignments"
+		version, operatorID := page.Items[0].Version, page.Items[0].Assignments[0].ID
+		var auditorID string
+		for _, groups := range [][]string{{}, {group.String()}} {
+			data, err := json.Marshal(access.AssignmentSet{ExpectedVersion: version, Assignments: []access.RoleChoice{
+				{Role: authz.Auditor, Scope: access.Scope{Kind: "fleet"}},
+				{Role: authz.Operator, Scope: access.Scope{Kind: "groups", DeviceGroupIDs: groups}},
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			body := string(data)
+			save := call(ownerLogin, http.MethodPut, path, body)
+			var result access.AssignmentProjection
+			if save.Code != http.StatusOK || json.Unmarshal(save.Body.Bytes(), &result) != nil || len(result.Assignments) != 2 || result.Version == version || result.Version == "" {
+				t.Fatalf("save: %d %s", save.Code, save.Body)
+			}
+			if stale := call(ownerLogin, http.MethodPut, path, body); stale.Code != http.StatusConflict {
+				t.Fatalf("stale set: %d", stale.Code)
+			}
+			version = result.Version
+			for _, a := range result.Assignments {
+				if a.Source == nil || *a.Source != "local" {
+					t.Fatalf("source: %+v", a)
+				}
+				switch a.Role {
+				case authz.Operator:
+					if a.ID != operatorID || a.Scope.Kind != "groups" || a.Scope.DeviceGroupIDs == nil || !slices.Equal(a.Scope.DeviceGroupIDs, groups) {
+						t.Fatalf("operator: %+v", a)
+					}
+				case authz.Auditor:
+					if a.ID == "" || (auditorID != "" && a.ID != auditorID) || a.Scope.Kind != "fleet" {
+						t.Fatalf("auditor: %+v", a)
+					}
+					auditorID = a.ID
+				default:
+					t.Fatalf("unexpected grant: %+v", a)
+				}
+			}
+		}
+		people = call(ownerLogin, http.MethodGet, "/api/v1/access/users?role=auditor", "")
+		var updated accessread.UserPage
+		if people.Code != http.StatusOK || json.Unmarshal(people.Body.Bytes(), &updated) != nil || len(updated.Items) != 1 || updated.Items[0].ID != limited.UserID || updated.Items[0].Version != version || len(updated.Items[0].Assignments) != 2 {
+			t.Fatalf("filtered People view lost an assignment or version: %d %s", people.Code, people.Body)
+		}
+		mixed := call(limitedLogin, http.MethodGet, "/api/v1/session", "")
+		var view browserSessionResponse
+		if mixed.Code != http.StatusOK || json.Unmarshal(mixed.Body.Bytes(), &view) != nil || len(view.Assignments) != 2 || view.OwnerAuthority || view.DeviceDataErasureAuthority || !view.DeviceGroupScoped || !slices.Contains(view.Capabilities, authz.OperationsCreate) {
+			t.Fatalf("mixed session: %d %s", mixed.Code, mixed.Body)
+		}
+		for _, a := range view.Assignments {
+			if a.Limited != (a.ID == operatorID) || slices.Contains(a.Capabilities, authz.OperationsCreate) != (a.ID == operatorID) || (a.ID != operatorID && a.ID != auditorID) {
+				t.Fatalf("mixed grant: %+v", a)
+			}
+		}
+		for _, tc := range []struct {
+			target     uuid.UUID
+			capability authz.Capability
+			want       bool
+		}{
+			{lab, authz.OperationsCreate, true}, {office, authz.OperationsCreate, false}, {office, authz.FleetRead, true},
+		} {
+			v, err := sessions.DeviceGroupScope(ctx, limitedLogin.SessionToken, auth.OperationFor("fixture", tc.capability), devicescope.Target{Kind: devicescope.TargetEnrolment, ID: tc.target})
+			if err != nil || v.Admitted != tc.want {
+				t.Fatalf("%+v: %+v, %v", tc, v, err)
+			}
+		}
+	})
 
 	second, _ := signIn("owner")
 	if other := newestOwner(); other.ID != second.UserID || other.ProtectedOwner || !other.Lifecycle.Disable.Allowed {

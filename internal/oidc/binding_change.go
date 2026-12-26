@@ -14,6 +14,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/apitoken"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -151,6 +152,15 @@ func ApplyStartupBinding(ctx context.Context, pool *pgxpool.Pool, trust StartupT
 	var result BindingChange
 	err := storepkg.WithTx(ctx, pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		result = BindingChange{}
+		var hasRosterLease bool
+		if err := tx.QueryRow(ctx, `SELECT to_regclass('public.group_protected_target_lease') IS NOT NULL`).Scan(&hasRosterLease); err != nil {
+			return ErrStartupBindingUnavailable
+		}
+		if hasRosterLease {
+			if err := secrettarget.LockGroupWriter(ctx, tx); err != nil {
+				return ErrStartupBindingUnavailable
+			}
+		}
 		if err := auth.AcquireOwnerInvariantLock(ctx, tx); err != nil {
 			return ErrStartupBindingUnavailable
 		}
@@ -209,7 +219,7 @@ func ApplyStartupBinding(ctx context.Context, pool *pgxpool.Pool, trust StartupT
 			return ErrBindingCandidateExpired
 		}
 		planned := classifyBindingChange(trust, locator, locatorSelector)
-		// Lock order: owner invariant, affected minted tokens, connection,
+		// Lock order: roster lease, owner invariant, affected minted tokens, connection,
 		// selector, then identities and users.
 		if err := lockAffectedMinterTokens(ctx, tx, planned.Change, locator, locatorSelector); err != nil {
 			return err
@@ -581,6 +591,20 @@ func retireNamespace(ctx context.Context, tx pgx.Tx, active *persistedBinding, n
 	}
 	if _, err := tx.Exec(ctx, `UPDATE scim_bearer_credentials SET state = 'retired', retired_at = $1 WHERE state = 'active'`, now); err != nil {
 		return ErrStartupBindingUnavailable
+	}
+	// Do not leave a directory grant behind for a later local reinstatement.
+	var hasAssignments bool
+	if err := tx.QueryRow(ctx, `SELECT to_regclass('public.access_assignments') IS NOT NULL`).Scan(&hasAssignments); err != nil {
+		return ErrStartupBindingUnavailable
+	}
+	if hasAssignments {
+		if _, err := tx.Exec(ctx, `SELECT u.id FROM users u JOIN scim_identities s ON s.user_id=u.id WHERE s.connection_id=$1 ORDER BY u.id FOR UPDATE OF u`, active.id); err != nil {
+			return ErrStartupBindingUnavailable
+		}
+		removed, err := tx.Exec(ctx, `DELETE FROM access_assignments a USING scim_identities s WHERE s.connection_id=$1 AND s.user_id=a.user_id AND a.role_source='scim'`, active.id)
+		if err != nil || removed.RowsAffected() > 0 && secrettarget.PublishAccessChange(ctx, tx) != nil {
+			return ErrStartupBindingUnavailable
+		}
 	}
 	// The namespace's directory identities end with it. Its identities, groups,
 	// memberships and mappings stay as isolated history: every SCIM read and

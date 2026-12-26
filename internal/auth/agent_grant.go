@@ -179,14 +179,9 @@ func combineAgentGrantOperation(ctx context.Context, presets []authz.Role, requi
 // PrincipalMatchesAgentOperation reports whether principal satisfies the
 // context-carried route Operation (if any) under agent-credential rules
 // (AdministrativePresets intersected with any explicit route Presets, and
-// excluding PersonOnly clauses). When ctx carries no Operation, it returns
-// true so service-level checks remain authoritative.
-func PrincipalMatchesAgentOperation(ctx context.Context, principal Principal) bool {
-	ctxOp, _, hasOp := OperationFromContext(ctx)
-	if !hasOp || ctxOp.Key == "" || len(ctxOp.AnyOf) == 0 {
-		return true
-	}
-	op, _, _ := combineAgentGrantOperation(ctx, authz.AdministrativePresets(), nil, false)
+// excluding PersonOnly clauses) and the required scope on the same grant.
+func PrincipalMatchesAgentOperation(ctx context.Context, principal Principal, capability authz.Capability) bool {
+	op, _, _ := combineAgentGrantOperation(ctx, authz.AdministrativePresets(), []authz.Capability{capability}, false)
 	if len(op.AnyOf) == 0 {
 		return false
 	}
@@ -450,8 +445,19 @@ func RequireActorCapabilityRead(ctx context.Context, tx pgx.Tx, actor Session, n
 // request's exact admitted use and recheck both capabilities on its live issuer.
 // A scoped read token cannot borrow the issuer's other capabilities.
 func RequireActorSecondaryRead(ctx context.Context, tx pgx.Tx, actor Session, now time.Time, primary, read authz.Capability, mutation bool) error {
+	if actor.ReadGrant != nil {
+		if primary != read {
+			return ErrSessionUnavailable
+		}
+		return RequireReadGrant(ctx, tx, actor, read)
+	}
 	if actor.AgentGrant == nil {
-		return RequireActorCapabilityRead(ctx, tx, actor, now, read)
+		user, eu := canonicalid.Read(actor.UserID)
+		sid, es := canonicalid.Read(actor.ID)
+		if eu != nil || es != nil || actor.Scope != authz.GeneralSession {
+			return ErrSessionUnavailable
+		}
+		return requireSessionRead(ctx, tx, user, sid, now, read, primary)
 	}
 	admitted, ok := AdmittedAgent(ctx)
 	if !ok || primary == "" || actor.ReadGrant != nil || admitted.UserID != actor.UserID || *admitted.AgentGrant != *actor.AgentGrant {

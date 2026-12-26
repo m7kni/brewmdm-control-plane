@@ -180,6 +180,29 @@ func TestRemediationUsesAutomaticAuthority(t *testing.T) {
 	}
 }
 
+func TestCommandDeliveryUsesOnlyTheOperatorScope(t *testing.T) {
+	ctx := t.Context()
+	f := startWedge(ctx, t)
+	setter, _ := seedOperationOwner(ctx, t, f.harness)
+	f.exec(ctx, t, `UPDATE access_assignments SET role='operator', role_source='local' WHERE user_id=$1`, f.owner)
+	group := testdb.DeviceAccessGroup(t, f.harness, setter, f.owner, f.endpoint)
+	f.exec(ctx, t, `INSERT INTO access_assignments(user_id,role,role_source,limited) VALUES ($1,'auditor','local',false)`, f.owner)
+	id := f.queue(ctx, t)
+	first := f.poll(ctx, t)
+	if first.OperationID != id {
+		t.Fatalf("lab command = %s, want %s", first.OperationID, id)
+	}
+	f.lapse(ctx, t, first)
+	f.exec(ctx, t, `DELETE FROM access_assignment_groups WHERE group_id=$1`, group)
+	if _, err := f.service.NextCommandOffer(ctx, f.endpoint); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("fleet reader granted command retry: %v", err)
+	}
+	f.exec(ctx, t, `INSERT INTO access_assignment_groups(assignment_id,group_id) SELECT id,$2 FROM access_assignments WHERE user_id=$1 AND role='operator'`, f.owner, group)
+	if _, err := f.service.NextCommandOffer(ctx, f.endpoint); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("closed command reopened: %v", err)
+	}
+}
+
 func TestCommandDeliveryChecksDeviceScope(t *testing.T) {
 	ctx := t.Context()
 	f := startWedge(ctx, t)

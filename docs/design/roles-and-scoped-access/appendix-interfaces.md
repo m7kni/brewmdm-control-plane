@@ -6,8 +6,8 @@ design_status: approved
 
 # Access interfaces and route changes
 
-**Design record, approved.** It distinguishes the release B interfaces from the predecessor
-and later steps. For current behaviour, see
+**Design record, approved.** It distinguishes the assignment conversion, multiple roles
+and later changes. For current behaviour, see
 [Console identity and access](../../guide/identity/console-access.md).
 
 This appendix belongs to [Roles and scoped access](design.md). Numbers refer to the [implementation plan](design.md#implementation-plan).
@@ -196,9 +196,9 @@ A Scope is `{"kind":"fleet"}` or `{"kind":"groups","deviceGroupIds":[]}` with a 
 | 08 POST /access/users | Existing exclusive subject or email choice plus one role choice. | Fresh access.mutate, global. Standalone preassignment stays single. |
 | 08 PUT /access/users/{userId}/assignments | Assignment set. B requires exactly one local choice. 09 allows several distinct roles. | Fresh access.mutate, global. Reject self, emergency, directory-controlled and unauthorised Owner changes. |
 | 08 POST /access/users/{userId}/lifecycle | action is disable, reinstate or remove. Return 204. | Same ceiling as assignment changes. Lock the subject and surviving Owners. |
-| 08 POST /scim/group-mappings/preview | externalGroupId plus role choice. Return version and before/after by person. | identity.manage, global. 08 allows Admin, Operator or Auditor. 09 adds active custom roles. |
+| 08 POST /scim/group-mappings/preview | externalGroupId plus role choice. Return version and before/after by person. In 09 preview assignment sets, including local assignments replaced by directory adoption. | identity.manage, global. 08 allows Admin, Operator or Auditor. 09 adds active custom roles via `customRoleId` instead of a preset `role`. |
 | 08 PUT /scim/group-mappings/{externalGroupId} | role choice and expectedVersion from preview. Resolve active connection on server. | Fresh identity.manage. Same role choices. Reject a change touching a protected person. |
-| 08 GET /access/release-gains | No body. Return read-only per-user projected additions for 09 in B. Later releases return recorded gains and the next projection when applicable. | Global Owner. No activation route. |
+| 08 GET /access/release-gains | No body. In B return projected gains for 09 only. In 09 return recorded gains for 09 and projected Admin and credential gains for 10. | Global Owner. Read-only in both releases. No activation route. |
 | 11 `GET /mdm/builder/types` and `GET /mdm/builder/types/{family}/{schema}` | Return the type list or a static descriptor without device data. | Require `fleet.read` on a qualifying assignment. Check saved content separately. |
 | 11 GET /mdm/builder/library and POST /mdm/builder/library/search | Existing query or search body. Return assigned profile rows only for limited readers. | fleet.read, visible devices through live assignments |
 | 11 GET /mdm/builder/profiles/{profileId}/revisions | Existing pagination. Limit to assigned revisions. | fleet.read, visible devices |

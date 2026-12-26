@@ -125,7 +125,7 @@ export function DeviceDirectoryPanel({
       {canManage && onChange !== undefined ? (
         <>
           {actions.assign &&
-          capabilities?.hasCapability('access.read') &&
+          capabilities?.hasCapability('access.read', 'fleet') &&
           !capabilities.deviceGroupScoped ? (
             <DirectoryUserSearch
               session={capabilities.sessionIdentity}

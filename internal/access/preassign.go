@@ -205,7 +205,10 @@ func (service *Service) preassign(ctx context.Context, tx pgx.Tx, session auth.S
 		if err != nil {
 			return PreassignResult{}, err
 		}
-		a := projection.current()
+		if len(projection.Assignments) != 1 {
+			return PreassignResult{}, ErrConflict
+		}
+		a := projection.Assignments[0]
 		previous, err := a.Scope.groups()
 		if err != nil {
 			return PreassignResult{}, ErrUnavailable
@@ -244,7 +247,14 @@ func (service *Service) preassign(ctx context.Context, tx pgx.Tx, session auth.S
 		return PreassignResult{}, mapWriteError(err)
 	}
 	if groups != nil {
+		prior, err := secrettarget.ReadNameProtection(ctx, tx)
+		if err != nil {
+			return PreassignResult{}, ErrUnavailable
+		}
 		if err := service.writeScope(ctx, tx, assignmentID, actorID, userID, groups, now); err != nil {
+			return PreassignResult{}, err
+		}
+		if err := publishAssignments(ctx, tx, prior, actorID, userID, now); err != nil {
 			return PreassignResult{}, err
 		}
 	}
@@ -312,9 +322,11 @@ func requireGlobalAccessMutate(ctx context.Context, tx pgx.Tx, session auth.Sess
 	if decision.Result != auth.Permit {
 		return "", authz.CapabilitySet{}, ErrForbidden
 	}
-	for _, assignment := range principal.Assignments {
-		if assignment.Capabilities.Has(authz.AccessMutate) && slices.Contains(decision.Qualified, assignment.ID) {
-			return assignment.Role, assignment.Capabilities, nil
+	for _, preset := range authz.AdministrativePresets() {
+		for _, assignment := range principal.Assignments {
+			if assignment.Role == preset && assignment.Capabilities.Has(authz.AccessMutate) && slices.Contains(decision.Qualified, assignment.ID) {
+				return assignment.Role, assignment.Capabilities, nil
+			}
 		}
 	}
 	return "", authz.CapabilitySet{}, ErrForbidden

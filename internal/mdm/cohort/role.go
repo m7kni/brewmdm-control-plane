@@ -145,7 +145,7 @@ func requireOwnerOrAgent(ctx context.Context, tx pgx.Tx, session auth.Session, a
 // holds the actor's user row.
 func requireOwnerRole(ctx context.Context, tx pgx.Tx, actor uuid.UUID) error {
 	var owner bool
-	if err := tx.QueryRow(ctx, `SELECT a.role='owner' FROM users u JOIN access_assignments a ON a.user_id=u.id
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM access_assignments a WHERE a.user_id=u.id AND a.role='owner') FROM users u
  WHERE u.id=$1 AND u.state='active' AND u.removed_at IS NULL`, actor).Scan(&owner); err != nil || !owner {
 		return ErrForbidden
 	}

@@ -385,12 +385,15 @@ function usePlatformHealthConditions(): PlatformHealthValue {
     location.current = currentLocation
   }, [currentLocation])
   const canReadMaintenance =
-    !deviceGroupScoped && hasCapability('governance.read')
+    !deviceGroupScoped && hasCapability('governance.read', 'fleet')
   const canReadNotifications =
-    !deviceGroupScoped && hasCapability('notifications.manage')
+    !deviceGroupScoped && hasCapability('notifications.manage', 'fleet')
   const canReadCredentials =
-    !appleMDMDisabled && !deviceGroupScoped && hasCapability('fleet.read')
-  const canReadEmergency = !deviceGroupScoped && hasCapability('audit.read')
+    !appleMDMDisabled &&
+    !deviceGroupScoped &&
+    hasCapability('fleet.read', 'fleet')
+  const canReadEmergency =
+    !deviceGroupScoped && hasCapability('audit.read', 'fleet')
   const scope = {
     sessionIdentity,
     generation,

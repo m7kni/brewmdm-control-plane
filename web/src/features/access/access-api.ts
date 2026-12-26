@@ -85,11 +85,13 @@ export type LifecycleMutation = {
 
 export type ReleaseGains = {
   readonly releases: readonly {
-    readonly release: '09'
-    readonly recordedAt: null
+    readonly release: '09' | '10'
+    readonly recordedAt: string | null
     readonly gains: readonly {
       readonly userId: string
       readonly assignments: readonly RoleAssignment[]
+      readonly addedCapabilities?: readonly string[]
+      readonly agentCredentialCount?: number
     }[]
   }[]
 }
@@ -214,10 +216,10 @@ export type AccessApiClient = {
   listUsers(query?: UserListQuery): Promise<AccessUserPage>
   listCustomRoles(): Promise<readonly AccessCustomRole[]>
   changeLifecycle(userId: string, input: LifecycleMutation): Promise<void>
-  setAssignment(
+  setAssignments(
     userId: string,
     expectedVersion: string,
-    choice: RoleChoice,
+    assignments: readonly RoleChoice[],
   ): Promise<void>
   assignUser(input: AccessAssignment): Promise<AccessAssignmentResult>
   listCustomRoleCatalogue(): Promise<CustomRoleCatalogue>
@@ -374,30 +376,49 @@ export function createAccessApiClient(
       const view = exactRecord(await request('/api/v1/access/release-gains'), [
         'releases',
       ])
-      if (!Array.isArray(view.releases) || view.releases.length !== 1)
+      if (!Array.isArray(view.releases) || view.releases.length !== 2)
         throw ConsoleAPIError.invalidResponse()
-      const projection = exactRecord(view.releases[0], [
-        'release',
-        'recordedAt',
-        'gains',
-      ])
-      if (
-        projection.release !== '09' ||
-        projection.recordedAt !== null ||
-        !Array.isArray(projection.gains)
-      )
-        throw ConsoleAPIError.invalidResponse()
-      const seen = new Set<string>()
-      for (const item of projection.gains) {
-        const gain = exactRecord(item, ['userId', 'assignments'])
+      for (const [index, entry] of view.releases.entries()) {
+        const projection = exactRecord(entry, [
+          'release',
+          'recordedAt',
+          'gains',
+        ])
         if (
-          !isUUID(gain.userId) ||
-          seen.has(gain.userId) ||
-          !Array.isArray(gain.assignments) ||
-          !gain.assignments.every(isRoleAssignment)
+          (index === 0
+            ? projection.release !== '09' || !isTimestamp(projection.recordedAt)
+            : projection.release !== '10' || projection.recordedAt !== null) ||
+          !Array.isArray(projection.gains)
         )
           throw ConsoleAPIError.invalidResponse()
-        seen.add(gain.userId)
+        const seen = new Set<string>()
+        for (const item of projection.gains) {
+          const gain = exactRecord(
+            item,
+            index === 0
+              ? ['userId', 'assignments']
+              : [
+                  'userId',
+                  'assignments',
+                  'addedCapabilities',
+                  'agentCredentialCount',
+                ],
+          )
+          if (
+            !isUUID(gain.userId) ||
+            seen.has(gain.userId) ||
+            !validAssignments(gain.assignments) ||
+            gain.assignments.length === 0 ||
+            (index === 1 &&
+              (!Array.isArray(gain.addedCapabilities) ||
+                !gain.addedCapabilities.every(isCatalogueCapability) ||
+                typeof gain.agentCredentialCount !== 'number' ||
+                !Number.isSafeInteger(gain.agentCredentialCount) ||
+                gain.agentCredentialCount < 0))
+          )
+            throw ConsoleAPIError.invalidResponse()
+          seen.add(gain.userId)
+        }
       }
       return view as ReleaseGains
     },
@@ -414,25 +435,33 @@ export function createAccessApiClient(
         [204],
       )
     },
-    async setAssignment(userId, expectedVersion, choice) {
+    async setAssignments(userId, expectedVersion, assignments) {
       if (
         !isUUID(userId) ||
         !isSHA256Hex(expectedVersion) ||
-        !isRoleChoice(choice)
+        !Array.isArray(assignments) ||
+        assignments.length === 0 ||
+        !assignments.every(isRoleChoice) ||
+        !distinctRoles(assignments)
       )
         throw ConsoleAPIError.invalidResponse()
       const { body } = await sendJSON(
         `/api/v1/access/users/${userId}/assignments`,
         'PUT',
-        { assignments: [choice], expectedVersion },
+        { assignments, expectedVersion },
         [200],
       )
       const projection = exactRecord(body, ['assignments', 'version'])
       if (
         !isSHA256Hex(projection.version) ||
-        !Array.isArray(projection.assignments) ||
-        projection.assignments.length !== 1 ||
-        !projection.assignments.every(isRoleAssignment)
+        !validAssignments(projection.assignments) ||
+        projection.assignments.length !== assignments.length ||
+        projection.assignments.some(
+          (a) =>
+            a.source === 'scim' ||
+            a.source === 'emergency' ||
+            !assignments.some((choice) => sameChoice(a, choice)),
+        )
       )
         throw ConsoleAPIError.invalidResponse()
     },
@@ -622,6 +651,54 @@ function validateSSOProfile(value: unknown): void {
     throw ConsoleAPIError.invalidResponse()
 }
 
+function sameChoice(a: RoleChoice, b: RoleChoice): boolean {
+  if (a.role !== b.role || a.customRoleId !== b.customRoleId) return false
+  if (a.scope.kind === 'fleet' || b.scope.kind === 'fleet')
+    return a.scope.kind === b.scope.kind
+  const expected = new Set(b.scope.deviceGroupIds)
+  return (
+    expected.size === a.scope.deviceGroupIds.length &&
+    a.scope.deviceGroupIds.every((id) => expected.has(id))
+  )
+}
+
+export function distinctRoles(choices: readonly RoleChoice[]): boolean {
+  return (
+    new Set(choices.map((choice) => choice.role ?? choice.customRoleId))
+      .size === choices.length
+  )
+}
+
+export function validAssignments(value: unknown): value is RoleAssignment[] {
+  return (
+    Array.isArray(value) &&
+    value.every(isRoleAssignment) &&
+    distinctRoles(value) &&
+    new Set(value.map(({ id }) => id)).size === value.length &&
+    (!value.some((a) => a.source === 'scim') ||
+      value.every((a) => a.source === 'scim')) &&
+    (value.length <= 1 || !value.some((a) => a.source === 'emergency'))
+  )
+}
+
+/** Replace or drop one assignment by ID. With no ID, add a new role. */
+export function editAssignments(
+  user: AccessUser,
+  id: string | undefined,
+  choice?: RoleChoice,
+): RoleChoice[] {
+  const choices = user.assignments.flatMap((a): RoleChoice[] => {
+    if (a.id === id) return choice ? [choice] : []
+    return [
+      a.role
+        ? { role: a.role, scope: a.scope }
+        : { customRoleId: a.customRoleId, scope: a.scope },
+    ]
+  })
+  if (!id && choice) choices.push(choice)
+  return choices
+}
+
 function parseUser(value: unknown): AccessUser {
   const record = exactRecord(
     value,
@@ -682,9 +759,7 @@ function parseUser(value: unknown): AccessUser {
     ) ||
     record.protectedOwner !== record.ownerProtectionReasons.length > 0 ||
     !isSHA256Hex(record.version) ||
-    !Array.isArray(record.assignments) ||
-    record.assignments.length > 1 ||
-    !record.assignments.every(isRoleAssignment) ||
+    !validAssignments(record.assignments) ||
     typeof record.directoryManaged !== 'boolean' ||
     !(record.removedAt === null || isTimestamp(record.removedAt)) ||
     (record.state !== 'active' && record.state !== 'disabled') ||
@@ -694,7 +769,8 @@ function parseUser(value: unknown): AccessUser {
     throw ConsoleAPIError.invalidResponse()
   }
   validateSSOProfile(record.ssoProfile)
-  const assignment = record.assignments[0]
+  const assignments = record.assignments
+  const assignment = assignments.length === 1 ? assignments.at(0) : undefined
   const role = assignment ? (assignment.role ?? 'custom') : null
   if (assignment?.scope.kind === 'groups') {
     const ids = new Set(assignment.scope.deviceGroupIds)
@@ -739,7 +815,7 @@ function parseUser(value: unknown): AccessUser {
     new Set(lifecycle.changeRoleOptions).size !==
       lifecycle.changeRoleOptions.length ||
     (record.protectedOwner &&
-      (role !== 'owner' ||
+      (!assignments.some((a) => a.role === 'owner') ||
         record.state !== 'active' ||
         lifecycle.changeRoleOptions.length !== 0))
   )

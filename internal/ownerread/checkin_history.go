@@ -38,7 +38,7 @@ type FleetDiskSample struct {
 	CollectedAt time.Time `json:"collectedAt"`
 }
 
-func attachCheckInHistory(ctx context.Context, tx pgx.Tx, page *DevicePage, transactionAt time.Time, canReadPolicy bool) error {
+func attachCheckInHistory(ctx context.Context, tx pgx.Tx, page *DevicePage, transactionAt time.Time, user uuid.UUID, policy fieldAccess) error {
 	end := page.LivenessEvaluation.EvaluatedAt
 	start := end.UTC().Truncate(time.Hour).Add(-(FleetCheckInHours - 1) * time.Hour)
 	// An old signed cursor keeps its original axis, but cannot extend exposure
@@ -49,7 +49,7 @@ func attachCheckInHistory(ctx context.Context, tx pgx.Tx, page *DevicePage, tran
 	}
 	page.CheckInWindow = &FleetCheckInWindow{StartsAt: start}
 	var batch pgx.Batch
-	if canReadPolicy {
+	if policy.fleet {
 		queuePolicyPublicationHours(&batch, page.CheckInWindow, lower, end)
 	}
 
@@ -121,8 +121,8 @@ func attachCheckInHistory(ctx context.Context, tx pgx.Tx, page *DevicePage, tran
 		return nil
 	})
 	queueFleetDiskSamples(&batch, page.Items, ids, byDevice, lower, end)
-	if canReadPolicy {
-		queueScopedPolicyPublicationHours(&batch, page.Items, ids, byDevice, lower, end)
+	if policy.available() {
+		queueScopedPolicyPublicationHours(&batch, page.Items, ids, byDevice, lower, end, user, policy)
 	}
 	if len(correlated) > 0 {
 		queueFleetPostureChanges(&batch, page.Items, correlated, byDevice, lower, end)
@@ -159,7 +159,7 @@ func queueFleetDiskSamples(batch *pgx.Batch, items []Device, ids []uuid.UUID, by
 	})
 }
 
-func queueScopedPolicyPublicationHours(batch *pgx.Batch, items []Device, ids []uuid.UUID, byDevice map[uuid.UUID]int, lower, end time.Time) {
+func queueScopedPolicyPublicationHours(batch *pgx.Batch, items []Device, ids []uuid.UUID, byDevice map[uuid.UUID]int, lower, end time.Time, user uuid.UUID, policy fieldAccess) {
 	batch.Queue(`
 		WITH targeted AS (
 		    SELECT endpoint_id, activated_at FROM policy_scoped_activations
@@ -173,8 +173,10 @@ func queueScopedPolicyPublicationHours(batch *pgx.Batch, items []Device, ids []u
 		      AND activation.activated_at BETWEEN $2 AND $3
 		)
 		SELECT endpoint_id, max(activated_at) AS published_at FROM targeted
+		WHERE $4::boolean OR endpoint_id IN (SELECT m.endpoint_id FROM public.access_rows($5::uuid,$6::uuid[],false,NULL::uuid[]) s
+		 JOIN device_groups g ON g.id=s.group_id JOIN device_group_memberships m ON m.group_id=g.id AND m.revision=g.current_revision)
 		GROUP BY endpoint_id, date_trunc('hour', activated_at, 'UTC')
-		ORDER BY endpoint_id, published_at`, ids, lower, end).Query(func(rows pgx.Rows) error {
+		ORDER BY endpoint_id, published_at`, ids, lower, end, policy.fleet, user, policy.ids).Query(func(rows pgx.Rows) error {
 		for rows.Next() {
 			var id uuid.UUID
 			var at time.Time

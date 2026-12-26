@@ -133,12 +133,13 @@ export function consoleRouteForPath(pathname: string): ConsoleRouteDefinition | 
 /** Whether a console route is visible to the current session's capabilities and device-group scope (#2927). */
 export function consoleRouteVisible(
   route: Pick<ConsoleRouteDefinition, 'capability' | 'alternateCapability' | 'deviceGroupScoped'>,
-  hasCapability: (capability: ConsoleCapability) => boolean,
+  hasCapability: (capability: ConsoleCapability, scope?: 'fleet') => boolean,
   deviceGroupScoped = false,
 ): boolean {
   if (deviceGroupScoped && route.deviceGroupScoped !== true) return false
-  return route.capability === null || hasCapability(route.capability) ||
-    (route.alternateCapability !== undefined && hasCapability(route.alternateCapability))
+  const scope = route.deviceGroupScoped ? undefined : 'fleet'
+  return route.capability === null || hasCapability(route.capability, scope) ||
+    (route.alternateCapability !== undefined && hasCapability(route.alternateCapability, scope))
 }
 
 export function consoleTitleForPath(pathname: string): string {

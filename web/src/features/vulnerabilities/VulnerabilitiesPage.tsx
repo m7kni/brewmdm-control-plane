@@ -122,7 +122,8 @@ function exploitedText(item: PackageFinding): string {
 
 export function VulnerabilitiesPage() {
   const capabilities = useCapabilities()
-  const { hasCapability, deviceGroupScoped } = capabilities
+  const { hasCapability, hasFleetCapability } = capabilities
+  const deviceGroupScoped = !hasFleetCapability('vulnerabilities.read')
   const canReadFleet = hasCapability('fleet.read')
   const canOpenPackage = consoleLinkVisible('package-detail', capabilities)
   const canAcceptRisk = hasCapability('identity.manage') && !deviceGroupScoped

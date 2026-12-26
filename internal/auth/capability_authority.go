@@ -50,13 +50,17 @@ func RequireActiveUserCapability(ctx context.Context, tx pgx.Tx, userID uuid.UUI
 // locks so authorization and projection can share one read-only Repeatable
 // Read snapshot. Mutating callers must use RequireSessionCapability instead.
 func RequireSessionCapabilityRead(ctx context.Context, tx pgx.Tx, userID, sessionID uuid.UUID, now time.Time, capability authz.Capability) error {
+	return requireSessionRead(ctx, tx, userID, sessionID, now, capability)
+}
+
+func requireSessionRead(ctx context.Context, tx pgx.Tx, userID, sessionID uuid.UUID, now time.Time, capability authz.Capability, prerequisites ...authz.Capability) error {
 	if tx == nil || userID == uuid.Nil || sessionID == uuid.Nil || now.IsZero() || !authz.ValidCapability(capability) {
 		return ErrSessionUnavailable
 	}
 	principal, err := ResolveSessionPrincipal(ctx, tx, userID, sessionID, now, LockNone)
 	allowed := false
 	if err == nil {
-		allowed, err = decidePrincipalCapability(ctx, tx, principal, uuid.NullUUID{}, capability, false)
+		allowed, err = decidePrincipalCapability(ctx, tx, principal, uuid.NullUUID{}, capability, false, prerequisites...)
 	}
 	if errors.Is(err, ErrSessionUnavailable) || err == nil && !allowed {
 		obs.RecordAuthorizationDecision(ctx, capability, obs.DecisionDenied)

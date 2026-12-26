@@ -19,6 +19,7 @@ import (
 
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	brewcrypto "github.com/m7kni/brewmdm-control-plane/internal/crypto"
 	"github.com/m7kni/brewmdm-control-plane/internal/customattribute"
@@ -148,19 +149,17 @@ const liveQueueHeadSQL = `SELECT q.id, q.state, q.created_at ` + liveQueueCandid
 // Its issuer must still be an Owner. Missing use evidence grants nothing.
 const lockNextCommandSQL = `SELECT q.id,q.enrolment_id,q.state,q.attempts,c.id,c.command_uuid,c.request_type,c.raw_payload,c.expires_at,
  COALESCE(c.request_authority,CASE WHEN c.agent_use_id IS NOT NULL THEN 'native_owner' END),
- c.agent_use_id IS NOT NULL, public.access_enrolment(requester.user_id,ARRAY[grant_row.id],false,NULL::uuid[],q.enrolment_id),
- public.access_restricted(requester.user_id,ARRAY[grant_row.id],false,NULL::uuid[]),
  ` + auth.DeliveryPrincipalSQL + " " + liveQueueTablesSQL + `
  CROSS JOIN LATERAL (SELECT COALESCE(c.requested_by_user_id,
      (SELECT actor_user_id FROM api_token_audit_events WHERE id=c.agent_use_id AND operation='use')) AS user_id,
-     c.agent_use_id, COALESCE(c.request_authority IN ('secret-owner','device-secrets.reveal'),false) AS secrets) requester
- LEFT JOIN access_assignments grant_row ON grant_row.user_id=requester.user_id ` +
+     c.agent_use_id, COALESCE(c.request_authority IN ('secret-owner','device-secrets.reveal'),false) AS secrets,
+     NULL::uuid AS endpoint_id, q.enrolment_id) requester ` +
 	liveQueueFilterSQL + ` AND q.id <> ALL($5::uuid[])` + liveQueuePrioritySQL + ` FOR UPDATE OF q`
 
 func lockNextCommand(ctx context.Context, tx pgx.Tx, enrolment uuid.UUID, now time.Time, held []uuid.UUID, access *deliveryAccess) (next mdmdb.LockNextMDMCommandForEnrolmentRow, err error) {
 	err = tx.QueryRow(ctx, lockNextCommandSQL, enrolment, now, priorityRequestTypes, ordinaryHoldCutoff(now), held).Scan(
 		&next.QueueID, &next.EnrolmentID, &next.State, &next.Attempts, &next.CommandID, &next.CommandUuid,
-		&next.RequestType, &next.RawPayload, &next.ExpiresAt, &access.authority, &access.delegated, &access.inScope, &access.restricted, &access.person)
+		&next.RequestType, &next.RawPayload, &next.ExpiresAt, &access.authority, &access.person)
 	return next, err
 }
 
@@ -922,7 +921,8 @@ selectNext:
 		// Every send needs current access, including Idle repeats
 		// and retries after NotNow. Closing frees the in-flight slot.
 		accessAllowed := access.allowed()
-		if accessAllowed && next.RequestType == "InstallEnterpriseApplication" && next.Attempts == 0 && access.restricted && access.person != nil {
+		if accessAllowed && next.RequestType == "InstallEnterpriseApplication" && next.Attempts == 0 && access.person != nil &&
+			!access.person.HasFleetWide(authz.OperationsCreate, authz.FleetRead) {
 			result, err := packageHandoff(ctx, tx, enrolmentID, fromPGUUID(next.CommandID), access.person.User, next.ExpiresAt.Time, now)
 			if err != nil {
 				return Reply{}, err

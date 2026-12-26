@@ -88,8 +88,7 @@ export function FileVaultRecoveryKeySection({
   readonly locator: MDMFileVaultRevealLocator | undefined
   readonly api: FileVaultRevealApi & FileVaultApprovalApi
 }) {
-  const { hasCapability, deviceGroupScoped, sessionIdentity } =
-    useCapabilities()
+  const { hasFleetCapability, sessionIdentity } = useCapabilities()
   // The mounted locator supplies the offer; the user ID limits the picker
   // to credentials issued by the signed-in user.
   const ownerId =
@@ -99,7 +98,7 @@ export function FileVaultRecoveryKeySection({
   const headingId = useId()
   const [open, setOpen] = useState(false)
   const [notice, setNotice] = useState('')
-  if (!hasCapability('device-secrets.reveal') || deviceGroupScoped) return null
+  if (!hasFleetCapability('device-secrets.reveal')) return null
   return (
     <Panel>
       <section aria-labelledby={headingId}>

@@ -212,8 +212,13 @@ export function ExportWorkspace({
   >
 }) {
   const location = useLocation()
-  const { hasCapability, deviceGroupScoped, sessionIdentity } =
-    useCapabilities()
+  const {
+    hasCapability,
+    hasOperation,
+    hasFleetCapability,
+    deviceGroupScoped,
+    sessionIdentity,
+  } = useCapabilities()
   const incoming = (location.state as { matchingExport?: unknown } | null)
     ?.matchingExport
   const handoff =
@@ -221,11 +226,12 @@ export function ExportWorkspace({
       ? getMatchingExportHandoff(sessionIdentity, incoming)
       : undefined
   const matchingExport =
-    handoff && hasCapability(matchingExportModels[handoff.model].capability)
+    handoff &&
+    hasOperation('fleet.read', matchingExportModels[handoff.model].capability)
       ? handoff
       : undefined
   const access = Object.values(matchingExportModels)
-    .filter(({ capability }) => hasCapability(capability))
+    .filter(({ capability }) => hasOperation('fleet.read', capability))
     .map(({ path }) => path)
     .join(',')
   const [matchingScope, setMatchingScope] = useState({
@@ -318,27 +324,27 @@ export function ExportWorkspace({
     {
       value: 'licences',
       label: 'Licences',
-      allowed: hasCapability('fleet.read') && !deviceGroupScoped,
+      allowed: hasFleetCapability('fleet.read'),
     },
     {
       value: 'operations-outcomes',
       label: 'Operations and outcomes',
-      allowed: hasCapability('operations.read'),
+      allowed: hasOperation('fleet.read', 'operations.read'),
     },
     {
       value: 'policy-revisions',
       label: 'Policy revisions',
-      allowed: hasCapability('policy.read') && !deviceGroupScoped,
+      allowed: hasFleetCapability('fleet.read', 'policy.read'),
     },
     {
       value: 'vulnerability-findings',
       label: 'Vulnerability findings',
-      allowed: hasCapability('vulnerabilities.read'),
+      allowed: hasOperation('fleet.read', 'vulnerabilities.read'),
     },
     {
       value: 'compliance-posture-devices',
       label: 'Compliance posture (managed devices)',
-      allowed: hasCapability('fleet.read') && hasCapability('reports.read'),
+      allowed: hasOperation('fleet.read', 'reports.read'),
     },
   ]
   return (

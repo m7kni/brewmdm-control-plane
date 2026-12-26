@@ -410,15 +410,16 @@ export function PackageCataloguePage({
   readonly api: PackageCatalogueAPI
   readonly scriptLibrary?: ScriptLibrary
 }) {
-  const { hasCapability, ownerAuthority, deviceGroupScoped, sessionIdentity } =
+  const { hasCapability, ownerAuthority, hasFleetCapability, sessionIdentity } =
     useCapabilities()
   const canRead = hasCapability('fleet.read')
+  const deviceGroupScoped = !hasFleetCapability('fleet.read')
   // Catalogue edits, new assignments, new offers and fleet reconciliation stay
   // fleet-wide. Scoped Operators keep per-Mac retries and offered installs.
-  const canAssign = hasCapability('operations.create') && !deviceGroupScoped
+  const canAssign = hasFleetCapability('operations.create')
   const canRetry = hasCapability('operations.create')
   // Fleet-wide software.manage adds, approves or promotes catalogue packages.
-  const canManage = hasCapability('software.manage') && !deviceGroupScoped
+  const canManage = hasFleetCapability('software.manage')
   const formId = useId()
   const [catalogue, setCatalogue] = useState<Load<Catalogue>>({
     kind: 'loading',
@@ -764,11 +765,12 @@ export function PackageCataloguePage({
           }
           canChange={canChange}
           canManage={canManage}
-          canManageScripts={
-            canManage &&
-            hasCapability('scripts.manage') &&
-            hasCapability('scripts.run')
-          }
+          canManageScripts={hasFleetCapability(
+            'software.manage',
+            'scripts.manage',
+            'scripts.run',
+            'fleet.read',
+          )}
           canReadScriptOutput={hasCapability('scripts.run')}
           scriptLibrary={scriptLibrary}
           canPresent={canAssign && available}

@@ -102,11 +102,13 @@ type ReportLoadState = LoadState | 'partial-failed'
 type ScheduleMutation = 'idle' | 'saving' | 'deleting'
 
 export function ReportsPage() {
-  const { hasCapability, deviceGroupScoped } = useCapabilities()
+  const { hasCapability, hasFleetCapability } = useCapabilities()
+  const deviceGroupScoped = !hasFleetCapability('reports.read')
   const api = useMemo(() => createReportsApiClient(), [])
   const mayRead = hasCapability('reports.read')
   const mayManage =
-    mayManageReportSchedules(hasCapability) && !deviceGroupScoped
+    mayManageReportSchedules((key) => hasFleetCapability(key)) &&
+    !deviceGroupScoped
   const [recipientOptions, setRecipientOptions] = useState<
     readonly SelectableReportRecipient[]
   >([])

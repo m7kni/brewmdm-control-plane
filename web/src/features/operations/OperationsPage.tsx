@@ -118,12 +118,12 @@ export function OperationsPage() {
 }
 
 function OperationLists() {
-  const { hasCapability, deviceGroupScoped } = useCapabilities()
+  const { hasCapability, hasFleetCapability } = useCapabilities()
   const api = useMemo(() => createOperationsApiClient(), [])
   const adminApi = useMemo(() => createOwnerApiClient(), [])
   const mayRead = hasCapability('operations.read')
   const mayCreate = hasCapability('operations.create')
-  const mayAddTap = hasCapability('software.manage') && !deviceGroupScoped
+  const mayAddTap = hasFleetCapability('software.manage', 'operations.create')
   const mayCancel = hasCapability('operations.cancel')
   const [parameters, setParameters] = useSearchParams()
   const queryKey = operationListQueryKey(parameters)
@@ -738,6 +738,13 @@ function OperationLists() {
           }}
         >
           <div id="new-operation">
+            {!hasFleetCapability('operations.create') && (
+              <p role="note">
+                You can run operations only in your assigned groups. You may see
+                other devices. The server checks every target and refuses the
+                whole request if any target is outside your operation scope.
+              </p>
+            )}
             <OperationCreatePanel
               api={api}
               enabled={mayCreate}

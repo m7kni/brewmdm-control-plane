@@ -250,7 +250,7 @@ function ScopedScriptRunsPanel({
   const filterId = useId()
   const capabilities = useContext(CapabilityContext)
   const hasScriptsRun = capabilities?.hasCapability('scripts.run') ?? true
-  const canManage = capabilities?.hasCapability('scripts.manage') ?? false
+  const canManage = capabilities?.hasFleetCapability('scripts.manage') ?? false
   const canRerunRow =
     canRun &&
     hasScriptsRun &&

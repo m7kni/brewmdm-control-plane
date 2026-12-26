@@ -306,6 +306,83 @@ func TestReferencedRoleCanOnlyBeRenamed(t *testing.T) {
 	}
 }
 
+func TestEmptyMappingProtectsCustomRole(t *testing.T) {
+	f := start(t)
+	f.confirm(f.ownerLogin, f.identity)
+	v := f.create("Mapped reader", "fleet.read")
+	f.exec(`INSERT INTO scim_groups(connection_id,external_group_id,display_name,created_at,updated_at) SELECT id,'empty','Empty',now(),now() FROM oidc_connections WHERE state='active'`)
+	f.exec(`INSERT INTO scim_group_role_mappings(connection_id,external_group_id,role,custom_role_id,configured_by_user_id,created_at,updated_at,limited) SELECT connection_id,external_group_id,'custom',$1,$2,now(),now(),true FROM scim_groups WHERE external_group_id='empty'`, v.ID, f.owner)
+	if _, err := f.svc.Revise(f.ctx, f.ownerLogin, v.ID, v.Revision, customrole.Definition{Name: "Mapped reader", Capabilities: []string{"fleet.read", "audit.read"}}); !errors.Is(err, customrole.ErrInUse) {
+		t.Fatalf("revise empty mapping: %v", err)
+	}
+	if _, err := f.svc.Retire(f.ctx, f.ownerLogin, v.ID, v.Revision); !errors.Is(err, customrole.ErrInUse) {
+		t.Fatalf("retire empty mapping: %v", err)
+	}
+}
+
+func TestCopyRoleAndSwitchSelectedReferences(t *testing.T) {
+	f := start(t)
+	f.confirm(f.ownerLogin, f.identity)
+	svc := access.NewService(f.h.ApplicationPool(), audit.NewPostgresAppender())
+	original := f.create("Original reader", "fleet.read")
+	empty := access.Scope{Kind: "groups", DeviceGroupIDs: []string{}}
+	person, err := svc.Preassign(f.ctx, f.ownerLogin, access.PreassignRequest{Subject: "selected", CustomRoleID: original.ID.String(), Scope: empty})
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err := f.svc.List(f.ctx, f.ownerLogin)
+	if err != nil || len(list.Items) != 1 || list.Items[0].ID != original.ID || !slices.Equal(list.Items[0].Capabilities, []authz.Capability{authz.FleetRead}) {
+		t.Fatalf("copy source: %+v %v", list, err)
+	}
+	clone := f.create("Copied reader", string(list.Items[0].Capabilities[0]), "audit.read")
+	other := f.create("Other reader", "access.read")
+	tx, err := f.h.ApplicationPool().Begin(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(f.ctx) }()
+	p, err := access.ReadAssignments(f.ctx, tx, person.UserID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	retained := access.RoleChoice{CustomRoleID: other.ID.String(), Scope: access.Scope{Kind: "fleet"}}
+	set := func(choices ...access.RoleChoice) error {
+		next, err := svc.SetAssignments(f.ctx, f.ownerLogin, person.UserID, access.AssignmentSet{ExpectedVersion: p.Version, Assignments: choices})
+		if err == nil {
+			p = next
+		}
+		return err
+	}
+	if err := set(retained, p.Assignments[0].RoleChoice); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.svc.Retire(f.ctx, f.ownerLogin, original.ID, original.Revision); !errors.Is(err, customrole.ErrInUse) {
+		t.Fatalf("empty assignment: %v", err)
+	}
+	if err := set(retained, access.RoleChoice{CustomRoleID: other.ID.String(), Scope: empty}); !errors.Is(err, access.ErrInvalidInput) {
+		t.Fatalf("duplicate custom role: %v", err)
+	}
+	var event uuid.UUID
+	if err := f.h.ApplicationPool().QueryRow(f.ctx, `SELECT current_role_event_id FROM access_assignments WHERE user_id=$1 AND custom_role_id=$2`, person.UserID, other.ID).Scan(&event); err != nil {
+		t.Fatal(err)
+	}
+	if err := set(access.RoleChoice{CustomRoleID: clone.ID.String(), Scope: empty}, retained); err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Assignments) != 2 || f.count(`SELECT count(*) FROM access_assignments WHERE user_id=$1 AND ((custom_role_id=$2 AND limited) OR (custom_role_id=$3 AND NOT limited AND current_role_event_id=$4))`, person.UserID, clone.ID, other.ID, event) != 2 {
+		t.Fatal("switch changed an unrelated reference or widened an empty limit")
+	}
+	if _, err := f.svc.Retire(f.ctx, f.ownerLogin, original.ID, original.Revision); err != nil {
+		t.Fatal(err)
+	}
+	if err := set(retained, access.RoleChoice{CustomRoleID: original.ID.String(), Scope: empty}); !errors.Is(err, access.ErrInvalidInput) {
+		t.Fatalf("restored retired reference: %v", err)
+	}
+}
+
 type auditFailure struct{}
 
 func (auditFailure) Append(context.Context, audit.Transaction, audit.Entry) error {

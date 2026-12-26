@@ -17,9 +17,10 @@ type RoleReference =
   | { readonly role: HumanRole; readonly customRoleId?: never }
   | { readonly customRoleId: string; readonly role?: never }
 export type RoleChoice = RoleReference & { readonly scope: AssignmentScope }
-type SessionAssignment = RoleReference & {
+export type SessionAssignment = RoleReference & {
   readonly id: string
   readonly limited: boolean
+  readonly capabilities: readonly ConsoleCapability[]
 }
 
 function isSessionAssignment(value: unknown): value is SessionAssignment {
@@ -27,7 +28,10 @@ function isSessionAssignment(value: unknown): value is SessionAssignment {
     !isRecord(value) ||
     !isUUID(value.id) ||
     typeof value.limited !== 'boolean' ||
-    Object.keys(value).length !== 3
+    !Array.isArray(value.capabilities) ||
+    !value.capabilities.every(isConsoleCapability) ||
+    new Set(value.capabilities).size !== value.capabilities.length ||
+    Object.keys(value).length !== 4
   )
     return false
   return (
@@ -181,9 +185,8 @@ export interface SessionView {
   readonly linuxEnrolmentDisabled?: true
   // A display hint from the protected writer, not an authorization grant.
   readonly protectedRelayWriteEligible?: true
-  // Present and true only when this session's role assignment is scoped to
-  // device groups (#2927). The console hides fleet-wide navigation on this
-  // flag; the server enforces the boundary on every request.
+  // A non-Owner has at least one limited assignment. Other assignments may
+  // still grant fleet-wide access for a different operation.
   readonly deviceGroupScoped?: true
   // Present only on an anonymous view whose presented session ended on its
   // own: an idle timeout or the absolute lifetime (#1567).
@@ -518,17 +521,30 @@ function parseSessionView(value: unknown): SessionView {
     throw new Error('invalid session view')
   }
   const assignments = record.assignments
-  if (
-    assignments !== undefined &&
-    (!Array.isArray(assignments) ||
-      assignments.length !== (record.authenticated ? 1 : 0) ||
-      !assignments.every(isSessionAssignment) ||
-      (record.authenticated &&
-        ((assignments[0]?.role ?? 'custom') !== record.role ||
-          assignments[0]?.limited !== hasDeviceGroupScope)))
-  )
-    throw new Error('invalid session assignments')
   const capabilities = parseCapabilities(record.capabilities)
+  if (assignments !== undefined) {
+    if (
+      !Array.isArray(assignments) ||
+      !assignments.every(isSessionAssignment) ||
+      assignments.length > 0 !== record.authenticated ||
+      new Set(assignments.map((a) => a.id)).size !== assignments.length ||
+      new Set(assignments.map((a) => a.role ?? a.customRoleId)).size !==
+        assignments.length ||
+      (record.authenticated &&
+        (!assignments.some((a) => (a.role ?? 'custom') === record.role) ||
+          assignments.some((a) => a.role === humanRoles.Owner) !==
+            record.ownerAuthority ||
+          (assignments.some((a) => a.limited) && !record.ownerAuthority) !==
+            hasDeviceGroupScope))
+    )
+      throw new Error('invalid session assignments')
+    const union = new Set(assignments.flatMap((a) => a.capabilities))
+    if (
+      union.size !== capabilities.length ||
+      !capabilities.every((cap) => union.has(cap))
+    )
+      throw new Error('invalid session capability projection')
+  }
   if (!record.authenticated) {
     if (
       record.userId !== null ||

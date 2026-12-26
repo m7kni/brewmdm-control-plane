@@ -816,6 +816,14 @@ func TestSCIMDirectoryChangesRevokeAgentAndChildCredentials(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
+	if c.count(`SELECT count(DISTINCT role) FROM access_assignments WHERE user_id=$1 AND role_source='scim' AND role IN ('admin','operator')`, dirUserID) != 2 {
+		t.Fatal("joining the second group did not retain both directory roles")
+	}
+	for name, secret := range map[string]string{"parent": parent.Secret, "child": child.Secret} {
+		if _, err := service.AdmitAgent(ctx, secret, "GET /api/v1/devices"); err != nil {
+			t.Fatalf("%s refused while directory Admin remains: %v", name, err)
+		}
+	}
 	if _, err := scimSvc.ReplaceGroup(ctx, scimActor, scim.Group{
 		ID:          "dir-admins",
 		DisplayName: "Directory Admins",

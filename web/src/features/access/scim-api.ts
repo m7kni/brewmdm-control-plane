@@ -1,10 +1,10 @@
 import {
   humanRoles,
-  isAssignmentScope,
   isRoleChoice,
   type AssignmentScope,
   type RoleAssignment,
 } from '../../auth-client'
+import { distinctRoles } from './access-api'
 import { ConsoleAPIError } from '../../lib/console-api-error'
 import { readCSRFCookie } from '../../lib/session-elevation'
 
@@ -17,12 +17,9 @@ export const scimRoles = [
 export const defaultSCIMRole = humanRoles.Auditor
 export type SCIMRole = (typeof scimRoles)[number]
 
-export type SCIMGroup = {
-  readonly externalGroupId: string
+export type SCIMGroup = SCIMMapping & {
   readonly displayName: string | null
   readonly memberCount: number
-  readonly scope: AssignmentScope
-  readonly role: SCIMRole
   readonly lastPushedAt: string | null
 }
 
@@ -44,10 +41,35 @@ export type SCIMStatus = {
   readonly requests: readonly SCIMRequest[]
 }
 
-export type SCIMMapping = {
-  readonly scope: AssignmentScope
-  readonly externalGroupId: string
-  readonly role: SCIMRole
+export type SCIMChoice = { readonly scope: AssignmentScope } & (
+  | { readonly role: SCIMRole; readonly customRoleId?: never }
+  | { readonly role?: never; readonly customRoleId: string }
+)
+export type SCIMMapping = SCIMChoice & { readonly externalGroupId: string }
+
+export type MappingAssignment = SCIMChoice & {
+  readonly source: Exclude<RoleAssignment['source'], 'emergency'>
+}
+
+function validPreviewAssignments(value: unknown): value is MappingAssignment[] {
+  return (
+    Array.isArray(value) &&
+    value.every((entry) => {
+      if (!entry || typeof entry !== 'object') return false
+      const { source, ...choice } = entry
+      return (
+        (source === null ||
+          source === 'local' ||
+          source === 'scim' ||
+          source === 'jit') &&
+        isRoleChoice(choice) &&
+        (choice.role === undefined || isSCIMRole(choice.role))
+      )
+    }) &&
+    distinctRoles(value) &&
+    (!value.some((a) => a.source === 'scim') ||
+      value.every((a) => a.source === 'scim'))
+  )
 }
 
 export type SCIMPreview = {
@@ -58,12 +80,8 @@ export type SCIMPreview = {
     readonly userName: string
     readonly displayName: string | null
     readonly active: boolean
-    readonly currentRole: string | null
-    readonly currentCustomRoleId: string | null
-    readonly currentSource: RoleAssignment['source']
-    readonly currentScope: AssignmentScope | null
-    readonly nextRole: SCIMRole
-    readonly nextScope: AssignmentScope
+    readonly currentAssignments: readonly MappingAssignment[]
+    readonly nextAssignments: readonly MappingAssignment[]
   }[]
 }
 
@@ -76,12 +94,19 @@ export function isSCIMRole(value: unknown): value is SCIMRole {
   return scimRoles.some((role) => role === value)
 }
 
-function validMapping({ externalGroupId, role, scope }: SCIMMapping) {
-  return (
-    validSCIMGroupId(externalGroupId) &&
-    isSCIMRole(role) &&
-    isRoleChoice({ role, scope })
+function validMapping(mapping: SCIMMapping) {
+  if (
+    !mapping ||
+    typeof mapping.externalGroupId !== 'string' ||
+    !validSCIMGroupId(mapping.externalGroupId)
   )
+    return false
+  const { role, customRoleId, scope } = mapping
+  return 'role' in mapping
+    ? !('customRoleId' in mapping) &&
+        isSCIMRole(role) &&
+        isRoleChoice({ role, scope })
+    : isRoleChoice({ customRoleId, scope })
 }
 
 export function createSCIMClient(
@@ -108,9 +133,7 @@ export function createSCIMClient(
   }
   const mappingOptions = (
     method: 'POST' | 'PUT',
-    body:
-      | SCIMMapping
-      | { role: SCIMRole; scope: AssignmentScope; expectedVersion: string },
+    body: SCIMMapping | (SCIMChoice & { expectedVersion: string }),
   ) => ({
     method,
     headers: { 'Content-Type': 'application/json' },
@@ -155,11 +178,11 @@ export function createSCIMClient(
             typeof person.active === 'boolean' &&
             typeof person.userId === 'string' &&
             typeof person.userName === 'string' &&
-            (person.currentRole === null
-              ? person.currentScope === null
-              : isAssignmentScope(person.currentScope)) &&
-            isSCIMRole(person.nextRole) &&
-            isRoleChoice({ role: person.nextRole, scope: person.nextScope }),
+            validPreviewAssignments(person.currentAssignments) &&
+            validPreviewAssignments(person.nextAssignments) &&
+            person.nextAssignments.every(
+              (a: MappingAssignment) => a.source === 'scim',
+            ),
         ) ||
         typeof body.observedAt !== 'string'
       )
@@ -172,7 +195,9 @@ export function createSCIMClient(
       await call(
         `group-mappings/${encodeURIComponent(mapping.externalGroupId)}`,
         mappingOptions('PUT', {
-          role: mapping.role,
+          ...(mapping.role
+            ? { role: mapping.role }
+            : { customRoleId: mapping.customRoleId }),
           scope: mapping.scope,
           expectedVersion,
         }),

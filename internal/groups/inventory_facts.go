@@ -602,46 +602,40 @@ func factReadCapability(fact string) (authz.Capability, bool) {
 }
 
 // ruleReader resolves what the actor may read, in the caller's snapshot.
-func ruleReader(ctx context.Context, tx pgx.Tx, actor auth.Session, now time.Time) (func(fact string) bool, error) {
-	userID, err := canonicalid.Read(actor.UserID)
-	if err != nil {
+func ruleReader(ctx context.Context, tx pgx.Tx, actor auth.Session, now time.Time) (func(...authz.Capability) bool, error) {
+	if actor.ReadGrant != nil {
 		return nil, ErrForbidden
 	}
-	var principal auth.Principal
+	primary := authz.DeviceGroupsRead
 	if actor.AgentGrant != nil {
-		// A grant carries one operation; its issuer's current capabilities bound
-		// what that operation may disclose.
-		if err = auth.RequireAgentGrant(ctx, tx, actor, actor.AgentGrant.Capability, false); err == nil {
-			principal, err = auth.ResolveActiveUserPrincipal(ctx, tx, userID, auth.LockNone)
-		}
-	} else {
-		sessionID, parseErr := canonicalid.Read(actor.ID)
-		if parseErr != nil || actor.Scope != authz.GeneralSession {
-			return nil, ErrForbidden
-		}
-		principal, err = auth.ResolveSessionPrincipal(ctx, tx, userID, sessionID, now, auth.LockNone)
+		primary = actor.AgentGrant.Capability
 	}
+	resolved, err := auth.ResolveActorForSession(ctx, tx, actor, now, primary, auth.LockNone)
 	if errors.Is(err, auth.ErrSessionUnavailable) {
 		return nil, ErrForbidden
 	}
 	if err != nil {
 		return nil, ErrUnavailable
 	}
-	return func(fact string) bool {
-		capability, ok := factReadCapability(fact)
-		return ok && principal.HasCompleteCapability(capability)
+	return func(rights ...authz.Capability) bool {
+		return resolved.Principal.HasCompleteCapability(rights...)
 	}, nil
 }
 
 // requireRuleReads refuses a rule that asks about a fact the actor may not
 // read: a rule answers for every device, so its members, or the counts of a
 // preview, disclose the fact.
-func requireRuleReads(ctx context.Context, tx pgx.Tx, actor auth.Session, now time.Time, rule Rule) error {
+func requireRuleReads(ctx context.Context, tx pgx.Tx, actor auth.Session, now time.Time, rule Rule, primary authz.Capability) error {
 	readable, err := ruleReader(ctx, tx, actor, now)
 	if err != nil {
 		return err
 	}
-	if ruleUsesFact(rule, func(predicate Predicate) bool { return !readable(predicate.Fact) }) {
+	rights := []authz.Capability{primary}
+	if ruleUsesFact(rule, func(predicate Predicate) bool {
+		capability, ok := factReadCapability(predicate.Fact)
+		rights = append(rights, capability)
+		return !ok
+	}) || !readable(rights...) {
 		return ErrForbidden
 	}
 	return nil
@@ -664,9 +658,13 @@ func (service *Service) RuleOptions(ctx context.Context, userIDString, sessionID
 		if err := requireRead(ctx, tx, actor, now); err != nil {
 			return err
 		}
-		readable, err := ruleReader(ctx, tx, actor, now)
+		allowed, err := ruleReader(ctx, tx, actor, now)
 		if err != nil {
 			return err
+		}
+		readable := func(fact string) bool {
+			capability, ok := factReadCapability(fact)
+			return ok && allowed(authz.DeviceGroupsRead, capability)
 		}
 		for _, option := range WithPostureRules(PredicateOptions(), postureRules) {
 			if !readable(option.Fact) {

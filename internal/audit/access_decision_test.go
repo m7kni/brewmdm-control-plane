@@ -2,6 +2,7 @@ package audit
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
@@ -63,6 +64,30 @@ func TestAccessDecisionAuditConstructors(t *testing.T) {
 		}
 		if _, err := NewAccessReleaseGains("10", []AccessReleaseGain{{UserID: uuid.Nil}}, now); err == nil {
 			t.Fatal("expected error for nil userId gain")
+		}
+	})
+
+	t.Run("multiple role gains", func(t *testing.T) {
+		roles := []string{"operator", "auditor"}
+		entry, err := NewAccessReleaseGains("09", []AccessReleaseGain{{UserID: actor, AddedRoles: roles}}, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		roles[0] = "changed after capture"
+		rec, err := postgresEvent(entry)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var payload struct {
+			Release string              `json:"release"`
+			Gains   []AccessReleaseGain `json:"gains"`
+		}
+		if err := json.Unmarshal(rec.data, &payload); err != nil {
+			t.Fatal(err)
+		}
+		if rec.actor.Valid || rec.subject.Valid || payload.Release != "09" || len(payload.Gains) != 1 ||
+			payload.Gains[0].UserID != actor || !slices.Equal(payload.Gains[0].AddedRoles, []string{"operator", "auditor"}) || len(payload.Gains[0].AddedCapabilities) != 0 {
+			t.Fatalf("unexpected multiple role gains: %s", rec.data)
 		}
 	})
 

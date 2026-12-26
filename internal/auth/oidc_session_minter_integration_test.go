@@ -26,6 +26,7 @@ INSERT INTO access_assignments(user_id,role,limited) SELECT id,'auditor',false F
 		t.Fatalf("seed OIDC session users: %v", err)
 	}
 	connectionID := seedOIDCSessionConnection(ctx, t, harness)
+	mustExec(ctx, t, harness.ApplicationPool(), `INSERT INTO access_assignments(user_id,role,limited) VALUES($1,'operator',true)`, activeUser)
 	activeIdentity := seedOIDCSessionIdentity(ctx, t, harness, connectionID, activeUser)
 	disabledIdentity := seedOIDCSessionIdentity(ctx, t, harness, connectionID, disabledUser)
 
@@ -169,9 +170,9 @@ func TestMintOIDCGeneralSessionV1RefusesInactiveOrMismatchedIdentityAuthority(t 
 			},
 		},
 		{
-			name: "multiple assignments",
+			name: "mixed local and directory assignments",
 			mutate: func(ctx context.Context, t *testing.T, harness *testdb.Harness, _, userID uuid.UUID) uuid.UUID {
-				mustExec(ctx, t, harness.ApplicationPool(), `INSERT INTO access_assignments(user_id,role,limited) VALUES($1,'auditor',false)`, userID)
+				mustExec(ctx, t, harness.ApplicationPool(), `INSERT INTO access_assignments(user_id,role,limited,role_source) VALUES($1,'auditor',false,'scim')`, userID)
 				return userID
 			},
 		},

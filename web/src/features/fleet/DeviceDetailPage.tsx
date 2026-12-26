@@ -136,6 +136,8 @@ export function DeviceDetailPage() {
     ownerAuthority,
     deviceDataErasureAuthority,
     deviceGroupScoped,
+    hasFleetCapability,
+    hasOperation,
     appleMDMDisabled,
     hasCapability,
   } = useCapabilities()
@@ -425,7 +427,11 @@ export function DeviceDetailPage() {
       device={workspace.device}
       api={ownerApi}
       client={authClient}
-      hasCapability={hasCapability}
+      hasCapability={(key) =>
+        key === 'device.destructive'
+          ? hasOperation('mdm.remote-operations', key)
+          : hasCapability(key)
+      }
       deviceGroupScoped={deviceGroupScoped}
       appleMDMDisabled={appleMDMDisabled}
       refreshing={workspaceState === 'loading'}
@@ -457,7 +463,7 @@ export function DeviceDetailPage() {
             {workspace.device.platform === 'macos' &&
             mayReviewLinks(
               role,
-              hasCapability('device-groups.manage'),
+              hasFleetCapability('device-groups.manage'),
               deviceGroupScoped,
               ownerAuthority,
             ) ? (
@@ -513,7 +519,11 @@ export function DeviceDetailPage() {
               }
               selectedTab={tab}
               workspace={workspace}
-              hasCapability={hasCapability}
+              hasCapability={(key) =>
+                key === 'device-secrets.reveal'
+                  ? hasFleetCapability(key)
+                  : hasCapability(key)
+              }
               deviceGroupScoped={deviceGroupScoped}
               appleMDMDisabled={appleMDMDisabled}
               onRefresh={loadWorkspace}

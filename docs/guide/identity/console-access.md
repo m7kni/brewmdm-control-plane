@@ -57,31 +57,37 @@ recent confirmation. Raw profile imports, custom uploads, protected profile
 replacements and custom restores stay reserved to fleet-wide Owners and Admins
 with `software.manage`, alongside reusable data files and code-bearing
 declarations. Attaching scripts to a catalogue package requires both
-`software.manage` and `scripts.manage`. Referenced custom roles can be renamed
-but their capabilities remain immutable while in use.
+`software.manage` and `scripts.manage`. To change the capabilities of a custom role
+in use, copy it in **Settings > People and roles > Roles**, switch the assignments
+and mappings you intend to change, then retire the original when no references
+remain. A mapping with no members and an assignment that covers no devices still
+count as references.
 
-For locally managed people, review the role assignment in **Settings > People and roles**.
-A role assignment records the role, its source and the devices it covers. Each person
-has at most one role assignment. A person with no role has no assignment and cannot
-access the console. For directory-managed people, change the directory group membership
-or mapping instead of editing the person's assignment.
+In **Settings > People and roles > People**, each role assignment shows its role,
+source and device scope. A person can hold several distinct roles. A person with no
+role cannot access the console. Add or edit assignments here for a locally managed
+person. For a directory-managed person, change the directory group membership or
+mapping instead. Local and directory roles never combine.
 
 ## Limit access to device groups
 
-In **People and roles**, choose **Scope** for a locally managed person to edit
-what their role assignment covers. Choose **All devices (fleet-wide)** or
-**Selected device groups**. Owners and Admins are always fleet-wide. For a
-limited assignment, choose an Operator, Auditor or custom role. Confirm the
-change with your identity provider.
+When editing a locally managed person's assignments, set the scope for each
+role separately: **All devices (fleet-wide)** or **Selected device groups**.
+Owners and Admins are always fleet-wide. For a limited assignment, choose an
+Operator, Auditor or custom role. Confirm the change with your identity provider.
+You cannot change your own roles. Only an Owner can grant or change Owner, and
+there must always be an active Owner. The emergency Owner is managed separately.
 
 Current published group membership decides every device list, count, filter,
 search result, attachment, detail view and action. History follows the device
 when it moves between groups, and pagination cursors recheck current membership
 on every page. Group selectors and group summaries show only permitted groups
 and their current members, while creating, changing or deleting group rules and
-rosters stays fleet-wide. Changing to a group scope hides fleet-wide navigation.
-Losing fleet-wide access revokes the person's read and fleet-configuration tokens
-that require it. Restoring fleet-wide access does not revive them.
+rosters stays fleet-wide. Navigation reflects the person's effective access for
+each feature, not the scope of any one role. A read or fleet-configuration token
+ends if the person no longer has the fleet-wide access it requires. Restoring
+that access does not revive it.
+
 If all selected groups are deleted, the assignment remains limited and covers no
 devices until you add another group or make it fleet-wide. Unverified links between
 an MDM enrolment and the BrewMDM agent never widen access.
@@ -96,9 +102,13 @@ snapshots that include devices outside the reader's current scope.
 See [reports and saved exports](../fleet-assurance/index.md#capture-a-report-or-schedule-a-digest)
 for the supporting permissions and download behaviour.
 
-The role must have the permissions required for the action and cover its
-targets. A fleet-wide action needs a fleet-wide role. A bulk action is refused
-if any target is outside the permitted scope, including an excluded group. A
+For each target, one role assignment must supply all permissions required for
+the action and cover that target. The server does not combine partial permissions
+from different assignments. For example, someone with fleet-wide Auditor and
+lab-only Operator can read devices across the fleet but operate only in the lab.
+Changing the Operator's groups does not change what the Auditor can read.
+A fleet-wide action needs a complete fleet-wide assignment. A bulk action is
+refused if any target is outside the permitted scope, including an excluded group. A
 pinned group revision is accessible only while its recorded members remain within
 current reach. After upgrading, restrict an integration using a scoped account to
 permitted targets and excluded groups; otherwise its bulk requests are refused.
@@ -164,13 +174,13 @@ administrators keep unrestricted editing.
 
 ## Review projected access before the next upgrade
 
-As an Owner, open **Settings > People and roles > Release gains** to see which
-additional directory roles people would receive in the multiple-role release and
-what devices those roles would cover. Reading this projection changes nothing.
-It does not add assignments, expand Admin capabilities or activate the next
-release. The temporary **Upgrade access** page is only available in the
-predecessor release. If you are still on that release, follow the
-[stopped upgrade procedure](../self-hosting/upgrade-backup-restore.md#convert-to-role-assignments).
+As an Owner, open **Settings > People and roles > Release gains**. Review the
+additional directory access recorded when multiple roles took effect. This is
+an upgrade record, not a live list of assignments. The same page projects the
+feature access that Admins and their existing agent credentials would gain in
+the separate Admin expansion release. The projection changes nothing and does
+not issue credentials. See [enable multiple role assignments](../self-hosting/upgrade-backup-restore.md#enable-multiple-role-assignments)
+for the stopped upgrade.
 
 ## SCIM provisions people and groups
 
@@ -182,18 +192,25 @@ changes a mapping in the same way. An Owner's agent credential can also change a
 mapping, and the audit log names the credential. Keep the bearer in the directory integration's secret store.
 A SCIM credential does not sign anybody in to the console.
 
-In **Settings > Authentication**, map a directory group to Admin, Operator or
-Auditor and choose which devices that role covers. Preview who would gain or
-lose access before saving. An Admin mapping must be fleet-wide. The directory
-cannot grant Owner or a custom role. When several roles apply, Admin wins over
-Operator, and Operator over Auditor. Combine the device groups of mappings for
-the winning role only. If any winning mapping is fleet-wide, the assignment is
-fleet-wide. If the last mapping stops applying, the person stays active but loses
-console access and their existing sessions and tokens end. To suspend a person for
-good, also remove their assignment at the provider: an explicit SCIM
-reactivation can reinstate a disabled directory user, but an ordinary profile
-or group update cannot. See [directory users and console roles](../../local-control-plane.md#directory-users-and-console-roles)
-for the effects of changing a mapping or replacing the connection.
+In **Settings > Authentication**, open **SCIM provisioning** to map a directory
+group to Admin, Operator, Auditor or an active custom role. Choose which devices
+that role covers. An Admin mapping must be fleet-wide. The directory cannot grant
+Owner or take control of an Owner or the emergency identity.
+
+Preview the change before saving. Check the assignments and device scopes each
+person would gain or lose, including any local assignments the directory would
+replace. When directory control takes over, it replaces the person's local
+assignments rather than adding to them.
+
+All matching groups on the active connection count. Mappings for the same
+preset or the same custom role combine their device groups into one assignment.
+If any of those mappings covers the fleet, that role is fleet-wide. A different
+role keeps its own scope. Deleting a device group referenced by a mapping does
+not make that mapping fleet-wide. Losing one matching directory group leaves any other
+matches in effect. Losing the last match leaves no role, even after signing in
+again.
+See [directory users and console roles](../../local-control-plane.md#directory-users-and-console-roles)
+for the effects on sessions, credentials and suspended people.
 
 ## Step-up keeps the existing session
 

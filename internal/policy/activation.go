@@ -60,7 +60,7 @@ func lockSessionOwnerAuthority(ctx context.Context, tx pgx.Tx, queries *policydb
 	if err != nil {
 		return uuid.Nil, time.Time{}, err
 	}
-	authority, err := queries.LockPolicyOwnerAuthority(ctx, policydb.LockPolicyOwnerAuthorityParams{SessionID: pgUUID(sessionID), UserID: pgUUID(ownerUserID)})
+	authority, err := queries.LockPolicyOwnerAuthority(ctx, policydb.LockPolicyOwnerAuthorityParams{SessionID: pgUUID(sessionID), UserID: pgUUID(ownerUserID), OwnerRole: string(authz.Owner)})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return uuid.Nil, time.Time{}, ErrActivationForbidden
 	}
@@ -71,7 +71,7 @@ func lockSessionOwnerAuthority(ctx context.Context, tx pgx.Tx, queries *policydb
 	if err != nil {
 		return uuid.Nil, time.Time{}, ErrPolicyUnavailable
 	}
-	if !authority.Role.Valid || authority.Role.String != string(authz.Owner) || !policyTimestampAfter(authority.IdleExpiresAt, now) || !policyTimestampAfter(authority.AbsoluteExpiresAt, now) || authority.FreshAt.InfinityModifier != pgtype.Finite {
+	if !policyTimestampAfter(authority.IdleExpiresAt, now) || !policyTimestampAfter(authority.AbsoluteExpiresAt, now) || authority.FreshAt.InfinityModifier != pgtype.Finite {
 		return uuid.Nil, time.Time{}, ErrActivationForbidden
 	}
 	// The session itself must be bound to an active native Owner credential,

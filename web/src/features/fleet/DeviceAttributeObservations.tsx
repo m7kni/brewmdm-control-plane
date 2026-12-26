@@ -25,7 +25,8 @@ export function DeviceAttributeObservations({ deviceId }: Props) {
   const [scope, setScope] = useState({ identity: sessionIdentity, epoch: 0 })
   if (scope.identity !== sessionIdentity)
     setScope({ identity: sessionIdentity, epoch: scope.epoch + 1 })
-  if (deviceGroupScoped || !hasCapability('custom-attributes.read')) return null
+  if (deviceGroupScoped || !hasCapability('custom-attributes.read', 'fleet'))
+    return null
   return (
     <Panel>
       <h2>Custom attributes</h2>

@@ -104,6 +104,39 @@ func TestSavedChecksPersistRunnerReceiptsAndRetainIndependently(t *testing.T) {
 	}
 }
 
+func TestSavedCheckRequiresOneCompleteAssignment(t *testing.T) {
+	ctx := t.Context()
+	h := startVettedSchema(t)
+	owner, reader, one, two := seedVettedAuthority(ctx, t, h)
+	runner := &vettedRunner{pool: h, actor: reader.UserID}
+	s := NewService(h.ApplicationPool(), runner)
+	check, err := s.Save(ctx, owner, SaveInput{Name: "joint check", Description: "saved", Subcommand: command.CommandDoctor, TargetEndpointIDs: []string{one, two}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	testdb.AssignCustomRole(t, h, owner.UserID, reader.UserID, "commands.read", "vetted-commands.run")
+	add := func(role string) {
+		t.Helper()
+		if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO access_assignments(user_id,role,role_source,limited) VALUES($1,$2,'local',false)`, reader.UserID, role); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add("operator")
+	if _, err = s.Start(ctx, reader, check.ID); !errors.Is(err, ErrForbidden) || runner.calls != 0 {
+		t.Fatalf("split check rights: %v, calls %d", err, runner.calls)
+	}
+	if err = store.WithTx(ctx, h.ApplicationPool(), pgx.TxOptions{}, func(tx pgx.Tx) error {
+		_, err := s.PrepareScheduleInTx(ctx, tx, time.Now(), uuid.NewString(), reader.UserID)
+		return err
+	}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("scheduled split check: %v", err)
+	}
+	add("admin")
+	if run, err := s.Start(ctx, reader, check.ID); err != nil || run.CheckID != check.ID || runner.calls != 1 {
+		t.Fatalf("complete check rights: %+v, %v, calls %d", run, err, runner.calls)
+	}
+}
+
 func TestScheduledReceiptUsesScheduleCreatorAndDoesNotDuplicateOnRetry(t *testing.T) {
 	ctx := context.Background()
 	h := startVettedSchema(t)

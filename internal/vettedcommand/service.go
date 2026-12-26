@@ -363,6 +363,10 @@ func (s *Service) Start(ctx context.Context, session auth.Session, checkID strin
 	if err != nil {
 		return Run{}, ErrNotFound
 	}
+	// Direct callers need the same complete assignment as the HTTP route.
+	if _, _, ok := auth.OperationFromContext(ctx); !ok {
+		ctx = auth.WithOperation(ctx, savedRunOperation())
+	}
 	var input SaveInput
 	err = store.WithTx(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		now, err := store.DatabaseNow(ctx, tx)
@@ -434,6 +438,10 @@ func (s *Service) Start(ctx context.Context, session auth.Session, checkID strin
 	return run, err
 }
 
+func savedRunOperation() auth.Operation {
+	return auth.OperationFor("vetted-commands.run", authz.VettedCommandsRun, authz.CommandsRun, authz.CommandsRead)
+}
+
 // MaterializeScheduleInTx prepares and persists the associated checks in tx.
 // Call PrepareScheduleInTx instead if the checks are part of a larger write.
 func (s *Service) MaterializeScheduleInTx(ctx context.Context, tx pgx.Tx, now time.Time, scheduleID, actorUserID string) ([]Run, error) {
@@ -458,14 +466,13 @@ func (s *Service) PrepareScheduleInTx(ctx context.Context, tx pgx.Tx, now time.T
 	if err != nil {
 		return nil, ErrInvalid
 	}
-	// Require both capabilities before looking up checks, even if none are runnable.
-	for _, capability := range []authz.Capability{authz.VettedCommandsRun, authz.CommandsRun} {
-		if err := auth.RequireActiveUserCapability(ctx, tx, actor, capability); err != nil {
-			if errors.Is(err, auth.ErrSessionUnavailable) {
-				return nil, ErrForbidden
-			}
-			return nil, ErrUnavailable
+	// Check the whole operation before looking up checks, even when none are runnable.
+	ctx = auth.WithOperation(ctx, savedRunOperation())
+	if err := auth.RequireActiveUserCapability(ctx, tx, actor, authz.VettedCommandsRun); err != nil {
+		if errors.Is(err, auth.ErrSessionUnavailable) {
+			return nil, ErrForbidden
 		}
+		return nil, ErrUnavailable
 	}
 	rows, err := tx.Query(ctx, `SELECT command.id::text,command.subcommand,command.target,targets.endpoint_id::text FROM vetted_command_schedule_associations association JOIN vetted_commands command ON command.id=association.vetted_command_id AND command.archived_at IS NULL JOIN LATERAL (SELECT d.endpoint_id FROM vetted_command_default_targets d WHERE d.vetted_command_id=command.id UNION SELECT m.endpoint_id FROM vetted_command_group_targets g JOIN device_group_memberships m ON m.group_id=g.group_id AND m.revision=g.group_revision JOIN managed_endpoints e ON e.id=m.endpoint_id AND e.status='active' WHERE g.vetted_command_id=command.id AND g.removed_at IS NULL) targets ON true WHERE association.schedule_id=$1 ORDER BY command.id,targets.endpoint_id`, schedule)
 	if err != nil {

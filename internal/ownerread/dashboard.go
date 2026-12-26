@@ -123,10 +123,13 @@ type DashboardOperationFailure struct {
 // used by update resolution, scoped to each endpoint's own ring and variant.
 func (service *Service) Dashboard(ctx context.Context, session auth.Session) (Dashboard, error) {
 	var result Dashboard
-	err := service.withAuthorizedReadSnapshot(ctx, session, authz.FleetRead, true, func(tx pgx.Tx, capabilities authz.CapabilitySet) error {
+	err := service.withAuthorizedReadSnapshot(ctx, session, authz.FleetRead, true, func(tx pgx.Tx, capabilities readPermissions) error {
+		if !capabilities.Has(authz.FleetRead) {
+			return ErrForbidden
+		}
 		// Queue only authorised tiles. pgx sends them together on the same snapshot.
 		var batch pgx.Batch
-		if capabilities.Has(authz.FleetRead) {
+		{
 			var tile DashboardOutdatedPackages
 			var observed pgtype.Timestamptz
 			batch.Queue(`SELECT count(*), max(as_of) FROM homebrew_inventory_package_rollups WHERE outdated_devices > 0`).QueryRow(func(row pgx.Row) error {

@@ -45,7 +45,7 @@ JOIN oidc_identities AS identity ON identity.id = session.oidc_identity_id AND i
 JOIN oidc_connections AS connection ON connection.id = identity.connection_id AND connection.issuer = identity.issuer
 WHERE session.id = $1
   AND session.user_id = $2
-  AND (SELECT count(*) FROM access_assignments WHERE user_id=session.user_id)=1
+  AND EXISTS (SELECT FROM access_assignments WHERE user_id=session.user_id`+assignmentSetHaving+`)
   AND identity.state = 'active'
   AND connection.state = 'active'
   AND connection.trust_digest IS NOT NULL`, sessionID, userID).Scan(&found.identityID, &found.provedAt)

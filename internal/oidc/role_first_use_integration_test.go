@@ -57,6 +57,30 @@ func TestRoleFirstUseConcurrentCallbacks(t *testing.T) {
 	}
 }
 
+func TestRoleFirstUseAllDirectoryAssignments(t *testing.T) {
+	t.Parallel()
+	h := newDirectoryHarness(t)
+	h.setJIT(true)
+	const subject = "two-directory-roles"
+	person := h.provision(subject)
+	id, _, _ := h.userFor(subject)
+	h.members("operators", person.ID)
+	h.members("auditors", person.ID)
+	h.admitted("both directory roles", subject)
+	h.admitted("repeat sign-in", subject)
+	if h.count(`SELECT count(DISTINCT a.data->>'preset') FROM audit_events f JOIN audit_events a ON f.data->>'assignmentEventId'=a.id::text
+ WHERE f.subject_id=$1 AND f.event_type='oidc.role-first-used' AND a.data->>'source'='directory' AND a.data->>'preset' IN ('operator','auditor')`, id) != 2 || h.count(`SELECT count(*) FROM audit_events WHERE subject_id=$1 AND event_type='oidc.role-first-used'`, id) != 2 || h.count(`SELECT count(*) FROM access_assignments WHERE user_id=$1 AND current_role_event_id IS NULL`, id) != 2 {
+		t.Fatal("each independent grant must be consumed exactly once")
+	}
+	h.members("operators")
+	h.admitted("surviving assignment", subject)
+	h.members("auditors")
+	h.refused("last assignment lost with JIT enabled", subject)
+	if h.liveSessions(id) != 0 || h.count(`SELECT count(*) FROM access_assignments WHERE user_id=$1`, id) != 0 {
+		t.Fatal("withdrawal left authority or revived a JIT role")
+	}
+}
+
 func TestRoleFirstUseReplacementAndWithdrawal(t *testing.T) {
 	t.Parallel()
 	h := newDirectoryHarness(t)

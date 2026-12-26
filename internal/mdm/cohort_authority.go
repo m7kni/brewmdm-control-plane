@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/updateenforcement"
 )
 
@@ -148,7 +149,15 @@ func RequireAcceptedCohortAuthorityTx(ctx context.Context, tx pgx.Tx, scope *Tar
 		if err != nil {
 			return nil, err
 		}
-		if !principal.HasCompleteCapability(authz.OperationsCreate) || (overridden && !principal.HasPreset([]authz.Role{authz.Owner}, authz.OperationsCreate)) {
+		op := auth.OperationFor("cohort.materialise", authz.OperationsCreate)
+		if overridden {
+			op.AnyOf[0].Presets = []authz.Role{authz.Owner}
+		}
+		decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, op, devicescope.Target{Kind: devicescope.TargetEnrolment, ID: a.enrolment})
+		if err != nil {
+			return nil, err
+		}
+		if decision.Result != auth.Permit {
 			return nil, errors.New("accepted cohort authority is no longer current")
 		}
 	}

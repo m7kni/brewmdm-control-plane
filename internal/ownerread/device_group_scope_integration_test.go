@@ -261,6 +261,45 @@ func TestAccessGroupListControls(t *testing.T) {
 	}
 }
 
+func TestDeviceListUsesTheFieldAssignmentsOwnScope(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	h := startAuthoritativeOwnerReadSchema(t)
+	owner := seedOwnerReadSession(ctx, t, h, "owner", "general", "active", false)
+	reader := seedOwnerReadSession(ctx, t, h, "operator", "general", "active", false)
+	now := time.Now().UTC()
+	lab := seedOwnerReadDevice(ctx, t, h, owner.UserID, "Lab Mac", "lab", now.Add(-time.Hour))
+	office := seedOwnerReadDevice(ctx, t, h, owner.UserID, "Office Mac", "office", now)
+	testdb.AssignCustomRole(t, h, owner.UserID, reader.UserID, "fleet.read", "fleet.metadata.read", "fleet.ring.read")
+	testdb.DeviceAccessGroup(t, h, owner.UserID, reader.UserID, lab)
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := h.ApplicationPool().Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO access_assignments(user_id,role,role_source,limited) VALUES ($1,'operator','local',false)`, reader.UserID)
+	exec(`UPDATE managed_endpoints SET update_ring='early' WHERE id IN ($1,$2)`, lab, office)
+	service := newOwnerReadTestService(t, h, 10)
+	page, err := service.ListDevicesQuery(ctx, reader, ListQuery{})
+	if err != nil || len(page.Items) != 2 || page.Items[0].ID != office || page.Items[0].UpdateRing != nil || page.Items[1].ID != lab || page.Items[1].UpdateRing == nil || *page.Items[1].UpdateRing != "early" {
+		t.Fatalf("scoped ring on fleet list: %+v, %v", page.Items, err)
+	}
+	page, err = service.ListDevicesQuery(ctx, reader, ListQuery{Filters: map[string]string{"ring": "early"}})
+	if err != nil || len(page.Items) != 1 || page.Items[0].ID != lab {
+		t.Fatalf("ring filter: %+v, %v", page.Items, err)
+	}
+	// The Operator holds group read but not ring read; the custom role is the reverse.
+	if _, err = service.ListDevicesQuery(ctx, reader, ListQuery{Filters: map[string]string{"ring": "early", "group": uuid.NewString()}}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("combined grants authorised a joint filter: %v", err)
+	}
+	exec(`UPDATE access_assignments SET role='auditor' WHERE user_id=$1 AND role='operator'`, reader.UserID)
+	device, err := service.Device(ctx, reader, office)
+	if err != nil || device.UpdateRing == nil || *device.UpdateRing != "early" {
+		t.Fatalf("fleet auditor ring: %+v, %v", device.UpdateRing, err)
+	}
+}
+
 func TestScopedDeviceReadsGroupFilterFieldPermissionsAndMove(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()

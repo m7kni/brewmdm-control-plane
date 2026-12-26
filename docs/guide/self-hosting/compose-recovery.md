@@ -108,9 +108,10 @@ Verify any package files you stored separately.
 
 ## Upgrade the copy
 
-If the target image applies migration 323, use the
-[stopped access conversion](upgrade-backup-restore.md#convert-to-role-assignments)
-to rehearse plan review, role and device checks, and the rollback cutoff.
+If the target image applies migration 323 or enables multiple roles on a release B
+installation, rehearse the respective stopped procedure:
+[convert to role assignments](upgrade-backup-restore.md#convert-to-role-assignments)
+or [enable multiple role assignments](upgrade-backup-restore.md#enable-multiple-role-assignments).
 
 1. In the restored lab, record the [committed checkpoint](upgrade-backup-restore.md#read-the-committed-checkpoint)
    and a few device records. Repeat [the backup](#back-up-the-lab) with a new
@@ -132,8 +133,8 @@ to rehearse plan review, role and device checks, and the rollback cutoff.
 
 If the container exits, run `docker compose ps -a` and follow
 [the interrupted upgrade checks](upgrade-backup-restore.md#if-startup-stops).
-To go back, [restore to a separate project](#restore-to-a-separate-project) from
-the pre-upgrade backup with its matching image and private settings. Choose another
+When the upgrade permits going back, [restore to a separate project](#restore-to-a-separate-project)
+from the pre-upgrade backup with its matching image and private settings. Choose another
 unused directory and project name. Leave the failed installation stopped.
 
 Compose sets the release label to `unstable` for both images. Check the running

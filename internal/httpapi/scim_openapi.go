@@ -1,5 +1,19 @@
 package httpapi
 
+func mappingChoiceSchema(key string, selector map[string]any) map[string]any {
+	return map[string]any{"oneOf": []any{
+		closedOpenAPIObject([]string{key, "role", "scope"}, map[string]any{
+			key: selector, "role": map[string]any{"enum": []string{"operator", "auditor"}}, "scope": accessScopeSchema(),
+		}),
+		closedOpenAPIObject([]string{key, "role", "scope"}, map[string]any{
+			key: selector, "role": map[string]any{"const": "admin"}, "scope": closedOpenAPIObject([]string{"kind"}, map[string]any{"kind": map[string]any{"const": "fleet"}}),
+		}),
+		closedOpenAPIObject([]string{key, "customRoleId", "scope"}, map[string]any{
+			key: selector, "customRoleId": map[string]any{"type": "string", "format": "uuid"}, "scope": accessScopeSchema(),
+		}),
+	}}
+}
+
 func addSCIMOpenAPI(document map[string]any, config *SCIMRoutesConfig) {
 	if config == nil {
 		return
@@ -17,11 +31,8 @@ func addSCIMOpenAPI(document map[string]any, config *SCIMRoutesConfig) {
 	paths["/scim/v2/Groups/{id}"] = withPathParameter(map[string]any{"get": map[string]any{"summary": "Get a SCIM group", "security": bearer, "responses": scimResponses("200", "Retrieved")}, "put": map[string]any{"summary": "Replace pushed directory group membership", "security": bearer, "responses": scimResponses("200", "Replaced")}, "patch": map[string]any{"summary": "Patch pushed SCIM group membership", "security": bearer, "responses": scimResponses("200", "Patched")}, "delete": map[string]any{"summary": "Remove a pushed directory group", "security": bearer, "responses": scimResponses("204", "Removed")}}, "id", map[string]any{"type": "string", "minLength": 1})
 	paths["/api/v1/scim/status"] = map[string]any{"get": scimConsoleOperation("Read SCIM setup, group mappings and recent verified requests (no bearer material)", false)}
 	preview := scimConsoleOperation("Preview effective console role changes for an SCIM mapping without saving it", true)
-	preview["requestBody"] = map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": closedOpenAPIObject([]string{"externalGroupId", "role", "scope"}, map[string]any{
-		"scope":           accessScopeSchema(),
-		"externalGroupId": map[string]any{"type": "string", "minLength": 1},
-		"role":            map[string]any{"type": "string", "enum": []string{"admin", "operator", "auditor"}},
-	})}}}
+	body := mappingChoiceSchema("externalGroupId", map[string]any{"type": "string", "minLength": 1})
+	preview["requestBody"] = map[string]any{"required": true, "content": responseContent("application/json", body)}
 	preview["responses"].(map[string]any)["403"] = map[string]any{"description": "Forbidden"}
 	preview["responses"].(map[string]any)["404"] = map[string]any{"description": "Resource not found"}
 	paths["/api/v1/scim/group-mappings/preview"] = map[string]any{"post": preview}

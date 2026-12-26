@@ -99,7 +99,8 @@ export function RequestsPage() {
   const { role, ownerAuthority, hasCapability, deviceGroupScoped } =
     useCapabilities()
   const api = useMemo(() => createCatalogueRequestsApiClient(), [])
-  const mayRead = !deviceGroupScoped && hasCapability('catalogue.requests.read')
+  const mayRead =
+    !deviceGroupScoped && hasCapability('catalogue.requests.read', 'fleet')
   const mayReadPolicy = hasCapability('policy.read')
   const policyApi = useMemo(() => createOwnerApiClient(), [])
   const mayActivatePolicy =
@@ -109,7 +110,7 @@ export function RequestsPage() {
       hasCapability('policy.activate'),
       ownerAuthority,
     ) === 'editable'
-  const mayManage = mayManageRequests(hasCapability)
+  const mayManage = mayManageRequests((key) => hasCapability(key, 'fleet'))
   const [state, setState] = useState<LoadState>('loading')
   const [managedRefreshRevision, setManagedRefreshRevision] = useState(0)
   const [catalogue, setCatalogue] = useState<readonly CatalogueEntry[]>([])
@@ -343,7 +344,7 @@ export function RequestsPage() {
     }
   }, [load, invalidate])
 
-  if (!deviceGroupScoped && !mayRead && hasCapability('fleet.read'))
+  if (!deviceGroupScoped && !mayRead && hasCapability('fleet.read', 'fleet'))
     return (
       <ListPage
         eyebrow="Software"

@@ -77,7 +77,7 @@ func (service *Service) ListUsersForConsole(ctx context.Context, session auth.Se
 			}
 			rows = make([]accessUserLifecycleRow, 0, len(found))
 			for _, row := range found {
-				rows = append(rows, accessUserLifecycleRow{ID: row.ID, Role: row.Role, State: row.State, CreatedAt: row.CreatedAt, DisabledAt: row.DisabledAt})
+				rows = append(rows, accessUserLifecycleRow{ID: row.ID, State: row.State, CreatedAt: row.CreatedAt, DisabledAt: row.DisabledAt})
 			}
 		}
 		items := make([]User, 0, len(rows))

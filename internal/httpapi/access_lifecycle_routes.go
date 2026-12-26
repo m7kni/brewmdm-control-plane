@@ -133,10 +133,29 @@ func validRoleChoice(choice access.RoleChoice) bool {
 	return true
 }
 
+func validAssignmentSet(body access.AssignmentSet) bool {
+	if !validAccessVersion(body.ExpectedVersion) || len(body.Assignments) == 0 {
+		return false
+	}
+	seen := make(map[string]bool, len(body.Assignments))
+	for _, choice := range body.Assignments {
+		// Canonical UUIDs and preset names have disjoint vocabularies.
+		key := choice.CustomRoleID
+		if key == "" {
+			key = string(choice.Role)
+		}
+		if !validRoleChoice(choice) || seen[key] {
+			return false
+		}
+		seen[key] = true
+	}
+	return true
+}
+
 func (routes accessLifecycleRoutes) setAssignments(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "userId")
 	var body access.AssignmentSet
-	if !canonicalUUID(id) || !routes.browser.validSchemaRequest(r) || !decodeAccessRequest(r, &body, int64(browserauth.BrowserAuthOuterIngressBytes)) || !validAccessVersion(body.ExpectedVersion) || len(body.Assignments) != 1 || !validRoleChoice(body.Assignments[0]) {
+	if !canonicalUUID(id) || !routes.browser.validSchemaRequest(r) || !decodeAccessRequest(r, &body, int64(browserauth.BrowserAuthOuterIngressBytes)) || !validAssignmentSet(body) {
 		writeFailure(w, FailureSet{Schema: errInvalidRequest})
 		return
 	}

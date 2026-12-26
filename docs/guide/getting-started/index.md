@@ -59,7 +59,7 @@ Sign in through the real HTTPS edge as the first Owner, using the [first Owner s
 
 Then decide how everyone else gets access:
 
-- Assign a role in **Settings > People and roles**, or provision people and groups from your directory with SCIM and map a directory group to Admin, Operator or Auditor.
+- Assign roles in **Settings > People and roles**, or use [directory group mappings](../identity/console-access.md#scim-provisions-people-and-groups) in **Settings > Authentication**.
 - Keep the emergency Owner for emergencies. It is not a fallback for an identity provider outage.
 - Give automation its own credential. See [give automation a separate credential](../identity/console-access.md#give-automation-a-separate-credential).
 

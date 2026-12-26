@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react'
 import { Button } from '@m7kni/ui'
-import type { AssignmentScope } from '../../auth-client'
+import type { AssignmentScope, RoleAssignment } from '../../auth-client'
 import { Dialog } from '../../components'
 import { SavedGroupMultiPicker } from '../../components/saved-group-picker'
 import {
@@ -162,6 +162,8 @@ export function ScopeFields({
 
 type DialogProps = {
   readonly user: AccessUser
+  readonly assignment: RoleAssignment
+  readonly roleLabel: string
   readonly groups?: readonly DeviceGroup[]
   readonly submitting?: boolean
   readonly error?: string | null
@@ -174,15 +176,16 @@ type DialogProps = {
 
 export function DeviceGroupScopeDialog({
   user,
+  assignment,
+  roleLabel,
   groups,
   submitting = false,
   error = null,
   onClose,
   onSave,
 }: DialogProps) {
-  const current = user.assignments[0]?.scope
+  const current = assignment.scope
   const [scope, setScope] = useState(current)
-  if (!scope || !current) return null
   const personName =
     user.displayName ?? user.ssoProfile?.name ?? user.email ?? 'this person'
   return (
@@ -209,8 +212,12 @@ export function DeviceGroupScopeDialog({
     >
       <div className="flex flex-col gap-4">
         <p className={accessCopyClassName}>
-          A group limit hides fleet-wide navigation and can revoke API tokens
-          that need wider access.
+          {assignment.source === 'scim' &&
+            'Saving replaces the previous directory connection’s assignments with local roles. '}
+          {roleLabel}: {deviceGroupScopeLabel(current, user.deviceGroupScope)}{' '}
+          to {deviceGroupScopeLabel(scope, user.deviceGroupScope)}. Other roles
+          keep their scopes. A narrower scope can revoke API tokens that need
+          wider access.
         </p>
         <ScopeFields
           scope={scope}

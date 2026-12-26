@@ -32,8 +32,8 @@ type BrowserSessionView struct {
 	// EndReason, on an anonymous view only, says why the session the browser
 	// still presents ended on its own; empty when it did not or is unknown.
 	EndReason SessionEndReason
-	// CustomCapabilities is resolved from the current role only for an OIDC
-	// custom session. It is display data, never request authority.
+	// CustomCapabilities projects navigation for custom and multi-role
+	// sessions. It is display data, never request authority.
 	CustomCapabilities authz.CapabilitySet `json:"-"`
 }
 
@@ -114,7 +114,7 @@ func (store *Store) GetBrowserSession(ctx context.Context, sessionToken, csrfTok
 			return err
 		}
 		result = BrowserSessionView{
-			SessionID: sessionID.String(), Authenticated: true, UserID: userID.String(), Role: assignments[0].Role, Scope: scope,
+			SessionID: sessionID.String(), Authenticated: true, UserID: userID.String(), Role: displayRole(assignments), Scope: scope,
 			Assignments:        assignments,
 			DisplayName:        store.browserDisplayName(ctx, tx, userID, sessionID),
 			CustomCapabilities: customCapabilities,
@@ -219,7 +219,7 @@ func (store *Store) RefreshBrowserSession(ctx context.Context, sessionToken, csr
 			IdleExpiresAt: idleExpiresAt, IdleRemaining: idleExpiresAt.Sub(now), ExpiresAt: absoluteExpiresAt,
 		}
 		view = BrowserSessionView{
-			Authenticated: true, UserID: session.UserID, Role: assignments[0].Role, Scope: scope,
+			Authenticated: true, UserID: session.UserID, Role: displayRole(assignments), Scope: scope,
 			Assignments:        assignments,
 			DisplayName:        store.browserDisplayName(ctx, tx, userID, id),
 			CustomCapabilities: customCapabilities,
@@ -233,7 +233,19 @@ func (store *Store) RefreshBrowserSession(ctx context.Context, sessionToken, csr
 	return session, view, err
 }
 
-// Project the same assignment and provenance as business routes. Do not
+// displayRole matches the people list's sort key, not the user's authority.
+func displayRole(assignments []Assignment) authz.Role {
+	for _, role := range []authz.Role{authz.Owner, authz.Admin, authz.Operator, authz.Auditor} {
+		for _, a := range assignments {
+			if a.Role == role {
+				return role
+			}
+		}
+	}
+	return authz.Custom
+}
+
+// Project the same assignments and provenance as business routes. Do not
 // acquire user locks after the refresh locks its session.
 func browserAssignments(ctx context.Context, tx pgx.Tx, userID, sessionID uuid.UUID, now time.Time) ([]Assignment, authz.CapabilitySet, error) {
 	principal, err := ResolveSessionPrincipal(ctx, tx, userID, sessionID, now, LockNone)
@@ -241,10 +253,7 @@ func browserAssignments(ctx context.Context, tx pgx.Tx, userID, sessionID uuid.U
 	if err != nil {
 		return nil, custom, err
 	}
-	if len(principal.Assignments) != 1 {
-		return nil, custom, ErrSessionUnavailable
-	}
-	if principal.Assignments[0].Role == authz.Custom {
+	if len(principal.Assignments) > 1 || displayRole(principal.Assignments) == authz.Custom {
 		custom = authz.CapabilitySetOf(principal.NavigationCapabilities()...)
 	}
 	return principal.Assignments, custom, nil

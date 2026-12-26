@@ -558,9 +558,9 @@ func (service *Service) completeIdentity(ctx context.Context, connectionID uuid.
 		if err := service.requireCurrentStartupBinding(ctx, tx, connectionID); err != nil {
 			return err
 		}
-		var assignment uuid.UUID
+		var assignments []uuid.UUID
 		if identity.hasRole {
-			assignment, err = pendingRoleUse(ctx, tx, connectionID, identity)
+			assignments, err = pendingRoleUses(ctx, tx, connectionID, identity)
 			if err != nil {
 				return err
 			}
@@ -599,8 +599,10 @@ func (service *Service) completeIdentity(ctx context.Context, connectionID uuid.
 		if err := service.auditor.Append(ctx, tx, entry); err != nil {
 			return unavailable(obs.CauseAuditAppendFailed)
 		}
-		if assignment != uuid.Nil {
-			return service.recordRoleUse(ctx, tx, identity, assignment)
+		for _, assignment := range assignments {
+			if err := service.recordRoleUse(ctx, tx, identity, assignment); err != nil {
+				return err
+			}
 		}
 		return nil
 	})
@@ -710,7 +712,7 @@ RETURNING id`, connectionID, identity.Issuer, identity.Subject, userID).Scan(&id
 // the assignment without updating the user row itself.
 func hasAssignment(ctx context.Context, tx pgx.Tx, user uuid.UUID) (bool, error) {
 	var assigned bool
-	err := tx.QueryRow(ctx, `SELECT count(*)=1 FROM access_assignments WHERE user_id=$1`, user).Scan(&assigned)
+	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM access_assignments WHERE user_id=$1)`, user).Scan(&assigned)
 	return assigned, err
 }
 

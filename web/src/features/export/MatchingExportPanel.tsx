@@ -34,8 +34,10 @@ export function MatchingExportButton({
 }) {
   const grants = useContext(CapabilityContext)
   if (
-    grants?.hasCapability('fleet.read') !== true ||
-    !grants.hasCapability(matchingExportModels[input.model].capability)
+    !grants?.hasOperation(
+      'fleet.read',
+      matchingExportModels[input.model].capability,
+    )
   )
     return null
   return (
@@ -72,8 +74,10 @@ export function MatchingExportMenuItem(props: {
 }) {
   const grants = useContext(CapabilityContext)
   if (
-    grants?.hasCapability('fleet.read') !== true ||
-    !grants.hasCapability(matchingExportModels[props.input.model].capability)
+    !grants?.hasOperation(
+      'fleet.read',
+      matchingExportModels[props.input.model].capability,
+    )
   )
     return null
   return <MatchingExportChoice {...props} session={grants.sessionIdentity} />
@@ -141,7 +145,7 @@ const scopedMatchingExportModels: ReadonlySet<MatchingExportModel> = new Set([
 ])
 
 function MatchingExportPanel({ api, initial, expired }: MatchingExportProps) {
-  const { hasCapability, deviceGroupScoped } = useCapabilities()
+  const { hasOperation, hasFleetCapability } = useCapabilities()
   const [needsFilters, setNeedsFilters] = useState(expired)
   const [model, setModel] = useState<MatchingExportModel>(
     initial?.model ?? 'devices',
@@ -157,9 +161,12 @@ function MatchingExportPanel({ api, initial, expired }: MatchingExportProps) {
   const [message, setMessage] = useState('')
   const controller = useRef<AbortController | null>(null)
   useLayoutEffect(() => () => controller.current?.abort(), [])
-  const allowed =
-    hasCapability(matchingExportModels[model].capability) &&
-    (!deviceGroupScoped || scopedMatchingExportModels.has(model))
+  const available = (key: MatchingExportModel) =>
+    (scopedMatchingExportModels.has(key) ? hasOperation : hasFleetCapability)(
+      'fleet.read',
+      matchingExportModels[key].capability,
+    )
+  const allowed = available(model)
   const includeHiddenDevices =
     useListView && new URLSearchParams(initial?.query).get('showHidden') === '1'
 
@@ -258,18 +265,11 @@ function MatchingExportPanel({ api, initial, expired }: MatchingExportProps) {
                 reset()
               }}
             >
-              {modelKeys
-                .filter(
-                  (value) =>
-                    hasCapability(matchingExportModels[value].capability) &&
-                    (!deviceGroupScoped ||
-                      scopedMatchingExportModels.has(value)),
-                )
-                .map((value) => (
-                  <option key={value} value={value}>
-                    {matchingExportModels[value].label}
-                  </option>
-                ))}
+              {modelKeys.filter(available).map((value) => (
+                <option key={value} value={value}>
+                  {matchingExportModels[value].label}
+                </option>
+              ))}
             </NativeSelect>
           </Field>
           <Field id="matching-export-search" label="Search">

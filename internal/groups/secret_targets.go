@@ -117,13 +117,8 @@ func RequireGroupScopeEdit(ctx context.Context, tx pgx.Tx, groupID, actor uuid.U
 	if err != nil {
 		return ErrUnavailable
 	}
-	ids := make([]uuid.UUID, 0, len(principal.Assignments))
-	for _, a := range principal.Assignments {
-		if a.ID != uuid.Nil {
-			ids = append(ids, a.ID)
-		}
-	}
-	if len(ids) == 0 {
+	ids, err := auth.QualifyForList(ctx, tx, auth.Actor{Principal: principal}, auth.OperationFor("groups.scope-edit", authz.DeviceGroupsManage))
+	if err != nil {
 		return ErrForbidden
 	}
 	var restricted bool

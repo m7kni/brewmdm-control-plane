@@ -6,11 +6,9 @@ SELECT session.id,
        session.idle_expires_at,
        session.absolute_expires_at,
        session.created_at,
-       session.last_seen_at,
-       assignment.role
+       session.last_seen_at
 FROM sessions AS session
 JOIN users AS user_record ON user_record.id = session.user_id
-LEFT JOIN access_assignments assignment ON assignment.user_id = user_record.id
 WHERE session.token_digest = sqlc.arg(token_digest)
   AND session.csrf_digest = sqlc.arg(csrf_digest)
   AND session.scope = 'general'
@@ -19,7 +17,7 @@ WHERE session.token_digest = sqlc.arg(token_digest)
   AND session.absolute_expires_at > sqlc.arg(now)
   AND user_record.state = 'active'
   AND user_record.removed_at IS NULL
-  AND assignment.role IS NOT NULL;
+  AND EXISTS (SELECT FROM access_assignments WHERE user_id = user_record.id);
 
 -- name: GetEndedBrowserSession :one
 -- The expiry of a general session the browser still presents exact
@@ -38,7 +36,6 @@ WHERE session.token_digest = sqlc.arg(token_digest)
   AND EXISTS (SELECT FROM access_assignments WHERE user_id = user_record.id);
 
 -- name: RefreshBrowserSession :one
-WITH refreshed AS (
 UPDATE sessions AS session
 SET last_seen_at = sqlc.arg(now)::timestamptz,
     absolute_expires_at = LEAST(session.absolute_expires_at, sqlc.arg(absolute_expires_at)::timestamptz),
@@ -55,11 +52,7 @@ WHERE session.user_id = user_record.id
   AND user_record.removed_at IS NULL
   AND EXISTS (SELECT FROM access_assignments WHERE user_id = user_record.id)
 RETURNING session.id, session.user_id, session.scope, session.fresh_at,
-          session.idle_expires_at, session.absolute_expires_at
-)
-SELECT refreshed.*, assignment.role
-FROM refreshed LEFT JOIN access_assignments assignment ON assignment.user_id = refreshed.user_id
-WHERE assignment.role IS NOT NULL;
+          session.idle_expires_at, session.absolute_expires_at;
 
 -- name: RevokeBrowserSession :exec
 UPDATE sessions
@@ -69,41 +62,35 @@ WHERE token_digest = sqlc.arg(token_digest)
   AND scope = 'general'
   AND revoked_at IS NULL;
 
--- name: GetAccessReadRoleForBrowserSession :one
-SELECT assignment.role
-FROM sessions AS session
-JOIN users AS user_record ON user_record.id = session.user_id
-LEFT JOIN access_assignments assignment ON assignment.user_id = user_record.id
-WHERE session.id = sqlc.arg(session_id)
-  AND session.user_id = sqlc.arg(user_id)
-  AND session.scope = 'general'
-  AND session.revoked_at IS NULL
-  AND session.idle_expires_at > clock_timestamp()
-  AND session.absolute_expires_at > clock_timestamp()
-  AND user_record.state = 'active'
-  AND user_record.removed_at IS NULL
-  AND assignment.role IS NOT NULL;
+-- Keep a single display and cursor key per person. Filters inspect every assignment.
 
 -- name: ListAccessUsers :many
 SELECT users.id, assignment.role, state, created_at, disabled_at
-FROM users LEFT JOIN access_assignments assignment ON assignment.user_id = users.id
+FROM users LEFT JOIN access_assignments assignment ON assignment.id = (
+    SELECT a.id FROM access_assignments a WHERE a.user_id = users.id
+    ORDER BY CASE a.role WHEN 'owner' THEN 1 WHEN 'admin' THEN 2 WHEN 'operator' THEN 3 WHEN 'auditor' THEN 4 ELSE 5 END, a.id LIMIT 1)
 ORDER BY created_at DESC, users.id DESC
 LIMIT sqlc.arg(page_size)::bigint;
 
 -- name: ListAccessUsersBefore :many
 SELECT users.id, assignment.role, state, created_at, disabled_at
-FROM users LEFT JOIN access_assignments assignment ON assignment.user_id = users.id
+FROM users LEFT JOIN access_assignments assignment ON assignment.id = (
+    SELECT a.id FROM access_assignments a WHERE a.user_id = users.id
+    ORDER BY CASE a.role WHEN 'owner' THEN 1 WHEN 'admin' THEN 2 WHEN 'operator' THEN 3 WHEN 'auditor' THEN 4 ELSE 5 END, a.id LIMIT 1)
 WHERE (created_at, users.id) < (sqlc.arg(before_created_at), sqlc.arg(before_user_id)::uuid)
 ORDER BY created_at DESC, users.id DESC
 LIMIT sqlc.arg(page_size)::bigint;
 
 -- name: ListAccessUsersForConsole :many
 SELECT users.id, assignment.role, state, created_at, disabled_at
-FROM users LEFT JOIN access_assignments assignment ON assignment.user_id = users.id
-WHERE (sqlc.narg(role)::text IS NULL OR role = sqlc.narg(role)::text)
+FROM users LEFT JOIN access_assignments assignment ON assignment.id = (
+    SELECT a.id FROM access_assignments a WHERE a.user_id = users.id
+    ORDER BY CASE a.role WHEN 'owner' THEN 1 WHEN 'admin' THEN 2 WHEN 'operator' THEN 3 WHEN 'auditor' THEN 4 ELSE 5 END, a.id LIMIT 1)
+WHERE (sqlc.narg(role)::text IS NULL OR EXISTS (
+    SELECT FROM access_assignments a WHERE a.user_id = users.id AND a.role = sqlc.narg(role)::text))
   AND (sqlc.narg(state)::text IS NULL OR state = sqlc.narg(state)::text)
   AND (sqlc.narg(search)::text IS NULL OR users.id::text ILIKE '%' || sqlc.narg(search)::text || '%' ESCAPE '\'
-       OR role ILIKE '%' || sqlc.narg(search)::text || '%' ESCAPE '\'
+       OR EXISTS (SELECT FROM access_assignments a WHERE a.user_id = users.id AND a.role ILIKE '%' || sqlc.narg(search)::text || '%' ESCAPE '\')
        OR state ILIKE '%' || sqlc.narg(search)::text || '%' ESCAPE '\')
   AND (
       sqlc.narg(after_id)::uuid IS NULL

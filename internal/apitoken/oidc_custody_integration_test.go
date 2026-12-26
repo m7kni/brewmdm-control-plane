@@ -357,7 +357,7 @@ func TestOIDCAdmittedUseIsRecheckedInTheBusinessTransaction(t *testing.T) {
 		"user":               `UPDATE users SET state = 'disabled', disabled_at = clock_timestamp() WHERE id = $1`,
 		"role":               `UPDATE access_assignments SET role = 'operator' WHERE user_id = $1`,
 		"last assignment":    `DELETE FROM access_assignments WHERE user_id=$1`,
-		"ambiguous role set": `INSERT INTO access_assignments(user_id,role,limited) VALUES($1,'operator',true)`,
+		"ambiguous role set": `INSERT INTO access_assignments(user_id,role,role_source,limited) VALUES($1,'operator','scim',true)`,
 		"token":              `UPDATE api_tokens SET revoked_at = clock_timestamp(), revoked_by_user_id = $1 WHERE created_by_user_id = $1`,
 	}
 	inTx := func(run func(pgx.Tx) error) error {

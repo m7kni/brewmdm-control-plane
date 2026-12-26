@@ -47,7 +47,8 @@ func (claim *pendingEmailClaim) consume(ctx context.Context, tx pgx.Tx, connecti
 	}
 	var result lockedOIDCIdentity
 	var eligible bool
-	var role authz.Role
+	var roles []string
+	var local bool
 	// The user row, not the pending row, is locked first. Disable, remove and
 	// role changes take the user before touching its pending assignment.
 	err = tx.QueryRow(ctx, `
@@ -61,11 +62,17 @@ FOR UPDATE OF u`, connectionID, identity.Issuer, index[:]).Scan(&result.userID, 
 	if err != nil {
 		return lockedOIDCIdentity{}, false, unavailable(obs.CauseIdentityLookupFailed)
 	}
-	if err := tx.QueryRow(ctx, `SELECT role FROM access_assignments WHERE user_id=$1 AND role_source='local'`, result.userID).Scan(&role); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT array_agg(role),coalesce(bool_and(role_source IS NOT DISTINCT FROM 'local'),false) FROM access_assignments WHERE user_id=$1`, result.userID).Scan(&roles, &local); err != nil {
 		return lockedOIDCIdentity{}, false, unavailable(obs.CauseUserInactive)
 	}
-	if !eligible || role == authz.Owner || (!authz.ValidRole(role) && role != authz.Custom) {
+	if !eligible || !local || len(roles) == 0 {
 		return lockedOIDCIdentity{}, false, unavailable(obs.CauseUserInactive)
+	}
+	for _, name := range roles {
+		role := authz.Role(name)
+		if role == authz.Owner || (!authz.ValidRole(role) && role != authz.Custom) {
+			return lockedOIDCIdentity{}, false, unavailable(obs.CauseUserInactive)
+		}
 	}
 	var seen bool
 	if err := tx.QueryRow(ctx, `

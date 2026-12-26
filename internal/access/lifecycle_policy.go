@@ -2,6 +2,7 @@ package access
 
 import (
 	"context"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
@@ -30,6 +31,17 @@ type LifecyclePolicy struct {
 	} `json:"lifecycle"`
 }
 
+// Only these presets affect the structural ceiling. An Owner remains an
+// Owner even if another assignment also grants administrative access.
+func administrativePreset(roles []authz.Role) authz.Role {
+	for _, role := range authz.AdministrativePresets() {
+		if slices.Contains(roles, role) {
+			return role
+		}
+	}
+	return ""
+}
+
 // ReadLifecyclePolicy is presentation metadata in the caller's authorized
 // snapshot. Mutation never trusts this policy as an authority token.
 func ReadLifecyclePolicy(ctx context.Context, tx pgx.Tx, session auth.Session, subject string) (LifecyclePolicy, error) {
@@ -39,15 +51,16 @@ func ReadLifecyclePolicy(ctx context.Context, tx pgx.Tx, session auth.Session, s
 	if err != nil {
 		return policy, err
 	}
-	var actorRole, subjectRole authz.Role
+	var actorRoles, subjectRoles []authz.Role
 	var state string
 	var retained, removed, emergencyOwner, managed bool
-	const targetPolicy = `SELECT ar.role,COALESCE(tr.role,''),target.state,
+	const targetPolicy = `SELECT ARRAY(SELECT role FROM access_assignments WHERE user_id=actor.id AND NOT limited),
+ ARRAY(SELECT role FROM access_assignments WHERE user_id=target.id),target.state,
  EXISTS(SELECT 1 FROM user_email_identities WHERE user_id=target.id AND state='active') OR EXISTS(SELECT 1 FROM oidc_identities WHERE user_id=target.id AND state='active'), target.removed_at IS NOT NULL,
- tr.role_source IS NOT DISTINCT FROM 'emergency' OR EXISTS(SELECT 1 FROM oidc_emergency_selectors WHERE protected_user_id=target.id),
+ EXISTS(SELECT 1 FROM access_assignments WHERE user_id=target.id AND role_source='emergency') OR EXISTS(SELECT 1 FROM oidc_emergency_selectors WHERE protected_user_id=target.id),
  EXISTS(SELECT 1 FROM scim_identities s JOIN oidc_connections c ON c.id=s.connection_id AND c.state='active' WHERE s.user_id=target.id)
- OR (tr.role_source IS NOT DISTINCT FROM 'scim' AND NOT EXISTS(SELECT 1 FROM scim_identities WHERE user_id=target.id))
- FROM users actor JOIN access_assignments ar ON ar.user_id=actor.id JOIN users target ON target.id=$2 LEFT JOIN access_assignments tr ON tr.user_id=target.id`
+ OR (EXISTS(SELECT 1 FROM access_assignments WHERE user_id=target.id AND role_source='scim') AND NOT EXISTS(SELECT 1 FROM scim_identities WHERE user_id=target.id))
+ FROM users actor JOIN users target ON target.id=$2`
 	query := targetPolicy + ` WHERE actor.id=$1 AND actor.state='active'`
 	args := []any{session.UserID, subjectID}
 	if session.AgentGrant != nil {
@@ -62,7 +75,7 @@ func ReadLifecyclePolicy(ctx context.Context, tx pgx.Tx, session auth.Session, s
 		query = targetPolicy + ` JOIN sessions s ON s.user_id=actor.id WHERE actor.id=$1 AND s.id=$3 AND s.scope='general' AND s.revoked_at IS NULL AND s.idle_expires_at>clock_timestamp() AND s.absolute_expires_at>clock_timestamp() AND actor.state='active'`
 		args = append(args, session.ID)
 	}
-	err = tx.QueryRow(ctx, query, args...).Scan(&actorRole, &subjectRole, &state, &retained, &removed, &emergencyOwner, &managed)
+	err = tx.QueryRow(ctx, query, args...).Scan(&actorRoles, &subjectRoles, &state, &retained, &removed, &emergencyOwner, &managed)
 	if err != nil {
 		return policy, err
 	}
@@ -70,6 +83,7 @@ func ReadLifecyclePolicy(ctx context.Context, tx pgx.Tx, session auth.Session, s
 	if err != nil {
 		return policy, err
 	}
+	actorRole, subjectRole := administrativePreset(actorRoles), administrativePreset(subjectRoles)
 	isOwner := subjectRole == authz.Owner
 	if isOwner && state == "active" {
 		if owners <= 1 {
@@ -119,10 +133,10 @@ func ReadLifecyclePolicy(ctx context.Context, tx pgx.Tx, session auth.Session, s
 	policy.Lifecycle.Disable = decision(Disable)
 	policy.Lifecycle.Remove = decision(Remove)
 	policy.Lifecycle.Reinstate = decision(Reinstate)
-	policy.DeviceGroupScopeEditable = allowsGroupScope(subjectRole) && policy.Lifecycle.Disable.Allowed
+	policy.DeviceGroupScopeEditable = slices.ContainsFunc(subjectRoles, allowsGroupScope) && policy.Lifecycle.Disable.Allowed
 	if state == "active" && !policy.ProtectedOwner && !managed {
 		for _, role := range []authz.Role{authz.Owner, authz.Admin, authz.Operator, authz.Auditor} {
-			if role != subjectRole && (!pending || canChangeRoleWhileEmailPending(role)) && authorized(actorRole, subjectRole, self, replaceAssignments, role) {
+			if (len(subjectRoles) != 1 || subjectRoles[0] != role) && (!pending || canChangeRoleWhileEmailPending(role)) && authorized(actorRole, subjectRole, self, replaceAssignments, role) {
 				policy.Lifecycle.ChangeRoleOptions = append(policy.Lifecycle.ChangeRoleOptions, role)
 			}
 		}

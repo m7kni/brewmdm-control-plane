@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -38,7 +39,7 @@ type Pending struct {
 	RequestID, UserID uuid.UUID
 	TokenUse          uuid.NullUUID
 	Operation         Operation
-	// FleetCapability is an independent fleet-wide prerequisite, such as
+	// FleetCapability is a fleet-wide prerequisite on the same grant, such as
 	// changing a software source as part of an otherwise targeted install.
 	FleetCapability authz.Capability
 	// LockRequesterForUpdate takes a nested writer's required lock strength
@@ -207,7 +208,7 @@ func checkDeliveryAttempt(ctx context.Context, tx pgx.Tx, p Pending, deadline ti
 	}
 
 	// Decide reads membership in a later statement under the lease.
-	var record assignmentRecord
+	var principal Principal
 	var state string
 	var removed, activeIdentity bool
 	batch.Queue(`SELECT singleton FROM group_protected_target_lease WHERE singleton FOR SHARE NOWAIT`).QueryRow(func(row pgx.Row) error {
@@ -229,13 +230,16 @@ func checkDeliveryAttempt(ctx context.Context, tx pgx.Tx, p Pending, deadline ti
 			}
 			return err
 		})
-		batch.Queue(`SELECT a.id, a.role, a.limited, a.custom_role_id, `+activeOIDCActorSQL+`
+		// Lock every custom role before reading capabilities in the next
+		// statement, without spending a round trip per assignment.
+		batch.Queue(`SELECT cr.id FROM custom_roles cr JOIN access_assignments a ON a.custom_role_id=cr.id
+ WHERE a.user_id=$1 ORDER BY cr.id FOR SHARE OF cr NOWAIT`, p.UserID)
+		batch.Queue(`SELECT `+assignmentFields+`, `+activeOIDCActorSQL+`
  FROM (SELECT $1::uuid AS user_id) requester
- JOIN access_assignments a ON a.user_id=requester.user_id
- WHERE NOT EXISTS (SELECT FROM access_assignments other WHERE other.user_id=a.user_id AND other.id<>a.id)`, p.UserID).QueryRow(func(row pgx.Row) error {
-			a := &record.assignment
-			err := row.Scan(&a.ID, &a.Role, &a.Limited, &a.CustomRoleID, &activeIdentity)
-			if errors.Is(err, pgx.ErrNoRows) {
+ JOIN users user_record ON user_record.id=requester.user_id`+assignmentJoin, p.UserID).Query(func(rows pgx.Rows) error {
+			var err error
+			principal, err = collectPrincipal(ctx, sp, rows, &p.UserID, LockNone, &activeIdentity)
+			if errors.Is(err, ErrSessionUnavailable) {
 				return nil
 			}
 			return err
@@ -273,56 +277,7 @@ func checkDeliveryAttempt(ctx context.Context, tx pgx.Tx, p Pending, deadline ti
 		}
 		actor = SystemJobActor(p.SystemPurpose)
 	} else {
-		if p.UserID == uuid.Nil {
-			return commitDecision(Delivery{
-				Result:   Close,
-				Reason:   string(audit.AccessDeliveryRequesterEnded),
-				Evidence: Evidence{Target: p.Target, TokenUse: p.TokenUse},
-			})
-		}
-		if state != "active" || removed || record.assignment.ID == uuid.Nil || !activeIdentity {
-			return commitDecision(Delivery{
-				Result:   Close,
-				Reason:   string(audit.AccessDeliveryRequesterEnded),
-				Evidence: Evidence{Target: p.Target, TokenUse: p.TokenUse},
-			})
-		}
-
-		if record.assignment.Role == authz.Custom {
-			custom := &record.custom
-			if !record.assignment.CustomRoleID.Valid {
-				return commitDecision(Delivery{
-					Result:   Close,
-					Reason:   string(audit.AccessDeliveryRequesterEnded),
-					Evidence: Evidence{Target: p.Target, TokenUse: p.TokenUse},
-				})
-			}
-			roleID := record.assignment.CustomRoleID.UUID
-			err := sp.QueryRow(ctx, `SELECT revision, retired_at IS NOT NULL FROM custom_roles WHERE id=$1 FOR SHARE NOWAIT`, roleID).Scan(&custom.revision, &custom.retired)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return commitDecision(Delivery{
-					Result:   Close,
-					Reason:   string(audit.AccessDeliveryRequesterEnded),
-					Evidence: Evidence{Target: p.Target, TokenUse: p.TokenUse},
-				})
-			}
-			if err != nil {
-				return classifyErr(err)
-			}
-			if !custom.retired {
-				rows, err := sp.Query(ctx, `SELECT capability FROM custom_role_capabilities WHERE role_id=$1`, roleID)
-				if err != nil {
-					return classifyErr(err)
-				}
-				custom.stored, err = pgx.CollectRows(rows, pgx.RowTo[string])
-				if err != nil {
-					return classifyErr(err)
-				}
-			}
-		}
-
-		principal, err := record.principal(p.UserID)
-		if err != nil {
+		if p.UserID == uuid.Nil || state != "active" || removed || len(principal.Assignments) == 0 || !activeIdentity {
 			return commitDecision(Delivery{
 				Result:   Close,
 				Reason:   string(audit.AccessDeliveryRequesterEnded),
@@ -358,14 +313,8 @@ FROM api_tokens t WHERE t.id=$1 AND t.created_by_user_id=$2 FOR SHARE NOWAIT`, t
 			if err != nil {
 				return classifyErr(err)
 			}
-			canIssue := false
-			for _, assignment := range principal.Assignments {
-				if assignment.ID != uuid.Nil && authz.CanIssueAgentGrant(assignment.Role) {
-					canIssue = true
-					break
-				}
-			}
-			if revoked || !expiresAt.After(dbNow) || !hasAgentScope || !canIssue {
+			principal.restrictToAgentGrants()
+			if revoked || !expiresAt.After(dbNow) || !hasAgentScope || len(principal.Assignments) == 0 {
 				return commitDecision(Delivery{
 					Result:   Close,
 					Reason:   string(audit.AccessDeliveryCredentialEnded),
@@ -388,11 +337,14 @@ FROM api_tokens t WHERE t.id=$1 AND t.created_by_user_id=$2 FOR SHARE NOWAIT`, t
 	// Decide that first: a slow or unavailable membership lookup must not
 	// defer a request whose requester is already known to lack authority.
 	if p.FleetCapability != "" {
-		fleet, err := Decide(ctx, sp, actor, OperationFor("delivery.fleet", p.FleetCapability))
+		actor.Principal.Assignments = slices.DeleteFunc(actor.Principal.Assignments, func(a Assignment) bool {
+			return a.Limited || !a.Capabilities.Has(p.FleetCapability)
+		})
+		fleet, err := Decide(ctx, sp, actor, p.Operation)
 		if err != nil {
 			return classifyErr(err)
 		}
-		if fleet.Result != Permit {
+		if actor.SystemJob || fleet.Result != Permit {
 			return commitDecision(Delivery{
 				Result: Close, Reason: string(audit.AccessDeliveryRequesterEnded),
 				Evidence: Evidence{Target: p.Target, TokenUse: p.TokenUse},
@@ -520,18 +472,26 @@ func AdmittedUse(ctx context.Context) uuid.NullUUID {
 // DeliveryPrincipalSQL is part of the locked selection, so checking a queue
 // needs no query per person. Like ResolveActiveUserPrincipal with LockNone it
 // reads one committed snapshot without reversing the user/device lock order.
-// The caller supplies the user, optional admitted use and extra scope
-// requirement, and applies the device scope function. Match RequireAgentGrant
-// on the exact issuer, use event, live token and current scopes.
+// requester supplies user_id, agent_use_id, secrets and exactly one of
+// endpoint_id or enrolment_id (the other is NULL::uuid). Only assignments
+// covering that target can supply rights. Do not join assignments outside
+// this expression: each queue entry must still yield exactly one row.
 const DeliveryPrincipalSQL = `(SELECT jsonb_build_object(
- 'user', person.id, 'delegated', requester.agent_use_id IS NOT NULL, 'assignment', a.id, 'limited', a.limited,
- 'role', a.role, 'custom', custom.id, 'revision', custom.revision,
- 'retired', custom.retired_at IS NOT NULL,
- 'grants', ARRAY(SELECT capability FROM custom_role_capabilities WHERE role_id=custom.id))
- FROM users person JOIN access_assignments a ON a.user_id=person.id
- LEFT JOIN custom_roles custom ON custom.id=a.custom_role_id
+ 'user', person.id, 'delegated', requester.agent_use_id IS NOT NULL,
+ 'assignments', (SELECT jsonb_agg(jsonb_build_object(
+   'assignment', a.id, 'limited', a.limited, 'role', a.role,
+   'custom', custom.id, 'revision', custom.revision, 'retired', custom.retired_at IS NOT NULL,
+   'grants', ARRAY(SELECT capability FROM custom_role_capabilities WHERE role_id=custom.id)) ORDER BY a.id)
+ FROM access_assignments a LEFT JOIN custom_roles custom ON custom.id=a.custom_role_id
+ WHERE a.user_id=person.id AND CASE
+   WHEN requester.endpoint_id IS NOT NULL AND requester.enrolment_id IS NULL
+     THEN public.access_endpoint(person.id,ARRAY[a.id],false,NULL::uuid[],requester.endpoint_id)
+   WHEN requester.enrolment_id IS NOT NULL AND requester.endpoint_id IS NULL
+     THEN public.access_enrolment(person.id,ARRAY[a.id],false,NULL::uuid[],requester.enrolment_id)
+   ELSE false END))
+ FROM users person
  WHERE person.id=requester.user_id AND person.state='active' AND person.removed_at IS NULL
- AND NOT EXISTS (SELECT FROM access_assignments other WHERE other.user_id=a.user_id AND other.id<>a.id)
+ AND EXISTS (SELECT FROM access_assignments WHERE user_id=person.id` + assignmentSetHaving + `)
  AND (requester.agent_use_id IS NULL OR EXISTS (
    SELECT FROM api_token_audit_events e JOIN api_tokens t ON t.id=e.actor_token_id
    JOIN api_token_scopes s ON s.token_id=t.id AND s.scope='agent:operations'
@@ -543,10 +503,15 @@ const DeliveryPrincipalSQL = `(SELECT jsonb_build_object(
 // DeliveryPrincipal contains only the facts needed by the request route's
 // principal resolver. A missing or retired role grants no capabilities.
 type DeliveryPrincipal struct {
-	Delegated  bool
+	Delegated   bool
+	User        uuid.UUID
+	Assignments []DeliveryAssignment
+}
+
+// DeliveryAssignment is one live grant covering the selected queue target.
+type DeliveryAssignment struct {
 	Assignment uuid.UUID
 	Limited    bool
-	User       uuid.UUID
 	Role       authz.Role
 	Custom     uuid.UUID
 	Revision   int64
@@ -554,19 +519,42 @@ type DeliveryPrincipal struct {
 	Grants     []string
 }
 
-func (d *DeliveryPrincipal) Has(right authz.Capability) bool {
-	if d == nil || d.User == uuid.Nil || (d.Delegated && !authz.CanIssueAgentGrant(d.Role)) {
+func (d *DeliveryPrincipal) satisfies(req Requirement, fleet bool) bool {
+	if d == nil || d.User == uuid.Nil || !validRequirementClause(req) {
 		return false
 	}
-	record := assignmentRecord{
-		assignment: Assignment{ID: d.Assignment, Role: d.Role, Limited: d.Limited, CustomRoleID: uuid.NullUUID{UUID: d.Custom, Valid: d.Custom != uuid.Nil}},
-		custom:     customRole{revision: d.Revision, retired: d.Retired, stored: d.Grants},
+	for _, a := range d.Assignments {
+		if (fleet && a.Limited) || (d.Delegated && !authz.CanIssueAgentGrant(a.Role)) {
+			continue
+		}
+		record := assignmentRecord{
+			assignment: Assignment{ID: a.Assignment, Role: a.Role, Limited: a.Limited, CustomRoleID: uuid.NullUUID{UUID: a.Custom, Valid: a.Custom != uuid.Nil}},
+			custom:     customRole{revision: a.Revision, retired: a.Retired, stored: a.Grants},
+		}
+		p, err := record.principal(d.User)
+		if err == nil && assignmentMatchesClause(p.Assignments[0], req) {
+			return true
+		}
 	}
-	p, err := record.principal(d.User)
-	return err == nil && p.HasCompleteCapability(right)
+	return false
 }
 
-// HasFleetWide also checks the delivery query's restriction verdict.
-func (d *DeliveryPrincipal) HasFleetWide(right authz.Capability, restricted bool) bool {
-	return d != nil && !d.Limited && (!restricted || authz.IsStructuralOwner(d.Role)) && d.Has(right)
+// Has requires one covering assignment with every listed capability.
+func (d *DeliveryPrincipal) Has(rights ...authz.Capability) bool {
+	return d.satisfies(Requirement{All: rights}, false)
+}
+
+// HasFleetWide requires all rights on one unrestricted assignment.
+func (d *DeliveryPrincipal) HasFleetWide(rights ...authz.Capability) bool {
+	return d.satisfies(Requirement{All: rights}, true)
+}
+
+// HasPreset checks a structural role and its prerequisites together.
+func (d *DeliveryPrincipal) HasPreset(presets []authz.Role, rights ...authz.Capability) bool {
+	return len(presets) > 0 && d.satisfies(Requirement{Presets: presets, All: rights}, false)
+}
+
+// IsOwner reports structural Owner authority on this delivery.
+func (d *DeliveryPrincipal) IsOwner() bool {
+	return d.HasPreset(authz.StructuralOwnerPresets())
 }

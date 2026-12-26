@@ -2834,6 +2834,9 @@ function mountReadPage(
     deviceGroupScoped,
     capabilities,
     hasCapability: (capability) => capabilities.includes(capability),
+    hasFleetCapability: (capability) =>
+      !deviceGroupScoped && capabilities.includes(capability),
+    hasOperation: (...keys) => keys.every((key) => capabilities.includes(key)),
     sessionIdentity: {},
   })
   const baseFetch = pageFetch

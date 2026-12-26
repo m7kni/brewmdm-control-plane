@@ -85,6 +85,33 @@ func TestAccessGroupApplyTx(t *testing.T) {
 	}
 }
 
+func TestAccessGroupEditCannotBorrowFleetReadScope(t *testing.T) {
+	ctx := t.Context()
+	h := startGroupSchema(t)
+	owner := seedGroupSession(ctx, t, h, "owner")
+	actor := seedGroupSession(ctx, t, h, "operator")
+	device := seedGroupEndpoint(ctx, t, h, owner.UserID, "lab")
+	testdb.AssignCustomRole(t, h, owner.UserID, actor.UserID, "device-groups.read", "device-groups.manage")
+	group := testdb.DeviceAccessGroup(t, h, owner.UserID, actor.UserID, device)
+	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO access_assignments(user_id,role,role_source,limited) VALUES($1,'auditor','local',false)`, actor.UserID); err != nil {
+		t.Fatal(err)
+	}
+	tx, err := h.ApplicationPool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err = secrettarget.LockGroupWriter(ctx, tx); err != nil {
+		t.Fatal(err)
+	}
+	if err = RequireGroupScopeEdit(ctx, tx, uuid.MustParse(group), uuid.MustParse(actor.UserID)); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("limited editor with fleet reader: %v", err)
+	}
+	if err = RequireGroupScopeEdit(ctx, tx, uuid.MustParse(group), uuid.MustParse(owner.UserID)); err != nil {
+		t.Fatalf("fleet editor: %v", err)
+	}
+}
+
 func TestAccessGroupApplySnapshotBeforeRuleChange(t *testing.T) {
 	ctx := t.Context()
 	h := startGroupSchema(t)

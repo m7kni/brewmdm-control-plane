@@ -248,6 +248,10 @@ func TestRouteAuthorityMiddlewareZeroRegressionsAcrossAuthClasses(t *testing.T) 
 			{name: "capability + owner agent", method: http.MethodPost, routePattern: "/api/v1/mdm/enrolments/{enrolmentId}/remote-operations", requestPath: "/api/v1/mdm/enrolments/11111111-1111-4111-8111-111111111111/remote-operations", wantKind: routeCapability, handler: func(h http.HandlerFunc) http.Handler {
 				return agentOperation{"", h}
 			}},
+			{name: "multiple assignments", method: http.MethodPut, routePattern: "/api/v1/access/users/{userId}/assignments", requestPath: "/api/v1/access/users/11111111-1111-4111-8111-111111111111/assignments", wantKind: routeCapability, handler: func(h http.HandlerFunc) http.Handler { return agentOperation{authz.AccessMutate, h} }},
+			{name: "mapping preview", method: http.MethodPost, routePattern: "/api/v1/scim/group-mappings/preview", requestPath: "/api/v1/scim/group-mappings/preview", wantKind: routeCapability, handler: func(h http.HandlerFunc) http.Handler { return agentOperation{authz.IdentityManage, h} }},
+			{name: "mapping save", method: http.MethodPut, routePattern: "/api/v1/scim/group-mappings/{externalGroupId}", requestPath: "/api/v1/scim/group-mappings/lab", wantKind: routeCapability},
+			{name: "recorded and projected gains", method: http.MethodGet, routePattern: "/api/v1/access/release-gains", requestPath: "/api/v1/access/release-gains", wantKind: routeStructural, handler: func(h http.HandlerFunc) http.Handler { return agentOperation{"", h} }},
 			{name: "structural owner", method: http.MethodPost, routePattern: "/api/v1/policy/activate", requestPath: "/api/v1/policy/activate", wantKind: routeStructural, handler: func(h http.HandlerFunc) http.Handler {
 				return agentOperation{authz.PolicyActivate, h}
 			}},

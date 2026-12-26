@@ -165,15 +165,8 @@ func addSCIMResults(paths operationPaths) {
 		LastUnverifiedAt     *time.Time           `json:"lastUnverifiedAt"`
 		Requests             []scimRequestOutcome `json:"requests"`
 	}]()
-	// MappingScope and the nullable custom UUID have their own JSON encoders.
-	groups := status["properties"].(map[string]any)["groups"].(map[string]any)
-	groups["items"].(map[string]any)["properties"].(map[string]any)["scope"] = accessScopeSchema()
 	paths.content("GET /api/v1/scim/status", "200", responseContent("application/json", status))
 	changes := dtoSchema[[]scim.MappingChange]()
-	fields := changes["items"].(map[string]any)["properties"].(map[string]any)
-	fields["currentCustomRoleId"] = map[string]any{"type": []string{"string", "null"}, "format": "uuid"}
-	fields["currentScope"] = map[string]any{"anyOf": []any{accessScopeSchema(), map[string]any{"type": "null"}}}
-	fields["nextScope"] = accessScopeSchema()
 	paths.content("POST /api/v1/scim/group-mappings/preview", "200", responseContent("application/json", wireObject(map[string]any{"version": accessVersionSchema(), "changes": changes, "observedAt": dtoSchema[time.Time]()})))
 	schemas := map[string]any{"type": "array", "items": str}
 	user := map[string]any{"type": "object", "required": []string{"schemas", "id", "externalId", "userName", "displayName", "active"}, "properties": map[string]any{"schemas": schemas, "id": str, "externalId": str, "userName": str, "displayName": str, "active": boolean, "title": str, scimEnterpriseUserSchema: wireObject(map[string]any{"department": str})}}

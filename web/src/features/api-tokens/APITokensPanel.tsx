@@ -666,8 +666,12 @@ export function APITokensPanel() {
 }
 
 function APITokensView() {
-  const { role, hasCapability, ownerAuthority, deviceGroupScoped } =
-    useCapabilities()
+  const {
+    administrativeAuthority,
+    hasCapability,
+    ownerAuthority,
+    hasFleetCapability,
+  } = useCapabilities()
   // Listing is the one read here; a failed mint or revoke keeps its own error.
   const { state: tokens, reload } = useConsoleQuery({
     key: 'api-tokens',
@@ -726,7 +730,7 @@ function APITokensView() {
       : undefined
 
   const canIssueAgent =
-    hasCapability('access.mutate') && !deviceGroupScoped && role !== 'custom'
+    hasFleetCapability('access.mutate') && administrativeAuthority
   const canGrantEnrolmentProfiles =
     ownerAuthority && hasCapability('identity.manage')
   const canGrantPreauthorizations = hasCapability('device.approve')
@@ -734,7 +738,9 @@ function APITokensView() {
   const availableReadScopes = readScopeOptions
     .filter(([, capability]) => hasCapability(capability))
     .map(([scope]) => scope)
-  const availableFleetScopes = fleetConfigScopes.filter(hasCapability)
+  const availableFleetScopes = fleetConfigScopes.filter((scope) =>
+    hasFleetCapability(scope),
+  )
   const availableScopes: readonly APITokenScope[] =
     mode === 'read' ? availableReadScopes : availableFleetScopes
   const canRotate = (token: APIToken) =>

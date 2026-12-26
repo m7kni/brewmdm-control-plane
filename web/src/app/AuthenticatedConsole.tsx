@@ -44,6 +44,7 @@ export function AuthenticatedConsole({
   return (
     <CapabilityProvider
       role={session.role}
+      assignments={session.assignments}
       ownerAuthority={session.ownerAuthority}
       deviceDataErasureAuthority={session.deviceDataErasureAuthority === true}
       deviceGroupScoped={session.deviceGroupScoped === true}

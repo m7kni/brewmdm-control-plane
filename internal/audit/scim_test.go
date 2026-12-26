@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	dbschema "github.com/m7kni/brewmdm-control-plane/db/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 )
 
@@ -20,6 +21,10 @@ func TestSCIMConstructorsRefuseInvalidIdentitiesAndRoles(t *testing.T) {
 		"rotated nil credential": func() (audit.Entry, error) { return audit.NewSCIMCredentialRotated(id, uuid.Nil) },
 		"mapping nil actor":      func() (audit.Entry, error) { return audit.NewSCIMGroupMappingSet(uuid.Nil, "admin") },
 		"mapping empty role":     func() (audit.Entry, error) { return audit.NewSCIMGroupMappingSet(id, "") },
+		"mapping owner":          func() (audit.Entry, error) { return audit.NewSCIMGroupMappingSet(id, "owner") },
+		"mapping unknown":        func() (audit.Entry, error) { return audit.NewSCIMGroupMappingSet(id, "unknown") },
+		"role owner":             func() (audit.Entry, error) { return audit.NewSCIMUserRoleChanged(id, id, "owner") },
+		"role unknown":           func() (audit.Entry, error) { return audit.NewSCIMUserRoleChanged(id, id, "unknown") },
 		"role nil subject":       func() (audit.Entry, error) { return audit.NewSCIMUserRoleChanged(uuid.Nil, id, "admin") },
 		"role nil credential":    func() (audit.Entry, error) { return audit.NewSCIMUserRoleChanged(id, uuid.Nil, "admin") },
 		"deactivated nil":        func() (audit.Entry, error) { return audit.NewSCIMUserDeactivated(uuid.Nil, id) },
@@ -30,6 +35,80 @@ func TestSCIMConstructorsRefuseInvalidIdentitiesAndRoles(t *testing.T) {
 		if entry, err := build(); err == nil || entry != nil {
 			t.Errorf("%s: entry=%v err=%v, want refusal", name, entry, err)
 		}
+	}
+}
+
+func TestDirectoryCustomRoleEvidenceSurvivesSiblingWithdrawal(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	source, err := dbschema.Source()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := testdb.StartWithSchema(t, source)
+	pool := h.ApplicationPool()
+	user, creator := uuid.New(), uuid.New()
+	if _, err := pool.Exec(ctx, `INSERT INTO users(id,state) VALUES ($1,'active'),($2,'active')`, user, creator); err != nil {
+		t.Fatal(err)
+	}
+	identity := testdb.SeedActiveOIDCIdentity(ctx, t, h, user)
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var connection uuid.UUID
+	if err := tx.QueryRow(ctx, `SELECT connection_id FROM oidc_identities WHERE id=$1`, identity).Scan(&connection); err != nil {
+		t.Fatal(err)
+	}
+	appender := audit.NewPostgresAppender()
+	grant := func(name string) uuid.UUID {
+		t.Helper()
+		role := uuid.New()
+		if _, err := tx.Exec(ctx, `WITH created AS (
+			INSERT INTO custom_roles(id,name,revision,created_by_user_id,created_at,updated_by_user_id,updated_at)
+			VALUES ($1,$2,1,$3,now(),$3,now()) RETURNING id)
+			INSERT INTO custom_role_capabilities(role_id,capability) SELECT id,'fleet.read' FROM created`, role, name, creator); err != nil {
+			t.Fatal(err)
+		}
+		event, err := audit.AppendRoleAssignment(ctx, tx, appender, audit.RoleAssignment{
+			User: user, Connection: connection, Identity: identity, Source: "directory", Role: authz.Custom, CustomRole: role,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO access_assignments(user_id,role,custom_role_id,role_source,current_role_event_id,limited)
+			VALUES ($1,'custom',$2,'scim',$3,true)`, user, role, event); err != nil {
+			t.Fatal(err)
+		}
+		return event
+	}
+	withdrawn, retained := grant("Lab reader"), grant("Office reader")
+	if _, err := tx.Exec(ctx, `DELETE FROM access_assignments WHERE current_role_event_id=$1`, withdrawn); err != nil {
+		t.Fatal(err)
+	}
+	credential := uuid.New()
+	changed, err := audit.NewSCIMUserRoleChanged(user, credential, "custom")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := appender.Append(ctx, tx, changed); err != nil {
+		t.Fatalf("remaining custom role: %v", err)
+	}
+	firstUse := func(event uuid.UUID) error {
+		t.Helper()
+		entry, err := audit.NewOIDCRoleFirstUsed(user, identity, event)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return appender.Append(ctx, tx, entry)
+	}
+	if err := firstUse(retained); err != nil {
+		t.Fatalf("retained role: %v", err)
+	}
+	var pgErr *pgconn.PgError
+	if err := firstUse(withdrawn); !errors.As(err, &pgErr) || pgErr.Code != "23514" {
+		t.Fatalf("withdrawn role: got %v, want current assignment check violation", err)
 	}
 }
 

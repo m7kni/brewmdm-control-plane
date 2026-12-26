@@ -3,6 +3,7 @@ package endpoint
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -75,10 +76,11 @@ const readerCandidates = `WITH candidates AS (
 // readerQueueOwner reports whether user may see MDM suggestions and prior
 // confirmations. Delegated queue readers never do.
 func readerQueueOwner(ctx context.Context, tx pgx.Tx, user string) (bool, error) {
-	var role authz.Role
+	var roles []authz.Role
 	var available bool
-	if err := tx.QueryRow(ctx, `SELECT a.role,EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid='device_enrollment_approvals'::regclass AND attname='reader_occurrence_id')
- FROM users u JOIN access_assignments a ON a.user_id=u.id WHERE u.id=$1 AND u.state='active' AND u.removed_at IS NULL`, user).Scan(&role, &available); err != nil || !available || !authz.IsStructuralOwner(role) {
+	if err := tx.QueryRow(ctx, `SELECT ARRAY(SELECT a.role FROM access_assignments a WHERE a.user_id=u.id),
+ EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid='device_enrollment_approvals'::regclass AND attname='reader_occurrence_id')
+ FROM users u WHERE u.id=$1 AND u.state='active' AND u.removed_at IS NULL`, user).Scan(&roles, &available); err != nil || !available || !slices.ContainsFunc(roles, authz.IsStructuralOwner) {
 		return false, err
 	}
 	return true, nil

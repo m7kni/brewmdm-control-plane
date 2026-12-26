@@ -23,18 +23,6 @@ FROM retention_runtime_policy
 WHERE singleton
 FOR UPDATE;
 
--- name: GetRetentionPolicyOwnerReadAuthority :one
-SELECT session.idle_expires_at, session.absolute_expires_at, assignment.role
-FROM sessions AS session
-JOIN users AS user_record ON user_record.id = session.user_id
-LEFT JOIN access_assignments assignment ON assignment.user_id = user_record.id
-WHERE session.id = sqlc.arg(session_id)
-  AND session.user_id = sqlc.arg(user_id)
-  AND session.scope = 'general'
-  AND session.revoked_at IS NULL
-  AND user_record.state = 'active' AND user_record.removed_at IS NULL
-  AND assignment.role IS NOT NULL;
-
 -- name: GetRetentionRuntimePolicyReceipt :one
 SELECT idempotency_digest, request_fingerprint, actor_owner_user_id,
        raw_evidence_retention_days, history_retention_days,

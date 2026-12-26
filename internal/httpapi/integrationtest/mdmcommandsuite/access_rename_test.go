@@ -13,6 +13,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auditexport"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/groups"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/command"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
@@ -188,6 +189,51 @@ func checkRenamePoll(t *testing.T, change string) {
 	page, err := timeline.Timeline(ctx, auditexport.TimelineQuery{EventNames: []string{"mdm.command.cancelled"}})
 	if err != nil || len(page.Items) != 1 || page.Items[0].Changes == nil || string(page.Items[0].Changes.After) != wantReason {
 		t.Errorf("cancellation must name the activating change in the audit timeline: %d events, %v", len(page.Items), err)
+	}
+}
+
+func TestAccessGroupRenameLiveAssignments(t *testing.T) {
+	for _, tc := range []struct {
+		name, fact      string
+		limitedOperator bool
+		want            string
+	}{
+		{"custom only", "hostname", false, "cancelled"},
+		{"mixed protected", "device_name", true, "cancelled"},
+		{"mixed in scope", "hostname", true, "queued"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, _, h := settingsCommandsRouter(t)
+			ctx, pool := t.Context(), h.ApplicationPool()
+			s, owner, _ := settingsNamedService(ctx, t, h)
+			settingsExec(t, h, `UPDATE mdm_enrolments SET supervised=true; UPDATE mdm_devices SET model_family='iPad'`)
+			actor, other := renameOperator(t, h), renameOperator(t, h)
+			group := testdb.EnrolmentAccessGroup(t, h, owner.UserID, other.UserID, settingsTestEnrolment)
+			id := uuid.MustParse(settingsTestEnrolment)
+			receipt, err := s.Enqueue(ctx, actor, id, scopedIPadRenameRequest(), uuid.NewString())
+			if err != nil {
+				t.Fatal(err)
+			}
+			// A fleet-wide reader cannot lend its scope to a limited operator.
+			testdb.AssignCustomRole(t, h, owner.UserID, actor.UserID, string(authz.FleetRead))
+			if tc.limitedOperator {
+				roster := testdb.EnrolmentAccessGroup(t, h, owner.UserID, renameOperator(t, h).UserID, settingsTestEnrolment)
+				if _, err := pool.Exec(ctx, `WITH grant_row AS (
+ INSERT INTO access_assignments(user_id,role,limited) VALUES($1,$2,true) RETURNING id)
+ INSERT INTO access_assignment_groups(assignment_id,group_id) SELECT id,$3 FROM grant_row`, actor.UserID, string(authz.Operator), roster); err != nil {
+					t.Fatal(err)
+				}
+			}
+			publishRenameChange(t, h, owner, other, "rule", group, tc.fact)
+			var state string
+			if err := pool.QueryRow(ctx, `SELECT q.state FROM mdm_enrolment_queue q JOIN mdm_commands c ON c.id=q.command_id WHERE c.command_uuid=$1`, receipt.CommandUUID.String()).Scan(&state); err != nil || state != tc.want {
+				t.Errorf("pending rename: got %s, want %s: %v", state, tc.want, err)
+			}
+			_, err = s.Enqueue(ctx, actor, id, scopedIPadRenameRequest(), uuid.NewString())
+			if tc.want == "queued" && err != nil || tc.want == "cancelled" && !errors.Is(err, settings.ErrForbidden) {
+				t.Errorf("fresh rename with pending state %s: %v", tc.want, err)
+			}
+		})
 	}
 }
 

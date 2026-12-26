@@ -893,7 +893,7 @@ func requireApplyMinter(ctx context.Context, tx pgx.Tx, tokenID uuid.UUID, requi
 		return "", ErrForbidden
 	}
 	if required == AgentOperations {
-		if !principal.HasPreset(authz.AdministrativePresets(), capability) || !auth.PrincipalMatchesAgentOperation(ctx, principal) {
+		if !auth.PrincipalMatchesAgentOperation(ctx, principal, capability) {
 			return "", ErrForbidden
 		}
 		return minter.String(), nil
@@ -1027,12 +1027,13 @@ func RevokeMintedTokensForSCIMInTx(ctx context.Context, tx pgx.Tx, credentialID,
 
 // RevokeDisallowedMintedTokensForSCIMInTx applies a SCIM group-role change
 // with the same custody as deprovisioning, retaining tokens whose scopes are
-// still allowed. Callers lock all affected minters' tokens before users.
-func RevokeDisallowedMintedTokensForSCIMInTx(ctx context.Context, tx pgx.Tx, credentialID, minterID uuid.UUID, remaining authz.Role, now time.Time) error {
-	if credentialID == uuid.Nil || !authz.ValidRole(remaining) {
+// still allowed. Lock all affected minters' tokens before users, then persist
+// the new assignments before calling this function.
+func RevokeDisallowedMintedTokensForSCIMInTx(ctx context.Context, tx pgx.Tx, credentialID, minterID uuid.UUID, now time.Time) error {
+	if credentialID == uuid.Nil {
 		return ErrInvalidInput
 	}
-	return revokeMintedTokens(ctx, tx, revoker{kind: "scim-credential", scimCredentialID: credentialID}, minterID, remaining, now)
+	return revokeMintedTokensByCurrentAuthority(ctx, tx, revoker{kind: "scim-credential", scimCredentialID: credentialID}, minterID, now)
 }
 
 // RevokeDisallowedMintedTokensInTx re-evaluates every unrevoked token minted by

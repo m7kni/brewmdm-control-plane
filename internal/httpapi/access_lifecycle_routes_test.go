@@ -222,7 +222,10 @@ func TestAccessLifecycleRouteChangesAnExistingPersonToACustomRole(t *testing.T) 
 		`{"role":"auditor","scope":{"kind":"fleet","deviceGroupIds":null}}`,
 		`{"role":"auditor","scope":{"kind":"fleet","kind":"groups","deviceGroupIds":[]}}`,
 		`{"role":"auditor","scope":{"kind":"groups","deviceGroupIds":["` + roleID + `","` + roleID + `"]}}`,
-		`{"role":"auditor","scope":{"kind":"fleet"}},{"role":"operator","scope":{"kind":"fleet"}}`,
+		``,
+		`{"role":"auditor","scope":{"kind":"fleet"}},{"role":"auditor","scope":{"kind":"groups","deviceGroupIds":[]}}`,
+		`{"customRoleId":"` + roleID + `","scope":{"kind":"fleet"}},{"customRoleId":"` + roleID + `","scope":{"kind":"groups","deviceGroupIds":[]}}`,
+		`{"role":"auditor","scope":{"kind":"fleet"}},{"role":"operator","scope":{"kind":"groups"}}`,
 	} {
 		if response := send(body); response.Code != http.StatusBadRequest {
 			t.Errorf("body %s response = %d %q", body, response.Code, response.Body.String())
@@ -255,7 +258,7 @@ func TestAccessLifecycleOpenAPIIsClosed(t *testing.T) {
 	choices := schema["properties"].(map[string]any)["assignments"].(map[string]any)
 	variants := choices["items"].(map[string]any)["oneOf"].([]any)
 	custom := variants[1].(map[string]any)["properties"].(map[string]any)
-	if choices["maxItems"] != 1 || len(variants) != 2 || len(custom) != 2 || custom["customRoleId"] == nil || custom["scope"] == nil {
+	if choices["minItems"] != 1 || choices["maxItems"] != nil || choices["uniqueItems"] != true || len(variants) != 2 || len(custom) != 2 || custom["customRoleId"] == nil || custom["scope"] == nil {
 		t.Fatalf("assignment schema: %v", schema)
 	}
 }

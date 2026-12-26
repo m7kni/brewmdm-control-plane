@@ -20,9 +20,6 @@ import (
 func TestNavigationCapabilitiesCalledOnlyInSessionProjection(t *testing.T) {
 	t.Parallel()
 	root := repotest.Root(t)
-	allowed := map[string]bool{
-		"internal/auth/browser_sessions.go": true,
-	}
 	var bad []string
 	for _, dir := range []string{"cmd", "internal"} {
 		walkNonTestGo(t, root, dir, func(rel string, src []byte) {
@@ -40,9 +37,19 @@ func TestNavigationCapabilitiesCalledOnlyInSessionProjection(t *testing.T) {
 				if !ok || sel.Sel.Name != "NavigationCapabilities" {
 					return true
 				}
-				if !allowed[rel] {
-					bad = append(bad, fset.Position(call.Pos()).String())
+				if rel == "internal/auth/browser_sessions.go" {
+					return true
 				}
+				// This projection supplies menu hints, never route authority.
+				if rel == "internal/httpapi/browser_session_routes.go" {
+					for _, decl := range file.Decls {
+						fn, ok := decl.(*ast.FuncDecl)
+						if ok && fn.Name.Name == "browserSessionProjection" && fn.Pos() <= call.Pos() && call.End() <= fn.End() {
+							return true
+						}
+					}
+				}
+				bad = append(bad, fset.Position(call.Pos()).String())
 				return true
 			})
 		})

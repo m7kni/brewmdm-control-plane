@@ -87,10 +87,11 @@ type browserSessionRoutes struct {
 
 // A session describes each grant separately without exposing group membership.
 type sessionAssignment struct {
-	ID           string     `json:"id"`
-	Role         authz.Role `json:"role,omitempty"`
-	CustomRoleID string     `json:"customRoleId,omitempty"`
-	Limited      bool       `json:"limited"`
+	ID           string             `json:"id"`
+	Role         authz.Role         `json:"role,omitempty"`
+	CustomRoleID string             `json:"customRoleId,omitempty"`
+	Limited      bool               `json:"limited"`
+	Capabilities []authz.Capability `json:"capabilities"`
 }
 
 type browserSessionResponse struct {
@@ -112,9 +113,8 @@ type browserSessionResponse struct {
 	LinuxEnrolmentDisabled      bool `json:"linuxEnrolmentDisabled,omitempty"`
 	DeviceDataErasureAuthority  bool `json:"deviceDataErasureAuthority,omitempty"`
 	ProtectedRelayWriteEligible bool `json:"protectedRelayWriteEligible,omitempty"`
-	// DeviceGroupScoped is present and true only when this browser session's
-	// role assignment is scoped to device groups (#2927). The console hides
-	// fleet-wide navigation on this flag rather than comparing a role name.
+	// DeviceGroupScoped warns that a grant has limits. For mixed scopes,
+	// navigation must check the complete requirements on each assignment.
 	DeviceGroupScoped bool `json:"deviceGroupScoped,omitempty"`
 	// EndReason is present only on an anonymous view whose presented
 	// credentials name a session that ended on its own (#1567).
@@ -184,7 +184,7 @@ func (routes browserSessionRoutes) session(writer http.ResponseWriter, request *
 				writeFailure(writer, FailureSet{Dependency: err})
 				return
 			}
-			response.DeviceGroupScoped = verdict.Restricted && !response.OwnerAuthority
+			response.DeviceGroupScoped = (response.DeviceGroupScoped || verdict.Restricted) && !response.OwnerAuthority
 		}
 	}
 	writeNoStoreJSON(writer, http.StatusOK, routes.project(response))
@@ -260,7 +260,7 @@ func (routes browserSessionRoutes) refresh(writer http.ResponseWriter, request *
 				writeFailure(writer, FailureSet{Dependency: err})
 				return
 			}
-			projection.DeviceGroupScoped = verdict.Restricted && !projection.OwnerAuthority
+			projection.DeviceGroupScoped = (projection.DeviceGroupScoped || verdict.Restricted) && !projection.OwnerAuthority
 		}
 	}
 	credentials := auth.SessionCredentials{SessionToken: sessionToken, CSRFToken: csrfToken}
@@ -469,14 +469,31 @@ func (routes browserSessionRoutes) browserSessionProjection(view auth.BrowserSes
 	if !canonicalUUID(view.UserID) || view.Scope != auth.GeneralSession || view.IdleExpiresAt.IsZero() || view.AbsoluteExpiresAt.IsZero() || view.IdleExpiresAt.After(view.AbsoluteExpiresAt) {
 		return browserSessionResponse{}, false
 	}
-	var capabilities []authz.Capability
-	switch {
-	case routes.oidcOnly && view.Role == authz.Custom:
-		capabilities = view.CustomCapabilities.Values()
-	case authz.ValidRole(view.Role):
-		capabilities = authz.Capabilities(view.Role)
-	default:
+	if len(view.Assignments) == 0 {
 		return browserSessionResponse{}, false
+	}
+	var owner, erasure, limited bool
+	assignments := make([]sessionAssignment, 0, len(view.Assignments))
+	for _, a := range view.Assignments {
+		item := sessionAssignment{ID: a.ID.String(), Limited: a.Limited}
+		switch {
+		case routes.oidcOnly && a.Role == authz.Custom && a.CustomRoleID.Valid:
+			item.CustomRoleID = a.CustomRoleID.UUID.String()
+			item.Capabilities = (auth.Principal{Assignments: []auth.Assignment{a}}).NavigationCapabilities()
+		case authz.ValidRole(a.Role) && !a.CustomRoleID.Valid:
+			item.Role = a.Role
+			item.Capabilities = authz.Capabilities(a.Role)
+			owner = owner || (!a.Limited && authz.IsStructuralOwner(a.Role))
+			erasure = erasure || (!a.Limited && authz.CanEraseDeviceData(a.Role))
+		default:
+			return browserSessionResponse{}, false
+		}
+		limited = limited || a.Limited
+		assignments = append(assignments, item)
+	}
+	capabilities := assignments[0].Capabilities
+	if len(assignments) > 1 {
+		capabilities = (auth.Principal{Assignments: view.Assignments}).NavigationCapabilities()
 	}
 	canApprove := slices.Contains(capabilities, authz.DeviceApprove)
 	canReadApple := canApprove || slices.Contains(capabilities, authz.FleetRead) ||
@@ -487,27 +504,17 @@ func (routes browserSessionRoutes) browserSessionProjection(view auth.BrowserSes
 	if view.DisplayName != "" {
 		displayName = &view.DisplayName
 	}
-	var assignments []sessionAssignment
-	for _, a := range view.Assignments {
-		item := sessionAssignment{ID: a.ID.String(), Role: a.Role, Limited: a.Limited}
-		if a.CustomRoleID.Valid {
-			item.Role = ""
-			item.CustomRoleID = a.CustomRoleID.UUID.String()
-		}
-		assignments = append(assignments, item)
-	}
 	role := view.Role
 	scope := view.Scope
 	idle := view.IdleExpiresAt.UTC().Format(time.RFC3339Nano)
 	absolute := view.AbsoluteExpiresAt.UTC().Format(time.RFC3339Nano)
 	return browserSessionResponse{
 		Assignments: assignments, Authenticated: true, UserID: &userID, DisplayName: displayName, Role: &role, Capabilities: capabilities, Scope: &scope,
-		OwnerAuthority: authz.IsStructuralOwner(view.Role),
-		// Keep the scope visible even when there is no navigation operation to check.
-		DeviceGroupScoped:          len(assignments) == 1 && assignments[0].Limited,
+		OwnerAuthority:             owner,
+		DeviceGroupScoped:          limited && !owner,
 		AppleMDMDisabled:           routes.appleMDMDisabled && canReadApple,
 		LinuxEnrolmentDisabled:     routes.linuxEnrolmentDisabled && canApprove,
-		DeviceDataErasureAuthority: routes.oidcOnly && routes.deviceErasureMounted && authz.CanEraseDeviceData(view.Role),
+		DeviceDataErasureAuthority: routes.oidcOnly && routes.deviceErasureMounted && erasure,
 		IdleExpiresAt:              &idle, AbsoluteExpiresAt: &absolute,
 	}, true
 }

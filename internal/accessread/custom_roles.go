@@ -36,8 +36,7 @@ type CustomRoleList struct {
 func (service *Service) ListCustomRolesForConsole(ctx context.Context, session auth.Session) (CustomRoleList, error) {
 	result := CustomRoleList{Items: []CustomRole{}}
 	err := service.withAuthorized(ctx, session, func(tx pgx.Tx, userID uuid.UUID) error {
-		var held authz.CapabilitySet
-		assigner := false
+		var assigners []authz.CapabilitySet
 		if session.AgentGrant == nil && session.ReadGrant == nil {
 			sessionID, err := canonicalUUID(session.ID)
 			if err != nil {
@@ -58,8 +57,7 @@ func (service *Service) ListCustomRolesForConsole(ctx context.Context, session a
 			if decision.Result == auth.Permit {
 				for _, assignment := range principal.Assignments {
 					if assignment.ID != uuid.Nil && slices.Contains(decision.Qualified, assignment.ID) && assignment.Capabilities.Has(authz.AccessMutate) {
-						held, assigner = assignment.Capabilities, true
-						break
+						assigners = append(assigners, assignment.Capabilities)
 					}
 				}
 			}
@@ -79,7 +77,9 @@ WHERE r.retired_at IS NULL GROUP BY r.id ORDER BY r.name_fold, r.id`)
 				return err
 			}
 			role.ID = id.String()
-			role.AssignableByMe = assigner && access.WithinCeiling(held, role.Capabilities)
+			role.AssignableByMe = slices.ContainsFunc(assigners, func(held authz.CapabilitySet) bool {
+				return access.WithinCeiling(held, role.Capabilities)
+			})
 			result.Items = append(result.Items, role)
 		}
 		return rows.Err()

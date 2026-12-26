@@ -617,6 +617,10 @@ func ResolveActorForSession(ctx context.Context, tx pgx.Tx, session Session, now
 		if err != nil {
 			return Actor{}, err
 		}
+		principal.restrictToAgentGrants()
+		if len(principal.Assignments) == 0 {
+			return Actor{}, ErrSessionUnavailable
+		}
 		return Actor{
 			Principal: principal,
 			TokenUse:  session.AgentUseID(),
@@ -632,6 +636,13 @@ func ResolveActorForSession(ctx context.Context, tx pgx.Tx, session Session, now
 		return Actor{}, err
 	}
 	return Actor{Principal: principal}, nil
+}
+
+// Only freshly resolved principals may be filtered in place.
+func (p *Principal) restrictToAgentGrants() {
+	p.Assignments = slices.DeleteFunc(p.Assignments, func(a Assignment) bool {
+		return !authz.CanIssueAgentGrant(a.Role)
+	})
 }
 
 // combineOperationFor intersects a context-carried Operation with an
@@ -661,9 +672,12 @@ func combineOperationFor(ctx context.Context, capability authz.Capability, fresh
 	return Operation{Key: op.Key, AnyOf: clauses}, targets, true
 }
 
-func decidePrincipalCapability(ctx context.Context, tx pgx.Tx, principal Principal, tokenUse uuid.NullUUID, capability authz.Capability, fresh bool) (bool, error) {
+func decidePrincipalCapability(ctx context.Context, tx pgx.Tx, principal Principal, tokenUse uuid.NullUUID, capability authz.Capability, fresh bool, prerequisites ...authz.Capability) (bool, error) {
 	actor := Actor{Principal: principal, TokenUse: tokenUse}
 	op, targets, hasOp := combineOperationFor(ctx, capability, fresh)
+	for i := range op.AnyOf {
+		op.AnyOf[i].All = append(op.AnyOf[i].All, prerequisites...)
+	}
 	qualified, err := QualifyForList(ctx, tx, actor, op)
 	if errors.Is(err, ErrSessionUnavailable) {
 		return false, nil

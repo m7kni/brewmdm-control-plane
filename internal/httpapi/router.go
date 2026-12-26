@@ -2735,7 +2735,7 @@ func addBrowserSessionOpenAPI(document, paths map[string]any) {
 			"assignments": dtoSchema[[]sessionAssignment](),
 			"deviceGroupScoped": map[string]any{
 				"type": "boolean", "const": true,
-				"description": "Present only when the current browser session is scoped to assigned device groups (#2927). The console hides fleet-wide navigation and objects on this flag; the server enforces the scope boundary on every request.",
+				"description": "Indicates group limits on a non-Owner session. For mixed scopes, check each assignment's capabilities and limited flag together. The combined capabilities are for navigation only. The server checks each operation.",
 			},
 			"endReason": map[string]any{
 				"type": "string", "enum": []any{string(auth.SessionEndedIdleTimeout), string(auth.SessionEndedAbsoluteLifetime)},

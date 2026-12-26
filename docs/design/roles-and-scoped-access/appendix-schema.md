@@ -6,8 +6,8 @@ design_status: approved
 
 # Role storage and comparison queries
 
-**Design record, approved.** It describes the release B conversion and retains the release A
-layout for comparison. For current behaviour, see
+**Design record, approved.** It describes the release B conversion and the storage rules
+for multiple roles, with the release A layout for comparison. For current behaviour, see
 [Console identity and access](../../guide/identity/console-access.md).
 
 This appendix belongs to [Roles and scoped access](design.md). Numbers refer to the [implementation plan](design.md#implementation-plan).
@@ -463,6 +463,19 @@ END;
 $$;
 ALTER TABLE users DROP COLUMN role,DROP COLUMN custom_role_id,DROP COLUMN role_source,DROP COLUMN current_role_event_id;
 ```
+
+## 09 - Multiple roles without a schema change
+
+Reuse the assignment, mapping and release gains tables from B. Preserve the assignment ID
+for a surviving directory role when its device groups change. Persist one directory assignment
+per matching preset or custom role, with source `scim`. An empty group scope has no group
+rows but still has an assignment or mapping row. Count those rows, and mappings with no
+members, when checking custom role references. Lock the role when adding, moving or checking
+references for retirement.
+
+The [startup transaction](appendix-interfaces.md#request-contracts) commits reconciled
+assignments, audit and the `09` completion record together. The completion record, not an
+audit row or the schema digest, tells later starts that the release ran.
 
 ## 10 - Reader withdrawal
 

@@ -44,6 +44,15 @@ func TestAccessReleaseGainsAreAnOwnerOnlyProjection(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Recreate the last release's stored winner without removing the lower
+	// membership. Startup must restore the second assignment without a push.
+	removed, err := pool.Exec(ctx, `DELETE FROM access_assignments WHERE user_id=$1 AND role_source='scim' AND role='auditor'`, member)
+	if err != nil || removed.RowsAffected() != 1 {
+		t.Fatalf("prepare single-winner state: %v", err)
+	}
+	if err := access.ApplyReleaseGains(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
 	router := chi.NewRouter()
 	if err := MountAccessLifecycleRoutes(router, &AccessLifecycleRoutesConfig{Service: access.NewService(pool, audit.NewPostgresAppender()), Sessions: auth.NewStore(pool), ExpectedOrigin: "https://console.example.test"}); err != nil {
 		t.Fatal(err)
@@ -72,16 +81,22 @@ func TestAccessReleaseGainsAreAnOwnerOnlyProjection(t *testing.T) {
 	for range 2 {
 		got := call(http.MethodGet, gains, "", &owner)
 		var view access.ReleaseGainsView
-		if got.Code != http.StatusOK || got.Header().Get("Cache-Control") != "no-store" || json.Unmarshal(got.Body.Bytes(), &view) != nil || len(view.Releases) != 1 {
+		if got.Code != http.StatusOK || got.Header().Get("Cache-Control") != "no-store" || json.Unmarshal(got.Body.Bytes(), &view) != nil || len(view.Releases) != 2 {
 			t.Fatalf("release gains = %d %s", got.Code, got.Body)
 		}
-		release := view.Releases[0]
-		if release.Release != "09" || release.RecordedAt != nil || len(release.Gains) != 1 || release.Gains[0].UserID != member.String() || len(release.Gains[0].Assignments) != 1 || release.Gains[0].Assignments[0].Role != "auditor" || !strings.Contains(got.Body.String(), `"deviceGroupIds":[]`) || !strings.Contains(got.Body.String(), `"recordedAt":null`) {
-			t.Fatalf("wrong projection: %s", got.Body)
+		release, projected := view.Releases[0], view.Releases[1]
+		if projected.Release == "09" {
+			release, projected = projected, release
+		}
+		if release.Release != "09" || release.RecordedAt == nil || release.RecordedAt.IsZero() || len(release.Gains) != 1 || release.Gains[0].UserID != member.String() || len(release.Gains[0].Assignments) != 1 || release.Gains[0].Assignments[0].Role != "auditor" || !strings.Contains(got.Body.String(), `"deviceGroupIds":[]`) || !strings.Contains(got.Body.String(), `"recordedAt":null`) {
+			t.Fatalf("wrong recorded gains: %s", got.Body)
+		}
+		if projected.Release != "10" || projected.RecordedAt != nil || len(projected.Gains) != 1 || projected.Gains[0].UserID != adminID.String() || !strings.Contains(got.Body.String(), `"policy.activate"`) {
+			t.Fatalf("wrong projected Admin gains: %s", got.Body)
 		}
 	}
 	var untouched bool
-	if err := pool.QueryRow(ctx, `SELECT NOT EXISTS(SELECT FROM access_release_gains) AND (SELECT role FROM access_assignments WHERE user_id=$1)='operator'`, member).Scan(&untouched); err != nil || !untouched {
+	if err := pool.QueryRow(ctx, `SELECT (SELECT array_agg(release) FROM access_release_gains)=ARRAY['09'] AND (SELECT array_agg(role ORDER BY role) FROM access_assignments WHERE user_id=$1)=ARRAY['auditor','operator'] AND (SELECT count(*) FROM audit_events WHERE event_type='access.release.gains')=1`, member).Scan(&untouched); err != nil || !untouched {
 		t.Fatalf("projection changed live access: %v", err)
 	}
 	for _, retired := range []struct{ method, path string }{{"GET", "/api/v1/access/upgrade-plan"}, {"PUT", "/api/v1/access/upgrade-plan"}, {"POST", "/api/v1/access/upgrade-plan/replacements"}, {"PATCH", "/api/v1/access/users/" + member.String()}, {"PUT", "/api/v1/access/users/" + member.String() + "/device-group-scope"}} {
