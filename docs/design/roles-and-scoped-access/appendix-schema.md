@@ -226,6 +226,8 @@ GRANT SELECT,INSERT,DELETE ON access_assignment_groups,access_mapping_groups TO 
 
 The following snapshot comparison runs after adding columns. Exclude the two new mapping fields in the A snapshot definition in both releases. Directory choices are valid only while their confirmed inputs match.
 
+For installations with permanently removed people, apply this rule to the conversion below. Keep every limited row in the confirmation requirement and snapshot. Reject the plan if a person in the snapshot was removed after `confirmed_at`. Under the conversion locks, separate rows whose `users.removed_at` is not null before checking limited Admins, computing directory winners or inserting assignments. Preserve their complete `access_before` rows as history only, including empty limits and group IDs. No assignment may belong to a removed person. Include that retained history with `UNION ALL` in `access_after` for both comparisons and verify that it belongs only to removed people. Never change a removed person's state. Disabled people with a null `removed_at` still pass through every ordinary assignment and scope check.
+
 ```sql
 DO $$
 BEGIN

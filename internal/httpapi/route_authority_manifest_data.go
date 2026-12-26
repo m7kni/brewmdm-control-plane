@@ -115,6 +115,9 @@ var routeAuthorityManifest = map[string]routeAuthority{
 	"POST /api/v1/access/custom-roles/{roleId}/revise":                                                    ownerOnly(),
 	"POST /api/v1/access/custom-roles/{roleId}/retire":                                                    ownerOnly(),
 	"GET /api/v1/access/roles":                                                                            needs(authz.AccessRead),
+	"GET /api/v1/access/upgrade-plan":                                                                     ownerOnly(),
+	"PUT /api/v1/access/upgrade-plan":                                                                     ownerOnly(),
+	"POST /api/v1/access/upgrade-plan/replacements":                                                       ownerOnly(),
 	"GET /api/v1/access/users":                                                                            needs(authz.AccessRead),
 	"PATCH /api/v1/access/users/{userId}":                                                                 needs(authz.AccessMutate),
 	"POST /api/v1/access/users":                                                                           needs(authz.AccessMutate), // Owner assigns Admin/Operator/Auditor or custom role; Admin assigns Operator/Auditor or custom role within their grants; an agent credential carries its Owner issuer's authority
