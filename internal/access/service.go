@@ -17,6 +17,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	brewcrypto "github.com/m7kni/brewmdm-control-plane/internal/crypto"
+	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -27,13 +28,11 @@ var (
 	ErrUnavailable  = errors.New("access lifecycle service is unavailable")
 )
 
-type Action string
-
 const (
-	ChangeRole Action = "change-role"
-	Disable    Action = "disable"
-	Reinstate  Action = "reinstate"
-	Remove     Action = "remove"
+	replaceAssignments = "replace-assignments"
+	Disable            = "disable"
+	Reinstate          = "reinstate"
+	Remove             = "remove"
 )
 
 type Service struct {
@@ -123,16 +122,36 @@ func (service *Service) SetNativeDisplayName(ctx context.Context, session auth.S
 	return fmt.Errorf("%w: native name transaction: %w", ErrUnavailable, err)
 }
 
-func (service *Service) Mutate(ctx context.Context, session auth.Session, subjectUserID string, action Action, requestedRole authz.Role) error {
-	if service == nil || service.pool == nil || service.appender == nil || ctx == nil || !validAction(action, requestedRole) {
+// ChangeLifecycle disables, reinstates or permanently removes a local person.
+func (service *Service) ChangeLifecycle(ctx context.Context, session auth.Session, subjectUserID string, action string) error {
+	if action != Disable && action != Reinstate && action != Remove {
 		return ErrInvalidInput
 	}
+	_, err := service.change(ctx, session, subjectUserID, action, AssignmentSet{})
+	return err
+}
+
+func (service *Service) change(ctx context.Context, session auth.Session, subjectUserID string, action string, request AssignmentSet) (AssignmentProjection, error) {
+	var result AssignmentProjection
+	if service == nil || service.pool == nil || service.appender == nil || ctx == nil {
+		return result, ErrInvalidInput
+	}
+	var choice RoleChoice
+	if action == replaceAssignments {
+		choice = request.Assignments[0]
+	}
+	requestedRole := choice.storedRole()
 	actorID, sessionID, agent, ok := validateSessionActor(session)
 	subjectID, subjectErr := canonicalUUID(subjectUserID)
 	if !ok || subjectErr != nil {
-		return ErrInvalidInput
+		return result, ErrInvalidInput
 	}
 	err := store.WithTx(ctx, service.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		if action == replaceAssignments || action == Remove {
+			if err := secrettarget.LockGroupWriter(ctx, tx); err != nil {
+				return ErrUnavailable
+			}
+		}
 		// Share the credential lock before authority rows; post-wait reads must
 		// observe the committed predecessor rather than a pre-lock snapshot.
 		if err := auth.AcquireOwnerInvariantLock(ctx, tx); err != nil {
@@ -142,7 +161,7 @@ func (service *Service) Mutate(ctx context.Context, session auth.Session, subjec
 		// tokens. Lock them before any user row, in the token-then-user order
 		// token use and apply revalidation take, so neither side can deadlock
 		// the other.
-		if action == Remove || action == Disable || action == ChangeRole {
+		if action == Remove || action == Disable || action == replaceAssignments {
 			if err := apitoken.LockMintedTokensInTx(ctx, tx, subjectID); err != nil {
 				return ErrUnavailable
 			}
@@ -157,37 +176,59 @@ func (service *Service) Mutate(ctx context.Context, session auth.Session, subjec
 		} else if err != nil {
 			return ErrUnavailable
 		}
-		var subjectRole authz.Role
 		var subjectState string
 		var subjectRemoved bool
-		if err := tx.QueryRow(ctx, `SELECT COALESCE(role,''),state,removed_at IS NOT NULL FROM users WHERE id=$1 FOR UPDATE`, subjectID).Scan(&subjectRole, &subjectState, &subjectRemoved); errors.Is(err, pgx.ErrNoRows) {
+		if err := tx.QueryRow(ctx, `SELECT state,removed_at IS NOT NULL FROM users WHERE id=$1 FOR UPDATE`, subjectID).Scan(&subjectState, &subjectRemoved); errors.Is(err, pgx.ErrNoRows) {
 			return ErrInvalidInput
 		} else if err != nil {
 			return ErrUnavailable
 		}
-		actorRole, _, err := requireGlobalAccessMutate(ctx, tx, session, principal)
+		if _, err := tx.Exec(ctx, `SELECT id FROM access_assignments WHERE user_id=$1 ORDER BY id FOR UPDATE`, subjectID); err != nil {
+			return ErrUnavailable
+		}
+		current, err := ReadAssignments(ctx, tx, subjectUserID)
+		if err != nil {
+			return err
+		}
+		assignment := current.current()
+		subjectRole := assignment.storedRole()
+		actorRole, caps, err := requireGlobalAccessMutate(ctx, tx, session, principal)
 		if err != nil {
 			return err
 		}
 		if !authorized(actorRole, subjectRole, actorID == subjectID, action, requestedRole) {
 			return ErrForbidden
 		}
-		// Role changes, disable, reinstate and removal are role and credential
-		// changes, so browser calls require step-up (#1550). An Owner's agent
-		// credential skips browser step-up under the owner ruling.
-		if !agent {
-			if err := auth.RequireFreshGeneralSession(ctx, tx, actorID, sessionID, authorityNow); err != nil {
-				if errors.Is(err, auth.ErrSessionUnavailable) {
-					return ErrForbidden
-				}
-				return ErrUnavailable
+		var custom uuid.UUID
+		if choice.CustomRoleID != "" {
+			custom, err = lockAssignableCustomRole(ctx, tx, caps, choice.CustomRoleID)
+			if err != nil {
+				return err
 			}
 		}
-		// A removed user is a terminal tombstone: no reinstatement.
-		if action == Reinstate && subjectRemoved {
+		now, err := confirmAccess(ctx, tx, session, actorID, sessionID)
+		if err != nil {
+			return err
+		}
+		var protected bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM oidc_emergency_selectors WHERE protected_user_id=$1)
+ OR EXISTS(SELECT 1 FROM scim_identities s JOIN oidc_connections c ON c.id=s.connection_id AND c.state='active' WHERE s.user_id=$1)
+ OR (EXISTS(SELECT 1 FROM access_assignments WHERE user_id=$1 AND role_source='scim') AND NOT EXISTS(SELECT 1 FROM scim_identities WHERE user_id=$1))`, subjectID).Scan(&protected); err != nil {
+			return ErrUnavailable
+		}
+		if protected || subjectRemoved || (assignment.Source != nil && *assignment.Source == "emergency") {
 			return ErrConflict
 		}
-		if (action == Disable || action == Remove || (action == ChangeRole && subjectRole == authz.Owner && requestedRole != authz.Owner)) && subjectRole == authz.Owner && subjectState == "active" {
+		if action == replaceAssignments && (subjectState != "active" || request.ExpectedVersion != current.Version) {
+			return ErrConflict
+		}
+		if subjectState == "active" && authz.IsStructuralOwner(subjectRole) && (action == Disable || action == Remove || action == replaceAssignments && !authz.IsStructuralOwner(requestedRole)) {
+			// Hold surviving people and their assignments through commit. Recount in a
+			// fresh snapshot after any row wait under the global Owner invariant lock.
+			if _, err := tx.Exec(ctx, `SELECT u.id FROM users u JOIN access_assignments a ON a.user_id=u.id
+ WHERE u.state='active' AND a.role=ANY($1::text[]) ORDER BY u.id,a.id FOR SHARE OF u,a`, authz.StructuralOwnerPresets()); err != nil {
+				return ErrUnavailable
+			}
 			owners, err := auth.CountActiveOwners(ctx, tx)
 			if err != nil {
 				return ErrUnavailable
@@ -196,16 +237,25 @@ func (service *Service) Mutate(ctx context.Context, session auth.Session, subjec
 				return ErrConflict
 			}
 		}
-		now, err := store.DatabaseNow(ctx, tx)
-		if err != nil {
-			return ErrUnavailable
-		}
-		entry, err := service.apply(ctx, tx, actorID, subjectID, subjectRole, subjectState, action, requestedRole, now)
-		if err != nil {
-			return err
-		}
-		if err := service.appender.Append(ctx, tx, entry); err != nil {
-			return fmt.Errorf("%w: append lifecycle audit: %w", ErrUnavailable, err)
+		if action == replaceAssignments {
+			if err := service.replaceAssignment(ctx, tx, actorID, subjectID, assignment, choice, custom, now); err != nil {
+				return err
+			}
+			result, err = ReadAssignments(ctx, tx, subjectUserID)
+			if err != nil {
+				return err
+			}
+			if current.Version == result.Version {
+				return nil
+			}
+		} else {
+			entry, err := service.apply(ctx, tx, actorID, subjectID, subjectState, action, now)
+			if err != nil {
+				return err
+			}
+			if err := service.appender.Append(ctx, tx, entry); err != nil {
+				return fmt.Errorf("%w: append lifecycle audit: %w", ErrUnavailable, err)
+			}
 		}
 		if agent {
 			if err := auth.RecordAgentResource(ctx, tx, subjectID.String()); err != nil {
@@ -215,50 +265,36 @@ func (service *Service) Mutate(ctx context.Context, session auth.Session, subjec
 		return nil
 	})
 	if err == nil || errors.Is(err, ErrInvalidInput) || errors.Is(err, ErrForbidden) || errors.Is(err, ErrConflict) || errors.Is(err, ErrUnavailable) {
-		return err
+		if err != nil {
+			return AssignmentProjection{}, err
+		}
+		return result, nil
 	}
-	return fmt.Errorf("%w: lifecycle transaction: %w", ErrUnavailable, err)
+	return AssignmentProjection{}, fmt.Errorf("%w: lifecycle transaction: %w", ErrUnavailable, err)
 }
 
-// apply performs one lifecycle step. currentRole is empty for a user with no
-// console role (a SCIM user with no mapped group), which a role change may fill.
-func (service *Service) apply(ctx context.Context, tx pgx.Tx, actorID, subjectID uuid.UUID, currentRole authz.Role, state string, action Action, requestedRole authz.Role, now time.Time) (audit.Entry, error) {
+// Recheck freshness and credential expiry after waiting for authority and subject locks.
+func confirmAccess(ctx context.Context, tx pgx.Tx, session auth.Session, actorID, sessionID uuid.UUID) (time.Time, error) {
+	now, err := store.DatabaseNow(ctx, tx)
+	if err != nil {
+		return time.Time{}, ErrUnavailable
+	}
+	if session.AgentGrant != nil {
+		err = auth.RequireAgentGrant(ctx, tx, session, authz.AccessMutate, true)
+	} else {
+		err = auth.RequireFreshGeneralSession(ctx, tx, actorID, sessionID, now)
+	}
+	if errors.Is(err, auth.ErrSessionUnavailable) {
+		return time.Time{}, ErrForbidden
+	}
+	if err != nil {
+		return time.Time{}, ErrUnavailable
+	}
+	return now, nil
+}
+
+func (service *Service) apply(ctx context.Context, tx pgx.Tx, actorID, subjectID uuid.UUID, state string, action string, now time.Time) (audit.Entry, error) {
 	switch action {
-	case ChangeRole:
-		if state != "active" || currentRole == requestedRole {
-			return nil, ErrConflict
-		}
-		if !canChangeRoleWhileEmailPending(requestedRole) {
-			pending, err := hasPendingEmail(ctx, tx, subjectID)
-			if err != nil {
-				return nil, ErrUnavailable
-			}
-			if pending {
-				return nil, ErrConflict
-			}
-		}
-		// A preset replaces any custom role, so custom_role_id is cleared with
-		// the role. The directory still manages the role of a user it provisions
-		// in the active namespace (the next recompute replaces this one), except
-		// an Owner's, which it can never change.
-		event, source, err := service.roleEditEvidence(ctx, tx, actorID, subjectID, requestedRole, uuid.Nil, requestedRole != authz.Owner)
-		if err != nil {
-			return nil, err
-		}
-		result, err := tx.Exec(ctx, `UPDATE users SET role=$2,custom_role_id=NULL,role_source=$4,current_role_event_id=$5 WHERE id=$1 AND state='active' AND role IS NOT DISTINCT FROM NULLIF($3::text,'')`, subjectID, requestedRole, currentRole, source, event)
-		if err != nil {
-			return nil, mapWriteError(err)
-		}
-		if result.RowsAffected() != 1 {
-			return nil, ErrConflict
-		}
-		if err := clearStaleUpgradePlanIfNoLimitedPeople(ctx, tx); err != nil {
-			return nil, ErrUnavailable
-		}
-		if err := apitoken.RevokeDisallowedMintedTokensInTx(ctx, tx, actorID, subjectID, now); err != nil {
-			return nil, ErrUnavailable
-		}
-		return audit.NewUserRoleChanged(actorID.String(), subjectID.String())
 	case Disable:
 		if state != "active" {
 			return nil, ErrConflict
@@ -302,7 +338,13 @@ func (service *Service) apply(ctx context.Context, tx pgx.Tx, actorID, subjectID
 		}
 		// The tombstone (removed_at) is terminal: Reinstate, SCIM, just-in-time
 		// admission and manual assignment all refuse it.
-		if _, err := tx.Exec(ctx, `UPDATE users SET state='disabled',disabled_at=$2,removed_at=$2,current_role_event_id=NULL WHERE id=$1`, subjectID, now); err != nil {
+		if _, err := tx.Exec(ctx, `DELETE FROM access_assignments WHERE user_id=$1`, subjectID); err != nil {
+			return nil, mapWriteError(err)
+		}
+		if err := secrettarget.PublishAccessChange(ctx, tx); err != nil {
+			return nil, ErrUnavailable
+		}
+		if _, err := tx.Exec(ctx, `UPDATE users SET state='disabled',disabled_at=$2,removed_at=$2 WHERE id=$1`, subjectID, now); err != nil {
 			return nil, mapWriteError(err)
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM oidc_email_preassignments WHERE user_id=$1`, subjectID); err != nil {
@@ -326,26 +368,19 @@ func (service *Service) apply(ctx context.Context, tx pgx.Tx, actorID, subjectID
 }
 
 // authorized is the structural Owner/Admin subject ceiling, also used by
-// read-only presentation metadata. Mutate separately requires the live actor
+// read-only presentation metadata. The writer separately requires the live actor
 // Principal's access.mutate capability before consulting this role policy.
-func authorized(actorRole, subjectRole authz.Role, self bool, action Action, requestedRole authz.Role) bool {
+func authorized(actorRole, subjectRole authz.Role, self bool, action string, requestedRole authz.Role) bool {
 	if self {
 		return false
 	}
 	if actorRole == authz.Owner {
-		return action != ChangeRole || authz.ValidRole(requestedRole)
+		return action != replaceAssignments || authz.ValidRole(requestedRole) || requestedRole == authz.Custom
 	}
 	if actorRole != authz.Admin || subjectRole == authz.Owner || subjectRole == authz.Admin {
 		return false
 	}
-	return action != ChangeRole || requestedRole == authz.Operator || requestedRole == authz.Auditor
-}
-
-func validAction(action Action, role authz.Role) bool {
-	if action == ChangeRole {
-		return authz.ValidRole(role)
-	}
-	return (action == Disable || action == Reinstate || action == Remove) && role == ""
+	return action != replaceAssignments || requestedRole == authz.Operator || requestedRole == authz.Auditor || requestedRole == authz.Custom
 }
 
 func canonicalUUID(value string) (uuid.UUID, error) {

@@ -12,14 +12,14 @@ func TestLifecycleAuthorizationMatrix(t *testing.T) {
 		name                    string
 		actor, subject, newRole authz.Role
 		self                    bool
-		action                  Action
+		action                  string
 		want                    bool
 	}{
-		{"owner changes admin", authz.Owner, authz.Admin, authz.Operator, false, ChangeRole, true},
+		{"owner changes admin", authz.Owner, authz.Admin, authz.Operator, false, replaceAssignments, true},
 		{"owner disables owner", authz.Owner, authz.Owner, "", false, Disable, true},
 		{"owner cannot mutate self", authz.Owner, authz.Owner, "", true, Disable, false},
-		{"admin changes operator", authz.Admin, authz.Operator, authz.Auditor, false, ChangeRole, true},
-		{"admin cannot promote owner", authz.Admin, authz.Operator, authz.Owner, false, ChangeRole, false},
+		{"admin changes operator", authz.Admin, authz.Operator, authz.Auditor, false, replaceAssignments, true},
+		{"admin cannot promote owner", authz.Admin, authz.Operator, authz.Owner, false, replaceAssignments, false},
 		{"admin cannot mutate admin", authz.Admin, authz.Admin, "", false, Disable, false},
 		{"admin cannot mutate owner", authz.Admin, authz.Owner, "", false, Remove, false},
 		{"operator cannot mutate", authz.Operator, authz.Auditor, "", false, Disable, false},

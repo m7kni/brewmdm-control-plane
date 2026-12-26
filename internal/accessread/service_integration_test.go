@@ -12,6 +12,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	dbschema "github.com/m7kni/brewmdm-control-plane/db/schema"
+	"github.com/m7kni/brewmdm-control-plane/internal/access"
+	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/authdb"
@@ -96,11 +98,56 @@ func TestAccessReadUsesCurrentRoleAndReturnsClosedLifecycleProjections(t *testin
 		}
 	}
 
-	if _, err := harness.ApplicationPool().Exec(ctx, `UPDATE users SET role = 'operator' WHERE id = $1`, owner.UserID); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `UPDATE access_assignments SET role = 'operator' WHERE user_id = $1`, owner.UserID); err != nil {
 		t.Fatalf("change current database role: %v", err)
 	}
 	if _, err := service.ListUsers(ctx, owner, ""); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("ListUsers after database role change = %v, want forbidden", err)
+	}
+}
+
+func TestAccessReadAssignmentVersionControlsReplacement(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	h := startAccessReadSchema(t)
+	owner := seedAccessReadSession(ctx, t, h, "owner", time.Now().UTC())
+	auditor := seedAccessReadSession(ctx, t, h, "auditor", time.Now().UTC())
+	pool := h.ApplicationPool()
+	if _, err := pool.Exec(ctx, `UPDATE access_assignments SET limited=true WHERE user_id=$1`, auditor.UserID); err != nil {
+		t.Fatal(err)
+	}
+	reader := NewService(pool, 10)
+	if _, err := reader.ListUsers(ctx, auditor, ""); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("limited auditor read the global directory: %v", err)
+	}
+	read := func() User {
+		t.Helper()
+		page, err := reader.ListUsersForConsole(ctx, owner, UserQuery{Search: auditor.UserID})
+		if err != nil || len(page.Items) != 1 || len(page.Items[0].Assignments) != 1 {
+			t.Fatalf("read assignment: %+v %v", page, err)
+		}
+		return page.Items[0]
+	}
+	before := read()
+	writer := access.NewService(pool, audit.NewPostgresAppender())
+	request := access.AssignmentSet{ExpectedVersion: before.Version, Assignments: []access.RoleChoice{{Role: authz.Auditor, Scope: access.Scope{Kind: "fleet"}}}}
+	if _, err := pool.Exec(ctx, `UPDATE access_assignments SET role_source='local' WHERE user_id=$1`, auditor.UserID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := writer.SetAssignments(ctx, owner, auditor.UserID, request); !errors.Is(err, access.ErrConflict) {
+		t.Fatalf("stale source: %v", err)
+	}
+	request.ExpectedVersion = read().Version
+	saved, err := writer.SetAssignments(ctx, owner, auditor.UserID, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := read()
+	if saved.Version != after.Version || saved.Version == request.ExpectedVersion || after.Assignments[0].ID != before.Assignments[0].ID || after.Assignments[0].Scope.Kind != "fleet" || after.DeviceGroupScope != nil {
+		t.Fatalf("replacement readback: %+v vs %+v", saved, after)
+	}
+	if _, err := reader.ListUsers(ctx, auditor, ""); err != nil {
+		t.Fatalf("fleet auditor: %v", err)
 	}
 }
 
@@ -125,7 +172,7 @@ func TestAccessReadAuthorizationAndProjectionShareOneSnapshot(t *testing.T) {
 			return errors.New("concurrent writer did not revoke the authorized session")
 		}
 		committedUserID := uuid.NewString()
-		if _, insertErr := writer.Exec(ctx, `INSERT INTO users (id, role, state) VALUES ($1, 'operator', 'active')`, committedUserID); insertErr != nil {
+		if _, insertErr := writer.Exec(ctx, `WITH person AS (INSERT INTO users(id) VALUES($1) RETURNING id) INSERT INTO access_assignments(user_id,role,limited) SELECT id,'operator',false FROM person`, committedUserID); insertErr != nil {
 			return insertErr
 		}
 		if commitErr := writer.Commit(ctx); commitErr != nil {
@@ -181,7 +228,7 @@ func startAccessReadSchema(t *testing.T) *testdb.Harness {
 func seedAccessReadSession(ctx context.Context, t *testing.T, harness *testdb.Harness, role string, createdAt time.Time) auth.Session {
 	t.Helper()
 	userID, sessionID := uuid.NewString(), uuid.NewString()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id, role, state, created_at) VALUES ($1, $2, 'active', $3)`, userID, role, createdAt); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,created_at) VALUES($1,$3) RETURNING id) INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, userID, role, createdAt); err != nil {
 		t.Fatalf("seed user: %v", err)
 	}
 	identityID := uuid.NewString()
@@ -196,7 +243,7 @@ func seedAccessReadSession(ctx context.Context, t *testing.T, harness *testdb.Ha
 func seedAccessReadUser(ctx context.Context, t *testing.T, harness *testdb.Harness, role, state string, createdAt time.Time, disabledAt *time.Time) string {
 	t.Helper()
 	id := uuid.NewString()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id, role, state, created_at, disabled_at) VALUES ($1, $2, $3, $4, $5)`, id, role, state, createdAt, disabledAt); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at,disabled_at) VALUES($1,$3,$4,$5) RETURNING id) INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, id, role, state, createdAt, disabledAt); err != nil {
 		t.Fatalf("seed projected user: %v", err)
 	}
 	return id
@@ -251,13 +298,13 @@ func TestAccessReadProjectsDeviceGroupScopeAndEditability(t *testing.T) {
 			t.Fatalf("%s: %v", sql, err)
 		}
 	}
-	// Scope scopedOp to two groups (Alpha + Zulu), emptyScopedOp to zero remaining
-	// groups, and even insert a scope row on secondOwner to verify Owners never
-	// project as scoped.
-	exec(`INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,clock_timestamp()),($3,$2,clock_timestamp()),($4,$2,clock_timestamp())`,
-		scopedOp, owner.UserID, emptyScopedOp, secondOwner)
-	exec(`INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2),($1,$3),($4,$2)`,
-		scopedOp, groupZulu, groupAlpha, secondOwner)
+	exec(`UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=clock_timestamp() WHERE user_id IN ($1,$3)`, scopedOp, owner.UserID, emptyScopedOp)
+	exec(`INSERT INTO access_assignment_groups(assignment_id,group_id) SELECT id,unnest(ARRAY[$2::uuid,$3::uuid]) FROM access_assignments WHERE user_id=$1`, scopedOp, groupZulu, groupAlpha)
+	for _, person := range []string{secondOwner, admin.UserID} {
+		if _, err := harness.ApplicationPool().Exec(ctx, `UPDATE access_assignments SET limited=true WHERE user_id=$1`, person); err == nil {
+			t.Fatal("structural role accepted a scope")
+		}
+	}
 
 	service := NewService(harness.ApplicationPool(), 20)
 	byID := func(session auth.Session) map[string]User {
@@ -294,8 +341,11 @@ func TestAccessReadProjectsDeviceGroupScopeAndEditability(t *testing.T) {
 	if groups, ok := decodedEmpty["deviceGroupScope"].([]any); !ok || len(groups) != 0 {
 		t.Fatalf("emptyScopedOp JSON deviceGroupScope = %#v, want []", decodedEmpty["deviceGroupScope"])
 	}
-	if got := asOwner[admin.UserID]; got.DeviceGroupScope != nil || !got.DeviceGroupScopeEditable {
-		t.Fatalf("fleet-wide admin as Owner = %+v, want nil scope and editable", got)
+	if got := asOwner[emptyScopedOp]; len(got.Assignments) != 1 || got.Assignments[0].Scope.Kind != "groups" || got.Assignments[0].Scope.DeviceGroupIDs == nil || len(got.Assignments[0].Scope.DeviceGroupIDs) != 0 {
+		t.Fatalf("empty limit became fleet: %+v", got)
+	}
+	if got := asOwner[admin.UserID]; got.DeviceGroupScope != nil || got.DeviceGroupScopeEditable || len(got.Assignments) != 1 || got.Assignments[0].Scope.Kind != "fleet" {
+		t.Fatalf("fleet-wide admin as Owner = %+v, want nil scope and not editable", got)
 	}
 	if got := asOwner[secondOwner]; got.DeviceGroupScope != nil || got.DeviceGroupScopeEditable {
 		t.Fatalf("secondOwner as Owner = %+v, want nil scope and not editable", got)

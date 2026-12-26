@@ -137,28 +137,28 @@ func TestLifecycleEffectsAndAuditCommitTogether(t *testing.T) {
 	// assignment, which the provisioning tests cover.
 	target := seedLocalSession(ctx, t, harness, authz.Operator)
 	service := NewService(harness.ApplicationPool(), audit.NewPostgresAppender())
-	if err := service.Mutate(ctx, owner, target.UserID, ChangeRole, authz.Auditor); err != nil {
+	if err := assignChoice(t, service, ctx, owner, target.UserID, RoleChoice{Role: authz.Auditor, Scope: Scope{Kind: "fleet"}}); err != nil {
 		t.Fatalf("change role: %v", err)
 	}
 	// The identity is the authority that Reinstate requires the user to keep.
 	testdb.SeedStartupBoundIdentity(ctx, t, harness.ApplicationPool(), uuid.NewString(), target.UserID)
-	if err := service.Mutate(ctx, owner, target.UserID, Disable, ""); err != nil {
+	if err := service.ChangeLifecycle(ctx, owner, target.UserID, Disable); err != nil {
 		t.Fatalf("disable: %v", err)
 	}
 	var revoked bool
 	if err := harness.ApplicationPool().QueryRow(ctx, `SELECT revoked_at IS NOT NULL FROM sessions WHERE id=$1`, target.ID).Scan(&revoked); err != nil || !revoked {
 		t.Fatalf("target session revoked=%v err=%v", revoked, err)
 	}
-	if err := service.Mutate(ctx, owner, target.UserID, Reinstate, ""); err != nil {
+	if err := service.ChangeLifecycle(ctx, owner, target.UserID, Reinstate); err != nil {
 		t.Fatalf("reinstate: %v", err)
 	}
-	if err := service.Mutate(ctx, owner, target.UserID, Remove, ""); err != nil {
+	if err := service.ChangeLifecycle(ctx, owner, target.UserID, Remove); err != nil {
 		t.Fatalf("remove: %v", err)
 	}
 	var state, role string
 	var removed bool
 	var liveSessions int
-	if err := harness.ApplicationPool().QueryRow(ctx, `SELECT state,role,removed_at IS NOT NULL,(SELECT count(*) FROM sessions WHERE user_id=users.id AND revoked_at IS NULL) FROM users WHERE id=$1`, target.UserID).Scan(&state, &role, &removed, &liveSessions); err != nil || state != "disabled" || role != "auditor" || !removed || liveSessions != 0 {
+	if err := harness.ApplicationPool().QueryRow(ctx, `SELECT state,coalesce((SELECT role FROM access_assignments WHERE user_id=users.id),''),removed_at IS NOT NULL,(SELECT count(*) FROM sessions WHERE user_id=users.id AND revoked_at IS NULL) FROM users WHERE id=$1`, target.UserID).Scan(&state, &role, &removed, &liveSessions); err != nil || state != "disabled" || role != "" || !removed || liveSessions != 0 {
 		t.Fatalf("removed projection state=%q role=%q removed=%t live sessions=%d err=%v", state, role, removed, liveSessions, err)
 	}
 	rows, err := harness.ApplicationPool().Query(ctx, `SELECT event_type FROM audit_events WHERE subject_id=$1 ORDER BY occurred_at,id`, target.UserID)
@@ -200,17 +200,17 @@ func TestLifecycleMutationNeedsAnInPlaceStepUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, action := range []struct {
-		action Action
+		action string
 		role   authz.Role
-	}{{ChangeRole, authz.Auditor}, {Disable, ""}} {
+	}{{replaceAssignments, authz.Auditor}, {Disable, ""}} {
 		signal := auth.WithStepUpSignal(ctx)
-		if err := service.Mutate(signal, owner, target.UserID, action.action, action.role); !errors.Is(err, ErrForbidden) || !auth.StepUpRequired(signal) {
+		if err := applyTestAction(t, service, signal, owner, target.UserID, action.action, action.role); !errors.Is(err, ErrForbidden) || !auth.StepUpRequired(signal) {
 			t.Fatalf("stale %s = %v, step-up marked=%t; want a marked refusal", action.action, err, auth.StepUpRequired(signal))
 		}
 	}
 	var role, state string
 	var audits int
-	if err := harness.ApplicationPool().QueryRow(ctx, `SELECT role,state,(SELECT count(*) FROM audit_events WHERE subject_id=users.id) FROM users WHERE id=$1`, target.UserID).Scan(&role, &state, &audits); err != nil {
+	if err := harness.ApplicationPool().QueryRow(ctx, `SELECT (SELECT role FROM access_assignments WHERE user_id=users.id),state,(SELECT count(*) FROM audit_events WHERE subject_id=users.id) FROM users WHERE id=$1`, target.UserID).Scan(&role, &state, &audits); err != nil {
 		t.Fatal(err)
 	}
 	if role != "operator" || state != "active" || audits != 0 {
@@ -220,10 +220,10 @@ func TestLifecycleMutationNeedsAnInPlaceStepUp(t *testing.T) {
 		t.Fatal(err)
 	}
 	signal := auth.WithStepUpSignal(ctx)
-	if err := service.Mutate(signal, owner, target.UserID, ChangeRole, authz.Auditor); err != nil || auth.StepUpRequired(signal) {
+	if err := assignChoice(t, service, signal, owner, target.UserID, RoleChoice{Role: authz.Auditor, Scope: Scope{Kind: "fleet"}}); err != nil || auth.StepUpRequired(signal) {
 		t.Fatalf("in-window role change = %v, marked=%t", err, auth.StepUpRequired(signal))
 	}
-	if err := harness.ApplicationPool().QueryRow(ctx, `SELECT role FROM users WHERE id=$1`, target.UserID).Scan(&role); err != nil || role != "auditor" {
+	if err := harness.ApplicationPool().QueryRow(ctx, `SELECT (SELECT role FROM access_assignments WHERE user_id=$1)`, target.UserID).Scan(&role); err != nil || role != "auditor" {
 		t.Fatalf("in-window role change left role=%q err=%v", role, err)
 	}
 }
@@ -234,15 +234,15 @@ func TestLifecycleProtectsSelfAndLastOwner(t *testing.T) {
 	ctx := context.Background()
 	owner := seedLifecycleSession(ctx, t, harness, authz.Owner)
 	service := NewService(harness.ApplicationPool(), audit.NewPostgresAppender())
-	if err := service.Mutate(ctx, owner, owner.UserID, Disable, ""); !errors.Is(err, ErrForbidden) {
+	if err := service.ChangeLifecycle(ctx, owner, owner.UserID, Disable); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("self-disable = %v, want forbidden", err)
 	}
 	secondOwner := seedLifecycleSession(ctx, t, harness, authz.Owner)
-	if err := service.Mutate(ctx, owner, secondOwner.UserID, Remove, ""); err != nil {
+	if err := service.ChangeLifecycle(ctx, owner, secondOwner.UserID, Remove); err != nil {
 		t.Fatalf("remove second owner: %v", err)
 	}
 	third := seedLifecycleSession(ctx, t, harness, authz.Admin)
-	if err := service.Mutate(ctx, third, owner.UserID, Disable, ""); !errors.Is(err, ErrForbidden) {
+	if err := service.ChangeLifecycle(ctx, third, owner.UserID, Disable); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("admin disables owner = %v, want forbidden", err)
 	}
 	// Preserve the public error contract: subject lookup preceded the old
@@ -250,7 +250,7 @@ func TestLifecycleProtectsSelfAndLastOwner(t *testing.T) {
 	operator := seedLifecycleSession(ctx, t, harness, authz.Operator)
 	auditor := seedLifecycleSession(ctx, t, harness, authz.Auditor)
 	for _, actor := range []auth.Session{owner, third, operator, auditor} {
-		if err := service.Mutate(ctx, actor, uuid.NewString(), Disable, ""); !errors.Is(err, ErrInvalidInput) {
+		if err := service.ChangeLifecycle(ctx, actor, uuid.NewString(), Disable); !errors.Is(err, ErrInvalidInput) {
 			t.Errorf("missing subject for actor %s = %v, want invalid input", actor.UserID, err)
 		}
 	}
@@ -266,7 +266,7 @@ func TestLifecycleClassifiesActorLookupFailureAsUnavailable(t *testing.T) {
 		t.Fatal(err)
 	}
 	service := NewService(harness.ApplicationPool(), audit.NewPostgresAppender())
-	err := service.Mutate(ctx, owner, target.UserID, ChangeRole, authz.Auditor)
+	err := assignChoice(t, service, ctx, owner, target.UserID, RoleChoice{Role: authz.Auditor, Scope: Scope{Kind: "fleet"}})
 	if !errors.Is(err, ErrUnavailable) || errors.Is(err, ErrForbidden) {
 		t.Fatalf("actor lookup database failure = %v, want unavailable only", err)
 	}
@@ -278,12 +278,11 @@ func TestLifecycleClassifiesTransactionFailureAsUnavailable(t *testing.T) {
 	harness.ApplicationPool().Close()
 	actorID, sessionID, subjectID := uuid.NewString(), uuid.NewString(), uuid.NewString()
 	service := NewService(harness.ApplicationPool(), audit.NewPostgresAppender())
-	err := service.Mutate(
+	err := service.ChangeLifecycle(
 		context.Background(),
 		auth.Session{ID: sessionID, UserID: actorID, Scope: authz.GeneralSession},
 		subjectID,
 		Disable,
-		"",
 	)
 	if !errors.Is(err, ErrUnavailable) {
 		t.Fatalf("transaction infrastructure failure = %v, want unavailable", err)
@@ -302,13 +301,13 @@ func TestLifecycleClassifiesRoleUpdateFailureAsUnavailable(t *testing.T) {
 			RAISE EXCEPTION 'forced user update failure';
 		END
 		$$;
-		CREATE TRIGGER reject_user_update BEFORE UPDATE ON users
+		CREATE TRIGGER reject_user_update BEFORE UPDATE ON access_assignments
 		FOR EACH ROW EXECUTE FUNCTION reject_user_update()
 	`); err != nil {
 		t.Fatal(err)
 	}
 	service := NewService(harness.ApplicationPool(), audit.NewPostgresAppender())
-	err := service.Mutate(ctx, owner, target.UserID, ChangeRole, authz.Auditor)
+	err := assignChoice(t, service, ctx, owner, target.UserID, RoleChoice{Role: authz.Auditor, Scope: Scope{Kind: "fleet"}})
 	if !errors.Is(err, ErrUnavailable) || errors.Is(err, ErrConflict) {
 		t.Fatalf("role update database failure = %v, want unavailable only", err)
 	}
@@ -327,15 +326,15 @@ func TestLifecycleClassifiesRetainedAuthorityLookupFailureAsUnavailable(t *testi
 		t.Fatal(err)
 	}
 	service := NewService(harness.ApplicationPool(), audit.NewPostgresAppender())
-	err := service.Mutate(ctx, owner, target.UserID, Reinstate, "")
+	err := service.ChangeLifecycle(ctx, owner, target.UserID, Reinstate)
 	if !errors.Is(err, ErrUnavailable) || errors.Is(err, ErrConflict) {
 		t.Fatalf("retained-authority database failure = %v, want unavailable only", err)
 	}
 }
 
 // startAccessLifecycleCompleteSchema starts the complete schema: a lifecycle
-// change reads and writes the provenance, custom-role and tombstone columns of
-// users (#1667), and every session needs the startup binding (#1668).
+// change needs assignment provenance and the person tombstone. Every session
+// needs the startup binding.
 func startAccessLifecycleCompleteSchema(t *testing.T) *testdb.Harness {
 	t.Helper()
 	source, err := dbschema.Source()
@@ -369,7 +368,7 @@ func bindIdentity(ctx context.Context, t *testing.T, harness *testdb.Harness, se
 func seedLocalSession(ctx context.Context, t *testing.T, harness *testdb.Harness, role authz.Role) auth.Session {
 	t.Helper()
 	userID, sessionID := uuid.NewString(), uuid.NewString()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,$2,'active')`, userID, role); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id) VALUES($1) RETURNING id) INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, userID, role); err != nil {
 		t.Fatal(err)
 	}
 	token, csrf := sha256.Sum256([]byte("token:"+sessionID)), sha256.Sum256([]byte("csrf:"+sessionID))

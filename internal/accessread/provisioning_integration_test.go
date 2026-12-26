@@ -25,7 +25,7 @@ func TestAccessReadListsCustomRoleUsersAndExposesProvenance(t *testing.T) {
 	insert := func(day int, role, source, custom string) string {
 		id := uuid.NewString()
 		created := time.Date(2026, time.January, day, 0, 0, 0, 0, time.UTC)
-		if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id, role, custom_role_id, role_source, state, created_at) VALUES ($1, $2, NULLIF($3,'')::uuid, NULLIF($4,''), 'active', $5)`, id, role, custom, source, created); err != nil {
+		if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,created_at) VALUES($1,$5) RETURNING id) INSERT INTO access_assignments(user_id,role,custom_role_id,role_source,limited) SELECT id,$2,NULLIF($3,'')::uuid,NULLIF($4,''),false FROM person`, id, role, custom, source, created); err != nil {
 			t.Fatal(err)
 		}
 		want[id] = seeded{role, source, custom}
@@ -37,6 +37,9 @@ func TestAccessReadListsCustomRoleUsersAndExposesProvenance(t *testing.T) {
 	insert(4, "auditor", "scim", "")
 	insert(5, "owner", "emergency", "")
 	removed := insert(6, "operator", "local", "")
+	if _, err := harness.ApplicationPool().Exec(ctx, `DELETE FROM access_assignments WHERE user_id=$1`, removed); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := harness.ApplicationPool().Exec(ctx, `UPDATE users SET state='disabled', disabled_at=clock_timestamp(), removed_at=clock_timestamp() WHERE id=$1`, removed); err != nil {
 		t.Fatal(err)
 	}
@@ -69,6 +72,22 @@ func TestAccessReadListsCustomRoleUsersAndExposesProvenance(t *testing.T) {
 			if !ok {
 				t.Fatalf("%s: user %s missing", name, id)
 			}
+			if len(item.Version) != 64 || item.Assignments == nil {
+				t.Fatalf("%s: incomplete versioned projection: %+v", name, item)
+			}
+			if id == removed {
+				if item.RemovedAt == nil || item.State != "disabled" || item.Lifecycle.Reinstate.Allowed || len(item.Assignments) != 0 || item.Role != nil || item.RoleSource != nil {
+					t.Fatalf("%s: removed user = %+v, want only a terminal tombstone", name, item)
+				}
+				continue
+			}
+			if len(item.Assignments) != 1 {
+				t.Fatalf("%s: assignments for %s: %+v", name, id, item.Assignments)
+			}
+			assignment := item.Assignments[0]
+			if assignment.ID == "" || assignment.ID == id || (assignment.Source == nil) != (expected.source == "") || assignment.Source != nil && *assignment.Source != expected.source || assignment.CustomRoleID != expected.custom || expected.custom != "" && assignment.Role != "" || expected.custom == "" && string(assignment.Role) != expected.role {
+				t.Fatalf("%s: unexpected assignment: %+v", name, assignment)
+			}
 			if item.Role == nil || string(*item.Role) != expected.role {
 				t.Fatalf("%s: user %s role = %v, want %s", name, id, item.Role, expected.role)
 			}
@@ -81,11 +100,7 @@ func TestAccessReadListsCustomRoleUsersAndExposesProvenance(t *testing.T) {
 			if expected.custom != "" && (item.CustomRoleName == nil || *item.CustomRoleName != "Fleet reader") {
 				t.Fatalf("%s: custom role name = %v", name, item.CustomRoleName)
 			}
-			if id == removed {
-				if item.RemovedAt == nil || item.State != "disabled" || item.Lifecycle.Reinstate.Allowed {
-					t.Fatalf("%s: removed user = %+v, want a tombstone that cannot be reinstated", name, item)
-				}
-			} else if item.RemovedAt != nil {
+			if item.RemovedAt != nil {
 				t.Fatalf("%s: user %s has a tombstone", name, id)
 			}
 		}

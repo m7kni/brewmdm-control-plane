@@ -43,7 +43,7 @@ func TestOwnerInvariantSerializesTwoOwnersDisablingEachOther(t *testing.T) {
 	barrier := commitBarrier{make(chan struct{}), make(chan struct{})}
 	first, second := make(chan error, 1), make(chan error, 1)
 	disable := func(appender audit.Appender, actor, subject auth.Session) error {
-		return NewService(h.ApplicationPool(), appender).Mutate(ctx, actor, subject.UserID, Disable, "")
+		return NewService(h.ApplicationPool(), appender).ChangeLifecycle(ctx, actor, subject.UserID, Disable)
 	}
 	go func() { first <- disable(barrier, one, other) }()
 	select {
@@ -83,7 +83,7 @@ func TestOwnerInvariantSerializesTwoOwnersDisablingEachOther(t *testing.T) {
 		t.Fatalf("second change by a disabled Owner: %v, want forbidden", err)
 	}
 	var remaining int
-	if err := h.ApplicationPool().QueryRow(ctx, `SELECT count(*) FROM users WHERE state='active' AND role='owner'`).Scan(&remaining); err != nil || remaining != 1 {
+	if err := h.ApplicationPool().QueryRow(ctx, `SELECT count(*) FROM users u JOIN access_assignments a ON a.user_id=u.id WHERE u.state='active' AND a.role='owner'`).Scan(&remaining); err != nil || remaining != 1 {
 		t.Fatalf("remaining Owners=%d err=%v", remaining, err)
 	}
 }
