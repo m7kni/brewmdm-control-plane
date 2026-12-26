@@ -17,7 +17,6 @@ import {
 import { useCapabilities } from '../../auth/CapabilityContext'
 import {
   isAdministrativeRole,
-  humanRoles,
   type RoleAssignment,
   type RoleChoice,
   type AssignmentScope,
@@ -1396,8 +1395,8 @@ export function UsersPanel({
                       ) && user.removedAt === null
                         ? 'Manage this account and its group memberships at the identity provider. '
                         : user.directoryManaged &&
-                            !user.assignments.some(
-                              (a) => a.role === humanRoles.Owner,
+                            user.assignments.every(
+                              (a) => a.source === 'scim',
                             ) &&
                             user.removedAt === null
                           ? 'The directory can reinstate this person after a Disable. For a lasting suspension, disable their assignment at the identity provider. '

@@ -63,7 +63,7 @@ function validPreviewAssignments(value: unknown): value is MappingAssignment[] {
           source === 'scim' ||
           source === 'jit') &&
         isRoleChoice(choice) &&
-        choice.role !== humanRoles.Owner
+        (choice.role === undefined || isSCIMRole(choice.role))
       )
     }) &&
     distinctRoles(value) &&
