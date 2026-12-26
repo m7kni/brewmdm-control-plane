@@ -50,7 +50,12 @@ export interface CreateManagedScriptInput extends ManagedScriptDraftInput {
   readonly description: string
 }
 
-export interface ManagedScriptRevision extends ManagedScriptDraftInput {
+export interface ManagedScriptRevision extends Omit<
+  ManagedScriptDraftInput,
+  'body'
+> {
+  /** Omitted by the server for group-limited script runners. */
+  readonly body?: string
   readonly revision: number
   readonly createdAt: string
 }

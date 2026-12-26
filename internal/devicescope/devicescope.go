@@ -101,6 +101,7 @@ var scopedLists = map[string]bool{
 	"GET /api/v1/mdm/builder/types":                                                              true,
 	"GET /api/v1/mdm/builder/types/{family}/{schema}":                                            true,
 	"GET /api/v1/mdm/builder/library":                                                            true,
+	"GET /api/v1/scripts":                                                                        true,
 	"POST /api/v1/mdm/builder/library/search":                                                    true,
 	"GET /api/v1/mdm/builder/profiles/{profileId}/revisions":                                     true,
 	"GET /api/v1/mdm/profile-targets/{profileId}":                                                true,
@@ -128,11 +129,14 @@ var scopedLists = map[string]bool{
 	"GET /api/v1/operation-schedules":                                                            true,
 }
 
-// scopedStoredTargetRoutes resolve a stored operation, campaign or schedule to
-// its targets inside the service transaction. Reads return only permitted
-// results (404 when no target is permitted); mutations require every affected
-// device before changing the parent object.
+// scopedStoredTargetRoutes resolve a stored operation, campaign, schedule or
+// approved script to its targets inside the service transaction. Reads return
+// only permitted results (404 when no target or approved revision is
+// permitted); mutations require every affected device before changing the
+// parent object.
 var scopedStoredTargetRoutes = map[string]bool{
+	"GET /api/v1/scripts/{scriptId}":                                     true,
+	"GET /api/v1/scripts/{scriptId}/runs":                                true,
 	"GET /api/v1/operations/{operationId}":                               true,
 	"POST /api/v1/operations/{operationId}/cancel":                       true,
 	"GET /api/v1/operation-campaigns/{campaignId}":                       true,

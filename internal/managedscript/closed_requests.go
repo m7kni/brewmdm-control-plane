@@ -39,13 +39,12 @@ func (s *Service) ClosedRequests(ctx context.Context, session auth.Session, filt
 		if err != nil {
 			return ErrUnavailable
 		}
-		actor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.ScriptsRun, auth.LockNone)
+		scope, err := authorizeRead(ctx, tx, session, now, authz.ScriptsRun, "managedscript.closed-requests")
 		if err != nil {
-			return ErrForbidden
+			return err
 		}
-		qualified, err := auth.QualifyForList(ctx, tx, actor, auth.OperationFor("managedscript.closed-requests", authz.ScriptsRun))
-		if err != nil {
-			return ErrForbidden
+		if err := checkReadFilters(ctx, tx, scope, script, device, false); err != nil {
+			return err
 		}
 		rows, err := tx.Query(ctx, `WITH access_scope AS MATERIALIZED (
 			SELECT fleet, group_id FROM public.access_rows($3::uuid, $4::uuid[], false, NULL::uuid[])
@@ -60,13 +59,14 @@ func (s *Service) ClosedRequests(ctx context.Context, session auth.Session, filt
 		SELECT q.id::text,q.device_id::text,e.name,q.script_id::text,s.name,q.script_revision,q.completed_at,q.closed_reason
 		FROM requests q JOIN managed_endpoints e ON e.id=q.device_id JOIN managed_scripts s ON s.id=q.script_id
 		WHERE latest=1 AND withdrawn AND q.completed_at<q.expires_at
+		  AND `+visibleHistoryScript+`
 		  AND (EXISTS (SELECT 1 FROM access_scope WHERE fleet) OR EXISTS (
 			SELECT 1 FROM access_scope sc
 			JOIN device_groups g ON g.id = sc.group_id
 			JOIN device_group_memberships m ON m.group_id = g.id AND m.revision = g.current_revision
 			WHERE m.endpoint_id = e.id
 		  ))
-		ORDER BY q.completed_at DESC,q.id DESC LIMIT $5`, script, device, actor.Principal.UserID, qualified, limits.PageSize)
+		ORDER BY q.completed_at DESC,q.id DESC LIMIT $5`, script, device, scope.actor.Principal.UserID, scope.qualified, limits.PageSize)
 		if err != nil {
 			return ErrUnavailable
 		}

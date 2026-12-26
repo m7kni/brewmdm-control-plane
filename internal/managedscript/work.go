@@ -69,7 +69,24 @@ func PendingWork(ctx context.Context, tx pgx.Tx, device uuid.UUID) ([]Work, erro
 // non-blocking group delivery lease and share locks on script, assignment and
 // group rows. On lock contention (55P03) it rolls back its savepoint and
 // retries at most once with 10 to 50 ms jitter within the remaining deadline.
+// When no standing assignment currently matches device, it returns without
+// taking the delivery lease or recording a deferral.
 func pendingAssignedWork(ctx context.Context, tx pgx.Tx, device uuid.UUID) ([]Work, error) {
+	var hasCandidates bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(
+		SELECT 1 FROM managed_script_assignments a
+		JOIN managed_scripts s ON s.id=a.script_id AND s.archived_at IS NULL
+		JOIN device_groups g ON g.id=a.group_id
+		JOIN device_group_memberships m ON m.group_id=g.id AND m.revision=g.current_revision AND m.endpoint_id=$1
+		WHERE a.removed_at IS NULL AND a.approved_revision=s.latest_revision
+		  AND a.frequency IN ('once','recurring')
+		  AND NOT EXISTS (SELECT FROM custom_attribute_scripts c WHERE c.script_id=s.id)
+	)`, device).Scan(&hasCandidates); err != nil {
+		return nil, ErrUnavailable
+	}
+	if !hasCandidates {
+		return nil, nil
+	}
 	entryDeadline := time.Now().Add(standingWorkEntryCap)
 	if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(entryDeadline) {
 		entryDeadline = ctxDeadline
@@ -141,80 +158,37 @@ func pendingAssignedWork(ctx context.Context, tx pgx.Tx, device uuid.UUID) ([]Wo
 	return nil, nil
 }
 
-// pendingOpenRequests selects open run-now and retry requests for device,
-// including expired, archived or superseded ones so standingWork closes them
-// with their exact closed_reason and delivery audit record.
+// pendingOpenRequests reads open run-now and retry candidate entries for device
+// without acquiring locks. Each entry is then locked and rechecked individually
+// inside auth.CheckDeliveryWith so contention on one entry defers only that
+// entry (with step 06's single retry and deferral counter) and lets the next
+// entry proceed.
 func pendingOpenRequests(ctx context.Context, tx pgx.Tx, device uuid.UUID) ([]openRequest, error) {
-	entryDeadline := time.Now().Add(standingWorkEntryCap)
-	if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(entryDeadline) {
-		entryDeadline = ctxDeadline
-	}
-	for attempt := range 2 {
-		if ctx.Err() != nil || time.Until(entryDeadline) <= 0 {
-			obs.RecordDeliveryDeferred(ctx, obs.DeliveryDeferredTimeout)
-			return nil, nil
-		}
-		sp, err := tx.Begin(ctx)
-		if err != nil {
-			return nil, ErrUnavailable
-		}
-		rows, err := sp.Query(ctx, `SELECT q.id,s.id,r.revision,q.origin,r.execution_context,r.interpreter,r.body,r.parameters,r.timeout_milliseconds,r.output_bytes_per_stream,NULL::integer,q.expires_at,
- q.requested_by_user_id, `+requestAgentUse+`,
- s.archived_at IS NOT NULL,
- s.latest_revision <> q.script_revision
+	rows, err := tx.Query(ctx, `SELECT q.id,s.id,r.revision,q.origin,r.execution_context,r.interpreter,r.body,r.parameters,r.timeout_milliseconds,r.output_bytes_per_stream,NULL::integer,q.expires_at,
+ q.requested_by_user_id, `+requestAgentUse+`, q.requested_at
  FROM managed_script_run_requests q
  JOIN managed_scripts s ON s.id=q.script_id
  JOIN managed_script_revisions r ON r.script_id=q.script_id AND r.revision=q.script_revision
  WHERE q.device_id=$1 AND q.origin IN ('run-now','retry') AND q.completed_at IS NULL
  AND r.execution_context IN ('root','signed-in-user')
  AND NOT EXISTS (SELECT FROM custom_attribute_scripts c WHERE c.script_id=s.id)
- ORDER BY q.requested_at,q.id FOR SHARE OF s,q NOWAIT`, device)
-		if err != nil {
-			if sp.Rollback(ctx) != nil {
-				return nil, ErrUnavailable
-			}
-			var pgErr *pgconn.PgError
-			if errors.As(err, &pgErr) && pgErr.Code == "55P03" {
-				if attempt == 0 && waitStandingRetry(ctx, entryDeadline) {
-					continue
-				}
-				obs.RecordDeliveryDeferred(ctx, obs.DeliveryDeferredBusy)
-				return nil, nil
-			}
-			return nil, ErrUnavailable
-		}
-		var open []openRequest
-		var scanErr error
-		for rows.Next() {
-			var item openRequest
-			if scanErr = scanWorkRow(rows, &item.work, &item.requester, &item.agentUse, &item.archived, &item.superseded); scanErr != nil {
-				break
-			}
-			open = append(open, item)
-		}
-		rowsErr := rows.Err()
-		rows.Close()
-		if scanErr != nil || rowsErr != nil {
-			if sp.Rollback(ctx) != nil {
-				return nil, ErrUnavailable
-			}
-			var pgErr *pgconn.PgError
-			if errors.As(rowsErr, &pgErr) && pgErr.Code == "55P03" {
-				if attempt == 0 && waitStandingRetry(ctx, entryDeadline) {
-					continue
-				}
-				obs.RecordDeliveryDeferred(ctx, obs.DeliveryDeferredBusy)
-				return nil, nil
-			}
-			return nil, ErrUnavailable
-		}
-		if sp.Commit(ctx) != nil {
-			return nil, ErrUnavailable
-		}
-		return open, nil
+ ORDER BY q.requested_at,q.id`, device)
+	if err != nil {
+		return nil, ErrUnavailable
 	}
-	obs.RecordDeliveryDeferred(ctx, obs.DeliveryDeferredBusy)
-	return nil, nil
+	defer rows.Close()
+	var open []openRequest
+	for rows.Next() {
+		var item openRequest
+		if err := scanWorkRow(rows, &item.work, &item.requester, &item.agentUse, &item.requestedAt); err != nil {
+			return nil, ErrUnavailable
+		}
+		open = append(open, item)
+	}
+	if rows.Err() != nil {
+		return nil, ErrUnavailable
+	}
+	return open, nil
 }
 
 func waitStandingRetry(ctx context.Context, deadline time.Time) bool {

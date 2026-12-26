@@ -1,6 +1,6 @@
 import { NativeSelect } from '@m7kni/ui'
 import { useEffect, useId, useState } from 'react'
-import { useCapability } from '../../auth/CapabilityContext'
+import { useCapabilities } from '../../auth/CapabilityContext'
 import { ConfirmWithBlastRadius, Field } from '../../components'
 import {
   ConsoleAPIError,
@@ -73,7 +73,8 @@ function OpenRunScriptNowDialog({
   onQueued,
 }: RunScriptNowDialogProps) {
   const selectId = useId()
-  const canManage = useCapability('scripts.manage')
+  const { hasCapability, deviceGroupScoped } = useCapabilities()
+  const canManage = hasCapability('scripts.manage') && !deviceGroupScoped
   const [scripts, setScripts] = useState<readonly ManagedScriptSummary[]>([])
   const [loading, setLoading] = useState(
     fixedScript === undefined && client.list !== undefined,

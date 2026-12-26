@@ -28,22 +28,24 @@ const requestAgentUse = `COALESCE(q.agent_use_id,
 // openRequest is one open request and what decides whether it may still run. A retry
 // has no requester.
 type openRequest struct {
-	work       Work
-	requester  uuid.NullUUID
-	agentUse   uuid.NullUUID // the credential use that asked, if an agent did
-	archived   bool          // the script is archived
-	superseded bool          // a newer script revision exists
+	work        Work
+	requester   uuid.NullUUID
+	agentUse    uuid.NullUUID // the credential use that asked, if an agent did
+	requestedAt time.Time
 }
 
 type requesterOutcome struct {
-	pending  auth.Pending
-	delivery auth.Delivery
+	pending          auth.Pending
+	delivery         auth.Delivery
+	requestedAt      time.Time
+	alreadyCompleted bool
 }
 
 // checkRequester is the per-entry savepoint adapter over auth.CheckDeliveryWith.
-// It runs the script approval check inside the same savepoint so the group
-// lease, user, role, token and approving assignment locks stay held through
-// commit and a busy lock rolls back cleanly before one bounded jittered retry.
+// It runs the script revision, approval and request checks inside the same
+// savepoint so the group lease, user, role, token, approval, script and request
+// locks stay held through commit in lock order and a busy lock rolls back
+// cleanly before one bounded jittered retry.
 func checkRequester(ctx context.Context, tx pgx.Tx, device uuid.UUID, request openRequest, deadline time.Time) (requesterOutcome, error) {
 	var expiresAt time.Time
 	if request.work.Expires != nil {
@@ -58,66 +60,107 @@ func checkRequester(ctx context.Context, tx pgx.Tx, device uuid.UUID, request op
 		Target:    target,
 		ExpiresAt: expiresAt,
 	}
-	if request.archived {
-		return requesterOutcome{
-			pending: pending,
-			delivery: auth.Delivery{
-				Result:   auth.Close,
-				Reason:   string(audit.AccessDeliveryArchived),
-				Evidence: auth.Evidence{Target: target, TokenUse: request.agentUse},
-			},
-		}, nil
-	}
-	if request.superseded {
-		return requesterOutcome{
-			pending: pending,
-			delivery: auth.Delivery{
-				Result:   auth.Close,
-				Reason:   string(audit.AccessDeliveryApprovalEnded),
-				Evidence: auth.Evidence{Target: target, TokenUse: request.agentUse},
-			},
-		}, nil
-	}
+	alreadyCompleted := false
 	approvalCheck := func(ctx context.Context, sp pgx.Tx, actor auth.Actor, decision auth.Delivery) (auth.Delivery, error) {
-		// Lock the approving assignment (IDs ascending) inside the same savepoint.
+		alreadyCompleted = false
+		// Lock order inside CheckDeliveryWith savepoint (after group lease,
+		// user, scope, custom role and token): approval, script, request.
 		var approvalID uuid.UUID
 		err := sp.QueryRow(ctx, `SELECT a.id FROM managed_script_assignments a
 			WHERE a.script_id=$1 AND a.removed_at IS NULL AND a.approved_revision=$2
 			ORDER BY a.id LIMIT 1 FOR SHARE NOWAIT`,
 			request.work.ScriptID, int64(request.work.Revision)).Scan(&approvalID) // #nosec G115 -- read from positive bigint.
+		var hasLiveApproval bool
 		if err == nil {
+			hasLiveApproval = true
 			decision.Evidence.Approval = uuid.NullUUID{UUID: approvalID, Valid: true}
-			return decision, nil
-		}
-		if !errors.Is(err, pgx.ErrNoRows) {
+		} else if !errors.Is(err, pgx.ErrNoRows) {
 			return auth.Delivery{}, err
 		}
-		// Without a live assignment approval, only a requester holding
-		// scripts.manage may directly approve a Run now request.
-		manageDecision, err := auth.Decide(ctx, sp, actor,
-			auth.OperationFor("managedscript.run-now.manage-deliver", authz.ScriptsManage))
+
+		// Lock the script row and confirm it is live and still at this exact revision.
+		var archived, superseded bool
+		err = sp.QueryRow(ctx, `SELECT archived_at IS NOT NULL, latest_revision <> $2 FROM managed_scripts WHERE id=$1 FOR SHARE NOWAIT`,
+			request.work.ScriptID, int64(request.work.Revision)).Scan(&archived, &superseded) // #nosec G115 -- read from positive bigint.
+		if errors.Is(err, pgx.ErrNoRows) || (err == nil && archived) {
+			return auth.Delivery{
+				Result:   auth.Close,
+				Reason:   string(audit.AccessDeliveryArchived),
+				Evidence: auth.Evidence{Target: target, Assignment: decision.Evidence.Assignment, TokenUse: request.agentUse},
+			}, nil
+		}
 		if err != nil {
 			return auth.Delivery{}, err
 		}
-		if manageDecision.Result == auth.Permit {
+		if superseded {
+			return auth.Delivery{
+				Result:   auth.Close,
+				Reason:   string(audit.AccessDeliveryApprovalEnded),
+				Evidence: auth.Evidence{Target: target, Assignment: decision.Evidence.Assignment, TokenUse: request.agentUse},
+			}, nil
+		}
+
+		if !hasLiveApproval {
+			// Without a live assignment approval, only a requester who has held
+			// fleet-wide scripts.manage since queuing the request may keep it.
+			var roleChanged bool
+			if err := sp.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM audit_events WHERE subject_id=$1 AND event_type IN ('user.role.changed','scim.user.role-changed') AND occurred_at>=$2)`,
+				request.requester.UUID, request.requestedAt).Scan(&roleChanged); err != nil {
+				return auth.Delivery{}, err
+			}
+			if roleChanged {
+				return auth.Delivery{
+					Result:   auth.Close,
+					Reason:   string(audit.AccessDeliveryApprovalEnded),
+					Evidence: auth.Evidence{Target: target, Assignment: decision.Evidence.Assignment, TokenUse: request.agentUse},
+				}, nil
+			}
+			manageDecision, err := auth.Decide(ctx, sp, actor,
+				auth.OperationFor("managedscript.run-now.manage-deliver", authz.FleetRead, authz.ScriptsRun, authz.ScriptsManage))
+			if err != nil {
+				return auth.Delivery{}, err
+			}
+			if manageDecision.Result != auth.Permit {
+				return auth.Delivery{
+					Result:   auth.Close,
+					Reason:   string(audit.AccessDeliveryApprovalEnded),
+					Evidence: auth.Evidence{Target: target, Assignment: decision.Evidence.Assignment, TokenUse: request.agentUse},
+				}, nil
+			}
+			if len(manageDecision.Evidence) > 0 && manageDecision.Evidence[0].Assignment.Valid {
+				decision.Evidence.Assignment = manageDecision.Evidence[0].Assignment
+			}
+		}
+
+		// Lock the request row last; if another writer already settled it, skip
+		// emitting a duplicate close or delivery.
+		var completed bool
+		err = sp.QueryRow(ctx, `SELECT completed_at IS NOT NULL FROM managed_script_run_requests WHERE id=$1 FOR SHARE NOWAIT`,
+			request.work.EntryID).Scan(&completed)
+		if errors.Is(err, pgx.ErrNoRows) || (err == nil && completed) {
+			alreadyCompleted = true
 			return decision, nil
 		}
-		return auth.Delivery{
-			Result:   auth.Close,
-			Reason:   string(audit.AccessDeliveryApprovalEnded),
-			Evidence: auth.Evidence{Target: target, TokenUse: request.agentUse},
-		}, nil
+		if err != nil {
+			return auth.Delivery{}, err
+		}
+		return decision, nil
 	}
 	delivery, err := auth.CheckDeliveryWith(ctx, tx, pending, deadline, approvalCheck)
 	if err != nil {
 		return requesterOutcome{}, ErrUnavailable
 	}
-	return requesterOutcome{pending: pending, delivery: delivery}, nil
+	return requesterOutcome{
+		pending:          pending,
+		delivery:         delivery,
+		requestedAt:      request.requestedAt,
+		alreadyCompleted: alreadyCompleted,
+	}, nil
 }
 
 // checkStandingRetry rechecks an assignment-backed standing retry using an
-// explicit system actor and verifies that a live assignment with retry_count>0
-// still covers device inside the same savepoint.
+// explicit system actor and verifies that a live scheduled assignment with
+// retry_count>0 still covers device inside the same savepoint.
 func checkStandingRetry(ctx context.Context, tx pgx.Tx, device uuid.UUID, request openRequest, deadline time.Time) (requesterOutcome, error) {
 	var expiresAt time.Time
 	if request.work.Expires != nil {
@@ -131,52 +174,74 @@ func checkStandingRetry(ctx context.Context, tx pgx.Tx, device uuid.UUID, reques
 		ExpiresAt:     expiresAt,
 		SystemPurpose: auth.SystemPurposeScriptRetry,
 	}
-	if request.archived {
-		return requesterOutcome{
-			pending: pending,
-			delivery: auth.Delivery{
-				Result:   auth.Close,
-				Reason:   string(audit.AccessDeliveryArchived),
-				Evidence: auth.Evidence{Target: target},
-			},
-		}, nil
-	}
-	if request.superseded {
-		return requesterOutcome{
-			pending: pending,
-			delivery: auth.Delivery{
-				Result:   auth.Close,
-				Reason:   string(audit.AccessDeliveryApprovalEnded),
-				Evidence: auth.Evidence{Target: target},
-			},
-		}, nil
-	}
+	alreadyCompleted := false
 	assignmentCheck := func(ctx context.Context, sp pgx.Tx, _ auth.Actor, decision auth.Delivery) (auth.Delivery, error) {
+		alreadyCompleted = false
 		var approvalID uuid.UUID
 		err := sp.QueryRow(ctx, `SELECT a.id FROM managed_script_assignments a
 			JOIN device_groups g ON g.id=a.group_id
 			JOIN device_group_memberships m ON m.group_id=g.id AND m.revision=g.current_revision AND m.endpoint_id=$1
-			WHERE a.script_id=$2 AND a.removed_at IS NULL AND a.approved_revision=$3 AND a.retry_count>0
+			WHERE a.script_id=$2 AND a.removed_at IS NULL AND a.frequency IN ('once','recurring') AND a.approved_revision=$3 AND a.retry_count>0
 			ORDER BY a.id LIMIT 1 FOR SHARE OF a, g NOWAIT`,
 			device, request.work.ScriptID, int64(request.work.Revision)).Scan(&approvalID) // #nosec G115 -- read from positive bigint.
+		var hasAssignment bool
 		if err == nil {
+			hasAssignment = true
 			decision.Evidence.Approval = uuid.NullUUID{UUID: approvalID, Valid: true}
-			return decision, nil
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return auth.Delivery{}, err
 		}
-		if errors.Is(err, pgx.ErrNoRows) {
+
+		var archived, superseded bool
+		err = sp.QueryRow(ctx, `SELECT archived_at IS NOT NULL, latest_revision <> $2 FROM managed_scripts WHERE id=$1 FOR SHARE NOWAIT`,
+			request.work.ScriptID, int64(request.work.Revision)).Scan(&archived, &superseded) // #nosec G115 -- read from positive bigint.
+		if errors.Is(err, pgx.ErrNoRows) || (err == nil && archived) {
+			return auth.Delivery{
+				Result:   auth.Close,
+				Reason:   string(audit.AccessDeliveryArchived),
+				Evidence: auth.Evidence{Target: target},
+			}, nil
+		}
+		if err != nil {
+			return auth.Delivery{}, err
+		}
+		if superseded {
+			return auth.Delivery{
+				Result:   auth.Close,
+				Reason:   string(audit.AccessDeliveryApprovalEnded),
+				Evidence: auth.Evidence{Target: target},
+			}, nil
+		}
+		if !hasAssignment {
 			return auth.Delivery{
 				Result:   auth.Close,
 				Reason:   string(audit.AccessDeliveryScopeEnded),
 				Evidence: auth.Evidence{Target: target},
 			}, nil
 		}
-		return auth.Delivery{}, err
+
+		var completed bool
+		err = sp.QueryRow(ctx, `SELECT completed_at IS NOT NULL FROM managed_script_run_requests WHERE id=$1 FOR SHARE NOWAIT`,
+			request.work.EntryID).Scan(&completed)
+		if errors.Is(err, pgx.ErrNoRows) || (err == nil && completed) {
+			alreadyCompleted = true
+			return decision, nil
+		}
+		if err != nil {
+			return auth.Delivery{}, err
+		}
+		return decision, nil
 	}
 	delivery, err := auth.CheckDeliveryWith(ctx, tx, pending, deadline, assignmentCheck)
 	if err != nil {
 		return requesterOutcome{}, ErrUnavailable
 	}
-	return requesterOutcome{pending: pending, delivery: delivery}, nil
+	return requesterOutcome{
+		pending:          pending,
+		delivery:         delivery,
+		requestedAt:      request.requestedAt,
+		alreadyCompleted: alreadyCompleted,
+	}, nil
 }
 
 // scriptClosedReason maps a CheckDelivery Close reason to the closed set
@@ -215,7 +280,7 @@ func runEntryID(ctx context.Context, tx pgx.Tx, device, script uuid.UUID, revisi
 // standingWork returns the requests that may still run, and closes any request
 // that expired or whose requester, credential, scope or approval ended. A
 // shared run proceeds once while at least one authorised requester survives.
-// The caller holds the Mac's row, and share locks on the requests and scripts.
+// The caller holds the Mac's row. Each delivery check locks its own entry.
 func standingWork(ctx context.Context, tx pgx.Tx, device uuid.UUID, open []openRequest) ([]Work, error) {
 	type run struct {
 		script   uuid.UUID
@@ -241,13 +306,23 @@ func standingWork(ctx context.Context, tx pgx.Tx, device uuid.UUID, open []openR
 			if err != nil {
 				return nil, err
 			}
+			if outcome.alreadyCompleted {
+				continue
+			}
 			switch outcome.delivery.Result {
 			case auth.Allow:
 				given, err := handedOut(ctx, tx, device, request.work.EntryID)
 				if err != nil {
 					return nil, err
 				}
-				if !given {
+				audited := false
+				if given {
+					audited, err = deliveryAudited(ctx, tx, outcome)
+					if err != nil {
+						return nil, err
+					}
+				}
+				if !audited {
 					request.work.Handoff = Handoff{outcome}
 				}
 				work = append(work, request.work)
@@ -284,6 +359,9 @@ func standingWork(ctx context.Context, tx pgx.Tx, device uuid.UUID, open []openR
 		outcome, err := checkRequester(ctx, tx, device, request, fetchDeadline)
 		if err != nil {
 			return nil, err
+		}
+		if outcome.alreadyCompleted {
+			continue
 		}
 		outcomes[request.work.EntryID] = outcome
 		key := run{request.work.ScriptID, request.work.Revision, request.work.Expires.UTC()}
@@ -324,8 +402,17 @@ func standingWork(ctx context.Context, tx pgx.Tx, device uuid.UUID, open []openR
 			if err != nil {
 				return nil, err
 			}
-			if !given {
-				item.Handoff = authorised
+			for _, outcome := range authorised {
+				if given {
+					audited, err := deliveryAudited(ctx, tx, outcome)
+					if err != nil {
+						return nil, err
+					}
+					if audited {
+						continue
+					}
+				}
+				item.Handoff = append(item.Handoff, outcome)
 			}
 			work = append(work, item)
 		} else if !deferred {
@@ -411,4 +498,47 @@ func handedOut(ctx context.Context, tx pgx.Tx, device, request uuid.UUID) (bool,
 		return false, ErrUnavailable
 	}
 	return given, nil
+}
+
+// deliveryAudited reports whether a post-queue access.delivery.decision
+// ("allowed") already recorded this exact surviving requester, assignment,
+// approval basis and token use. A cached redelivery after a surviving-requester
+// failover or a replacement live approval returns false so the new basis is
+// audited.
+func deliveryAudited(ctx context.Context, tx pgx.Tx, outcome requesterOutcome) (bool, error) {
+	var assignment, approval, tokenUse *string
+	if outcome.pending.SystemPurpose == "" && outcome.delivery.Evidence.Assignment.Valid {
+		value := outcome.delivery.Evidence.Assignment.UUID.String()
+		assignment = &value
+	}
+	if outcome.delivery.Evidence.Approval.Valid {
+		value := outcome.delivery.Evidence.Approval.UUID.String()
+		approval = &value
+	}
+	tu := outcome.delivery.Evidence.TokenUse
+	if !tu.Valid {
+		tu = outcome.pending.TokenUse
+	}
+	if tu.Valid {
+		value := tu.UUID.String()
+		tokenUse = &value
+	}
+	var recorded bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(
+		SELECT 1 FROM audit_events e
+		WHERE e.event_type='access.delivery.decision'
+		  AND e.subject_id=$1
+		  AND e.occurred_at > $2
+		  AND e.data->>'reason'='allowed'
+		  AND NOT EXISTS (SELECT FROM audit_events queued
+			WHERE queued.event_type='managed-script.run-requested'
+			AND queued.actor_user_id=e.actor_user_id AND queued.occurred_at=e.occurred_at
+			AND queued.subject_id=(SELECT script_id FROM managed_script_run_requests WHERE id=$1))
+		  AND e.data->>'assignment' IS NOT DISTINCT FROM $3
+		  AND e.data->>'approval' IS NOT DISTINCT FROM $4
+		  AND e.data->>'tokenUse' IS NOT DISTINCT FROM $5
+	)`, outcome.pending.RequestID, outcome.requestedAt, assignment, approval, tokenUse).Scan(&recorded); err != nil {
+		return false, ErrUnavailable
+	}
+	return recorded, nil
 }

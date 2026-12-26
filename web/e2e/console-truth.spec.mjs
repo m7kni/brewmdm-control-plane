@@ -1745,3 +1745,203 @@ test('scoped operator sees only permitted operation results and hidden targets s
   ).toBeVisible()
   await expect(page.locator(`a[href*="${visibleEndpointId}"]`)).toHaveCount(0)
 })
+
+test('scoped office operator opens Library > Scripts, sees approved revision without body or lab group, and runs on office Mac', async ({
+  page,
+}) => {
+  const approvedScriptId = '66666666-6666-4666-8666-666666666661'
+  const draftScriptId = '66666666-6666-4666-8666-666666666662'
+  const officeMacId = '66666666-6666-4666-8666-666666666663'
+
+  await page.route('**/api/v1/session', (route) =>
+    route.fulfill({
+      headers: {
+        'Set-Cookie':
+          '__Host-brewmdm-csrf=synthetic; Path=/; Secure; SameSite=Strict',
+      },
+      json: {
+        authenticated: true,
+        userId: '33333333-3333-4333-8333-333333333333',
+        displayName: 'Office operator',
+        role: 'operator',
+        ownerAuthority: false,
+        deviceGroupScoped: true,
+        scope: 'general',
+        capabilities: roles.operator,
+        idleExpiresAt: '2099-12-10T12:00:00Z',
+        absoluteExpiresAt: '2099-12-10T12:00:00Z',
+      },
+    }),
+  )
+  const approvedSummary = {
+    id: approvedScriptId,
+    name: 'Check Disk Space',
+    description: 'Approved in lab, runnable on office Macs',
+    latestRevision: 1,
+    interpreter: 'zsh',
+    executionContext: 'root',
+    createdAt: at,
+    archivedAt: null,
+    assignments: 0,
+    runs: 1,
+    failedRuns: 0,
+    latestRevisionApproved: true,
+  }
+  await page.route('**/api/v1/scripts', (route) => {
+    if (route.request().method() === 'POST') {
+      return route.fulfill({
+        status: 403,
+        json: {
+          error: 'forbidden',
+          cause: 'fleet-wide scripts.manage is required',
+          retryable: false,
+          requestId: 'req-script-create-denied',
+        },
+      })
+    }
+    return route.fulfill({ json: { items: [approvedSummary] } })
+  })
+  await page.route(`**/api/v1/scripts/${approvedScriptId}`, (route) =>
+    route.fulfill({
+      json: {
+        ...approvedSummary,
+        revisions: [
+          {
+            revision: 1,
+            createdAt: at,
+            interpreter: 'zsh',
+            executionContext: 'root',
+            parameters: [{ name: 'PARAM_MODE', value: 'check' }],
+            timeoutMilliseconds: 30000,
+            outputBytesPerStream: 4096,
+          },
+        ],
+        assignmentList: [],
+        previousAssignments: [],
+        agentUpdateNeeded: 0,
+        waitingForRoom: 0,
+      },
+    }),
+  )
+  await page.route(`**/api/v1/scripts/${draftScriptId}`, (route) =>
+    route.fulfill({
+      status: 404,
+      json: {
+        error: 'not-found',
+        cause: 'managed script is unavailable',
+        retryable: false,
+        requestId: 'req-draft-hidden',
+      },
+    }),
+  )
+  await page.route(`**/api/v1/scripts/${approvedScriptId}/runs*`, (route) => {
+    if (route.request().method() === 'POST') {
+      return route.fulfill({
+        status: 201,
+        json: {
+          requests: [
+            {
+              id: '66666666-6666-4666-8666-666666666669',
+              deviceId: officeMacId,
+              scriptRevision: 1,
+              expiresAt: '2099-12-10T12:00:00Z',
+              agentUpdateNeeded: false,
+            },
+          ],
+        },
+      })
+    }
+    return route.fulfill({
+      json: { items: [], waitingForUser: [], closedRequests: [] },
+    })
+  })
+  await page.route('**/api/v1/devices?*', (route) => {
+    const base = structuredClone(consoleAnswer('/api/v1/devices'))
+    const sample = base.items[0]
+    return route.fulfill({
+      json: {
+        ...base,
+        items: [
+          {
+            ...sample,
+            id: officeMacId,
+            name: 'Office Mac',
+            deviceName: 'Office Mac',
+            platform: 'macos',
+            authorityStatus: 'active',
+          },
+        ],
+        nextCursor: null,
+      },
+    })
+  })
+  await page.route('**/api/v1/device-groups*', (route) =>
+    route.fulfill({ json: { items: [], nextCursor: null } }),
+  )
+
+  await page.goto('/devices')
+  await page.getByRole('link', { name: 'Library' }).click()
+  await expect(page).toHaveURL(/\/library\/scripts$/u)
+  await expect(page.locator('body')).toContainText('Check Disk Space')
+  await expect(page.locator('body')).not.toContainText('Secret Lab Group')
+  await expect(page.getByRole('button', { name: 'Upload script' })).toHaveCount(
+    0,
+  )
+
+  await page.getByRole('link', { name: /Check Disk Space/u }).click()
+  await expect(
+    page.getByRole('heading', { name: 'Check Disk Space' }),
+  ).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Run now' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'New revision' })).toHaveCount(
+    0,
+  )
+  await expect(page.getByRole('button', { name: 'Archive' })).toHaveCount(0)
+  await expect(page.locator('body')).not.toContainText('Secret Lab Group')
+  await expect(page.locator('body')).not.toContainText('SECRET-LAB-SCRIPT-BODY')
+
+  await page.getByRole('button', { name: 'Run now' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('Office Mac')
+  await expect(dialog).not.toContainText('Lab Mac')
+
+  const office = dialog.getByRole('checkbox', {
+    name: 'Select Office Mac',
+    exact: true,
+  })
+  await office.check()
+  await expect(office).toBeChecked()
+  const sent = page.waitForRequest(
+    (request) =>
+      request.method() === 'POST' &&
+      request.url().endsWith(`/scripts/${approvedScriptId}/runs`),
+  )
+  await dialog.getByRole('button', { name: 'Run now (1)' }).click()
+  expect((await sent).postDataJSON()).toEqual({
+    deviceIds: [officeMacId],
+    approvedRevision: 1,
+  })
+  await expect(dialog).toHaveCount(0)
+  await expect(
+    page.getByRole('heading', { name: 'Run now receipts' }),
+  ).toBeVisible()
+
+  const [draftStatus, createStatus] = await page.evaluate(
+    async ({ draftId }) => {
+      const headers = {
+        'Sec-Fetch-Site': 'same-origin',
+        'Sec-Fetch-Mode': 'cors',
+      }
+      const draftRes = await fetch(`/api/v1/scripts/${draftId}`, { headers })
+      const createRes = await fetch('/api/v1/scripts', {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: '{}',
+      })
+      return [draftRes.status, createRes.status]
+    },
+    { draftId: draftScriptId },
+  )
+  expect(draftStatus).toBe(404)
+  expect(createStatus).toBe(403)
+})

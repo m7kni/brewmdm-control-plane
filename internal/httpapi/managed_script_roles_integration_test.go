@@ -462,7 +462,8 @@ func TestPromotionDuringWithdrawalDoesNotKeepARun(t *testing.T) {
 	}
 }
 
-// An Operator limited to device groups runs an approved script on their own
+// An Operator limited to device groups lists and reads approved scripts with
+// scoped detail (without bodies, drafts or edits), runs them on their own
 // devices alone, and an Auditor reaches no script route.
 func TestManagedScriptScopedOperatorAndAuditorOverHTTP(t *testing.T) {
 	t.Parallel()
@@ -471,6 +472,7 @@ func TestManagedScriptScopedOperatorAndAuditorOverHTTP(t *testing.T) {
 	inside, outside := f.device(owner, "Inside Mac"), f.device(owner, "Outside Mac")
 	group := f.group(owner, "Scoped group", inside)
 	script := f.want(http.StatusCreated, owner, http.MethodPost, scriptRoleLibrary, scriptRoleCreate("Scoped")).ID
+	draft := f.want(http.StatusCreated, owner, http.MethodPost, scriptRoleLibrary, scriptRoleCreate("Draft only")).ID
 	path := scriptRoleLibrary + "/" + script
 	f.want(http.StatusOK, owner, http.MethodPut, path+"/assignments", scriptRoleApproval(group, 1))
 	if err := pgx.BeginFunc(f.ctx, f.harness.MigrationPool(), func(tx pgx.Tx) error {
@@ -493,7 +495,22 @@ func TestManagedScriptScopedOperatorAndAuditorOverHTTP(t *testing.T) {
 	refused(http.StatusForbidden, operator, http.MethodPost, path+"/runs", scriptRoleRun(1, outside))
 	refused(http.StatusForbidden, operator, http.MethodPost, path+"/runs", scriptRoleRun(1, inside, outside))
 	refused(http.StatusNotFound, operator, http.MethodGet, "/api/v1/devices/"+outside+"/script-runs", nil)
-	refused(http.StatusForbidden, operator, http.MethodGet, scriptRoleLibrary, nil)
+	refused(http.StatusNotFound, operator, http.MethodGet, scriptRoleLibrary+"/"+draft, nil)
+	refused(http.StatusNotFound, operator, http.MethodGet, scriptRoleLibrary+"/"+draft+"/runs", nil)
+	refused(http.StatusForbidden, operator, http.MethodPost, scriptRoleLibrary, scriptRoleCreate("Scoped create"))
+	refused(http.StatusForbidden, operator, http.MethodPost, path+"/revisions", scriptRoleDraft())
+	refused(http.StatusForbidden, operator, http.MethodPut, path+"/assignments", scriptRoleApproval(group, 1))
+	refused(http.StatusForbidden, operator, http.MethodPost, path+"/archive", map[string]any{})
+
+	listed := f.want(http.StatusOK, operator, http.MethodGet, scriptRoleLibrary, nil)
+	if len(listed.Items) != 1 || listed.Items[0].ID != script || !listed.Items[0].LatestRevisionApproved {
+		t.Fatalf("scoped operator list = %+v, want only approved %s", listed.Items, script)
+	}
+	detail := f.want(http.StatusOK, operator, http.MethodGet, path, nil)
+	if detail.ID != script || !detail.LatestRevisionApproved || len(detail.Revisions) != 1 || detail.Revisions[0].Body != "" {
+		t.Fatalf("scoped operator detail = %+v, want approved latest revision without body", detail)
+	}
+	f.want(http.StatusOK, operator, http.MethodGet, path+"/runs", nil)
 	f.want(http.StatusOK, operator, http.MethodGet, "/api/v1/devices/"+inside+"/script-runs", nil)
 	f.want(http.StatusCreated, operator, http.MethodPost, path+"/runs", scriptRoleRun(1, inside))
 
@@ -512,6 +529,256 @@ func TestManagedScriptScopedOperatorAndAuditorOverHTTP(t *testing.T) {
 		{http.MethodPost, path + "/runs", scriptRoleRun(1, inside)},
 	} {
 		refused(http.StatusForbidden, auditor, call.method, call.path, call.body)
+	}
+}
+
+// Issue #88 AC1, AC2 and AC4: an office-only Operator discovers a script whose
+// only approval is a lab assignment, sees only scoped counts and office results
+// with no lab group name, draft, body or lab output, queues Run now on an
+// office Mac with linked approval and target assignment audit evidence, and is
+// refused without side effects for unapproved, one-off, package-step,
+// superseded, archived, out-of-reach or mixed-batch requests.
+func TestManagedScriptLabApprovalOfficeOperatorHTTP(t *testing.T) {
+	t.Parallel()
+	work := newScriptWorkFixture(t)
+	work.reportRunner(t, work.other)
+	f := newScriptRoleFixture(t, work.h)
+	owner, admin, officeOp := f.person(authz.Owner), f.person(authz.Admin), f.person(authz.Operator)
+	labMac := f.device(owner, "Lab Mac")
+	officeMac := work.other.id
+	labGroup := f.group(owner, "Secret Lab Group", labMac)
+	officeGroup := f.group(owner, "Office Group", officeMac)
+
+	if err := pgx.BeginFunc(f.ctx, f.harness.MigrationPool(), func(tx pgx.Tx) error {
+		if _, err := tx.Exec(f.ctx, `INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,clock_timestamp())`, officeOp.session.UserID, owner.session.UserID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(f.ctx, `INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, officeOp.session.UserID, officeGroup)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	secretDraft := managedscript.Draft{
+		Interpreter:          "zsh",
+		ExecutionContext:     managedscript.ContextRoot,
+		Body:                 "echo SECRET-LAB-SCRIPT-BODY",
+		Parameters:           []managedscript.Parameter{{Name: "PARAM_MODE", Value: "SECRET-PARAM-VALUE"}},
+		TimeoutMilliseconds:  10000,
+		OutputBytesPerStream: 4096,
+	}
+	approved := f.want(http.StatusCreated, owner, http.MethodPost, scriptRoleLibrary, managedscript.CreateInput{
+		Name: "Lab Approved Script", Description: "Approved in lab only", Draft: secretDraft,
+	}).ID
+	draft := f.want(http.StatusCreated, owner, http.MethodPost, scriptRoleLibrary, scriptRoleCreate("Unapproved Draft")).ID
+	oneOff := f.want(http.StatusCreated, owner, http.MethodPost, scriptRoleLibrary, scriptRoleCreate("One-off Admin Script")).ID
+	pkgStep := f.want(http.StatusCreated, owner, http.MethodPost, scriptRoleLibrary, scriptRoleCreate("Package Step Script")).ID
+
+	approvedPath := scriptRoleLibrary + "/" + approved
+	f.want(http.StatusOK, owner, http.MethodPut, approvedPath+"/assignments", scriptRoleApproval(labGroup, 1))
+
+	// Look up the exact lab approving assignment ID for AC4 audit checks.
+	var labApprovalID uuid.UUID
+	if err := f.harness.ApplicationPool().QueryRow(f.ctx, `SELECT id FROM managed_script_assignments WHERE script_id=$1 AND removed_at IS NULL AND approved_revision=1`, approved).Scan(&labApprovalID); err != nil {
+		t.Fatalf("read lab approval id: %v", err)
+	}
+
+	// Admin one-off Run now approves only that request, never the script for others.
+	f.want(http.StatusCreated, admin, http.MethodPost, scriptRoleLibrary+"/"+oneOff+"/runs", scriptRoleRun(1, officeMac))
+
+	// Package-step approval authorises only the catalogue step, never Run now.
+	if err := pgx.BeginFunc(f.ctx, f.harness.MigrationPool(), func(tx pgx.Tx) error {
+		scriptUUID := uuid.MustParse(pkgStep)
+		if err := managedscript.ApproveForCatalogue(f.ctx, tx, scriptUUID, 1); err != nil {
+			return err
+		}
+		_, err := managedscript.QueueForCatalogue(f.ctx, tx, uuid.MustParse(officeMac), scriptUUID, 1, time.Now().UTC())
+		return err
+	}); err != nil {
+		t.Fatalf("seed package-step approval: %v", err)
+	}
+
+	// Seed one recorded run on labMac (failed, lab-only output) and one on
+	// officeMac (succeeded, office output) to verify scoped counts and output isolation.
+	if err := pgx.BeginFunc(f.ctx, f.harness.MigrationPool(), func(tx pgx.Tx) error {
+		now := time.Now().UTC()
+		for _, sample := range []struct {
+			deviceID string
+			exitCode int16
+			stdout   string
+		}{
+			{labMac, 1, "LAB-ONLY-SECRET-OUTPUT"},
+			{officeMac, 0, "OFFICE-VISIBLE-OUTPUT"},
+		} {
+			docID, entryID := uuid.New(), uuid.New()
+			if _, err := tx.Exec(f.ctx, `INSERT INTO script_work_documents(id,device_id,issued_at,expires_at,signed_at,signing_key_epoch,device_key_sha256,content_digest,payload_digest,left_out,superseded_at)
+				VALUES($1,$2,$3,$4,$3,1,$5,$5,$5,ARRAY[]::uuid[],$3)`,
+				docID, sample.deviceID, now, now.Add(time.Hour), bytes.Repeat([]byte{0x04}, 32)); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(f.ctx, `INSERT INTO script_work_entries(document_id,entry_id,script_id,script_revision,purpose,trigger_kind,run_as,once,not_after)
+				VALUES($1,$2,$3,1,'library','run-now','root',true,$4)`,
+				docID, entryID, approved, now.Add(time.Hour)); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(f.ctx, `INSERT INTO script_work_runs(run_id,device_id,document_id,entry_id,script_id,script_revision,purpose,trigger_kind,run_as,spent,outcome,exit_code,started_at,finished_at,may_still_be_running,stdout_text,stdout_truncated,stderr_text,stderr_truncated,record,record_digest,received_at)
+				VALUES($1,$2,$3,$4,$5,1,'library','run-now','root',true,'exited',$6,$7,$8,false,$9,false,'',false,'{}'::bytea,$10,$8)`,
+				uuid.New(), sample.deviceID, docID, entryID, approved, sample.exitCode, now, now.Add(120*time.Millisecond), sample.stdout, bytes.Repeat([]byte{0x03}, 32)); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("seed runs: %v", err)
+	}
+
+	// AC1: Library > Scripts list returns only the lab-approved script with scoped counts.
+	listResp := f.call(officeOp, http.MethodGet, scriptRoleLibrary, nil)
+	if listResp.Code != http.StatusOK {
+		t.Fatalf("office operator GET /scripts = %d: %s", listResp.Code, listResp.Body)
+	}
+	var listPayload struct {
+		Items []managedscript.Summary `json:"items"`
+	}
+	if err := json.Unmarshal(listResp.Body.Bytes(), &listPayload); err != nil {
+		t.Fatal(err)
+	}
+	if len(listPayload.Items) != 1 {
+		t.Fatalf("office operator list count = %d (%+v), want 1 (only %s)", len(listPayload.Items), listPayload.Items, approved)
+	}
+	gotSummary := listPayload.Items[0]
+	if gotSummary.ID != approved || !gotSummary.LatestRevisionApproved || gotSummary.Assignments != 0 || gotSummary.Runs != 1 || gotSummary.FailedRuns != 0 {
+		t.Fatalf("scoped summary = %+v, want approved=%s assignments=0 runs=1 failedRuns=0", gotSummary, approved)
+	}
+	for _, secret := range []string{"Secret Lab Group", "SECRET-LAB-SCRIPT-BODY", "LAB-ONLY-SECRET-OUTPUT", "Unapproved Draft", "One-off Admin Script", "Package Step Script"} {
+		if strings.Contains(listResp.Body.String(), secret) {
+			t.Fatalf("list response leaked %q: %s", secret, listResp.Body)
+		}
+	}
+
+	// AC1: Detail omits unrelated assignments, lab group name, older revisions and body.
+	detailResp := f.call(officeOp, http.MethodGet, approvedPath, nil)
+	if detailResp.Code != http.StatusOK {
+		t.Fatalf("office operator GET /scripts/{approved} = %d: %s", detailResp.Code, detailResp.Body)
+	}
+	var gotDetail managedscript.Script
+	if err := json.Unmarshal(detailResp.Body.Bytes(), &gotDetail); err != nil {
+		t.Fatal(err)
+	}
+	if !gotDetail.LatestRevisionApproved || gotDetail.Assignments != 0 || len(gotDetail.AssignmentList) != 0 || len(gotDetail.PreviousAssignments) != 0 || gotDetail.Runs != 1 || gotDetail.FailedRuns != 0 {
+		t.Fatalf("scoped detail summary/assignments = %+v", gotDetail)
+	}
+	if len(gotDetail.Revisions) != 1 || gotDetail.Revisions[0].Revision != 1 || gotDetail.Revisions[0].Body != "" {
+		t.Fatalf("scoped detail revisions = %+v, want only rev 1 without body", gotDetail.Revisions)
+	}
+	for _, secret := range []string{"Secret Lab Group", labGroup, "SECRET-LAB-SCRIPT-BODY", "LAB-ONLY-SECRET-OUTPUT"} {
+		if strings.Contains(detailResp.Body.String(), secret) {
+			t.Fatalf("detail response leaked %q: %s", secret, detailResp.Body)
+		}
+	}
+
+	// AC1: Script runs history shows only officeMac's run and omits labMac's output.
+	runsResp := f.call(officeOp, http.MethodGet, approvedPath+"/runs", nil)
+	if runsResp.Code != http.StatusOK {
+		t.Fatalf("office operator GET /scripts/{approved}/runs = %d: %s", runsResp.Code, runsResp.Body)
+	}
+	if !strings.Contains(runsResp.Body.String(), "OFFICE-VISIBLE-OUTPUT") {
+		t.Fatalf("scoped runs missing office output: %s", runsResp.Body)
+	}
+	for _, secret := range []string{"LAB-ONLY-SECRET-OUTPUT", "Lab Mac", labMac} {
+		if strings.Contains(runsResp.Body.String(), secret) {
+			t.Fatalf("scoped runs leaked %q: %s", secret, runsResp.Body)
+		}
+	}
+
+	// AC1: Direct links to drafts, one-off, package-step and out-of-scope devices return 404.
+	for _, hiddenPath := range []string{
+		scriptRoleLibrary + "/" + draft,
+		scriptRoleLibrary + "/" + draft + "/runs",
+		scriptRoleLibrary + "/" + oneOff,
+		scriptRoleLibrary + "/" + oneOff + "/runs",
+		scriptRoleLibrary + "/" + pkgStep,
+		scriptRoleLibrary + "/" + pkgStep + "/runs",
+		"/api/v1/devices/" + labMac + "/script-runs",
+	} {
+		f.want(http.StatusNotFound, officeOp, http.MethodGet, hiddenPath, nil)
+	}
+
+	// AC2: Office Operator requests Run now on officeMac outside the lab.
+	runResp := f.call(officeOp, http.MethodPost, approvedPath+"/runs", scriptRoleRun(1, officeMac))
+	if runResp.Code != http.StatusCreated {
+		t.Fatalf("office operator POST Run now on officeMac = %d: %s", runResp.Code, runResp.Body)
+	}
+	var queued struct {
+		Requests []managedscript.RunRequest `json:"requests"`
+	}
+	if err := json.Unmarshal(runResp.Body.Bytes(), &queued); err != nil || len(queued.Requests) != 1 {
+		t.Fatalf("decode Run now response: %v (%s)", err, runResp.Body)
+	}
+	requestID := queued.Requests[0].ID
+
+	// AC4: Verify linked queue audit evidence records both the lab approval
+	// basis and the office Operator's assignment/target without bodies, values or output.
+	var auditTarget, auditAssignment, auditApproval, auditReason, auditRaw string
+	if err := f.harness.ApplicationPool().QueryRow(f.ctx, `SELECT data->>'target', data->>'assignment', data->>'approval', data->>'reason', data::text
+		FROM audit_events
+		WHERE event_type='access.delivery.decision' AND subject_id=$1 AND actor_user_id=$2
+		ORDER BY occurred_at, id LIMIT 1`, requestID, officeOp.session.UserID).Scan(
+		&auditTarget, &auditAssignment, &auditApproval, &auditReason, &auditRaw); err != nil {
+		t.Fatalf("query queue access.delivery.decision audit: %v", err)
+	}
+	if auditTarget != officeMac || auditAssignment != officeOp.session.UserID || auditApproval != labApprovalID.String() || auditReason != "allowed" {
+		t.Fatalf("queue audit = target:%s assignment:%s approval:%s reason:%s, want target:%s assignment:%s approval:%s reason:allowed",
+			auditTarget, auditAssignment, auditApproval, auditReason, officeMac, officeOp.session.UserID, labApprovalID)
+	}
+	var runReqAuditRaw string
+	if err := f.harness.ApplicationPool().QueryRow(f.ctx, `SELECT data::text FROM audit_events
+		WHERE event_type='managed-script.run-requested' AND subject_id=$1 AND actor_user_id=$2
+		ORDER BY occurred_at DESC, id DESC LIMIT 1`, approved, officeOp.session.UserID).Scan(&runReqAuditRaw); err != nil {
+		t.Fatalf("query managed-script.run-requested audit: %v", err)
+	}
+	for _, secret := range []string{"SECRET-LAB-SCRIPT-BODY", "SECRET-PARAM-VALUE", "OFFICE-VISIBLE-OUTPUT", "LAB-ONLY-SECRET-OUTPUT"} {
+		if strings.Contains(auditRaw, secret) || strings.Contains(runReqAuditRaw, secret) {
+			t.Fatalf("queue audit leaked %q: decision=%s runRequested=%s", secret, auditRaw, runReqAuditRaw)
+		}
+	}
+
+	payload, _ := work.work(t, work.other)
+	entry := workEntry(t, payload, requestID)
+	if entry.ScriptID != approved || entry.Revision != 1 || entry.Trigger != managedscript.TriggerRunNow || entry.Body != secretDraft.Body {
+		t.Fatalf("office Mac received the wrong revision or trigger for %s", requestID)
+	}
+
+	// AC2: Refuse unapproved, one-off, package-step, out-of-reach, mixed batch,
+	// superseded and archived without side effects.
+	refused := func(status int, target string, body any) {
+		t.Helper()
+		before := f.state()
+		f.want(status, officeOp, http.MethodPost, target, body)
+		if f.state() != before {
+			t.Fatalf("refused POST %s left a side effect", target)
+		}
+	}
+	refused(http.StatusForbidden, scriptRoleLibrary+"/"+draft+"/runs", scriptRoleRun(1, officeMac))
+	refused(http.StatusForbidden, scriptRoleLibrary+"/"+oneOff+"/runs", scriptRoleRun(1, officeMac))
+	refused(http.StatusForbidden, scriptRoleLibrary+"/"+pkgStep+"/runs", scriptRoleRun(1, officeMac))
+	refused(http.StatusForbidden, approvedPath+"/runs", scriptRoleRun(1, labMac))
+	refused(http.StatusForbidden, approvedPath+"/runs", scriptRoleRun(1, officeMac, labMac))
+
+	// Superseded revision: Owner publishes rev 2 and approves rev 2 in lab.
+	f.want(http.StatusCreated, owner, http.MethodPost, approvedPath+"/revisions", scriptRoleDraft())
+	refused(http.StatusBadRequest, approvedPath+"/runs", scriptRoleRun(1, officeMac))
+	refused(http.StatusForbidden, approvedPath+"/runs", scriptRoleRun(2, officeMac))
+	f.want(http.StatusOK, owner, http.MethodPut, approvedPath+"/assignments", scriptRoleApproval(labGroup, 2))
+	refused(http.StatusBadRequest, approvedPath+"/runs", scriptRoleRun(1, officeMac))
+
+	// Archived script: refused with 404 on detail, list omits it, Run now refused without side effects.
+	f.want(http.StatusNoContent, owner, http.MethodPost, approvedPath+"/archive", map[string]any{})
+	f.want(http.StatusNotFound, officeOp, http.MethodGet, approvedPath, nil)
+	refused(http.StatusNotFound, approvedPath+"/runs", scriptRoleRun(2, officeMac))
+	deviceHistory := f.call(officeOp, http.MethodGet, "/api/v1/devices/"+officeMac+"/script-runs", nil)
+	if deviceHistory.Code != http.StatusOK || strings.Contains(deviceHistory.Body.String(), approved) || strings.Contains(deviceHistory.Body.String(), "OFFICE-VISIBLE-OUTPUT") {
+		t.Fatalf("scoped device history after archive = %d: %s", deviceHistory.Code, deviceHistory.Body)
 	}
 }
 
