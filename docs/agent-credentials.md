@@ -5,14 +5,15 @@ reader: operator
 
 # Agent credentials
 
-An agent credential lets automation act as the issuing Owner. Anyone holding
-it can issue tokens, change assignments and lock, erase or restart eligible
-devices. For a client that only needs inventory or policy reads, choose a
+An agent credential lets automation act with the issuing Owner or Admin's current
+authority and device-group scope. Anyone holding it can perform permitted
+actions, including destructive actions on eligible devices. For a client that
+only needs inventory or policy reads, choose a
 [read-only token](api/read-only-mcp.md).
 
 ## Issue a credential
 
-1. As an Owner, open **Settings > API tokens > New agent credential**.
+1. As a fleet-wide Owner or Admin, open **Settings > API tokens > New agent credential**.
 2. Enter a name and choose an expiry in UTC. The form starts at the maximum
    of 90 days. Choose the shortest lifetime that covers the job.
 3. Review the extra permissions. Leave **Device secrets**, [Issue MDM enrolment
@@ -30,8 +31,9 @@ On your server, check `x-agent-credential-operations` in `/api/v1/openapi.json`
 to see which operations are enabled.
 
 The base grant is `agent:operations`. Capability names are checks the server
-makes on the Owner's authority. You cannot select them as individual token
-scopes. An `owner` entry checks the Owner directly. A suffix beginning with
+makes on the issuer's authority. You cannot select them as individual token
+scopes. An `owner` entry denotes a structural check; the route can require an
+Owner or permit an Admin. Device erasure permits either. A suffix beginning with
 `+agent:` requires the named extra permission. For `unavailable`, the
 `agent_gap` column gives the reason.
 
@@ -41,7 +43,7 @@ scopes. An `owner` entry checks the Owner directly. A suffix beginning with
 | `identity-binding` | Decides who the identity provider lets in, including the emergency Owner, or gives out the secret that the provider uses to provision people. |
 | `person-approval` | A person's approval of a recovery key reveal that a credential asked for. |
 
-When an agent sets the role of a provisioned group, the provisioning audit records its credential ID. The group mapping names the issuing Owner.
+When an agent sets the role of a provisioned group, the provisioning audit records its credential ID. The group mapping names the issuer.
 
 Send the credential as a bearer token over HTTPS. Leave out browser cookies,
 `Origin`, CSRF and Fetch Metadata headers. Device eligibility and policy
@@ -118,27 +120,33 @@ revision before sending the request.
 The [fleet command](configuration-from-git.md#plan-and-apply-from-the-command-line)
 works with configuration. Use the HTTP API for these individual operations.
 
-## Fresh Owner authentication and the grant
+## Fresh authentication and the grant
 
-The Owner confirms their identity when issuing the credential. Automation
+The issuer confirms their identity when issuing the credential. Automation
 does not need browser step-up on each write. The server checks the grant,
-expiry and current Owner authority again when it commits a change.
+expiry, current role and device-group scope again when it commits a change.
+An Admin credential cannot perform Owner-only actions. If you limit an Admin
+issuer to selected device groups, the issuer's credentials are revoked. A
+group-limited Admin cannot issue or manage tokens.
 
 ## Issuing, rotating and revoking tokens from an agent credential
 
 Use **Revoke** beside the credential's name to end access. Disabling the
-issuer or removing their Owner authority also ends access.
+issuer or removing both their Owner and Admin authority also ends access. A
+change between Owner and Admin preserves eligible credentials, but revokes
+credentials with Owner-only enrolment opt-ins when their issuer becomes an Admin.
+Restoring the role does not revive a revoked credential.
 
-An agent credential can issue, list, rotate and revoke API tokens and agent credentials.
+A fleet-wide agent credential can issue, list, rotate and revoke API tokens and agent credentials.
 Each token it issues follows these rules.
 
-- It belongs to the same Owner and depends on that Owner retaining authority.
+- It belongs to the same issuer and depends on that person retaining authority.
 - It cannot outlive the issuing credential's original expiry.
-- It cannot carry the three extra permissions. Only an Owner session can grant them.
+- It cannot carry the three extra permissions. Only a confirmed browser session can grant them; enrolment opt-ins require an Owner.
 
-A credential can rotate tokens issued by the same Owner. The replacement keeps the
+A credential can rotate tokens issued by the same person. The replacement keeps the
 name and scopes and expires no later than the credential that requested it. To rotate a
-credential with an extra permission, use its own secret or a fresh Owner session.
+credential with an extra permission, use its own secret or a freshly confirmed issuer session.
 
 Revocation stops the agent credential and any mirror materialiser credentials it
 issued immediately. See [Privacy for operators](operator-privacy.md)
@@ -179,13 +187,13 @@ curl --disable --silent --show-error --fail --proto '=https' \
 unset BREWMDM_AGENT_TOKEN
 ```
 
-**Audit.** The credential can read the recent token events, its own included, at `GET /api/v1/access/api-token-audit-events`. Each admitted use records the issuing Owner in `actorUserId`, the credential in `actorTokenId` and the route in `requestOperation`. A use records admission even if request validation or a later transaction fails. A committed mutation with a domain audit event includes its ID in `domainEventIds`. A committed operation can also identify its subject in `resourceId`, including a maintenance window or an export artifact. The browser audit endpoint also shows issuance and revocation. A revoked credential receives HTTP 401 on a subsequent dashboard request.
+**Audit.** The credential can read the recent token events, its own included, at `GET /api/v1/access/api-token-audit-events`. Each admitted use records the issuer in `actorUserId`, the credential in `actorTokenId` and the route in `requestOperation`. A use records admission even if request validation or a later transaction fails. A committed mutation with a domain audit event includes its ID in `domainEventIds`. A committed operation can also identify its subject in `resourceId`, including a maintenance window or an export artifact. The browser audit endpoint also shows issuance and revocation. A revoked credential receives HTTP 401 on a subsequent dashboard request.
 
-For a reversible check, use an operator-authored fixture declaration with a known display name. Send `PUT /api/v1/mdm/declarations/{declarationId}/display-name` with a JSON body such as `{"displayName":"Agent verification"}`, then send the original name in a second PUT. An empty string restores an originally unnamed declaration. This changes console metadata and sends nothing to the device. Read the credential audit endpoint and find both PUTs with the same Owner and credential IDs and distinct domain event IDs. Revoke the credential in the console and repeat the dashboard GET to verify HTTP 401. Record the HTTP statuses and audit IDs. Keep the bearer value in the local environment throughout.
+For a reversible check, use an operator-authored fixture declaration with a known display name. Send `PUT /api/v1/mdm/declarations/{declarationId}/display-name` with a JSON body such as `{"displayName":"Agent verification"}`, then send the original name in a second PUT. An empty string restores an originally unnamed declaration. This changes console metadata and sends nothing to the device. Read the credential audit endpoint and find both PUTs with the same issuer and credential IDs and distinct domain event IDs. Revoke the credential in the console and repeat the dashboard GET to verify HTTP 401. Record the HTTP statuses and audit IDs. Keep the bearer value in the local environment throughout.
 
 To [queue a script](api/reference/scripts.md), read its current revision
 and send `approvedRevision` and `deviceIds` to
-`POST /api/v1/scripts/{scriptId}/runs`. The Owner grant can approve that
+`POST /api/v1/scripts/{scriptId}/runs`. An Owner or Admin credential can approve that
 revision for this request alone. Read the same path with `GET` for reported
 runs. A receipt records a request. The Mac can still be waiting for an agent
 update or for someone to sign in.
@@ -224,11 +232,11 @@ Each minted token is returned once in the `no-store` response body and stored on
 
 ## Agent delivery
 
-**Delivery.** Agents can create and replace any profile type the Owner raw upload accepts through `POST /api/v1/mdm/profiles`, and can remove an assigned profile through `POST /api/v1/mdm/profiles/removals`. See [Raw profile upload](mdm-profile-upload.md) for the API calls, the limits on removal and the browser session requirements.
+**Delivery.** Agent credentials can create and replace profiles through `POST /api/v1/mdm/profiles` and remove assignments through `POST /api/v1/mdm/profiles/removals`, subject to the issuer's authority. See [Raw profile upload](mdm-profile-upload.md) for the API calls, the limits on removal and the browser session requirements.
 
 To follow a delivery, read `GET /api/v1/mdm/enrolments/{enrolmentId}/applications`: it reports each request as queued, acknowledged by the device and verified by fresh inventory as separate facts. An acknowledgement alone does not mean the package is installed. The hosted package catalogue (`GET /api/v1/mdm/package-catalogue`, its items and their stored packages) is readable. Adding, approving and promoting packages use `software.manage`. Assigning an approved package uses `operations.create`. Check the [route inventory](agent-credential-routes.csv) before granting routine automation access.
 
-To deliver an enterprise package, use `POST /api/v1/mdm/applications`. The credential has its issuing Owner's authority, so it may send any package that the Owner may send, approve a self-service request and install or reconcile catalogue items. Each delivery is audited against the credential and its use. Send an Idempotency-Key and reuse it on retry so a retried request queues once; [enterprise application delivery](mdm-enterprise-applications.md) has the request, the console form and the three delivery states. The dedicated agent-package endpoint follows the same rule. Use the [route inventory](agent-credential-routes.csv) to distinguish device commands available to the Owner grant from operations that also need **Device secrets**.
+To deliver an enterprise package, use `POST /api/v1/mdm/applications`. The credential uses its issuer's current authority to send permitted packages, approve self-service requests and install or reconcile catalogue items. Each delivery is audited against the credential and its use. Send an Idempotency-Key and reuse it on retry so a retried request queues once; [enterprise application delivery](mdm-enterprise-applications.md) has the request, the console form and the three delivery states. The dedicated agent-package endpoint follows the same rule. Use the [route inventory](agent-credential-routes.csv) to distinguish device commands available to the credential from operations that also need **Device secrets**.
 
 ## Scripted bearer automation run
 

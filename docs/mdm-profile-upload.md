@@ -57,11 +57,11 @@ profile also needs `software.manage`, which Owners and Admins hold. The
 custom. An Owner can use a fresh SSO session for this raw upload. The profile
 editor and removal routes have their own authority checks.
 
-An agent credential issued by an Owner can create or replace any profile the
-Owner raw upload accepts, including one that sets FileVault restrictions through
-`com.apple.MCX`. Each write rechecks that the credential is live and that its issuer is
-still an active Owner. A narrower token, a revoked credential or a credential
-whose Owner lost that role receives HTTP 403.
+An Owner or Admin's agent credential can create or replace a profile its issuer
+is authorised to upload, including one that sets FileVault restrictions through
+`com.apple.MCX`. Each write rechecks the credential and its issuer's current
+authority. A narrower token or a credential whose issuer no longer qualifies is
+refused.
 
 The same rule covers importing a profile with no target (omit `enrolmentId`) and
 replacing a library profile with a new file through
@@ -113,10 +113,11 @@ jq -nc --arg enrolmentId "$ENROLMENT_ID" --arg payloadIdentifier "$PAYLOAD_IDENT
     --data-binary @- "${BREWMDM_URL%/}/api/v1/mdm/profiles/removals"
 ```
 
-An agent can remove a layered or a direct assignment, a FileVault editor
-profile and an identifier with no assignment, as its Owner can.
+An agent credential can remove a layered or a direct assignment within its
+issuer's authority. Removing a FileVault editor profile or an identifier with
+no assignment requires an Owner credential.
 
-Each agent change records the issuing Owner and the credential through the
+Each agent change records the issuer and the credential through the
 admitted use in `GET /api/v1/access/api-token-audit-events`. Audit records never
 contain the profile bytes or a payload secret such as a Wi-Fi key.
 
