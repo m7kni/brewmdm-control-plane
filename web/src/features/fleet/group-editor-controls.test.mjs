@@ -69,6 +69,29 @@ test(
     const page = await browser.newPage({ serviceWorkers: 'block' })
     const origin = `http://127.0.0.1:${server.httpServer.address().port}`
     const previews = []
+    const createWrites = []
+    const createdGroup = {
+      ...group,
+      id: '55555555-5555-4555-8555-555555555555',
+      name: 'Library Macs',
+      description: 'Shared devices',
+      kind: 'static',
+      currentRevision: 1,
+    }
+    const createdPath = `${groupsPath}/${createdGroup.id}`
+    const createdRevision = {
+      groupId: createdGroup.id,
+      revision: 1,
+      name: createdGroup.name,
+      description: createdGroup.description,
+      membershipDigest: 'a'.repeat(43),
+      endpointIds: [],
+      mdmMembers: [],
+      createdByUserId: actorId,
+      createdAt: savedAt,
+    }
+    let ruleAttempts = 0
+    let evaluationAttempts = 0
     await page.route('**/*', async (route) => {
       const request = route.request()
       const url = new URL(request.url())
@@ -85,6 +108,46 @@ test(
               counts: { matching: 1, notMatching: 2, unknown: 0 },
             },
           },
+        })
+      }
+      if (request.method() === 'POST') {
+        const path = url.pathname
+        const body = request.postDataJSON()
+        if (path === groupsPath) {
+          createWrites.push({ step: 'create', body })
+          return route.fulfill({
+            json: {
+              result: {
+                group: createdGroup,
+                revision: createdRevision,
+                replayed: false,
+              },
+            },
+          })
+        }
+        if (path === `${createdPath}/app-removals`)
+          return route.fulfill({ json: { apps: [], atLeast: false } })
+        if (path === `${createdPath}/rule`) {
+          createWrites.push({ step: 'save rule', body })
+          if (++ruleAttempts > 1)
+            return route.fulfill({ json: { saved: true } })
+        } else if (path === `${createdPath}/rule/evaluate`) {
+          createWrites.push({ step: 'evaluate', body })
+          if (++evaluationAttempts > 1)
+            return route.fulfill({
+              json: {
+                revision: {
+                  ...createdRevision,
+                  revision: 2,
+                  endpointIds: ['66666666-6666-4666-8666-666666666666'],
+                },
+                changed: true,
+              },
+            })
+        } else return route.abort()
+        return route.fulfill({
+          status: 503,
+          json: { error: 'service-unavailable' },
         })
       }
       if (request.method() !== 'GET') return route.abort()
@@ -250,6 +313,75 @@ test(
     ).toHaveValue('')
     await expect(choice('Rule kind')).toHaveValue('predicate')
     await expect(fact).toBeDisabled()
+
+    const groupName = drawer.getByRole('textbox', { name: 'Group name' })
+    const description = drawer.getByRole('textbox', { name: 'Description' })
+    const submit = drawer.getByRole('button', {
+      name: 'Create group',
+      exact: true,
+    })
+    await groupName.fill(createdGroup.name)
+    await description.fill(createdGroup.description)
+    await choice('Group kind').selectOption({ label: 'Rule-based' })
+    await expect(submit).toBeDisabled()
+    await fact.selectOption({ label: 'Assigned user’s directory group' })
+    await directory.selectOption({ label: 'Lab staff' })
+    const rule = {
+      predicate: {
+        fact: 'assigned_directory_group',
+        op: 'present',
+        value: directoryGroupId,
+      },
+    }
+    await drawer.getByRole('button', { name: 'Preview matches' }).click()
+    await expect(drawer.getByText(/Preview: 1 device match/)).toBeVisible()
+    assert.deepEqual(previews.at(-1), rule)
+    assert.deepEqual(createWrites, [])
+
+    await submit.click()
+    await expect(
+      drawer.getByText(/Group created, but the rule could not be saved/),
+    ).toBeVisible()
+    await expect(groupName).toHaveValue(createdGroup.name)
+    await expect(description).toHaveValue(createdGroup.description)
+    await expect(directory).toHaveValue(directoryGroupId)
+    const create = {
+      step: 'create',
+      body: {
+        name: createdGroup.name,
+        description: createdGroup.description,
+        endpointIds: [],
+      },
+    }
+    const saveRule = { step: 'save rule', body: rule }
+    const evaluate = { step: 'evaluate', body: {} }
+    assert.deepEqual(createWrites, [create, saveRule])
+
+    await drawer.getByRole('button', { name: 'Close New group' }).click()
+    await page.getByRole('button', { name: 'New group', exact: true }).click()
+    await expect(groupName).toHaveValue(createdGroup.name)
+    await expect(description).toHaveValue(createdGroup.description)
+    await expect(directory).toHaveValue(directoryGroupId)
+    const retry = drawer.getByRole('button', { name: 'Try again', exact: true })
+    await retry.click()
+    await expect(
+      drawer.getByText(/Rule saved, but membership could not be evaluated/),
+    ).toBeVisible()
+    await expect(directory).toHaveValue(directoryGroupId)
+    assert.deepEqual(createWrites, [create, saveRule, saveRule, evaluate])
+
+    await retry.click()
+    await expect(
+      drawer.getByText('Published membership revision 2. Matched 1 device.'),
+    ).toBeVisible()
+    assert.deepEqual(createWrites, [
+      create,
+      saveRule,
+      saveRule,
+      evaluate,
+      evaluate,
+    ])
+    await expect(action).toHaveValue(createdGroup.id)
     await drawer.getByRole('button', { name: 'Close New group' }).click()
 
     const notes = page.getByRole('button', {
