@@ -1125,7 +1125,7 @@ test('limited operator opens static editor forms and builder types with zero vis
             id: profileId,
             identifier: 'com.example.firewall.shared',
             name: 'Shared Firewall',
-            class: 'configuration',
+            class: 'profile',
             type: null,
             payloadTypes: ['com.apple.security.firewall'],
             revisionId: profileId,
@@ -1152,7 +1152,10 @@ test('limited operator opens static editor forms and builder types with zero vis
     }),
   )
 
-  await page.goto('/library/profiles')
+  await page.goto('/library')
+  await page
+    .getByRole('link', { name: 'Profile history and policy tools' })
+    .click()
   await expect(
     page.getByRole('button', { name: 'Import profile' }),
   ).toHaveCount(0)
@@ -1165,21 +1168,31 @@ test('limited operator opens static editor forms and builder types with zero vis
   await page
     .getByRole('button', { name: 'Load system extensions editor' })
     .click()
-  expect(staticSchemaRequests).toContain(
-    '/api/v1/mdm/profile-editors/pppc/schema',
-  )
-  expect(staticSchemaRequests).toContain(
-    '/api/v1/mdm/profile-editors/filevault/schema',
-  )
-  expect(staticSchemaRequests).toContain(
-    '/api/v1/mdm/profile-editors/sysext/schema',
-  )
+  await expect
+    .poll(() => staticSchemaRequests)
+    .toEqual(
+      expect.arrayContaining([
+        '/api/v1/mdm/profile-editors/pppc/schema',
+        '/api/v1/mdm/profile-editors/filevault/schema',
+        '/api/v1/mdm/profile-editors/sysext/schema',
+      ]),
+    )
 
-  await page.goto('/library/configuration/new')
+  await page.goto('/library')
+  await page.getByRole('link', { name: 'New configuration' }).first().click()
   await expect(page.getByLabel('Search types')).toBeVisible()
   expect(builderTypesFetched).toBe(true)
+  const descriptor = page.waitForResponse(
+    '**/api/v1/mdm/builder/types/declaration/screensharing.host.settings',
+  )
+  await page
+    .getByRole('button', { name: /Screen Sharing Host Settings/i })
+    .click()
+  expect((await descriptor).status()).toBe(200)
 
-  await page.goto(`/library/configuration/profile/${profileId}`)
+  await page.goto('/library')
+  await page.getByRole('link', { name: /Shared Firewall/ }).click()
+  await expect(page).toHaveURL(`/library/configuration/profile/${profileId}`)
   await expect(
     page.getByRole('button', { name: 'Save as a new item for my groups' }),
   ).toBeVisible()
