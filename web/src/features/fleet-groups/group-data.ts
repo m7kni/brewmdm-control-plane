@@ -101,7 +101,7 @@ export async function loadAssignedItems(
     const key = `${kind}:${id}:${relation}`
     if (seen.has(key)) throw ConsoleAPIError.invalidResponse()
     seen.add(key)
-    return { key, kind, name, relation }
+    return { id, key, kind, name, relation }
   })
   return { items, restricted: outer.restricted, truncated: outer.truncated }
 }

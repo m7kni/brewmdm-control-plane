@@ -65,7 +65,7 @@ import { AgentRolloutPanel } from './AgentRolloutPanel'
 import { GitGroupProposal } from './GitGroupProposal'
 import { GroupAddDevices } from './GroupAddDevices'
 import { ConsoleAPIError } from '../../lib/console-api-error'
-import { consoleHref } from '../../lib/console-links'
+import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import {
   deleteGroup,
   loadAssignedItems,
@@ -971,8 +971,9 @@ function AssignedItemsTab({
   readonly canDelete: boolean
   readonly onMissing: () => void
 }) {
+  const session = useCapabilities()
   const { capabilities, hasCapability, sessionIdentity, appleMDMDisabled } =
-    useCapabilities()
+    session
   const { search, sort, setSort, order } =
     useGroupListView(assignmentSortValues)
   const capabilityKey = capabilities.join(' ')
@@ -1023,8 +1024,18 @@ function AssignedItemsTab({
       header: 'Item',
       sortKey: 'name',
       render: (item) => {
-        const path = assignedItemPath(item.kind)
-        return path === null ? item.name : <Link to={path}>{item.name}</Link>
+        const path = assignedItemPath(item.kind, item.id)
+        const visible =
+          item.kind === 'profile-layer'
+            ? consoleLinkVisible('mdm-profiles', session)
+            : item.kind === 'declaration-layer'
+              ? consoleLinkVisible('mdm-declarations', session)
+              : true
+        return path === null || !visible ? (
+          item.name
+        ) : (
+          <Link to={path}>{item.name}</Link>
+        )
       },
     },
     {

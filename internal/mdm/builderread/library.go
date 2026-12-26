@@ -89,7 +89,7 @@ type LibraryTargets struct {
 // profile with this PayloadIdentifier. GroupNames lists the current group
 // names once each, not the number of claims or current device members. It
 // is nil when names are withheld and non-nil when they were read. GroupIDs
-// follow the same visibility rule so the console can match live group choices.
+// follow the same visibility rule and appear in the same order as GroupNames.
 type LayerAssignments struct {
 	Groups     int64    `json:"groups"`
 	Devices    int64    `json:"devices"`

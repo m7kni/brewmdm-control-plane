@@ -2,7 +2,7 @@ import { NativeSelect } from '@m7kni/ui'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { useCapabilities } from '../../auth/CapabilityContext'
-import { Button, CreateDialog, Field } from '../../components'
+import { Button, CreateDialog, Field, IdentifierCopy } from '../../components'
 import { toConsoleAPIError } from '../../lib/console-api-error'
 import { createDeviceGroupsAPI } from '../fleet/device-groups-api'
 import {
@@ -18,6 +18,7 @@ import {
 type Props = {
   readonly profileId: string
   readonly name: string
+  readonly revision?: number
   readonly onSaved?: () => void
 }
 
@@ -37,7 +38,7 @@ export function AssignProfileToGroup(props: Props) {
   return <GroupAssignment key={props.profileId} {...props} />
 }
 
-function GroupAssignment({ profileId, name, onSaved }: Props) {
+function GroupAssignment({ profileId, name, revision, onSaved }: Props) {
   const [open, setOpen] = useState(false)
   const [saved, setSaved] = useState('')
   return (
@@ -55,6 +56,7 @@ function GroupAssignment({ profileId, name, onSaved }: Props) {
         <AssignmentDialog
           profileId={profileId}
           name={name}
+          revision={revision}
           onClose={() => setOpen(false)}
           onAssigned={(group) => {
             setSaved(group)
@@ -70,6 +72,7 @@ function GroupAssignment({ profileId, name, onSaved }: Props) {
 type Preview = {
   readonly counts: GroupProfilePreview
   readonly priority: number | null
+  readonly setInGit: boolean
   readonly key: string
 }
 const groups = createDeviceGroupsAPI()
@@ -77,6 +80,7 @@ const groups = createDeviceGroupsAPI()
 function AssignmentDialog({
   profileId,
   name,
+  revision,
   onClose,
   onAssigned,
 }: Props & {
@@ -84,6 +88,7 @@ function AssignmentDialog({
   readonly onAssigned: (name: string) => void
 }) {
   const [directory, setDirectory] = useState<GroupDirectory | 'failed'>()
+  const [directoryAttempt, setDirectoryAttempt] = useState(0)
   const [groupId, setGroupId] = useState('')
   const [preview, setPreview] = useState<Preview>()
   const [error, setError] = useState<string>()
@@ -106,7 +111,7 @@ function AssignmentDialog({
     return () => {
       active = false
     }
-  }, [])
+  }, [directoryAttempt])
   useEffect(() => {
     if (!groupId) return
     let active = true
@@ -118,6 +123,7 @@ function AssignmentDialog({
         if (active)
           setPreview({
             priority: priority.priority,
+            setInGit: priority.setInGit,
             counts,
             key: crypto.randomUUID(),
           })
@@ -179,12 +185,29 @@ function AssignmentDialog({
       error={error}
     >
       <p>
-        {name} · Revision <code>{profileId}</code>
+        {name} ·{' '}
+        {revision === undefined ? 'Saved revision' : `Revision ${revision}`}
       </p>
+      <details>
+        <summary>Revision identifier</summary>
+        <IdentifierCopy value={profileId} label="profile revision identifier" />
+      </details>
       {directory === undefined ? (
-        <p>Loading groups</p>
+        <p role="status">Loading groups</p>
       ) : directory === 'failed' ? (
-        <p>Groups could not be read. Close this dialog and try again.</p>
+        <p role="alert">
+          Groups could not be read.{' '}
+          <Button
+            variant="secondary"
+            size="sm"
+            onClick={() => {
+              setDirectory(undefined)
+              setDirectoryAttempt((value) => value + 1)
+            }}
+          >
+            Try again
+          </Button>
+        </p>
       ) : (
         <>
           {!directory.complete ? (
@@ -247,19 +270,27 @@ function AssignmentDialog({
                 </p>
               ) : null}
               {preview.priority === null ? (
-                <p>
-                  <Link
-                    className="ui-inline-link"
-                    to={`/devices/groups/${groupId}`}
-                  >
-                    Set configuration priority for {selected.name}
-                  </Link>{' '}
-                  before assigning a profile.
-                </p>
+                preview.setInGit ? (
+                  <p>
+                    Set the configuration priority in Git before assigning a
+                    profile.
+                  </p>
+                ) : (
+                  <p>
+                    <Link
+                      className="ui-inline-link"
+                      to={`/devices/groups/${groupId}`}
+                    >
+                      Set configuration priority for {selected.name}
+                    </Link>{' '}
+                    before assigning a profile.
+                  </p>
+                )
               ) : (
                 <p>
                   Configuration priority: {preview.priority}. Device settings
-                  and higher priority groups can take precedence.
+                  take precedence. Among groups, the greatest priority number
+                  wins.
                 </p>
               )}
             </div>

@@ -531,13 +531,15 @@ func (a *Authoring) reviseClaimTx(ctx context.Context, tx pgx.Tx, scope *mdm.Tar
 			if input.ExpectedRevision != revision {
 				return ErrStaleRevision
 			}
-			var libraryClaim bool
+			// Retraction can stop any active group claim. Re-pinning still
+			// requires an existing library claim.
+			var activeClaim bool
 			if err := tx.QueryRow(ctx, `SELECT EXISTS (
-SELECT 1 FROM mdm_layer_assignment_revisions r JOIN mdm_profile_library_revisions l ON l.profile_id=r.profile_id
-WHERE r.assignment_id=$1 AND r.revision=$2 AND r.state='claim')`, id, revision).Scan(&libraryClaim); err != nil {
+SELECT 1 FROM mdm_layer_assignment_revisions r LEFT JOIN mdm_profile_library_revisions l ON l.profile_id=r.profile_id
+WHERE r.assignment_id=$1 AND r.revision=$2 AND r.state='claim' AND ($3::boolean OR l.profile_id IS NOT NULL))`, id, revision, input.State == "retracted").Scan(&activeClaim); err != nil {
 				return err
 			}
-			if !libraryClaim {
+			if !activeClaim {
 				return ErrConflict
 			}
 		}
@@ -1715,11 +1717,13 @@ ORDER BY roster.enrolment_id LIMIT $4`, *group, id, after, bound, session.ReadGr
 // GroupAssignment is a standing group profile assignment as the profiles page
 // lists it.
 type GroupAssignment struct {
-	AssignmentID    uuid.UUID `json:"assignmentId"`
-	GroupID         uuid.UUID `json:"groupId"`
-	GroupName       string    `json:"groupName"`
-	DisplayName     string    `json:"displayName"`
-	CurrentRevision int64     `json:"currentRevision"`
+	AssignmentID    uuid.UUID  `json:"assignmentId"`
+	GroupID         uuid.UUID  `json:"groupId"`
+	GroupName       string     `json:"groupName"`
+	DisplayName     string     `json:"displayName"`
+	CurrentRevision int64      `json:"currentRevision"`
+	ProfileID       *uuid.UUID `json:"profileId,omitempty"`
+	Published       bool       `json:"published"`
 	// Ownership is null for an assignment made in the console.
 	Ownership *codeownership.Metadata `json:"ownership"`
 }
@@ -1732,6 +1736,19 @@ type GroupAssignmentPage struct {
 // current revision is a claim, ordered by assignment id. It uses the
 // assignment read's authority.
 func (a *Authoring) ListGroupAssignments(ctx context.Context, session auth.Session, cursor string, limit uint64) (GroupAssignmentPage, error) {
+	return a.readGroupAssignments(ctx, session, cursor, limit, uuid.Nil)
+}
+
+// ReadGroupAssignment applies the same read and target scope as the standing
+// list, without requiring a caller to scan every page to open one assignment.
+func (a *Authoring) ReadGroupAssignment(ctx context.Context, session auth.Session, filter uuid.UUID) (GroupAssignmentPage, error) {
+	if filter == uuid.Nil {
+		return GroupAssignmentPage{}, ErrInvalid
+	}
+	return a.readGroupAssignments(ctx, session, "", 1, filter)
+}
+
+func (a *Authoring) readGroupAssignments(ctx context.Context, session auth.Session, cursor string, limit uint64, filter uuid.UUID) (GroupAssignmentPage, error) {
 	if a == nil || a.pool == nil || limit == 0 || limit >= math.MaxInt32 {
 		return GroupAssignmentPage{}, ErrInvalid
 	}
@@ -1762,11 +1779,13 @@ func (a *Authoring) ListGroupAssignments(ctx context.Context, session auth.Sessi
 		rows, err := tx.Query(ctx, `WITH access_scope AS MATERIALIZED (
  SELECT fleet, group_id FROM public.access_rows($3::uuid, $4::uuid[], false, NULL::uuid[]) WHERE $5::boolean
 )
-SELECT assignment.id,assignment.group_id,grp.name,assignment.display_name,assignment.current_revision
+SELECT assignment.id,assignment.group_id,grp.name,assignment.display_name,assignment.current_revision,
+       revision.profile_id,assignment.cohort_workload_id IS NOT NULL
 FROM mdm_layer_assignments assignment
 JOIN device_groups grp ON grp.id=assignment.group_id
 JOIN mdm_layer_assignment_revisions revision ON revision.assignment_id=assignment.id AND revision.revision=assignment.current_revision
 WHERE assignment.selector_kind='group' AND assignment.authoring_kind='profile' AND revision.state='claim' AND assignment.id>$1
+ AND ($6::uuid IS NULL OR assignment.id=$6)
  AND (
    NOT $5::boolean
    OR EXISTS (SELECT 1 FROM access_scope WHERE fleet)
@@ -1791,14 +1810,14 @@ WHERE assignment.selector_kind='group' AND assignment.authoring_kind='profile' A
      )
    )
  )
-ORDER BY assignment.id LIMIT $2`, after, bound, scopeUser, scopeQualified, restricted)
+ORDER BY assignment.id LIMIT $2`, after, bound, scopeUser, scopeQualified, restricted, nullableUUID(filter))
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
 			var item GroupAssignment
-			if err := rows.Scan(&item.AssignmentID, &item.GroupID, &item.GroupName, &item.DisplayName, &item.CurrentRevision); err != nil {
+			if err := rows.Scan(&item.AssignmentID, &item.GroupID, &item.GroupName, &item.DisplayName, &item.CurrentRevision, &item.ProfileID, &item.Published); err != nil {
 				return err
 			}
 			result.Items = append(result.Items, item)
