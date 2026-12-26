@@ -596,19 +596,21 @@ SELECT 'many-'||n,'MANY'||lpad(n::text,4,'0'),now(),5,now() FROM generate_series
 
 func TestAccessGroupMigrationWaveRoster(t *testing.T) {
 	f := newFixture(t)
-	owner, admin := f.session(t, "owner"), f.session(t, "admin")
+	owner, manager := f.session(t, "owner"), f.session(t, "operator")
 	wave := f.wave(t, owner, "Pilot", "SYN1")
 	other := f.wave(t, owner, "Other")
-	group := testdb.DeviceAccessGroup(t, f.h, owner.UserID, admin.UserID, "")
+	// Admin assignments are fleet-wide; a limited custom role can still manage waves.
+	testdb.AssignCustomRole(t, f.h, owner.UserID, manager.UserID, "device-groups.read", "device-groups.manage")
+	group := testdb.DeviceAccessGroup(t, f.h, owner.UserID, manager.UserID, "")
 	testdb.SetAccessRule(t, f.h, owner.UserID, group, `{"predicate":{"fact":"migration_wave","op":"not_equals","value":"`+wave.ID+`"}}`)
 	ctx := t.Context()
-	if _, err := f.service.AddDevices(ctx, admin, wave.ID, entries("SYN2"), false); !errors.Is(err, ErrForbidden) {
+	if _, err := f.service.AddDevices(ctx, manager, wave.ID, entries("SYN2"), false); !errors.Is(err, ErrForbidden) {
 		t.Errorf("add: %v", err)
 	}
-	if _, err := f.service.RemoveDevices(ctx, admin, wave.ID, []string{"SYN1"}); !errors.Is(err, ErrForbidden) {
+	if _, err := f.service.RemoveDevices(ctx, manager, wave.ID, []string{"SYN1"}); !errors.Is(err, ErrForbidden) {
 		t.Errorf("remove: %v", err)
 	}
-	if got, err := f.service.AddDevices(ctx, admin, other.ID, entries("SYN3"), false); err != nil || !got.Applied || !slices.Equal(got.Added, []AddedDevice{{Line: 1, SerialNumber: "SYN3"}}) {
+	if got, err := f.service.AddDevices(ctx, manager, other.ID, entries("SYN3"), false); err != nil || !got.Applied || !slices.Equal(got.Added, []AddedDevice{{Line: 1, SerialNumber: "SYN3"}}) {
 		t.Errorf("add to unrelated wave = %+v, %v; want SYN3 added", got, err)
 	}
 }
