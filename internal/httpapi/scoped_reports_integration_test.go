@@ -389,6 +389,17 @@ func TestScopedReportsExportsAndGlobalBoundariesThroughHTTP(t *testing.T) {
 		t.Fatalf("GET /exports (limited) leaked owner job or missed scoped job: %s", listLimited.Body.String())
 	}
 
+	// Hidden newer jobs must not crowd the reader's jobs out of history.
+	exec(`WITH newer AS (
+		INSERT INTO materialized_export_jobs (id,created_by_user_id,idempotency_digest,model,source_at,row_count,created_at,expires_at)
+		SELECT gen_random_uuid(),$1,decode(lpad(to_hex(n),64,'0'),'hex'),'devices',now(),1,clock_timestamp(),now()+interval '1 day'
+		FROM generate_series(1,100) n RETURNING id
+	) INSERT INTO materialized_export_devices (export_id, device_id) SELECT id,$2 FROM newer`, ownerUUID, macHidden)
+	history := call(http.MethodGet, "/api/v1/exports", limitedCreds, "", "")
+	if history.Code != http.StatusOK || !strings.Contains(history.Body.String(), limitedJob.ID) || !strings.Contains(history.Body.String(), rollupJob.ID) {
+		t.Errorf("hidden jobs displaced visible exports: status %d", history.Code)
+	}
+
 	// A compliance job with a partial device index cannot prove all rows
 	// are still authorised, as with snapshots created before MDM-only tracking.
 	compliance := call(http.MethodPost, "/api/v1/exports", limitedCreds, `{"model":"compliance-posture-devices"}`, "limited-compliance-01")
@@ -442,6 +453,33 @@ func TestScopedReportsExportsAndGlobalBoundariesThroughHTTP(t *testing.T) {
 	// Unrestricted Auditor still downloads the saved artifact cleanly.
 	if w := call(http.MethodGet, "/api/v1/exports/"+limitedJob.ID+"/json", unrestrictedCreds, "", ""); w.Code != http.StatusOK {
 		t.Fatalf("unrestricted download = %d, want 200", w.Code)
+	}
+
+	// The auditor has lost the endpoint, but now has the verified enrolment
+	// in a permitted group. Compliance represents this pair as one enrolment.
+	enrolment := uuid.New()
+	channel := "scoped-export-" + enrolment.String()
+	exec(`INSERT INTO mdm_devices (device_channel_id,platform,model_family,operating_system,os_version,authentication_generation)
+		VALUES ($1,'macos','Mac','macOS','26.0',gen_random_uuid())`, channel)
+	exec(`INSERT INTO mdm_enrolments (id,normalised_id,device_channel_id,enrolment_type,topic,push_magic,token_hex,enabled,token_update_tally,supervised)
+		VALUES ($1,$2,$2,'device','com.example.test','magic','aa',true,1,true)`, enrolment, channel)
+	exec(`INSERT INTO mdm_agent_device_correlations (id,device_channel_id,agent_device_id,status,confidence,evidence,evidence_digest,evaluated_at)
+		VALUES (gen_random_uuid(),$1,$2,'verified','verified','{}',decode(repeat('ab',32),'hex'),clock_timestamp())`, channel, macOnlyA)
+	exec(`INSERT INTO device_group_enrolment_membership_spans (group_id,added_revision,enrolment_id) VALUES ($1,1,$2)`, groupB, enrolment)
+	correlated := call(http.MethodPost, "/api/v1/exports", limitedCreds, `{"model":"compliance-posture-devices"}`, "limited-correlated-01")
+	var linked export.Job
+	if correlated.Code != http.StatusCreated || json.Unmarshal(correlated.Body.Bytes(), &linked) != nil || linked.RowCount != 2 {
+		t.Fatalf("correlated compliance export = %d, rows %d", correlated.Code, linked.RowCount)
+	}
+	linkedPath := "/api/v1/exports/" + linked.ID + "/json"
+	if w := call(http.MethodGet, linkedPath, limitedCreds, "", ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), enrolment.String()) {
+		t.Errorf("correlated enrolment download = %d, want 200 with enrolment", w.Code)
+	}
+	if w := call(http.MethodGet, "/api/v1/exports", limitedCreds, "", ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), linked.ID) {
+		t.Error("history omitted the correlated enrolment export")
+	}
+	if w := call(http.MethodGet, "/api/v1/exports/"+limitedJob.ID+"/json", limitedCreds, "", ""); w.Code != http.StatusForbidden {
+		t.Errorf("enrolment access widened the old endpoint export: %d", w.Code)
 	}
 
 	// AC3: Report recipients, schedules, external delivery, fleet audit and connections stay global (403 for limited caller!).

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -232,7 +233,7 @@ func (f *scopedReportsFixture) publishGroupRevision(t *testing.T, id uuid.UUID, 
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback(f.ctx) }()
-	digest := sha256.Sum256([]byte(id.String() + name + string(rune('0'+revision))))
+	digest := sha256.Sum256([]byte(id.String() + name + strconv.FormatInt(revision, 10)))
 	if _, err := tx.Exec(f.ctx, `INSERT INTO device_group_revisions (group_id, revision, previous_revision, name_snapshot, description_snapshot, membership_digest, created_by_user_id, created_at)
 		VALUES ($1, $2, $3, $4, '', $5, $6, $7)`, id, revision, revision-1, name, digest[:], f.owner.UserID, f.now.Add(time.Second)); err != nil {
 		t.Fatal(err)
@@ -423,7 +424,7 @@ func (f *scopedReportsFixture) seedPackageRollups(t *testing.T, at time.Time) {
 	}
 }
 
-func collectAllPages(t *testing.T, generator *report.PostgreSQLGenerator, ctx context.Context, input report.Inputs, pageRows int) ([]report.Row, int) {
+func collectAllPages(ctx context.Context, t *testing.T, generator *report.PostgreSQLGenerator, input report.Inputs, pageRows int) ([]report.Row, int) {
 	t.Helper()
 	var all []report.Row
 	cursor := ""
@@ -449,7 +450,7 @@ func collectAllPages(t *testing.T, generator *report.PostgreSQLGenerator, ctx co
 	}
 }
 
-func readCSVRecords(t *testing.T, generator *report.PostgreSQLGenerator, ctx context.Context, input report.Inputs) [][]string {
+func readCSVRecords(ctx context.Context, t *testing.T, generator *report.PostgreSQLGenerator, input report.Inputs) [][]string {
 	t.Helper()
 	csvExport, err := generator.ExportCSV(ctx, input)
 	if err != nil {
@@ -533,8 +534,8 @@ func TestScopedReportsOverlapDeduplicationPaginationAndGroupMove(t *testing.T) {
 		report.CustomAttributes,
 	} {
 		t.Run(string(kind), func(t *testing.T) {
-			limitedRows, pages := collectAllPages(t, generator, limitedCtx, inputFor(kind), 1)
-			limitedCSV := readCSVRecords(t, generator, limitedCtx, inputFor(kind))
+			limitedRows, pages := collectAllPages(limitedCtx, t, generator, inputFor(kind), 1)
+			limitedCSV := readCSVRecords(limitedCtx, t, generator, inputFor(kind))
 			if len(limitedCSV)-1 != len(limitedRows) {
 				t.Fatalf("JSON rows=%d != CSV data rows=%d", len(limitedRows), len(limitedCSV)-1)
 			}
@@ -555,7 +556,7 @@ func TestScopedReportsOverlapDeduplicationPaginationAndGroupMove(t *testing.T) {
 				}
 			}
 
-			unrestrictedRows, _ := collectAllPages(t, generator, unrestrictedCtx, inputFor(kind), 50)
+			unrestrictedRows, _ := collectAllPages(unrestrictedCtx, t, generator, inputFor(kind), 50)
 			switch kind {
 			case report.CompliancePosture:
 				// Limited: macOverlap (compliant) + macOnlyA (non-compliant) = 1 compliant, 1 nonCompliant, 0 unknown (NOT 2/1/0!).
@@ -656,12 +657,12 @@ func TestScopedReportsOverlapDeduplicationPaginationAndGroupMove(t *testing.T) {
 
 	// Move macOnlyA out of Group A (publish revision 2 with only macOverlap).
 	f.publishGroupRevision(t, f.groupA, "Group A", 2, []uuid.UUID{f.macOverlap})
-	afterMoveRows, _ := collectAllPages(t, generator, limitedCtx, inputFor(report.EndpointUpdateVariants), 10)
-	afterMoveCSV := readCSVRecords(t, generator, limitedCtx, inputFor(report.EndpointUpdateVariants))
+	afterMoveRows, _ := collectAllPages(limitedCtx, t, generator, inputFor(report.EndpointUpdateVariants), 10)
+	afterMoveCSV := readCSVRecords(limitedCtx, t, generator, inputFor(report.EndpointUpdateVariants))
 	if len(afterMoveRows) != 1 || afterMoveRows[0]["deviceID"] != f.macOverlap.String() || len(afterMoveCSV)-1 != 1 {
 		t.Fatalf("after group move: json=%#v csv=%#v, want only macOverlap", afterMoveRows, afterMoveCSV)
 	}
-	afterMoveInv, _ := collectAllPages(t, generator, limitedCtx, inputFor(report.SoftwareInventory), 10)
+	afterMoveInv, _ := collectAllPages(limitedCtx, t, generator, inputFor(report.SoftwareInventory), 10)
 	assertCount(t, afterMoveInv, "package-version", "package", "homebrew/core/git", "deviceCount", float64(1))
 }
 

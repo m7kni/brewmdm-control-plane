@@ -1279,7 +1279,23 @@ test('scoped auditor uses reports, exports, vulnerabilities and conformance whil
     'Report schedules, recipients and external delivery require fleet-wide access',
   )
 
-  // Open Vulnerabilities: renders findings without calling /vulnerabilities/trend and shows fleet-wide notice.
+  // The empty assessment has no trend panel. Provide a completed refresh
+  // so the scoped reader sees the panel without fetching a fleet-wide trend.
+  await page.route('**/api/v1/vulnerabilities', (route) => {
+    const url = new URL(route.request().url())
+    return route.fulfill({
+      json: {
+        ...consoleAnswer(url.pathname, url),
+        refresh: {
+          provider: 'osv',
+          providerState: 'available',
+          inventoryAsOf: at,
+          providerAsOf: at,
+          completedAt: at,
+        },
+      },
+    })
+  })
   await page.goto('/software/vulnerabilities')
   await expect(page.locator('body')).toContainText(
     'Reported findings trend requires fleet-wide access',
