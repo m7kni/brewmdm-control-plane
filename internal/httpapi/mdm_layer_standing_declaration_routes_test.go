@@ -12,6 +12,75 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/layercompose"
 )
 
+func TestLayerSelectorScopeWithStandingExclusions(t *testing.T) {
+	t.Parallel()
+	f := newEndpointAuditFixture(t)
+	pool := f.h.ApplicationPool()
+	router, _ := buildFullProfileScopeRouter(t, pool)
+	owner := seedProfileScopeActor(f.ctx, t, f.h, "owner", nil)
+	limited := seedProfileScopeActor(f.ctx, t, f.h, "operator", nil)
+	fleet := seedProfileScopeActor(f.ctx, t, f.h, "operator", nil)
+	device := seedProfileScopeEnrolment(f.ctx, t, pool, "local")
+	other := seedProfileScopeEnrolment(f.ctx, t, pool, "other")
+	group := seedProfileScopeGroup(f.ctx, t, pool, owner.session.UserID, "Local", 10, device)
+	outside := seedProfileScopeGroup(f.ctx, t, pool, owner.session.UserID, "Other", 20, other)
+	scopeActorToGroups(f.ctx, t, pool, owner.session.UserID, limited, group)
+	declaration, revision := uuid.New(), uuid.New()
+	f.exec(t, `INSERT INTO mdm_declarations(id,declaration_class,declaration_type,identifier) VALUES($1,'activation','com.apple.activation.simple','com.example.standing')`, declaration)
+	f.exec(t, `INSERT INTO mdm_declaration_revisions(id,declaration_id,payload,payload_digest,server_token) VALUES($1,$2,'{"StandardConfigurations":[]}'::jsonb,decode(repeat('00',32),'hex'),'')`, revision, declaration)
+	f.exec(t, `UPDATE mdm_declarations SET current_revision_id=$2 WHERE id=$1`, declaration, revision)
+
+	const path = "/api/v1/mdm/layer-assignments"
+	const absent = `{"absentKeys":["opaque/profile/com.example.fixture"]}`
+	exclusions := `["` + group.String() + `"]`
+	standing := `{"kind":"all-devices","platform":"ios","excludeGroupIds":` + exclusions + `}`
+	create := func(actor profileScopeActor, kind, selector, claim string) *httptest.ResponseRecorder {
+		body := `{"authoringKind":"` + kind + `","selector":` + selector + `,"displayName":"Fixture","claim":` + claim + `}`
+		return sendProfileScopeHTTP(router, actor, http.MethodPost, path, body)
+	}
+	for _, tc := range []struct{ kind, claim string }{
+		{"native-declaration", `{"declarationId":"` + declaration.String() + `"}`},
+		{"profile", absent},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			if res := create(limited, tc.kind, standing, tc.claim); res.Code != http.StatusForbidden {
+				t.Errorf("limited standing create = %d, want 403: %s", res.Code, res.Body)
+			}
+			var count int
+			if err := pool.QueryRow(f.ctx, `SELECT count(*) FROM mdm_layer_assignments WHERE selector_kind='all-devices' AND authoring_kind=$1 AND created_by_user_id=$2`, tc.kind, limited.session.UserID).Scan(&count); err != nil || count != 0 {
+				t.Errorf("limited standing claims = %d, want zero: %v", count, err)
+			}
+			res := create(fleet, tc.kind, standing, tc.claim)
+			var receipt layercompose.AssignmentRevision
+			if res.Code != http.StatusCreated || json.Unmarshal(res.Body.Bytes(), &receipt) != nil || receipt.AssignmentID == uuid.Nil {
+				t.Fatalf("fleet standing create = %d: %s", res.Code, res.Body)
+			}
+			var stored uuid.UUID
+			if err := pool.QueryRow(f.ctx, `SELECT group_id FROM mdm_standing_profile_exclusions WHERE assignment_id=$1`, receipt.AssignmentID).Scan(&stored); err != nil || stored != group {
+				t.Fatalf("stored exclusion = %v, want %v: %v", stored, group, err)
+			}
+		})
+	}
+	preview := `{"libraryProfileId":"` + uuid.NewString() + `","excludeGroupIds":` + exclusions + `}`
+	if res := sendProfileScopeHTTP(router, limited, http.MethodPost, path+"/mobile-preview", preview); res.Code != http.StatusForbidden {
+		t.Errorf("limited preview = %d, want 403 before profile lookup", res.Code)
+	}
+	for _, tc := range []struct {
+		selector string
+		want     int
+	}{
+		{`{"kind":"device","enrolmentId":"` + device.String() + `"}`, http.StatusCreated},
+		{`{"kind":"device","enrolmentId":"` + other.String() + `"}`, http.StatusForbidden},
+		{`{"kind":"group","groupId":"` + group.String() + `"}`, http.StatusCreated},
+		{`{"kind":"group","groupId":"` + outside.String() + `"}`, http.StatusForbidden},
+		{`{"kind":"all-devices"}`, http.StatusForbidden},
+	} {
+		if res := create(limited, "profile", tc.selector, absent); res.Code != tc.want {
+			t.Errorf("selector %s = %d, want %d: %s", tc.selector, res.Code, tc.want, res.Body)
+		}
+	}
+}
+
 // A saved native declaration takes the all-devices selector through the same
 // create route as a profile (#3057), and is retracted through the revision route.
 func TestMountedStandingNativeDeclarationSelector(t *testing.T) {
