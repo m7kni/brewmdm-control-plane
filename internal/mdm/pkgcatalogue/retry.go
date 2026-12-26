@@ -10,17 +10,24 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/appinstall"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/cataloguewake"
+	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
 // RetryDeliveries resets the budget at the exact exhausted attempts the caller
 // saw. A bulk retry also requires current coverage by the named assignment.
-// Each target is committed separately. Retrying the same IDs cannot reset a
-// later failure. This never queues a command: normal reconciliation still
-// requires eligible assignment coverage and fresh inventory before delivery.
+// Retrying the same IDs cannot reset a later failure. This never queues a
+// command: normal reconciliation still requires eligible assignment coverage
+// and fresh inventory before delivery.
+//
+// For limited callers, every selected delivery's target Mac is checked for
+// scope and live approved assignment or offer coverage atomically before any
+// delivery budget is reset; a mixed selection changes nothing.
 func (s *Service) RetryDeliveries(ctx context.Context, session auth.Session, itemID, assignmentID uuid.UUID, deliveries []uuid.UUID) (int, error) {
 	who, err := browserActor(session)
 	if err != nil {
@@ -34,12 +41,35 @@ func (s *Service) RetryDeliveries(ctx context.Context, session auth.Session, ite
 		(assignmentID == uuid.Nil && len(deliveries) != 1) || slices.Contains(deliveries, uuid.Nil) {
 		return 0, ErrInvalid
 	}
+	uniqueDeliveries := make([]uuid.UUID, 0, len(deliveries))
+	seen := make(map[uuid.UUID]bool, len(deliveries))
+	for _, delivery := range deliveries {
+		if !seen[delivery] {
+			seen[delivery] = true
+			uniqueDeliveries = append(uniqueDeliveries, delivery)
+		}
+	}
+	var restricted bool
 	if err := storepkg.WithTx(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
-		if _, err := who.requireFresh(ctx, tx); err != nil {
+		if err := secrettarget.LockGroupDelivery(ctx, tx); err != nil {
 			return err
 		}
+		_, sc, err := who.resolveScope(ctx, tx, session, opCatalogueRetry, authz.OperationsCreate, auth.LockUpdate)
+		if err != nil {
+			return err
+		}
+		restricted = sc.restricted
 		if !s.deliveryEnabled() {
 			return ErrDeliveryUnavailable
+		}
+		if restricted {
+			visible, err := itemVisibleToScope(ctx, tx, sc, itemID)
+			if err != nil {
+				return err
+			}
+			if !visible {
+				return ErrNotFound
+			}
 		}
 		item, err := loadCatalogueItem(ctx, tx, itemID, false)
 		if err != nil {
@@ -60,21 +90,22 @@ func (s *Service) RetryDeliveries(ctx context.Context, session auth.Session, ite
 				return ErrNotFound
 			}
 		}
-		return auth.RecordAgentResource(ctx, tx, itemID.String())
+		if !restricted {
+			return auth.RecordAgentResource(ctx, tx, itemID.String())
+		}
+		return nil
 	}); err != nil {
 		return 0, err
 	}
+	if restricted {
+		return s.retryDeliveriesScoped(ctx, session, who, itemID, assignmentID, uniqueDeliveries, limits)
+	}
 	reset := 0
-	seen := make(map[uuid.UUID]bool, len(deliveries))
-	for _, delivery := range deliveries {
-		if seen[delivery] {
-			continue
-		}
-		seen[delivery] = true
+	for _, delivery := range uniqueDeliveries {
 		var changed bool
 		err := storepkg.WithTx(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 			var err error
-			changed, err = s.retryDeliveryTx(ctx, tx, who, itemID, assignmentID, delivery, limits)
+			changed, err = s.retryDeliveryTx(ctx, tx, session, who, itemID, assignmentID, delivery, limits)
 			return err
 		})
 		if err != nil {
@@ -87,7 +118,163 @@ func (s *Service) RetryDeliveries(ctx context.Context, session auth.Session, ite
 	return reset, nil
 }
 
-func (s *Service) retryDeliveryTx(ctx context.Context, tx pgx.Tx, who actor, itemID, assignmentID, delivery uuid.UUID, limits Limits) (bool, error) {
+// retryDeliveriesScoped validates and resets all selected deliveries in one
+// transaction so a mixed or withdrawn selection never partially resets.
+func (s *Service) retryDeliveriesScoped(ctx context.Context, session auth.Session, who actor, itemID, assignmentID uuid.UUID, deliveries []uuid.UUID, limits Limits) (int, error) {
+	// Discover candidate enrolments before taking target locks in canonical order.
+	rows, err := s.pool.Query(ctx, `SELECT delivery_id, enrolment_id FROM mdm_package_catalogue_delivery_attempts WHERE item_id=$1 AND delivery_id=ANY($2::uuid[])`, itemID, deliveries)
+	if err != nil {
+		return 0, err
+	}
+	discovered := make(map[uuid.UUID]uuid.UUID, len(deliveries))
+	var enrolmentList []uuid.UUID
+	for rows.Next() {
+		var deliveryID, enrolmentID uuid.UUID
+		if err := rows.Scan(&deliveryID, &enrolmentID); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		discovered[deliveryID] = enrolmentID
+		enrolmentList = append(enrolmentList, enrolmentID)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	uniqueEnrolments := uniqueSortedUUIDs(enrolmentList)
+
+	reset := 0
+	err = storepkg.WithTx(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		var scope *mdmboundary.TargetMutationScope
+		if len(uniqueEnrolments) > 0 {
+			var lockErr error
+			scope, lockErr = mdmboundary.LockTargetMutationScope(ctx, tx, mdmboundary.TargetMutationPlan{EnrolmentIDs: uniqueEnrolments})
+			if errors.Is(lockErr, pgx.ErrNoRows) || errors.Is(lockErr, mdmboundary.ErrEnrolmentRetired) {
+				scope = nil
+			} else if lockErr != nil {
+				return lockErr
+			}
+		}
+		if err := secrettarget.LockGroupDelivery(ctx, tx); err != nil {
+			return err
+		}
+		now, sc, err := who.resolveScope(ctx, tx, session, opCatalogueRetry, authz.OperationsCreate, auth.LockUpdate)
+		if err != nil {
+			return err
+		}
+		if sc.restricted {
+			visible, err := itemVisibleToScope(ctx, tx, sc, itemID)
+			if err != nil {
+				return err
+			}
+			if !visible {
+				return ErrNotFound
+			}
+		}
+		// Re-read delivery -> enrolment mappings inside the transaction.
+		if _, err := loadCatalogueItem(ctx, tx, itemID, true); err != nil {
+			return err
+		}
+		txRows, err := tx.Query(ctx, `SELECT delivery_id, enrolment_id FROM mdm_package_catalogue_delivery_attempts WHERE item_id=$1 AND delivery_id=ANY($2::uuid[])`, itemID, deliveries)
+		if err != nil {
+			return err
+		}
+		byDelivery := make(map[uuid.UUID]uuid.UUID, len(deliveries))
+		for txRows.Next() {
+			var deliveryID, enrolmentID uuid.UUID
+			if err := txRows.Scan(&deliveryID, &enrolmentID); err != nil {
+				txRows.Close()
+				return err
+			}
+			if discovered[deliveryID] != enrolmentID {
+				txRows.Close()
+				return ErrNotFound
+			}
+			byDelivery[deliveryID] = enrolmentID
+		}
+		txRows.Close()
+		if err := txRows.Err(); err != nil {
+			return err
+		}
+		if len(byDelivery) != len(deliveries) {
+			return ErrNotFound
+		}
+		targets := make([]devicescope.Target, 0, len(deliveries))
+		for _, delivery := range deliveries {
+			enrolment := byDelivery[delivery]
+			targets = append(targets, devicescope.Target{Kind: devicescope.TargetEnrolment, ID: enrolment})
+		}
+		if sc.restricted {
+			decision, err := auth.Decide(ctx, tx, sc.actor, opCatalogueRetry, targets...)
+			if err != nil {
+				return err
+			}
+			if decision.Result == auth.Invisible {
+				return ErrNotFound
+			}
+			if decision.Result != auth.Permit {
+				return ErrForbidden
+			}
+			for _, delivery := range deliveries {
+				enrolment := byDelivery[delivery]
+				_, covered, err := enrolmentCoveredByItemOfferOrAssignment(ctx, tx, itemID, uuid.Nil, enrolment, false)
+				if err != nil {
+					return err
+				}
+				if !covered {
+					return ErrForbidden
+				}
+			}
+		}
+		if scope == nil {
+			return ErrNotFound
+		}
+		if err := auth.RecordAgentResource(ctx, tx, itemID.String()); err != nil {
+			return err
+		}
+		for _, delivery := range deliveries {
+			enrolment := byDelivery[delivery]
+			evaluated, err := s.evaluateForRetry(ctx, tx, scope, itemID, assignmentID, enrolment, now, limits)
+			if err != nil {
+				return err
+			}
+			if evaluated == nil {
+				// An uncovered target must not partially reset a bulk retry.
+				if len(deliveries) > 1 {
+					return ErrForbidden
+				}
+				continue
+			}
+			latest := evaluated.status.LatestAttempt
+			if !evaluated.status.Retryable || latest.Delivery.ID != delivery.String() {
+				continue
+			}
+			changed, err := tx.Exec(ctx, `UPDATE mdm_package_catalogue_delivery_attempts SET retry_reset=true WHERE delivery_id=$1 AND NOT retry_reset`, delivery)
+			if err != nil {
+				return err
+			}
+			if changed.RowsAffected() == 0 {
+				continue
+			}
+			if err := s.append(ctx, tx, audit.MDMPackageCatalogue{Event: audit.MDMPackageCatalogueDeliveryRetried,
+				Actor: who.user, Session: who.session, AgentCredential: who.token, Item: itemID, Revision: evaluated.desired.id,
+				Assignment: assignmentID, Target: enrolment, Delivery: delivery, At: now}); err != nil {
+				return err
+			}
+			reset++
+		}
+		if reset > 0 {
+			return cataloguewake.Signal(ctx, tx)
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return reset, nil
+}
+
+func (s *Service) retryDeliveryTx(ctx context.Context, tx pgx.Tx, session auth.Session, who actor, itemID, assignmentID, delivery uuid.UUID, limits Limits) (bool, error) {
 	var enrolment uuid.UUID
 	err := tx.QueryRow(ctx, `SELECT enrolment_id FROM mdm_package_catalogue_delivery_attempts WHERE item_id=$1 AND delivery_id=$2`, itemID, delivery).Scan(&enrolment)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -103,9 +290,31 @@ func (s *Service) retryDeliveryTx(ctx context.Context, tx pgx.Tx, who actor, ite
 	if err != nil {
 		return false, err
 	}
-	now, err := who.requireFresh(ctx, tx)
+	if err := secrettarget.LockGroupDelivery(ctx, tx); err != nil {
+		return false, err
+	}
+	now, sc, err := who.resolveScope(ctx, tx, session, opCatalogueRetry, authz.OperationsCreate, auth.LockUpdate)
 	if err != nil {
 		return false, err
+	}
+	if sc.restricted {
+		decision, err := auth.Decide(ctx, tx, sc.actor, opCatalogueRetry, devicescope.Target{Kind: devicescope.TargetEnrolment, ID: enrolment})
+		if err != nil {
+			return false, err
+		}
+		if decision.Result == auth.Invisible {
+			return false, ErrNotFound
+		}
+		if decision.Result != auth.Permit {
+			return false, ErrForbidden
+		}
+		_, covered, err := enrolmentCoveredByItemOfferOrAssignment(ctx, tx, itemID, uuid.Nil, enrolment, false)
+		if err != nil {
+			return false, err
+		}
+		if !covered {
+			return false, ErrForbidden
+		}
 	}
 	evaluated, err := s.evaluateForRetry(ctx, tx, scope, itemID, assignmentID, enrolment, now, limits)
 	if err != nil || evaluated == nil {
@@ -187,12 +396,44 @@ func (s *Service) RetryScriptStep(ctx context.Context, session auth.Session, ite
 				return err
 			}
 		}
-		now, err := who.requireFresh(ctx, tx)
+		if err := secrettarget.LockGroupDelivery(ctx, tx); err != nil {
+			return err
+		}
+		now, sc, err := who.resolveScope(ctx, tx, session, opCatalogueStepRetry, authz.OperationsCreate, auth.LockUpdate)
 		if err != nil {
 			return err
 		}
 		if !known {
 			return ErrNotFound
+		}
+		if sc.restricted {
+			if _, err := loadCatalogueItem(ctx, tx, itemID, true); err != nil {
+				return err
+			}
+			decision, err := auth.Decide(ctx, tx, sc.actor, opCatalogueStepRetry, devicescope.Target{Kind: devicescope.TargetEnrolment, ID: enrolment})
+			if err != nil {
+				return err
+			}
+			if decision.Result == auth.Invisible {
+				return ErrNotFound
+			}
+			if decision.Result != auth.Permit {
+				return ErrForbidden
+			}
+			visible, err := itemVisibleToScope(ctx, tx, sc, itemID)
+			if err != nil {
+				return err
+			}
+			if !visible {
+				return ErrNotFound
+			}
+			_, covered, err := enrolmentCoveredByItemOfferOrAssignment(ctx, tx, itemID, uuid.Nil, enrolment, false)
+			if err != nil {
+				return err
+			}
+			if !covered {
+				return ErrForbidden
+			}
 		}
 		if err := auth.RecordAgentResource(ctx, tx, itemID.String()); err != nil || scope == nil {
 			return err

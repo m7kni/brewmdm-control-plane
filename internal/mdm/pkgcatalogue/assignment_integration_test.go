@@ -1361,3 +1361,90 @@ func TestGroupAssignmentOwnsReconciledInstall(t *testing.T) {
 		t.Fatalf("assignment commands with publisher on receipt only: %d", got)
 	}
 }
+
+// Arrange an offer for only one of a limited
+// Operator's two visible Macs. Show the item once with a count of one, refuse
+// a mixed selection before any install, allow installing on the offered Mac,
+// and refuse a retry once the offer is withdrawn.
+func TestScopedOperatorPackageOfferCountMixedSelectionAndWithdrawal(t *testing.T) {
+	t.Parallel()
+	f, _ := newHostedFixture(t)
+	offeredMac := f.mac(t, 8191)
+	unofferedMac := f.mac(t, 8191)
+	offeredGroup := f.group(t, offeredMac)
+	unofferedGroup := f.group(t, unofferedMac)
+
+	// Overlapping group also containing offeredMac must never duplicate the item or Mac.
+	overlapGroup := f.group(t, offeredMac)
+
+	limitedOp := session(f.ctx, t, f.h, "operator")
+	f.limitUserToGroups(t, limitedOp.UserID, offeredGroup, unofferedGroup, overlapGroup)
+
+	offer1, _, err := f.service.SetSelfServiceOffer(f.ctx, f.owner, f.item, pkgcatalogue.OfferInput{
+		GroupID:       offeredGroup.String(),
+		VersionPolicy: pkgcatalogue.PolicyFixed,
+		RevisionID:    f.first.ID,
+		Approval:      pkgcatalogue.ApprovalRequired,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	offer2, _, err := f.service.SetSelfServiceOffer(f.ctx, f.owner, f.item, pkgcatalogue.OfferInput{
+		GroupID:       overlapGroup.String(),
+		VersionPolicy: pkgcatalogue.PolicyFixed,
+		RevisionID:    f.first.ID,
+		Approval:      pkgcatalogue.ApprovalRequired,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Show it once with an eligible Mac count of one.
+	cat, err := f.service.ReadCatalogue(f.ctx, limitedOp)
+	if err != nil {
+		t.Fatalf("limited operator ReadCatalogue: %v", err)
+	}
+	if len(cat.Items) != 1 || cat.Items[0].ID != f.item.String() {
+		t.Fatalf("limited operator catalogue items = %+v, want [%s] once", cat.Items, f.item)
+	}
+	eligible, err := f.service.EligibleEnrolments(f.ctx, limitedOp, f.item)
+	if err != nil {
+		t.Fatalf("limited operator EligibleEnrolments: %v", err)
+	}
+	if len(eligible) != 1 || eligible[0] != offeredMac {
+		t.Fatalf("limited operator eligible Macs = %v, want [%s] (count 1)", eligible, offeredMac)
+	}
+
+	// Refuse a mixed selection (offered + unoffered visible Mac) before any install.
+	if _, err := f.service.InstallOnMacs(f.ctx, limitedOp, []uuid.UUID{offeredMac, unofferedMac}, f.item, uuid.MustParse(f.first.ID), "mixed-selection-key"); !errors.Is(err, pkgcatalogue.ErrForbidden) {
+		t.Fatalf("mixed selection InstallOnMacs err = %v, want ErrForbidden", err)
+	}
+	if got := f.count(t, `SELECT count(*) FROM mdm_enterprise_application_deliveries`); got != 0 {
+		t.Fatalf("mixed selection queued %d deliveries, want 0", got)
+	}
+
+	// Offered Mac alone succeeds; duplicate IDs from overlapping groups queue once.
+	deliveries, err := f.service.InstallOnMacs(f.ctx, limitedOp, []uuid.UUID{offeredMac, offeredMac}, f.item, uuid.MustParse(f.first.ID), "offered-dedup-key")
+	if err != nil {
+		t.Fatalf("offered Mac InstallOnMacs: %v", err)
+	}
+	if len(deliveries) != 1 {
+		t.Fatalf("deduplicated offered Mac queued %d deliveries, want 1", len(deliveries))
+	}
+
+	// Withdraw both offers before retry and expect refusal with nothing queued.
+	for _, id := range []string{offer1.ID, offer2.ID} {
+		if _, err := f.service.WithdrawSelfServiceOffer(f.ctx, f.owner, f.item, uuid.MustParse(id)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := f.service.InstallOnMac(f.ctx, limitedOp, offeredMac, f.item, uuid.MustParse(f.first.ID), "offered-dedup-key"); !errors.Is(err, pkgcatalogue.ErrNotFound) {
+		t.Fatalf("receipt replay after withdrawal = %v, want ErrNotFound", err)
+	}
+	if _, err := f.service.InstallOnMac(f.ctx, limitedOp, offeredMac, f.item, uuid.MustParse(f.first.ID), "retry-after-withdraw"); !errors.Is(err, pkgcatalogue.ErrNotFound) {
+		t.Fatalf("retry after offer withdrawal err = %v, want ErrNotFound", err)
+	}
+	if got := f.count(t, `SELECT count(*) FROM mdm_enterprise_application_deliveries`); got != 1 {
+		t.Fatalf("after refused retry deliveries = %d, want 1", got)
+	}
+}

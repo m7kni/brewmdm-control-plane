@@ -17,6 +17,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
+	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -135,6 +136,13 @@ func (key *replayKey) replay(ctx context.Context, tx pgx.Tx, session auth.Sessio
 	}
 	if err != nil {
 		return false, err
+	}
+	// Catalogue replays must pin published membership before locking the
+	// requester, in the same order as the original selection.
+	if capability == authz.OperationsCreate {
+		if err := secrettarget.LockGroupDelivery(ctx, tx); err != nil {
+			return false, err
+		}
 	}
 	if err := requireCreateAuthority(ctx, tx, session, capability); err != nil {
 		return false, err

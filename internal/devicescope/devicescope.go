@@ -118,6 +118,7 @@ var scopedLists = map[string]bool{
 	"GET /api/v1/mdm/profile-editors/pppc/schema":                                                true,
 	"GET /api/v1/mdm/profile-editors/pppc/{documentId}":                                          true,
 	"GET /api/v1/mdm/profile-editors/sysext/schema":                                              true,
+	"GET /api/v1/mdm/package-catalogue":                                                          true,
 	"GET /api/v1/mdm/profile-editors/sysext/{documentId}":                                        true,
 	"GET /api/v1/mdm/profiles/revisions/{profileId}/mobileconfig":                                true,
 	"GET /api/v1/mdm/profile-editors/pppc/{documentId}/revisions/{revisionId}/mobileconfig":      true,
@@ -129,22 +130,26 @@ var scopedLists = map[string]bool{
 	"GET /api/v1/operation-schedules":                                                            true,
 }
 
-// scopedStoredTargetRoutes resolve a stored operation, campaign, schedule or
-// approved script to its targets inside the service transaction. Reads return
-// only permitted results (404 when no target or approved revision is
-// permitted); mutations require every affected device before changing the
-// parent object.
+// scopedStoredTargetRoutes resolve stored operations, campaigns, schedules,
+// approved scripts and package catalogue work inside the service transaction.
+// Reads expose only permitted results. Mutations require every affected device.
 var scopedStoredTargetRoutes = map[string]bool{
-	"GET /api/v1/scripts/{scriptId}":                                     true,
-	"GET /api/v1/scripts/{scriptId}/runs":                                true,
-	"GET /api/v1/operations/{operationId}":                               true,
-	"POST /api/v1/operations/{operationId}/cancel":                       true,
-	"GET /api/v1/operation-campaigns/{campaignId}":                       true,
-	"POST /api/v1/operation-campaigns/{campaignId}/cancel":               true,
-	"POST /api/v1/operation-campaigns/{campaignId}/promote":              true,
-	"GET /api/v1/operation-schedules/{scheduleId}":                       true,
-	"POST /api/v1/operation-schedules/{scheduleId}/cancel":               true,
-	"POST /api/v1/operation-schedules/{scheduleId}/maintenance-override": true,
+	"GET /api/v1/scripts/{scriptId}":                                                true,
+	"GET /api/v1/scripts/{scriptId}/runs":                                           true,
+	"GET /api/v1/operations/{operationId}":                                          true,
+	"POST /api/v1/operations/{operationId}/cancel":                                  true,
+	"GET /api/v1/operation-campaigns/{campaignId}":                                  true,
+	"POST /api/v1/operation-campaigns/{campaignId}/cancel":                          true,
+	"POST /api/v1/operation-campaigns/{campaignId}/promote":                         true,
+	"GET /api/v1/operation-schedules/{scheduleId}":                                  true,
+	"POST /api/v1/operation-schedules/{scheduleId}/cancel":                          true,
+	"POST /api/v1/operation-schedules/{scheduleId}/maintenance-override":            true,
+	"GET /api/v1/mdm/package-catalogue/items/{itemId}":                              true,
+	"GET /api/v1/mdm/package-catalogue/items/{itemId}/assignment-status":            true,
+	"POST /api/v1/mdm/package-catalogue/items/{itemId}/delivery-retries":            true,
+	"POST /api/v1/mdm/package-catalogue/items/{itemId}/script-steps/{stepId}/retry": true,
+	"GET /api/v1/mdm/package-catalogue/items/{itemId}/mac-requests":                 true,
+	"GET /api/v1/mdm/package-catalogue/items/{itemId}/script-steps/{stepId}/output": true,
 }
 
 // scopedGroupReads are read-only group summary routes keyed by {groupId}.

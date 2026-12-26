@@ -385,3 +385,48 @@ func TestStoredOperationCampaignAndScheduleRoutesNarrowToService(t *testing.T) {
 		})
 	}
 }
+
+func TestScopedPackageCatalogueRoutesNarrowAndFleetEditsRefuse(t *testing.T) {
+	for _, routeKey := range []string{
+		"GET /api/v1/mdm/package-catalogue",
+		"GET /api/v1/mdm/package-catalogue/items/{itemId}",
+		"GET /api/v1/mdm/package-catalogue/items/{itemId}/assignment-status",
+		"POST /api/v1/mdm/package-catalogue/items/{itemId}/delivery-retries",
+		"POST /api/v1/mdm/package-catalogue/items/{itemId}/script-steps/{stepId}/retry",
+		"GET /api/v1/mdm/package-catalogue/items/{itemId}/mac-requests",
+		"GET /api/v1/mdm/package-catalogue/items/{itemId}/script-steps/{stepId}/output",
+	} {
+		t.Run("narrow "+routeKey, func(t *testing.T) {
+			plan := PlanRoute(Route{Key: routeKey, Governed: true})
+			if plan.Outcome != Narrow {
+				t.Fatalf("PlanRoute(%s) = %+v, want Narrow", routeKey, plan)
+			}
+			if got := Decide(plan, Verdict{Restricted: true, Admitted: false}); got != Narrow {
+				t.Fatalf("scoped Decide(%s) = %d, want Narrow", routeKey, got)
+			}
+			if got := Decide(plan, Verdict{Restricted: true, Forbidden: true}); got != Refuse {
+				t.Fatalf("forbidden Decide(%s) = %d, want Refuse", routeKey, got)
+			}
+			if got := Decide(plan, Verdict{Restricted: false}); got != Pass {
+				t.Fatalf("unscoped Decide(%s) = %d, want Pass", routeKey, got)
+			}
+		})
+	}
+	for _, routeKey := range []string{
+		"POST /api/v1/mdm/package-catalogue/items",
+		"POST /api/v1/mdm/package-catalogue/items/{itemId}/assignments",
+		"POST /api/v1/mdm/package-catalogue/items/{itemId}/assignments/{assignmentId}/withdrawal",
+		"POST /api/v1/mdm/package-catalogue/items/{itemId}/self-service-offers",
+		"POST /api/v1/mdm/package-catalogue/items/{itemId}/self-service-offers/{offerId}/withdrawal",
+		"POST /api/v1/mdm/package-catalogue/items/{itemId}/rename",
+		"POST /api/v1/mdm/package-catalogue/items/{itemId}/reconciliation",
+		"GET /api/v1/mdm/package-catalogue/items/{itemId}/assignments",
+	} {
+		t.Run("fleet "+routeKey, func(t *testing.T) {
+			plan := PlanRoute(Route{Key: routeKey, Governed: true})
+			if plan.Outcome != Refuse {
+				t.Fatalf("PlanRoute(%s) = %+v, want Refuse", routeKey, plan)
+			}
+		})
+	}
+}

@@ -227,6 +227,8 @@ export function CatalogueAssignmentsSection({
   catalogueItems: itemChoices,
   catalogueItemsComplete: itemChoicesComplete = false,
   canAssign,
+  canRetry = canAssign,
+  scoped = false,
   canReadScriptOutput = false,
   itemRetired = false,
   waitingForPromotion = false,
@@ -241,6 +243,8 @@ export function CatalogueAssignmentsSection({
   readonly catalogueItems?: readonly CatalogueItem[]
   readonly catalogueItemsComplete?: boolean
   readonly canAssign: boolean
+  readonly canRetry?: boolean
+  readonly scoped?: boolean
   readonly canReadScriptOutput?: boolean
   readonly itemRetired?: boolean
   readonly waitingForPromotion?: boolean
@@ -275,7 +279,9 @@ export function CatalogueAssignmentsSection({
     if (!active.current) return
     const snapshot = ++latestRead.current
     const [list, read] = await Promise.allSettled([
-      api.readAssignments(itemId),
+      scoped
+        ? Promise.resolve({ items: [], truncated: false })
+        : api.readAssignments(itemId),
       api.readStatus(itemId),
     ])
     // An operator refresh can finish after the read following a mutation.
@@ -290,7 +296,7 @@ export function CatalogueAssignmentsSection({
         ? { kind: 'ready', value: read.value, snapshot }
         : { kind: 'failed' },
     )
-  }, [api, itemId])
+  }, [api, itemId, scoped])
   useEffect(() => {
     active.current = true
     void Promise.resolve().then(() => load())
@@ -327,6 +333,7 @@ export function CatalogueAssignmentsSection({
   const waitingAssignment = (row: CatalogueAssignment) =>
     row.versionPolicy === 'follow-approved' && waitingForPromotion
   const canQueue = canAssign && !itemRetired
+  const canRetryMac = canRetry && !itemRetired
   // Like the server's policy check, ownership follows the app bundle, not
   // the installer identity required for reviewed release downloads.
   const reviewedTitle = curatedTitles.find(
@@ -483,139 +490,147 @@ export function CatalogueAssignmentsSection({
   }
   return (
     <section aria-label={`Assignments of ${itemName}`}>
-      <h3>Assignments</h3>
-      {assignments.kind === 'loading' ? (
-        <DataLoadingState label="Loading assignments" rows={2} />
-      ) : assignments.kind === 'failed' ? (
-        <DataErrorState
-          subject="assignments"
-          unchanged="Nothing is shown until they load."
-          action={
-            <Button variant="secondary" onClick={() => void load()}>
-              Retry the assignments
-            </Button>
-          }
-        />
-      ) : (
-        <Table
-          caption={`Assignments of ${itemName}`}
-          rows={assignments.value.items}
-          rowKey={(row) => row.id}
-          empty="Not assigned to any Mac or group."
-          layout="cards"
-          columns={[
-            {
-              key: 'targetKind',
-              header: 'Target',
-              primary: true,
-              render: (row: CatalogueAssignment) => (
-                <>
-                  {row.targetKind === 'group' ? (
+      {!scoped && (
+        <>
+          <h3>Assignments</h3>
+          {assignments.kind === 'loading' ? (
+            <DataLoadingState label="Loading assignments" rows={2} />
+          ) : assignments.kind === 'failed' ? (
+            <DataErrorState
+              subject="assignments"
+              unchanged="Nothing is shown until they load."
+              action={
+                <Button variant="secondary" onClick={() => void load()}>
+                  Retry the assignments
+                </Button>
+              }
+            />
+          ) : (
+            <Table
+              caption={`Assignments of ${itemName}`}
+              rows={assignments.value.items}
+              rowKey={(row) => row.id}
+              empty="Not assigned to any Mac or group."
+              layout="cards"
+              columns={[
+                {
+                  key: 'targetKind',
+                  header: 'Target',
+                  primary: true,
+                  render: (row: CatalogueAssignment) => (
                     <>
-                      Group{' '}
-                      <Link to={groupDetailPath(row.targetId)}>
-                        {groupNames.get(row.targetId) ?? row.targetId}
-                      </Link>
+                      {row.targetKind === 'group' ? (
+                        <>
+                          Group{' '}
+                          <Link to={groupDetailPath(row.targetId)}>
+                            {groupNames.get(row.targetId) ?? row.targetId}
+                          </Link>
+                        </>
+                      ) : (
+                        <Link
+                          to={consoleHref('mdm-enrolment-detail', {
+                            enrolmentId: row.targetId,
+                          })}
+                        >
+                          Enrolment
+                        </Link>
+                      )}{' '}
+                      <IdentifierCopy
+                        value={row.targetId}
+                        label={
+                          row.targetKind === 'group'
+                            ? 'group ID'
+                            : 'enrolment ID'
+                        }
+                      />
                     </>
-                  ) : (
-                    <Link
-                      to={consoleHref('mdm-enrolment-detail', {
-                        enrolmentId: row.targetId,
-                      })}
-                    >
-                      Enrolment
-                    </Link>
-                  )}{' '}
-                  <IdentifierCopy
-                    value={row.targetId}
-                    label={
-                      row.targetKind === 'group' ? 'group ID' : 'enrolment ID'
-                    }
-                  />
-                </>
-              ),
-            },
-            {
-              key: 'versionPolicy',
-              header: 'Version',
-              render: describePolicy,
-            },
-            {
-              key: 'prerequisiteItemId',
-              header: 'Prerequisites',
-              render: (row: CatalogueAssignment) =>
-                [
-                  row.prerequisiteItemId === undefined
-                    ? null
-                    : `${appName(row.prerequisiteItemId)} installed`,
-                  row.minimumOsVersion === undefined
-                    ? null
-                    : `macOS ${row.minimumOsVersion} or later`,
-                ]
-                  .filter(Boolean)
-                  .join('; ') || 'None',
-            },
-            {
-              key: 'createdAt',
-              header: 'Assigned',
-              render: (row: CatalogueAssignment) => (
-                <Timestamp value={{ kind: 'rfc3339', value: row.createdAt }} />
-              ),
-            },
-            {
-              key: 'id',
-              header: 'State',
-              render: (row: CatalogueAssignment) =>
-                row.withdrawnAt !== null ? (
-                  <>
-                    Withdrawn{' '}
+                  ),
+                },
+                {
+                  key: 'versionPolicy',
+                  header: 'Version',
+                  render: describePolicy,
+                },
+                {
+                  key: 'prerequisiteItemId',
+                  header: 'Prerequisites',
+                  render: (row: CatalogueAssignment) =>
+                    [
+                      row.prerequisiteItemId === undefined
+                        ? null
+                        : `${appName(row.prerequisiteItemId)} installed`,
+                      row.minimumOsVersion === undefined
+                        ? null
+                        : `macOS ${row.minimumOsVersion} or later`,
+                    ]
+                      .filter(Boolean)
+                      .join('; ') || 'None',
+                },
+                {
+                  key: 'createdAt',
+                  header: 'Assigned',
+                  render: (row: CatalogueAssignment) => (
                     <Timestamp
-                      value={{ kind: 'rfc3339', value: row.withdrawnAt }}
+                      value={{ kind: 'rfc3339', value: row.createdAt }}
                     />
-                  </>
-                ) : (
-                  <>
-                    {disabledAssignment(row) ? (
-                      <Badge tone="neutral">Disabled by retirement</Badge>
-                    ) : waitingAssignment(row) ? (
-                      <Badge tone="neutral">Waiting for promotion</Badge>
-                    ) : !canAssign ? (
-                      'Live'
-                    ) : null}
-                    {canQueue &&
-                    deliveryAvailable &&
-                    !disabledAssignment(row) &&
-                    !waitingAssignment(row) ? (
-                      <Button
-                        variant="secondary"
-                        disabled={busy}
-                        onClick={() => retryAssignment(row.id)}
-                      >
-                        Retry failed
-                        <span className="sr-only">
-                          {' '}
-                          deliveries for {targetName(row)}
-                        </span>
-                      </Button>
-                    ) : null}
-                    <AssignmentWithdrawal
-                      assignment={row}
-                      target={targetName(row)}
-                      canAssign={canAssign}
-                      busy={busy}
-                      onWithdraw={() => setWithdrawing(row)}
-                      onSuspended={load}
-                    />
-                  </>
-                ),
-            },
-          ]}
-        />
+                  ),
+                },
+                {
+                  key: 'id',
+                  header: 'State',
+                  render: (row: CatalogueAssignment) =>
+                    row.withdrawnAt !== null ? (
+                      <>
+                        Withdrawn{' '}
+                        <Timestamp
+                          value={{ kind: 'rfc3339', value: row.withdrawnAt }}
+                        />
+                      </>
+                    ) : (
+                      <>
+                        {disabledAssignment(row) ? (
+                          <Badge tone="neutral">Disabled by retirement</Badge>
+                        ) : waitingAssignment(row) ? (
+                          <Badge tone="neutral">Waiting for promotion</Badge>
+                        ) : !canAssign ? (
+                          'Live'
+                        ) : null}
+                        {canQueue &&
+                        deliveryAvailable &&
+                        !disabledAssignment(row) &&
+                        !waitingAssignment(row) ? (
+                          <Button
+                            variant="secondary"
+                            disabled={busy}
+                            onClick={() => retryAssignment(row.id)}
+                          >
+                            Retry failed
+                            <span className="sr-only">
+                              {' '}
+                              deliveries for {targetName(row)}
+                            </span>
+                          </Button>
+                        ) : null}
+                        <AssignmentWithdrawal
+                          assignment={row}
+                          target={targetName(row)}
+                          canAssign={canAssign}
+                          busy={busy}
+                          onWithdraw={() => setWithdrawing(row)}
+                          onSuspended={load}
+                        />
+                      </>
+                    ),
+                },
+              ]}
+            />
+          )}
+        </>
       )}
       {message === null ? null : (
         <AccessMessage failed={message.failed}>{message.text}</AccessMessage>
       )}
-      {canQueue ? (
+      {canQueue && !scoped ? (
         <form
           aria-label={`Assign ${itemName}`}
           onSubmit={(event) => {
@@ -1005,7 +1020,7 @@ export function CatalogueAssignmentsSection({
                         <ScriptStepsCell
                           steps={row.scripts ?? []}
                           enrolmentId={row.enrolmentId}
-                          canRetry={canQueue && deliveryAvailable}
+                          canRetry={canRetryMac && deliveryAvailable}
                           busy={busy}
                           onRetry={(step) => retryScript(step.id)}
                           readOutput={
@@ -1066,7 +1081,7 @@ export function CatalogueAssignmentsSection({
                           />
                         </div>
                       )}
-                      {canQueue &&
+                      {canRetryMac &&
                       deliveryAvailable &&
                       row.retryable &&
                       !retiredRevision(attempt.revisionId) ? (

@@ -1255,11 +1255,14 @@ test('scoped auditor uses reports, exports, vulnerabilities and conformance whil
     route.fulfill({ json: { items: [] } }),
   )
 
-  // Start from navigation and verify fleet-wide sections (Settings, Library, Audit log) stay absent.
+  // Library opens the scoped catalogue, never the fleet configuration page.
   await page.goto('/devices')
   const nav = page.getByRole('navigation').first()
   await expect(nav).not.toContainText('Settings')
-  await expect(nav).not.toContainText('Library')
+  await expect(page.locator('a[href="/library"]')).toHaveCount(0)
+  await expect(
+    page.getByRole('link', { name: 'Library', exact: true }),
+  ).toHaveAttribute('href', '/library/signed-packages')
 
   // The auditor can read operations, so Activity opens there first.
   await page.route(
@@ -1746,6 +1749,189 @@ test('scoped operator sees only permitted operation results and hidden targets s
   await expect(page.locator(`a[href*="${visibleEndpointId}"]`)).toHaveCount(0)
 })
 
+test('scoped operator reaches signed packages and sees assigned Macs without fleet controls', async ({
+  page,
+}) => {
+  const visibleItemId = '66666666-6666-4666-8666-666666666661'
+  const fleetReads = []
+  page.on('request', (request) => {
+    const path = new URL(request.url()).pathname
+    if (
+      path.startsWith(
+        `/api/v1/mdm/package-catalogue/items/${visibleItemId}/`,
+      ) &&
+      /\/(assignments|self-service-offers)$/u.test(path)
+    )
+      fleetReads.push(path)
+  })
+  const revisionId = '66666666-6666-4666-8666-666666666663'
+  const visibleMacId = '66666666-6666-4666-8666-666666666664'
+
+  await page.route('**/api/v1/session', (route) =>
+    route.fulfill({
+      headers: {
+        'Set-Cookie':
+          '__Host-brewmdm-csrf=synthetic; Path=/; Secure; SameSite=Strict',
+      },
+      json: {
+        authenticated: true,
+        userId: '33333333-3333-4333-8333-333333333333',
+        displayName: 'Scoped operator',
+        role: 'operator',
+        ownerAuthority: false,
+        deviceGroupScoped: true,
+        scope: 'general',
+        capabilities: roles.operator,
+        idleExpiresAt: '2099-12-10T12:00:00Z',
+        absoluteExpiresAt: '2099-12-10T12:00:00Z',
+      },
+    }),
+  )
+  const visibleItem = {
+    id: visibleItemId,
+    displayName: 'Offered Studio',
+    installerIdentifier: 'com.example.offered.pkg',
+    publisherTeamId: 'EXAMPLE001',
+    targetBundleIdentifier: 'com.example.offered',
+    targetVersionField: 'CFBundleShortVersionString',
+    activeRevision: {
+      id: revisionId,
+      number: 1,
+      targetVersion: '1.2.3',
+      packageSha256: 'a'.repeat(64),
+      minimumMacOS: null,
+      minimumMacOSSource: null,
+    },
+    createdAt: at,
+    retiredAt: null,
+    deliveryRoute: 'command',
+    patcherLabel: null,
+  }
+  await page.route('**/api/v1/mdm/package-catalogue', (route) =>
+    route.fulfill({
+      json: {
+        admission: {
+          state: 'available',
+          publisherTeams: ['EXAMPLE001'],
+          maxPackageBytes: 1048576,
+        },
+        items: [visibleItem],
+        truncated: false,
+        curatedTitles: [],
+      },
+    }),
+  )
+  await page.route(
+    `**/api/v1/mdm/package-catalogue/items/${visibleItemId}`,
+    (route) =>
+      route.fulfill({
+        json: {
+          item: visibleItem,
+          revisions: [
+            {
+              id: revisionId,
+              itemId: visibleItemId,
+              number: 1,
+              packageSha256: 'a'.repeat(64),
+              packageSize: 1024,
+              installerVersion: '1.2.3',
+              minimumMacOS: null,
+              minimumMacOSSource: null,
+              targetVersion: '1.2.3',
+              signer: {
+                teamId: 'EXAMPLE001',
+                commonName: 'Developer ID Installer: Example',
+                leafSha256: 'b'.repeat(64),
+              },
+              verification: {
+                tocChecksum: 'sha256',
+                policyVersion: '1',
+                verifierVersion: '1',
+                verifiedAt: at,
+                revocation: 'not-checked',
+                signingTime: 'not-asserted',
+              },
+              admittedAt: at,
+              admittedByUserId: '33333333-3333-4333-8333-333333333331',
+              approval: {
+                at,
+                byUserId: '33333333-3333-4333-8333-333333333331',
+              },
+              active: true,
+              retiredAt: null,
+              sourceUrl: null,
+            },
+          ],
+          nextRevisionsBefore: null,
+          promotions: [],
+          promotionsTruncated: false,
+        },
+      }),
+  )
+  await page.route(
+    `**/api/v1/mdm/package-catalogue/items/${visibleItemId}/assignment-status`,
+    (route) =>
+      route.fulfill({
+        json: {
+          itemId: visibleItemId,
+          delivery: 'available',
+          targets: [
+            {
+              enrolmentId: visibleMacId,
+              assignmentIds: ['66666666-6666-4666-8666-666666666662'],
+              desired: {
+                revisionId,
+                revisionNumber: 1,
+                targetVersion: '1.2.3',
+              },
+              state: 'verified',
+              verifiedBy: 'inventory',
+              ineligibleReason: null,
+              observation: {
+                state: 'reported',
+                version: '1.2.3',
+                observedAt: at,
+              },
+              latestAttempt: null,
+              desiredAttempts: 0,
+              retryable: false,
+            },
+          ],
+          nextAfter: null,
+        },
+      }),
+  )
+
+  await page.goto('/devices')
+  await page.getByRole('link', { name: 'Library' }).click()
+  await expect(page).toHaveURL(/\/library\/signed-packages$/u)
+  await expect(
+    page.getByRole('button', { name: 'Offered Studio' }),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('button', { name: 'Add a catalogue item' }),
+  ).toHaveCount(0)
+  await expect(page.locator('body')).not.toContainText('Hidden Package')
+
+  await page.getByRole('button', { name: 'Offered Studio' }).click()
+  await expect(page.locator('body')).toContainText(visibleMacId)
+  await expect(page.getByRole('button', { name: 'Rename item' })).toHaveCount(0)
+  await expect(
+    page.getByRole('button', { name: 'Refresh assignments' }),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('form', { name: 'Assign Offered Studio' }),
+  ).toHaveCount(0)
+  await expect(
+    page.getByRole('button', { name: 'Assign', exact: true }),
+  ).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Reconcile now' })).toHaveCount(
+    0,
+  )
+
+  expect(fleetReads).toEqual([])
+})
+
 test('scoped office operator opens Library > Scripts, sees approved revision without body or lab group, and runs on office Mac', async ({
   page,
 }) => {
@@ -1881,6 +2067,11 @@ test('scoped office operator opens Library > Scripts, sees approved revision wit
 
   await page.goto('/devices')
   await page.getByRole('link', { name: 'Library' }).click()
+  await expect(page).toHaveURL(/\/library\/signed-packages$/u)
+  await page
+    .getByRole('navigation', { name: 'Library navigation' })
+    .getByRole('link', { name: 'Scripts', exact: true })
+    .click()
   await expect(page).toHaveURL(/\/library\/scripts$/u)
   await expect(page.locator('body')).toContainText('Check Disk Space')
   await expect(page.locator('body')).not.toContainText('Secret Lab Group')

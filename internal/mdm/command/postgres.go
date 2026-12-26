@@ -920,7 +920,19 @@ selectNext:
 		}
 		// Every send needs current access, including Idle repeats
 		// and retries after NotNow. Closing frees the in-flight slot.
-		if !access.allowed() {
+		accessAllowed := access.allowed()
+		if accessAllowed && next.RequestType == "InstallEnterpriseApplication" && next.Attempts == 0 && access.restricted && access.person != nil {
+			result, err := packageHandoff(ctx, tx, enrolmentID, fromPGUUID(next.CommandID), access.person.User, next.ExpiresAt.Time, now)
+			if err != nil {
+				return Reply{}, err
+			}
+			if result == auth.Defer {
+				held = append(held, fromPGUUID(next.QueueID))
+				continue
+			}
+			accessAllowed = result == auth.Allow
+		}
+		if !accessAllowed {
 			id := fromPGUUID(next.QueueID)
 			if _, err := tx.Exec(ctx, `UPDATE mdm_enrolment_queue SET state='cancelled',closed_reason='requester-ended',updated_at=$2 WHERE id=$1`, id, now); err != nil {
 				return Reply{}, err

@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/appinstall"
@@ -168,6 +169,31 @@ type assignedEnrolment struct {
 func coveredPage(ctx context.Context, tx pgx.Tx, item, after uuid.UUID, limit int) ([]assignedEnrolment, bool, error) {
 	rows, err := tx.Query(ctx, coveredSQL+` SELECT enrolment_id, array_agg(assignment_id ORDER BY assignment_id) FROM covered
  WHERE enrolment_id > $2 GROUP BY enrolment_id ORDER BY enrolment_id LIMIT $3`, item, after, limit+1)
+	if err != nil {
+		return nil, false, err
+	}
+	page, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (assignedEnrolment, error) {
+		var out assignedEnrolment
+		return out, row.Scan(&out.enrolment, &out.assignments)
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	if len(page) > limit {
+		return page[:limit], true, nil
+	}
+	return page, false, nil
+}
+
+func coveredPageScoped(ctx context.Context, tx pgx.Tx, sc catalogueScope, item, after uuid.UUID, limit int) ([]assignedEnrolment, bool, error) {
+	rows, err := tx.Query(ctx, `WITH `+visibleEnrolmentsCTE("$4", "$5", "$6")+`, live AS (
+  SELECT id, enrolment_id, group_id FROM mdm_package_catalogue_assignments WHERE item_id = $1 AND withdrawn_at IS NULL
+)`+coveredTail+` SELECT covered.enrolment_id, array_agg(covered.assignment_id ORDER BY covered.assignment_id)
+ FROM covered
+ JOIN visible_enrolments ve ON ve.enrolment_id = covered.enrolment_id
+ WHERE covered.enrolment_id > $2
+ GROUP BY covered.enrolment_id ORDER BY covered.enrolment_id LIMIT $3`,
+		item, after, limit+1, sc.actor.Principal.UserID, sc.qualified, sc.tokenGroupsArg())
 	if err != nil {
 		return nil, false, err
 	}
@@ -884,15 +910,30 @@ func (s *Service) ReadAssignmentStatus(ctx context.Context, session auth.Session
 	}
 	out := AssignmentStatus{ItemID: itemID.String(), Delivery: s.deliveryState(), Targets: []TargetStatus{}}
 	err = storepkg.WithTx(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-		now, err := who.requireRead(ctx, tx)
+		now, sc, err := who.resolveScope(ctx, tx, session, opCatalogueStatus, authz.FleetRead, auth.LockNone)
 		if err != nil {
 			return err
+		}
+		if sc.restricted {
+			visible, err := itemVisibleToScope(ctx, tx, sc, itemID)
+			if err != nil {
+				return err
+			}
+			if !visible {
+				return ErrNotFound
+			}
 		}
 		item, err := loadCatalogueItem(ctx, tx, itemID, false)
 		if err != nil {
 			return err
 		}
-		page, more, err := coveredPage(ctx, tx, itemID, cursor, limits.ReconcileEnrolments)
+		var page []assignedEnrolment
+		var more bool
+		if sc.restricted {
+			page, more, err = coveredPageScoped(ctx, tx, sc, itemID, cursor, limits.ReconcileEnrolments)
+		} else {
+			page, more, err = coveredPage(ctx, tx, itemID, cursor, limits.ReconcileEnrolments)
+		}
 		if err != nil {
 			return err
 		}

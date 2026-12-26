@@ -129,6 +129,19 @@ different group. List, detail, history and direct links omit drafts, script
 bodies, unrelated assignments, unrelated group names and other devices' output.
 Scheduled script runs and automatic retries stay tied to their assigned groups.
 
+In **Signed packages**, Owners, Admins and fleet-wide Operators can install any
+approved catalogue package on a Mac without a standing assignment or offer. A
+group-limited person sees only approved packages assigned or offered to at least
+one visible Mac, with device counts, delivery results and request history
+filtered to their scope and deduplicated across overlapping groups. Each install,
+retry and package script output request checks the live assignment or offer for
+every selected Mac; a mixed selection changes nothing, and pending requests
+close with `offer-ended` if the offer or assignment ends before release.
+Catalogue edits, new assignments and new offers remain fleet-wide, exact
+package-step script approval stays separate from manual script approval, and any
+Homebrew install that adds or changes a tap still requires fleet-wide
+`software.manage`.
+
 For a group-limited API caller, `GET /api/v1/custom-attributes` requires the
 sole query parameter `deviceId` with a canonical device UUID. The unfiltered
 collection remains fleet-wide.

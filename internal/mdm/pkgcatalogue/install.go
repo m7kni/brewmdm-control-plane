@@ -2,12 +2,18 @@ package pkgcatalogue
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"slices"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
+	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/appinstall"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 )
@@ -17,11 +23,49 @@ import (
 // item's scripts run around it as they do for an assignment. With a pre-install
 // script the answer says that the package waits, and the package goes later under
 // the same id.
+//
+// Fleet-wide Owners, Admins and fleet-wide Operators require only approval and
+// install rights. Limited callers additionally require a live approved
+// assignment or self-service offer covering enrolment for the resolved revision.
 func (s *Service) InstallOnMac(ctx context.Context, session auth.Session, enrolment, item, revision uuid.UUID, key string) (appinstall.Delivery, error) {
 	if !s.deliveryEnabled() {
 		return appinstall.Delivery{}, ErrDeliveryUnavailable
 	}
-	return s.apps.CreateCatalogueSelection(ctx, session, enrolment, item, revision, key, func(tx pgx.Tx) (appinstall.CatalogueSelection, error) {
+	var delivery appinstall.Delivery
+	err := storepkg.WithTx(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		var err error
+		delivery, err = s.installOnMacTx(ctx, tx, session, enrolment, item, revision, key)
+		return err
+	})
+	if err != nil {
+		return appinstall.Delivery{}, err
+	}
+	return delivery, nil
+}
+
+func (s *Service) installOnMacTx(ctx context.Context, tx pgx.Tx, session auth.Session, enrolment, item, revision uuid.UUID, key string) (appinstall.Delivery, error) {
+	if _, _, hasOp := auth.OperationFromContext(ctx); !hasOp && enrolment != uuid.Nil {
+		ctx = auth.WithOperation(ctx, opCatalogueInstall, devicescope.Target{Kind: devicescope.TargetEnrolment, ID: enrolment})
+	}
+	authorize := func(selectedRevision uuid.UUID) error {
+		now, err := storepkg.DatabaseNow(ctx, tx)
+		if err != nil {
+			return err
+		}
+		resolvedActor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.OperationsCreate, auth.LockUpdate)
+		if errors.Is(err, auth.ErrSessionUnavailable) {
+			return ErrForbidden
+		}
+		if err != nil {
+			return err
+		}
+		return authorizeInstallForActor(ctx, tx, resolvedActor, item, selectedRevision, enrolment)
+	}
+	return s.apps.CreateCatalogueSelectionTx(ctx, tx, session, enrolment, item, revision, key, authorize, func() (appinstall.CatalogueSelection, error) {
+		now, err := storepkg.DatabaseNow(ctx, tx)
+		if err != nil {
+			return appinstall.CatalogueSelection{}, err
+		}
 		input, resolved, generation, err := s.resolveInstall(ctx, tx, enrolment, item, revision)
 		if err != nil {
 			return appinstall.CatalogueSelection{}, err
@@ -30,10 +74,6 @@ func (s *Service) InstallOnMac(ctx context.Context, session auth.Session, enrolm
 		scripts, err := s.readInstallScripts(ctx, tx, item, enrolment)
 		if err != nil || scripts.device == uuid.Nil {
 			return selected, err
-		}
-		now, err := storepkg.DatabaseNow(ctx, tx)
-		if err != nil {
-			return appinstall.CatalogueSelection{}, err
 		}
 		person, err := browserActor(session)
 		if err != nil {
@@ -58,6 +98,45 @@ func (s *Service) InstallOnMac(ctx context.Context, session auth.Session, enrolm
 		}
 		return selected, nil
 	})
+}
+
+// InstallOnMacs validates a multi-Mac selection atomically before queueing any
+// install. Duplicate enrolments (for example from overlapping groups) are
+// deduplicated so a Mac is never queued twice. If any selected Mac fails scope,
+// offer/assignment coverage or eligibility checks, nothing is queued.
+func (s *Service) InstallOnMacs(ctx context.Context, session auth.Session, enrolments []uuid.UUID, item, revision uuid.UUID, key string) ([]appinstall.Delivery, error) {
+	if !s.deliveryEnabled() {
+		return nil, ErrDeliveryUnavailable
+	}
+	if item == uuid.Nil || len(enrolments) == 0 || slices.Contains(enrolments, uuid.Nil) || !appinstall.ValidIdempotencyKey(key) {
+		return nil, ErrInvalid
+	}
+	unique := uniqueSortedUUIDs(enrolments)
+	out := make([]appinstall.Delivery, 0, len(unique))
+	err := storepkg.WithTx(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		if _, err := mdmboundary.LockTargetMutationScope(ctx, tx, mdmboundary.TargetMutationPlan{EnrolmentIDs: unique}); errors.Is(err, pgx.ErrNoRows) || errors.Is(err, mdmboundary.ErrEnrolmentRetired) {
+			return ErrNotFound
+		} else if err != nil {
+			return err
+		}
+		for _, enrolment := range unique {
+			perKey := key
+			if len(unique) > 1 {
+				sum := sha256.Sum256([]byte("brewmdm.catalogue-batch-install/v1:" + key + ":" + enrolment.String()))
+				perKey = "batch-" + hex.EncodeToString(sum[:16])
+			}
+			delivery, err := s.installOnMacTx(ctx, tx, session, enrolment, item, revision, perKey)
+			if err != nil {
+				return err
+			}
+			out = append(out, delivery)
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (s *Service) resolveInstall(ctx context.Context, tx pgx.Tx, enrolment, item, revision uuid.UUID) (appinstall.Input, uuid.UUID, uuid.UUID, error) {

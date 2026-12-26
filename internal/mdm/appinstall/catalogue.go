@@ -12,7 +12,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
-	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
+	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 )
 
 // OneOffPackageLocator is an internal identity in the immutable delivery, not a
@@ -40,11 +40,11 @@ type CatalogueSelection struct {
 	Sent func(Delivery) error
 }
 
-// CreateCatalogueSelection publishes a one-off selection using the catalogue
+// CreateCatalogueSelectionTx publishes a one-off selection using the catalogue
 // producer. Replays use the selection rather than the resolved package, so a
 // promotion does not change the outcome of a retry. The resolver returns the
 // exact revision it selected in the delivery transaction.
-func (service *Service) CreateCatalogueSelection(ctx context.Context, session auth.Session, enrolment, item, revision uuid.UUID, idempotencyKey string, resolve func(pgx.Tx) (CatalogueSelection, error)) (Delivery, error) {
+func (service *Service) CreateCatalogueSelectionTx(ctx context.Context, tx pgx.Tx, session auth.Session, enrolment, item, revision uuid.UUID, idempotencyKey string, authorize func(uuid.UUID) error, resolve func() (CatalogueSelection, error)) (Delivery, error) {
 	if service == nil || service.pool == nil || enrolment == uuid.Nil || item == uuid.Nil {
 		return Delivery{}, ErrInvalidDelivery
 	}
@@ -54,9 +54,20 @@ func (service *Service) CreateCatalogueSelection(ctx context.Context, session au
 		return Delivery{}, err
 	}
 	var result Delivery
-	err = storepkg.WithTx(ctx, service.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
-		if replayed, err := key.replay(ctx, tx, session, authz.OperationsCreate, &result, nil); err != nil || replayed {
+	err = func() error {
+		if replayed, err := key.replay(ctx, tx, session, authz.OperationsCreate, &result, nil); err != nil {
 			return err
+		} else if replayed {
+			// An explicit revision is bound by the receipt fingerprint. For a
+			// selection following promotions, recover what was actually accepted.
+			if revision == uuid.Nil {
+				original, err := selectionRevision(ctx, tx, result.ID, item, enrolment)
+				if err != nil {
+					return err
+				}
+				return authorize(original)
+			}
+			return authorize(revision)
 		}
 		scope, err := mdmboundary.LockTargetMutationScope(ctx, tx, mdmboundary.TargetMutationPlan{EnrolmentIDs: []uuid.UUID{enrolment}})
 		if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, mdmboundary.ErrEnrolmentRetired) {
@@ -68,10 +79,18 @@ func (service *Service) CreateCatalogueSelection(ctx context.Context, session au
 		if err != nil {
 			return err
 		}
+		// Keep group membership stable before locking user/session authority
+		// and checking offer/assignment scope in authorize.
+		if err := secrettarget.LockGroupDelivery(ctx, tx); err != nil {
+			return err
+		}
 		if err := requireCreateAuthority(ctx, tx, session, authz.OperationsCreate); err != nil {
 			return err
 		}
-		selected, err := resolve(tx)
+		if err := authorize(revision); err != nil {
+			return err
+		}
+		selected, err := resolve()
 		if err != nil {
 			return err
 		}
@@ -109,11 +128,32 @@ func (service *Service) CreateCatalogueSelection(ctx context.Context, session au
 			return err
 		}
 		return key.store(ctx, tx, result, nil)
-	})
+	}()
 	if err != nil {
 		return Delivery{}, err
 	}
 	return result, nil
+}
+
+// An install waiting for its pre-install script has a Mac request but no
+// delivery yet. A post-install script can leave both records for the same
+// revision. Never fall back to the active revision if the binding is missing.
+func selectionRevision(ctx context.Context, tx pgx.Tx, delivery string, item, enrolment uuid.UUID) (uuid.UUID, error) {
+	rows, err := tx.Query(ctx, `SELECT o.revision_id
+ FROM mdm_package_catalogue_one_off_deliveries o
+ JOIN mdm_enterprise_application_deliveries d ON d.id=o.delivery_id
+ WHERE o.delivery_id=$1 AND o.item_id=$2 AND d.enrolment_id=$3
+ UNION
+ SELECT revision_id FROM mdm_package_catalogue_mac_requests
+ WHERE id=$1 AND item_id=$2 AND enrolment_id=$3 AND kind='install' AND self_service_request_id IS NULL`, delivery, item, enrolment)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	id, err := pgx.CollectExactlyOneRow(rows, pgx.RowTo[uuid.UUID])
+	if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, pgx.ErrTooManyRows) || (err == nil && id == uuid.Nil) {
+		return uuid.Nil, ErrNotFound
+	}
+	return id, err
 }
 
 // heldCommandUUID is the command that a held delivery goes with once it is sent. It
