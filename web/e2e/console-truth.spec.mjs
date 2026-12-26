@@ -1192,7 +1192,7 @@ test('limited operator opens static editor forms and builder types with zero vis
   expect((await descriptor).status()).toBe(200)
 
   await page.goto('/library')
-  await page.getByRole('link', { name: /Shared Firewall/ }).click()
+  await page.getByRole('link', { name: 'Shared Firewall', exact: true }).click()
   await expect(page).toHaveURL(`/library/configuration/profile/${profileId}`)
   await expect(
     page.getByRole('button', { name: 'Save as a new item for my groups' }),

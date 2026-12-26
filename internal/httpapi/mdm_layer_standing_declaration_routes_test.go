@@ -61,6 +61,13 @@ func TestLayerSelectorScopeWithStandingExclusions(t *testing.T) {
 			}
 		})
 	}
+	missing := `{"kind":"all-devices","platform":"ios","excludeGroupIds":["` + uuid.NewString() + `"]}`
+	if res := create(limited, "profile", missing, absent); res.Code != http.StatusForbidden {
+		t.Errorf("limited missing exclusion = %d, want 403 before group lookup", res.Code)
+	}
+	if res := create(fleet, "profile", missing, absent); res.Code != http.StatusConflict {
+		t.Errorf("fleet missing exclusion = %d, want 409", res.Code)
+	}
 	preview := `{"libraryProfileId":"` + uuid.NewString() + `","excludeGroupIds":` + exclusions + `}`
 	if res := sendProfileScopeHTTP(router, limited, http.MethodPost, path+"/mobile-preview", preview); res.Code != http.StatusForbidden {
 		t.Errorf("limited preview = %d, want 403 before profile lookup", res.Code)
