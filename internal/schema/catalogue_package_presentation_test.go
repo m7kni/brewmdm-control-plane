@@ -12,7 +12,7 @@ func TestCataloguePackagePresentationIconLimit(t *testing.T) {
 	h := startEmptyParallel(t)
 	fpApply(ctx, t, h, currentSchemaCached(t))
 	actor := uuid.New()
-	mustExec(ctx, t, h.MigrationPool(), `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, actor)
+	seedSchemaRole(t, h.MigrationPool(), actor, "owner")
 	limit := adminapi.CataloguePresentationLimitsV1().IconPNGBytes
 	app := h.ApplicationPool()
 	mustExec(ctx, t, app, `INSERT INTO catalogue_package_presentation(package_kind,package_identity,icon_png,updated_by_user_id,updated_at)

@@ -14,16 +14,17 @@ import (
 //   - access_decision_shape CHECK accepts audit entries built by the Go
 //     constructors and rejects malformed rows;
 //   - access_enrolment admits verified links and rejects suggested links;
-//   - additive access_* tables and views coexist with current writers;
-//   - authz.Grantable() stays unchanged in Release A.
+//   - additive access_* tables and views coexist with release A writers;
+//   - authz.Grantable() includes only the delegated capabilities.
 func TestAccessFoundationAuditConstraintsAndViews(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
-	h := testdb.StartWithSchema(t, currentSchemaCached(t))
+	releaseA, _ := auditSchemaAt(t, currentSchemaCached(t), "323")
+	h := testdb.StartWithSchema(t, releaseA)
 	app := h.ApplicationPool()
 	appender := audit.NewPostgresAppender()
 
-	// Seed an active Owner and Operator using current writer shapes.
+	// Seed an active Owner and Operator using release A writer shapes.
 	ownerID, operatorID := uuid.New(), uuid.New()
 	mustExec(ctx, t, app, `INSERT INTO users(id,role,state) VALUES($1,'owner','active'),($2,'operator','active')`, ownerID, operatorID)
 
@@ -108,7 +109,7 @@ func TestAccessFoundationAuditConstraintsAndViews(t *testing.T) {
 		}
 	}
 
-	// 5. Verified vs suggested correlation links through access_enrolment on current schema.
+	// 5. Verified vs suggested correlation links through access_enrolment in A.
 	endpointID, groupID := uuid.New(), uuid.New()
 	verifiedEnrolment, suggestedEnrolment := uuid.New(), uuid.New()
 	for _, stmt := range []struct {
