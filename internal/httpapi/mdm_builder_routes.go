@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/builderread"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
@@ -91,18 +92,41 @@ func (routes mdmBuilderRoutes) requireFleetRead(ctx context.Context, session aut
 	return routes.withFleetRead(ctx, session, nil)
 }
 
-// withFleetRead re-resolves persisted fleet.read and, when read is non-nil,
-// runs it in the SAME read-only transaction, so authority and data are one
-// snapshot.
+// withFleetRead re-resolves persisted fleet.read through QualifyForList and,
+// when read is non-nil, runs it in the SAME read-only transaction, so
+// authority and data are one snapshot. Static catalogue reads succeed with a
+// qualifying fleet.read assignment even when zero devices are visible.
 func (routes mdmBuilderRoutes) withFleetRead(ctx context.Context, session auth.Session, read func(context.Context, pgx.Tx, time.Time) error) error {
-	return routes.withBuilderReadSnapshot(ctx, func(ctx context.Context, tx pgx.Tx, now time.Time) error {
-		if err := auth.RequireActorCapabilityRead(ctx, tx, session, now, authz.FleetRead); err != nil {
-			return errMDMBuilderReadForbidden
-		}
+	return routes.withScopedFleetRead(ctx, session, func(ctx context.Context, tx pgx.Tx, now time.Time, _ builderread.Scope) error {
 		if read == nil {
 			return nil
 		}
 		return read(ctx, tx, now)
+	})
+}
+
+func (routes mdmBuilderRoutes) withScopedFleetRead(ctx context.Context, session auth.Session, read func(context.Context, pgx.Tx, time.Time, builderread.Scope) error) error {
+	return routes.withBuilderReadSnapshot(ctx, func(ctx context.Context, tx pgx.Tx, now time.Time) error {
+		actor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.FleetRead, auth.LockNone)
+		if err != nil {
+			return errMDMBuilderReadForbidden
+		}
+		qualified, err := auth.QualifyForList(ctx, tx, actor, auth.OperationFor("mdm.builder.read", authz.FleetRead))
+		if err != nil {
+			return errMDMBuilderReadForbidden
+		}
+		restricted, err := auth.AccessRestricted(ctx, tx, actor, qualified)
+		if err != nil {
+			return err
+		}
+		if read == nil {
+			return nil
+		}
+		return read(ctx, tx, now, builderread.Scope{
+			Restricted: restricted,
+			UserID:     actor.Principal.UserID,
+			Qualified:  qualified,
+		})
 	})
 }
 

@@ -32,7 +32,7 @@ func addMDMCustomPreferenceOpenAPI(document map[string]any) {
 	paths := document["paths"].(map[string]any)
 	paths["/api/v1/mdm/profile-editors/custom-preferences"] = map[string]any{"post": map[string]any{
 		"summary":     "Author a third-party managed preference domain and persist its route intent",
-		"description": "Requires a fleet-wide Owner or Admin session holding operations.create and software.manage (never a delegated custom role) revalidated inside one locked transaction. The server validates the domain and typed dictionary, serialises an unsigned profile with one payload typed by the domain and queues it through the profile intent route, which selects the imperative or declarative legacy-profile route. macOS targets only. The App Auto-Patch and patcher domains are refused with 400 (reserved-patcher-domain): use the App Auto-Patch settings instead. Acceptance does not establish device effect.",
+		"description": "Requires operations.create covering the target enrolment and any existing assignments of the identifier, revalidated inside one locked transaction. The server validates the domain and typed dictionary, serialises an unsigned profile with one payload typed by the domain and queues it through the profile intent route, which selects the imperative or declarative legacy-profile route. macOS targets only. The App Auto-Patch and patcher domains are refused with 400 (reserved-patcher-domain): use the App Auto-Patch settings instead. Acceptance does not establish device effect.",
 		"security":    []map[string]any{{"BrowserSessionCookie": []string{}, "BrowserCSRFCookie": []string{}}},
 		"parameters": []map[string]any{
 			{"name": "Idempotency-Key", "in": "header", "required": true, "schema": mdmIdempotencyKeySchema()},

@@ -273,6 +273,73 @@ test('the library detail links an Owner to the hosted credential editor, not an 
   assert.doesNotMatch(detail(false), editor)
 })
 
+test('library profile detail offers Save as a new item for my groups for form-shaped profiles only (#93 AC5)', async () => {
+  const { ConfigurationDetail } = await server.ssrLoadModule(
+    '/src/features/mdm-configuration/ConfigurationDetailPage.tsx',
+  )
+  const { CapabilityProvider } = await server.ssrLoadModule(
+    '/src/auth/CapabilityContext.tsx',
+  )
+  const formProfile = {
+    ...base,
+    kind: 'profile',
+    class: 'configuration',
+    identifier: 'com.example.firewall',
+    name: 'Firewall baseline',
+    payloadTypes: ['com.apple.security.firewall'],
+    libraryRevision: 1,
+    revisionCount: 1,
+  }
+  const customProfile = {
+    ...formProfile,
+    identifier: 'com.example.custom',
+    payloadTypes: ['com.apple.ManagedClient.preferences'],
+  }
+  const renderDetail = (profile, capabilities) =>
+    renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(
+          CapabilityProvider,
+          {
+            role: 'operator',
+            ownerAuthority: false,
+            deviceGroupScoped: true,
+            sessionIdentity: {},
+            capabilities,
+          },
+          createElement(ConfigurationDetail, {
+            item: profile,
+            readAt: library.readAt,
+          }),
+        ),
+      ),
+    )
+  assert.match(
+    renderDetail(formProfile, [
+      'fleet.read',
+      'operations.read',
+      'operations.create',
+      'device-groups.read',
+    ]),
+    /Save as a new item for my groups/u,
+  )
+  assert.doesNotMatch(
+    renderDetail(customProfile, [
+      'fleet.read',
+      'operations.read',
+      'operations.create',
+      'device-groups.read',
+    ]),
+    /Save as a new item for my groups/u,
+  )
+  assert.doesNotMatch(
+    renderDetail(formProfile, ['fleet.read', 'operations.read']),
+    /Save as a new item for my groups/u,
+  )
+})
+
 test('the activation picker offers configurations only', () => {
   const html = renderToStaticMarkup(
     createElement(ActivationPicker, {

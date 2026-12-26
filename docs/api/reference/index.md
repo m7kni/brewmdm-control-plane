@@ -37,7 +37,7 @@ these credentials.
 | [mdm-migration-waves](mdm-migration-waves.md) | 10 |
 | [mdm-package-catalogue](mdm-package-catalogue.md) | 38 |
 | [mdm-profile-editors](mdm-profile-editors.md) | 15 |
-| [mdm-profiles](mdm-profiles.md) | 10 |
+| [mdm-profiles](mdm-profiles.md) | 11 |
 | [notifications](notifications.md) | 12 |
 | [other](other.md) | 122 |
 | [policy](policy.md) | 12 |
