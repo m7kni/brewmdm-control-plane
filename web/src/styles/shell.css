@@ -255,7 +255,6 @@
 }
 
 .session-menu__role,
-.session-menu__address,
 .session-menu__expiry,
 .session-menu__warning {
   margin: 0;
@@ -266,7 +265,6 @@
 }
 
 .session-menu__role,
-.session-menu__address,
 .session-menu__expiry {
   color: var(--color-fg-on-inverse);
 }
@@ -275,10 +273,6 @@
   display: grid;
   gap: var(--space-2);
   padding: 0 var(--space-5) var(--space-4);
-}
-
-.session-menu__address {
-  overflow-wrap: anywhere;
 }
 
 .session-menu__warning {
@@ -441,7 +435,6 @@
     nav a,
     .session-menu,
     .session-menu__role,
-    .session-menu__address,
     .session-menu__expiry,
     .appearance-control__heading,
     .appearance-control__option
