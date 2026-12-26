@@ -130,8 +130,8 @@ func TestMdmcatAgentGrantWithdrawalPreview(t *testing.T) {
 		t.Fatalf("revoked grant at the route: %d", w.Code)
 	}
 
-	// A demoted or disabled issuer ends the grant.
-	for _, loss := range []string{"UPDATE users SET role='admin' WHERE id=$1", "UPDATE users SET state='disabled' WHERE id=$1"} {
+	// A demoted (below Admin) or disabled issuer ends the grant (issue #89).
+	for _, loss := range []string{"UPDATE users SET role='operator' WHERE id=$1", "UPDATE users SET state='disabled' WHERE id=$1"} {
 		issuer := seedAPITokenBrowserSession(ctx, t, h, authz.Owner)
 		lost := mint(issuer)
 		if _, err := h.MigrationPool().Exec(ctx, loss, issuer.UserID); err != nil {

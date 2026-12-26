@@ -18,14 +18,31 @@ func TestDeliveryAuthorityAcceptsOnlyCommandRights(t *testing.T) {
 	}
 }
 
+// Issue #89 (docs/design/roles-and-scoped-access/design.md step 07): Owners and
+// Admins may issue agent credentials, so delegated delivery continues for Admin
+// on Admin-capable rights while Owner-only delivery stays structural Owner and
+// loss of both Owner and Admin (e.g. Operator) ends delegated delivery.
 func TestDelegatedDeliveryRequiresCurrentIssuer(t *testing.T) {
 	right := string(authz.MDMRemoteOperations)
-	access := deliveryAccess{authority: &right, inScope: true, person: &auth.DeliveryPrincipal{User: uuid.New(), Role: authz.Admin}}
-	if !access.allowed() {
+	adminAccess := deliveryAccess{authority: &right, inScope: true, person: &auth.DeliveryPrincipal{User: uuid.New(), Role: authz.Admin}}
+	if !adminAccess.allowed() {
 		t.Fatal("admin cannot request a remote command")
 	}
-	access.delegated = true
-	if access.allowed() {
+	adminAccess.delegated = true
+	if !adminAccess.allowed() {
+		t.Fatal("admin delegated access refused for MDMRemoteOperations")
+	}
+	nativeOwner := "native_owner"
+	adminOwnerOnly := deliveryAccess{authority: &nativeOwner, delegated: true, inScope: true, person: &auth.DeliveryPrincipal{User: uuid.New(), Role: authz.Admin}}
+	if adminOwnerOnly.allowed() {
+		t.Fatal("admin delegated access allowed for Owner-only native_owner delivery")
+	}
+	operatorAccess := deliveryAccess{authority: &right, inScope: true, person: &auth.DeliveryPrincipal{User: uuid.New(), Role: authz.Operator}}
+	if !operatorAccess.allowed() {
+		t.Fatal("operator cannot request a remote command in a browser")
+	}
+	operatorAccess.delegated = true
+	if operatorAccess.allowed() {
 		t.Fatal("delegated access survived loss of issuer authority")
 	}
 }

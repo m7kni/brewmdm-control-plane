@@ -60,7 +60,14 @@ WHERE t.id=$1 AND t.created_by_user_id=$2 AND t.revoked_at IS NULL`, grant.Token
 	if err := tx.QueryRow(ctx, "SELECT clock_timestamp()").Scan(&now); err != nil {
 		return err
 	}
-	if !expiry.After(now) || !principal.HasCompleteCapability(mapped) {
+	if !expiry.After(now) {
+		return ErrSessionUnavailable
+	}
+	decision, err := Decide(ctx, tx, Actor{Principal: principal}, OperationFor("api.read-grant", mapped))
+	if err != nil {
+		return err
+	}
+	if decision.Result != Permit {
 		return ErrSessionUnavailable
 	}
 	return nil

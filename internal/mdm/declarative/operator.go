@@ -968,8 +968,8 @@ func requireProtectedAssignment(ctx context.Context, tx pgx.Tx, who *operatorAct
 		return ErrOperatorForbidden
 	}
 	if who.agent != nil {
-		// A live grant proves its issuer is still an active Owner.
-		return classifyOperatorAuthority(auth.RequireAgentGrant(ctx, tx, *who.agent, authz.OperationsCreate, true))
+		// Protected relay assignments remain Owner-only until Admin parity.
+		return classifyOperatorAuthority(auth.RequireAgentOwnerGrant(ctx, tx, *who.agent, authz.OperationsCreate, true))
 	}
 	err := auth.RequireOwnerSession(ctx, tx, who.user.String(), who.session.String())
 	if errors.Is(err, auth.ErrOwnerSessionUnavailable) || errors.Is(err, auth.ErrOwnerSessionForbidden) {
@@ -1059,7 +1059,7 @@ func (service *OperatorService) requireSyncAuthority(ctx context.Context, tx pgx
 
 func (service *OperatorService) requireFreshNative(ctx context.Context, tx pgx.Tx, actor, sessionID uuid.UUID) error {
 	if sessionID == uuid.Nil {
-		return classifyOperatorAuthority(auth.RequireAgentOperation(ctx, tx, actor, authz.OperationsCreate, false))
+		return classifyOperatorAuthority(auth.RequireAgentOwnerOperation(ctx, tx, actor, authz.OperationsCreate, false))
 	}
 	now, err := storepkg.DatabaseNow(ctx, tx)
 	if err != nil {

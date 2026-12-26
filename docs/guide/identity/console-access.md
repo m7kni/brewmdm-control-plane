@@ -43,19 +43,29 @@ For directory-managed people, fix the group membership or mapping instead. The
 server can recompute a directory user's role on later synchronisation, so a
 manual assignment is not a lasting override.
 
-## Device-group scope
+## Limit access to device groups
 
-An Owner or Admin can limit a person's role to one or more device groups.
+In **People and roles**, choose **Scope** for a person and select **Selected
+device groups** or **All devices (fleet-wide)**. An Owner can change an active
+non-Owner's scope; an Admin can change the scope of an active person who is
+neither an Owner nor an Admin. Confirm the change with the identity provider.
+Owners are always fleet-wide.
+
 Current published group membership decides every device list, count, filter,
 search result, attachment, detail view and action. History follows the device
 when it moves between groups, and pagination cursors recheck current membership
-on every page.
+on every page. Group selectors and group summaries show only permitted groups
+and their current members, while creating, changing or deleting group rules and
+rosters stays fleet-wide. Changing to a group scope hides fleet-wide navigation
+and revokes the person's API tokens. If all selected groups are deleted, the
+person sees no devices until you assign another group or restore fleet-wide
+access. Unverified MDM-to-agent links never widen access.
 
-Group selectors and group summaries show only permitted groups and their current
-members. Creating, changing or deleting group rules and rosters stays
-fleet-wide. Deleting every group assigned to a scoped person leaves an empty
-scope with no devices until an Owner or Admin assigns another group or restores
-fleet-wide access. Unverified MDM-to-agent links never widen access.
+The role must have the permissions required for the action and cover its
+targets. A fleet-wide action needs a fleet-wide role. A bulk action is refused
+if any target is outside the permitted scope. A request for an unreadable
+device can return 404; a readable device on which the action is forbidden can
+return 403.
 
 Dynamic groups whose rules depend on device-reported facts, directly or through
 another group, display a warning in the group rule editor and in the scope
@@ -104,10 +114,17 @@ Choose a credential in **Settings > API tokens** according to the job.
   for the scopes each tool needs.
 - For [fleet configuration](../../configuration-from-git.md), choose **New API token**
   and select the operations the job needs.
-- For administration, **New agent credential** delegates the issuing Owner's
-  authority. It can issue other tokens and send destructive commands. Read
-  [agent credentials](../../agent-credentials.md) before granting it.
+- For administration, **New agent credential** delegates the issuing Owner or Admin's
+  current authority and limits. Moving between Owner and Admin keeps the credential and
+  changes its rights in either direction. Losing both roles or disabling the issuer
+  revokes it permanently, and restoring the role does not revive it. It can issue other
+  tokens for its issuer without passing on optional permissions, and send destructive
+  commands. Read [agent credentials](../../agent-credentials.md) before granting it.
 
 Check the method and path in the [route inventory](../../agent-credential-routes.csv).
-Some actions need a person. An agent credential cannot complete a browser
-confirmation or approve its own request to reveal a FileVault recovery key.
+Some actions stay with a person: binding the emergency Owner or the identity provider,
+changing sign-in admission, rotating the directory provisioning secret, completing a
+browser confirmation, adding optional agent permissions and approving a credential's
+request to reveal a FileVault recovery key. Existing read-only API tokens stay usable
+while their issuer keeps the required capability and fleet-wide scope, including through
+a custom role.

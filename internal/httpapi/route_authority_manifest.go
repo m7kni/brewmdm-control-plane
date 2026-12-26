@@ -61,8 +61,8 @@ type routeAuthority struct {
 	agentGrant      apitoken.Scope
 	readScope       apitoken.Scope
 	// personOnly says why only a person may use a console route. A console route
-	// without it admits an Owner's agent credential (ruling R7): see
-	// agentAdmission.
+	// without it admits an Owner's or Admin's agent credential within the
+	// issuer's current rights: see agentAdmission.
 	personOnly personOnlyReason
 }
 
@@ -752,8 +752,9 @@ func routeAuthorityBoundary(routes chi.Routes, registry *routeAuthorityRegistry)
 
 // admitDefaultAgent admits an agent credential on every console route whose
 // handler declares no agent operation of its own and that is not person-only,
-// so a new route is open to an Owner's credential without a line of its own.
-// It runs last, directly around the handler.
+// so a new route is open to an Owner's or Admin's credential within its
+// issuer's current rights without a line of its own. It runs last, directly
+// around the handler.
 func admitDefaultAgent(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		if entry, ok := routeAuthorityFromContext(request.Context()); ok && entry.defaultAgent {

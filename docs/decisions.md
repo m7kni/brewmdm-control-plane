@@ -83,16 +83,22 @@ Code: `web/src/lib/step-up.ts`. See [Console identity and access](guide/identity
 
 ### Agent credentials are broad by default
 
-A full-access agent credential has the issuing Owner's authority on every route a person can use, including
-creating tokens. Its use is attributed and audited. It skips only the browser identity confirmation. Binding
-the emergency Owner or the identity provider stays with a person.
+Active Owners and Admins may issue a full-access agent credential. It carries only its issuer's current rights
+and limits on every console route open to automation, including issuing and rotating tokens for that issuer
+without passing on optional capabilities. Its use is attributed and audited. Moving between Owner and Admin
+keeps the credential and changes its rights in either direction; losing both roles, disablement, expiry or
+revocation ends it permanently, and reinstatement never revives it. Binding the emergency Owner or the
+identity provider, changing sign-in admission, rotating the directory provisioning secret, browser session
+ceremonies, adding optional agent capabilities and approving a recovery-key request stay with a person.
 
 Why: automation has to be able to do the administrator's work. A machine cannot complete an interactive
-confirmation, so the grant, revocation, expiry and the audit trail are what bound it.
+confirmation, so the issuer's live role and scope, separate opt-ins, revocation, expiry and the audit trail
+are what bound it.
 
-Turned down: a narrow default that has to be widened route by route.
+Turned down: a narrow default that has to be widened route by route, or keeping full automation with Owners
+alone.
 
-Decided 2026-12-10.
+Decided 2026-12-25.
 
 Code: `internal/auth/agent_grant.go`.
 

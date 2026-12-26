@@ -89,15 +89,27 @@ func TestMintAuthorityRefusesScopeWithoutMappedCapability(t *testing.T) {
 	}
 }
 
-func TestAgentScopeIsExclusiveAndEndsOnOwnerDemotion(t *testing.T) {
+func TestAgentScopeIsExclusiveAndEndsOnLossOfAdminOrOwnerRole(t *testing.T) {
+	// Issue #89 (07-credential-lifecycle.md): active Owners and Admins may hold
+	// full agent credentials; moving between Owner and Admin preserves them,
+	// while Owner-only opt-ins still require Owner until Admin parity.
 	scope := Scope("agent:operations")
 	input := MintInput{Name: "inventory agent", Scopes: []Scope{scope}, ExpiresAt: time.Now().Add(time.Hour)}
-	if !validMintShape(input) || !roleRetainsScopes("owner", input.Scopes) {
-		t.Fatal("Owner must be able to grant agent operations")
+	if !validMintShape(input) || !roleRetainsScopes(authz.Owner, input.Scopes) || !roleRetainsScopes(authz.Admin, input.Scopes) {
+		t.Fatal("Owner and Admin must be able to grant and retain agent operations")
 	}
-	for _, role := range []authz.Role{authz.Admin, authz.Operator, authz.Auditor} {
+	for _, role := range []authz.Role{authz.Operator, authz.Auditor} {
 		if roleRetainsScopes(role, input.Scopes) {
-			t.Fatalf("%s retained an Owner grant", role)
+			t.Fatalf("%s retained an agent grant", role)
+		}
+	}
+	secrets := []Scope{scope, AgentDeviceSecrets}
+	if !roleRetainsScopes(authz.Owner, secrets) || !roleRetainsScopes(authz.Admin, secrets) {
+		t.Fatal("Owner and Admin must retain agent:device-secrets")
+	}
+	for _, role := range []authz.Role{authz.Operator, authz.Auditor} {
+		if roleRetainsScopes(role, secrets) {
+			t.Fatalf("%s retained agent:device-secrets", role)
 		}
 	}
 	granted := []Scope{scope, AgentEnrolmentProfiles}
