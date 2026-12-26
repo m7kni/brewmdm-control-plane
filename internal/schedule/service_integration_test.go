@@ -290,6 +290,55 @@ func TestRunNextDueDefersVisiblyUntilMaintenanceWindowOpensAndOverrideIsAudited(
 	}
 }
 
+func TestRunNextDueSkipsDeferredCreatorWithoutMovingWindow(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	h := startScheduleSchema(t)
+	owner := seedScheduleSession(ctx, t, h, "owner")
+	mac := seedScheduleEndpoint(ctx, t, h, owner.UserID)
+	seedScheduleEndpointAuthority(ctx, t, h, mac)
+	seedScheduleEffectivePolicy(ctx, t, h, owner.UserID, mac)
+	s := newScheduleService(t, h)
+	first := createPendingSchedule(ctx, t, s, seedScheduleSession(ctx, t, h, "operator"), mac, "dispatch-first")
+	second := createPendingSchedule(ctx, t, s, seedScheduleSession(ctx, t, h, "operator"), mac, "dispatch-second")
+	// Both schedules open together. Only the ID breaks the tie.
+	if first.ID > second.ID {
+		first, second = second, first
+	}
+	if _, err := h.MigrationPool().Exec(ctx, `UPDATE operation_schedules SET not_before=now()-interval '1 second' WHERE id IN ($1,$2)`, first.ID, second.ID); err != nil {
+		t.Fatal(err)
+	}
+	before, err := loadScheduleByID(ctx, h, first.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer, err := h.ApplicationPool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = writer.Rollback(context.Background()) }()
+	if _, err := writer.Exec(ctx, `UPDATE users SET role='auditor' WHERE id=$1`, first.CreatorUserID); err != nil {
+		t.Fatal(err)
+	}
+	if worked, err := s.RunNextDue(ctx); err != nil || !worked {
+		t.Fatalf("dispatch behind deferred creator = (%t, %v), want unrelated materialisation", worked, err)
+	}
+	assertScheduleOperationEffects(ctx, t, h, second.ID, 1, 1)
+	assertScheduleOperationEffects(ctx, t, h, first.ID, 1, 0)
+	pending, err := loadScheduleByID(ctx, h, first.ID)
+	if err != nil || pending.State != "pending" || !pending.NotBefore.Equal(before.NotBefore) || !pending.NotAfter.Equal(before.NotAfter) {
+		t.Fatalf("deferred schedule = %#v (%v), want original pending window", pending, err)
+	}
+	if err := writer.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if worked, err := s.RunNextDue(ctx); err != nil || !worked {
+		t.Fatalf("dispatch after downgrade = (%t, %v), want terminal refusal", worked, err)
+	}
+	assertTerminalSchedule(ctx, t, h, first.ID, "failed", "creator-authority-unavailable")
+	assertScheduleOperationEffects(ctx, t, h, first.ID, 1, 1)
+}
+
 func TestScheduleHandoffDefersBeforeSavedChecks(t *testing.T) {
 	ctx := t.Context()
 	h := startScheduleSchema(t)
