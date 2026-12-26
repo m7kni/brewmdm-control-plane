@@ -191,16 +191,16 @@ func TestSCIMAcceptsRolelessDirectoryGroupsWithoutGrantingAuthority(t *testing.T
 		t.Fatalf("mapping preview omitted an existing membership: %s", wire)
 	}
 	for _, change := range impact.Changes {
-		if len(change.After) != 1 || change.After[0].Role != "auditor" || change.After[0].Scope.Kind != "fleet" {
+		if len(change.NextAssignments) != 1 || change.NextAssignments[0].Role != "auditor" || change.NextAssignments[0].Scope.Kind != "fleet" {
 			t.Fatalf("wrong directory projection: %+v", change)
 		}
 		switch change.UserID {
 		case personID.String():
-			if change.Before == nil || len(change.Before) != 0 {
+			if change.CurrentAssignments == nil || len(change.CurrentAssignments) != 0 {
 				t.Fatal("roleless membership must have no grants")
 			}
 		case operator.String():
-			if len(change.Before) != 1 || change.Before[0].Role != "operator" {
+			if len(change.CurrentAssignments) != 1 || change.CurrentAssignments[0].Role != "operator" {
 				t.Fatal("preview did not show the replaced manual grant")
 			}
 		default:

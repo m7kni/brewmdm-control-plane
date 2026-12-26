@@ -91,7 +91,7 @@ Revise a role at the expected revision; permissions cannot change while the role
 
 ## `GET /api/v1/access/release-gains`
 
-Owner only. Read projected access gains without applying changes. A null recordedAt denotes a projection.
+Owner only. Read recorded and projected access gains without applying changes. A null recordedAt denotes a projection.
 
 - Agent credential: any Owner credential.
 - Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
@@ -124,7 +124,7 @@ Preassign one role and scope by exact subject or verified email on the active pr
 
 ## `PUT /api/v1/access/users/{userId}/assignments`
 
-Replace one local assignment and its scope using the current person version. Owner and Admin require fleet access. Requires fresh confirmation or an eligible agent credential.
+Replace all local assignments using the current person version. Each preset or custom role may occur once with its own scope. Owner and Admin require fleet access. Requires fresh confirmation or an eligible agent credential.
 
 - Agent credential: `access.mutate`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `userId` (path, required).

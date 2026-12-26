@@ -23,22 +23,6 @@ type Querier interface {
 	//    AND idle_expires_at >= $1
 	//    AND absolute_expires_at >= $2
 	EndGeneralSession(ctx context.Context, arg EndGeneralSessionParams) (int64, error)
-	//GetAccessReadRoleForBrowserSession
-	//
-	//  SELECT assignment.role
-	//  FROM sessions AS session
-	//  JOIN users AS user_record ON user_record.id = session.user_id
-	//  LEFT JOIN access_assignments assignment ON assignment.user_id = user_record.id
-	//  WHERE session.id = $1
-	//    AND session.user_id = $2
-	//    AND session.scope = 'general'
-	//    AND session.revoked_at IS NULL
-	//    AND session.idle_expires_at > clock_timestamp()
-	//    AND session.absolute_expires_at > clock_timestamp()
-	//    AND user_record.state = 'active'
-	//    AND user_record.removed_at IS NULL
-	//    AND assignment.role IS NOT NULL
-	GetAccessReadRoleForBrowserSession(ctx context.Context, arg GetAccessReadRoleForBrowserSessionParams) (pgtype.Text, error)
 	//GetBrowserSession
 	//
 	//  SELECT session.id,
@@ -48,11 +32,9 @@ type Querier interface {
 	//         session.idle_expires_at,
 	//         session.absolute_expires_at,
 	//         session.created_at,
-	//         session.last_seen_at,
-	//         assignment.role
+	//         session.last_seen_at
 	//  FROM sessions AS session
 	//  JOIN users AS user_record ON user_record.id = session.user_id
-	//  LEFT JOIN access_assignments assignment ON assignment.user_id = user_record.id
 	//  WHERE session.token_digest = $1
 	//    AND session.csrf_digest = $2
 	//    AND session.scope = 'general'
@@ -61,7 +43,7 @@ type Querier interface {
 	//    AND session.absolute_expires_at > $3
 	//    AND user_record.state = 'active'
 	//    AND user_record.removed_at IS NULL
-	//    AND assignment.role IS NOT NULL
+	//    AND EXISTS (SELECT FROM access_assignments WHERE user_id = user_record.id)
 	GetBrowserSession(ctx context.Context, arg GetBrowserSessionParams) (GetBrowserSessionRow, error)
 	// The expiry of a general session the browser still presents exact
 	// credentials for, but which has ended by its own idle or absolute expiry. A
@@ -106,17 +88,22 @@ type Querier interface {
 	//  )
 	//  RETURNING id
 	InsertSession(ctx context.Context, arg InsertSessionParams) (pgtype.UUID, error)
-	//ListAccessUsers
+	// Keep a single display and cursor key per person. Filters inspect every assignment.
+	//
 	//
 	//  SELECT users.id, assignment.role, state, created_at, disabled_at
-	//  FROM users LEFT JOIN access_assignments assignment ON assignment.user_id = users.id
+	//  FROM users LEFT JOIN access_assignments assignment ON assignment.id = (
+	//      SELECT a.id FROM access_assignments a WHERE a.user_id = users.id
+	//      ORDER BY CASE a.role WHEN 'owner' THEN 1 WHEN 'admin' THEN 2 WHEN 'operator' THEN 3 WHEN 'auditor' THEN 4 ELSE 5 END, a.id LIMIT 1)
 	//  ORDER BY created_at DESC, users.id DESC
 	//  LIMIT $1::bigint
 	ListAccessUsers(ctx context.Context, pageSize int64) ([]ListAccessUsersRow, error)
 	//ListAccessUsersBefore
 	//
 	//  SELECT users.id, assignment.role, state, created_at, disabled_at
-	//  FROM users LEFT JOIN access_assignments assignment ON assignment.user_id = users.id
+	//  FROM users LEFT JOIN access_assignments assignment ON assignment.id = (
+	//      SELECT a.id FROM access_assignments a WHERE a.user_id = users.id
+	//      ORDER BY CASE a.role WHEN 'owner' THEN 1 WHEN 'admin' THEN 2 WHEN 'operator' THEN 3 WHEN 'auditor' THEN 4 ELSE 5 END, a.id LIMIT 1)
 	//  WHERE (created_at, users.id) < ($1, $2::uuid)
 	//  ORDER BY created_at DESC, users.id DESC
 	//  LIMIT $3::bigint
@@ -124,11 +111,14 @@ type Querier interface {
 	//ListAccessUsersForConsole
 	//
 	//  SELECT users.id, assignment.role, state, created_at, disabled_at
-	//  FROM users LEFT JOIN access_assignments assignment ON assignment.user_id = users.id
-	//  WHERE ($1::text IS NULL OR role = $1::text)
+	//  FROM users LEFT JOIN access_assignments assignment ON assignment.id = (
+	//      SELECT a.id FROM access_assignments a WHERE a.user_id = users.id
+	//      ORDER BY CASE a.role WHEN 'owner' THEN 1 WHEN 'admin' THEN 2 WHEN 'operator' THEN 3 WHEN 'auditor' THEN 4 ELSE 5 END, a.id LIMIT 1)
+	//  WHERE ($1::text IS NULL OR EXISTS (
+	//      SELECT FROM access_assignments a WHERE a.user_id = users.id AND a.role = $1::text))
 	//    AND ($2::text IS NULL OR state = $2::text)
 	//    AND ($3::text IS NULL OR users.id::text ILIKE '%' || $3::text || '%' ESCAPE '\'
-	//         OR role ILIKE '%' || $3::text || '%' ESCAPE '\'
+	//         OR EXISTS (SELECT FROM access_assignments a WHERE a.user_id = users.id AND a.role ILIKE '%' || $3::text || '%' ESCAPE '\')
 	//         OR state ILIKE '%' || $3::text || '%' ESCAPE '\')
 	//    AND (
 	//        $4::uuid IS NULL
@@ -158,7 +148,6 @@ type Querier interface {
 	ListAccessUsersForConsole(ctx context.Context, arg ListAccessUsersForConsoleParams) ([]ListAccessUsersForConsoleRow, error)
 	//RefreshBrowserSession
 	//
-	//  WITH refreshed AS (
 	//  UPDATE sessions AS session
 	//  SET last_seen_at = $1::timestamptz,
 	//      absolute_expires_at = LEAST(session.absolute_expires_at, $2::timestamptz),
@@ -176,10 +165,6 @@ type Querier interface {
 	//    AND EXISTS (SELECT FROM access_assignments WHERE user_id = user_record.id)
 	//  RETURNING session.id, session.user_id, session.scope, session.fresh_at,
 	//            session.idle_expires_at, session.absolute_expires_at
-	//  )
-	//  SELECT refreshed.id, refreshed.user_id, refreshed.scope, refreshed.fresh_at, refreshed.idle_expires_at, refreshed.absolute_expires_at, assignment.role
-	//  FROM refreshed LEFT JOIN access_assignments assignment ON assignment.user_id = refreshed.user_id
-	//  WHERE assignment.role IS NOT NULL
 	RefreshBrowserSession(ctx context.Context, arg RefreshBrowserSessionParams) (RefreshBrowserSessionRow, error)
 	//RevokeBrowserSession
 	//
