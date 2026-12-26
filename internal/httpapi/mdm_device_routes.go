@@ -80,7 +80,8 @@ func (routes mdmDeviceRoutes) device(writer http.ResponseWriter, request *http.R
 	const identityQuery = "view=identity"
 	identityOnly := request.URL.RawQuery == identityQuery
 	deviceID := chi.URLParam(request, "deviceId")
-	if !(routes.validGET(request) || (identityOnly && routes.validGETQuery(request, identityQuery))) || !canonicalUUID(deviceID) {
+	validRequest := routes.validGET(request) || (identityOnly && routes.validGETQuery(request, identityQuery))
+	if !validRequest || !canonicalUUID(deviceID) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
