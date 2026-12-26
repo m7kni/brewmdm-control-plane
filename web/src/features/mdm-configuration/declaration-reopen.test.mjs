@@ -339,6 +339,22 @@ test('library profile detail offers Save as a new item for my groups for form-sh
     renderDetail(formProfile, ['fleet.read', 'operations.read']),
     /Save as a new item for my groups/u,
   )
+  assert.doesNotMatch(
+    renderDetail(formProfile, [
+      'fleet.read',
+      'operations.read',
+      'device-groups.read',
+    ]),
+    /Save as a new item for my groups/u,
+  )
+  assert.doesNotMatch(
+    renderDetail(formProfile, [
+      'fleet.read',
+      'operations.create',
+      'device-groups.read',
+    ]),
+    /Save as a new item for my groups/u,
+  )
 })
 
 test('the activation picker offers configurations only', () => {
