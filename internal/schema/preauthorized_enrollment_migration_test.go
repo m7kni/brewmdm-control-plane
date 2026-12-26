@@ -447,6 +447,14 @@ func TestPreauthorizedEnrollmentAuthorizationSchemaContract(t *testing.T) {
 	if _, err := harness.MigrationPool().Exec(ctx, preauthorizedInsertForSchemaTest, validArgs...); err != nil {
 		t.Fatalf("valid authorization insert failed: %v", err)
 	}
+	var mintedBy, session, group uuid.UUID
+	if err := harness.ApplicationPool().QueryRow(ctx, `SELECT minted_by_user_id, minted_by_session_id, target_group_id
+		FROM preauthorized_enrollment_authorizations WHERE id=$1`, validID).Scan(&mintedBy, &session, &group); err != nil {
+		t.Fatalf("read valid authorization as application: %v", err)
+	}
+	if mintedBy != fixture.userID || session != fixture.sessionID || group != fixture.groupID {
+		t.Fatalf("valid authorization was not stored with the fixture owner, session and target group")
+	}
 	// A reusable enrolment token (#259) may admit up to the protocol's use
 	// limit for up to a year, with no key binding.
 	reusableID := uuid.New()

@@ -608,8 +608,8 @@ func TestAccessGroupMigrationWaveRoster(t *testing.T) {
 	if _, err := f.service.RemoveDevices(ctx, admin, wave.ID, []string{"SYN1"}); !errors.Is(err, ErrForbidden) {
 		t.Errorf("remove: %v", err)
 	}
-	if _, err := f.service.AddDevices(ctx, admin, other.ID, entries("SYN3"), false); err != nil {
-		t.Errorf("unrelated wave: %v", err)
+	if got, err := f.service.AddDevices(ctx, admin, other.ID, entries("SYN3"), false); err != nil || !got.Applied || !slices.Equal(got.Added, []AddedDevice{{Line: 1, SerialNumber: "SYN3"}}) {
+		t.Errorf("add to unrelated wave = %+v, %v; want SYN3 added", got, err)
 	}
 }
 
