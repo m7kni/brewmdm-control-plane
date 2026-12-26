@@ -9731,6 +9731,10 @@ test('single-device and bulk inventory actions send the same refresh request', a
       },
     })
   })
+  await page.route(
+    (url) => url.pathname === mdmPath && url.search === '?view=identity',
+    (route) => route.fulfill({ json: { deviceId: device.id, enrolmentId } }),
+  )
   await page.route(`**${mdmPath}`, (route) =>
     route.fulfill({
       json: {

@@ -38,8 +38,8 @@ func TestMDMDeviceIdentityHTTPPreservesTargetsAndSkipsDetailQueries(t *testing.T
 		}
 	}
 	endpoint, agentOnly := uuid.NewString(), uuid.NewString()
-	for _, id := range []string{endpoint, agentOnly} {
-		exec(`INSERT INTO managed_endpoints(id,name,endpoint_update_variant,status,created_at,enrollment_approving_owner_user_id,platform,homebrew_prefix) VALUES($1,'Identity fixture','test','active',clock_timestamp(),$2,'macos','/opt/homebrew')`, id, f.session.UserID)
+	for _, device := range []struct{ id, name string }{{endpoint, "Linked identity fixture"}, {agentOnly, "Agent-only identity fixture"}} {
+		exec(`INSERT INTO managed_endpoints(id,name,endpoint_update_variant,status,created_at,enrollment_approving_owner_user_id,platform,homebrew_prefix) VALUES($1,$2,'test','active',clock_timestamp(),$3,'macos','/opt/homebrew')`, device.id, device.name, f.session.UserID)
 	}
 	evidence := `{"basis":"complete-current-tuple","tuple":"complete"}`
 	digest := sha256.Sum256([]byte(evidence))
@@ -62,7 +62,8 @@ func TestMDMDeviceIdentityHTTPPreservesTargetsAndSkipsDetailQueries(t *testing.T
 	}
 	handler, err := httpapi.NewRouter(httpapi.RouterConfig{
 		ReleaseVersion: "identity-view", Ready: mdmRouterReadiness{}, BrowserSessions: sessions, BrowserOrigin: ownerEnrollmentTestOrigin,
-		MDMDevices: &httpapi.MDMDeviceRoutesConfig{Sessions: sessions, Service: service, ExpectedOrigin: ownerEnrollmentTestOrigin, ResponseBytes: 1 << 20},
+		DeviceGroupScopes: sessions,
+		MDMDevices:        &httpapi.MDMDeviceRoutesConfig{Sessions: sessions, Service: service, ExpectedOrigin: ownerEnrollmentTestOrigin, ResponseBytes: 1 << 20},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -150,16 +151,17 @@ func TestMDMDeviceIdentityHTTPPreservesTargetsAndSkipsDetailQueries(t *testing.T
 	compare(f.ctx, endpoint, http.StatusServiceUnavailable, "")
 	compare(devicescope.WithNarrowed(f.ctx), endpoint, http.StatusOK, target)
 
-	group := uuid.New()
+	group, scopeSetter := uuid.New(), uuid.New()
 	if err := pgx.BeginFunc(f.ctx, f.h.MigrationPool(), func(tx pgx.Tx) error {
 		for _, stmt := range []struct {
 			sql  string
 			args []any
 		}{
-			{`INSERT INTO device_groups (id, name, current_revision, created_by_user_id, created_at, updated_at) VALUES ($1, 'Identity Scope', 1, $2, now(), now())`, []any{group, f.session.UserID}},
-			{`INSERT INTO device_group_revisions (group_id, revision, name_snapshot, membership_digest, created_by_user_id, created_at) VALUES ($1, 1, 'Identity Scope', $2, $3, now())`, []any{group, make([]byte, 32), f.session.UserID}},
+			{`INSERT INTO users (id, role, state) VALUES ($1, 'owner', 'active')`, []any{scopeSetter}},
+			{`INSERT INTO device_groups (id, name, current_revision, created_by_user_id, created_at, updated_at) VALUES ($1, 'Identity Scope', 1, $2, now(), now())`, []any{group, scopeSetter}},
+			{`INSERT INTO device_group_revisions (group_id, revision, name_snapshot, membership_digest, created_by_user_id, created_at) VALUES ($1, 1, 'Identity Scope', $2, $3, now())`, []any{group, make([]byte, 32), scopeSetter}},
 			{`INSERT INTO device_group_membership_spans (group_id, added_revision, endpoint_id) VALUES ($1, 1, $2)`, []any{group, endpoint}},
-			{`INSERT INTO user_device_group_scopes (user_id, set_by_user_id, set_at) VALUES ($1, $1, now())`, []any{f.session.UserID}},
+			{`INSERT INTO user_device_group_scopes (user_id, set_by_user_id, set_at) VALUES ($1, $2, now())`, []any{f.session.UserID, scopeSetter}},
 			{`INSERT INTO user_device_group_scope_groups (user_id, group_id) VALUES ($1, $2)`, []any{f.session.UserID, group}},
 		} {
 			if _, err := tx.Exec(f.ctx, stmt.sql, stmt.args...); err != nil {
