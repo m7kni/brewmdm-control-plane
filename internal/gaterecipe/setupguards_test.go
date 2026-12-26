@@ -118,6 +118,37 @@ func TestCIGoLintRunsEveryLeg(t *testing.T) {
 	}
 }
 
+// Notice generation, the self-contained mirror proof and compile-only package storage setup do
+// not use the composite action's test runtime or its container cleanup.
+func TestNonTestGoSetupCallersSkipTestRuntime(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ workflow, job string }{
+		{"renovate-notices.yml", "generate"},
+		{"offline-mirror.yml", "offline-mirror"},
+		{"package-storage.yml", "build"},
+	} {
+		t.Run(tc.workflow, func(t *testing.T) {
+			var workflow workflowFile
+			readYAML(t, ".github/workflows/"+tc.workflow, &workflow)
+			found := false
+			for _, step := range workflow.Jobs[tc.job].Steps {
+				switch step.Uses {
+				case "./.github/actions/go-test-env":
+					found = true
+					if got := step.With["test-runtime"]; got != "false" {
+						t.Errorf("%s: test-runtime = %v, want string false", tc.job, got)
+					}
+				case "./.github/actions/go-test-cleanup":
+					t.Errorf("%s: unexpected go-test-cleanup step", tc.job)
+				}
+			}
+			if !found {
+				t.Errorf("%s: missing go-test-env step", tc.job)
+			}
+		})
+	}
+}
+
 // go-test-fast runs no test on a full-mode pull request that leaves the ADE paths alone, so it
 // must not set up the test environment then. Anything it cannot rule out sets it up.
 func TestGoFastSetsUpOnlyWhenItHasTests(t *testing.T) {

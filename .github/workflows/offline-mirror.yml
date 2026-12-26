@@ -42,6 +42,7 @@ jobs:
         uses: ./.github/actions/go-test-env
         with:
           cache-mode: none
+          test-runtime: 'false'
       # The recipe removes its own container and image, and starts no testcontainers.
       - name: Install from the imported bundle
         timeout-minutes: 15
