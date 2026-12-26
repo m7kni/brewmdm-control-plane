@@ -849,6 +849,11 @@ export interface MDMDeviceRead {
   readonly mdm: MDMDeviceSource
 }
 
+export interface MDMDeviceIdentity {
+  readonly deviceId: string
+  readonly enrolmentId: string | null
+}
+
 export interface MDMDeviceAgentSource {
   readonly observationId: string
   readonly collectedAt: string
@@ -1955,6 +1960,7 @@ export interface OwnerApiClient {
   getMDMInactiveRetirementCandidates(): Promise<MDMInactiveRetirementCandidates>
   retireMDMInactiveEnrolments(enrolmentIds: readonly string[], idempotencyKey: string): Promise<MDMInactiveRetirementResult>
   getDeviceMDM(deviceId: string, options?: ConsoleReadOptions): Promise<MDMDeviceRead>
+  getDeviceMDMIdentity(deviceId: string, options?: ConsoleReadOptions): Promise<MDMDeviceIdentity>
   rotateFileVaultKey(deviceChannelId: string): Promise<MDMFileVaultRotationReceipt>
   getMDMConfiguration(enrolmentId: string, options?: ConsoleReadOptions): Promise<MDMConfigurationData>
   getMDMGroupSettingOverlaps(query: MDMGroupSettingOverlapsQuery): Promise<GroupSettingOverlaps>
@@ -2464,6 +2470,9 @@ export function createOwnerApiClient(options: OwnerApiOptions = {}): OwnerApiCli
     },
     getDeviceMDM(deviceId, options) {
       return request<MDMDeviceRead>(`/api/v1/devices/${encodeURIComponent(deviceId)}/mdm`, { background: options?.background }, (value) => parseMDMDeviceRead(value, deviceId))
+    },
+    getDeviceMDMIdentity(deviceId, options) {
+      return request<MDMDeviceIdentity>(`/api/v1/devices/${encodeURIComponent(deviceId)}/mdm?view=identity`, { background: options?.background }, (value) => parseMDMDeviceIdentity(value, deviceId))
     },
     rotateFileVaultKey(deviceChannelId) {
       if (deviceChannelId.length === 0 || deviceChannelId.length > 255) return Promise.reject(ConsoleAPIError.invalidResponse())
@@ -4142,6 +4151,12 @@ function parseMDMDeviceRead(value: unknown, expectedDeviceId: string): MDMDevice
   const record = exactResponseRecord(value, ['deviceId', 'agent', 'mdm'])
   if (record.deviceId !== expectedDeviceId || !isMDMDeviceAgentSource(record.agent) || !isMDMDeviceSource(record.mdm)) throw ConsoleAPIError.invalidResponse()
   return record as unknown as MDMDeviceRead
+}
+
+function parseMDMDeviceIdentity(value: unknown, expectedDeviceId: string): MDMDeviceIdentity {
+  const { deviceId, enrolmentId } = exactResponseRecord(value, ['deviceId', 'enrolmentId'])
+  if (!isCanonicalUUID(deviceId) || deviceId !== expectedDeviceId || (enrolmentId !== null && !isCanonicalUUID(enrolmentId))) throw ConsoleAPIError.invalidResponse()
+  return { deviceId, enrolmentId }
 }
 
 function isMDMDeviceAgentSource(value: unknown): boolean {

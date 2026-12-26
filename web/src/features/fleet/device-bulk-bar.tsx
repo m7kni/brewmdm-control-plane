@@ -88,7 +88,7 @@ const fleetCommands = [
 type FleetCommand = (typeof fleetCommands)[number]
 type FleetMDMRead = Pick<
   OwnerApiClient,
-  | 'getDeviceMDM'
+  | 'getDeviceMDMIdentity'
   | 'getMDMEnrolment'
   | 'getMDMCommandHistory'
   | 'queueLostModeCommand'
@@ -650,7 +650,7 @@ export interface DevicesBulkBarProps {
     | 'syncDeclarativeManagement'
     | 'queueDestructiveCommand'
     | 'queueSettingsCommand'
-    | 'getDeviceMDM'
+    | 'getDeviceMDMIdentity'
     | 'getMDMEnrolment'
     | 'getMDMCommandHistory'
   >

@@ -77,7 +77,10 @@ type mdmDeviceRoutes struct {
 }
 
 func (routes mdmDeviceRoutes) device(writer http.ResponseWriter, request *http.Request) {
-	if !routes.validGET(request) || !canonicalUUID(chi.URLParam(request, "deviceId")) {
+	const identityQuery = "view=identity"
+	identityOnly := request.URL.RawQuery == identityQuery
+	deviceID := chi.URLParam(request, "deviceId")
+	if !(routes.validGET(request) || (identityOnly && routes.validGETQuery(request, identityQuery))) || !canonicalUUID(deviceID) {
 		writeFailure(writer, FailureSet{Schema: errInvalidRequest})
 		return
 	}
@@ -85,18 +88,34 @@ func (routes mdmDeviceRoutes) device(writer http.ResponseWriter, request *http.R
 	if !ok {
 		return
 	}
+	if identityOnly {
+		service, ok := routes.config.Service.(interface {
+			DeviceIdentity(context.Context, auth.Session, string) (deviceread.DeviceIdentity, error)
+		})
+		if !ok {
+			routes.failure(writer, deviceread.ErrUnavailable)
+			return
+		}
+		result, err := service.DeviceIdentity(request.Context(), session, deviceID)
+		if err != nil {
+			routes.failure(writer, err)
+			return
+		}
+		routes.writeJSON(writer, result)
+		return
+	}
 	var result deviceread.Device
 	var err error
 	if service, ok := routes.config.Service.(interface {
 		DeviceWithActions(context.Context, auth.Session, string, deviceread.DeviceActions) (deviceread.Device, error)
 	}); ok {
-		result, err = service.DeviceWithActions(request.Context(), session, chi.URLParam(request, "deviceId"), deviceread.DeviceActions{FileVaultRotation: routes.config.FileVaultRotationEnabled, SetupAssistantRelease: routes.config.SetupAssistantReleaseEnabled})
+		result, err = service.DeviceWithActions(request.Context(), session, deviceID, deviceread.DeviceActions{FileVaultRotation: routes.config.FileVaultRotationEnabled, SetupAssistantRelease: routes.config.SetupAssistantReleaseEnabled})
 	} else if service, ok := routes.config.Service.(interface {
 		DeviceWithFileVaultRotation(context.Context, auth.Session, string, bool) (deviceread.Device, error)
 	}); ok {
-		result, err = service.DeviceWithFileVaultRotation(request.Context(), session, chi.URLParam(request, "deviceId"), routes.config.FileVaultRotationEnabled)
+		result, err = service.DeviceWithFileVaultRotation(request.Context(), session, deviceID, routes.config.FileVaultRotationEnabled)
 	} else {
-		result, err = routes.config.Service.Device(request.Context(), session, chi.URLParam(request, "deviceId"))
+		result, err = routes.config.Service.Device(request.Context(), session, deviceID)
 	}
 	if err != nil {
 		routes.failure(writer, err)
@@ -125,7 +144,11 @@ func (routes mdmDeviceRoutes) uncorrelated(writer http.ResponseWriter, request *
 }
 
 func (routes mdmDeviceRoutes) validGET(request *http.Request) bool {
-	if request == nil || request.Method != http.MethodGet || request.URL.RawQuery != "" || request.URL.ForceQuery || !emptyBody(request) ||
+	return routes.validGETQuery(request, "")
+}
+
+func (routes mdmDeviceRoutes) validGETQuery(request *http.Request, rawQuery string) bool {
+	if request == nil || request.Method != http.MethodGet || request.URL.RawQuery != rawQuery || request.URL.ForceQuery || !emptyBody(request) ||
 		!ownerTransportHeader(request, "Sec-Fetch-Site", "same-origin") || !ownerTransportHeader(request, "Sec-Fetch-Mode", "cors") ||
 		headerPresent(request, "Content-Type") || headerPresent(request, "Content-Encoding") || headerPresent(request, "Idempotency-Key") {
 		return false

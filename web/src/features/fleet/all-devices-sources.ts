@@ -3,7 +3,7 @@ import type {
   MDMFleetEnrolmentListState,
   OwnerApiClient,
 } from '../../admin-api'
-import { loadDeviceMDMIdentity } from '../mdm-configuration/load-device-mdm-identity'
+import { loadBulkDeviceMDMIdentity } from '../mdm-configuration/load-device-mdm-identity'
 import type { ADEAPI, ADEDevice } from './ade-api'
 import type {
   DeviceGroup,
@@ -148,7 +148,7 @@ export type MDMTargetCache = Map<string, string | null>
  * device channel the device detail also uses. Rows with none are counted.
  */
 export async function resolveMDMTargets(
-  api: Pick<OwnerApiClient, 'getDeviceMDM'>,
+  api: Pick<OwnerApiClient, 'getDeviceMDMIdentity'>,
   rows: readonly AllDevicesRow[],
   cache: MDMTargetCache = new Map(),
   current?: () => boolean,
@@ -166,7 +166,7 @@ export async function resolveMDMTargets(
       if (cache.has(deviceId)) enrolmentId = cache.get(deviceId)!
       else {
         // A failed read is not cached: the next selection retries it.
-        enrolmentId = await loadDeviceMDMIdentity(api, deviceId).then(
+        enrolmentId = await loadBulkDeviceMDMIdentity(api, deviceId).then(
           (value) => {
             cache.set(deviceId, value)
             return value
