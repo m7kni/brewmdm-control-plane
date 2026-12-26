@@ -431,10 +431,9 @@ export function DiagnosticsLevelPage() {
         <Panel>
           <h2>Current diagnostics levels</h2>
           <p>
-            Viewing fleet defaults and active overrides requires the{' '}
-            <code>endpoint.update.read</code> permission. Use{' '}
-            <strong>Set diagnostics levels</strong> to apply raised diagnostic
-            levels.
+            Viewing fleet defaults and active overrides requires permission to
+            view agent updates. Use <strong>Set diagnostics levels</strong> to
+            apply raised diagnostic levels.
           </p>
         </Panel>
       ) : null}
