@@ -1868,7 +1868,7 @@ test('scoped office operator opens Library > Scripts, sees approved revision wit
             name: 'Office Mac',
             deviceName: 'Office Mac',
             platform: 'macos',
-            status: 'active',
+            authorityStatus: 'active',
           },
         ],
         nextCursor: null,
