@@ -73,9 +73,11 @@ when it moves between groups, and pagination cursors recheck current membership
 on every page. Group selectors and group summaries show only permitted groups
 and their current members, while creating, changing or deleting group rules and
 rosters stays fleet-wide. Changing to a group scope hides fleet-wide navigation.
-An Admin's existing agent credentials follow the Admin's current device groups.
-A group-limited Admin cannot manage tokens. Restoring fleet-wide access does not
-revive a revoked token. See [agent credentials](../../agent-credentials.md#fresh-authentication-and-the-grant).
+Losing fleet-wide access revokes the person's read and fleet-configuration tokens
+that require it. Restoring fleet-wide access does not revive them. Eligible agent
+credentials remain active and follow their issuer's current group scope. A
+group-limited Admin cannot manage tokens. See
+[agent credentials](../../agent-credentials.md#fresh-authentication-and-the-grant).
 If all selected groups are deleted, the person sees no devices until you assign another group or restore fleet-wide
 access. Unverified MDM-to-agent links never widen access.
 

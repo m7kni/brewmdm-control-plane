@@ -126,8 +126,9 @@ The issuer confirms their identity when issuing the credential. Automation
 does not need browser step-up on each write. The server checks the grant,
 expiry, current role and device-group scope again when it commits a change.
 An Admin credential cannot perform Owner-only actions. If you limit an Admin
-issuer to selected device groups, existing agent credentials follow that
-limit. A group-limited Admin cannot issue or manage tokens.
+issuer to selected device groups, eligible agent credentials remain active and
+follow that scope at use. Restoring fleet-wide access restores their fleet-wide
+reach. A group-limited Admin cannot issue or manage tokens.
 
 ## Issuing, rotating and revoking tokens from an agent credential
 
