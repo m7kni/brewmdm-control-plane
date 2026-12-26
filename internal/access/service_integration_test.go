@@ -102,7 +102,7 @@ func TestNativeDisplayNameEffectsAndAuditCommitTogether(t *testing.T) {
 	}
 }
 
-func TestNativeNameOwnerAuthorityAndSCIMExclusion(t *testing.T) {
+func TestNativeNameAdministrativeAuthorityAndSCIMExclusion(t *testing.T) {
 	t.Parallel()
 	harness := startAccessLifecycleCompleteSchema(t)
 	ctx := context.Background()
@@ -110,7 +110,16 @@ func TestNativeNameOwnerAuthorityAndSCIMExclusion(t *testing.T) {
 	target := seedLifecycleSession(ctx, t, harness, authz.Operator)
 	service := NewService(harness.ApplicationPool(), audit.NewPostgresAppender())
 	name := "Native Person"
-	if err := service.SetNativeDisplayName(ctx, target, target.UserID, &name); !errors.Is(err, ErrForbidden) {
+	admin := seedLifecycleSession(ctx, t, harness, authz.Admin)
+	for _, id := range []string{admin.UserID, owner.UserID} {
+		if err := service.SetNativeDisplayName(ctx, admin, id, &name); !errors.Is(err, ErrForbidden) {
+			t.Fatalf("Admin editing self or Owner = %v", err)
+		}
+	}
+	if err := service.SetNativeDisplayName(ctx, admin, target.UserID, &name); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.SetNativeDisplayName(ctx, target, admin.UserID, &name); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("operator name edit = %v", err)
 	}
 	if err := service.SetNativeDisplayName(ctx, owner, target.UserID, &name); err != nil {

@@ -203,25 +203,37 @@ func TestLocalAssignmentSetChecksEveryProtectedRole(t *testing.T) {
 		_, err := f.service.SetAssignments(f.ctx, actor, person.UserID, request)
 		return err
 	}
-	for _, role := range []authz.Role{authz.Admin, authz.Owner} {
-		if err := set(admin, authz.Operator, role); !errors.Is(err, ErrForbidden) {
-			t.Fatalf("grant %s: %v", role, err)
+	if err := set(admin, authz.Operator, authz.Admin); err != nil {
+		t.Fatal(err)
+	}
+	if err := set(person, authz.Auditor); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("Admin self: %v", err)
+	}
+	if err := set(admin, authz.Operator, authz.Owner); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("grant Owner: %v", err)
+	}
+	if err := set(f.owner, authz.Operator, authz.Admin, authz.Owner); err != nil {
+		t.Fatal(err)
+	}
+	if err := set(person, authz.Auditor); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("Owner self: %v", err)
+	}
+	if err := set(admin, authz.Auditor); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("replace Owner: %v", err)
+	}
+	if err := f.service.ChangeLifecycle(f.ctx, admin, person.UserID, Disable); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("disable Owner: %v", err)
+	}
+	if err := set(f.owner, authz.Operator, authz.Admin); err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range []string{Disable, Reinstate, Remove} {
+		if err := f.service.ChangeLifecycle(f.ctx, admin, person.UserID, action); err != nil {
+			t.Fatalf("%s multi-role Admin: %v", action, err)
 		}
-		if err := set(f.owner, authz.Operator, role); err != nil {
-			t.Fatal(err)
-		}
-		if err := set(admin, authz.Auditor); !errors.Is(err, ErrForbidden) {
-			t.Fatalf("replace %s: %v", role, err)
-		}
-		if err := set(person, authz.Auditor); !errors.Is(err, ErrForbidden) {
-			t.Fatalf("self: %v", err)
-		}
-		if err := f.service.ChangeLifecycle(f.ctx, admin, person.UserID, Disable); !errors.Is(err, ErrForbidden) {
-			t.Fatalf("disable %s: %v", role, err)
-		}
-		if err := set(f.owner, authz.Operator); err != nil {
-			t.Fatal(err)
-		}
+	}
+	if f.count(`SELECT count(*) FROM users WHERE id=$1 AND removed_at IS NOT NULL AND state='disabled'`, person.UserID) != 1 {
+		t.Fatal("Admin removal did not leave a tombstone")
 	}
 }
 

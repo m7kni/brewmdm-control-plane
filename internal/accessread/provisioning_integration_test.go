@@ -3,10 +3,12 @@ package accessread
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 )
 
 // A custom-role user is listed, with its role provenance, instead of failing
@@ -125,8 +127,8 @@ func TestPeopleListPagesAndFiltersPeopleNotAssignments(t *testing.T) {
 			t.Fatalf("people page: %+v %v", page, err)
 		}
 		item := page.Items[0]
-		if len(item.Assignments) != 3 || item.Role != nil || item.RoleSource != nil || item.Lifecycle.Disable.Allowed || len(item.Lifecycle.ChangeRoleOptions) != 0 || item.DeviceGroupScopeEditable {
-			t.Fatalf("multi-role Admin not protected: %+v", item)
+		if len(item.Assignments) != 3 || item.Role != nil || item.RoleSource != nil || !item.Lifecycle.Disable.Allowed || !item.Lifecycle.Remove.Allowed || !slices.Equal(item.Lifecycle.ChangeRoleOptions, []authz.Role{authz.Admin, authz.Operator, authz.Auditor}) || !item.DeviceGroupScopeEditable {
+			t.Fatalf("wrong options for another multi-role Admin: %+v", item)
 		}
 	}
 	check(svc.ListUsers(ctx, admin, ""))

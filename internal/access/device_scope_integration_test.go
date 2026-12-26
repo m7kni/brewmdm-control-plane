@@ -210,7 +210,7 @@ func TestDeviceGroupScopeFollowsTheRoleChangeCeiling(t *testing.T) {
 		want    error
 	}{
 		{"operator holds no access.mutate", operator, admin.UserID, []string{group}, ErrForbidden},
-		{"admin scopes another admin", admin, otherAdmin.UserID, []string{group}, ErrForbidden},
+		{"admin scopes another admin", admin, otherAdmin.UserID, []string{group}, ErrConflict},
 		{"admin scopes an owner", admin, owner.UserID, []string{group}, ErrForbidden},
 		{"admin scopes themselves", admin, admin.UserID, []string{group}, ErrForbidden},
 		{"owner scopes an owner", owner, otherOwner.UserID, []string{group}, ErrConflict},

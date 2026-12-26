@@ -49,7 +49,7 @@ func NewService(pool *pgxpool.Pool, appender audit.Appender) *Service {
 	return &Service{pool: pool, appender: appender}
 }
 
-// SetNativeDisplayName permits an Owner to maintain a native account name, never a SCIM name.
+// SetNativeDisplayName applies the lifecycle ceiling to person-only native name edits.
 func (service *Service) SetNativeDisplayName(ctx context.Context, session auth.Session, subjectUserID string, name *string) error {
 	if service == nil || service.pool == nil || service.appender == nil || ctx == nil || session.Scope != authz.GeneralSession ||
 		!actorname.Valid(name) {
@@ -74,15 +74,12 @@ func (service *Service) SetNativeDisplayName(ctx context.Context, session auth.S
 			}
 			return ErrUnavailable
 		}
-		decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, auth.Operation{
-			Key:   "access.users.set-display-name",
-			AnyOf: []auth.Requirement{{Presets: []authz.Role{authz.Owner}, PersonOnly: true}},
-		})
-		if err != nil {
-			return ErrUnavailable
-		}
-		if decision.Result != auth.Permit {
+		if _, delegated := auth.AdmittedAgent(ctx); delegated || session.AgentGrant != nil || session.ReadGrant != nil {
 			return ErrForbidden
+		}
+		actorRole, _, err := requireGlobalAccessMutate(ctx, tx, session, principal)
+		if err != nil {
+			return err
 		}
 		var lockedSubjectID uuid.UUID
 		if err := tx.QueryRow(ctx, `SELECT subject.id FROM users AS subject WHERE subject.id=$1 FOR UPDATE`, subjectID).Scan(&lockedSubjectID); err != nil {
@@ -94,8 +91,15 @@ func (service *Service) SetNativeDisplayName(ctx context.Context, session auth.S
 		// SCIM provisioning locks the user before linking its identity. Read
 		// the link after that row wait as well, not in the locking statement.
 		var managed bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM scim_identities WHERE user_id=$1)`, lockedSubjectID).Scan(&managed); err != nil {
+		var roles []authz.Role
+		if err := tx.QueryRow(ctx, `SELECT ARRAY(SELECT role FROM access_assignments WHERE user_id=$1),
+ EXISTS(SELECT 1 FROM scim_identities WHERE user_id=$1)
+ OR EXISTS(SELECT 1 FROM oidc_emergency_selectors WHERE protected_user_id=$1)
+ OR EXISTS(SELECT 1 FROM access_assignments WHERE user_id=$1 AND role_source IN ('emergency','scim'))`, lockedSubjectID).Scan(&roles, &managed); err != nil {
 			return ErrUnavailable
+		}
+		if !authorized(actorRole, administrativePreset(roles), actorID == subjectID, "set-display-name", "") {
+			return ErrForbidden
 		}
 		if managed {
 			return ErrConflict
@@ -401,10 +405,10 @@ func authorized(actorRole, subjectRole authz.Role, self bool, action string, req
 	if actorRole == authz.Owner {
 		return action != replaceAssignments || authz.ValidRole(requestedRole) || requestedRole == authz.Custom
 	}
-	if actorRole != authz.Admin || subjectRole == authz.Owner || subjectRole == authz.Admin {
+	if actorRole != authz.Admin || subjectRole == authz.Owner {
 		return false
 	}
-	return action != replaceAssignments || requestedRole == authz.Operator || requestedRole == authz.Auditor || requestedRole == authz.Custom
+	return action != replaceAssignments || requestedRole == authz.Admin || requestedRole == authz.Operator || requestedRole == authz.Auditor || requestedRole == authz.Custom
 }
 
 func canonicalUUID(value string) (uuid.UUID, error) {

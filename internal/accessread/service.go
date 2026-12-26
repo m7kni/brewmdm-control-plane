@@ -70,7 +70,7 @@ type User struct {
 	ID               string  `json:"id"`
 	DisplayName      *string `json:"displayName"`
 	Email            *string `json:"email"`
-	// PendingEmail is an Owner-entered selector, not a sign-in method or contact.
+	// PendingEmail is an administrator-entered selector, not a sign-in method or contact.
 	PendingEmail      *string     `json:"pendingEmail,omitempty"`
 	DirectoryUsername *string     `json:"directoryUsername,omitempty"`
 	SSOProfile        *SSOProfile `json:"ssoProfile"`

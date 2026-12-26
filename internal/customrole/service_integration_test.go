@@ -163,9 +163,7 @@ func TestCatalogueReadDoesNotLockTheOwnerRows(t *testing.T) {
 	}
 }
 
-// The catalogue read is Owner-only: a non-Owner session and a revoked Owner
-// session are both refused, and the Owner still reads it.
-func TestCatalogueReadRefusesNonOwnerAndRevokedSessions(t *testing.T) {
+func TestCatalogueReadRequiresLiveAdministrativeSession(t *testing.T) {
 	f := start(t)
 	f.confirm(f.ownerLogin, f.identity)
 	f.create("Synthetic reader", "fleet.read")
@@ -184,7 +182,12 @@ func TestCatalogueReadRefusesNonOwnerAndRevokedSessions(t *testing.T) {
 SELECT id,issuer,$1,$2 FROM oidc_connections WHERE state='active' RETURNING id`, "synthetic-"+user.String(), user).Scan(&other); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := f.svc.List(f.ctx, f.login(user, other)); !errors.Is(err, customrole.ErrForbidden) {
+		catalogue, err := f.svc.List(f.ctx, f.login(user, other))
+		if role == authz.Admin {
+			if err != nil || len(catalogue.Items) != 1 || catalogue.Items[0].Name != "Synthetic reader" {
+				t.Fatalf("Admin catalogue = %+v, %v", catalogue, err)
+			}
+		} else if !errors.Is(err, customrole.ErrForbidden) {
 			t.Fatalf("%s List = %v; want forbidden", role, err)
 		}
 	}
@@ -229,8 +232,16 @@ SELECT id,issuer,$1,$2 FROM oidc_connections WHERE state='active' RETURNING id`,
 			t.Fatal(err)
 		}
 		login := f.login(user, other)
+		refuse(f.ctx, login, role == authz.Admin)
 		f.confirm(login, other)
-		refuse(f.ctx, login, false)
+		if role == authz.Admin {
+			created, err := f.svc.Create(f.ctx, login, customrole.Definition{Name: "Admin reader", Capabilities: def.Capabilities})
+			if err != nil || f.events(created.ID) != 1 {
+				t.Fatalf("confirmed Admin create = %+v, %v", created, err)
+			}
+		} else {
+			refuse(f.ctx, login, false)
+		}
 	}
 	if f.count(`SELECT count(*) FROM custom_roles WHERE name=$1`, def.Name) != 0 {
 		t.Fatal("a refusal created a definition")
@@ -405,7 +416,7 @@ func TestRoleDefinitionAndAuditCommitTogether(t *testing.T) {
 }
 
 // An Owner's agent credential lists, creates, revises and retires custom roles
-// without browser step-up, while Admin, expired, revoked, read-scoped and
+// without browser step-up, while expired, revoked, read-scoped and
 // in-flight-revoked credentials are refused (#3336).
 func TestCustomRolesByAnOwnersAgentCredential(t *testing.T) {
 	f := start(t)
@@ -426,14 +437,15 @@ func TestCustomRolesByAnOwnersAgentCredential(t *testing.T) {
 			}
 		}
 		session := auth.Session{UserID: issuer.String(), AgentGrant: &auth.AgentGrant{TokenID: token, UseID: use}}
-		return audit.WithAgentUse(auth.WithAdmittedAgent(f.ctx, session), use), session
+		ctx := auth.WithOperation(f.ctx, auth.Operation{Key: op, AnyOf: []auth.Requirement{{Presets: authz.AdministrativePresets()}}})
+		return audit.WithAgentUse(auth.WithAdmittedAgent(ctx, session), use), session
 	}
-	assertLinked := func(useID, roleID uuid.UUID) {
+	assertLinked := func(issuer, useID, roleID uuid.UUID) {
 		t.Helper()
 		if n := f.count(`SELECT count(*) FROM api_agent_resource_effects WHERE use_event_id=$1 AND resource_id=$2`, useID, roleID); n != 1 {
 			t.Fatalf("resource effect count for use %s = %d, want 1", useID, n)
 		}
-		if n := f.count(`SELECT count(*) FROM audit_events e JOIN api_agent_domain_events d ON d.event_id=e.id WHERE e.actor_user_id=$1 AND e.subject_id=$2 AND d.use_event_id=$3`, f.owner, roleID, useID); n != 1 {
+		if n := f.count(`SELECT count(*) FROM audit_events e JOIN api_agent_domain_events d ON d.event_id=e.id WHERE e.actor_user_id=$1 AND e.subject_id=$2 AND d.use_event_id=$3`, issuer, roleID, useID); n != 1 {
 			t.Fatalf("domain event link count for use %s = %d, want 1", useID, n)
 		}
 	}
@@ -443,7 +455,7 @@ func TestCustomRolesByAnOwnersAgentCredential(t *testing.T) {
 	if err != nil {
 		t.Fatalf("agent Create = %v", err)
 	}
-	assertLinked(createGrant.AgentGrant.UseID, v1.ID)
+	assertLinked(f.owner, createGrant.AgentGrant.UseID, v1.ID)
 
 	listCtx, listGrant := agentUse(f.owner, "GET /api/v1/access/custom-roles")
 	cat, err := f.svc.List(listCtx, listGrant)
@@ -456,26 +468,29 @@ func TestCustomRolesByAnOwnersAgentCredential(t *testing.T) {
 	if err != nil || v2.Revision != 2 {
 		t.Fatalf("agent Revise = %+v, %v", v2, err)
 	}
-	assertLinked(reviseGrant.AgentGrant.UseID, v2.ID)
+	assertLinked(f.owner, reviseGrant.AgentGrant.UseID, v2.ID)
 
 	retireCtx, retireGrant := agentUse(f.owner, "POST /api/v1/access/custom-roles/{roleId}/retire")
 	v3, err := f.svc.Retire(retireCtx, retireGrant, v2.ID, v2.Revision)
 	if err != nil || v3.Revision != 3 {
 		t.Fatalf("agent Retire = %+v, %v", v3, err)
 	}
-	assertLinked(retireGrant.AgentGrant.UseID, v3.ID)
+	assertLinked(f.owner, retireGrant.AgentGrant.UseID, v3.ID)
 
-	// Admin, expired, revoked and read-scoped tokens are refused.
+	// The same structural routes admit an Admin issuer, without changing attribution.
 	adminID := uuid.New()
 	f.seedUser(adminID, authz.Admin, nil)
 	f.exec(`INSERT INTO oidc_identities (connection_id,issuer,subject,user_id)
 		SELECT id,issuer,$1,$2 FROM oidc_connections WHERE state='active'`, "admin-"+adminID.String(), adminID)
 	adminCtx, adminGrant := agentUse(adminID, "POST /api/v1/access/custom-roles")
-	if _, err := f.svc.Create(adminCtx, adminGrant, customrole.Definition{Name: "Admin role", Capabilities: []string{"fleet.read"}}); !errors.Is(err, customrole.ErrForbidden) {
-		t.Fatalf("Admin agent Create = %v, want forbidden", err)
+	adminRole, err := f.svc.Create(adminCtx, adminGrant, customrole.Definition{Name: "Admin role", Capabilities: []string{"fleet.read"}})
+	if err != nil {
+		t.Fatalf("Admin agent Create = %v", err)
 	}
-	if _, err := f.svc.List(adminCtx, adminGrant); !errors.Is(err, customrole.ErrForbidden) {
-		t.Fatalf("Admin agent List = %v, want forbidden", err)
+	assertLinked(adminID, adminGrant.AgentGrant.UseID, adminRole.ID)
+	adminCtx, adminGrant = agentUse(adminID, "GET /api/v1/access/custom-roles")
+	if got, err := f.svc.List(adminCtx, adminGrant); err != nil || len(got.Items) != 1 || got.Items[0].ID != adminRole.ID {
+		t.Fatalf("Admin agent List = %+v, %v", got, err)
 	}
 
 	expCtx, expGrant := agentUse(f.owner, "POST /api/v1/access/custom-roles")

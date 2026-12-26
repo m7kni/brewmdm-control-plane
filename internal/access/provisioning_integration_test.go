@@ -149,8 +149,8 @@ func TestPreassignRefusesEveryConflictingOrUnauthorisedRequest(t *testing.T) {
 		t.Errorf("operator preassign = %v, want forbidden", err)
 	}
 	admin := seedLifecycleSession(f.ctx, t, f.h, authz.Admin)
-	if _, err := f.preassign(admin, "by-admin-elevate", authz.Admin, ""); !errors.Is(err, ErrForbidden) {
-		t.Errorf("admin preassigning Admin = %v, want forbidden", err)
+	if _, err := f.preassign(admin, "by-admin-elevate", authz.Owner, ""); !errors.Is(err, ErrInvalidInput) {
+		t.Errorf("Admin preassigning Owner = %v, want invalid input", err)
 	}
 	// An aged proof is not elevated.
 	if _, err := f.h.AdminPool().Exec(f.ctx, `UPDATE sessions SET fresh_at = clock_timestamp() - interval '1 day' WHERE id=$1`, f.owner.ID); err != nil {
@@ -213,24 +213,21 @@ func TestPreassignCustomRoleObeysCeilingsAndAChangeToAPresetClearsIt(t *testing.
 	if n := f.count(`SELECT count(*) FROM access_assignments WHERE user_id=$1 AND role='operator' AND custom_role_id IS NULL AND role_source='local'`, got.UserID); n != 1 {
 		t.Fatal("a role change left the custom role or provenance behind")
 	}
-	// An Admin keeps its narrower rights over a custom-role user: Operator and Auditor only.
+	// An Admin can promote a custom-role user to Admin and demote them again.
 	again, err := f.preassign(f.owner, "custom-two", "", roleID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	admin := seedLifecycleSession(f.ctx, t, f.h, authz.Admin)
-	if err := assignChoice(f.ctx, t, f.service, admin, again.UserID, RoleChoice{Role: authz.Admin, Scope: Scope{Kind: "fleet"}}); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("Admin granting Admin = %v, want forbidden", err)
+	if err := assignChoice(f.ctx, t, f.service, admin, again.UserID, RoleChoice{Role: authz.Admin, Scope: Scope{Kind: "fleet"}}); err != nil {
+		t.Fatalf("Admin granting Admin = %v", err)
 	}
 	if err := assignChoice(f.ctx, t, f.service, admin, again.UserID, RoleChoice{Role: authz.Auditor, Scope: Scope{Kind: "fleet"}}); err != nil {
-		t.Fatalf("Admin moving a custom-role user to Auditor = %v", err)
+		t.Fatalf("Admin moving another Admin to Auditor = %v", err)
 	}
 }
 
-// An Admin may preassign Operator, Auditor, or a custom role within their own
-// grants (#3336); Admin and Owner stay with the structural Owner, and a holder
-// without access.mutate assigns nothing.
-func TestPreassignCustomRoleByAnAdminKeepsPresetsWithTheOwner(t *testing.T) {
+func TestPreassignByAdminAllowsCustomAndNonOwnerPresets(t *testing.T) {
 	t.Parallel()
 	f := newProvisioningFixture(t)
 	roleID := f.customRole("Fleet reader", string(authz.FleetRead), string(authz.ReportsRead))
@@ -245,7 +242,7 @@ func TestPreassignCustomRoleByAnAdminKeepsPresetsWithTheOwner(t *testing.T) {
 	if n := f.count(`SELECT count(*) FROM audit_events WHERE event_type='user.preassigned' AND subject_id=$1 AND actor_user_id=$2`, got.UserID, admin.UserID); n != 1 {
 		t.Fatal("Admin custom assignment audit fact missing or not attributed to the Admin")
 	}
-	for _, role := range []authz.Role{authz.Operator, authz.Auditor} {
+	for _, role := range []authz.Role{authz.Admin, authz.Operator, authz.Auditor} {
 		preset, err := f.preassign(admin, "admin-"+string(role), role, "")
 		if err != nil || !preset.Created || preset.Role != role {
 			t.Fatalf("Admin %s Preassign = %+v, %v", role, preset, err)
@@ -254,8 +251,8 @@ func TestPreassignCustomRoleByAnAdminKeepsPresetsWithTheOwner(t *testing.T) {
 			t.Fatalf("Admin-assigned %s user missing local provenance", role)
 		}
 	}
-	if _, err := f.preassign(admin, "admin-admin", authz.Admin, ""); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("Admin preassigning Admin = %v, want forbidden", err)
+	if _, err := f.service.Preassign(f.ctx, admin, PreassignRequest{Subject: "limited-admin", Role: authz.Admin, Scope: Scope{Kind: "groups", DeviceGroupIDs: []string{uuid.NewString()}}}); !errors.Is(err, ErrConflict) {
+		t.Fatalf("limited Admin preassignment = %v, want conflict", err)
 	}
 	operator := seedLifecycleSession(f.ctx, t, f.h, authz.Operator)
 	if _, err := f.preassign(operator, "operator-custom", "", roleID); !errors.Is(err, ErrForbidden) {
@@ -322,22 +319,20 @@ func TestPreassignByAnOwnersAgentCredentialIsLinkedToTheUse(t *testing.T) {
 		}
 	}
 
-	// Issue #89 (docs/design/roles-and-scoped-access/design.md step 07): an
-	// active Admin's agent credential may preassign within Admin's ceiling,
-	// cannot grant Owner or Admin, and an Operator cannot back a credential.
+	// An Admin's agent may grant Admin but not Owner.
 	admin := seedLifecycleSession(f.ctx, t, f.h, authz.Admin)
 	adminAllowedCtx, adminAllowedGrant := f.agentUse(admin.UserID)
 	if got, err := f.service.Preassign(adminAllowedCtx, adminAllowedGrant, PreassignRequest{Scope: Scope{Kind: "fleet"}, Subject: "admin-agent-custom", CustomRoleID: roleID}); err != nil || !got.Created {
 		t.Fatalf("Admin agent Preassign custom role = %+v, %v; want created", got, err)
 	}
-	users := f.count(`SELECT count(*) FROM users`)
 	adminCtx, adminGrant := f.agentUse(admin.UserID)
 	if _, err := f.service.Preassign(adminCtx, adminGrant, PreassignRequest{Scope: Scope{Kind: "fleet"}, Subject: "admin-agent-owner", Role: authz.Owner}); !errors.Is(err, ErrInvalidInput) {
 		t.Fatalf("Admin agent granting Owner = %v, want invalid input", err)
 	}
-	if _, err := f.service.Preassign(adminCtx, adminGrant, PreassignRequest{Scope: Scope{Kind: "fleet"}, Subject: "admin-agent-admin", Role: authz.Admin}); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("Admin agent granting Admin = %v, want forbidden", err)
+	if got, err := f.service.Preassign(adminCtx, adminGrant, PreassignRequest{Scope: Scope{Kind: "fleet"}, Subject: "admin-agent-admin", Role: authz.Admin}); err != nil || !got.Created || got.Role != authz.Admin {
+		t.Fatalf("Admin agent granting Admin = %+v, %v", got, err)
 	}
+	users := f.count(`SELECT count(*) FROM users`)
 	operator := seedLifecycleSession(f.ctx, t, f.h, authz.Operator)
 	operatorCtx, operatorGrant := f.agentUse(operator.UserID)
 	if _, err := f.service.Preassign(operatorCtx, operatorGrant, PreassignRequest{Scope: Scope{Kind: "fleet"}, Subject: "operator-agent", CustomRoleID: roleID}); !errors.Is(err, ErrForbidden) {
@@ -398,7 +393,7 @@ func TestPreassignByAnOwnersAgentCredentialIsLinkedToTheUse(t *testing.T) {
 		t.Fatalf("read-scoped token = %v, want invalid input", err)
 	}
 	if n := f.count(`SELECT count(*) FROM users`); n != users+1 {
-		t.Fatalf("refused agent assignments wrote users: %d, want %d (only the seeded Admin)", n, users+1)
+		t.Fatalf("refused agent assignments wrote users: %d, want %d (only the seeded Operator)", n, users+1)
 	}
 }
 
@@ -489,9 +484,7 @@ WHERE d.use_event_id=$1 AND e.actor_user_id=$2 AND e.subject_id=$3 AND e.actor_d
 		t.Fatalf("agent ChangeLifecycle(Remove) = %v", err)
 	}
 
-	// Issue #89 (07-credential-lifecycle.md): an Admin's agent credential
-	// follows the Admin's own ceiling (may manage Operator/Auditor, never
-	// Owner or another Admin); Operator credentials are refused everywhere.
+	// An Admin's agent credential follows the issuer's own ceiling.
 	admin := seedLifecycleSession(f.ctx, t, f.h, authz.Admin)
 	adminCtx, adminGrant := f.agentUse(admin.UserID)
 	otherAdmin := seedLifecycleSession(f.ctx, t, f.h, authz.Admin)
@@ -505,9 +498,13 @@ WHERE d.use_event_id=$1 AND e.actor_user_id=$2 AND e.subject_id=$3 AND e.actor_d
 	if err := assignChoice(adminCtx, t, f.service, adminGrant, f.owner.UserID, RoleChoice{Role: authz.Admin, Scope: Scope{Kind: "fleet"}}); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("Admin agent demoting Owner = %v, want forbidden", err)
 	}
-	if err := f.service.ChangeLifecycle(adminCtx, adminGrant, otherAdmin.UserID, Disable); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("Admin agent disabling Admin = %v, want forbidden", err)
+	if err := f.service.ChangeLifecycle(adminCtx, adminGrant, otherAdmin.UserID, Disable); err != nil {
+		t.Fatalf("Admin agent disabling Admin = %v", err)
 	}
+	if f.count(`SELECT count(*) FROM audit_events e JOIN api_agent_domain_events d ON d.event_id=e.id WHERE e.subject_id=$1 AND e.actor_user_id=$2 AND d.use_event_id=$3 AND e.event_type='user.disabled'`, otherAdmin.UserID, admin.UserID, adminGrant.AgentGrant.UseID) != 1 {
+		t.Fatal("disabling another Admin did not preserve the issuer and use")
+	}
+	adminCtx, adminGrant = f.agentUse(admin.UserID)
 	if err := assignChoice(adminCtx, t, f.service, adminGrant, other.UserID, RoleChoice{Role: authz.Auditor, Scope: Scope{Kind: "fleet"}}); err != nil {
 		t.Fatalf("Admin agent assignment (Operator to Auditor) = %v, want nil", err)
 	}
@@ -582,10 +579,17 @@ WITH identity AS (
 SELECT connection_id, 'break-glass-subject', 'emergency', 1, $2, $1, clock_timestamp() FROM identity`, identityID, protectedID); err != nil {
 		t.Fatal(err)
 	}
+	if err := f.service.SetNativeDisplayName(f.ctx, f.owner, protectedID.String(), nil); !errors.Is(err, ErrConflict) {
+		t.Fatalf("emergency Owner name edit = %v, want conflict", err)
+	}
+	admin := seedLifecycleSession(f.ctx, t, f.h, authz.Admin)
 	for _, action := range []struct {
 		action string
 		role   authz.Role
 	}{{replaceAssignments, authz.Auditor}, {Disable, ""}, {Remove, ""}} {
+		if err := applyTestAction(f.ctx, t, f.service, admin, protectedID.String(), action.action, action.role); !errors.Is(err, ErrForbidden) {
+			t.Errorf("Admin %s of the emergency Owner = %v, want forbidden", action.action, err)
+		}
 		if err := applyTestAction(f.ctx, t, f.service, f.owner, protectedID.String(), action.action, action.role); !errors.Is(err, ErrConflict) {
 			t.Errorf("%s of the protected emergency Owner = %v, want a conflict", action.action, err)
 		}

@@ -61,7 +61,7 @@ func decisionWriteError(err error) error {
 	return ErrApprovalUnavailable
 }
 
-// ApproveProofVerifiedClaim serializes the exact fresh Owner enrollment
+// ApproveProofVerifiedClaim serializes the exact administrative enrollment
 // capability, the exact claim, then the approval receipt in that order.
 // It accepts only stored digests; locator plaintext and proof bytes never
 // cross this transaction boundary.
@@ -97,8 +97,8 @@ func ApproveProofVerifiedClaim(ctx context.Context, tx pgx.Tx, request ApprovalR
 		return ApprovalReceipt{}, ErrApprovalUnavailable
 	}
 	if request.ReaderSelection != "" || request.WithdrawOccurrence != "" {
-		allowed, err := readerQueueOwner(ctx, tx, request.OwnerUserID)
-		if err != nil || !allowed || request.Decision != "approved" || (request.ReaderSelection != "" && request.WithdrawOccurrence != "") {
+		allowed, err := canManageReaders(ctx, tx, request.OwnerUserID)
+		if request.Decision != "approved" || (request.ReaderSelection != "" && request.WithdrawOccurrence != "") || err != nil || !allowed {
 			return ApprovalReceipt{}, ErrApprovalUnavailable
 		}
 		if request.WithdrawOccurrence != "" {

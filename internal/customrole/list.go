@@ -23,8 +23,8 @@ type Catalogue struct {
 	Grantable []authz.Capability `json:"grantable"`
 }
 
-// List returns live definitions on the current OIDC Owner's routine session
-// or an Owner-issued full-access agent credential.
+// List returns live definitions for an Owner or Admin on a routine OIDC
+// session or through their full-access agent credential.
 func (s *Service) List(ctx context.Context, session auth.Session) (Catalogue, error) {
 	if s == nil || s.pool == nil || ctx == nil {
 		return Catalogue{}, ErrUnavailable
@@ -44,7 +44,8 @@ func (s *Service) List(ctx context.Context, session auth.Session) (Catalogue, er
 			if err != nil {
 				return err
 			}
-			if err := auth.RequireOIDCOwnerSessionRead(ctx, tx, actor, sessionID, now); err != nil {
+			principal, err := auth.ResolveSessionPrincipal(ctx, tx, actor, sessionID, now, auth.LockNone)
+			if err != nil || !principal.HasPreset(authz.AdministrativePresets()) {
 				return ErrForbidden
 			}
 		}
