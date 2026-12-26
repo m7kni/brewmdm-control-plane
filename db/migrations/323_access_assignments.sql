@@ -1,6 +1,6 @@
 -- brewmdm-migration: 323
 -- from-digest: 18fb9843eceb77acaa95aadd97529130cae0fc9ca51d77f4061261ebb8d9a47f
--- to-digest: 42b43e668eb9adcae9493f664268679a700ab54d0870814d90886be8f8e1a39f
+-- to-digest: 93bc1dacacb3bb7ee92e2d360bc270d092a35b9789c1223b4658e986abd39ad7
 -- All writers are stopped. Neither the role conversion nor the ledger can
 -- commit if the confirmed inputs or the resulting effective access differ.
 LOCK TABLE users,scim_identities,scim_group_memberships,scim_group_role_mappings,access_plan,
@@ -70,7 +70,8 @@ BEGIN
  OR (EXISTS(SELECT FROM access_before WHERE limited) AND
  (NOT EXISTS(SELECT FROM access_plan p CROSS JOIN access_snapshot s WHERE p.snapshot=s.snapshot)
  OR EXISTS(SELECT FROM access_plan p JOIN users u ON u.removed_at > p.confirmed_at
-           WHERE p.snapshot->'people' @> jsonb_build_array(jsonb_build_object('user_id',u.id)))
+           WHERE p.snapshot->'people' @> jsonb_build_array(jsonb_build_object('user_id',u.id))
+              OR p.snapshot->'members' @> jsonb_build_array(jsonb_build_object('user_id',u.id)))
  OR EXISTS(SELECT connection_id,external_group_id FROM access_matches w JOIN access_before b USING(user_id)
  JOIN users u ON u.id=b.user_id WHERE u.removed_at IS NULL AND b.limited AND b.role_source='scim' AND w.precedence=1 EXCEPT SELECT connection_id,external_group_id FROM access_plan_mappings)
  OR EXISTS(SELECT FROM access_plan_groups x JOIN access_plan_mappings p USING(connection_id,external_group_id)
@@ -284,7 +285,7 @@ WITH consent AS (
     GROUP BY i.id HAVING count(*)=1
 )
 UPDATE mdm_package_catalogue_items i SET curated_authorised_by_user_id=c.actor
-FROM consent c WHERE i.id=c.id;
+FROM consent c JOIN users u ON u.id=c.actor WHERE i.id=c.id;
 
 INSERT INTO audit_event_types(event_type) VALUES ('mdm.package-catalogue.scheduled-stage');
 ALTER TABLE audit_events ADD CONSTRAINT audit_events_scheduled_stage_check CHECK (
