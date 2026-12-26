@@ -574,7 +574,7 @@ func ownerOperationRequest(method, path, body string, sessionToken, csrfToken []
 	request := httptest.NewRequest(method, path, bytes.NewBufferString(body))
 	request.Header.Set("Sec-Fetch-Site", "same-origin")
 	request.Header.Set("Sec-Fetch-Mode", "cors")
-	if method == http.MethodPost {
+	if method == http.MethodPost || method == http.MethodPut {
 		request.Header.Set("Content-Type", "application/json")
 		request.Header.Set("Origin", ownerOperationTestOrigin)
 	}
