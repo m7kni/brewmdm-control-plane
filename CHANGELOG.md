@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.1.5](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.4...v0.1.5) (2026-12-26)
+
+
+### Features
+
+* **authz:** delegate script, software and device permissions through custom roles ([#184](https://github.com/m7kni/brewmdm-control-plane/issues/184)) ([cdf6325](https://github.com/m7kni/brewmdm-control-plane/commit/cdf63258085b67e88c60375374267ff77fa91276))
+
+
+### Bug Fixes
+
+* **catalogue:** keep self-service search cursors bounded ([#193](https://github.com/m7kni/brewmdm-control-plane/issues/193)) ([5f9a768](https://github.com/m7kni/brewmdm-control-plane/commit/5f9a768324f05217eb3155a2aa4d15858564b01e))
+* **tokens:** follow the current group scope of an agent issuer ([#198](https://github.com/m7kni/brewmdm-control-plane/issues/198)) ([8f740bf](https://github.com/m7kni/brewmdm-control-plane/commit/8f740bff139795045abb8d79899af80b90f96ed6))
+
+
+### Performance Improvements
+
+* **adesync:** batch device writes under the sync gate ([#191](https://github.com/m7kni/brewmdm-control-plane/issues/191)) ([027027d](https://github.com/m7kni/brewmdm-control-plane/commit/027027da9a6538ffe4c2dc6f6e84e03edb8b0e43))
+* **mdm:** batch iOS eligibility reads for enforce-latest ([#192](https://github.com/m7kni/brewmdm-control-plane/issues/192)) ([28473c4](https://github.com/m7kni/brewmdm-control-plane/commit/28473c44dbb68f7db2077eeb59635b6bc7f605bb))
+
 ## [0.1.4](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.3...v0.1.4) (2026-12-26)
 
 
