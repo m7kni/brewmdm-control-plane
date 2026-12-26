@@ -169,7 +169,9 @@ An Owner or Admin's agent credential can do it within its issuer's authority. Cu
   shows a run that ended before it started, with the reason. Assigned scripts, retries and package scripts do not depend on a person.
 - If you can run scripts only on some groups, open **Library > Scripts** to see approved revisions. You can run them
   on eligible Macs in your groups even when another group holds the only approval. You see counts and results for your
-  groups, not drafts, script bodies or other groups' assignments. Scheduled runs and retries stay with the assigned groups.
+  groups, not drafts, script bodies or other groups' assignments. Only the latest revision is visible, and only while it
+  is approved. A direct link to an unapproved or archived script shows a not-found page. Scheduled runs and retries stay
+  with the assigned groups.
 
 ### Create a script
 
