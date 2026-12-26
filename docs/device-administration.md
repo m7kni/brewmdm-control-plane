@@ -150,9 +150,10 @@ An Owner or Admin's agent credential can do it within its issuer's authority. Cu
 
 - To approve a revision, open the script, choose **Review assignments**, add a group and choose **Approve revision**. Set
   the frequency to **On demand** to approve the script without scheduling it.
+- For each target Mac, **Run now** needs one role assignment that covers it and grants both `fleet.read` and `scripts.run`.
 - An Operator can run an approved revision on any active Mac they can reach, not only on Macs in the assigned groups.
-- When someone with fleet-wide `scripts.manage` chooses **Run now** on a revision that is not approved, they approve it for that request alone. It
-  stays closed to Operators.
+- When a revision has no live approval, **Run now** needs one fleet-wide role assignment granting `fleet.read`, `scripts.run`
+  and `scripts.manage`. This approves the revision for that request alone; it stays closed to Operators.
 - A new revision clears the assignments and ends waiting runs, so it needs its own approval. Only the latest revision of
   a script that is not archived can run.
 - If an older revision names the service account, publish a new revision and choose who it runs as before approving it.
