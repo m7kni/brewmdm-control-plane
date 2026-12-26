@@ -62,6 +62,9 @@ func MountAccessLifecycleRoutes(router chi.Router, config *AccessLifecycleRoutes
 	if _, ok := config.Service.(deviceGroupScopeService); ok {
 		router.Method(http.MethodPut, "/api/v1/access/users/{userId}/device-group-scope", agentOperation{authz.AccessMutate, routes.setDeviceGroupScope})
 	}
+	if planService, ok := config.Service.(upgradePlanService); ok {
+		upgradePlanRoutes{browser: routes.browser, service: planService}.mount(router)
+	}
 	return nil
 }
 

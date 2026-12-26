@@ -2922,3 +2922,120 @@ test('UsersPanel shows device-group scope and gates authoring on deviceGroupScop
     /Warning: Reported Macs uses device-reported facts for membership/u,
   )
 })
+
+test('Upgrade access tab visibility and upgrade-plan API parsers', async () => {
+  const defaultTabs = accessTabs('people-and-roles').map((tab) => tab.id)
+  assert.deepEqual(defaultTabs, ['people', 'roles'])
+  const ownerTabs = accessTabs('people-and-roles', {
+    includeUpgradeAccess: true,
+  }).map((tab) => tab.id)
+  assert.deepEqual(ownerTabs, ['people', 'roles', 'upgrade-access'])
+
+  const params = new URLSearchParams('tab=upgrade-access')
+  assert.equal(accessTabFromSearchParams(params, 'people-and-roles'), 'people')
+  assert.equal(
+    accessTabFromSearchParams(params, 'people-and-roles', {
+      includeUpgradeAccess: true,
+    }),
+    'upgrade-access',
+  )
+
+  const version = 'a'.repeat(64)
+  const groupId = '11111111-1111-4111-8111-111111111111'
+  const userId = '22222222-2222-4222-8222-222222222222'
+  const connId = '33333333-3333-4333-8333-333333333333'
+  const samplePlan = {
+    version,
+    planRequired: true,
+    confirmed: false,
+    drifted: false,
+    readyToConfirm: true,
+    confirmedAt: null,
+    confirmedByUserId: null,
+    limitedAdministrator: {
+      name: 'Limited administrator',
+      capabilities: ['access.read', 'fleet.read'],
+      conflictingName: false,
+      existingRoleId: null,
+      roleCatalogueFull: false,
+      lostCapabilities: [
+        {
+          capability: 'scripts.manage',
+          alreadyFleetWide: false,
+          note: 'Drops script management.',
+        },
+      ],
+    },
+    roleAlternatives: [
+      {
+        role: 'operator',
+        customRoleId: null,
+        name: 'Operator',
+        directoryAllowed: true,
+        capabilities: ['fleet.read'],
+        lostCapabilities: ['scripts.manage'],
+      },
+    ],
+    deviceGroups: [{ id: groupId, name: 'Lab Macs', eligible: true }],
+    limitedPeople: [],
+    dormantLimits: [],
+    missingWinners: [],
+    mappings: [
+      {
+        connectionId: connId,
+        externalGroupId: 'lab-ops',
+        displayName: 'Lab Ops',
+        role: 'operator',
+        needsDecision: true,
+        savedScope: null,
+        proposedScope: { kind: 'groups', deviceGroupIds: [groupId] },
+        mustSplit: false,
+        splitReasons: [],
+        affectedMembers: [],
+      },
+    ],
+    blockers: [],
+  }
+
+  let seenMethod = ''
+  let seenPath = ''
+  const client = createAccessApiClient({
+    cookies: () => '__Host-brewmdm-csrf=synthetic',
+    fetch: async (url, init = {}) => {
+      seenMethod = init.method ?? 'GET'
+      seenPath = String(url)
+      return new Response(JSON.stringify(samplePlan), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    },
+  })
+
+  const plan = await client.getUpgradePlan()
+  assert.equal(seenMethod, 'GET')
+  assert.equal(seenPath, '/api/v1/access/upgrade-plan')
+  assert.equal(plan.version, version)
+
+  const confirmedPlan = await client.confirmUpgradePlan({
+    expectedVersion: version,
+    confirmed: true,
+    mappings: [
+      {
+        connectionId: connId,
+        externalGroupId: 'lab-ops',
+        scope: { kind: 'groups', deviceGroupIds: [groupId] },
+      },
+    ],
+  })
+  assert.equal(seenMethod, 'PUT')
+  assert.equal(seenPath, '/api/v1/access/upgrade-plan')
+  assert.equal(confirmedPlan.version, version)
+
+  const replacedPlan = await client.replaceLimitedAdmin({
+    expectedVersion: version,
+    userId,
+  })
+  assert.equal(seenMethod, 'POST')
+  assert.equal(seenPath, '/api/v1/access/upgrade-plan/replacements')
+  assert.equal(replacedPlan.version, version)
+})

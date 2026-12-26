@@ -55,6 +55,10 @@ import {
   useConnectorStatus,
   type ConnectorRow,
 } from '../settings-setup/connector-status'
+import {
+  useDashboardAttentionReads,
+  type DashboardAttentionReads,
+} from './attention-reads'
 import { FleetTrends } from './fleet-trends'
 import { decidePushExpiry, type PushExpiryDecision } from './push-expiry'
 import { nextSetupStep, SetupCardBody } from './SetupCard'
@@ -96,6 +100,7 @@ type FleetObservationRead =
 
 export interface DashboardAttentionItem {
   readonly count: number
+  readonly countIsLowerBound?: boolean
   readonly detail: string
   readonly href?: string
   readonly actionLabel?: string
@@ -125,6 +130,7 @@ export const dashboardOutdatedPackageListDescription =
 export function DashboardPage() {
   const { capabilities, hasCapability } = useCapabilities()
   const { rows: setupRows } = useConnectorStatus('dashboard')
+  const attentionReads = useDashboardAttentionReads()
   const {
     reads: healthReads,
     generation,
@@ -233,6 +239,7 @@ export function DashboardPage() {
   return (
     <DashboardContent
       access={access}
+      attentionReads={attentionReads}
       fallbackClock={sampledAt}
       fleet={fleet}
       healthReads={healthReads}
@@ -253,6 +260,7 @@ export function DashboardPage() {
 
 export function DashboardContent({
   access,
+  attentionReads,
   fallbackClock,
   fleet,
   healthReads,
@@ -263,6 +271,7 @@ export function DashboardContent({
 }: {
   readonly showVulnerabilityTrends?: boolean
   readonly access: DashboardAccess
+  readonly attentionReads?: DashboardAttentionReads
   readonly fallbackClock: Date
   readonly fleet: FleetObservationRead | null
   readonly healthReads: ShellHealthReads
@@ -296,6 +305,7 @@ export function DashboardContent({
     healthReads,
     push,
     steps,
+    attentionReads,
   )
   const retainedSources = [
     ...(access.fleet && healthReads.alarms.retained === true
@@ -313,6 +323,7 @@ export function DashboardContent({
     access,
     healthReads,
     retainedSources.length > 0 || typeof push.evidence === 'string',
+    attentionReads,
   )
   return (
     <DashboardObservationClock.Provider value={now}>
@@ -857,6 +868,7 @@ function dashboardAttentionCoverage(
   access: DashboardAccess,
   healthReads: ShellHealthReads,
   hasIncompleteEvidence: boolean,
+  attentionReads: DashboardAttentionReads | undefined,
 ): {
   label: string
   note: string
@@ -870,6 +882,11 @@ function dashboardAttentionCoverage(
   if (fleet === null)
     return { label: 'Checking', note: 'Waiting for the fleet read.' }
   const { dashboard, receivedAt } = fleet
+  const additionalReads = [
+    attentionReads?.catalogue,
+    attentionReads?.managedApps,
+    attentionReads?.remediation,
+  ]
   const liveness = access.fleet ? dashboard.liveness : undefined
   // Contact and declaration status come from separate device observations.
   const declarationStatusMissing =
@@ -886,6 +903,7 @@ function dashboardAttentionCoverage(
   ]
   if (
     hasIncompleteEvidence ||
+    additionalReads.some((source) => source?.kind === 'failed') ||
     declarationStatusMissing ||
     expected.length === 0 ||
     expected.some((tile) => tile === undefined) ||
@@ -916,6 +934,7 @@ function dashboardAttentionCoverage(
         : {}),
     }
   if (
+    additionalReads.some((source) => source?.kind === 'loading') ||
     (access.governance && healthReads.maintenanceHealth.kind === 'loading') ||
     (access.notifications &&
       healthReads.notificationSinks.kind === 'loading') ||
@@ -1159,12 +1178,66 @@ function collectDashboardAttentionItems(
   healthReads: ShellHealthReads | undefined,
   pushDecision: PushExpiryDecision,
   setupRows: readonly ConnectorRow[] = [],
+  attentionReads?: DashboardAttentionReads,
 ): readonly DashboardAttentionItem[] {
   const items: DashboardAttentionItem[] = []
   const push = pushAttention(access, pushDecision)
   if (push !== null) items.push(push)
   const pushStatus = pushStatusAttention(access, setupRows)
   if (pushStatus !== null) items.push(pushStatus)
+  const requestSources = [
+    attentionReads?.catalogue,
+    attentionReads?.managedApps,
+  ]
+  const requestPages = requestSources.flatMap((source) =>
+    source?.kind === 'ready' ? [source] : [],
+  )
+  const pendingRequests = requestPages.reduce(
+    (count, { value }) => count + value.count,
+    0,
+  )
+  if (pendingRequests > 0)
+    items.push({
+      count: pendingRequests,
+      countIsLowerBound:
+        requestPages.some(({ value }) => value.more) ||
+        requestSources.some(
+          (source) => source !== undefined && source.kind !== 'ready',
+        ),
+      detail:
+        'Review requests that are still waiting for an approval decision.',
+      href: consoleHref(
+        'requests',
+        undefined,
+        attentionReads?.catalogue?.kind === 'ready'
+          ? { requestState: 'pending' }
+          : undefined,
+      ),
+      icon: 'download',
+      observedAt: latestEvidence(requestPages.map(({ readAt }) => readAt)),
+      priority: priority.policy,
+      source: 'Software request lists',
+      staticObservation: true,
+      state: 'Awaiting approval',
+      title: 'Software requests awaiting approval',
+      tone: 'warn',
+    })
+  const remediation = attentionReads?.remediation
+  if (remediation?.kind === 'ready' && remediation.value)
+    items.push({
+      count: 1,
+      detail:
+        'An operation failure halted automatic remediation. Review the failure halt before resuming.',
+      href: consoleHref('remediation'),
+      icon: 'triangle-alert',
+      observedAt: remediation.readAt,
+      priority: priority.aggregateFailure,
+      source: 'Remediation settings read',
+      staticObservation: true,
+      state: 'Halted',
+      title: 'Automatic remediation halted',
+      tone: 'danger',
+    })
   const sinks = healthReads?.notificationSinks
   if (access.notifications && sinks?.kind === 'ready') {
     const paused = sinks.value.filter((sink) => sink.pausedAt !== null)
@@ -1418,7 +1491,12 @@ const attentionColumns: readonly TableColumn<DashboardAttentionItem>[] = [
   {
     key: 'count',
     header: 'Count',
-    render: (item) => <span className="ui-machine-value">{item.count}</span>,
+    render: (item) => (
+      <span className="ui-machine-value">
+        {item.count}
+        {item.countIsLowerBound ? '+' : ''}
+      </span>
+    ),
   },
   {
     key: 'detail',

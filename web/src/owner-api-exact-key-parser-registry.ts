@@ -123,6 +123,7 @@ export const ownerApiExactKeyParserRegistry = [
     responseCalls: 0,
   },
   { parser: 'parseMDMDeviceRead', exactCalls: 1, responseCalls: 0 },
+  { parser: 'parseMDMDeviceIdentity', exactCalls: 1, responseCalls: 0 },
   { parser: 'isMDMDeviceAgentSource', exactCalls: 1, responseCalls: 0 },
   { parser: 'isMDMProfiles', exactCalls: 1, responseCalls: 0 },
   { parser: 'isMDMInstalledProfile', exactCalls: 1, responseCalls: 0 },

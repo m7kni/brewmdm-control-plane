@@ -1,5 +1,4 @@
-.governance-page,
-.governance-form {
+.governance-page {
   display: grid;
   gap: var(--space-4);
   min-width: 0;
@@ -49,48 +48,4 @@
 .governance-form__partial p {
   margin: 0;
   color: var(--color-fg-soft);
-}
-
-.governance-summary,
-.governance-form__grid {
-  display: grid;
-  grid-template-columns: repeat(
-    auto-fit,
-    minmax(var(--console-column-min), 1fr)
-  );
-  gap: var(--space-3);
-}
-
-.governance-summary {
-  margin: 0;
-}
-
-.governance-summary div {
-  padding: var(--space-3);
-  background: var(--color-bg-hover);
-  border-radius: var(--radius-control);
-}
-
-.governance-summary dt {
-  color: var(--color-fg-soft);
-  font-size: var(--font-size-xs);
-  font-weight: var(--font-weight-semibold);
-  text-transform: uppercase;
-}
-
-.governance-summary dd {
-  margin: var(--space-1) 0 0;
-}
-
-.governance-form input {
-  min-height: var(--space-8);
-  padding: var(--space-2);
-  color: var(--color-fg-default);
-  background: var(--color-bg-surface);
-  border: var(--console-hairline) solid var(--color-border-default);
-  border-radius: var(--radius-control);
-}
-
-.governance-form__error {
-  color: var(--color-status-fail);
 }
