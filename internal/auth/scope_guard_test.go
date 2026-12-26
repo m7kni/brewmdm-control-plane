@@ -65,7 +65,6 @@ func TestDirectPersonalScopeReadsAreAllowlisted(t *testing.T) {
 		"internal/command/command_lifecycle.go":    "delivery-time check migrated in step 06",
 		"internal/groups/secret_targets.go":        "secret-target group protection migrated in step 06",
 		"internal/mdm/command/postgres.go":         "delivery-time check migrated in step 06",
-		"internal/mdm/pkgcatalogue/mac_request.go": "delivery-time check migrated in step 06",
 		"internal/secrettarget/access.go":          "secret-target group protection migrated in step 06",
 		"internal/secrettarget/name_protection.go": "secret-target name protection migrated in step 06",
 		"internal/tap/types.go":                    "delivery-time check migrated in step 06",
