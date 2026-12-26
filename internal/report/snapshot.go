@@ -15,10 +15,230 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
+	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
+
+type reportSessionKey struct{}
+
+// WithReportSession attaches the authenticated request session so report
+// generation resolves current role assignments and device scope inside its
+// read-only transaction.
+func WithReportSession(ctx context.Context, session auth.Session) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	return context.WithValue(ctx, reportSessionKey{}, session)
+}
+
+func reportSessionFromContext(ctx context.Context) (auth.Session, bool) {
+	if ctx == nil {
+		return auth.Session{}, false
+	}
+	if session, ok := ctx.Value(reportSessionKey{}).(auth.Session); ok {
+		return session, true
+	}
+	if session, ok := ctx.Value(attributeReportSessionKey{}).(auth.Session); ok {
+		return session, true
+	}
+	if session, ok := ctx.Value(devicePostureSessionKey{}).(auth.Session); ok {
+		return session, true
+	}
+	if actor, ok := auth.AdmittedAgent(ctx); ok {
+		return actor, true
+	}
+	return auth.Session{}, false
+}
+
+type reportScope struct {
+	restricted bool
+	userID     uuid.UUID
+	qualified  []uuid.UUID
+}
+
+func (scope reportScope) cte(personParam, idsParam string) string {
+	return `WITH access_scope AS MATERIALIZED (
+	SELECT fleet, group_id FROM public.access_rows(` + personParam + `::uuid, ` + idsParam + `::uuid[], false, NULL::uuid[])
+) `
+}
+
+func (scope reportScope) endpointFilter(endpointExpr string) string {
+	return ` AND (
+	EXISTS (SELECT 1 FROM access_scope WHERE fleet)
+	OR EXISTS (
+		SELECT 1 FROM access_scope AS sc
+		JOIN device_groups AS dg ON dg.id = sc.group_id
+		JOIN device_group_memberships AS dm
+			ON dm.group_id = dg.id AND dm.revision = dg.current_revision
+		WHERE dm.endpoint_id = ` + endpointExpr + `
+	)
+)`
+}
+
+func (scope reportScope) enrolmentFilter(enrolmentExpr, channelExpr string) string {
+	return ` AND (
+	EXISTS (SELECT 1 FROM access_scope WHERE fleet)
+	OR EXISTS (
+		SELECT 1 FROM access_scope AS sc
+		JOIN device_groups AS dg ON dg.id = sc.group_id
+		JOIN device_group_enrolment_memberships AS dm
+			ON dm.group_id = dg.id AND dm.revision = dg.current_revision
+		WHERE dm.enrolment_id = ` + enrolmentExpr + `
+	)
+	OR EXISTS (
+		SELECT 1 FROM mdm_agent_device_correlations AS corr
+		JOIN access_scope AS sc ON NOT sc.fleet
+		JOIN device_groups AS dg ON dg.id = sc.group_id
+		JOIN device_group_memberships AS dm
+			ON dm.group_id = dg.id AND dm.revision = dg.current_revision
+		WHERE corr.device_channel_id = ` + channelExpr + ` AND corr.status = 'verified' AND dm.endpoint_id = corr.agent_device_id
+	)
+)`
+}
+
+func resolveReportScope(ctx context.Context, tx pgx.Tx, kind Type) (reportScope, error) {
+	access, ok := AccessFor(kind)
+	if !ok {
+		return reportScope{}, ErrInvalidInput
+	}
+	session, hasSession := reportSessionFromContext(ctx)
+	if !hasSession {
+		if kind == CustomAttributes || devicescope.Narrowed(ctx) {
+			return reportScope{}, auth.ErrSessionUnavailable
+		}
+		return reportScope{}, nil
+	}
+	if session.AgentGrant == nil && session.ReadGrant == nil && session.UserID == "" && session.ID == "" {
+		if kind == CustomAttributes || devicescope.Narrowed(ctx) {
+			return reportScope{}, auth.ErrSessionUnavailable
+		}
+		return reportScope{}, nil
+	}
+	now, err := store.DatabaseNow(ctx, tx)
+	if err != nil {
+		return reportScope{}, err
+	}
+	actor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.ReportsRead, auth.LockNone)
+	if err != nil {
+		return reportScope{}, err
+	}
+	qualifiedReports, err := auth.QualifyForList(ctx, tx, actor, auth.OperationFor("report."+string(kind), authz.ReportsRead))
+	if err != nil {
+		return reportScope{}, err
+	}
+	restricted, err := auth.AccessRestricted(ctx, tx, actor, qualifiedReports)
+	if err != nil {
+		return reportScope{}, err
+	}
+	if access.Scope == ScopeFleetWide {
+		if restricted {
+			return reportScope{}, auth.ErrSessionUnavailable
+		}
+		return reportScope{}, nil
+	}
+	if kind == CustomAttributes {
+		if session.AgentGrant != nil {
+			if err := auth.RequireAgentGrant(ctx, tx, session, authz.ReportsRead, false, authz.CustomAttributesRead); err != nil {
+				return reportScope{}, err
+			}
+		}
+		qualified, err := auth.QualifyForList(ctx, tx, actor, auth.OperationFor("report.custom-attributes", authz.ReportsRead, authz.CustomAttributesRead))
+		if err != nil {
+			return reportScope{}, err
+		}
+		attrRestricted, err := auth.AccessRestricted(ctx, tx, actor, qualified)
+		if err != nil {
+			return reportScope{}, err
+		}
+		if !attrRestricted {
+			return reportScope{}, nil
+		}
+		return reportScope{restricted: true, userID: actor.Principal.UserID, qualified: qualified}, nil
+	}
+	if !restricted {
+		return reportScope{}, nil
+	}
+	qualified, err := auth.QualifyForList(ctx, tx, actor, auth.OperationFor("report."+string(kind), authz.ReportsRead, access.SecondaryCapability))
+	if err != nil {
+		return reportScope{}, err
+	}
+	return reportScope{restricted: true, userID: actor.Principal.UserID, qualified: qualified}, nil
+}
+
+// AvailableTypes returns the report types the session may generate under its
+// current role assignments and device-group scope.
+func (generator *PostgreSQLGenerator) AvailableTypes(ctx context.Context, session auth.Session) ([]Type, error) {
+	if generator == nil || generator.pool == nil || ctx == nil {
+		return nil, ErrInvalidInput
+	}
+	if session.AgentGrant == nil && session.ReadGrant == nil && session.UserID == "" && session.ID == "" {
+		if devicescope.Narrowed(ctx) {
+			return nil, auth.ErrSessionUnavailable
+		}
+		return append([]Type(nil), Types...), nil
+	}
+	var allowed []Type
+	err := withReadOnlyTx(ctx, generator.pool, func(tx pgx.Tx) error {
+		now, err := store.DatabaseNow(ctx, tx)
+		if err != nil {
+			return err
+		}
+		actor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.ReportsRead, auth.LockNone)
+		if err != nil {
+			return err
+		}
+		qualifiedReports, err := auth.QualifyForList(ctx, tx, actor, auth.OperationFor("report.metadata", authz.ReportsRead))
+		if err != nil {
+			return err
+		}
+		restricted, err := auth.AccessRestricted(ctx, tx, actor, qualifiedReports)
+		if err != nil {
+			return err
+		}
+		allowed = make([]Type, 0, len(Types))
+		for _, kind := range Types {
+			access, ok := AccessFor(kind)
+			if !ok {
+				continue
+			}
+			if access.Scope == ScopeFleetWide {
+				if !restricted {
+					allowed = append(allowed, kind)
+				}
+				continue
+			}
+			if kind == CustomAttributes {
+				if session.AgentGrant != nil {
+					if err := auth.RequireAgentGrant(ctx, tx, session, authz.ReportsRead, false, authz.CustomAttributesRead); err != nil {
+						continue
+					}
+					allowed = append(allowed, kind)
+					continue
+				}
+				if _, err := auth.QualifyForList(ctx, tx, actor, auth.OperationFor("report.custom-attributes", authz.ReportsRead, authz.CustomAttributesRead)); err == nil {
+					allowed = append(allowed, kind)
+				}
+				continue
+			}
+			if !restricted {
+				allowed = append(allowed, kind)
+				continue
+			}
+			if _, err := auth.QualifyForList(ctx, tx, actor, auth.OperationFor("report."+string(kind), authz.ReportsRead, access.SecondaryCapability)); err == nil {
+				allowed = append(allowed, kind)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return allowed, nil
+}
 
 // rowSource gives a report's rows in order, from the snapshot that it was made
 // in. It may be read more than once and gives the same rows each time. emit
@@ -78,31 +298,29 @@ func (generator *PostgreSQLGenerator) withSnapshot(ctx context.Context, input In
 	return generator.withReport(ctx, input, reportRows, use)
 }
 
-type readRows func(context.Context, pgx.Tx, Inputs) (rowSource, error)
+type readRows func(context.Context, pgx.Tx, Inputs, reportScope) (rowSource, error)
 
 func (generator *PostgreSQLGenerator) withReport(ctx context.Context, input Inputs, read readRows, use func(Document, rowSource) error) error {
 	if generator == nil || generator.pool == nil || ctx == nil || !validInputs(input) {
 		return ErrInvalidInput
 	}
 	err := withReadOnlyTx(ctx, generator.pool, func(tx pgx.Tx) error {
-		if actor, ok := auth.AdmittedAgent(ctx); ok && input.Type != CustomAttributes {
-			if err := auth.RequireAgentGrant(ctx, tx, actor, authz.ReportsRead, false); err != nil {
-				return err
-			}
+		scope, err := resolveReportScope(ctx, tx, input.Type)
+		if err != nil {
+			return err
 		}
 		document := Document{Type: input.Type, Window: utcWindow(input.Window), GeneratedAt: input.GeneratedAt.UTC(), Availability: Availability{Complete: true}, Rows: []Row{}}
-		var err error
 		if input.Type != TitlePatch && input.Type != CustomAttributes {
 			if document.Availability, err = reportAvailability(ctx, tx, input); err != nil {
 				return err
 			}
 		}
-		source, err := read(ctx, tx, input)
+		source, err := read(ctx, tx, input, scope)
 		if err != nil {
 			return err
 		}
 		if input.Type == CompliancePosture {
-			if document.DevicePosture, err = readDevicePosture(ctx, tx, input.GeneratedAt, generator.maxRows); err != nil {
+			if document.DevicePosture, err = readDevicePosture(ctx, tx, input.GeneratedAt, generator.maxRows, scope); err != nil {
 				return err
 			}
 		}
@@ -118,30 +336,30 @@ func (generator *PostgreSQLGenerator) withReport(ctx context.Context, input Inpu
 		})
 	})
 	if err == nil || errors.Is(err, ErrInvalidInput) || errors.Is(err, ErrGap) || errors.Is(err, errReportTitleNotFound) ||
-		input.Type == CustomAttributes && errors.Is(err, auth.ErrSessionUnavailable) {
+		errors.Is(err, auth.ErrSessionUnavailable) {
 		return err
 	}
 	return ErrUnavailable
 }
 
-func reportRows(ctx context.Context, tx pgx.Tx, input Inputs) (rowSource, error) {
+func reportRows(ctx context.Context, tx pgx.Tx, input Inputs, scope reportScope) (rowSource, error) {
 	switch input.Type {
 	case CompliancePosture:
-		return compliancePosture(ctx, tx, input.Window)
+		return compliancePosture(ctx, tx, input.Window, scope)
 	case SoftwareInventory:
-		return softwareInventory(ctx, tx)
+		return softwareInventory(ctx, tx, scope)
 	case PolicyViolations:
-		return policyViolations(ctx, tx)
+		return policyViolations(ctx, tx, scope)
 	case OperationOutcomes:
-		return operationOutcomes(ctx, tx, input.Window), nil
+		return operationOutcomes(ctx, tx, input.Window, scope), nil
 	case EndpointUpdateVariants:
-		return endpointUpdateVariants(ctx, tx), nil
+		return endpointUpdateVariants(ctx, tx, scope), nil
 	case PatchCompliance:
 		return patchCompliance(ctx, tx, input.Window, input.GeneratedAt.UTC())
 	case TitlePatch:
-		return titlePatch(ctx, tx, input.TitleID, input.GeneratedAt.UTC())
+		return titlePatch(ctx, tx, input.TitleID, input.GeneratedAt.UTC(), scope)
 	case CustomAttributes:
-		return customAttributeReport(ctx, tx)
+		return customAttributeReport(ctx, tx, scope)
 	default:
 		return nil, ErrInvalidInput
 	}
@@ -239,7 +457,7 @@ func (generator *PostgreSQLGenerator) Page(ctx context.Context, input Inputs, en
 	read := reportRows
 	var overdue []overdueFinding
 	if input.Type == PatchCompliance {
-		read = func(ctx context.Context, tx pgx.Tx, input Inputs) (rowSource, error) {
+		read = func(ctx context.Context, tx pgx.Tx, input Inputs, _ reportScope) (rowSource, error) {
 			var rows []Row
 			var err error
 			rows, overdue, err = patchRows(ctx, tx, input.Window, input.GeneratedAt.UTC())

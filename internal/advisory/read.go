@@ -209,6 +209,60 @@ func NewReadService(pool *pgxpool.Pool, pageItems uint64, catalogue ...Catalogue
 	return &ReadService{pool: pool, pageItems: pageItems, catalogue: coverage}
 }
 
+type advisoryScope struct {
+	actor      auth.Actor
+	userID     uuid.UUID
+	qualified  []uuid.UUID
+	restricted bool
+}
+
+func (scope advisoryScope) cte(personParam, idsParam string) string {
+	return `WITH access_scope AS MATERIALIZED (
+	SELECT fleet, group_id FROM public.access_rows(` + personParam + `::uuid, ` + idsParam + `::uuid[], false, NULL::uuid[])
+) `
+}
+
+func (scope advisoryScope) cteClause(personParam, idsParam string) string {
+	return `, access_scope AS MATERIALIZED (
+	SELECT fleet, group_id FROM public.access_rows(` + personParam + `::uuid, ` + idsParam + `::uuid[], false, NULL::uuid[])
+)`
+}
+
+func (scope advisoryScope) endpointPredicate(endpointExpr string) string {
+	return `(
+	EXISTS (SELECT 1 FROM access_scope WHERE fleet)
+	OR EXISTS (
+		SELECT 1 FROM access_scope AS sc
+		JOIN device_groups AS dg ON dg.id = sc.group_id
+		JOIN device_group_memberships AS dm
+			ON dm.group_id = dg.id AND dm.revision = dg.current_revision
+		WHERE dm.endpoint_id = ` + endpointExpr + `
+	)
+)`
+}
+
+func (scope advisoryScope) enrolmentIDPredicate(enrolmentExpr string) string {
+	return `(
+	EXISTS (SELECT 1 FROM access_scope WHERE fleet)
+	OR EXISTS (
+		SELECT 1 FROM access_scope AS sc
+		JOIN device_groups AS dg ON dg.id = sc.group_id
+		JOIN device_group_enrolment_memberships AS dm
+			ON dm.group_id = dg.id AND dm.revision = dg.current_revision
+		WHERE dm.enrolment_id = ` + enrolmentExpr + `
+	)
+	OR EXISTS (
+		SELECT 1 FROM mdm_enrolments AS corr_e
+		JOIN mdm_agent_device_correlations AS corr ON corr.device_channel_id = corr_e.device_channel_id
+		JOIN access_scope AS sc ON NOT sc.fleet
+		JOIN device_groups AS dg ON dg.id = sc.group_id
+		JOIN device_group_memberships AS dm
+			ON dm.group_id = dg.id AND dm.revision = dg.current_revision
+		WHERE corr_e.id = ` + enrolmentExpr + ` AND corr.status = 'verified' AND dm.endpoint_id = corr.agent_device_id
+	)
+)`
+}
+
 func (service *ReadService) Overview(ctx context.Context, session auth.Session) (Overview, error) {
 	if service == nil || service.pool == nil || service.pageItems == 0 || service.pageItems >= uint64(math.MaxInt64) || ctx == nil {
 		return Overview{}, ErrUnavailable
@@ -222,7 +276,7 @@ func (service *ReadService) Overview(ctx context.Context, session auth.Session) 
 		CatalogueRejectedFormulae:  service.catalogue.RejectedFormulae,
 		CatalogueStaleFormulae:     service.catalogue.StaleFormulae,
 	}, Findings: []FindingSummary{}, Providers: []AssessmentProviderHealth{}}
-	err := service.authorized(ctx, session, func(tx pgx.Tx) error {
+	err := service.authorized(ctx, session, "advisory.overview", false, func(tx pgx.Tx, scope advisoryScope) error {
 		var refreshID uuid.UUID
 		var refresh Refresh
 		err := tx.QueryRow(ctx, `SELECT id, provider, provider_state, inventory_as_of, provider_as_of, completed_at
@@ -240,7 +294,7 @@ func (service *ReadService) Overview(ctx context.Context, session auth.Session) 
 		}
 		result.Providers = health
 		var assessed, mapped, unmapped, caskAssessed, caskMapped, caskUnmapped, unavailable, zeroFindings, findings, disabled int64
-		if err := tx.QueryRow(ctx, `SELECT count(*),
+		assessmentQuery := `SELECT count(*),
 			count(*) FILTER (WHERE assessment_state <> 'unmapped'),
 			count(*) FILTER (WHERE assessment_state = 'unmapped'),
 			count(*) FILTER (WHERE kind = 'cask'),
@@ -250,7 +304,13 @@ func (service *ReadService) Overview(ctx context.Context, session auth.Session) 
 			count(*) FILTER (WHERE assessment_state = 'zero-findings'),
 			count(*) FILTER (WHERE assessment_state = 'findings'),
 			count(*) FILTER (WHERE assessment_state = 'disabled')
-			FROM advisory_package_assessments WHERE refresh_id = $1 AND kind IN ('formula','cask')`, refreshID).Scan(
+			FROM advisory_package_assessments WHERE refresh_id = $1 AND kind IN ('formula','cask')`
+		assessmentArgs := []any{refreshID}
+		if scope.restricted {
+			assessmentQuery = scope.cte("$2", "$3") + assessmentQuery + ` AND ` + scope.endpointPredicate("device_id")
+			assessmentArgs = append(assessmentArgs, scope.userID, scope.qualified)
+		}
+		if err := tx.QueryRow(ctx, assessmentQuery, assessmentArgs...).Scan(
 			&assessed, &mapped, &unmapped, &caskAssessed, &caskMapped, &caskUnmapped, &unavailable, &zeroFindings, &findings, &disabled,
 		); err != nil || assessed < 0 || mapped < 0 || unmapped < 0 || caskAssessed < 0 || caskMapped < 0 || caskUnmapped < 0 || unavailable < 0 || zeroFindings < 0 || findings < 0 || disabled < 0 {
 			return ErrUnavailable
@@ -259,16 +319,24 @@ func (service *ReadService) Overview(ctx context.Context, session auth.Session) 
 		result.Coverage.CaskAssessedInstallations, result.Coverage.CaskMappedInstallations, result.Coverage.CaskUnmappedInstallations = uint64(caskAssessed), uint64(caskMapped), uint64(caskUnmapped)
 		result.States = AssessmentStates{Unmapped: uint64(unmapped), ProviderUnavailable: uint64(unavailable), ZeroFindings: uint64(zeroFindings), Findings: uint64(findings), Disabled: uint64(disabled)}
 		limit := int64(service.pageItems + 1) // #nosec G115 -- validated below MaxInt64 before entering the transaction.
-		rows, err := tx.Query(ctx, openfindings.Evidence+`
+		findingsCTE := openfindings.Evidence
+		findingsWhere := ""
+		findingsArgs := []any{limit}
+		if scope.restricted {
+			findingsCTE += scope.cteClause("$2", "$3")
+			findingsWhere = ` WHERE ` + scope.endpointPredicate("finding.device_id")
+			findingsArgs = append(findingsArgs, scope.userID, scope.qualified)
+		}
+		rows, err := tx.Query(ctx, findingsCTE+`
 			SELECT finding.token, finding.installed_version, finding.advisory_id, finding.severity,
 			finding.fixed_version, finding.source, finding.mapping_confidence, finding.epss_score, finding.epss_percentile,
 			finding.known_exploited, finding.exploitation_as_of, count(*)
-			FROM open_findings AS finding
+			FROM open_findings AS finding`+findingsWhere+`
 			GROUP BY finding.token, finding.installed_version, finding.advisory_id, finding.severity,
 			  finding.fixed_version, finding.source, finding.mapping_confidence, finding.epss_score, finding.epss_percentile,
 			  finding.known_exploited, finding.exploitation_as_of
 			ORDER BY finding.severity DESC, finding.advisory_id ASC, finding.token ASC, finding.installed_version ASC
-			LIMIT $1`, limit)
+			LIMIT $1`, findingsArgs...)
 		if err != nil {
 			return ErrUnavailable
 		}
@@ -290,12 +358,12 @@ func (service *ReadService) Overview(ctx context.Context, session auth.Session) 
 			result.Findings = result.Findings[:service.pageItems]
 		}
 		rows.Close()
-		now, err := store.DatabaseNow(ctx, tx)
+		appScope, canReadApps, err := resolveAppAssessmentScope(ctx, tx, session, scope)
 		if err != nil {
 			return ErrUnavailable
 		}
-		if auth.RequireActorSecondaryRead(ctx, tx, session, now, authz.VulnerabilitiesRead, authz.FleetRead, false) == nil {
-			result.AppAssessments, err = readAppAssessments(ctx, tx, refreshID, limit)
+		if canReadApps {
+			result.AppAssessments, err = readAppAssessments(ctx, tx, refreshID, limit, appScope)
 		}
 		return err
 	})
@@ -305,24 +373,61 @@ func (service *ReadService) Overview(ctx context.Context, session auth.Session) 
 	return result, nil
 }
 
+func resolveAppAssessmentScope(ctx context.Context, tx pgx.Tx, session auth.Session, parent advisoryScope) (advisoryScope, bool, error) {
+	if session.ReadGrant != nil {
+		return advisoryScope{}, false, nil
+	}
+	if session.AgentGrant != nil {
+		// Optional app evidence must belong to this exact admitted use. The
+		// agent branch checks expiry against the database clock itself.
+		err := auth.RequireActorSecondaryRead(ctx, tx, session, time.Time{}, authz.VulnerabilitiesRead, authz.FleetRead, false)
+		if errors.Is(err, auth.ErrSessionUnavailable) {
+			return advisoryScope{}, false, nil
+		}
+		return parent, err == nil, err
+	}
+	qualified, err := auth.QualifyForList(ctx, tx, parent.actor, auth.OperationFor("advisory.app-assessments", authz.VulnerabilitiesRead, authz.FleetRead))
+	if errors.Is(err, auth.ErrSessionUnavailable) {
+		return advisoryScope{}, false, nil
+	}
+	if err != nil {
+		return advisoryScope{}, false, err
+	}
+	restricted, err := auth.AccessRestricted(ctx, tx, parent.actor, qualified)
+	if err != nil {
+		return advisoryScope{}, false, err
+	}
+	return advisoryScope{actor: parent.actor, userID: parent.userID, qualified: qualified, restricted: restricted || parent.restricted}, true, nil
+}
+
 func (service *ReadService) PackageFindings(ctx context.Context, session auth.Session) (PackageFindingPage, error) {
 	if service == nil || service.pool == nil || service.pageItems == 0 || service.pageItems >= uint64(math.MaxInt64) || ctx == nil {
 		return PackageFindingPage{}, ErrUnavailable
 	}
 	result := PackageFindingPage{Items: []PackageFinding{}}
-	err := service.authorized(ctx, session, func(tx pgx.Tx) error {
+	err := service.authorized(ctx, session, "advisory.packages", false, func(tx pgx.Tx, scope advisoryScope) error {
 		limit := int64(service.pageItems + 1) // #nosec G115 -- validated below MaxInt64 before entering the transaction.
 		// Only group grants depend on the device. For fleet or package
 		// grants, evaluate the same scope and expiry predicate once per
 		// advisory. A null endpoint cannot match a group member.
-		rows, err := tx.Query(ctx, openfindings.Evidence+`, current_findings AS (
+		scopeCTE := ""
+		findingFilter := ""
+		assessmentFilter := ""
+		args := []any{limit}
+		if scope.restricted {
+			scopeCTE = scope.cteClause("$2", "$3")
+			findingFilter = ` WHERE ` + scope.endpointPredicate("finding.device_id")
+			assessmentFilter = ` AND ` + scope.endpointPredicate("assessment.device_id")
+			args = append(args, scope.userID, scope.qualified)
+		}
+		rows, err := tx.Query(ctx, openfindings.Evidence+scopeCTE+`, current_findings AS (
 				SELECT finding.kind,finding.tap_key,finding.token,finding.advisory_id,finding.package_severity AS severity,
 				       finding.fixed_version,finding.source,finding.mapping_confidence,finding.epss_score,
 				       finding.epss_percentile,finding.known_exploited,finding.exploitation_as_of,finding.device_id,finding.incomplete,
 				       CASE WHEN finding.advisory_id IN (SELECT advisory_id FROM advisory_risk_acceptances WHERE group_id IS NOT NULL)
 				            THEN advisory_risk_accepted(finding.device_id, finding.kind, finding.tap_key, finding.token,
 				                 finding.advisory_id, statement_timestamp()) ELSE false END AS accepted
-				FROM open_findings AS finding
+				FROM open_findings AS finding`+findingFilter+`
 			), package_totals AS (
 				SELECT kind,tap_key,token,count(DISTINCT advisory_id) AS advisories,count(DISTINCT device_id) AS affected_devices,
 				       bool_or(incomplete) AS incomplete
@@ -344,10 +449,10 @@ func (service *ReadService) PackageFindings(ctx context.Context, session auth.Se
 			       advisory.exploitation_as_of,advisory.affected_devices,advisory.accepted_devices,package.advisories,package.affected_devices,
 			       package.incomplete OR EXISTS (SELECT 1 FROM advisory_package_assessments AS assessment JOIN latest ON latest.id=assessment.refresh_id
 			           WHERE assessment.kind=package.kind AND assessment.tap_key=package.tap_key AND assessment.token=package.token
-			             AND assessment.assessment_state='provider-unavailable')
+			             AND assessment.assessment_state='provider-unavailable'`+assessmentFilter+`)
 			FROM advisory_totals AS advisory JOIN package_totals AS package USING (kind,tap_key,token)
 			ORDER BY advisory.kind,CASE WHEN advisory.tap_key='' THEN advisory.token ELSE advisory.tap_key || '/' || advisory.token END,advisory.advisory_id
-			LIMIT $1`, limit)
+			LIMIT $1`, args...)
 		if err != nil {
 			return ErrUnavailable
 		}
@@ -387,15 +492,23 @@ func (service *ReadService) FindingTransitions(ctx context.Context, session auth
 		return FindingTransitionPage{}, ErrUnavailable
 	}
 	result := FindingTransitionPage{Items: []FindingTransition{}}
-	err := service.authorized(ctx, session, func(tx pgx.Tx) error {
+	err := service.authorized(ctx, session, "advisory.changes", false, func(tx pgx.Tx, scope advisoryScope) error {
 		limit := int64(service.pageItems + 1) // #nosec G115 -- validated below MaxInt64 before entering the transaction.
-		rows, err := tx.Query(ctx, `SELECT kind,CASE WHEN tap_key='' THEN token ELSE tap_key || '/' || token END,advisory_id,transition_kind,resolution_reason,
+		scopeCTE := ""
+		scopeFilter := ""
+		args := []any{query.State, escapeTransitionILIKE(query.Search), limit}
+		if scope.restricted {
+			scopeCTE = scope.cte("$4", "$5")
+			scopeFilter = ` AND ` + scope.endpointPredicate("device_id")
+			args = append(args, scope.userID, scope.qualified)
+		}
+		rows, err := tx.Query(ctx, scopeCTE+`SELECT kind,CASE WHEN tap_key='' THEN token ELSE tap_key || '/' || token END,advisory_id,transition_kind,resolution_reason,
 			installed_versions,occurred_at,count(DISTINCT device_id)
 			FROM advisory_finding_transitions
-			WHERE kind IN ('formula','cask') AND transition_kind=$1 AND (transition_kind <> 'detected' OR first_detection_known) AND ($2::text='' OR (CASE WHEN tap_key='' THEN token ELSE tap_key || '/' || token END) ILIKE '%' || $2 || '%' ESCAPE E'\\')
+			WHERE kind IN ('formula','cask') AND transition_kind=$1 AND (transition_kind <> 'detected' OR first_detection_known) AND ($2::text='' OR (CASE WHEN tap_key='' THEN token ELSE tap_key || '/' || token END) ILIKE '%' || $2 || '%' ESCAPE E'\\')`+scopeFilter+`
 			GROUP BY kind,tap_key,token,advisory_id,transition_kind,resolution_reason,installed_versions,occurred_at
 			ORDER BY occurred_at DESC,CASE WHEN tap_key='' THEN token ELSE tap_key || '/' || token END,advisory_id
-			LIMIT $3`, query.State, escapeTransitionILIKE(query.Search), limit)
+			LIMIT $3`, args...)
 		if err != nil {
 			return ErrUnavailable
 		}
@@ -431,7 +544,7 @@ func (service *ReadService) OpenFindingTrend(ctx context.Context, session auth.S
 		return FindingTrend{}, ErrUnavailable
 	}
 	result := FindingTrend{Items: []FindingTrendPoint{}}
-	err := service.authorized(ctx, session, func(tx pgx.Tx) error {
+	err := service.authorized(ctx, session, "advisory.trend", true, func(tx pgx.Tx, _ advisoryScope) error {
 		limit := int64(service.pageItems) // #nosec G115 -- the guard above proves the value is below MaxInt64.
 		rows, err := tx.Query(ctx, `WITH recent AS (
 				SELECT * FROM advisory_refreshes WHERE provider_state = 'available' ORDER BY completed_at DESC, id DESC LIMIT $1
@@ -474,7 +587,7 @@ func (service *ReadService) OpenFindingTrend(ctx context.Context, session auth.S
 	return result, nil
 }
 
-func (service *ReadService) authorized(ctx context.Context, session auth.Session, operation func(pgx.Tx) error) error {
+func (service *ReadService) authorized(ctx context.Context, session auth.Session, opKey string, requireFleet bool, operation func(pgx.Tx, advisoryScope) error) error {
 	if operation == nil {
 		return ErrForbidden
 	}
@@ -483,10 +596,27 @@ func (service *ReadService) authorized(ctx context.Context, session auth.Session
 		if err != nil {
 			return ErrForbidden
 		}
-		if err := auth.RequireActorCapabilityRead(ctx, tx, session, now, authz.VulnerabilitiesRead); err != nil {
+		actor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.VulnerabilitiesRead, auth.LockNone)
+		if err != nil {
 			return ErrForbidden
 		}
-		return operation(tx)
+		qualified, err := auth.QualifyForList(ctx, tx, actor, auth.OperationFor(opKey, authz.VulnerabilitiesRead))
+		if err != nil {
+			return ErrForbidden
+		}
+		restricted, err := auth.AccessRestricted(ctx, tx, actor, qualified)
+		if err != nil {
+			return ErrUnavailable
+		}
+		if requireFleet && restricted {
+			return ErrForbidden
+		}
+		return operation(tx, advisoryScope{
+			actor:      actor,
+			userID:     actor.Principal.UserID,
+			qualified:  qualified,
+			restricted: restricted,
+		})
 	})
 }
 

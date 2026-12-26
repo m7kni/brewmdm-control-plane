@@ -5,43 +5,16 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	"github.com/m7kni/brewmdm-control-plane/internal/auth"
-	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/customattribute"
-	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
 type attributeReportSessionKey struct{}
 
-// Check both existing read capabilities in the snapshot used for the report.
-// Scheduling has no request actor and must not generate this report.
-func customAttributeReport(ctx context.Context, tx pgx.Tx) (rowSource, error) {
-	session, ok := ctx.Value(attributeReportSessionKey{}).(auth.Session)
-	if !ok {
-		return nil, auth.ErrSessionUnavailable
-	}
-	now, err := store.DatabaseNow(ctx, tx)
-	if err != nil {
-		return nil, err
-	}
-	if session.AgentGrant == nil {
-		actor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.ReportsRead, auth.LockNone)
-		if err != nil {
-			return nil, err
-		}
-		decision, err := auth.Decide(ctx, tx, actor, auth.OperationFor("report.custom-attributes", authz.ReportsRead, authz.CustomAttributesRead))
-		if err != nil {
-			return nil, err
-		}
-		if decision.Result != auth.Permit {
-			return nil, auth.ErrSessionUnavailable
-		}
-	}
-	if err := auth.RequireActorSecondaryRead(ctx, tx, session, now, authz.ReportsRead, authz.CustomAttributesRead, false); err != nil {
-		return nil, err
-	}
+// resolveReportScope has already checked both reports.read and
+// custom-attributes.read on one complete assignment in this snapshot.
+func customAttributeReport(ctx context.Context, tx pgx.Tx, scope reportScope) (rowSource, error) {
 	return func(emit func(Row) error) error {
-		return customattribute.VisitReportedInventory(ctx, tx, func(item customattribute.InventoryReading) error {
+		visit := func(item customattribute.InventoryReading) error {
 			var lastError any
 			if item.LastError != nil {
 				lastError = *item.LastError
@@ -50,7 +23,11 @@ func customAttributeReport(ctx context.Context, tx pgx.Tx) (rowSource, error) {
 				"definitionId", item.DefinitionID, "attributeName", item.Name, "valueType", item.ValueType,
 				"source", item.Source, "state", item.State, "value", item.Value, "masked", item.Masked,
 				"observedAt", observationTime(item.ObservedAt), "lastAttemptAt", observationTime(item.LastAttemptAt), "lastError", lastError))
-		})
+		}
+		if scope.restricted {
+			return customattribute.VisitReportedInventoryForScope(ctx, tx, scope.userID, scope.qualified, visit)
+		}
+		return customattribute.VisitReportedInventory(ctx, tx, visit)
 	}, nil
 }
 

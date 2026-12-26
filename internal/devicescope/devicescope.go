@@ -82,14 +82,22 @@ type Plan struct {
 	Target  Target
 }
 
-// scopedLists are the device, group, builder and profile routes whose
-// services enforce scope or static-definition admission inside their own
-// database transactions (see WithNarrowed).
+// scopedLists routes check the caller's scope or static-definition access
+// within the service transaction (see WithNarrowed).
 var scopedLists = map[string]bool{
 	"GET /api/v1/devices":                                                                        true,
 	"GET /api/v1/mdm/enrolments":                                                                 true,
 	"GET /api/v1/mdm/apps-catalogue/removals/{removalId}":                                        true,
 	"GET /api/v1/device-groups":                                                                  true,
+	"GET /api/v1/conformance":                                                                    true,
+	"GET /api/v1/exports":                                                                        true,
+	"POST /api/v1/exports":                                                                       true,
+	"GET /api/v1/exports/{exportID}/{format}":                                                    true,
+	"GET /api/v1/reports":                                                                        true,
+	"GET /api/v1/reports/{type}":                                                                 true,
+	"GET /api/v1/vulnerabilities":                                                                true,
+	"GET /api/v1/vulnerabilities/changes":                                                        true,
+	"GET /api/v1/vulnerabilities/packages":                                                       true,
 	"GET /api/v1/mdm/builder/types":                                                              true,
 	"GET /api/v1/mdm/builder/types/{family}/{schema}":                                            true,
 	"GET /api/v1/mdm/builder/library":                                                            true,
@@ -207,6 +215,9 @@ func PlanRoute(route Route) Plan {
 		return Plan{Outcome: Pass}
 	}
 	if scopedLists[route.Key] {
+		if route.Key == "GET /api/v1/reports/{type}" && route.Param != nil && route.Param("type") == "patch-compliance" {
+			return Plan{Outcome: Refuse}
+		}
 		return Plan{Outcome: Narrow}
 	}
 	// GET /api/v1/custom-attributes?deviceId=<uuid> reads one device's

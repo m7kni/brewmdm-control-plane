@@ -1349,11 +1349,17 @@ test('a device-group scoped session hides fleet-wide sections, tabs, settings an
   )
   const allGranted = () => true
   // Even with every capability, the server-issued deviceGroupScoped flag hides
-  // every fleet-wide section and leaves only Devices (/devices).
+  // fleet-wide sections (Overview, Library, Settings) and leaves only Devices
+  // plus the scoped Software, Compliance and Activity views (#95).
   const scopedNav = shellNavigation('/devices', allGranted, true)
   assert.deepEqual(
     scopedNav.map(({ label, href }) => [label, href]),
-    [['Devices', '/devices']],
+    [
+      ['Devices', '/devices'],
+      ['Software', '/software/vulnerabilities'],
+      ['Compliance', '/compliance/conformance'],
+      ['Activity', '/activity/reports'],
+    ],
   )
   // An unscoped session with the same capabilities keeps all seven sections.
   assert.equal(shellNavigation('/devices', allGranted, false).length, 7)
@@ -1446,24 +1452,27 @@ test('a device-group scoped session hides fleet-wide sections, tabs, settings an
     delete globalThis.window
   }
   assert.match(scopedShell, /href="\/devices"/u)
+  assert.match(scopedShell, /href="\/activity\/exports"/u)
   for (const hidden of [
     'href="/settings"',
     'href="/settings/system"',
     'href="/library"',
     'href="/software"',
     'href="/compliance"',
-    'href="/activity"',
+    'href="/activity/audit-export"',
   ]) {
     assert.equal(
       scopedShell.includes(hidden),
       false,
       `scoped shell leaked ${hidden}`,
     )
-    assert.equal(
-      ownerShell.includes(hidden),
-      true,
-      `owner shell missing ${hidden}`,
-    )
+    if (hidden !== 'href="/activity/audit-export"') {
+      assert.equal(
+        ownerShell.includes(hidden),
+        true,
+        `owner shell missing ${hidden}`,
+      )
+    }
   }
 
   // Global search skips fleet-wide sources, pages, settings and recents when scoped.

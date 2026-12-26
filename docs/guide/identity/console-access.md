@@ -87,6 +87,14 @@ group-limited Admin cannot manage tokens. See
 If all selected groups are deleted, the person sees no devices until you assign another group or restore fleet-wide
 access. Unverified MDM-to-agent links never widen access.
 
+Group-limited readers can open device-backed reports, saved exports,
+vulnerability views and conformance summaries calculated from their current
+authorised devices without duplicate rows. Patch compliance, the vulnerability
+trend, licences and policy revision exports, report recipients, report
+schedules, external delivery, fleet audit and connections remain fleet-wide.
+Saved export downloads recheck current group membership on access and refuse
+snapshots that include devices outside the reader's current scope.
+
 The role must have the permissions required for the action and cover its
 targets. A fleet-wide action needs a fleet-wide role. A bulk action is refused
 if any target is outside the permitted scope, including an excluded group. A

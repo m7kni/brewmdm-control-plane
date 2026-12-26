@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 )
 
 var (
@@ -35,6 +36,46 @@ const (
 
 // Types is the closed report vocabulary in presentation order.
 var Types = []Type{CompliancePosture, SoftwareInventory, PolicyViolations, OperationOutcomes, EndpointUpdateVariants, PatchCompliance, TitlePatch, CustomAttributes}
+
+// ScopeClass says whether a report can be derived from current authorised
+// device rows or stays fleet-wide.
+type ScopeClass uint8
+
+const (
+	ScopeFiltered ScopeClass = iota + 1
+	ScopeFleetWide
+)
+
+// ReportAccess describes the scope boundary and secondary data capability
+// required for a limited caller to generate one report type.
+type ReportAccess struct {
+	Scope               ScopeClass
+	SecondaryCapability authz.Capability
+}
+
+// AccessFor returns the scope classification and secondary capability for kind.
+func AccessFor(kind Type) (ReportAccess, bool) {
+	switch kind {
+	case CompliancePosture:
+		return ReportAccess{Scope: ScopeFiltered, SecondaryCapability: authz.PolicyRead}, true
+	case SoftwareInventory:
+		return ReportAccess{Scope: ScopeFiltered, SecondaryCapability: authz.FleetRead}, true
+	case PolicyViolations:
+		return ReportAccess{Scope: ScopeFiltered, SecondaryCapability: authz.PolicyRead}, true
+	case OperationOutcomes:
+		return ReportAccess{Scope: ScopeFiltered, SecondaryCapability: authz.OperationsRead}, true
+	case EndpointUpdateVariants:
+		return ReportAccess{Scope: ScopeFiltered, SecondaryCapability: authz.EndpointUpdateRead}, true
+	case PatchCompliance:
+		return ReportAccess{Scope: ScopeFleetWide}, true
+	case TitlePatch:
+		return ReportAccess{Scope: ScopeFiltered, SecondaryCapability: authz.FleetRead}, true
+	case CustomAttributes:
+		return ReportAccess{Scope: ScopeFiltered, SecondaryCapability: authz.CustomAttributesRead}, true
+	default:
+		return ReportAccess{}, false
+	}
+}
 
 // Schedulable identifies the subset supported by schedule storage and digests.
 func Schedulable(value Type) bool {
