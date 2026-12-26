@@ -88,10 +88,8 @@ when it moves between groups, and pagination cursors recheck current membership
 on every page. Group selectors and group summaries show only permitted groups
 and their current members, while creating, changing or deleting group rules and
 rosters stays fleet-wide. Navigation reflects the person's effective access for
-each feature, not the scope of any one role. A fleet-configuration token needs
-an active fleet-wide Owner or Admin issuer and remains limited to its own
-scopes. Read-only API tokens still require the issuer's matching capabilities
-and scope. Restoring access does not revive a revoked token.
+each feature, not the scope of any one role. For token limits, see
+[automation credentials](#give-automation-a-separate-credential).
 
 If all selected groups are deleted, the assignment remains limited and covers no
 devices until you add another group or make it fleet-wide. Unverified links between
@@ -127,8 +125,8 @@ and hidden group names stay absent. Cancelling, promoting or overriding a parent
 operation, campaign or schedule requires current access to every affected
 device.
 
-Queued personal requests are rechecked against the requester, any agent
-credential use and current published group membership before dispatch and retry.
+Queued personal requests are rechecked against the requester, any credential
+used and current published group membership before dispatch and retry.
 Waiting requests close permanently if the requester loses access, the device
 leaves their reach, the required approval ends or the request expires before
 release. Restoring access later does not restart a closed request; submit a new
@@ -254,22 +252,75 @@ for session lifetime and elevation details.
 
 Choose a credential in **Settings > API tokens** according to the job.
 
-- For masked reads, choose **New read-only API token**. See [read-only MCP](../../api/read-only-mcp.md)
-  for the scopes each tool needs.
+- For broad administration, open **New agent credential**. **Full access** is
+  preselected for both Owners and Admins. A full [agent credential](../../agent-credentials.md)
+  follows its issuer's current rights on routes open to automation. It can send
+  destructive commands and issue other tokens for the same issuer without passing
+  on optional permissions. Check the [route inventory](../../agent-credentials.md#check-a-route)
+  for actions that still require a person.
+- For a routine job that needs only certain device reads, package installs or
+  script runs, [choose selected actions](#issue-an-api-token-with-selected-actions)
+  instead of **Full access**.
+- For masked reads with legacy scopes, choose **New read-only API token**. These
+  tokens still require the issuer's matching capabilities and fleet-wide scope,
+  including through a custom role. See [read-only MCP](../../api/read-only-mcp.md).
 - For [fleet configuration](../../configuration-from-git.md), choose **New API token**
-  and select the operations the job needs.
-- For administration, **New agent credential** delegates the issuing Owner or Admin's
-  current authority and limits. Moving between Owner and Admin keeps an eligible credential
-  and changes its rights in either direction. Owner-only enrolment opt-ins are revoked
-  with the credential when the issuer becomes an Admin. Losing both roles or disabling the issuer
-  revokes it permanently, and restoring the role does not revive it. It can issue other
-  tokens for its issuer without passing on optional permissions, and send destructive
-  commands. Read [agent credentials](../../agent-credentials.md) before granting it.
+  and select the scopes the job needs. Export, plan and apply remain fleet-wide and
+  require an active fleet-wide Owner or Admin issuer. These scopes are separate
+  from selected actions and cannot be combined with them.
 
-Check the method and path in the [route inventory](../../agent-credential-routes.csv).
-Some actions stay with a person: binding the emergency Owner or the identity provider,
-changing sign-in admission, rotating the directory provisioning secret, completing a
-browser confirmation, adding optional agent permissions and approving a credential's
-request to reveal a FileVault recovery key. Existing read-only API tokens stay usable
-while their issuer keeps the required capability and fleet-wide scope, including through
-a custom role.
+### Issue an API token with selected actions
+
+1. As an active Owner or Admin, open **Settings > API tokens > New agent credential**
+   and switch from **Full access** to selected actions.
+2. Name the token, choose an expiry and select only the actions the job needs.
+   Include the supporting reads below. Choose the fleet or eligible device groups.
+   Policy reads require the fleet.
+3. Submit the form and confirm your identity with your provider. Save the secret
+   in the automation client's secret store before closing the one-time disclosure.
+   Send it as a bearer token over HTTPS, not as a browser cookie or in a URL.
+
+A full agent credential can also issue a selected API token for its own issuer.
+An Operator, Auditor, custom role or selected API token cannot issue one. A
+selected token cannot manage credentials, sign in to the console, grant optional
+agent permissions, change configuration, approve content or submit generic
+operations. Choosing the fleet changes the devices in reach, not this list of actions.
+
+| Action | What the token can do | Also select |
+| --- | --- | --- |
+| `fleet:read` | List and read device and MDM enrolment records. | None |
+| `policy:read` | Read policy on the supported routes, fleet-wide only. | None |
+| `vulnerabilities:read` | Read vulnerability findings and supported filtered views. | None |
+| `scripts:read` | Read summaries and details of approved scripts and the token's own permitted results. | `fleet:read` |
+| `scripts:run` | Run an approved script revision on eligible devices. | `fleet:read` and `scripts:read` |
+| `packages:read` | Read approved catalogue summaries, item details and visible status. With a group limit, items must be assigned or offered to a reachable device. | `fleet:read` |
+| `packages:install` | Install an approved package on one eligible Mac. With a group limit, the package must be assigned or offered to that Mac. | `fleet:read` and `packages:read` |
+
+Actions must be present on the token even when they're prerequisites for another
+action. Each operation still needs all its required permissions on one qualifying
+role assignment for the target. The [API reference](../../api/reference/access.md)
+describes `actions` and `scope`, which replace `scopes` for this token type. The
+[MCP endpoint](../../api/read-only-mcp.md) exposes supported reads only.
+
+A script approval covers the exact revision, independently of which Macs the token
+can reach. An approval for one group can support a run in another. The token still
+needs access to the target and cannot give one-off approval to an unapproved revision.
+
+### Review, rotate or revoke a selected token
+
+In **Settings > API tokens**, review the token's actions, device scope and expiry.
+The API token audit log records these terms and attributes use to the issuer and
+credential, without recording the secret.
+
+A group-scoped token follows current published group membership. It loses access
+when a device leaves all its selected groups. If the last group is deleted, the
+token covers no devices. It does not become fleet-wide. The server rechecks the
+token, issuer and targets before dispatching queued work. Revocation or expiry
+can stop work still waiting for dispatch, not work already released.
+
+The issuer must still be an active Owner or Admin at use and rotation. Losing
+eligibility revokes the token. Promotion does not add actions or groups, and
+reinstatement never revives a revoked token. Use **Rotate** to replace the secret
+without widening the token's actions or device scope. Update the client before
+the old token expires. To change the actions or scope, issue a new token and revoke
+the old one after switching the client. Use **Revoke** when access must stop now.

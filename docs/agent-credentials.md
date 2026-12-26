@@ -8,14 +8,15 @@ reader: operator
 An agent credential lets automation act with the issuing Owner or Admin's current
 authority and device-group scope. Anyone holding it can perform permitted
 actions, including destructive actions on eligible devices. For a client that
-only needs inventory or policy reads, choose a
-[read-only token](api/read-only-mcp.md).
+only needs certain reads, approved package installs or approved script runs,
+use an [API token with selected actions](guide/identity/console-access.md#issue-an-api-token-with-selected-actions).
 
 ## Issue a credential
 
 1. As a fleet-wide Owner or Admin, open **Settings > API tokens > New agent credential**.
-2. Enter a name and choose an expiry in UTC. The form starts at the maximum
-   of 90 days. Choose the shortest lifetime that covers the job.
+2. Keep the preselected **Full access** for an agent credential. Enter a name
+   and choose the shortest expiry in UTC that covers the job. The form starts
+   at the maximum of 90 days.
 3. Review the extra permissions. Leave **Device secrets**, [Issue MDM enrolment
    profiles](#enrolment-profiles-from-an-agent-credential) and [Issue single-use
    enrolment tokens](#single-use-enrolment-tokens-from-an-agent-credential)
@@ -148,8 +149,9 @@ Each token it issues follows these rules.
 - It cannot carry the three extra permissions. Only a confirmed browser session can grant them; enrolment opt-ins require an Owner.
 
 A credential can rotate tokens issued by the same person. The replacement keeps the
-name and scopes and expires no later than the credential that requested it. To rotate a
-credential with an extra permission, use its own secret or a freshly confirmed issuer session.
+name and scopes, or the selected actions and device scope for a selected API token.
+It expires no later than the credential that requested it. To rotate a credential
+with an extra permission, use its own secret or a freshly confirmed issuer session.
 
 Revocation stops the agent credential and any mirror materialiser credentials it
 issued immediately. See [Privacy for operators](operator-privacy.md)
