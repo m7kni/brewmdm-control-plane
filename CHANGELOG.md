@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.1.4](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.3...v0.1.4) (2026-12-26)
+
+
+### Features
+
+* **auth:** apply current group membership to device reads and changes ([#182](https://github.com/m7kni/brewmdm-control-plane/issues/182)) ([a16b88a](https://github.com/m7kni/brewmdm-control-plane/commit/a16b88a54be5c90c1ff02d058074a9a90ec71228))
+* **auth:** check each action against one complete role assignment ([#159](https://github.com/m7kni/brewmdm-control-plane/issues/159)) ([d8803ee](https://github.com/m7kni/brewmdm-control-plane/commit/d8803ee5f6f86272dc27cdfb8a901780a7a7cc4f))
+* **auth:** keep agent credentials within their issuer's current access ([#183](https://github.com/m7kni/brewmdm-control-plane/issues/183)) ([daaa74f](https://github.com/m7kni/brewmdm-control-plane/commit/daaa74f55cb05b2c168d3a4a311b4e72d292bbbe))
+
 ## [0.1.3](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.2...v0.1.3) (2026-12-25)
 
 
