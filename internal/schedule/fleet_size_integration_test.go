@@ -3,6 +3,8 @@ package schedule
 import (
 	"context"
 	"encoding/json"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -88,6 +90,48 @@ func startedByFleet(ctx context.Context, t *testing.T, harness *testdb.Harness) 
 	return campaigns, operations, targets
 }
 
+// A single dispatch decision must still cover the last stored endpoint.
+func TestScheduleDispatchChecksEveryStoredEndpointTogether(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	h := startScheduleSchema(t)
+	owner := seedScheduleSession(ctx, t, h, "owner")
+	operator := seedScheduleSession(ctx, t, h, "operator")
+	ids := []string{seedScheduleEndpoint(ctx, t, h, owner.UserID), seedScheduleEndpoint(ctx, t, h, owner.UserID)}
+	slices.Sort(ids)
+	before := time.Now().UTC().Add(time.Hour)
+	created, err := newScheduleService(t, h).Create(ctx, CreateInput{
+		Session: operator, Operation: protocol.HomebrewPolicyOperationV1Install,
+		Target:   protocol.HomebrewPackageReferenceV1{Kind: protocol.HomebrewPackageKindV1Formula, Identity: "homebrew/core/tree"},
+		Selector: TargetSelector{EndpointIDs: ids}, NotBefore: before, NotAfter: before.Add(time.Hour), IdempotencyKey: "dispatch-all",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	group := seedScheduleGroup(ctx, t, h, owner.UserID, "Retained", ids[0])
+	scopeScheduleUser(ctx, t, h, owner.UserID, operator.UserID, group)
+	forceScheduleDue(ctx, t, h, created.ID)
+	pool, checks := testdb.TraceQueries(t, h.ApplicationPool(), func(sql string) bool {
+		return strings.Contains(sql, "public.access_endpoint(")
+	})
+	service, _, err := newFleetScheduleService(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if worked, err := service.RunNextDue(ctx); err != nil || !worked {
+		t.Fatalf("dispatch = (%t, %v), want terminal refusal", worked, err)
+	}
+	assertTerminalSchedule(ctx, t, h, created.ID, "failed", "creator-authority-unavailable")
+	assertScheduleOperationEffects(ctx, t, h, created.ID, 0, 1)
+	var target string
+	if err := h.ApplicationPool().QueryRow(ctx, `SELECT data->>'target' FROM audit_events WHERE event_type='access.delivery.decision' AND subject_id=$1 AND data->>'reason'='scope-ended'`, created.ID).Scan(&target); err != nil || target != ids[1] {
+		t.Fatalf("scope-ended target = %q (%v), want %q", target, err, ids[1])
+	}
+	if calls, rows := checks.Take(); calls != 1 || rows != int64(len(ids)) {
+		t.Fatalf("coverage: %d queries, %d rows, want one query over %d endpoints", calls, rows, len(ids))
+	}
+}
+
 // A schedule for more Macs than one operation may name starts work once on each
 // of them, also when two servers find it due together (#4803).
 func TestScheduleReachesAWholeFleetOnce(t *testing.T) {
@@ -97,7 +141,10 @@ func TestScheduleReachesAWholeFleetOnce(t *testing.T) {
 	harness := startScheduleSchema(t)
 	service, owner, created, groupID := dueFleetSchedule(ctx, t, harness)
 
-	worked := testdb.RaceTwoNodes(ctx, t, harness, harness.ApplicationPool(), "operation_schedule_materialization_receipts", func(ctx context.Context, _ int, pool *pgxpool.Pool) (bool, error) {
+	pool, checks := testdb.TraceQueries(t, harness.ApplicationPool(), func(sql string) bool {
+		return strings.Contains(sql, "current_setting('statement_timeout')")
+	})
+	worked := testdb.RaceTwoNodes(ctx, t, harness, pool, "operation_schedule_materialization_receipts", func(ctx context.Context, _ int, pool *pgxpool.Pool) (bool, error) {
 		node, _, err := newFleetScheduleService(pool)
 		if err != nil {
 			return false, err
@@ -106,6 +153,9 @@ func TestScheduleReachesAWholeFleetOnce(t *testing.T) {
 	})
 	if worked[0] == worked[1] {
 		t.Fatalf("servers that started the schedule = %v, want one", worked)
+	}
+	if calls, _ := checks.Take(); calls != 1 {
+		t.Fatalf("%d delivery budgets for one schedule of %d Macs, want one", calls, fleetTargets)
 	}
 	if again, err := service.RunNextDue(ctx); err != nil || again {
 		t.Fatalf("a later run = (%t, %v), want no work", again, err)
