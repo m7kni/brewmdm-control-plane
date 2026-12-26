@@ -1355,6 +1355,7 @@ test('a device-group scoped session hides fleet-wide sections, tabs, settings an
     scopedNav.map(({ label, href }) => [label, href]),
     [
       ['Devices', '/devices'],
+      ['Library', '/library/scripts'],
       ['Software', '/software/vulnerabilities'],
       ['Compliance', '/compliance/conformance'],
       ['Activity', '/activity'],
@@ -1371,6 +1372,7 @@ test('a device-group scoped session hides fleet-wide sections, tabs, settings an
 
   const richCapabilities = [
     'fleet.read',
+    'scripts.run',
     'device-groups.read',
     'operations.read',
     'policy.read',
@@ -1473,6 +1475,7 @@ test('a device-group scoped session hides fleet-wide sections, tabs, settings an
     delete globalThis.window
   }
   assert.match(scopedShell, /href="\/devices"/u)
+  assert.match(scopedShell, /href="\/library\/scripts"/u)
   assert.match(scopedShell, /href="\/activity"/u)
   assert.match(ownerShell, /href="\/activity"/u)
   assert.doesNotMatch(scopedShell, /href="\/activity\/audit-export"/u)

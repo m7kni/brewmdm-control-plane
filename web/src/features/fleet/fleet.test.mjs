@@ -8989,7 +8989,7 @@ test('bulk bar offers tag changes to those who manage fleet metadata', async () 
   assert.doesNotMatch(render('fleet.metadata.read'), /Add tag|Remove tag/)
 })
 
-test('bulk bar offers Run script now for active Macs only to those with scripts.run fleet-wide', async () => {
+test('bulk bar offers Run script now for active Macs to fleet and scoped script runners', async () => {
   const bulkScripts = await server.ssrLoadModule(
     '/src/features/fleet/device-bulk-run-script.tsx',
   )
@@ -9018,7 +9018,7 @@ test('bulk bar offers Run script now for active Macs only to those with scripts.
         null,
         createElement(bulkBar.DevicesBulkBar, {
           rows: [macRow],
-          hasCapability: (value) => value === capability,
+          hasCapability: (value) => [capability].flat().includes(value),
           deviceGroupScoped,
           api: {},
           groupsAPI: {},
@@ -9028,7 +9028,7 @@ test('bulk bar offers Run script now for active Macs only to those with scripts.
       ),
     )
   assert.match(render('scripts.run'), /Run script now/)
-  // The library is fleet-wide, so a scoped person could not choose a script.
+  assert.match(render(['scripts.run', 'fleet.read'], true), /Run script now/)
   assert.doesNotMatch(render('scripts.run', true), /Run script now/)
   assert.doesNotMatch(render('fleet.read'), /Run script now/)
 })
