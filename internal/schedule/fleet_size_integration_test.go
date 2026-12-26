@@ -101,8 +101,17 @@ func TestScheduleDispatchChecksEveryStoredEndpointTogether(t *testing.T) {
 	operator := seedScheduleSession(ctx, t, h, "operator")
 	ids := []string{seedScheduleEndpoint(ctx, t, h, owner.UserID), seedScheduleEndpoint(ctx, t, h, owner.UserID)}
 	slices.Sort(ids)
+	// Use the dispatch pool for creation too, so the bounded delivery
+	// check does not start with a cold connection for endpoint coverage.
+	pool, checks := testdb.TraceQueries(t, h.ApplicationPool(), func(sql string) bool {
+		return strings.Contains(sql, "public.access_endpoint(")
+	})
+	service, _, err := newFleetScheduleService(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
 	before := time.Now().UTC().Add(time.Hour)
-	created, err := newScheduleService(t, h).Create(ctx, CreateInput{
+	created, err := service.Create(ctx, CreateInput{
 		Session: operator, Operation: protocol.HomebrewPolicyOperationV1Install,
 		Target:   protocol.HomebrewPackageReferenceV1{Kind: protocol.HomebrewPackageKindV1Formula, Identity: "homebrew/core/tree"},
 		Selector: TargetSelector{EndpointIDs: ids}, NotBefore: before, NotAfter: before.Add(time.Hour), IdempotencyKey: "dispatch-all",
@@ -113,11 +122,30 @@ func TestScheduleDispatchChecksEveryStoredEndpointTogether(t *testing.T) {
 	group := seedScheduleGroup(ctx, t, h, owner.UserID, "Retained", ids[0])
 	scopeScheduleUser(ctx, t, h, owner.UserID, operator.UserID, group)
 	forceScheduleDue(ctx, t, h, created.ID)
-	pool, checks := testdb.TraceQueries(t, h.ApplicationPool(), func(sql string) bool {
-		return strings.Contains(sql, "public.access_endpoint(")
-	})
-	service, _, err := newFleetScheduleService(pool)
+	checks.Take() // Count only dispatch coverage.
+
+	// A scope writer holds the creator row. The due schedule must stay
+	// pending until the next poll, without consulting endpoint coverage.
+	writer, err := h.MigrationPool().Begin(ctx)
 	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = writer.Rollback(context.Background()) }()
+	if err := writer.QueryRow(ctx, `SELECT id FROM users WHERE id=$1 FOR UPDATE`, operator.UserID).Scan(nil); err != nil {
+		t.Fatal(err)
+	}
+	if worked, err := service.RunNextDue(ctx); err != nil || worked {
+		t.Fatalf("dispatch under creator lock = (%t, %v), want deferral", worked, err)
+	}
+	if err := writer.QueryRow(ctx, `SELECT id FROM operation_schedules WHERE id=$1 AND state='pending'
+		AND not_before <= clock_timestamp() AND not_after > clock_timestamp()`, created.ID).Scan(nil); err != nil {
+		t.Fatalf("schedule must still be due after deferral: %v", err)
+	}
+	assertScheduleOperationEffects(ctx, t, h, created.ID, 0, 0)
+	if calls, rows := checks.Take(); calls != 0 || rows != 0 {
+		t.Fatalf("coverage under creator lock: %d queries, %d rows, want none", calls, rows)
+	}
+	if err := writer.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if worked, err := service.RunNextDue(ctx); err != nil || !worked {
