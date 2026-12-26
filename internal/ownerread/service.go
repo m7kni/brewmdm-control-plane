@@ -656,9 +656,7 @@ func (service *Service) ListDevicesQuery(ctx context.Context, session auth.Sessi
 			       SELECT filter_member.endpoint_id FROM device_groups AS filter_group
 			       JOIN device_group_memberships AS filter_member
 			         ON filter_member.group_id = filter_group.id AND filter_member.revision = filter_group.current_revision
-			       WHERE filter_group.id = $27
-			         AND (EXISTS (SELECT 1 FROM access_scope WHERE fleet)
-			              OR EXISTS (SELECT 1 FROM access_scope WHERE group_id = filter_group.id))
+			       WHERE filter_group.id = $27`+scope.groupFilter()+`
 			  )))
 			  `+detailFilterSQL+`
 			  AND (NOT $15::boolean OR EXISTS (
@@ -896,6 +894,17 @@ func (scope deviceListScope) filter() string {
 			WHERE member.endpoint_id = endpoint.id
 		)
 	)`
+}
+
+// groupFilter constrains an explicit group filter to permitted groups when
+// the caller is restricted, keeping fleet-wide queries free of access_scope.
+func (scope deviceListScope) groupFilter() string {
+	if !scope.restricted {
+		return ""
+	}
+	return `
+			         AND (EXISTS (SELECT 1 FROM access_scope WHERE fleet)
+			              OR EXISTS (SELECT 1 FROM access_scope WHERE group_id = filter_group.id))`
 }
 
 // slots is the number of arguments args adds after the list arguments.
