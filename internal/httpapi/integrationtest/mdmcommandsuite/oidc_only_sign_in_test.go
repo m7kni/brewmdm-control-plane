@@ -373,7 +373,7 @@ func TestOIDCOnlyCompositionSignsInFromAnEmptyDatabase(t *testing.T) {
 		t.Fatal("the first sign-in created other than exactly one user")
 	}
 	var bound int
-	if err := h.AdminPool().QueryRow(context.Background(), `SELECT count(*) FROM users u JOIN oidc_identities i ON i.user_id = u.id WHERE u.id = $1 AND u.role = 'owner' AND u.state = 'active' AND i.subject = 'break-glass-subject'`, owner).Scan(&bound); err != nil || bound != 1 {
+	if err := h.AdminPool().QueryRow(context.Background(), `SELECT count(*) FROM users u JOIN access_assignments a ON a.user_id=u.id JOIN oidc_identities i ON i.user_id = u.id WHERE u.id = $1 AND a.role = 'owner' AND u.state = 'active' AND i.subject = 'break-glass-subject'`, owner).Scan(&bound); err != nil || bound != 1 {
 		t.Fatalf("first Owner is not stored as one active Owner bound to the provider subject: %d %v", bound, err)
 	}
 	var live int
@@ -540,7 +540,8 @@ func TestStartupOIDCEnrolmentDeclarativeSyncAuthority(t *testing.T) {
 			if role != "owner" {
 				actor = uuid.NewString()
 				subject := "sync-" + role
-				oidcExec(t, h, `INSERT INTO users (id, role) VALUES ($1, $2)`, actor, role)
+				oidcExec(t, h, `WITH person AS (INSERT INTO users(id) VALUES($1) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, actor, role)
 				oidcExec(t, h, `INSERT INTO oidc_identities (connection_id, issuer, subject, user_id)
 					SELECT id, issuer, $2, $1 FROM oidc_connections WHERE state = 'active'`, actor, subject)
 				browser = &oidcOnlyBrowser{t: t, console: console, cookies: map[string]*http.Cookie{}}

@@ -44,7 +44,8 @@ func newDestructiveRouteFixture(t *testing.T, role string) destructiveRouteFixtu
 	session := uuid.New()
 	tokenDigest := profileRemovalHTTPDigest("brewmdm.session-token/v1", f.token)
 	csrfDigest := profileRemovalHTTPDigest("brewmdm.session-csrf/v1", f.csrf)
-	exec(`INSERT INTO users(id,role,state) VALUES($1,$2,'active')`, f.user, role)
+	exec(`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, f.user, role)
 	exec(`INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour')`, session, f.user, tokenDigest[:], csrfDigest[:])
 	testdb.SignIn(ctx, t, h.MigrationPool(), session)
 	exec(`INSERT INTO mdm_devices(device_channel_id,platform,model_family,operating_system,os_version,serial_number) VALUES('destructive-device','ios','iPhone','iOS','27.0',$1)`, destructiveBrowserSerial)
@@ -186,9 +187,9 @@ func TestMDMDestructiveRouteReturnToServiceRefusalsAreBoundAndValueFree(t *testi
 		assert(body, key, 400, "The request could not be validated.", "")
 	}
 
-	oidcExec(t, f.h, `UPDATE users SET role='operator' WHERE id=$1`, f.user)
+	oidcExec(t, f.h, `UPDATE access_assignments SET role='operator' WHERE user_id=$1`, f.user)
 	assert(confirmed, "operator", 403, "", "")
-	oidcExec(t, f.h, `UPDATE users SET role='owner' WHERE id=$1`, f.user)
+	oidcExec(t, f.h, `UPDATE access_assignments SET role='owner' WHERE user_id=$1`, f.user)
 	assert(confirmed, "not-ade", 400, "not enrolled through Automated Device Enrollment", "")
 	assert(strings.Replace(confirmed, `"ade"`, `"profile"`, 1), "profile-handoff", 400, "an authorised re-enrolment path", "")
 	oidcExec(t, f.h, `UPDATE mdm_enrolments SET ade=true WHERE id=$1`, destructiveEnrolment)

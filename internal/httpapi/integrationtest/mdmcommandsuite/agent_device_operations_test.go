@@ -183,7 +183,7 @@ AND (a.event_type<>'mdm.destructive-command.requested' OR a.data->>'sessionKind'
 	}
 	// Leave the other token row live to test the live issuer authority lookup
 	// itself: losing both Owner and Admin roles ends the grant (issue #89).
-	oidcExec(t, f.h, `UPDATE users SET role='operator' WHERE id=$1`, f.user)
+	oidcExec(t, f.h, `UPDATE access_assignments SET role='operator' WHERE user_id=$1`, f.user)
 	for _, tc := range cases {
 		if w := postOperationFixture(f.router, other.Secret, tc.path, tc.body, key+tc.command); w.Code != http.StatusForbidden {
 			t.Errorf("demoted issuer's credential %s = %d, want 403", tc.command, w.Code)
@@ -308,9 +308,9 @@ func TestAgentCredentialFileVaultRevealAudit(t *testing.T) {
 		requireRefused(w, http.StatusForbidden)
 	}
 	f.exec(t, `UPDATE api_tokens SET revoked_at=NULL,revoked_by_user_id=NULL WHERE id=$1`, grant.Token.ID)
-	f.exec(t, `UPDATE users SET role='admin' WHERE id=$1`, f.user)
+	f.exec(t, `UPDATE access_assignments SET role='admin' WHERE user_id=$1`, f.user)
 	requireRefused(postOperationFixture(router, grant.Secret, route, body, ""), http.StatusForbidden)
-	f.exec(t, `UPDATE users SET role='owner' WHERE id=$1`, f.user)
+	f.exec(t, `UPDATE access_assignments SET role='owner' WHERE user_id=$1`, f.user)
 	f.exec(t, `UPDATE mdm_filevault_agent_reveal_approvals SET reviewed_at='2000-01-01T00:00:00Z',approved_at='2000-01-01T00:00:01Z',expires_at='2000-01-01T00:00:02Z' WHERE handle=$1`, approval.ApprovalID)
 	requireRefused(postOperationFixture(router, grant.Secret, route, body, ""), http.StatusForbidden)
 	f.exec(t, `UPDATE mdm_filevault_agent_reveal_approvals SET expires_at=$2 WHERE handle=$1`, approval.ApprovalID, approval.ExpiresAt)

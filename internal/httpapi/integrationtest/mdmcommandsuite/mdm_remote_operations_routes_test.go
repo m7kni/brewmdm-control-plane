@@ -229,7 +229,7 @@ func TestMDMRemoteOperationsDenialAndReplay(t *testing.T) {
 		{`UPDATE sessions SET fresh_at=clock_timestamp()-interval '1 day'; UPDATE oidc_identities SET state='disabled',disabled_at=clock_timestamp()`, 401},
 		{`UPDATE oidc_identities SET state='active',disabled_at=NULL; UPDATE sessions SET fresh_at=clock_timestamp(),oidc_identity_id=NULL`, 401},
 		{`UPDATE sessions SET oidc_identity_id=(SELECT id FROM oidc_identities LIMIT 1); UPDATE oidc_connections SET state='disabled',disabled_at=clock_timestamp()`, 401},
-		{`UPDATE oidc_connections SET state='active',disabled_at=NULL; UPDATE users SET role='auditor'`, 403},
+		{`UPDATE oidc_connections SET state='active',disabled_at=NULL; UPDATE access_assignments SET role='auditor'`, 403},
 	} {
 		if _, err := h.MigrationPool().Exec(ctx, tc.sql); err != nil {
 			t.Fatal(err)

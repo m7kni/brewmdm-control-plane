@@ -29,8 +29,9 @@ func TestPeopleShowsOnlyTheLinkedVerifiedSSOProfile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	userID := uuid.New()
-	oidcExec(t, h, `INSERT INTO users (id, role) VALUES ($1, 'operator')`, userID)
+	userID, assignmentID := uuid.New(), uuid.New()
+	oidcExec(t, h, `WITH person AS (INSERT INTO users(id) VALUES($1) RETURNING id)
+		INSERT INTO access_assignments(id,user_id,role,role_source,limited) SELECT $2,id,'operator','local',false FROM person`, userID, assignmentID)
 	oidcExec(t, h, `INSERT INTO oidc_identities (connection_id, issuer, subject, user_id)
 		SELECT id, issuer, 'people-subject', $1 FROM oidc_connections WHERE state = 'active'`, userID)
 
@@ -39,6 +40,12 @@ func TestPeopleShowsOnlyTheLinkedVerifiedSSOProfile(t *testing.T) {
 		DisplayName *string         `json:"displayName"`
 		Email       *string         `json:"email"`
 		SSOProfile  json.RawMessage `json:"ssoProfile"`
+		Version     string          `json:"version"`
+		Assignments []struct {
+			ID           uuid.UUID
+			Role, Source string
+			Scope        struct{ Kind string }
+		} `json:"assignments"`
 	}
 	people := func() map[uuid.UUID]person {
 		t.Helper()
@@ -50,6 +57,13 @@ func TestPeopleShowsOnlyTheLinkedVerifiedSSOProfile(t *testing.T) {
 		rows := make(map[uuid.UUID]person, len(page.Items))
 		for _, row := range page.Items {
 			rows[row.ID] = row
+		}
+		operator := rows[userID]
+		if operator.Version == "" || len(operator.Assignments) != 1 {
+			t.Fatal("People did not return a version and one assignment for the operator")
+		}
+		if a := operator.Assignments[0]; a.ID != assignmentID || a.Role != "operator" || a.Source != "local" || a.Scope.Kind != "fleet" {
+			t.Fatalf("People changed the operator's local assignment: %+v", a)
 		}
 		return rows
 	}

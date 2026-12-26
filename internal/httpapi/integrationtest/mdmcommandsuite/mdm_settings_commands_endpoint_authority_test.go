@@ -92,7 +92,7 @@ WHERE a.event_type='mdm.settings-command.requested' AND a.subject_id=$1 AND a.da
 
 	// Use the same browser and unchanged targets. A live Admin still has ordinary
 	// mobile Settings authority, but that must not confer Mac rename authority.
-	oidcExec(t, h, `UPDATE users SET role='admin' WHERE id=$1`, owner)
+	oidcExec(t, h, `UPDATE access_assignments SET role='admin' WHERE user_id=$1`, owner)
 	queued("Admin mobile Settings", browserPost(settingsTestEnrolment, settingsTestBody), settingsTestEnrolment, settings.ItemDataRoaming)
 	assertSettingsEffects(t, h, 4)
 	for _, tc := range []struct{ label, body string }{{"bound", bound}, {"native", native}} {
