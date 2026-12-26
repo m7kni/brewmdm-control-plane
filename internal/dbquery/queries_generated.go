@@ -3321,7 +3321,6 @@ var handwritten = map[digest]Metadata{
 	{0xad6b5aca4fabaf1a, 0x7a1545607831ea60}: {Name: "servicecert.BuiltInCA.authority", Operation: "SELECT"},
 	{0xad7f2088863ff19e, 0xc888759b924ffaad}: {Name: "profiles.loadProfileAssignment", Operation: "SELECT"},
 	{0xada0f1e0bf195b6e, 0xd9c0ddeb6769d4c3}: {Name: "cohort.Service.refreshChunk", Operation: "SELECT"},
-	{0xadb61217c090532d, 0x446adb11d7360c91}: {Name: "pkgcatalogue.macRequest.credentialStands", Operation: "SELECT"},
 	{0xadbfb3cb29ae37da, 0x32dd2828644f135a}: {Name: "command.Store.Acknowledge#3", Operation: "UPDATE"},
 	{0xadcb464703b46c21, 0x30fc240f11a92076}: {Name: "cohort.Service.updateDevices", Operation: "SELECT"},
 	{0xadd36b0745ef377a, 0x4d9b353d051000c3}: {Name: "posture.readAgentFacts", Operation: "SELECT"},
