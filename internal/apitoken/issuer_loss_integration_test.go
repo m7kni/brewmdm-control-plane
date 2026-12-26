@@ -335,6 +335,40 @@ func TestAgentCredentialSurvivesOwnerToAdminAndRechecksDeferredWork(t *testing.T
 	}); err != nil {
 		t.Fatal(err)
 	}
+	// Structural routes (empty capability) follow the context Operation's
+	// declared Presets: surviving Owner -> Admin credentials keep access to
+	// Admin-compatible structural operations (e.g. device erasure) while
+	// Owner-only, mixed-route and no-operation structural checks remain Owner-only.
+	survivingStructCtx, _, _ := admitAgentSession(t, ctx, service, parent.Secret, "POST /api/v1/devices/{deviceId}/erase", "")
+	if err := storepkg.WithTx(ctx, c.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		eraseOpCtx := auth.WithOperation(survivingStructCtx, auth.Operation{
+			Key:   "POST /api/v1/devices/{deviceId}/erase",
+			AnyOf: []auth.Requirement{{Presets: authz.AdministrativePresets()}},
+		})
+		if err := auth.RequireAgentOperation(eraseOpCtx, tx, issuer.user, "", false); err != nil {
+			t.Fatalf("surviving Owner -> Admin agent on AdministrativePresets structural op = %v, want nil", err)
+		}
+		if err := auth.RequireAgentOwnerOperation(eraseOpCtx, tx, issuer.user, "", false); !errors.Is(err, auth.ErrSessionUnavailable) {
+			t.Fatalf("surviving Owner -> Admin agent RequireAgentOwnerOperation = %v, want ErrSessionUnavailable", err)
+		}
+		revokeOpCtx := auth.WithOperation(survivingStructCtx, auth.Operation{
+			Key:   "POST /api/v1/devices/{deviceId}/revoke",
+			AnyOf: []auth.Requirement{{Presets: authz.StructuralOwnerPresets()}},
+		})
+		if err := auth.RequireAgentOperation(revokeOpCtx, tx, issuer.user, "", false); !errors.Is(err, auth.ErrSessionUnavailable) {
+			t.Fatalf("surviving Owner -> Admin agent on StructuralOwnerPresets op = %v, want ErrSessionUnavailable", err)
+		}
+		mixedOpCtx := auth.WithOperation(survivingStructCtx, auth.OperationFor("POST /api/v1/mdm/enrolments/{enrolmentId}/settings-commands", authz.MDMRemoteOperations))
+		if err := auth.RequireAgentOperation(mixedOpCtx, tx, issuer.user, "", false); !errors.Is(err, auth.ErrSessionUnavailable) {
+			t.Fatalf("surviving Owner -> Admin agent on capability-only structural check = %v, want ErrSessionUnavailable", err)
+		}
+		if err := auth.RequireAgentOperation(survivingStructCtx, tx, issuer.user, "", false); !errors.Is(err, auth.ErrSessionUnavailable) {
+			t.Fatalf("surviving Owner -> Admin agent without context Operation = %v, want ErrSessionUnavailable", err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	if err := accessSvc.Mutate(adminAgentCtx, adminAgentSession, targetOperator.user.String(), access.ChangeRole, authz.Owner); !errors.Is(err, access.ErrForbidden) {
 		t.Fatalf("Admin agent granting Owner = %v, want ErrForbidden", err)
 	}
@@ -449,6 +483,29 @@ func TestAdminAgentCredentialIssuanceLimitsAndOptIns(t *testing.T) {
 	}
 	if _, err := service.AdmitGrantedAgent(ctx, adminSecrets.Secret, "POST /api/v1/mdm/enrolments/{enrolmentId}/activation-lock/bypass-code/reveal", apitoken.AgentDeviceSecrets); err != nil {
 		t.Fatalf("Admin device-secrets AdmitGrantedAgent: %v", err)
+	}
+
+	// Admin-issued agent credential is admitted on Admin-compatible structural
+	// operations (such as device erasure) and refused on Owner-only ones.
+	adminStructCtx, _, _ := admitAgentSession(t, ctx, service, adminPlain.Secret, "POST /api/v1/devices/{deviceId}/erase", "")
+	if err := storepkg.WithTx(ctx, c.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		eraseOpCtx := auth.WithOperation(adminStructCtx, auth.Operation{
+			Key:   "POST /api/v1/devices/{deviceId}/erase",
+			AnyOf: []auth.Requirement{{Presets: authz.AdministrativePresets()}},
+		})
+		if err := auth.RequireAgentOperation(eraseOpCtx, tx, admin.user, "", false); err != nil {
+			t.Fatalf("Admin-issued agent on AdministrativePresets structural op = %v, want nil", err)
+		}
+		revokeOpCtx := auth.WithOperation(adminStructCtx, auth.Operation{
+			Key:   "POST /api/v1/devices/{deviceId}/revoke",
+			AnyOf: []auth.Requirement{{Presets: authz.StructuralOwnerPresets()}},
+		})
+		if err := auth.RequireAgentOperation(revokeOpCtx, tx, admin.user, "", false); !errors.Is(err, auth.ErrSessionUnavailable) {
+			t.Fatalf("Admin-issued agent on StructuralOwnerPresets op = %v, want ErrSessionUnavailable", err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 
 	// Admin cannot mint Owner-only opt-ins before step 10.

@@ -26,14 +26,17 @@ type AgentGrant struct {
 
 // RequireAgentGrant rechecks the exact admitted use and the live issuer in the
 // service transaction. Mutations retain token and issuer locks through commit.
-// An empty capability denotes a structural Owner route, not a wildcard.
+// An empty capability denotes a structural route (not a wildcard): when ctx
+// carries a route Operation with explicit Presets, those presets decide between
+// Owner-only and Owner-or-Admin eligibility; otherwise it fails closed to a
+// structural Owner.
 func RequireAgentGrant(ctx context.Context, tx pgx.Tx, session Session, capability authz.Capability, mutation bool, extra ...authz.Capability) error {
-	return requireAgentGrant(ctx, tx, session, capability, mutation, capability == "", extra...)
+	return requireAgentGrant(ctx, tx, session, capability, mutation, false, extra...)
 }
 
 // RequireAgentOwnerGrant is RequireAgentGrant for a service check that still
 // requires a structural Owner issuer (never an Admin), even when the route
-// itself carries a non-empty capability that Admin also holds.
+// itself carries a non-empty capability or AdministrativePresets.
 func RequireAgentOwnerGrant(ctx context.Context, tx pgx.Tx, session Session, capability authz.Capability, mutation bool, extra ...authz.Capability) error {
 	return requireAgentGrant(ctx, tx, session, capability, mutation, true, extra...)
 }
@@ -87,7 +90,7 @@ WHERE t.id=$1 AND t.created_by_user_id=$2 AND t.revoked_at IS NULL`+lock, grant.
 	if structuralOwner {
 		presets = authz.StructuralOwnerPresets()
 	}
-	op, targets, hasOp := combineAgentGrantOperation(ctx, presets, required)
+	op, targets, hasOp := combineAgentGrantOperation(ctx, presets, required, capability == "")
 	if len(op.AnyOf) == 0 {
 		return ErrSessionUnavailable
 	}
@@ -122,12 +125,16 @@ WHERE t.id=$1 AND t.created_by_user_id=$2 AND t.revoked_at IS NULL`+lock, grant.
 	return nil
 }
 
-func combineAgentGrantOperation(ctx context.Context, presets []authz.Role, required []authz.Capability) (Operation, []devicescope.Target, bool) {
+func combineAgentGrantOperation(ctx context.Context, presets []authz.Role, required []authz.Capability, structuralCheck bool) (Operation, []devicescope.Target, bool) {
 	ctxOp, targets, hasOp := OperationFromContext(ctx)
 	if !hasOp || ctxOp.Key == "" || len(ctxOp.AnyOf) == 0 {
+		fallbackPresets := presets
+		if structuralCheck {
+			fallbackPresets = authz.StructuralOwnerPresets()
+		}
 		return Operation{
 			Key:   "agent.grant",
-			AnyOf: []Requirement{{All: required, Presets: presets}},
+			AnyOf: []Requirement{{All: required, Presets: fallbackPresets}},
 		}, nil, false
 	}
 	clauses := make([]Requirement, 0, len(ctxOp.AnyOf))
@@ -135,8 +142,9 @@ func combineAgentGrantOperation(ctx context.Context, presets []authz.Role, requi
 		if req.PersonOnly {
 			continue
 		}
-		allowedPresets := presets
-		if len(req.Presets) > 0 {
+		var allowedPresets []authz.Role
+		switch {
+		case len(req.Presets) > 0:
 			intersected := make([]authz.Role, 0, len(presets))
 			for _, preset := range presets {
 				if slices.Contains(req.Presets, preset) {
@@ -147,6 +155,12 @@ func combineAgentGrantOperation(ctx context.Context, presets []authz.Role, requi
 				continue
 			}
 			allowedPresets = intersected
+		case structuralCheck:
+			// Capability-only clauses on mixed routes (such as needsWithOwnerAgent)
+			// never widen an empty-capability structural check beyond Owner.
+			allowedPresets = authz.StructuralOwnerPresets()
+		default:
+			allowedPresets = presets
 		}
 		all := slices.Clone(req.All)
 		for _, cap := range required {
