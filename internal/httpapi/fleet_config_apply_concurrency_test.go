@@ -123,6 +123,9 @@ func TestFleetApplyAuthoritySerializationIsRetryable(t *testing.T) {
 				}
 			} else {
 				err = f.tokens.RevalidateApplyInTx(f.ctx, tx, f.apply.Secret, actor)
+				if !errors.Is(err, apitoken.ErrBusy) {
+					t.Fatalf("apply authority=%v, want retryable conflict", err)
+				}
 				response := httptest.NewRecorder()
 				writeFleetApplyFailure(response, err)
 				requireApplyError(t, response, 409, "apply-conflict")
