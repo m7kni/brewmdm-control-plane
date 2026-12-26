@@ -7857,13 +7857,13 @@ test('bulk power commands keep the role split and stop after declined step-up', 
   )
 })
 
-test('bulk restart queues only the confirmed mobile enrolments that the current read permits', async (t) => {
+test('bulk restart rechecks the dual-channel identity and queues only the confirmed enrolments that are still eligible', async (t) => {
   const refused = {
     ...iPhone,
     enrolmentId: '30303030-3030-4030-8030-303030303030',
   }
   const rows = allDevicesModel.mergeAllDevices({
-    agents: [],
+    agents: [dualAgent],
     mdm: [iPhone, iPad, refused],
     ade: [],
     compliance: null,
@@ -7896,6 +7896,23 @@ test('bulk restart queues only the confirmed mobile enrolments that the current 
     )
   })
   let refusedNowEligible = false
+  const originalMac = '12121212-1212-4212-8212-121212121212'
+  const reboundMac = '13131313-1313-4313-8313-131313131313'
+  let macEnrolment = originalMac
+  const identityRequests = []
+  const { getDeviceMDMIdentity } = createOwnerApiClient({
+    fetch: async (path, options) => {
+      identityRequests.push([options.method, path])
+      return Response.json({
+        deviceId: dualAgent.id,
+        enrolmentId: macEnrolment,
+      })
+    },
+  })
+  const identityRequest = [
+    'GET',
+    `/api/v1/devices/${dualAgent.id}/mdm?view=identity`,
+  ]
   const props = {
     checkedRows: [],
     resultRows: rows,
@@ -7903,11 +7920,13 @@ test('bulk restart queues only the confirmed mobile enrolments that the current 
     resultComplete: true,
     permissions: { restart: true, shutdown: false, lostMode: false },
     api: {
+      getDeviceMDMIdentity,
       async getMDMEnrolment(id, options) {
         assert.deepEqual(options, { view: 'eligibility' })
-        const available = receipts.has(id) || refusedNowEligible
+        const mac = id === macEnrolment
+        const available = mac || receipts.has(id) || refusedNowEligible
         return {
-          enrolment: { platform: 'ios' },
+          enrolment: { platform: mac ? 'macos' : 'ios' },
           actions: [
             {
               action: 'restart',
@@ -7925,7 +7944,7 @@ test('bulk restart queues only the confirmed mobile enrolments that the current 
   const harness = createDeviceFactsHookHarness(bulkBar.FleetMDMBulkActions)
   clickLabel(
     harness.render(props),
-    'Review all 3 devices in the current filter result',
+    'Review all 4 devices in the current filter result',
   )
   const restart = findElement(
     harness.render(props),
@@ -7942,11 +7961,14 @@ test('bulk restart queues only the confirmed mobile enrolments that the current 
     harness.render(props),
     (node) => node.props?.open && node.props?.actionLabel === 'Queue Restart',
   )
-  assert.match(review.props.blastRadius, /3 devices/)
-  assert.match(review.props.blastRadius, /Eligible: 2\. Skipped: 1\./)
+  assert.match(review.props.blastRadius, /4 devices/)
+  assert.match(review.props.blastRadius, /Eligible: 3\. Skipped: 1\./)
+  assert.deepEqual(identityRequests, [identityRequest])
   assert.deepEqual(sent, [])
   refusedNowEligible = true
+  macEnrolment = reboundMac
   await review.props.onConfirm()
+  assert.deepEqual(identityRequests, [identityRequest, identityRequest])
   assert.deepEqual(
     sent.sort((a, b) => a.enrolmentId.localeCompare(b.enrolmentId)),
     [...receipts.keys()]
@@ -7962,7 +7984,7 @@ test('bulk restart queues only the confirmed mobile enrolments that the current 
     harness.render(props),
     (node) => node.props?.['aria-label'] === 'Bulk MDM command results',
   )
-  assert.equal(results.props.children.length, 3)
+  assert.equal(results.props.children.length, 4)
   assert.match(
     results.props.children
       .find((item) =>
@@ -8329,10 +8351,15 @@ test('a bulk destructive command takes one confirmation that states the count', 
     await server.ssrLoadModule(
       '/src/features/fleet/device-bulk-destructive.tsx',
     )
-  const second = { ...iPhone, enrolmentId: iPad.enrolmentId }
+  const second = {
+    ...iPhone,
+    platform: 'macos',
+    modelFamily: 'Mac',
+    enrolmentId: iPad.enrolmentId,
+  }
   const rows = allDevicesModel.mergeAllDevices({
-    agents: [],
-    mdm: [iPhone, second],
+    agents: [dualAgent],
+    mdm: [second],
     ade: [],
     compliance: null,
     groups: null,
@@ -8344,17 +8371,29 @@ test('a bulk destructive command takes one confirmation that states the count', 
   const submitted = []
   const detailReads = []
   const firstRead = deferred()
+  const identityRequests = []
+  const { getDeviceMDMIdentity } = createOwnerApiClient({
+    cookies: () => '__Host-brewmdm-csrf=test-csrf',
+    fetch: async (path, options) => {
+      identityRequests.push([options.method, path])
+      return Response.json({
+        deviceId: dualAgent.id,
+        enrolmentId: iPhone.enrolmentId,
+      })
+    },
+  })
   const props = {
     rows,
     hasCapability: (capability) => capability === 'device.destructive',
     api: {
+      getDeviceMDMIdentity,
       async getMDMEnrolment(id, options) {
         assert.deepEqual(options, { view: 'eligibility' })
         detailReads.push(id)
-        if (id === rows[0].mdm.enrolmentId) await firstRead.promise
+        if (id === iPhone.enrolmentId) await firstRead.promise
         return {
           enrolment: {
-            ...iPhone,
+            ...second,
             enrolmentId: id,
             serialNumber: serials.get(id),
           },
@@ -8386,8 +8425,17 @@ test('a bulk destructive command takes one confirmation that states the count', 
   await settleRead()
   assert.deepEqual(
     started,
-    rows.map(({ mdm }) => mdm.enrolmentId),
+    [iPhone.enrolmentId, second.enrolmentId],
     'review overlaps enrolment reads',
+  )
+  const identityRequest = [
+    'GET',
+    `/api/v1/devices/${dualAgent.id}/mdm?view=identity`,
+  ]
+  assert.deepEqual(
+    identityRequests,
+    [identityRequest, identityRequest],
+    'destructive review rereads the dual-channel identity after the selection read',
   )
   const selected = findElement(
     bar.render(props),
@@ -9215,37 +9263,19 @@ test('repair r1: an ambiguous posture link gives no compliance verdict', () => {
   assert.equal(index.byEnrolmentId.get('e2').state, 'non-compliant')
 })
 
-test('repair r1: MDM targets come from the device MDM read for dual rows, never from DDM or posture hints', async () => {
+test('MDM targets come from the identity view for dual rows, never from DDM or posture hints', async () => {
   const rows = unifiedRows()
   const reads = []
-  const read = (status, channels) => ({
-    deviceId: 'x',
-    agent: null,
-    mdm: {
-      status: 'observed',
-      correlation: { status },
-      declarative: { status: 'observed', channels },
+  let enrolmentId = '12121212-1212-4212-8212-121212121212'
+  const api = createOwnerApiClient({
+    cookies: () => '__Host-brewmdm-csrf=test-csrf',
+    fetch: async (path) => {
+      reads.push(path)
+      return Response.json({ deviceId: dualAgent.id, enrolmentId })
     },
   })
-  const result = await allDevicesSources.resolveMDMTargets(
-    {
-      async getDeviceMDM(id) {
-        reads.push(id)
-        return read('verified', [
-          {
-            channel: 'device',
-            enrolmentId: '12121212-1212-4212-8212-121212121212',
-          },
-          {
-            channel: 'user',
-            enrolmentId: '13131313-1313-4313-8313-131313131313',
-          },
-        ])
-      },
-    },
-    rows,
-  )
-  assert.deepEqual(reads, [dualAgent.id])
+  const result = await allDevicesSources.resolveMDMTargets(api, rows)
+  assert.deepEqual(reads, [`/api/v1/devices/${dualAgent.id}/mdm?view=identity`])
   assert.deepEqual(
     result.targets.map((item) => item.enrolmentId),
     [
@@ -9255,26 +9285,12 @@ test('repair r1: MDM targets come from the device MDM read for dual rows, never 
     ],
   )
   assert.equal(result.unresolved, 0)
+  enrolmentId = null
   const missing = await allDevicesSources.resolveMDMTargets(
-    {
-      async getDeviceMDM() {
-        return read('pending', [])
-      },
-    },
+    api,
     rows.filter((row) => row.managementValue === 'both'),
   )
   assert.deepEqual(missing, { targets: [], unresolved: 1 })
-  const suggested = await allDevicesSources.resolveMDMTargets(
-    {
-      async getDeviceMDM() {
-        return read('high', [
-          { channel: 'device', enrolmentId: iPhone.enrolmentId },
-        ])
-      },
-    },
-    rows.filter((row) => row.managementValue === 'both'),
-  )
-  assert.deepEqual(suggested, { targets: [], unresolved: 1 })
 })
 
 test('repair r1: secondary data is withheld at once when its capability is gone', () => {
@@ -9404,31 +9420,18 @@ test('Devices keeps ADE rows with conflicting or distinct enrolment evidence', (
   )
 })
 
-test('repair r2: MDM target resolution is cached per device until the cache is cleared', async () => {
+test('MDM target resolution caches a settled identity but retries a refused or mismatched read', async () => {
   const rows = unifiedRows().filter((row) => row.managementValue === 'both')
+  const enrolmentId = '12121212-1212-4212-8212-121212121212'
   let reads = 0
-  const api = {
-    async getDeviceMDM() {
+  let response = () => Response.json({ deviceId: dualAgent.id, enrolmentId })
+  const api = createOwnerApiClient({
+    cookies: () => '__Host-brewmdm-csrf=test-csrf',
+    fetch: async () => {
       reads += 1
-      return {
-        deviceId: 'x',
-        agent: null,
-        mdm: {
-          status: 'observed',
-          correlation: { status: 'verified' },
-          declarative: {
-            status: 'observed',
-            channels: [
-              {
-                channel: 'device',
-                enrolmentId: '12121212-1212-4212-8212-121212121212',
-              },
-            ],
-          },
-        },
-      }
+      return response()
     },
-  }
+  })
   const cache = new Map()
   await allDevicesSources.resolveMDMTargets(api, rows, cache)
   await allDevicesSources.resolveMDMTargets(api, rows, cache)
@@ -9436,10 +9439,31 @@ test('repair r2: MDM target resolution is cached per device until the cache is c
   cache.clear()
   const again = await allDevicesSources.resolveMDMTargets(api, rows, cache)
   assert.equal(reads, 2)
-  assert.equal(
-    again.targets[0].enrolmentId,
-    '12121212-1212-4212-8212-121212121212',
+  assert.equal(again.targets[0].enrolmentId, enrolmentId)
+
+  cache.clear()
+  const unresolved = { targets: [], unresolved: 1 }
+  response = () => Response.json({ deviceId: unifiedAgent().id, enrolmentId })
+  assert.deepEqual(
+    await allDevicesSources.resolveMDMTargets(api, rows, cache),
+    unresolved,
   )
+  response = () => new Response(null, { status: 403 })
+  assert.deepEqual(
+    await allDevicesSources.resolveMDMTargets(api, rows, cache),
+    unresolved,
+  )
+  assert.equal(reads, 4, 'failed reads are retried')
+  response = () => new Response(null, { status: 404 })
+  assert.deepEqual(
+    await allDevicesSources.resolveMDMTargets(api, rows, cache),
+    unresolved,
+  )
+  assert.deepEqual(
+    await allDevicesSources.resolveMDMTargets(api, rows, cache),
+    unresolved,
+  )
+  assert.equal(reads, 5, 'HTTP 404 is cached as missing')
 })
 
 const { MDMDevicePanel } = await server.ssrLoadModule(

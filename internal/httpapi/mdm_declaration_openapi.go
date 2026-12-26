@@ -376,7 +376,19 @@ func addMDMDeviceFactsOpenAPI(document map[string]any) {
 	release["description"] = "Advisory read-only eligibility for the Owner Setup Assistant release (DeviceConfigured through the remote-operations route), omitted unless that route is composed, the reader has a fresh native Owner session and the device channel is a Mac, or supervised iPhone or iPad, device enrolment. awaitingConfiguration is the latest signed TokenUpdate's report (null when none). available requires an active ADE enrolment awaiting configuration with no DeviceConfigured queued, in flight or acknowledged. POST re-proves authority and eligibility."
 	mdmProperties["setupAssistantRelease"] = release
 	mdmProperties["correlationAuthor"] = correlationAuthorOpenAPISchema("Latest manual binding author for the displayed correlation, only on authorised browser device reads. Attribution does not change eligibility or authority.")
-	operation["parameters"] = browserSessionParameters(operation["parameters"], false)
+	schemas["MDMDeviceIdentity"] = closedOpenAPIObject([]string{"deviceId", "enrolmentId"}, map[string]any{
+		"deviceId":    map[string]any{"type": "string", "format": "uuid"},
+		"enrolmentId": map[string]any{"type": []string{"string", "null"}, "format": "uuid", "description": "The single verified device-channel enrolment, or null. Does not imply action eligibility."},
+	})
+	operation["parameters"] = browserSessionParameters(append(operation["parameters"].([]map[string]any), map[string]any{
+		"name": "view", "in": "query", "schema": map[string]any{"type": "string", "enum": []string{"identity"}},
+		"description": "Use identity for just the correlated device-channel enrolment ID. Omit for the full device view.",
+	}), false)
+	response := operation["responses"].(map[string]any)["200"].(map[string]any)
+	response["description"] = "Authorised full device view, or device identity when view=identity"
+	response["content"].(map[string]any)["application/json"].(map[string]any)["schema"] = map[string]any{"oneOf": []map[string]any{
+		{"$ref": "#/components/schemas/MDMDeviceReadWithTypedFacts"}, {"$ref": "#/components/schemas/MDMDeviceIdentity"},
+	}}
 	paths["/api/v1/devices/{deviceId}/mdm"] = map[string]any{"get": operation}
 }
 
