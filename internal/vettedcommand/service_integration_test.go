@@ -27,7 +27,7 @@ func TestSavedChecksPersistRunnerReceiptsAndRetainIndependently(t *testing.T) {
 	ctx := context.Background()
 	h := startVettedSchema(t)
 	owner, reader, endpointOne, endpointTwo := seedVettedAuthority(ctx, t, h)
-	runner := &vettedRunner{pool: h, actor: owner.UserID}
+	runner := &vettedRunner{}
 	service := NewService(h.ApplicationPool(), runner)
 	input := SaveInput{Name: "doctor check", Description: "saved", Subcommand: command.CommandDoctor, TargetEndpointIDs: []string{endpointOne, endpointTwo}}
 	check, err := service.Save(ctx, owner, input)
@@ -108,7 +108,7 @@ func TestSavedCheckRequiresOneCompleteAssignment(t *testing.T) {
 	ctx := t.Context()
 	h := startVettedSchema(t)
 	owner, reader, one, two := seedVettedAuthority(ctx, t, h)
-	runner := &vettedRunner{pool: h, actor: reader.UserID}
+	runner := &vettedRunner{}
 	s := NewService(h.ApplicationPool(), runner)
 	check, err := s.Save(ctx, owner, SaveInput{Name: "joint check", Description: "saved", Subcommand: command.CommandDoctor, TargetEndpointIDs: []string{one, two}})
 	if err != nil {
@@ -137,11 +137,173 @@ func TestSavedCheckRequiresOneCompleteAssignment(t *testing.T) {
 	}
 }
 
+func TestSavedCheckUsesCompleteCurrentAssignment(t *testing.T) {
+	ctx := t.Context()
+	h := startVettedSchema(t)
+	owner, actor, one, two := seedVettedAuthority(ctx, t, h)
+	pool := h.ApplicationPool()
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`UPDATE access_assignments SET role='admin' WHERE user_id=$1`, actor.UserID)
+	linux := seedVettedEndpoint(ctx, t, h, owner, "active")
+	if _, err := h.MigrationPool().Exec(ctx, `UPDATE managed_endpoints SET platform='linux',homebrew_prefix='/home/linuxbrew/.linuxbrew' WHERE id=$1`, linux); err != nil {
+		t.Fatal(err)
+	}
+	group, schedule := uuid.NewString(), uuid.NewString()
+	reviseVettedGroup(ctx, t, h, owner, group, 1, one, two, linux)
+	runner := &vettedRunner{}
+	service := NewService(pool, runner)
+	input := SaveInput{Name: "Scoped doctor", Subcommand: command.CommandDoctor, TargetEndpointIDs: []string{one}}
+	check, err := service.Save(ctx, actor, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.SetGroups(ctx, actor, check.ID, []string{group}); err != nil {
+		t.Fatal(err)
+	}
+	exec(`INSERT INTO operation_schedules(id,creator_user_id,command_kind,package_kind,package_identity,not_before,not_after,state,created_at) VALUES($1,$2,'homebrew-upgrade','formula','curl',now(),now()+interval '1 hour','pending',now())`, schedule, actor.UserID)
+	if err := service.AssociateSchedule(ctx, actor, check.ID, schedule); err != nil {
+		t.Fatal(err)
+	}
+	materialise := func() error {
+		return store.WithTx(ctx, pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+			_, err := service.MaterializeScheduleInTx(ctx, tx, time.Now(), schedule, actor.UserID)
+			return err
+		})
+	}
+	refuse := func() {
+		t.Helper()
+		before := runner.calls
+		if _, err := service.Start(ctx, actor, check.ID); !errors.Is(err, ErrForbidden) {
+			t.Fatalf("on demand: %v", err)
+		}
+		if err := materialise(); !errors.Is(err, ErrForbidden) {
+			t.Fatalf("scheduled: %v", err)
+		}
+		if runner.calls != before {
+			t.Fatal("queued part of a refused check")
+		}
+	}
+	exec(`UPDATE access_assignments SET role='operator' WHERE user_id=$1`, actor.UserID)
+	if _, err := service.Save(ctx, actor, input); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("operator save: %v", err)
+	}
+	if _, err := service.SetGroups(ctx, actor, check.ID, nil); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("operator groups: %v", err)
+	}
+	if err := service.AssociateSchedule(ctx, actor, check.ID, schedule); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("operator association: %v", err)
+	}
+	refuse()
+	// Neither the fleet Operator's run nor read right may complete an
+	// otherwise partial custom assignment.
+	for _, rights := range [][]string{{"vetted-commands.run", "commands.read"}, {"vetted-commands.run", "commands.run"}} {
+		testdb.AssignCustomRole(t, h, owner.UserID, actor.UserID, rights...)
+		exec(`INSERT INTO access_assignments(user_id,role,role_source,limited) VALUES($1,'operator','local',false)`, actor.UserID)
+		refuse()
+		exec(`DELETE FROM access_assignments WHERE user_id=$1 AND role='operator'`, actor.UserID)
+	}
+	testdb.AssignCustomRole(t, h, owner.UserID, actor.UserID, "vetted-commands.run", "commands.run", "commands.read")
+	exec(`WITH limited AS (UPDATE access_assignments SET limited=true WHERE user_id=$1 RETURNING id)
+		INSERT INTO access_assignment_groups(assignment_id,group_id) SELECT id,$2 FROM limited`, actor.UserID, group)
+	exec(`INSERT INTO access_assignments(user_id,role,role_source,limited) VALUES($1,'operator','local',false)`, actor.UserID)
+	run, err := service.Start(ctx, actor, check.ID)
+	if err != nil || run.ActorUserID != actor.UserID {
+		t.Fatalf("custom run: %+v %v", run, err)
+	}
+	seedVettedResult(ctx, t, h, run.CommandInvocationID, one, 0)
+	seedVettedFailure(ctx, t, h, run.CommandInvocationID, two)
+	// Newer receipts with no remaining visible target must not displace
+	// the earlier readable result in the two-run history.
+	for range 2 {
+		later, err := service.Start(ctx, owner, check.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		seedVettedFailure(ctx, t, h, later.CommandInvocationID, two)
+	}
+	// A newer revision excludes only the skipped Linux device. It is
+	// still part of the check's pinned target, even for a fleet Operator.
+	reviseVettedGroup(ctx, t, h, owner, group, 2, one, two)
+	refuse()
+	exec(`DELETE FROM access_assignments WHERE user_id=$1 AND role='operator'`, actor.UserID)
+	reviseVettedGroup(ctx, t, h, owner, group, 3, one)
+	checks, err := service.List(ctx, actor)
+	if err != nil || len(checks) != 1 || len(checks[0].SkippedTargets) != 0 || len(checks[0].Runs) != 1 || checks[0].Runs[0].ID != run.ID || len(checks[0].Runs[0].Results) != 1 || checks[0].Runs[0].Results[0].EndpointID != one {
+		t.Fatalf("scoped history: %+v %v", checks, err)
+	}
+	if _, err := service.SetGroups(ctx, owner, check.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	reviseVettedGroup(ctx, t, h, owner, group, 4, two)
+	refuse() // only the explicit default remains, now out of scope
+	reviseVettedGroup(ctx, t, h, owner, group, 5, one)
+	if err := materialise(); err != nil {
+		t.Fatal(err)
+	}
+	var scheduled string
+	if err := pool.QueryRow(ctx, `SELECT actor_user_id::text FROM vetted_command_runs WHERE schedule_id=$1`, schedule).Scan(&scheduled); err != nil || scheduled != actor.UserID {
+		t.Fatalf("scheduled actor %q %v", scheduled, err)
+	}
+}
+
+func TestSavedCheckScheduleKeepsAgentUseOnQueuedCommand(t *testing.T) {
+	ctx := t.Context()
+	h := startVettedSchema(t)
+	owner, admin, mac, _ := seedVettedAuthority(ctx, t, h)
+	pool := h.ApplicationPool()
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := h.AdminPool().Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`UPDATE access_assignments SET role='admin' WHERE user_id=$1`, admin.UserID)
+	service := NewService(pool, &vettedRunner{})
+	check, err := service.Save(ctx, owner, SaveInput{Name: "Scheduled agent", Subcommand: command.CommandDoctor, TargetEndpointIDs: []string{mac}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, use, schedule := uuid.New(), uuid.New(), uuid.NewString()
+	exec(`INSERT INTO api_tokens(id,name,token_digest,created_by_user_id,created_at,expires_at) VALUES($1,'scheduled commands',sha256('fixture'),$2,now(),now()+interval '1 hour')`, token, admin.UserID)
+	exec(`INSERT INTO api_token_scopes(token_id,scope) VALUES($1,'agent:operations')`, token)
+	exec(`INSERT INTO api_token_audit_events(id,operation,actor_kind,actor_user_id,actor_token_id,subject_token_id,scopes,request_operation,occurred_at)
+		VALUES($1,'use','api-token',$2,$3,$3,ARRAY['agent:operations'],'POST /api/v1/operation-schedules',now())`, use, admin.UserID, token)
+	exec(`INSERT INTO operation_schedules(id,creator_user_id,command_kind,package_kind,package_identity,not_before,not_after,state,created_at) VALUES($1,$2,'homebrew-upgrade','formula','curl',now(),now()+interval '1 hour','pending',now())`, schedule, admin.UserID)
+	exec(`INSERT INTO api_agent_resource_effects(use_event_id,resource_id) VALUES($1,$2)`, use, schedule)
+	if err := service.AssociateSchedule(ctx, owner, check.ID, schedule); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.WithTx(ctx, pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		_, err := service.MaterializeScheduleInTx(ctx, tx, time.Now(), schedule, admin.UserID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var invocation string
+	if err := pool.QueryRow(ctx, `SELECT id::text FROM command_invocations WHERE actor_user_id=$1 AND agent_use_id=$2`, admin.UserID, use).Scan(&invocation); err != nil {
+		t.Fatal(err)
+	}
+	exec(`INSERT INTO command_targets(invocation_id,endpoint_id,state) VALUES($1,$2,'queued')`, invocation, mac)
+	exec(`INSERT INTO vetted_command_result_retention(id,retention_days,updated_at) VALUES(true,0,now())`)
+	if count, err := service.SweepResults(ctx, 1); err != nil || count != 0 {
+		t.Fatalf("swept pending receipt: %d %v", count, err)
+	}
+	exec(`UPDATE command_targets SET state='failed' WHERE invocation_id=$1`, invocation)
+	if count, err := service.SweepResults(ctx, 1); err != nil || count != 1 {
+		t.Fatalf("sweep closed receipt: %d %v", count, err)
+	}
+}
+
 func TestScheduledReceiptUsesScheduleCreatorAndDoesNotDuplicateOnRetry(t *testing.T) {
 	ctx := context.Background()
 	h := startVettedSchema(t)
 	owner, _, endpointOne, endpointTwo := seedVettedAuthority(ctx, t, h)
-	runner := &vettedRunner{pool: h, actor: owner.UserID}
+	runner := &vettedRunner{}
 	service := NewService(h.ApplicationPool(), runner)
 	check, err := service.Save(ctx, owner, SaveInput{Name: "scheduled doctor", Description: "saved", Subcommand: command.CommandDoctor, TargetEndpointIDs: []string{endpointOne, endpointTwo}})
 	if err != nil {
@@ -225,18 +387,16 @@ func TestScheduledReceiptUsesScheduleCreatorAndDoesNotDuplicateOnRetry(t *testin
 }
 
 type vettedRunner struct {
-	pool  *testdb.Harness
-	actor string
 	calls int
 	// endpoints records the targets of every run, in call order.
 	endpoints [][]string
 }
 
-func (r *vettedRunner) CreateCommand(ctx context.Context, _ auth.Session, sub command.ReadOnlySubcommand, _ *protocol.HomebrewPackageReferenceV1, endpoints []string) (command.CommandInvocation, error) {
+func (r *vettedRunner) CreateSavedCommandInTx(ctx context.Context, tx pgx.Tx, actor auth.Session, sub command.ReadOnlySubcommand, _ *protocol.HomebrewPackageReferenceV1, endpoints []string) (command.CommandInvocation, error) {
 	r.calls++
 	r.endpoints = append(r.endpoints, append([]string(nil), endpoints...))
 	id := uuid.NewString()
-	if _, err := r.pool.ApplicationPool().Exec(ctx, `INSERT INTO command_invocations(id,actor_user_id,subcommand,target_snapshot_json,request_digest,request_json,created_at) VALUES($1,$2,$3,'{}',decode(repeat('00',32),'hex'),'{}',clock_timestamp())`, id, r.actor, sub); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO command_invocations(id,actor_user_id,subcommand,target_snapshot_json,request_digest,request_json,created_at) VALUES($1,$2,$3,'{}',decode(repeat('00',32),'hex'),'{}',clock_timestamp())`, id, actor.UserID, sub); err != nil {
 		return command.CommandInvocation{}, err
 	}
 	return command.CommandInvocation{ID: id, Subcommand: sub}, nil

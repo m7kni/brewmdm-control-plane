@@ -50,7 +50,7 @@ func TestSaveStatementsDoNotGrowWithDevices(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(pool.Close)
-	service := NewService(pool, &vettedRunner{pool: harness, actor: owner.UserID})
+	service := NewService(pool, &vettedRunner{})
 	events := func() (count int) {
 		t.Helper()
 		if err := harness.ApplicationPool().QueryRow(ctx, `SELECT count(*) FROM audit_events`).Scan(&count); err != nil {

@@ -25,7 +25,7 @@ func TestSavedCheckGroupSkipsItsLinuxDevices(t *testing.T) {
 	}
 	group := uuid.NewString()
 	reviseVettedGroup(ctx, t, h, owner, group, 1, mac, linux)
-	runner := &vettedRunner{pool: h, actor: owner.UserID}
+	runner := &vettedRunner{}
 	service := NewService(h.ApplicationPool(), runner)
 	check, err := service.Save(ctx, owner, SaveInput{Name: "group doctor", Description: "saved", Subcommand: command.CommandDoctor, TargetEndpointIDs: []string{mac}})
 	if err != nil {
