@@ -14,13 +14,14 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb/rolefixture"
 )
 
 func resolutionSession(t *testing.T, h *testdb.Harness, role string) auth.Session {
 	t.Helper()
 	ctx := context.Background()
 	user, session := uuid.New(), uuid.New()
-	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role) VALUES($1,$2)`, user, role); err != nil {
+	if _, err := rolefixture.Create(ctx, h.ApplicationPool(), rolefixture.RoleSpec{UserID: user, Role: role}); err != nil {
 		t.Fatal(err)
 	}
 	token, csrf := sha256.Sum256([]byte("token:"+session.String())), sha256.Sum256([]byte("csrf:"+session.String()))

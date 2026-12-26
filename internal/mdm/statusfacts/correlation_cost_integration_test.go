@@ -24,6 +24,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/statusfacts"
 	appschema "github.com/m7kni/brewmdm-control-plane/internal/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb/rolefixture"
 )
 
 // TestCorrelationCostMeasurement is an opt-in local measurement, not a latency
@@ -64,7 +65,7 @@ func TestCorrelationCostMeasurement(t *testing.T) {
 	t.Logf("METADATA utc=%s go=%s os=%s arch=%s gomaxprocs=%d postgres=%s fleet_cap=512 packages_per_endpoint=96 repetitions=3 effective_timeout=%s sampler=1ms", time.Now().UTC().Format(time.RFC3339Nano), runtime.Version(), runtime.GOOS, runtime.GOARCH, runtime.GOMAXPROCS(0), pgVersion, effectiveTimeout)
 	t.Log("LIMITATIONS synthetic serial workload; no concurrent requests generated; external host/container load is uncontrolled. HeapAlloc sampling targets 1ms but scheduling and ReadMemStats can miss peaks and perturb latency; process-wide allocation/heap includes sampler, runtime and pools, excludes RSS and PostgreSQL memory. Post-GC reachable heap is not exact in-operation peak retained memory. Service preview is not an HTTP rejection proof.")
 	actor := uuid.New()
-	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, actor); err != nil {
+	if _, err := rolefixture.Create(ctx, h.ApplicationPool(), rolefixture.RoleSpec{UserID: actor, Role: "owner"}); err != nil {
 		t.Fatal(err)
 	}
 	engine := declarative.NewPostgresEngine(h.ApplicationPool(), false).WithStatusSubscriptionsEnabled(true)

@@ -43,7 +43,8 @@ func TestInventoryEnqueueUsesPersistedPlatformQueries(t *testing.T) {
 	}
 	h := testdb.StartWithSchema(t, source)
 	user, sid := uuid.NewString(), uuid.NewString()
-	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'operator','active')`, user); err != nil {
+	if _, err := h.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,'operator',false FROM person`, user); err != nil {
 		t.Fatal(err)
 	}
 	token, csrf := sha256.Sum256([]byte("token:"+sid)), sha256.Sum256([]byte("csrf:"+sid))

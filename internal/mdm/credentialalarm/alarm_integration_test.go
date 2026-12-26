@@ -19,6 +19,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/push"
 	"github.com/m7kni/brewmdm-control-plane/internal/notification"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb/rolefixture"
 )
 
 const (
@@ -72,7 +73,8 @@ func startAlarmHarness(ctx context.Context, t *testing.T) *testdb.Harness {
 		sql  string
 		args []any
 	}{
-		{`INSERT INTO users(id,role,state,created_at) VALUES($1,'owner','active',clock_timestamp())`, []any{owner}},
+		{`WITH person AS (INSERT INTO users(id,state,created_at) VALUES($1,'active',clock_timestamp()) RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, []any{owner}},
 		{`INSERT INTO notification_allowed_hosts(host,created_by_user_id,created_at) VALUES('hooks.example.test',$1,clock_timestamp())`, []any{owner}},
 		{`INSERT INTO notification_sinks(id,kind,host,endpoint_url_revision_id,endpoint_url_dek_generation,endpoint_url_aad_version,endpoint_url_nonce,endpoint_url_ciphertext,endpoint_url_tag,signing_key_revision_id,signing_key_dek_generation,signing_key_aad_version,signing_key_nonce,signing_key_ciphertext,signing_key_tag,created_by_user_id,created_at) VALUES($1,'webhook','hooks.example.test',$2,1,1,decode('000000000000000000000000','hex'),decode('01','hex'),decode('00000000000000000000000000000000','hex'),$3,1,1,decode('000000000000000000000000','hex'),decode('02','hex'),decode('00000000000000000000000000000000','hex'),$4,clock_timestamp())`, []any{sink, uuid.New(), uuid.New(), owner}},
 		{`INSERT INTO notification_subscriptions(id,sink_id,event_type,created_by_user_id,created_at) VALUES($1,$2,'mdm.credential.expiring',$3,clock_timestamp())`, []any{uuid.New(), sink, owner}},
@@ -389,7 +391,7 @@ func ownerSession(ctx context.Context, t *testing.T, pool *pgxpool.Pool) auth.Se
 	t.Helper()
 	user, sid, identity := uuid.New(), uuid.New(), uuid.New()
 	token, csrf := sha256.Sum256([]byte("tls-alarm-token")), sha256.Sum256([]byte("tls-alarm-csrf"))
-	if _, err := pool.Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, user); err != nil {
+	if _, err := rolefixture.Create(ctx, pool, rolefixture.RoleSpec{UserID: user, Role: "owner"}); err != nil {
 		t.Fatal(err)
 	}
 	testdb.SeedStartupBoundIdentity(ctx, t, pool, identity, user)

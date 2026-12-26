@@ -31,7 +31,7 @@ func TestSCEPRefusesAProfileWhosePersonIsNoLongerActive(t *testing.T) {
 		}
 		user, identity := uuid.New(), uuid.New()
 		digest := sha256.Sum256([]byte(issuance.challenge))
-		exec("INSERT INTO users(id,role,state) VALUES ($1,NULL,'active')", user)
+		exec("INSERT INTO users(id,state) VALUES($1,'active')", user)
 		exec("INSERT INTO oidc_identities(id,connection_id,issuer,subject,user_id) VALUES ($1,$2,'https://issuer.example.test',$3,$4)", identity, connection, name, user)
 		exec("INSERT INTO user_enrolment_sign_ins(id,user_id,oidc_identity_id,authority_digest,token_digest,created_at,expires_at,profile_challenge_sha256,profile_issued_at) VALUES (gen_random_uuid(),$1,$2,sha256('fixture-authority'),sha256(convert_to($3,'UTF8')),clock_timestamp(),clock_timestamp()+interval '30 minutes',$4,clock_timestamp())", user, identity, name, digest[:])
 		return issuance.challenge, user, identity
@@ -90,7 +90,7 @@ func TestServingSCEPRefusesAPortalChallengeAfterDeactivation(t *testing.T) {
 		query string
 		args  []any
 	}{
-		{`INSERT INTO users(id,role,state) VALUES ($1,NULL,'disabled')`, []any{user}},
+		{`INSERT INTO users(id,state) VALUES($1,'disabled')`, []any{user}},
 		{`INSERT INTO oidc_connections (id,issuer,client_id,client_secret_reference,client_secret_version_locator,token_endpoint_auth_method,redirect_uri,discovery_document_uri,discovery_document_digest,authorization_endpoint,token_endpoint,jwks_uri,config_revision,config_digest) VALUES ($1,'https://issuer.example.test','client','secret://oidc/test','version/1','client_secret_basic','https://console.example.test/callback','https://issuer.example.test/discovery',sha256('d'),'https://issuer.example.test/authorize','https://issuer.example.test/token','https://issuer.example.test/jwks',1,sha256('c'))`, []any{connection}},
 		{`INSERT INTO oidc_identities(id,connection_id,issuer,subject,user_id) VALUES ($1,$2,'https://issuer.example.test','portal-person',$3)`, []any{identity, connection, user}},
 		{`INSERT INTO user_enrolment_sign_ins(id,user_id,oidc_identity_id,authority_digest,token_digest,created_at,expires_at,profile_challenge_sha256,profile_issued_at) VALUES (gen_random_uuid(),$1,$2,sha256('fixture-authority'),sha256('fixture-token'),clock_timestamp(),clock_timestamp()+interval '30 minutes',$3,clock_timestamp())`, []any{user, identity, challenge[:]}},

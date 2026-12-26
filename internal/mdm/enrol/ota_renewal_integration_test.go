@@ -48,7 +48,7 @@ func testOTAReplacementRenewsACME(t *testing.T, externalIssuer bool) {
 	}
 	predecessor := sha256.Sum256(first.Raw)
 	digest := sha256.Sum256(installed.Signed)
-	if _, err = f.pool.Exec(ctx, `WITH actor AS (INSERT INTO users(id,role,state) VALUES(gen_random_uuid(),'owner','active') RETURNING id)
+	if _, err = f.pool.Exec(ctx, `WITH actor AS (INSERT INTO users(id,state) VALUES(gen_random_uuid(),'active') RETURNING id), assigned AS (INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM actor)
  INSERT INTO mdm_profile_issuance_receipts(id,idempotency_digest,actor_user_id,request_fingerprint,challenge_sha256,profile_uuid,mdm_uuid,scep_uuid,profile_sha256,access_rights,issued_at,expires_at)
  SELECT gen_random_uuid(),$1,actor.id,$1,p.challenge_sha256,$2,$3,$4,$1,8191,now(),now()+interval '15 minutes' FROM actor CROSS JOIN mdm_issued_profile_identities p WHERE p.certificate_sha256=$5`, digest[:], profile.PayloadUUID, profile.PayloadContent[1].PayloadUUID, profile.PayloadContent[0].PayloadUUID, predecessor[:]); err != nil {
 		t.Fatal(err)

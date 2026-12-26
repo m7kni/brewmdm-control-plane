@@ -90,7 +90,7 @@ func TestDeviceSetupAssistantReleaseMetadata(t *testing.T) {
 		}
 	}
 	for _, tc := range []struct{ name, change, restore string }{
-		{"non-Owner", `UPDATE users SET role='operator' WHERE id=$1`, `UPDATE users SET role='owner' WHERE id=$1`},
+		{"non-Owner", `UPDATE access_assignments SET role='operator' WHERE user_id=$1`, `UPDATE access_assignments SET role='owner' WHERE user_id=$1`},
 	} {
 		exec(tc.change, user)
 		if got := read(true); got != nil {

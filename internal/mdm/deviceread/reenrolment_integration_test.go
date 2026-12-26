@@ -185,7 +185,8 @@ func seedFleetContinuity(ctx context.Context, t *testing.T, h *testdb.Harness, s
 	}
 
 	person := uuid.New()
-	reenrolmentExec(ctx, t, h, `INSERT INTO users(id,role,state) VALUES($1,'operator','active')`, person)
+	reenrolmentExec(ctx, t, h, `WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,'operator',false FROM person`, person)
 	identity := testdb.EnsureIdentity(ctx, t, h.MigrationPool(), person)
 	const userName = "assigned@example.test"
 	reenrolmentExec(ctx, t, h, `INSERT INTO scim_identities(id,connection_id,external_id,user_name,user_id,oidc_identity_id,oidc_issuer,oidc_subject,active,created_at,updated_at)

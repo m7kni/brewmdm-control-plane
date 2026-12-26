@@ -213,7 +213,7 @@ FROM mdm_ade_profile_changes WHERE id=$2`, otherAccountChange, change)
 	// Issue #89 (docs/design/roles-and-scoped-access/design.md step 07): Owners
 	// and Admins may issue agent credentials, so losing both roles (Operator
 	// still retains browser fleet.read) ends agent use without recording uses.
-	c.seed(`UPDATE users SET role='operator' WHERE id=$1`, c.owner)
+	c.seed(`UPDATE access_assignments SET role='operator' WHERE user_id=$1`, c.owner)
 	for _, route := range paths[:4] {
 		if w := c.request(ownerSession, http.MethodGet, route.path, ""); w.Code != http.StatusOK {
 			t.Errorf("issuer's remaining browser fleet.read on %s = %d, want 200", route.pattern, w.Code)

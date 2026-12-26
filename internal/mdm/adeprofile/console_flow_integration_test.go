@@ -214,7 +214,8 @@ func (c *console) user(value byte, role string) uuid.UUID {
 	c.t.Helper()
 	ctx := c.t.Context()
 	user := uuid.New()
-	c.seed(`INSERT INTO users(id,role,state) VALUES($1,$2,'active')`, user, role)
+	c.seed(`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+ INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, user, role)
 	var identity uuid.UUID
 	if value == ownerSession {
 		identity = testdb.SeedActiveOIDCIdentity(ctx, c.t, c.h, user)
@@ -989,9 +990,9 @@ func TestAChangeIsNotCarriedOutAfterItsAuthorityOrAccountIsGone(t *testing.T) {
 	calls := c.apple.calls
 	demoted := uuid.New()
 	decode[adeprofile.Change](c, c.request(ownerSession, http.MethodPost, "/api/v1/mdm/ade-profiles", definition(demoted, nil)), http.StatusAccepted)
-	c.seed(`UPDATE users SET role='admin' WHERE id=$1`, c.owner)
+	c.seed(`UPDATE access_assignments SET role='admin' WHERE user_id=$1`, c.owner)
 	c.run(true)
-	c.seed(`UPDATE users SET role='owner' WHERE id=$1`, c.owner)
+	c.seed(`UPDATE access_assignments SET role='owner' WHERE user_id=$1`, c.owner)
 	if got := c.change(demoted); got.Outcome != adeprofile.OutcomeRefused || cause(got.Change) != adeprofile.CauseAuthorityLost {
 		t.Fatalf("change by a demoted administrator = %+v", got.Change)
 	}

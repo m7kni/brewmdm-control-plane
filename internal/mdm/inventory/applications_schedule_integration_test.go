@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	appschema "github.com/m7kni/brewmdm-control-plane/internal/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb/rolefixture"
 	"github.com/micromdm/plist"
 )
 
@@ -89,7 +90,7 @@ func TestInstalledApplicationsSweepSchedulesSupervisedAndDeviceEnrolled(t *testi
 		}
 	}
 	owner := uuid.New()
-	if _, err := h.MigrationPool().Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, owner); err != nil {
+	if _, err := rolefixture.Create(ctx, h.MigrationPool(), rolefixture.RoleSpec{UserID: owner, Role: "owner"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := h.MigrationPool().Exec(ctx, `WITH receipt AS (INSERT INTO mdm_enrolment_retirement_receipts(id,idempotency_digest,actor_user_id,request_fingerprint,target_enrolment_id,device_channel_id,retired_at,enrolment_count,identity_count,lineage_count,parked_command_count)
