@@ -25,6 +25,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/managedscript"
 	"github.com/m7kni/brewmdm-control-plane/internal/scriptwork"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb/rolefixture"
 	"github.com/m7kni/brewmdm-protocol/go/protocol"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -84,12 +85,12 @@ func startApprovalScopeFixture(t *testing.T) *approvalScopeFixture {
 
 func (f *approvalScopeFixture) user(role authz.Role) auth.Session {
 	f.t.Helper()
-	userID, sessionID := uuid.New(), uuid.New()
 	pool := f.harness.ApplicationPool()
-	if _, err := pool.Exec(f.ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',clock_timestamp()) RETURNING id)
-		INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, userID, string(role)); err != nil {
+	userID, err := rolefixture.Create(f.ctx, pool, rolefixture.RoleSpec{Role: string(role), Source: "local"})
+	if err != nil {
 		f.t.Fatalf("seed %s: %v", role, err)
 	}
+	sessionID := uuid.New()
 	token := sha256.Sum256([]byte("approval-scope-token-" + sessionID.String()))
 	csrf := sha256.Sum256([]byte("approval-scope-csrf-" + sessionID.String()))
 	if _, err := pool.Exec(f.ctx, `INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,created_at,last_seen_at,idle_expires_at,absolute_expires_at)
@@ -101,21 +102,40 @@ func (f *approvalScopeFixture) user(role authz.Role) auth.Session {
 	return auth.Session{ID: sessionID.String(), UserID: userID.String(), Scope: authz.GeneralSession}
 }
 
-func (f *approvalScopeFixture) scopeUser(session auth.Session, groups ...uuid.UUID) {
+func (f *approvalScopeFixture) readAssignments(session auth.Session) access.AssignmentProjection {
 	f.t.Helper()
-	if err := pgx.BeginFunc(f.ctx, f.harness.MigrationPool(), func(tx pgx.Tx) error {
-		if _, err := tx.Exec(f.ctx, `UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=clock_timestamp() WHERE user_id=$1`, session.UserID, f.owner.UserID); err != nil {
-			return err
-		}
-		for _, g := range groups {
-			if _, err := tx.Exec(f.ctx, `INSERT INTO access_assignment_groups(assignment_id,group_id) SELECT id,$2 FROM access_assignments WHERE user_id=$1`, session.UserID, g); err != nil {
-				return err
-			}
-		}
-		return nil
+	var current access.AssignmentProjection
+	if err := pgx.BeginTxFunc(f.ctx, f.harness.ApplicationPool(), pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		var err error
+		current, err = access.ReadAssignments(f.ctx, tx, session.UserID)
+		return err
 	}); err != nil {
-		f.t.Fatalf("scope user: %v", err)
+		f.t.Fatalf("read assignments for %s: %v", session.UserID, err)
 	}
+	if len(current.Assignments) != 1 || current.Version == "" || current.Assignments[0].ID == "" {
+		f.t.Fatalf("assignments for %s = %+v, want one versioned assignment", session.UserID, current)
+	}
+	return current
+}
+
+func (f *approvalScopeFixture) assignInGroup(session auth.Session, role authz.Role, group uuid.UUID) string {
+	f.t.Helper()
+	before := f.readAssignments(session)
+	choice := access.RoleChoice{Role: role, Scope: access.Scope{Kind: "groups", DeviceGroupIDs: []string{group.String()}}}
+	saved, err := f.people.SetAssignments(f.ctx, f.owner, session.UserID, access.AssignmentSet{
+		ExpectedVersion: before.Version,
+		Assignments:     []access.RoleChoice{choice},
+	})
+	if err != nil {
+		f.t.Fatalf("set %s assignment for %s: %v", role, session.UserID, err)
+	}
+	after := f.readAssignments(session)
+	actual := after.Assignments[0]
+	if after.Version == before.Version || after.Version != saved.Version || actual.Role != role ||
+		actual.Scope.Kind != choice.Scope.Kind || !slices.Equal(actual.Scope.DeviceGroupIDs, choice.Scope.DeviceGroupIDs) {
+		f.t.Fatalf("read back %s assignment for %s: %+v, want %s on group %s at a new version", role, session.UserID, after, role, group)
+	}
+	return actual.ID
 }
 
 func (f *approvalScopeFixture) mac(name string) (uuid.UUID, endpoint.SessionTokenDigest) {
@@ -380,8 +400,8 @@ func TestManagedScriptApprovalScopeDeliveryAuditAndRecheck(t *testing.T) {
 
 	officeOpA := f.user(authz.Operator)
 	officeOpB := f.user(authz.Operator)
-	f.scopeUser(officeOpA, officeGroup)
-	f.scopeUser(officeOpB, officeGroup)
+	officeAssignmentA := f.assignInGroup(officeOpA, authz.Operator, officeGroup)
+	officeAssignmentB := f.assignInGroup(officeOpB, authz.Operator, officeGroup)
 
 	// Scheduled lab assignment (once + retry_count=1) approves rev 1.
 	script := f.createScript("Cross-Group Approved", "echo BODY-MUST-NEVER-BE-AUDITED")
@@ -435,8 +455,8 @@ func TestManagedScriptApprovalScopeDeliveryAuditAndRecheck(t *testing.T) {
 		t.Fatalf("expected 2 access.delivery.decision audits (queue + delivery) for %s, got %d: %+v", reqAID, len(audits), audits)
 	}
 	for idx, a := range audits {
-		if a.Actor != officeOpA.UserID || a.Target != officeMac.String() || a.Assignment != officeOpA.UserID || a.Approval != labApproval1 || a.Reason != "allowed" {
-			t.Fatalf("audit[%d] = %+v, want actor/assignment=%s target=%s approval=%s reason=allowed", idx, a, officeOpA.UserID, officeMac, labApproval1)
+		if a.Actor != officeOpA.UserID || a.Target != officeMac.String() || a.Assignment != officeAssignmentA || a.Approval != labApproval1 || a.Reason != "allowed" {
+			t.Fatalf("audit[%d] = %+v, want actor=%s assignment=%s target=%s approval=%s reason=allowed", idx, a, officeOpA.UserID, officeAssignmentA, officeMac, labApproval1)
 		}
 		for _, forbidden := range []string{"BODY-MUST-NEVER-BE-AUDITED", "SAFE-VALUE-NOT-AUDITED"} {
 			if strings.Contains(a.Raw, forbidden) {
@@ -467,7 +487,7 @@ func TestManagedScriptApprovalScopeDeliveryAuditAndRecheck(t *testing.T) {
 	}
 	audits = f.deliveryAudits(reqAID)
 	if !slices.ContainsFunc(audits, func(a deliveryDecisionAudit) bool {
-		return a.Approval == labApproval2 && a.Reason == "allowed" && a.Assignment == officeOpA.UserID
+		return a.Approval == labApproval2 && a.Reason == "allowed" && a.Actor == officeOpA.UserID && a.Assignment == officeAssignmentA
 	}) {
 		t.Fatalf("expected delivery audit recording replacement approval %s, got %+v", labApproval2, audits)
 	}
@@ -483,24 +503,25 @@ func TestManagedScriptApprovalScopeDeliveryAuditAndRecheck(t *testing.T) {
 		script.ID, officeMac, officeOpB.UserID).Scan(&reqBRowID); err != nil {
 		t.Fatalf("read officeOpB row id: %v", err)
 	}
-	if err := f.people.Mutate(f.ctx, f.owner, officeOpA.UserID, access.ChangeRole, authz.Auditor); err != nil {
-		t.Fatalf("demote officeOpA: %v", err)
-	}
+	f.assignInGroup(officeOpA, authz.Auditor, officeGroup)
 	cachedAfterDemotion := f.fetchWork(officeToken)
 	if cachedAfterDemotion.IssuedAt != officePayload.IssuedAt || !slices.Equal(entryIDs(cachedAfterDemotion), []string{reqAID}) {
 		t.Fatalf("surviving officeOpB should keep exactly %s in the same cached document: %+v", reqAID, cachedAfterDemotion.Entries)
 	}
 	f.wantRequesterEnded(reqAID)
 	bAudits := f.deliveryAudits(reqBRowID)
-	if len(bAudits) != 2 || bAudits[1].Actor != officeOpB.UserID || bAudits[1].Approval != labApproval2 || bAudits[1].Reason != "allowed" {
+	if len(bAudits) != 2 {
 		t.Fatalf("expected queue and surviving officeOpB delivery audits for %s, got %+v", reqBRowID, bAudits)
+	}
+	for idx, a := range bAudits {
+		if a.Actor != officeOpB.UserID || a.Target != officeMac.String() || a.Assignment != officeAssignmentB || a.Approval != labApproval2 || a.Reason != "allowed" {
+			t.Fatalf("officeOpB audit[%d] = %+v, want actor=%s assignment=%s target=%s approval=%s reason=allowed", idx, a, officeOpB.UserID, officeAssignmentB, officeMac, labApproval2)
+		}
 	}
 
 	// AC5: Already issued work accepts a late receipt even after officeOpB
 	// also loses access, without restoring officeOpA's or officeOpB's access.
-	if err := f.people.Mutate(f.ctx, f.owner, officeOpB.UserID, access.ChangeRole, authz.Auditor); err != nil {
-		t.Fatalf("demote officeOpB: %v", err)
-	}
+	f.assignInGroup(officeOpB, authz.Auditor, officeGroup)
 	// Cached fetch now withdraws reqAID immediately because no authorised requester remains.
 	withdrawnPayload := f.fetchWork(officeToken)
 	if slices.Contains(entryIDs(withdrawnPayload), reqAID) {
@@ -522,7 +543,7 @@ func TestManagedScriptApprovalScopeDeliveryAuditAndRecheck(t *testing.T) {
 
 	// AC3: Cached document recheck on group move out of reach ends request with scope-ended.
 	officeOpC := f.user(authz.Operator)
-	f.scopeUser(officeOpC, officeGroup)
+	f.assignInGroup(officeOpC, authz.Operator, officeGroup)
 	reqsMove, err := f.scripts.RunNow(f.ctx, officeOpC, script.ID, []string{officeMac.String()}, 1)
 	if err != nil || len(reqsMove) != 1 {
 		t.Fatalf("officeOpC RunNow: %v", err)
@@ -645,8 +666,8 @@ func TestManagedScriptDeliveryContentionDefersOneEntryAndLetsNextProceed(t *test
 
 	opA := f.user(authz.Operator)
 	opB := f.user(authz.Operator)
-	f.scopeUser(opA, officeGroup)
-	f.scopeUser(opB, officeGroup)
+	f.assignInGroup(opA, authz.Operator, officeGroup)
+	f.assignInGroup(opB, authz.Operator, officeGroup)
 
 	scriptA := f.createScript("Contended Script A", "echo a")
 	scriptB := f.createScript("Uncontended Script B", "echo b")
