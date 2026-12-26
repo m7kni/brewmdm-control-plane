@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -385,6 +386,54 @@ func TestOperatorFileVaultSaveAndRotationScheduleWithFreshConfirmation(t *testin
 	}
 	months := func(n int) *int { return &n }
 
+	t.Run("schedule waits for identifier before document", func(t *testing.T) {
+		// Hold the same identifier as a concurrent editor. It must still be
+		// possible for that editor to lock the document while the setter waits.
+		ctx, cancel := context.WithTimeout(x.ctx, 30*time.Second)
+		defer cancel()
+		blocker, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = blocker.Rollback(x.ctx) }()
+		if err := LockLibraryIdentifier(ctx, blocker, saved.Document.ProfileIdentifier); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan error, 1)
+		go func() {
+			_, err := x.service.SetFileVaultRotationSchedule(ctx, operatorA, saved.Document.ID, months(3))
+			done <- err
+		}()
+		tick := time.NewTicker(10 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			case err := <-done:
+				t.Fatalf("schedule completed before identifier release: %v", err)
+			case <-tick.C:
+			}
+			var waiting bool
+			if err := x.h.AdminPool().QueryRow(ctx, `SELECT EXISTS(SELECT FROM pg_stat_activity WHERE datname=current_database() AND $1::int=ANY(pg_blocking_pids(pid)))`, int64(blocker.Conn().PgConn().PID())).Scan(&waiting); err != nil {
+				t.Fatal(err)
+			}
+			if waiting {
+				break
+			}
+		}
+		var identifier string
+		if err := blocker.QueryRow(ctx, `SELECT profile_identifier FROM mdm_profile_documents WHERE id=$1 FOR UPDATE NOWAIT`, saved.Document.ID).Scan(&identifier); err != nil || identifier != saved.Document.ProfileIdentifier {
+			t.Errorf("document unavailable before identifier release: %v", err)
+		}
+		if err := blocker.Rollback(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-done; err != nil {
+			t.Fatalf("schedule after identifier release: %v", err)
+		}
+	})
+
 	// Fresh Operator A sets rotation schedule on its own visible document.
 	if _, err := x.service.SetFileVaultRotationSchedule(x.ctx, operatorA, saved.Document.ID, months(6)); err != nil {
 		t.Fatalf("fresh operator rotation schedule: %v", err)
@@ -614,6 +663,86 @@ func TestSaveFormRevisionLocalEditRuleAndSaveAsNewItemForMyGroups(t *testing.T) 
 	var copyRevCount int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM mdm_profiles WHERE profile_identifier=$1`, copied.ProfileIdentifier).Scan(&copyRevCount); err != nil || copyRevCount != 2 {
 		t.Fatalf("refused edit after wider assignment created revision: count=%d err=%v", copyRevCount, err)
+	}
+}
+
+func TestFormRevisionReplayUsesOriginalGroupsAndCurrentAuthority(t *testing.T) {
+	t.Parallel()
+	h := systemExtensionsCanonicalHarness(t)
+	ctx, pool := t.Context(), h.ApplicationPool()
+	owner := seedProfileOwner(ctx, t, h)
+	op := seedProfileOwnerWithRole(ctx, t, h, "operator")
+	device := seedProfileDeliveryTarget(ctx, t, h)
+	a := seedStaticGroupWithEnrolment(ctx, t, pool, owner.UserID, "First", 10, device)
+	b := seedStaticGroupWithEnrolment(ctx, t, pool, owner.UserID, "Second", 20, device)
+	c := seedStaticGroupWithEnrolment(ctx, t, pool, owner.UserID, "Third", 30, device)
+	scopeUserToGroups(ctx, t, pool, owner.UserID, op.UserID, a, b)
+	v := fixtureValidator(t)
+	service, err := NewService(NewPostgresStore(pool, audit.NewPostgresAppender()), v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	source, err := service.Import(ctx, owner, formFirewallProfileBytes(t, v, "com.example.replay", "Firewall", true), "import-replay-source")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seedGroupLayerProfileAssignment(ctx, t, pool, owner, a, uuid.MustParse(source.ProfileID), "Firewall")
+	original := FormRevisionRequest{Copy: true, ExpectedRevision: 1, GroupIDs: []string{a.String(), b.String()}, Settings: FormRevisionSettings{
+		DisplayName: "Local", PayloadType: "com.apple.security.firewall", Payload: json.RawMessage(`{"EnableFirewall":true}`),
+	}}
+	copyItem := func(request FormRevisionRequest) (FormRevisionResult, error) {
+		return service.SaveFormRevision(ctx, op, source.ProfileID, request, "copy-replay-receipt")
+	}
+	first, err := copyItem(original)
+	if err != nil || len(first.AssignmentIDs) != 2 || first.Revision != 1 {
+		t.Fatalf("initial copy: %+v, %v", first, err)
+	}
+	changed := original
+	changed.GroupIDs = []string{a.String()}
+	if _, err := copyItem(changed); !errors.Is(err, ErrConflict) {
+		t.Errorf("different groups: %v, want conflict", err)
+	}
+	changed = original
+	changed.ExpectedRevision++
+	if _, err := copyItem(changed); !errors.Is(err, ErrConflict) {
+		t.Errorf("different expected revision: %v, want conflict", err)
+	}
+	edit := original
+	edit.Copy = false
+	edit.Settings.DisplayName = "Corrected"
+	editItem := func(request FormRevisionRequest) (FormRevisionResult, error) {
+		return service.SaveFormRevision(ctx, op, first.ProfileID, request, "edit-replay-receipt")
+	}
+	second, err := editItem(edit)
+	if err != nil || second.Revision != 2 || !reflect.DeepEqual(second.AssignmentIDs, first.AssignmentIDs) {
+		t.Fatalf("correction: %+v, %v", second, err)
+	}
+	changed = edit
+	changed.GroupIDs = nil
+	if _, err := editItem(changed); !errors.Is(err, ErrConflict) {
+		t.Errorf("omitted groups: %v, want conflict", err)
+	}
+	reordered := original
+	reordered.GroupIDs = []string{b.String(), a.String()}
+	if got, err := copyItem(reordered); err != nil || !reflect.DeepEqual(got, first) {
+		t.Errorf("copy after correction: %+v, %v; want %+v", got, err, first)
+	}
+	changed = original
+	changed.Copy = false
+	if _, err := copyItem(changed); !errors.Is(err, ErrConflict) {
+		t.Errorf("different save mode: %v, want conflict", err)
+	}
+	seedGroupLayerProfileAssignment(ctx, t, pool, owner, c, uuid.MustParse(second.ProfileID), "Wider")
+	if got, err := editItem(edit); !errors.Is(err, ErrForbidden) || got.ProfileID != "" {
+		t.Errorf("replay after wider assignment: %+v, %v; want refusal", got, err)
+	}
+	removeEnrolmentFromGroup(ctx, t, h, owner.UserID, a, device)
+	if got, err := copyItem(original); !errors.Is(err, ErrNotFound) || got.ProfileID != "" {
+		t.Errorf("replay after source left scope: %+v, %v; want not found", got, err)
+	}
+	var revisions int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM mdm_profile_library_revisions WHERE profile_identifier=$1`, first.ProfileIdentifier).Scan(&revisions); err != nil || revisions != 2 {
+		t.Fatalf("copy revisions after retries: %d, %v", revisions, err)
 	}
 }
 
