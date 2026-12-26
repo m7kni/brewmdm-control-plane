@@ -597,7 +597,8 @@ func TestManagedScriptApprovalScopeDeliveryAuditAndRecheck(t *testing.T) {
 	if _, err := f.scripts.SetAssignments(f.ctx, f.owner, script.ID, nil); err != nil {
 		t.Fatalf("withdraw last approval: %v", err)
 	}
-	if p := f.fetchWork(officeToken); slices.Contains(entryIDs(p), withdrawReqID) {
+	afterWithdrawal := f.fetchWork(officeToken)
+	if slices.Contains(entryIDs(afterWithdrawal), withdrawReqID) {
 		t.Fatalf("cached fetch must drop %s after last approval withdrawn", withdrawReqID)
 	}
 	var withdrawClosed string
@@ -645,6 +646,22 @@ func TestManagedScriptApprovalScopeDeliveryAuditAndRecheck(t *testing.T) {
 	before := collectDeliveryDeferredCounts(t, reader)
 	agentPayload := f.fetchWork(officeToken)
 	after := collectDeliveryDeferredCounts(t, reader)
+	// The only candidate can miss its delivery budget. A timeout must
+	// leave the empty document unchanged and the request queued, without
+	// a handoff. The next check-in is still due without ageing it again.
+	if after["timeout"]-before["timeout"] == 1 {
+		var pending bool
+		if err := f.harness.ApplicationPool().QueryRow(f.ctx, `SELECT completed_at IS NULL AND closed_reason IS NULL
+			FROM managed_script_run_requests WHERE id=$1`, agentReqID).Scan(&pending); err != nil {
+			t.Fatalf("read deferred agent request: %v", err)
+		}
+		if !pending || len(f.deliveryAudits(agentReqID)) != 1 || len(agentPayload.Entries) != 0 || agentPayload.IssuedAt != afterWithdrawal.IssuedAt {
+			t.Fatal("delivery timeout must leave the agent request pending and the empty document unchanged")
+		}
+		t.Log("agent delivery timed out; checking the next device check-in")
+		agentPayload = f.fetchWork(officeToken)
+		after = collectDeliveryDeferredCounts(t, reader)
+	}
 	if !slices.Equal(entryIDs(agentPayload), []string{agentReqID}) {
 		t.Fatalf("expected agentReqID %s before credential expiry, got %v; deferrals before=%v after=%v, audits=%+v", agentReqID, entryIDs(agentPayload), before, after, f.deliveryAudits(agentReqID))
 	}
