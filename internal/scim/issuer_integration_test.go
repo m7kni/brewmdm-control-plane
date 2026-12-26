@@ -27,7 +27,8 @@ func TestCorrelationUsesConfiguredSingletonIssuer(t *testing.T) {
 		t.Fatal(err)
 	}
 	currentUser, currentIdentity := uuid.New(), uuid.New()
-	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'operator','active')`, currentUser); err != nil {
+	if _, err := h.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id) VALUES($1) RETURNING id)
+INSERT INTO access_assignments(user_id,role,limited) SELECT id,'operator',false FROM person`, currentUser); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO oidc_identities(id,connection_id,issuer,subject,user_id,state,created_at) SELECT $1,id,issuer,'same-subject',$2,'active',clock_timestamp() FROM oidc_connections`, currentIdentity, currentUser); err != nil {
@@ -51,7 +52,7 @@ func TestCorrelationUsesConfiguredSingletonIssuer(t *testing.T) {
 		t.Fatalf("wrong current identity: %s %s %s", user, identity, issuer)
 	}
 	var historicalRole string
-	if err := h.ApplicationPool().QueryRow(ctx, `SELECT role FROM users WHERE id=$1`, historicalUser).Scan(&historicalRole); err != nil || historicalRole != "owner" {
+	if err := h.ApplicationPool().QueryRow(ctx, `SELECT role FROM access_assignments WHERE user_id=$1`, historicalUser).Scan(&historicalRole); err != nil || historicalRole != "owner" {
 		t.Fatalf("historical owner mutated: %s %v", historicalRole, err)
 	}
 	if _, err := h.ApplicationPool().Exec(ctx, `UPDATE oidc_connections SET issuer='https://third.example.test'`); err != nil {
