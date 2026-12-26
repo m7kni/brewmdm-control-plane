@@ -22,13 +22,12 @@ type Props = {
 }
 
 export function useCanAssignProfileToGroup() {
-  const { hasCapability, deviceGroupScoped } = useCapabilities()
+  const { hasFleetCapability } = useCapabilities()
   return (
-    !deviceGroupScoped &&
-    hasCapability('fleet.read') &&
-    hasCapability('operations.create') &&
-    hasCapability('operations.read') &&
-    hasCapability('device-groups.read')
+    hasFleetCapability('fleet.read') &&
+    hasFleetCapability('operations.create') &&
+    hasFleetCapability('operations.read') &&
+    hasFleetCapability('device-groups.read')
   )
 }
 

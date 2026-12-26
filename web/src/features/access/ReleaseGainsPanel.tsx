@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Timestamp } from '../../components'
 import { Button } from '@m7kni/ui'
 import type { AccessApiClient, AccessUser, ReleaseGains } from './access-api'
 import {
@@ -33,7 +34,7 @@ export function ReleaseGainsPanel({
   }, [api, attempt])
   return (
     <AccessSection
-      title="Projected access gains"
+      title="Access gains by release"
       actions={
         <Button
           variant="outline"
@@ -49,8 +50,9 @@ export function ReleaseGainsPanel({
       }
     >
       <p className={accessCopyClassName}>
-        These additional directory roles would take effect when you upgrade to
-        multiple roles. Viewing this projection does not change access.
+        The recorded roles took effect at upgrade. Projected Admin permissions
+        are not active yet. Agent credentials follow their issuer’s access.
+        Viewing this page does not change access.
       </p>
       {result === undefined ? (
         <p role="status">Loading projected access…</p>
@@ -59,15 +61,20 @@ export function ReleaseGainsPanel({
           Projected access could not be loaded.
         </AccessMessage>
       ) : (
-        result.releases.map(({ release, gains }) => (
+        result.releases.map(({ release, gains, recordedAt }) => (
           <div key={release} className="flex flex-col gap-2">
-            <h3 className="m-0 font-semibold text-ink">Release {release}</h3>
+            <h3 className="m-0 font-semibold text-ink">
+              Release {release}: {recordedAt ? 'recorded' : 'projected'}
+            </h3>
+            {recordedAt && (
+              <Timestamp value={{ kind: 'rfc3339', value: recordedAt }} />
+            )}
             {gains.length === 0 ? (
               <p className={accessCopyClassName}>
-                No additional access projected.
+                No additional access {recordedAt ? 'recorded' : 'projected'}.
               </p>
             ) : (
-              gains.map(({ userId, assignments }) => (
+              gains.map(({ userId, assignments, capabilities }) => (
                 <div key={userId} className="ui-long-value">
                   <strong>
                     {people.find((person) => person.id === userId)
@@ -75,6 +82,9 @@ export function ReleaseGainsPanel({
                   </strong>{' '}
                   {userId}
                   <ul>
+                    {capabilities?.map((capability) => (
+                      <li key={capability}>{capability}</li>
+                    ))}
                     {assignments.map((assignment) => (
                       <li key={assignment.id}>
                         {assignment.role ?? assignment.customRoleId}:{' '}

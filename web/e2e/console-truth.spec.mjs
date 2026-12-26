@@ -576,6 +576,112 @@ test('custom software manager sees package catalogue controls but not reserved p
   ).toHaveCount(0)
 })
 
+test('Owner edits just the lab Operator scope from People and roles and keeps the fleet Auditor', async ({
+  page,
+}) => {
+  const id = '22222222-2222-4222-8222-222222222222'
+  const groupId = '11111111-1111-4111-8111-111111111111'
+  const auditor = {
+    id,
+    source: 'local',
+    role: 'auditor',
+    scope: { kind: 'fleet' },
+  }
+  const operator = {
+    id: '44444444-4444-4444-8444-444444444444',
+    source: 'local',
+    role: 'operator',
+    scope: { kind: 'groups', deviceGroupIds: [groupId] },
+  }
+  const writes = []
+  const version = 'a'.repeat(64)
+  const after = {
+    assignments: [
+      auditor,
+      { ...operator, scope: { kind: 'groups', deviceGroupIds: [] } },
+    ],
+    version: 'b'.repeat(64),
+  }
+  await page.route('**/api/v1/access/users*', (route) =>
+    route.fulfill({
+      json: {
+        items: [
+          {
+            id,
+            displayName: 'Lab reviewer',
+            email: null,
+            ssoProfile: null,
+            signInMethods: ['sso'],
+            lastSignInAt: at,
+            lastSignInMethod: 'sso',
+            protectedOwner: false,
+            ownerProtectionReasons: [],
+            lifecycle: {
+              changeRoleOptions: ['admin'],
+              disable: { allowed: true, reasons: [] },
+              remove: { allowed: true, reasons: [] },
+              reinstate: { allowed: false, reasons: ['invalid-state'] },
+            },
+            role: null,
+            roleSource: null,
+            customRoleId: null,
+            customRoleName: null,
+            ...(writes.length
+              ? after
+              : { assignments: [auditor, operator], version }),
+            deviceGroupScope: writes.length
+              ? []
+              : [{ id: groupId, name: 'Lab' }],
+            deviceGroupScopeEditable: true,
+            directoryManaged: false,
+            removedAt: null,
+            state: 'active',
+            createdAt: at,
+            disabledAt: null,
+          },
+        ],
+        nextCursor: null,
+        roleCapabilities: ['owner', 'admin', 'operator', 'auditor'].map(
+          (role) => ({ role, capabilities: [] }),
+        ),
+      },
+    }),
+  )
+  await page.route(`**/api/v1/access/users/${id}/assignments`, (route) => {
+    expect(route.request().method()).toBe('PUT')
+    writes.push(route.request().postDataJSON())
+    return route.fulfill({ json: after })
+  })
+  await page.goto('/settings')
+  await page
+    .getByRole('navigation', { name: 'Settings navigation' })
+    .getByRole('link', { name: 'People and roles', exact: true })
+    .click()
+  const row = page.getByRole('row').filter({ hasText: 'Lab reviewer' })
+  await expect(row).toContainText('Operator: Lab')
+  await expect(row).toContainText('Auditor: All devices')
+  await row.getByRole('button', { name: 'Scope for Operator' }).click()
+  const scope = page.getByRole('dialog', {
+    name: 'Device-group scope for Lab reviewer',
+  })
+  await scope.getByRole('radio', { name: /All devices/ }).check()
+  await scope.getByRole('radio', { name: 'Selected device groups' }).check()
+  await expect(scope).toContainText('No devices')
+  expect(writes).toEqual([])
+  await scope.getByRole('button', { name: 'Save scope' }).click()
+  await expect(row).toContainText('Operator: No devices')
+  await expect(row).toContainText('Auditor: All devices')
+  expect(writes).toEqual([
+    {
+      expectedVersion: version,
+      assignments: [
+        { role: 'auditor', scope: { kind: 'fleet' } },
+        { role: 'operator', scope: { kind: 'groups', deviceGroupIds: [] } },
+      ],
+    },
+  ])
+})
+
 test('Owner navigates People and roles > Release gains read-only while Admin cannot see or request the projection', async ({
   page,
 }) => {
@@ -605,8 +711,19 @@ test('Owner navigates People and roles > Release gains read-only while Admin can
         releases: [
           {
             release: '09',
-            recordedAt: null,
+            recordedAt: at,
             gains: [{ userId, assignments: [assignment] }],
+          },
+          {
+            release: '10',
+            recordedAt: null,
+            gains: [
+              {
+                userId: '55555555-5555-4555-8555-555555555555',
+                assignments: [],
+                capabilities: ['identity.manage'],
+              },
+            ],
           },
         ],
       },
@@ -623,6 +740,13 @@ test('Owner navigates People and roles > Release gains read-only while Admin can
   await expect(
     page.getByText(`auditor: ${groupId}`, { exact: true }),
   ).toBeVisible()
+  await expect(
+    page.getByRole('heading', { name: 'Release 09: recorded' }),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('heading', { name: 'Release 10: projected' }),
+  ).toBeVisible()
+  await expect(page.getByText('identity.manage', { exact: true })).toBeVisible()
   expect(gainsRequests).toBeGreaterThan(0)
   expect(writes).toEqual([])
 
@@ -665,6 +789,88 @@ test('Owner navigates People and roles > Release gains read-only while Admin can
     return res.status
   })
   expect(directStatus).toBe(403)
+})
+
+test('fleet Auditor navigation keeps Operator and diagnostics writes group-limited', async ({
+  page,
+}) => {
+  const assignments = [
+    {
+      id: '11111111-1111-4111-8111-111111111111',
+      role: 'auditor',
+      limited: false,
+      capabilities: [
+        'fleet.read',
+        'endpoint.update.read',
+        'access.read',
+        'operations.read',
+      ],
+    },
+    {
+      id: '55555555-5555-4555-8555-555555555555',
+      role: 'operator',
+      limited: true,
+      capabilities: ['fleet.read', 'operations.read', 'operations.create'],
+    },
+    {
+      id: '22222222-2222-4222-8222-222222222222',
+      customRoleId: '33333333-3333-4333-8333-333333333333',
+      limited: true,
+      capabilities: ['fleet.read', 'diagnostics.manage'],
+    },
+  ]
+  await page.route('**/api/v1/session', (route) =>
+    route.fulfill({
+      headers: {
+        'Set-Cookie':
+          '__Host-brewmdm-csrf=synthetic; Path=/; Secure; SameSite=Strict',
+      },
+      json: {
+        authenticated: true,
+        userId: '44444444-4444-4444-8444-444444444444',
+        displayName: 'Mixed roles',
+        role: 'auditor',
+        ownerAuthority: false,
+        scope: 'general',
+        assignments,
+        capabilities: [
+          'fleet.read',
+          'endpoint.update.read',
+          'access.read',
+          'diagnostics.manage',
+          'operations.read',
+          'operations.create',
+        ],
+        idleExpiresAt: '2099-12-10T12:00:00Z',
+        absoluteExpiresAt: '2099-12-10T12:00:00Z',
+      },
+    }),
+  )
+  await page.goto('/devices')
+  await page
+    .getByRole('link', { name: 'Activity', exact: true })
+    .first()
+    .click()
+  await page
+    .getByRole('button', { name: 'New operation', exact: true })
+    .first()
+    .click()
+  await expect(
+    page.getByRole('dialog', { name: 'New operation' }),
+  ).toContainText('only in your assigned groups')
+  await page.goto('/devices')
+  await page.getByRole('link', { name: 'Settings', exact: true }).click()
+  const settings = page.getByRole('navigation', { name: 'Settings navigation' })
+  await expect(
+    settings.getByRole('link', { name: 'People and roles', exact: true }),
+  ).toBeVisible()
+  await settings.getByRole('link', { name: 'Diagnostics', exact: true }).click()
+  await page.getByRole('button', { name: 'Set diagnostics levels' }).click()
+  const options = page
+    .getByRole('dialog', { name: 'Set diagnostics levels' })
+    .getByLabel('Apply to')
+  await expect(options.locator('option[value="group"]')).toHaveCount(1)
+  await expect(options.locator('option[value="fleet"]')).toHaveCount(0)
 })
 
 test('group-limited diagnostics manager can set group and device overrides without fleet defaults', async ({

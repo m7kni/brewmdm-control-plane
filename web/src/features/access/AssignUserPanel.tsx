@@ -1,7 +1,12 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { Button, Input, NativeSelect, NativeSelectOption } from '@m7kni/ui'
 import { humanRoles, type AssignmentScope } from '../../auth-client'
-import { ScopeFields, fleetScope } from './DeviceGroupScopeDialog'
+import { editAssignments } from './access-api'
+import {
+  ScopeFields,
+  fleetScope,
+  deviceGroupScopeLabel,
+} from './DeviceGroupScopeDialog'
 import { CreateDrawer } from '../../components/create-drawer'
 import { ConsoleAPIError } from '../../lib/console-api-error'
 import type {
@@ -73,7 +78,7 @@ export function AssignUserPanel({
   readonly canAssignPresets: boolean
   readonly api: Pick<
     AccessApiClient,
-    'assignUser' | 'listUsers' | 'setAssignment' | 'listCustomRoles'
+    'assignUser' | 'listUsers' | 'setAssignments' | 'listCustomRoles'
   >
   readonly onAssigned: () => Promise<boolean>
 }) {
@@ -151,8 +156,10 @@ export function AssignUserPanel({
   const validTarget =
     mode === 'directory'
       ? !customChoice &&
-        selected?.assignments[0]?.source !== 'scim' &&
-        selected?.assignments[0]?.source !== 'emergency' &&
+        !selected?.assignments.some(
+          (a) =>
+            a.source === 'scim' || a.source === 'emergency' || a.role === role,
+        ) &&
         selected?.lifecycle.changeRoleOptions.includes(role) === true
       : identifier.trim() !== '' && choice !== ''
   const busy = state === 'submitting'
@@ -188,7 +195,11 @@ export function AssignUserPanel({
     setMessage(null)
     try {
       if (mode === 'directory' && selected !== undefined) {
-        await api.setAssignment(selected.id, selected.version, { role, scope })
+        await api.setAssignments(
+          selected.id,
+          selected.version,
+          editAssignments(selected, undefined, { role, scope }),
+        )
         showDirectoryPage(cursor)
         setMessage(
           'Role changed on the existing directory account. Directory group mappings can replace this role on the next sync.',
@@ -325,8 +336,10 @@ export function AssignUserPanel({
                       const id = event.target.value
                       setSelectedID(id)
                       setDraftScope(
-                        people.find((person) => person.id === id)
-                          ?.assignments[0]?.scope ?? fleetScope,
+                        people.find((person) => person.id === id)?.assignments
+                          .length
+                          ? { kind: 'groups', deviceGroupIds: [] }
+                          : fleetScope,
                       )
                     }}
                   >
@@ -431,9 +444,20 @@ export function AssignUserPanel({
             <p className={accessCopyClassName}>
               Manage this person’s role through directory group mappings.
             </p>
-          ) : selected?.assignments[0]?.role === role ? (
+          ) : selected?.assignments.some((a) => a.role === role) ? (
             <p className={accessCopyClassName}>
               This person already holds that role.
+            </p>
+          ) : selected && validTarget ? (
+            <p className={accessCopyClassName}>
+              Add {role} ({deviceGroupScopeLabel(scope)}). Keep:{' '}
+              {selected.assignments
+                .map(
+                  (a) =>
+                    `${a.role ?? a.customRoleId} (${deviceGroupScopeLabel(a.scope, selected.deviceGroupScope)})`,
+                )
+                .join('; ') || 'No existing roles'}
+              .
             </p>
           ) : null}
           <div className={accessActionsClassName}>

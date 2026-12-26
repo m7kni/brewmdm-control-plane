@@ -73,8 +73,8 @@ function OpenRunScriptNowDialog({
   onQueued,
 }: RunScriptNowDialogProps) {
   const selectId = useId()
-  const { hasCapability, deviceGroupScoped } = useCapabilities()
-  const canManage = hasCapability('scripts.manage') && !deviceGroupScoped
+  const { hasFleetCapability } = useCapabilities()
+  const canManage = hasFleetCapability('scripts.manage')
   const [scripts, setScripts] = useState<readonly ManagedScriptSummary[]>([])
   const [loading, setLoading] = useState(
     fixedScript === undefined && client.list !== undefined,

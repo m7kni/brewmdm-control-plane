@@ -633,9 +633,10 @@ function ScriptDetail({
   readonly ownerApi:
     Pick<OwnerApiClient, 'listDevices' | 'getDevice'> | undefined
 }) {
-  const { hasCapability, deviceGroupScoped } = useCapabilities()
+  const { hasCapability, hasFleetCapability } = useCapabilities()
   const canRead = hasCapability('scripts.run')
-  const canManage = hasCapability('scripts.manage') && !deviceGroupScoped
+  const deviceGroupScoped = !hasFleetCapability('scripts.run')
+  const canManage = hasFleetCapability('scripts.manage')
   const macSource = useMemo(
     () =>
       agentDeviceSource(ownerApi ?? createOwnerApiClient(), {

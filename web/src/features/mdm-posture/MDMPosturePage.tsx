@@ -121,11 +121,10 @@ function tablePages(fleet: api.Fleet) {
 
 function MDMPostureSessionPage({ mayRead }: { readonly mayRead: boolean }) {
   const { hash } = useLocation()
-  const { hasCapability, deviceGroupScoped } = useCapabilities()
+  const { hasCapability, hasFleetCapability } = useCapabilities()
   const mayReadFleetReport = mayRead && hasCapability('reports.read')
   const mayManage = hasCapability('identity.manage')
-  const mayManageUpdateDelay =
-    hasCapability('operations.create') && !deviceGroupScoped
+  const mayManageUpdateDelay = hasFleetCapability('operations.create')
   const mayReadSettings = hasCapability('governance.read')
   const view = usePostureListView()
   const whole =

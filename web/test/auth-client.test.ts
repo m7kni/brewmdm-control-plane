@@ -906,13 +906,14 @@ test('the session view carries the server ownerAuthority and refuses a contradic
   assert.equal(anonymous.ownerAuthority, false)
 })
 
-test('a session keeps its single assignment and rejects contradictory role or scope projections', async () => {
+test('a session keeps operation grants separate and rejects contradictory role or scope projections', async () => {
   const read = (body: unknown) =>
     createAuthClient({ fetch: async () => Response.json(body) }).getSession()
   const assignment = {
     id: '55555555-5555-4555-8555-555555555555',
     role: 'operator',
     limited: true,
+    capabilities: ['fleet.read', 'operations.create'],
   }
   const session = {
     ...validSession,
@@ -920,8 +921,43 @@ test('a session keeps its single assignment and rejects contradictory role or sc
     ownerAuthority: false,
     deviceGroupScoped: true,
     assignments: [assignment],
+    capabilities: assignment.capabilities,
   }
   assert.deepEqual((await read(session)).assignments, [assignment])
+  const auditor = {
+    id: '66666666-6666-4666-8666-666666666666',
+    role: 'auditor',
+    limited: false,
+    capabilities: ['fleet.read', 'audit.read'],
+  }
+  const mixed = {
+    ...session,
+    deviceGroupScoped: undefined,
+    assignments: [auditor, assignment],
+    capabilities: ['fleet.read', 'audit.read', 'operations.create'],
+  }
+  assert.deepEqual((await read(mixed)).assignments, [auditor, assignment])
+  await assert.rejects(
+    read({
+      ...mixed,
+      capabilities: [...mixed.capabilities, 'operations.cancel'],
+    }),
+    AuthClientError,
+  )
+  await assert.rejects(
+    read({
+      ...mixed,
+      assignments: [auditor, { ...assignment, id: auditor.id }],
+    }),
+    AuthClientError,
+  )
+  await assert.rejects(
+    read({
+      ...mixed,
+      assignments: [auditor, { ...assignment, capabilities: undefined }],
+    }),
+    AuthClientError,
+  )
   for (const assignments of [
     [],
     [assignment, assignment],

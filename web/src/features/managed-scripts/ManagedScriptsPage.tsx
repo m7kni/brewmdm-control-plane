@@ -64,9 +64,10 @@ export function ManagedScriptsPage({
 }: {
   readonly client?: Pick<ManagedScriptsApiClient, 'list' | 'create'>
 } = {}) {
-  const { hasCapability, deviceGroupScoped } = useCapabilities()
+  const { hasCapability, hasFleetCapability } = useCapabilities()
   const canRead = hasCapability('scripts.run')
-  const canManage = hasCapability('scripts.manage') && !deviceGroupScoped
+  const deviceGroupScoped = !hasFleetCapability('scripts.run')
+  const canManage = hasFleetCapability('scripts.manage')
   const navigate = useNavigate()
   const location = useLocation()
   const [{ search, sort }, setView] = useState(() =>

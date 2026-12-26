@@ -57,12 +57,11 @@ interface CreatedUninstall {
 
 export function ConformancePage() {
   const capabilities = useCapabilities()
-  const { hasCapability, deviceGroupScoped } = capabilities
+  const { hasCapability, hasFleetCapability } = capabilities
   const canRemediate = hasCapability('operations.create')
   const canReadFleet = hasCapability('fleet.read')
   const canOpenPackage = consoleLinkVisible('package-detail', capabilities)
-  const canReadOperations =
-    hasCapability('operations.read') && !deviceGroupScoped
+  const canReadOperations = hasFleetCapability('operations.read')
   const api = useMemo(() => createConformanceApi(), [])
   const query = useConsoleQuery<ConformanceResult>({
     key: 'conformance',

@@ -279,9 +279,8 @@ export function PackageDeliverySection({
   readonly runtimeSettings?: Pick<RuntimeSettingsApi, 'read'>
   readonly onAgentDelivery?: () => void
 }) {
-  const { hasCapability, deviceGroupScoped } = useCapabilities()
-  const canManageSoftware =
-    hasCapability('software.manage') && !deviceGroupScoped
+  const { hasCapability, hasFleetCapability } = useCapabilities()
+  const canManageSoftware = hasFleetCapability('software.manage')
   const [parameters, setParameters] = useSearchParams()
   const selected = parameters.get('packageDelivery')
   const clearSelection = () =>

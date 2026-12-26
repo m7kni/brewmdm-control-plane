@@ -1,10 +1,10 @@
 import {
   humanRoles,
-  isAssignmentScope,
   isRoleChoice,
   type AssignmentScope,
   type RoleAssignment,
 } from '../../auth-client'
+import { validAssignments } from './access-api'
 import { ConsoleAPIError } from '../../lib/console-api-error'
 import { readCSRFCookie } from '../../lib/session-elevation'
 
@@ -17,12 +17,9 @@ export const scimRoles = [
 export const defaultSCIMRole = humanRoles.Auditor
 export type SCIMRole = (typeof scimRoles)[number]
 
-export type SCIMGroup = {
-  readonly externalGroupId: string
+export type SCIMGroup = SCIMMapping & {
   readonly displayName: string | null
   readonly memberCount: number
-  readonly scope: AssignmentScope
-  readonly role: SCIMRole
   readonly lastPushedAt: string | null
 }
 
@@ -44,11 +41,11 @@ export type SCIMStatus = {
   readonly requests: readonly SCIMRequest[]
 }
 
-export type SCIMMapping = {
-  readonly scope: AssignmentScope
-  readonly externalGroupId: string
-  readonly role: SCIMRole
-}
+export type SCIMChoice = { readonly scope: AssignmentScope } & (
+  | { readonly role: SCIMRole; readonly customRoleId?: never }
+  | { readonly role?: never; readonly customRoleId: string }
+)
+export type SCIMMapping = SCIMChoice & { readonly externalGroupId: string }
 
 export type SCIMPreview = {
   readonly version: string
@@ -58,12 +55,8 @@ export type SCIMPreview = {
     readonly userName: string
     readonly displayName: string | null
     readonly active: boolean
-    readonly currentRole: string | null
-    readonly currentCustomRoleId: string | null
-    readonly currentSource: RoleAssignment['source']
-    readonly currentScope: AssignmentScope | null
-    readonly nextRole: SCIMRole
-    readonly nextScope: AssignmentScope
+    readonly before: readonly RoleAssignment[]
+    readonly after: readonly RoleAssignment[]
   }[]
 }
 
@@ -76,12 +69,19 @@ export function isSCIMRole(value: unknown): value is SCIMRole {
   return scimRoles.some((role) => role === value)
 }
 
-function validMapping({ externalGroupId, role, scope }: SCIMMapping) {
-  return (
-    validSCIMGroupId(externalGroupId) &&
-    isSCIMRole(role) &&
-    isRoleChoice({ role, scope })
+function validMapping(mapping: SCIMMapping) {
+  if (
+    !mapping ||
+    typeof mapping.externalGroupId !== 'string' ||
+    !validSCIMGroupId(mapping.externalGroupId)
   )
+    return false
+  const { role, customRoleId, scope } = mapping
+  return 'role' in mapping
+    ? !('customRoleId' in mapping) &&
+        isSCIMRole(role) &&
+        isRoleChoice({ role, scope })
+    : isRoleChoice({ customRoleId, scope })
 }
 
 export function createSCIMClient(
@@ -108,9 +108,7 @@ export function createSCIMClient(
   }
   const mappingOptions = (
     method: 'POST' | 'PUT',
-    body:
-      | SCIMMapping
-      | { role: SCIMRole; scope: AssignmentScope; expectedVersion: string },
+    body: SCIMMapping | (SCIMChoice & { expectedVersion: string }),
   ) => ({
     method,
     headers: { 'Content-Type': 'application/json' },
@@ -155,11 +153,9 @@ export function createSCIMClient(
             typeof person.active === 'boolean' &&
             typeof person.userId === 'string' &&
             typeof person.userName === 'string' &&
-            (person.currentRole === null
-              ? person.currentScope === null
-              : isAssignmentScope(person.currentScope)) &&
-            isSCIMRole(person.nextRole) &&
-            isRoleChoice({ role: person.nextRole, scope: person.nextScope }),
+            validAssignments(person.before) &&
+            validAssignments(person.after) &&
+            person.after.every((a: RoleAssignment) => a.source === 'scim'),
         ) ||
         typeof body.observedAt !== 'string'
       )
@@ -172,7 +168,9 @@ export function createSCIMClient(
       await call(
         `group-mappings/${encodeURIComponent(mapping.externalGroupId)}`,
         mappingOptions('PUT', {
-          role: mapping.role,
+          ...(mapping.role
+            ? { role: mapping.role }
+            : { customRoleId: mapping.customRoleId }),
           scope: mapping.scope,
           expectedVersion,
         }),

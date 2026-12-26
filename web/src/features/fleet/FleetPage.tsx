@@ -914,20 +914,25 @@ function agentFleetQueryKey(
 export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
   const {
     role,
-    deviceGroupScoped,
+    hasFleetCapability,
+    hasOperation,
     hasCapability,
     appleMDMDisabled,
     ownerAuthority,
     sessionIdentity,
   } = useCapabilities()
+  const deviceGroupScoped = !hasFleetCapability('fleet.read')
   const canReview = mayReviewLinks(
     role,
-    hasCapability('device-groups.manage'),
+    hasFleetCapability('device-groups.manage'),
     deviceGroupScoped,
     ownerAuthority,
   )
   const canBulkRestart = hasCapability('mdm.remote-operations')
-  const canBulkShutdown = canBulkRestart && hasCapability('device.destructive')
+  const canBulkShutdown = hasOperation(
+    'mdm.remote-operations',
+    'device.destructive',
+  )
   // Lost Mode also needs the exact action advertised on each enrolment.
   const canBulkLostMode = hasCapability('mdm.lost-mode.manage')
   const operator = operatorPreferenceKey(sessionIdentity)

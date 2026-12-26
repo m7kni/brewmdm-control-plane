@@ -4,6 +4,7 @@ import {
   isAdministrativeRole,
   type ConsoleCapability,
   type SessionRole,
+  type SessionAssignment,
 } from '../auth-client'
 
 export { capabilityKeys }
@@ -29,13 +30,25 @@ export interface CapabilityContextValue {
   readonly linuxEnrolmentDisabled: boolean
   readonly sessionIdentity: object
   readonly capabilities: readonly ConsoleCapability[]
-  readonly hasCapability: (capability: ConsoleCapability) => boolean
+  readonly hasCapability: (
+    capability: ConsoleCapability,
+    scope?: 'fleet',
+  ) => boolean
+  readonly hasOperation: (
+    capability: ConsoleCapability,
+    ...prerequisites: ConsoleCapability[]
+  ) => boolean
+  readonly hasFleetCapability: (
+    capability: ConsoleCapability,
+    ...prerequisites: ConsoleCapability[]
+  ) => boolean
 }
 
 export interface CapabilityProviderProps {
   readonly role: SessionRole
   readonly ownerAuthority: boolean
   readonly deviceDataErasureAuthority?: boolean
+  readonly assignments?: readonly SessionAssignment[]
   readonly deviceGroupScoped?: boolean
   readonly appleMDMDisabled?: boolean
   readonly linuxEnrolmentDisabled?: boolean
@@ -52,6 +65,7 @@ export function CapabilityProvider({
   role,
   ownerAuthority,
   deviceDataErasureAuthority,
+  assignments,
   deviceGroupScoped = false,
   appleMDMDisabled = false,
   linuxEnrolmentDisabled = false,
@@ -77,23 +91,46 @@ export function CapabilityProvider({
       'deviceDataErasureAuthority' in sessionIdentity &&
       sessionIdentity.deviceDataErasureAuthority === true)
   const value = useMemo<CapabilityContextValue>(() => {
-    const granted = new Set(capabilities)
+    // Session display can combine grants. One assignment must supply a whole
+    // operation; the server separately checks membership for each target.
+    const grants = assignments ?? [
+      { role, limited: deviceGroupScoped && !ownerAuthority, capabilities },
+    ]
+    const permits =
+      (fleet: boolean) =>
+      (capability: ConsoleCapability, ...prerequisites: ConsoleCapability[]) =>
+        grants.some(
+          (a) =>
+            (!fleet || !a.limited) &&
+            a.capabilities.includes(capability) &&
+            prerequisites.every((key) => a.capabilities.includes(key)),
+        )
+    const hasFleetCapability = permits(true)
+    const hasOperation = permits(false)
     return {
       role,
       ownerAuthority,
-      administrativeAuthority: isAdministrativeRole(role),
+      administrativeAuthority: grants.some(
+        (a) => isAdministrativeRole(a.role ?? 'custom') && !a.limited,
+      ),
       deviceDataErasureAuthority: resolvedDeviceDataErasureAuthority,
       deviceGroupScoped: deviceGroupScoped && !ownerAuthority,
       appleMDMDisabled,
       linuxEnrolmentDisabled,
       sessionIdentity,
       capabilities,
-      hasCapability: (capability) => granted.has(capability),
+      hasCapability: (capability, scope) =>
+        scope === 'fleet'
+          ? hasFleetCapability(capability)
+          : hasOperation(capability),
+      hasFleetCapability,
+      hasOperation,
     }
   }, [
     role,
     ownerAuthority,
     resolvedDeviceDataErasureAuthority,
+    assignments,
     deviceGroupScoped,
     appleMDMDisabled,
     linuxEnrolmentDisabled,
