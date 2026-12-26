@@ -11,6 +11,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 )
 
 // NameTemplateKey is shared with the runtime setting registry. The empty
@@ -80,6 +81,26 @@ func (before NameProtection) CloseRenamesAfterScopeChange(ctx context.Context, t
 	return before.closeRenames(ctx, tx, actor, at, subject)
 }
 
+// Match Settings.Enqueue: only iPhone and iPad delegate the rename.
+// Both protected name inputs require fleet-wide remote operations in AccessFacts.
+func (after NameProtection) permitsRename(ctx context.Context, tx pgx.Tx, principal auth.Principal, os string, enrolment uuid.UUID) (bool, error) {
+	op := auth.OperationFor("mdm.settings.rename", authz.MDMRemoteOperations)
+	if os != "iOS" {
+		op = auth.Operation{
+			Key:   "mdm.settings.rename.owner",
+			AnyOf: []auth.Requirement{{Presets: authz.StructuralOwnerPresets()}},
+		}
+	}
+	decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, op, devicescope.Target{Kind: devicescope.TargetEnrolment, ID: enrolment})
+	if err != nil || decision.Result != auth.Permit {
+		return false, err
+	}
+	if nameRestricted(after.inputs, os == "macOS") {
+		return auth.HasFleetCapability(ctx, tx, principal, authz.MDMRemoteOperations)
+	}
+	return true, nil
+}
+
 func (before NameProtection) closeRenames(ctx context.Context, tx pgx.Tx, actor uuid.UUID, at time.Time, subject uuid.UUID) error {
 	after, err := ReadNameProtection(ctx, tx)
 	if err != nil {
@@ -96,44 +117,71 @@ func (before NameProtection) closeRenames(ctx context.Context, tx pgx.Tx, actor 
 		return nil
 	}
 
-	// Only the device-channel iPhone and iPad Settings operation is
-	// delegated. Qualify once, then check coverage per queued enrolment.
-	var mobileAssignments []uuid.UUID
-	var owner bool
-	if subject != uuid.Nil {
-		principal, err := auth.ResolveActiveUserPrincipal(ctx, tx, subject, auth.LockShare)
-		if err == nil {
-			owner = principal.HasPreset(authz.StructuralOwnerPresets())
-			mobileAssignments, err = auth.QualifyForList(ctx, tx, auth.Actor{Principal: principal}, auth.OperationFor("settings.rename", authz.MDMRemoteOperations))
-		}
-		if err != nil && !errors.Is(err, auth.ErrSessionUnavailable) {
-			return err
-		}
-	}
-
-	// A poll locks the same row before claiming it. Leave every offered
-	// command alone, even after NotNow. Automatic renders have no receipt.
-	// Pair each cancellation with the activating event's actor and instant.
-	at = at.UTC()
+	// Automatic renders have no receipt. Resolve each requester once and
+	// decide once per enrolment, independently of the original session.
 	rows, err := tx.Query(ctx, `WITH requests AS (
  SELECT r.actor_user_id,convert_from(r.response_json,'UTF8')::jsonb AS receipt
- FROM mdm_settings_command_receipts r WHERE $2::boolean OR r.actor_user_id=$3::uuid
+ FROM mdm_settings_command_receipts r WHERE $1::boolean OR r.actor_user_id=$2::uuid
  )
- UPDATE mdm_enrolment_queue q SET state='cancelled',updated_at=$1
- FROM mdm_commands c JOIN requests r ON r.receipt->>'commandUuid'=c.command_uuid
+ SELECT r.actor_user_id,q.enrolment_id,COALESCE(target.operating_system,''),array_agg(q.id)
+ FROM mdm_enrolment_queue q JOIN mdm_commands c ON c.id=q.command_id
+ JOIN requests r ON r.receipt->>'commandUuid'=c.command_uuid
  JOIN mdm_enrolment_validation_target target ON target.enrolment_id=(r.receipt->>'enrolmentId')::uuid
- WHERE c.id=q.command_id AND c.request_type='Settings' AND r.receipt->>'item'='DeviceName'
+ WHERE c.request_type='Settings' AND r.receipt->>'item'='DeviceName'
  AND target.enrolment_id=q.enrolment_id
  AND q.state='queued' AND q.attempts=0 AND q.sent_at IS NULL
- AND (NOT EXISTS (
-   SELECT FROM users u JOIN access_assignments a ON a.user_id=u.id
-   WHERE u.id=r.actor_user_id AND u.state='active' AND u.removed_at IS NULL)
-   OR (NOT EXISTS (SELECT FROM access_assignments a WHERE a.user_id=r.actor_user_id AND NOT a.limited
-     AND (a.role='owner' OR (target.operating_system='iOS' AND a.role IN ('admin','operator')))) AND
-     CASE WHEN target.operating_system='macOS' THEN $4::boolean ELSE $5::boolean END)
-   OR (r.actor_user_id=$3 AND NOT $7::boolean AND (target.operating_system IS DISTINCT FROM 'iOS'
-     OR NOT access_enrolment(r.actor_user_id,$6::uuid[],false,NULL,q.enrolment_id))))
- RETURNING q.id,q.enrolment_id`, at, activated, subject, nameRestricted(after.inputs, true), nameRestricted(after.inputs, false), mobileAssignments, owner)
+ GROUP BY r.actor_user_id,q.enrolment_id,target.operating_system
+ ORDER BY r.actor_user_id`, activated, subject)
+	if err != nil {
+		return err
+	}
+	type pending struct {
+		requester, enrolment uuid.UUID
+		os                   string
+		ids                  []uuid.UUID
+	}
+	requests, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (pending, error) {
+		var r pending
+		err := row.Scan(&r.requester, &r.enrolment, &r.os, &r.ids)
+		return r, err
+	})
+	if err != nil {
+		return err
+	}
+	var requester uuid.UUID
+	var principal auth.Principal
+	var denied []uuid.UUID
+	for _, r := range requests {
+		if r.requester != requester {
+			requester = r.requester
+			// Only the scope writer already owns the subject's user lock.
+			mode := auth.LockNone
+			if requester == subject {
+				mode = auth.LockShare
+			}
+			principal, err = auth.ResolveActiveUserPrincipal(ctx, tx, requester, mode)
+			if err != nil && !errors.Is(err, auth.ErrSessionUnavailable) {
+				return err
+			}
+		}
+		allowed, err := after.permitsRename(ctx, tx, principal, r.os, r.enrolment)
+		if err != nil {
+			return err
+		}
+		if !allowed {
+			denied = append(denied, r.ids...)
+		}
+	}
+	if len(denied) == 0 {
+		return nil
+	}
+
+	// Recheck under the poll's row lock. Leave every offered command alone,
+	// even after NotNow. Audit only cancellations this writer actually won.
+	at = at.UTC()
+	rows, err = tx.Query(ctx, `UPDATE mdm_enrolment_queue SET state='cancelled',updated_at=$1
+ WHERE id=ANY($2::uuid[]) AND state='queued' AND attempts=0 AND sent_at IS NULL
+ RETURNING id,enrolment_id`, at, denied)
 	if err != nil {
 		return err
 	}
