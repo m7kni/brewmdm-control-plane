@@ -43,6 +43,25 @@ For directory-managed people, fix the group membership or mapping instead. The
 server can recompute a directory user's role on later synchronisation, so a
 manual assignment is not a lasting override.
 
+## Limit access to device groups
+
+In **People and roles**, choose **Scope** for a person and select **Selected
+device groups** or **All devices (fleet-wide)**. An Owner can change an active
+non-Owner's scope; an Admin can change the scope of an active person who is
+neither an Owner nor an Admin. Confirm the change with the identity provider.
+Owners are always fleet-wide.
+
+A group scope limits access to current members of the selected groups and
+hides fleet-wide navigation. Changing to a group scope revokes the person's
+API tokens. If all selected groups are deleted, the person sees no devices
+until you assign another group or restore fleet-wide access.
+
+The role must have the permissions required for the action and cover its
+targets. A fleet-wide action needs a fleet-wide role. A bulk action is refused
+if any target is outside the permitted scope. A request for an unreadable
+device can return 404; a readable device on which the action is forbidden can
+return 403.
+
 ## SCIM provisions people and groups
 
 The directory uses its own SCIM bearer credential, not an agent credential or
