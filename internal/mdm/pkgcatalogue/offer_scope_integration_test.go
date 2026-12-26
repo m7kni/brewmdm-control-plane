@@ -3,12 +3,14 @@ package pkgcatalogue_test
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/appinstall"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/command"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue/flatpkg/flatpkgtest"
@@ -213,6 +215,63 @@ func TestScopedPackageVisibilityCountsHistoryAndFleetEdits(t *testing.T) {
 		TargetBundleIdentifier: "com.example.blocked", TargetVersionField: "CFBundleShortVersionString",
 	}); !errors.Is(err, pkgcatalogue.ErrForbidden) {
 		t.Errorf("limited CreateItem = %v, want ErrForbidden", err)
+	}
+}
+
+func TestScopedPackageReplayUsesOriginalRevisionAfterPromotion(t *testing.T) {
+	for _, mode := range []string{"queued", "waiting-for-script"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			f := newPackageScripts(t)
+			if mode == "waiting-for-script" {
+				f.attach(t, &scriptChoice{f.script(t, "Prepare package", "root"), 1}, nil)
+				f.reportRunner(t)
+			}
+			who := session(f.ctx, t, f.h, "operator")
+			scope := f.group(t, f.enrolment)
+			f.limitUserToGroups(t, who.UserID, scope)
+			f.promote(t, f.first)
+			assignment := assign(t, f.deliveryFixture, "enrolment", f.enrolment, pkgcatalogue.PolicyFixed, f.first.ID)
+			install := func() (appinstall.Delivery, error) {
+				return f.service.InstallOnMac(f.ctx, who, f.enrolment, f.item, uuid.Nil, "replay-promoted-selection")
+			}
+			original, err := install()
+			if err != nil || original.ID == "" || original.ExpectedVersion != f.first.TargetVersion || (original.State == appinstall.StateWaitingForScript) != (mode == "waiting-for-script") {
+				t.Fatalf("original selection: state %q, version %q, err %v", original.State, original.ExpectedVersion, err)
+			}
+			other := f.admitApproved(t, func(p *flatpkgtest.Package) { p.ShortVersion = "2.0.0" })
+			f.promote(t, other)
+			replay, err := install()
+			if err != nil {
+				t.Fatalf("replay after promotion with original assignment still live: %v", err)
+			}
+			want, err := json.Marshal(original)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := json.Marshal(replay)
+			if err != nil || !bytes.Equal(got, want) {
+				t.Fatalf("replay changed the original receipt: %v", err)
+			}
+
+			// Membership and package coverage are independent: remove only the former.
+			f.setGroupMembers(t, scope)
+			if got, err := install(); got.ID != "" || (!errors.Is(err, pkgcatalogue.ErrNotFound) && !errors.Is(err, appinstall.ErrForbidden)) {
+				t.Fatalf("replay outside scope: returned receipt=%t, err=%v", got.ID != "", err)
+			}
+			f.setGroupMembers(t, scope, f.enrolment)
+			if _, err := f.service.WithdrawAssignment(f.ctx, f.owner, f.item, uuid.MustParse(assignment.ID)); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := f.service.SetSelfServiceOffer(f.ctx, f.owner, f.item, pkgcatalogue.OfferInput{
+				GroupID: scope.String(), VersionPolicy: pkgcatalogue.PolicyFixed, RevisionID: other.ID, Approval: pkgcatalogue.ApprovalRequired,
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := install(); got.ID != "" || !errors.Is(err, pkgcatalogue.ErrForbidden) {
+				t.Fatalf("replay with only the promoted revision offered: returned receipt=%t, err=%v", got.ID != "", err)
+			}
+		})
 	}
 }
 
