@@ -1613,6 +1613,7 @@ var handwritten = map[digest]Metadata{
 	{0x429a29f3a26dfa76, 0xbde254816dcc2406}: {Name: "adeprofile.Runner.resolve#2", Operation: "UPDATE"},
 	{0x42a2d8453e4bb0b4, 0xcb1f17ef23472fb5}: {Name: "enrolmentlife.prepareRetirementPostimage#2", Operation: "SELECT"},
 	{0x42ad97624c47e0da, 0x5599583b0345d7e8}: {Name: "policy.recordScopedPolicyDelivery#2", Operation: "INSERT"},
+	{0x42af21c610429d76, 0xd09c8e6f3967ce6c}: {Name: "profiles.StandingProfilePlatformsManyTx", Operation: "SELECT"},
 	{0x42bb5803d0b8af5c, 0xba33e78f7bea9b4d}: {Name: "enrol.watchHandler.redeem#2", Operation: "SELECT"},
 	{0x42daeebefc2466d6, 0x4032f0343f4ca092}: {Name: "maintenance.ADETokenStored", Operation: "SELECT"},
 	{0x42edb850126f541f, 0x2cdf4742b8837496}: {Name: "customrole.insertCapabilities", Operation: "INSERT"},
