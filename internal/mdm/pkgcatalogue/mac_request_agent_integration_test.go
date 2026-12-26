@@ -256,8 +256,9 @@ func TestSignerHoldsEveryAgentCredentialOfADocument(t *testing.T) {
 	}
 }
 
-// A person's ask holds no credential and no account.
-func TestSignerHoldsNothingForAPersonsAsk(t *testing.T) {
+// The handoff contract requires the requester's authority to stay stable
+// until commit, so a role change must wait for script release.
+func TestSignerHoldsRequesterForAPersonsAsk(t *testing.T) {
 	t.Parallel()
 	f := newPackageScripts(t)
 	f.attach(t, &scriptChoice{f.script(t, "Quit the app", "root"), 1}, nil)
@@ -265,8 +266,8 @@ func TestSignerHoldsNothingForAPersonsAsk(t *testing.T) {
 	if _, err := f.install(t, "fixture-person-script"); err != nil {
 		t.Fatal(err)
 	}
-	if given, waited := f.collectDuring(t, `UPDATE users SET role='operator' WHERE id=$1`, uuid.MustParse(f.owner.UserID)); given != 1 || waited != 0 {
-		t.Fatalf("%d scripts given while %d changes waited, want 1 and none", given, waited)
+	if given, waited := f.collectDuring(t, `UPDATE users SET role='operator' WHERE id=$1`, uuid.MustParse(f.owner.UserID)); given != 1 || waited != 1 {
+		t.Fatalf("%d scripts given while %d changes waited, want 1 and 1", given, waited)
 	}
 }
 
