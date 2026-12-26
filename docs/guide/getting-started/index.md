@@ -15,6 +15,8 @@ supported pages it also links to a guide or troubleshooting page for the current
 
 For a Linux-only fleet, follow stages 1 to 3 and then [enrol a Linux machine](#enrol-a-linux-machine). Skip stages 4 and 6. You need no Apple account or push certificate. An empty Dashboard still lists Apple setup. After a Linux agent joins, the Dashboard leaves out the missing certificate step while the fleet has only Linux devices.
 
+The Dashboard **Needs attention** panel links to pending software requests and automatic remediation halted by a failure when your permissions allow those reads. Counts can be lower bounds when a list has more pages or a read fails. A manual remediation pause is not a failure halt.
+
 ## The stages at a glance
 
 | Stage | You have done it when | Detail |

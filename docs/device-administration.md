@@ -146,12 +146,12 @@ with the key each Mac holds, and **Stop using this key** is refused while an enr
 | Approve a revision and assign it to device groups (`scripts.manage`) | yes | yes | no | no |
 | Open scripts, see runs and run an approved revision (`scripts.run`) | yes | yes | yes | no |
 
-An Owner or Admin's agent credential can do it within its issuer's authority. Custom roles cannot hold either capability.
+An Owner or Admin's agent credential can do it within its issuer's authority. Custom roles can hold either capability; see [custom roles](guide/identity/console-access.md#give-people-a-role-at-the-right-source) for prerequisites and scope.
 
 - To approve a revision, open the script, choose **Review assignments**, add a group and choose **Approve revision**. Set
   the frequency to **On demand** to approve the script without scheduling it.
 - An Operator can run an approved revision on any active Mac they can reach, not only on Macs in the assigned groups.
-- When an Owner or Admin chooses **Run now** on a revision that is not approved, they approve it for that request alone. It
+- When someone with fleet-wide `scripts.manage` chooses **Run now** on a revision that is not approved, they approve it for that request alone. It
   stays closed to Operators.
 - A new revision clears the assignments and ends waiting runs, so it needs its own approval. Only the latest revision of
   a script that is not archived can run.
@@ -172,7 +172,7 @@ An Owner or Admin's agent credential can do it within its issuer's authority. Cu
 
 ### Create a script
 
-1. As an Owner or Admin, open **Library > Scripts** and choose **Upload script**.
+1. With fleet-wide `scripts.manage`, open **Library > Scripts** and choose **Upload script**.
 2. Enter a name. Use **Upload script file (optional)** or enter the **Script body**.
 3. Check **Interpreter**, **Run as** and **Time-out (seconds)**. A new script
    starts with zsh, **Root** and 300 seconds. Choose **Signed-in user** for a
@@ -365,7 +365,7 @@ package you sign. The page lists each file with its full path, size and SHA-256,
 3. Sign it as a product archive with `productbuild --package definitions-component.pkg --sign <Developer ID Installer>
    definitions.pkg`. The signing team must be an approved publisher.
 4. Upload it under **Definitions package**, check the listed publisher and digest, then choose **Approve package**. Uploading and
-   approving need `software.manage` (Owner or Admin).
+   approving need fleet-wide `software.manage`.
 
 A package with an install script, an app, a link, another file or different bytes is refused and nothing is stored.
 The check does not read JavaScript in a Distribution file, so approve only a package that you built as above. Approving
