@@ -130,6 +130,23 @@ test(
         saved.push({ path, body })
         if (path.endsWith('/rule'))
           return route.fulfill({ json: { saved: true } })
+        if (path === `${groupsPath}/${dynamicGroup.id}/rule/evaluate`)
+          return route.fulfill({
+            json: {
+              changed: true,
+              revision: {
+                groupId: dynamicGroup.id,
+                revision: 2,
+                name: dynamicGroup.name,
+                description: null,
+                membershipDigest: 'a'.repeat(43),
+                endpointIds: [macId],
+                mdmMembers: [],
+                createdByUserId: actorId,
+                createdAt: savedAt,
+              },
+            },
+          })
         return route.fulfill({
           status: 409,
           json: { error: 'stale-group-revision' },
@@ -356,7 +373,7 @@ test(
       assert.deepEqual(saved, [save])
     })
 
-    await t.test('a new rule is checked once, before it is saved', async () => {
+    await t.test('review precedes rule evaluation', async () => {
       answer = { json: removals }
       asked.length = 0
       saved.length = 0
@@ -371,7 +388,9 @@ test(
       await choice('Action').selectOption(dynamicGroup.id)
       await expect(choice('Predicate value')).toHaveValue('ios')
       await choice('Predicate value').selectOption('macos')
-      const saveRule = drawer.getByRole('button', { name: 'Save dynamic rule' })
+      const saveRule = drawer.getByRole('button', {
+        name: 'Save dynamic rule',
+      })
       await saveRule.click()
       await expect(
         drawer.getByText(/Checking which apps the new rule removes/u),
@@ -390,12 +409,15 @@ test(
       assert.deepEqual(saved, [])
       await saveRule.click()
       await press(review, 'Save and remove apps')
-      await expect(drawer.getByText(/Saved the dynamic rule/u)).toBeVisible()
+      await expect(
+        drawer.getByText('Published membership revision 2. Matched 1 device.'),
+      ).toBeVisible()
       assert.deepEqual(saved, [
         {
           path: `${groupsPath}/${dynamicGroup.id}/rule`,
           body: platformRule('macos'),
         },
+        { path: `${groupsPath}/${dynamicGroup.id}/rule/evaluate`, body: {} },
       ])
     })
 
