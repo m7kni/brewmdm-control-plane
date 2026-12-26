@@ -106,7 +106,9 @@ func TestFleetApplyAuthoritySerializationIsRetryable(t *testing.T) {
 			case "token":
 				_, err = f.h.ApplicationPool().Exec(f.ctx, `UPDATE api_tokens SET last_used_at=clock_timestamp() WHERE id=$1`, f.apply.Token.ID)
 			default:
-				_, err = f.h.ApplicationPool().Exec(f.ctx, `SELECT id FROM users WHERE id=$1 FOR UPDATE`, f.owner.UserID)
+				// A lock alone leaves no newer row version for the serializable
+				// reader to conflict with. Preserve the minter's active state.
+				_, err = f.h.ApplicationPool().Exec(f.ctx, `UPDATE users SET state=state WHERE id=$1`, f.owner.UserID)
 			}
 			if err != nil {
 				t.Fatal(err)

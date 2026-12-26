@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/access"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
@@ -22,6 +21,11 @@ func (f *scimDeprovisionFixture) makeLocal(t *testing.T) {
 	// provider identity and revoked credentials for the restoration proof.
 	pool := f.h.MigrationPool()
 	if _, err := pool.Exec(f.ctx, `DELETE FROM scim_group_memberships WHERE scim_identity_id=$1`, f.scimID); err != nil {
+		t.Fatal(err)
+	}
+	// A remap retains a directory assignment. Access also protects that
+	// assignment if the identity is gone, so detach both parts of the fixture.
+	if _, err := pool.Exec(f.ctx, `DELETE FROM access_assignments WHERE user_id=$1 AND role_source='scim'`, f.minter.UserID); err != nil {
 		t.Fatal(err)
 	}
 	if tag, err := pool.Exec(f.ctx, `DELETE FROM scim_identities WHERE id=$1`, f.scimID); err != nil || tag.RowsAffected() != 1 {
@@ -115,22 +119,13 @@ func TestMountedSCIMDemotionRevokesTokens(t *testing.T) {
 			} else {
 				f.expectSCIMRevocation()
 			}
-			// Restore through Access so the Owner edit supersedes any pending
-			// directory assignment. Prove the role is live before testing refusal.
-			var projection access.AssignmentProjection
-			if err := pgx.BeginTxFunc(f.ctx, f.h.ApplicationPool(), pgx.TxOptions{}, func(tx pgx.Tx) error {
-				var err error
-				projection, err = access.ReadAssignments(f.ctx, tx, f.minter.UserID)
-				return err
-			}); err != nil {
-				t.Fatal(err)
-			}
-			restore := access.AssignmentSet{ExpectedVersion: projection.Version, Assignments: []access.RoleChoice{{Role: authz.Owner, Scope: access.Scope{Kind: "fleet"}}}}
-			if _, err := f.access.SetAssignments(f.ctx, f.actor, f.minter.UserID, restore); !errors.Is(err, access.ErrConflict) {
+			// Each edit reads the current version: detaching the directory can
+			// change the assignment set. Prove the restored role is live below.
+			if err := f.assignRole(f.minter.UserID, authz.Owner); !errors.Is(err, access.ErrConflict) {
 				t.Fatalf("directory person accepted local edit: %v", err)
 			}
 			f.makeLocal(t)
-			if _, err := f.access.SetAssignments(f.ctx, f.actor, f.minter.UserID, restore); err != nil {
+			if err := f.assignRole(f.minter.UserID, authz.Owner); err != nil {
 				t.Fatalf("restore Owner: %v", err)
 			}
 			var restored bool
