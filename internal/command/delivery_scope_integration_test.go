@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"errors"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
@@ -251,7 +250,7 @@ func TestNextOfferDefersContendedEntryAllowsNeighbourAndPreservesIssuedReceipt(t
 		DeliveryAttemptID: offer.DeliveryAttemptID,
 		OfferDigest:       offer.OfferDigest,
 		JournalDigest:     journalDigest,
-		AcknowledgedAt:    uint64(time.Now().UTC().Unix()),
+		AcknowledgedAt:    testUnixNow(),
 	})
 	if err != nil || ack.State != "acknowledged" {
 		t.Fatalf("Acknowledge after post-release revocation = (%+v, %v), want acknowledged", ack, err)
