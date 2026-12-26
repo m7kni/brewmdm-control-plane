@@ -294,7 +294,7 @@ func TestFleetScheduleThatMayNotStartStartsNothing(t *testing.T) {
 			}
 		}},
 		{name: "creator lost the right", state: "failed", reason: "creator-authority-unavailable", runs: true, change: func(ctx context.Context, t *testing.T, harness *testdb.Harness, _ *Service, owner auth.Session, _ Schedule) {
-			if _, err := harness.MigrationPool().Exec(ctx, `UPDATE users SET role='auditor' WHERE id=$1`, owner.UserID); err != nil {
+			if _, err := harness.MigrationPool().Exec(ctx, `UPDATE access_assignments SET role='auditor' WHERE user_id=$1`, owner.UserID); err != nil {
 				t.Fatal(err)
 			}
 		}},

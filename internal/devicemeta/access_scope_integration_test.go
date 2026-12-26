@@ -16,10 +16,11 @@ func TestAccessGroupFactWrites(t *testing.T) {
 	ctx := t.Context()
 	h := startDeviceMetadataSchema(t)
 	owner := seedDeviceMetadataSession(ctx, t, h, "owner")
-	actor := seedDeviceMetadataSession(ctx, t, h, "admin")
+	actor := seedDeviceMetadataSession(ctx, t, h, "operator")
 	device := seedDetailsDevice(ctx, t, h, owner.UserID)
 	seedSerial(ctx, t, h, device, "OFFICE")
 	s := newDetailsService(t, h)
+	testdb.AssignCustomRole(t, h, owner.UserID, actor.UserID, "fleet.read", "fleet.metadata.read", "fleet.metadata.manage", "fleet.metadata.redact")
 	group := testdb.DeviceAccessGroup(t, h, owner.UserID, actor.UserID, device)
 	note, err := s.CreateNote(ctx, actor, device, "initial", NoteCreateInput{Body: "initial"})
 	if err != nil {
@@ -95,15 +96,16 @@ func TestAccessGroupWriteWaitsForScopeChange(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
 	owner := seedDeviceMetadataSession(ctx, t, h, "owner")
-	actor := seedDeviceMetadataSession(ctx, t, h, "admin")
+	actor := seedDeviceMetadataSession(ctx, t, h, "operator")
 	other := seedDeviceMetadataSession(ctx, t, h, "operator")
 	device := seedDetailsDevice(ctx, t, h, owner.UserID)
 	s := newDetailsService(t, h)
+	testdb.AssignCustomRole(t, h, owner.UserID, actor.UserID, "fleet.read", "fleet.metadata.read", "fleet.metadata.manage", "fleet.metadata.redact")
 	testdb.DeviceAccessGroup(t, h, owner.UserID, actor.UserID, device)
 	root := testdb.DeviceAccessGroup(t, h, owner.UserID, other.UserID, device)
 	child := uuid.NewString()
 	digest := metadataDigest(child)
-	if _, err := h.ApplicationPool().Exec(ctx, `DELETE FROM user_device_group_scope_groups WHERE user_id=$1`, other.UserID); err != nil {
+	if _, err := h.ApplicationPool().Exec(ctx, `DELETE FROM access_assignment_groups WHERE assignment_id=(SELECT id FROM access_assignments WHERE user_id=$1)`, other.UserID); err != nil {
 		t.Fatal(err)
 	}
 	tx, err := h.ApplicationPool().Begin(ctx)
@@ -122,7 +124,7 @@ func TestAccessGroupWriteWaitsForScopeChange(t *testing.T) {
 	exec(`INSERT INTO device_group_revisions(group_id,revision,name_snapshot,membership_digest,created_by_user_id,created_at) VALUES($1,1,'Excluded',$2,$3,now())`, child, digest, owner.UserID)
 	exec(`UPDATE device_groups SET current_revision=1 WHERE id=$1`, child)
 	exec(`INSERT INTO device_group_rules(group_id,rule,created_by_user_id,created_at,updated_at) VALUES($1,'{"predicate":{"fact":"department","op":"equals","value":"Office"}}',$2,now(),now()),($3,$4::jsonb,$2,now(),now())`, child, owner.UserID, root, `{"not":{"predicate":{"fact":"device_group","op":"present","value":"`+child+`"}}}`)
-	exec(`INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, other.UserID, root)
+	exec(`INSERT INTO access_assignment_groups(assignment_id,group_id) SELECT id,$2 FROM access_assignments WHERE user_id=$1`, other.UserID, root)
 	result := make(chan error, 1)
 	go func() {
 		value := "Office"
@@ -192,10 +194,11 @@ func TestAccessGroupNoteRedactionPreservesPredicates(t *testing.T) {
 	h := startDeviceMetadataSchema(t)
 	ctx := t.Context()
 	owner := seedDeviceMetadataSession(ctx, t, h, "owner")
-	admin := seedDeviceMetadataSession(ctx, t, h, "admin")
+	actor := seedDeviceMetadataSession(ctx, t, h, "operator")
 	device := seedDetailsDevice(ctx, t, h, owner.UserID)
 	s := newDetailsService(t, h)
-	group := testdb.DeviceAccessGroup(t, h, owner.UserID, admin.UserID, device)
+	testdb.AssignCustomRole(t, h, owner.UserID, actor.UserID, "fleet.read", "fleet.metadata.read", "fleet.metadata.manage", "fleet.metadata.redact")
+	group := testdb.DeviceAccessGroup(t, h, owner.UserID, actor.UserID, device)
 	testdb.SetAccessRule(t, h, owner.UserID, group, `{"not":{"predicate":{"fact":"notes","op":"contains","value":"Office"}}}`)
 	create := func(body string) string {
 		receipt, err := s.CreateNote(ctx, owner, device, body, NoteCreateInput{Body: body})
@@ -209,17 +212,17 @@ func TestAccessGroupNoteRedactionPreservesPredicates(t *testing.T) {
 	current := create("Office-one")
 	newest := create("Office-two")
 	for _, note := range []string{old, newest} {
-		if _, err := s.RedactNote(ctx, admin, device, note, note); err != nil {
+		if _, err := s.RedactNote(ctx, actor, device, note, note); err != nil {
 			t.Errorf("unchanged predicate: %v", err)
 		}
 	}
-	if _, err := s.RedactNote(ctx, admin, device, current, current); !errors.Is(err, ErrForbidden) {
+	if _, err := s.RedactNote(ctx, actor, device, current, current); !errors.Is(err, ErrForbidden) {
 		t.Errorf("changed predicate: %v", err)
 	}
 	if _, err := s.RedactNote(ctx, owner, device, current, "full"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.RedactNote(ctx, admin, device, other, other); !errors.Is(err, ErrForbidden) {
+	if _, err := s.RedactNote(ctx, actor, device, other, other); !errors.Is(err, ErrForbidden) {
 		t.Errorf("unknown predicate: %v", err)
 	}
 }
@@ -228,10 +231,11 @@ func TestAccessGroupNameInputs(t *testing.T) {
 	ctx := t.Context()
 	h := startDeviceMetadataSchema(t)
 	owner := seedDeviceMetadataSession(ctx, t, h, "owner")
-	actor := seedDeviceMetadataSession(ctx, t, h, "admin")
+	actor := seedDeviceMetadataSession(ctx, t, h, "operator")
 	device := seedDetailsDevice(ctx, t, h, owner.UserID)
 	seedSerial(ctx, t, h, device, "OFFICE")
 	s := newDetailsService(t, h)
+	testdb.AssignCustomRole(t, h, owner.UserID, actor.UserID, "fleet.read", "fleet.metadata.read", "fleet.metadata.manage", "fleet.metadata.redact")
 	group := testdb.DeviceAccessGroup(t, h, owner.UserID, actor.UserID, device)
 	template := func(value string) {
 		t.Helper()

@@ -205,7 +205,8 @@ func TestServiceWriteOnlyEncryptionRotationDeliveryReceiptDeleteAndAudit(t *test
 		sql  string
 		args []any
 	}{
-		{`INSERT INTO users (id,role) VALUES ($1,'owner')`, []any{ownerID}},
+		{`WITH person AS (INSERT INTO users(id) VALUES ($1) RETURNING id)
+			INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, []any{ownerID}},
 		{`INSERT INTO managed_endpoints (id,name,endpoint_update_variant,status,enrollment_approving_owner_user_id,created_at,platform,homebrew_prefix) VALUES ($1,'Synthetic endpoint','test','active',$2,clock_timestamp(),'macos','/opt/homebrew')`, []any{endpointID, ownerID}},
 		{`INSERT INTO device_keys (id,device_id,generation,public_key,status,created_at) VALUES ($1,$2,1,'synthetic-public-key','active',clock_timestamp())`, []any{keyID, endpointID}},
 	} {
@@ -343,7 +344,8 @@ func endpointSecretFixture(
 		sql  string
 		args []any
 	}{
-		{`INSERT INTO users (id,role) VALUES ($1,'owner')`, []any{ownerID}},
+		{`WITH person AS (INSERT INTO users(id) VALUES ($1) RETURNING id)
+			INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, []any{ownerID}},
 		{`INSERT INTO managed_endpoints (id,name,endpoint_update_variant,status,enrollment_approving_owner_user_id,created_at,platform,homebrew_prefix) VALUES ($1,'Synthetic endpoint','test','active',$2,clock_timestamp(),'macos','/opt/homebrew')`, []any{endpointID, ownerID}},
 		{`INSERT INTO device_keys (id,device_id,generation,public_key,status,created_at) VALUES ($1,$2,1,'synthetic-public-key','active',clock_timestamp())`, []any{keyID, endpointID}},
 	} {

@@ -168,7 +168,8 @@ func seedSession(t *testing.T, harness *testdb.Harness, role string, fresh bool)
 	ctx := context.Background()
 	userID, sessionID := uuid.New(), uuid.New()
 	pool := harness.ApplicationPool()
-	if _, err := pool.Exec(ctx, `INSERT INTO users(id, role, state, created_at) VALUES ($1, $2, 'active', clock_timestamp())`, userID, role); err != nil {
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',clock_timestamp()) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, userID, role); err != nil {
 		t.Fatal(err)
 	}
 	freshAt := "clock_timestamp()"

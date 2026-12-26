@@ -13,7 +13,8 @@ func TestExportLargerThanTenMebibytesSucceeds(t *testing.T) {
 	harness := startExportSchema(t)
 	db := harness.ApplicationPool()
 	actor := uuid.New()
-	if _, err := db.Exec(ctx, `INSERT INTO users (id, role, state, created_at) VALUES ($1, 'owner', 'active', clock_timestamp())`, actor); err != nil {
+	if _, err := db.Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',clock_timestamp()) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, actor); err != nil {
 		t.Fatal(err)
 	}
 	// 100 devices with 128 KiB of facts each.

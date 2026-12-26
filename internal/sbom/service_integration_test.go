@@ -64,7 +64,8 @@ func TestServiceExportSucceedsWhileManagedEndpointsAreRewritten(t *testing.T) {
 		query string
 		args  []any
 	}{
-		{`INSERT INTO users(id,role,state,created_at) VALUES($1,'owner','active',$2)`, []any{actor, now}},
+		{`WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',$2) RETURNING id)
+			INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, []any{actor, now}},
 		{`INSERT INTO managed_endpoints(id,name,endpoint_update_variant,status,created_at,enrollment_approving_owner_user_id) VALUES($1,'Mac','test','active',$2,$3)`, []any{device, now, actor}},
 	} {
 		if _, err := harness.ApplicationPool().Exec(ctx, statement.query, statement.args...); err != nil {
@@ -132,7 +133,8 @@ func TestServiceExportsAdvancedUnchangedProjectionAtomically(t *testing.T) {
 	applySBOMTestSchema(ctx, t, harness)
 	now := time.Date(2026, 8, 12, 22, 0, 0, 0, time.UTC)
 	actor, device, contentObservation, headObservation := uuid.New(), uuid.New(), uuid.New(), uuid.New()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state,created_at) VALUES($1,'owner','active',$2)`, actor, now); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',$2) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, actor, now); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO managed_endpoints(id,name,endpoint_update_variant,status,created_at,enrollment_approving_owner_user_id) VALUES($1,'Mac','test','active',$2,$3)`, device, now, actor); err != nil {

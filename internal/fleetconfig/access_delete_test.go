@@ -18,9 +18,11 @@ func TestAccessGroupApplyDelete(t *testing.T) {
 	}
 	h := testdb.StartWithSchema(t, source)
 	owner, actor := uuid.New(), uuid.New()
-	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'owner','active'),($2,'admin','active')`, owner, actor); err != nil {
+	if _, err := h.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active'),($2,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,CASE id WHEN $1 THEN 'owner' ELSE 'operator' END,false FROM person`, owner, actor); err != nil {
 		t.Fatal(err)
 	}
+	testdb.AssignCustomRole(t, h, owner.String(), actor.String(), "fleet.read", "device-groups.read", "device-groups.manage")
 	id := testdb.DeviceAccessGroup(t, h, owner.String(), actor.String(), "")
 	tx, err := h.ApplicationPool().Begin(ctx)
 	if err != nil {

@@ -494,7 +494,8 @@ func seedBrewfilePolicyRevision(ctx context.Context, t *testing.T, harness *test
 func seedBrewfileOwner(ctx context.Context, t *testing.T, harness *testdb.Harness, role string) auth.Session {
 	t.Helper()
 	userID, sessionID, identityID := uuid.NewString(), uuid.NewString(), uuid.NewString()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state,created_at) VALUES($1,$2,'active',clock_timestamp())`, userID, role); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',clock_timestamp()) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, userID, role); err != nil {
 		t.Fatal(err)
 	}
 	testdb.SeedStartupBoundIdentity(ctx, t, harness.ApplicationPool(), identityID, userID)

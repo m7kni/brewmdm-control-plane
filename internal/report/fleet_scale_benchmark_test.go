@@ -156,7 +156,8 @@ func BenchmarkFleetReports(b *testing.B) {
 
 func seedFleetDevices(exec func(string, ...any), owner uuid.UUID, devices int, at time.Time) {
 	exec(`INSERT INTO retention_runtime_policy (singleton, raw_evidence_retention_days, history_retention_days, maintenance_cadence_seconds, maintenance_batch_size, revision, updated_at) VALUES (true, 1, 30, 1, 1, 1, $1)`, at)
-	exec(`INSERT INTO users (id, role, state, created_at) VALUES ($1, 'owner', 'active', $2)`, owner, at.Add(-90*day))
+	exec(`WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',$2) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, owner, at.Add(-90*day))
 	exec(`INSERT INTO managed_endpoints (id, name, endpoint_update_variant, status, created_at, enrollment_approving_owner_user_id, platform, homebrew_prefix)
  SELECT md5('fleet-mac-' || n)::uuid, 'fleet-mac-' || n, CASE WHEN n % 10 = 0 THEN 'test' ELSE 'production' END, 'active', $2::timestamptz, $1, 'macos', '/opt/homebrew' FROM generate_series(1, $3::int) n`, owner, at.Add(-90*day), devices)
 }

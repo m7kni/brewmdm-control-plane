@@ -76,7 +76,7 @@ func TestOwnerControlReadUsesPersistedStateAndCurrentAuthority(t *testing.T) {
 			t.Fatalf("persisted state=%t, read=%t err=%v", expected, actual, err)
 		}
 	}
-	if _, err := h.ApplicationPool().Exec(ctx, `UPDATE users SET role='admin' WHERE id=$1`, owner.user); err != nil {
+	if _, err := h.ApplicationPool().Exec(ctx, `UPDATE access_assignments SET role='admin' WHERE user_id=$1`, owner.user); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := service.UserOriginEnabled(ctx, owner.user, owner.session); !errors.Is(err, auth.ErrOwnerSessionForbidden) {
@@ -90,7 +90,7 @@ func TestAuthorityChangeBeforeControlFailsClosed(t *testing.T) {
 	device := seedControlDevice(ctx, t, h)
 	seedControlUserOrigin(ctx, t, h, device)
 	owner := seedControlSession(ctx, t, h, "owner", "general", "active", false, false)
-	if _, err := h.ApplicationPool().Exec(ctx, `UPDATE users SET role='admin' WHERE id=$1`, owner.user); err != nil {
+	if _, err := h.ApplicationPool().Exec(ctx, `UPDATE access_assignments SET role='admin' WHERE user_id=$1`, owner.user); err != nil {
 		t.Fatal(err)
 	}
 	if err := NewService(h.ApplicationPool()).SetUserOriginEnabled(ctx, false, owner.user, owner.session); !errors.Is(err, auth.ErrOwnerSessionForbidden) {
@@ -146,7 +146,8 @@ type controlSession struct{ user, session string }
 func seedControlSession(ctx context.Context, t *testing.T, h *testdb.Harness, role, scope, state string, revoked, expired bool) controlSession {
 	t.Helper()
 	user, session := uuid.New(), uuid.New()
-	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,$2,$3)`, user, role, state); err != nil {
+	if _, err := h.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES ($1,$3) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, user, role, state); err != nil {
 		t.Fatal(err)
 	}
 	token := sha256.Sum256([]byte(session.String()))

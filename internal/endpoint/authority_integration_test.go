@@ -580,7 +580,7 @@ func TestApprovalRejectsStaleAndInvalidAuthority(t *testing.T) {
 		mutate string
 	}{
 		{name: "recovery scope", mutate: `UPDATE sessions SET scope = 'recovery', oidc_identity_id = NULL WHERE id = $1`},
-		{name: "wrong role", mutate: `UPDATE users SET role = 'admin' WHERE id = $1`},
+		{name: "wrong role", mutate: `UPDATE access_assignments SET role = 'admin' WHERE user_id = $1`},
 		{name: "idle expired", mutate: `UPDATE sessions SET idle_expires_at = clock_timestamp() - interval '1 second' WHERE id = $1`},
 		{name: "absolute expired", mutate: `UPDATE sessions SET idle_expires_at = clock_timestamp() - interval '2 seconds', absolute_expires_at = clock_timestamp() - interval '1 second' WHERE id = $1`},
 	}
@@ -830,8 +830,7 @@ func seedOwnerSession(ctx context.Context, t *testing.T, harness *testdb.Harness
 	tokenDigest := sha256.Sum256([]byte(uuid.NewString()))
 	csrfDigest := sha256.Sum256([]byte(uuid.NewString()))
 	if err := harness.ApplicationPool().QueryRow(ctx, `
-		WITH owner_record AS (
-			INSERT INTO users (role, state, created_at) VALUES ('owner', 'active', clock_timestamp()) RETURNING id
+		WITH person AS (INSERT INTO users(state,created_at) VALUES ('active',clock_timestamp()) RETURNING id), owner_record AS (INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person RETURNING user_id AS id
 		)
 		INSERT INTO sessions (user_id, scope, token_digest, csrf_digest, fresh_at, created_at, last_seen_at, idle_expires_at, absolute_expires_at)
 		SELECT owner_record.id, 'general', $1, $2, clock_timestamp(), clock_timestamp(), clock_timestamp(), clock_timestamp() + interval '1 hour', clock_timestamp() + interval '1 hour'

@@ -205,7 +205,8 @@ func TestAReplacedNamespaceKeepsTheLinkToAPerson(t *testing.T) {
 	f.exec(`UPDATE oidc_connections SET state='disabled',disabled_at=clock_timestamp()`)
 	f.exec(`INSERT INTO oidc_connections (issuer,client_id,client_secret_reference,client_secret_version_locator,token_endpoint_auth_method,redirect_uri,discovery_document_uri,discovery_document_digest,authorization_endpoint,token_endpoint,jwks_uri,jit_enabled,config_revision,config_digest) SELECT issuer,'replacement',client_secret_reference,client_secret_version_locator,token_endpoint_auth_method,redirect_uri,discovery_document_uri,discovery_document_digest,authorization_endpoint,token_endpoint,jwks_uri,false,1,config_digest FROM oidc_connections`)
 	user, identity := uuid.NewString(), uuid.NewString()
-	f.exec(`INSERT INTO users(id,role,state) VALUES($1,'operator','active')`, user)
+	f.exec(`WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'operator',false FROM person`, user)
 	f.exec(`INSERT INTO oidc_identities(id,connection_id,issuer,subject,user_id) SELECT $1,id,issuer,$2,$3 FROM oidc_connections WHERE state='active'`, identity, alice, user)
 	f.exec(`INSERT INTO scim_identities(id,external_id,user_name,user_id,oidc_identity_id,oidc_issuer,oidc_subject,active,created_at,updated_at) VALUES($1,$2,'alice@new.example.test',$3,$4,$5,$2,true,clock_timestamp(),clock_timestamp())`, uuid.NewString(), alice, user, identity, testIssuer)
 

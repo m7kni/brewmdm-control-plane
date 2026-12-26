@@ -648,7 +648,8 @@ func newGroupService(harness *testdb.Harness) *Service {
 func seedGroupSession(ctx context.Context, t testing.TB, harness *testdb.Harness, role string) auth.Session {
 	t.Helper()
 	userID, sessionID := uuid.NewString(), uuid.NewString()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id, role, state) VALUES ($1, $2, 'active')`, userID, role); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, userID, role); err != nil {
 		t.Fatalf("seed %s user: %v", role, err)
 	}
 	token, csrf := testDigest("token-"+sessionID), testDigest("csrf-"+sessionID)

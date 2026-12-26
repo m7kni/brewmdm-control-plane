@@ -48,7 +48,8 @@ func TestTitlePatchReportKeepsUpstreamVersionFirstObservedTime(t *testing.T) {
 		return &http.Response{Request: request, StatusCode: code, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body))}, nil
 	})})
 	owner, item := uuid.NewString(), uuid.NewString()
-	if _, err := pool.Exec(ctx, `INSERT INTO users (id, role, state, created_at) VALUES ($1, 'owner', 'active', clock_timestamp())`, owner); err != nil {
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',clock_timestamp()) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, owner); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO mdm_package_catalogue_items

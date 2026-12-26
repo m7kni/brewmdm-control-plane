@@ -14,7 +14,7 @@ func TestRuntimeRetentionNeedsAnIdentityProviderSession(t *testing.T) {
 	for _, role := range []string{"owner", "admin"} {
 		t.Run(role, func(t *testing.T) {
 			f := newRuntimeRaceFixture(t)
-			if _, err := f.h.MigrationPool().Exec(f.ctx, `UPDATE users SET role=$2 WHERE id=$1`, f.user, role); err != nil {
+			if _, err := f.h.MigrationPool().Exec(f.ctx, `UPDATE access_assignments SET role=$2 WHERE user_id=$1`, f.user, role); err != nil {
 				t.Fatal(err)
 			}
 			var identity uuid.UUID

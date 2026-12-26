@@ -166,7 +166,7 @@ func (f *fixture) count(query string, args ...any) (n int) {
 func (f *fixture) person(subject string) oidc.EnrolmentIdentity {
 	f.t.Helper()
 	person := oidc.EnrolmentIdentity{UserID: uuid.New(), IdentityID: uuid.New(), AuthorityDigest: f.authority.digest}
-	f.exec("INSERT INTO users(id,role,state) VALUES ($1,NULL,'active')", person.UserID)
+	f.exec("INSERT INTO users(id,state) VALUES ($1,'active')", person.UserID)
 	f.exec("INSERT INTO oidc_identities(id,connection_id,issuer,subject,user_id) VALUES ($1,$2,$3,$4,$5)", person.IdentityID, f.connection, issuer, subject, person.UserID)
 	return person
 }

@@ -199,7 +199,7 @@ func seedCatalogueLockOrderDevice(ctx context.Context, t *testing.T, harness *te
 	token := sha256Bytes("catalogue-lock-order-session")
 	metadata := `[{"kind":"formula","identity":"homebrew/core/git","displayName":"git","description":"git","homepage":"https://example.test/git","availableVersion":"2.47.0"}]`
 	if _, err := harness.MigrationPool().Exec(ctx, `
-INSERT INTO users(id,role,state) VALUES($1,'owner','active');
+WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id) INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person;
 INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,idle_expires_at,absolute_expires_at)
 VALUES($2,$1,'general',$3,$4,clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour');
 INSERT INTO managed_endpoints(id,name,endpoint_update_variant,status,created_at,enrollment_approving_owner_user_id,platform,homebrew_prefix) VALUES($5,'catalogue lock order endpoint','test','active',clock_timestamp(),$1,'macos','/opt/homebrew');

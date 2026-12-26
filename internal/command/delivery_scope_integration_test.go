@@ -83,9 +83,9 @@ func TestOperationScopedReadListAndCancelEnforceStoredTargets(t *testing.T) {
 	groupC := seedGroup("Ops Group C", ep3.endpointID)
 
 	scopeUser := func(userID string, groups ...uuid.UUID) {
-		exec(`INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,clock_timestamp())`, userID, owner)
+		exec(`UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=clock_timestamp() WHERE user_id=$1`, userID, owner)
 		for _, g := range groups {
-			exec(`INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, userID, g)
+			exec(`INSERT INTO access_assignment_groups(assignment_id,group_id) SELECT id,$2 FROM access_assignments WHERE user_id=$1`, userID, g)
 		}
 	}
 	scopeUser(opA, groupA)
@@ -179,8 +179,8 @@ func TestNextOfferDefersContendedEntryAllowsNeighbourAndPreservesIssuedReceipt(t
 		INSERT INTO device_group_revisions(group_id,revision,name_snapshot,membership_digest,created_by_user_id,created_at)
 		SELECT id,1,'Delivery Group',sha256('rev1'),$2,clock_timestamp() FROM g`, groupID, owner)
 	exec(`INSERT INTO device_group_membership_spans(group_id,added_revision,endpoint_id) VALUES($1,1,$2)`, groupID, endpoint.endpointID)
-	exec(`INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,clock_timestamp())`, actor, owner)
-	exec(`INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, actor, groupID)
+	exec(`UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=clock_timestamp() WHERE user_id=$1`, actor, owner)
+	exec(`INSERT INTO access_assignment_groups(assignment_id,group_id) SELECT id,$2 FROM access_assignments WHERE user_id=$1`, actor, groupID)
 
 	// Queue personal operation first (earlier next_eligible_at), then an
 	// unrelated automatic remediation operation on the same device.
@@ -242,7 +242,7 @@ func TestNextOfferDefersContendedEntryAllowsNeighbourAndPreservesIssuedReceipt(t
 	// Revoke requester AFTER the server released the offer to the device.
 	// The device's acknowledgement receipt for the already-issued offer must
 	// still be accepted (AC3: preserve receipts for issued work).
-	exec(`UPDATE users SET role='auditor' WHERE id=$1`, actor)
+	exec(`UPDATE access_assignments SET role='auditor' WHERE user_id=$1`, actor)
 	journalDigest := encodeDigest(sha256Sum("journal-post-release"))
 	ack, err := s.Acknowledge(ctx, binding, protocol.OperationAcknowledgementRequestV1{
 		OperationBaseV1:   protocol.OperationBaseV1{SchemaID: protocol.OperationAcknowledgementRequestV1SchemaID, ProtocolVersion: protocol.OperationCommandProtocolVersion},

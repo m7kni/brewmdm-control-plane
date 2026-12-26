@@ -19,7 +19,8 @@ func TestScriptWorkExpiryKeepsTheAnswerToAOnceOnlyAssignment(t *testing.T) {
 			t.Fatalf("%s: %v", sql, err)
 		}
 	}
-	exec(`INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, owner)
+	exec(`WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, owner)
 	exec(`INSERT INTO managed_endpoints(id,name,endpoint_update_variant,status,enrollment_approving_owner_user_id,created_at,platform,homebrew_prefix)
 		VALUES($1,'Expiry Mac','test','active',$2,clock_timestamp(),'macos','/opt/homebrew')`, device, owner)
 	document := func(days int) uuid.UUID {

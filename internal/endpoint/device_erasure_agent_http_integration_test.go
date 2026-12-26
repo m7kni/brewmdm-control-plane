@@ -97,7 +97,7 @@ func TestDeviceErasureHTTPAgentPermissionAndAudit(t *testing.T) {
 	if err != nil {
 		t.Fatalf("admit synthetic credential before demotion: %v", err)
 	}
-	if _, err := fixture.harness.MigrationPool().Exec(ctx, `UPDATE users SET role='operator' WHERE id=$1`, owner.userID); err != nil {
+	if _, err := fixture.harness.MigrationPool().Exec(ctx, `UPDATE access_assignments SET role='operator' WHERE user_id=$1`, owner.userID); err != nil {
 		t.Fatal(err)
 	}
 	post(operations, other, confirmation, http.StatusForbidden)
@@ -164,7 +164,7 @@ func TestDeviceErasureHTTPAgentAdmitsAdminAndSurvivingOwnerToAdmin(t *testing.T)
 	}
 	adminCred := mintAgent(admin, "admin-erasure-agent")
 	survivingCred := mintAgent(demoted, "owner-to-admin-erasure-agent")
-	if _, err := fixture.harness.MigrationPool().Exec(ctx, `UPDATE users SET role='admin' WHERE id=$1`, demoted.userID); err != nil {
+	if _, err := fixture.harness.MigrationPool().Exec(ctx, `UPDATE access_assignments SET role='admin' WHERE user_id=$1`, demoted.userID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -210,7 +210,7 @@ func TestDeviceErasureHTTPAgentAdmitsAdminAndSurvivingOwnerToAdmin(t *testing.T)
 	post(survivingCred, survivingTarget, http.StatusOK)
 
 	// Losing both Owner and Admin refuses erasure.
-	if _, err := fixture.harness.MigrationPool().Exec(ctx, `UPDATE users SET role='operator' WHERE id=$1`, demoted.userID); err != nil {
+	if _, err := fixture.harness.MigrationPool().Exec(ctx, `UPDATE access_assignments SET role='operator' WHERE user_id=$1`, demoted.userID); err != nil {
 		t.Fatal(err)
 	}
 	post(survivingCred, operatorTarget, http.StatusForbidden)

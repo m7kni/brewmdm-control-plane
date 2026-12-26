@@ -349,7 +349,7 @@ func TestTapNextOfferLegacyFallbackStaysShared(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Create() error = %v", err)
 	}
-	if _, err := harness.AdminPool().Exec(ctx, `UPDATE users SET role='operator' WHERE id=$1`, ownerID); err != nil {
+	if _, err := harness.AdminPool().Exec(ctx, `UPDATE access_assignments SET role='operator' WHERE user_id=$1`, ownerID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := harness.AdminPool().Exec(ctx, `UPDATE tap_operations SET requires_software_manage=NULL WHERE id=$1`, created.ID); err != nil {

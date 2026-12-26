@@ -86,7 +86,8 @@ func (f *approvalScopeFixture) user(role authz.Role) auth.Session {
 	f.t.Helper()
 	userID, sessionID := uuid.New(), uuid.New()
 	pool := f.harness.ApplicationPool()
-	if _, err := pool.Exec(f.ctx, `INSERT INTO users(id, role, state, created_at) VALUES ($1, $2, 'active', clock_timestamp())`, userID, string(role)); err != nil {
+	if _, err := pool.Exec(f.ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',clock_timestamp()) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, userID, string(role)); err != nil {
 		f.t.Fatalf("seed %s: %v", role, err)
 	}
 	token := sha256.Sum256([]byte("approval-scope-token-" + sessionID.String()))
@@ -103,11 +104,11 @@ func (f *approvalScopeFixture) user(role authz.Role) auth.Session {
 func (f *approvalScopeFixture) scopeUser(session auth.Session, groups ...uuid.UUID) {
 	f.t.Helper()
 	if err := pgx.BeginFunc(f.ctx, f.harness.MigrationPool(), func(tx pgx.Tx) error {
-		if _, err := tx.Exec(f.ctx, `INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,clock_timestamp())`, session.UserID, f.owner.UserID); err != nil {
+		if _, err := tx.Exec(f.ctx, `UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=clock_timestamp() WHERE user_id=$1`, session.UserID, f.owner.UserID); err != nil {
 			return err
 		}
 		for _, g := range groups {
-			if _, err := tx.Exec(f.ctx, `INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, session.UserID, g); err != nil {
+			if _, err := tx.Exec(f.ctx, `INSERT INTO access_assignment_groups(assignment_id,group_id) SELECT id,$2 FROM access_assignments WHERE user_id=$1`, session.UserID, g); err != nil {
 				return err
 			}
 		}

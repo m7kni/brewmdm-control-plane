@@ -15,7 +15,8 @@ func TestTransientMaintenanceDeletesExpiredExports(t *testing.T) {
 	ctx := context.Background()
 	pool := harness.ApplicationPool()
 	user := uuid.New()
-	if _, err := pool.Exec(ctx, `INSERT INTO users (id, role, state, created_at) VALUES ($1, 'owner', 'active', clock_timestamp())`, user); err != nil {
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',clock_timestamp()) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, user); err != nil {
 		t.Fatal(err)
 	}
 	ids := []uuid.UUID{uuid.New(), uuid.New(), uuid.New(), uuid.New()}

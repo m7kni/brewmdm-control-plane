@@ -21,7 +21,8 @@ import (
 func seedExpiredExports(ctx context.Context, t *testing.T, harness *testdb.Harness, count int) {
 	t.Helper()
 	pool, user := harness.ApplicationPool(), uuid.New()
-	if _, err := pool.Exec(ctx, `INSERT INTO users (id, role, state, created_at) VALUES ($1, 'owner', 'active', clock_timestamp())`, user); err != nil {
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',clock_timestamp()) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, user); err != nil {
 		t.Fatal(err)
 	}
 	for range count {

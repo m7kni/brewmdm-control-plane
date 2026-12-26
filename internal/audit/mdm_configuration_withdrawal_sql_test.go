@@ -41,7 +41,8 @@ func TestMDMConfigurationWithdrawnAuditSQL(t *testing.T) {
 	}
 	h := testdb.StartWithSchema(t, source)
 	actor, subject := uuid.New(), uuid.New()
-	if _, err = h.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'operator','active')`, actor); err != nil {
+	if _, err = h.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'operator',false FROM person`, actor); err != nil {
 		t.Fatal(err)
 	}
 	insert := func(event string, withActor bool, withSubject bool, data string) error {

@@ -55,7 +55,8 @@ func seedScriptUserSession(ctx context.Context, t *testing.T, h *testdb.Harness,
 	t.Helper()
 	userID, sessionID := uuid.New(), uuid.New()
 	pool := h.ApplicationPool()
-	if _, err := pool.Exec(ctx, `INSERT INTO users(id, role, state, created_at) VALUES ($1, $2, 'active', clock_timestamp())`, userID, role); err != nil {
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',clock_timestamp()) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, userID, role); err != nil {
 		t.Fatalf("seed %s: %v", role, err)
 	}
 	token := sha256.Sum256([]byte("ms-token-" + sessionID.String()))

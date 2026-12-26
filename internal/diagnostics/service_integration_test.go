@@ -345,7 +345,8 @@ func seedDiagnosticsSession(ctx context.Context, t *testing.T, harness *testdb.H
 	userID, sessionID := uuid.NewString(), uuid.NewString()
 	token := sha256.Sum256([]byte("diagnostics-browser-token-" + sessionID))
 	csrf := sha256.Sum256([]byte("diagnostics-browser-csrf-" + sessionID))
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id, role, state, created_at) VALUES ($1, $2, 'active', clock_timestamp())`, userID, role); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',clock_timestamp()) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,$2,false FROM person`, userID, role); err != nil {
 		t.Fatalf("seed %s: %v", role, err)
 	}
 	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO sessions (id,user_id,scope,token_digest,csrf_digest,fresh_at,created_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES ($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp(),'infinity'::timestamptz,'infinity'::timestamptz)`, sessionID, userID, token[:], csrf[:]); err != nil {
@@ -358,7 +359,8 @@ func seedDiagnosticsSession(ctx context.Context, t *testing.T, harness *testdb.H
 func mintDiagnosticsOIDCSession(ctx context.Context, t *testing.T, harness *testdb.Harness) auth.Session {
 	t.Helper()
 	ownerID := uuid.New()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id, role, state, created_at) VALUES ($1, 'owner', 'active', clock_timestamp())`, ownerID); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',clock_timestamp()) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, ownerID); err != nil {
 		t.Fatalf("seed OIDC diagnostics owner: %v", err)
 	}
 	identityID := testdb.EnsureIdentity(ctx, t, harness.ApplicationPool(), ownerID)
@@ -452,14 +454,15 @@ func TestCustomRoleDiagnosticsScopeAndGlobalDefaults(t *testing.T) {
 					return err
 				}
 			}
-			if _, err := tx.Exec(ctx, `INSERT INTO users(id,role,state,custom_role_id) VALUES($1,$2,'active',$3)`, userID, string(authz.Custom), roleID); err != nil {
+			if _, err := tx.Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+				INSERT INTO access_assignments(user_id,role,custom_role_id,limited) SELECT id,$2,$3,false FROM person`, userID, string(authz.Custom), roleID); err != nil {
 				return err
 			}
 			if limitGroup != "" {
-				if _, err := tx.Exec(ctx, `INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,clock_timestamp())`, userID, owner.UserID); err != nil {
+				if _, err := tx.Exec(ctx, `UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=clock_timestamp() WHERE user_id=$1`, userID, owner.UserID); err != nil {
 					return err
 				}
-				if _, err := tx.Exec(ctx, `INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, userID, limitGroup); err != nil {
+				if _, err := tx.Exec(ctx, `INSERT INTO access_assignment_groups(assignment_id,group_id) SELECT id,$2 FROM access_assignments WHERE user_id=$1`, userID, limitGroup); err != nil {
 					return err
 				}
 			}

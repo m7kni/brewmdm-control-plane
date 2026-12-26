@@ -1354,8 +1354,9 @@ func setCampaignSnapshot(ctx context.Context, t *testing.T, harness *testdb.Harn
 func seedCampaignOwner(ctx context.Context, t *testing.T, harness *testdb.Harness) (string, string) {
 	t.Helper()
 	var ownerID, sessionID string
-	if err := harness.ApplicationPool().QueryRow(ctx, `WITH owner AS (
-		INSERT INTO users (role,state) VALUES ('owner','active') RETURNING id
+	if err := harness.ApplicationPool().QueryRow(ctx, `WITH person AS (INSERT INTO users(state) VALUES ('active') RETURNING id),
+		owner AS (
+			INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person RETURNING user_id AS id
 	) INSERT INTO sessions (user_id,scope,token_digest,csrf_digest,fresh_at,idle_expires_at,absolute_expires_at)
 		SELECT id,'general',$1,$2,clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour'
 		FROM owner RETURNING user_id::text,id::text`, campaignDigest("owner-token"), campaignDigest("owner-csrf")).Scan(&ownerID, &sessionID); err != nil {
@@ -1545,7 +1546,7 @@ func TestPromotionRequiresSoftwareForNewTap(t *testing.T) {
 		OwnerUserID: ownerID, SessionID: sessionID, CampaignID: created.CampaignID,
 		IdempotencyDigest: campaignDigest("promote-idempotency"), RequestFingerprint: campaignDigest("promote-request"),
 	}
-	if _, err := harness.AdminPool().Exec(ctx, `UPDATE users SET role='operator' WHERE id=$1`, ownerID); err != nil {
+	if _, err := harness.AdminPool().Exec(ctx, `UPDATE access_assignments SET role='operator' WHERE user_id=$1`, ownerID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := store.Promote(ctx, mutation); !errors.Is(err, ErrForbidden) {

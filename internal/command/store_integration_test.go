@@ -752,7 +752,7 @@ func TestOperationLifecyclePostgres(t *testing.T) {
 		}
 		testdb.SignIn(ctx, t, harness.AdminPool(), sessionID)
 		for _, role := range []string{"owner", "admin", "operator", "auditor"} {
-			if _, err := harness.AdminPool().Exec(ctx, `UPDATE users SET role=$2 WHERE id=$1`, ownerID, role); err != nil {
+			if _, err := harness.AdminPool().Exec(ctx, `UPDATE access_assignments SET role=$2 WHERE user_id=$1`, ownerID, role); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := service.List(ctx, ListInput{OwnerUserID: ownerID, SessionID: sessionID, PageItems: operationReadTestPageItems}); err != nil {
@@ -2533,8 +2533,9 @@ func seedOperationUser(ctx context.Context, t *testing.T, harness *testdb.Harnes
 	t.Helper()
 	var userID, sessionID string
 	token, csrf := digestBytes(uuid.NewString()), digestBytes(uuid.NewString())
-	err := harness.ApplicationPool().QueryRow(ctx, `WITH user_record AS (
-		INSERT INTO users (role,state) VALUES ($1,'active') RETURNING id
+	err := harness.ApplicationPool().QueryRow(ctx, `WITH person AS (INSERT INTO users(state) VALUES ('active') RETURNING id),
+		user_record AS (
+			INSERT INTO access_assignments(user_id,role,limited) SELECT id,$1,false FROM person RETURNING user_id AS id
 	) INSERT INTO sessions (user_id,scope,token_digest,csrf_digest,fresh_at,idle_expires_at,absolute_expires_at)
 		SELECT id,'general',$2,$3,clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour'
 		FROM user_record RETURNING user_id::text,id::text`, role, token, csrf).Scan(&userID, &sessionID)

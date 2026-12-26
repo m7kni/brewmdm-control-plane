@@ -251,7 +251,8 @@ func seedVettedAuthority(ctx context.Context, t *testing.T, h *testdb.Harness) (
 	t.Helper()
 	owner, user := uuid.NewString(), uuid.NewString()
 	reader, readerUser := uuid.NewString(), uuid.NewString()
-	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state,created_at) VALUES($1,'owner','active',clock_timestamp()),($2,'auditor','active',clock_timestamp())`, user, readerUser); err != nil {
+	if _, err := h.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',clock_timestamp()),($2,'active',clock_timestamp()) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,CASE id WHEN $1 THEN 'owner' ELSE 'auditor' END,false FROM person`, user, readerUser); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($2,$1,'general',decode(repeat('01',32),'hex'),decode(repeat('02',32),'hex'),clock_timestamp(),clock_timestamp(),'infinity','infinity'),($4,$3,'general',decode(repeat('03',32),'hex'),decode(repeat('04',32),'hex'),clock_timestamp(),clock_timestamp(),'infinity','infinity')`, user, owner, readerUser, reader); err != nil {

@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
 )
 
@@ -30,14 +31,15 @@ func TestPackageDeliveryFollowsRequesterAccess(t *testing.T) {
 			}
 			group := uuid.New()
 			if change == "scope" || change == "scoped-software" {
+				testdb.AssignCustomRole(t, h, admin, actor, "fleet.read", "operations.read", "operations.create", "software.manage")
 				exec(`WITH g AS (INSERT INTO device_groups(id,name,current_revision,created_by_user_id,created_at,updated_at)
  VALUES($1,'Delivery',1,$2,now(),now()) RETURNING id)
  INSERT INTO device_group_revisions(group_id,revision,name_snapshot,membership_digest,created_by_user_id,created_at)
  SELECT id,1,'Delivery',sha256('first'),$2,now() FROM g`, group, admin)
 				exec(`INSERT INTO device_group_membership_spans(group_id,added_revision,endpoint_id) VALUES($1,1,$2)`, group, endpoint.endpointID)
 				if change == "scope" {
-					exec(`INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,now())`, actor, admin)
-					exec(`INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, actor, group)
+					exec(`UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=now() WHERE user_id=$1`, actor, admin)
+					exec(`INSERT INTO access_assignment_groups(assignment_id,group_id) SELECT id,$2 FROM access_assignments WHERE user_id=$1`, actor, group)
 				}
 			}
 			input := operationCreateInput(actor, session, []string{endpoint.endpointID}, change)
@@ -55,17 +57,17 @@ func TestPackageDeliveryFollowsRequesterAccess(t *testing.T) {
 					t.Fatal(err)
 				}
 				exec(`UPDATE operation_delivery_attempts SET offered_at=now()-interval '3 minutes',lease_expires_at=now()-interval '1 second' WHERE id=$1`, offer.DeliveryAttemptID)
-				exec(`UPDATE users SET role='auditor' WHERE id=$1`, actor)
+				exec(`UPDATE access_assignments SET role='auditor' WHERE user_id=$1`, actor)
 			case "scoped-software":
 				// The Mac stays in reach, but adding a tap requires fleet authority.
-				exec(`INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,now())`, actor, admin)
-				exec(`INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, actor, group)
+				exec(`UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=now() WHERE user_id=$1`, actor, admin)
+				exec(`INSERT INTO access_assignment_groups(assignment_id,group_id) SELECT id,$2 FROM access_assignments WHERE user_id=$1`, actor, group)
 			case "software":
-				exec(`UPDATE users SET role='operator' WHERE id=$1`, actor)
+				exec(`UPDATE access_assignments SET role='operator' WHERE user_id=$1`, actor)
 			case "disabled":
 				exec(`UPDATE users SET state='disabled',disabled_at=now() WHERE id=$1`, actor)
 			case "role":
-				exec(`UPDATE users SET role='auditor' WHERE id=$1`, actor)
+				exec(`UPDATE access_assignments SET role='auditor' WHERE user_id=$1`, actor)
 			case "scope":
 				exec(`UPDATE device_group_membership_spans SET removed_revision=2 WHERE group_id=$1`, group)
 				exec(`WITH rev AS (INSERT INTO device_group_revisions(group_id,revision,previous_revision,name_snapshot,membership_digest,created_by_user_id,created_at)
@@ -75,7 +77,10 @@ func TestPackageDeliveryFollowsRequesterAccess(t *testing.T) {
 			if _, err = s.NextOffer(ctx, binding); !errors.Is(err, ErrNotFound) {
 				t.Fatalf("closed request returned %v", err)
 			}
-			exec(`UPDATE users SET state='active',disabled_at=NULL,role='owner' WHERE id=$1`, actor)
+			exec(`WITH person AS (UPDATE users SET state='active',disabled_at=NULL WHERE id=$1 RETURNING id),
+				restored AS (UPDATE access_assignments SET role='owner',custom_role_id=NULL,limited=false,set_by_user_id=NULL,set_at=NULL
+				WHERE user_id=(SELECT id FROM person) RETURNING id)
+				DELETE FROM access_assignment_groups USING restored WHERE assignment_id=restored.id`, actor)
 			if _, err = s.NextOffer(ctx, binding); !errors.Is(err, ErrNotFound) {
 				t.Fatalf("restored access returned %v", err)
 			}
@@ -95,7 +100,7 @@ func TestCommandDeliveryFollowsRequesterAccess(t *testing.T) {
 	f := startWedge(ctx, t)
 	id := f.queue(ctx, t)
 	sent := f.poll(ctx, t)
-	f.exec(ctx, t, `UPDATE users SET role='auditor' WHERE id=$1`, f.owner)
+	f.exec(ctx, t, `UPDATE access_assignments SET role='auditor' WHERE user_id=$1`, f.owner)
 	if again := f.poll(ctx, t); again.DeliveryAttemptID != sent.DeliveryAttemptID {
 		t.Fatal("replaced a live offer")
 	}
@@ -103,7 +108,7 @@ func TestCommandDeliveryFollowsRequesterAccess(t *testing.T) {
 	if _, err := f.service.NextCommandOffer(ctx, f.endpoint); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("new attempt returned %v", err)
 	}
-	f.exec(ctx, t, `UPDATE users SET role='owner' WHERE id=$1`, f.owner)
+	f.exec(ctx, t, `UPDATE access_assignments SET role='owner' WHERE user_id=$1`, f.owner)
 	if _, err := f.service.NextCommandOffer(ctx, f.endpoint); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("reopened command: %v", err)
 	}
@@ -138,7 +143,7 @@ func TestPersonalScheduleRechecksCreatorAfterMaterialisation(t *testing.T) {
  INSERT INTO operation_schedules(id,creator_user_id,command_kind,package_kind,package_identity,not_before,not_after,state,operation_id,created_at,terminal_at)
  SELECT gen_random_uuid(),creator_user_id,command_kind,package_kind,package_identity,now(),now()+interval '1 hour','materialized',id,now(),now()
  FROM operations WHERE id=$1 RETURNING creator_user_id)
- UPDATE users SET role='auditor' FROM scheduled WHERE id=scheduled.creator_user_id`, created.Request.OperationID); err != nil {
+ UPDATE access_assignments SET role='auditor' FROM scheduled WHERE user_id=scheduled.creator_user_id`, created.Request.OperationID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.NextOffer(ctx, binding); !errors.Is(err, ErrNotFound) {
@@ -167,7 +172,7 @@ func TestRemediationUsesAutomaticAuthority(t *testing.T) {
 	if _, err := h.AdminPool().Exec(ctx, `WITH action AS (
  INSERT INTO remediation_automatic_actions(operation_id,ring,device_id,advisory_id,finding_id,package_identity,operation_kind)
  SELECT id,'broad',$2,'example','example',package_identity,'upgrade' FROM operations WHERE id=$1)
- UPDATE users SET role='auditor' WHERE id=$3`, created.Request.OperationID, endpoint.endpointID, actor); err != nil {
+ UPDATE access_assignments SET role='auditor' WHERE user_id=$3`, created.Request.OperationID, endpoint.endpointID, actor); err != nil {
 		t.Fatal(err)
 	}
 	if offer, err := s.NextOffer(ctx, binding); err != nil || offer.OperationID != created.Request.OperationID {
@@ -179,8 +184,10 @@ func TestCommandDeliveryChecksDeviceScope(t *testing.T) {
 	ctx := t.Context()
 	f := startWedge(ctx, t)
 	f.queue(ctx, t)
-	f.exec(ctx, t, `UPDATE users SET role='operator' WHERE id=$1`, f.owner)
-	f.exec(ctx, t, `WITH setter AS (INSERT INTO users(role,state) VALUES('owner','active') RETURNING id) INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) SELECT $1,id,now() FROM setter`, f.owner)
+	f.exec(ctx, t, `UPDATE access_assignments SET role='operator' WHERE user_id=$1`, f.owner)
+	f.exec(ctx, t, `WITH person AS (INSERT INTO users DEFAULT VALUES RETURNING id),
+		setter AS (INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person RETURNING user_id)
+		UPDATE access_assignments SET limited=true,set_by_user_id=(SELECT user_id FROM setter),set_at=now() WHERE user_id=$1`, f.owner)
 	if _, err := f.service.NextCommandOffer(ctx, f.endpoint); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("outside device scope: %v", err)
 	}

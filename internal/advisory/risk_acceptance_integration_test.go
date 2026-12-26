@@ -28,7 +28,8 @@ func TestAcceptRiskRequiresOwnerAndKeepsExactPackageAndGroupScope(t *testing.T) 
 		t.Fatal(err)
 	}
 	adminID, adminSession, groupID := uuid.NewString(), uuid.NewString(), uuid.NewString()
-	if _, err := pool.Exec(ctx, `INSERT INTO users (id,role,state) VALUES ($1,'admin','active')`, adminID); err != nil {
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'admin',false FROM person`, adminID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO sessions (id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at)

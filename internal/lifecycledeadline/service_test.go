@@ -202,7 +202,8 @@ func seedLifecycleDeadlineSession(ctx context.Context, t *testing.T, harness *te
 	userID, sessionID := uuid.NewString(), uuid.NewString()
 	tokenDigest := sha256.Sum256([]byte("lifecycle-deadline-token"))
 	csrfDigest := sha256.Sum256([]byte("lifecycle-deadline-csrf"))
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id,role,state) VALUES ($1,'owner','active')`, userID); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, userID); err != nil {
 		t.Fatalf("seed user: %v", err)
 	}
 	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO sessions (id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES ($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),'infinity','infinity')`, sessionID, userID, tokenDigest[:], csrfDigest[:]); err != nil {

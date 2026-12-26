@@ -142,7 +142,8 @@ func TestEvaluateMissingDeviceTimezoneDefersSafely(t *testing.T) {
 func seedMaintenanceWindowSession(ctx context.Context, t *testing.T, harness *testdb.Harness) auth.Session {
 	t.Helper()
 	userID, sessionID, identityID := uuid.NewString(), uuid.NewString(), uuid.NewString()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, userID); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, userID); err != nil {
 		t.Fatalf("seed user: %v", err)
 	}
 	testdb.SeedStartupBoundIdentity(ctx, t, harness.ApplicationPool(), identityID, userID)
@@ -184,7 +185,8 @@ func seedMaintenanceWindowGroup(ctx context.Context, t *testing.T, harness *test
 	t.Helper()
 	groupID := uuid.New()
 	actor := uuid.New()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users(id,role,state) VALUES($1,'owner','active') ON CONFLICT (id) DO NOTHING`, actor); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') ON CONFLICT (id) DO NOTHING RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, actor); err != nil {
 		t.Fatalf("seed group actor: %v", err)
 	}
 	digest := sha256.Sum256([]byte(groupID.String()))

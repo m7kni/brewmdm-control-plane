@@ -149,7 +149,8 @@ func TestReportsOnlyTotalsCountNeverSeenCorrelatedMacAsUnknown(t *testing.T) {
 	now := time.Now().UTC()
 	exec(`INSERT INTO retention_runtime_policy (singleton, raw_evidence_retention_days, history_retention_days, maintenance_cadence_seconds, maintenance_batch_size, revision, updated_at)
 		VALUES (true,1,30,1,1,1,$1)`, now)
-	exec(`INSERT INTO users (id, role, state) VALUES ($1,'owner','active')`, owner)
+	exec(`WITH person AS (INSERT INTO users(id,state) VALUES ($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, owner)
 	exec(`INSERT INTO managed_endpoints (id,name,endpoint_update_variant,status,enrollment_approving_owner_user_id,created_at,platform,homebrew_prefix)
 		VALUES ($1,'test-agent','test','active',$2,$3,'macos','/opt/homebrew')`, endpoint, owner, now)
 	exec(`INSERT INTO mdm_devices (device_channel_id,platform,model_family,operating_system,os_version,authentication_generation)
@@ -192,7 +193,8 @@ func seedReportState(ctx context.Context, t *testing.T, harness *testdb.Harness)
 		t.Fatal(err)
 	}
 	owner := uuid.New()
-	if _, err := db.Exec(ctx, `INSERT INTO users (id, role, state, created_at) VALUES ($1, 'owner', 'active', $2)`, owner, fixed); err != nil {
+	if _, err := db.Exec(ctx, `WITH person AS (INSERT INTO users(id,state,created_at) VALUES ($1,'active',$2) RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, owner, fixed); err != nil {
 		t.Fatal(err)
 	}
 	devices := []uuid.UUID{uuid.New(), uuid.New(), uuid.New()}
