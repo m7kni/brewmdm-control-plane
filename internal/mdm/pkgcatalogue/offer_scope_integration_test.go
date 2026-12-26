@@ -305,7 +305,7 @@ func TestScopedPackageCommandRechecksOfferBeforeFirstSend(t *testing.T) {
 	if n := f.count(t, `SELECT count(*) FROM mdm_enrolment_queue q JOIN mdm_commands c ON c.id=q.command_id WHERE q.enrolment_id=$1 AND c.request_type='InstallEnterpriseApplication' AND q.state='cancelled'`, mac); n != 1 {
 		t.Fatalf("cancelled installs = %d, want 1", n)
 	}
-	queue("live-at-send")
+	queue("offer-live-at-first-send")
 	f.sent(t, mac)
 }
 
