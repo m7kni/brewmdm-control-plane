@@ -156,7 +156,7 @@ func addDeviceResults(paths operationPaths) {
 
 func addSCIMResults(paths operationPaths) {
 	str, integer, boolean := dtoSchema[string](), dtoSchema[int](), dtoSchema[bool]()
-	paths.content("GET /api/v1/scim/status", "200", responseContent("application/json", dtoSchema[struct {
+	status := dtoSchema[struct {
 		scim.ConsoleStatus
 		BaseURL              string               `json:"baseUrl"`
 		ConnectionConfigured bool                 `json:"connectionConfigured"`
@@ -164,8 +164,17 @@ func addSCIMResults(paths operationPaths) {
 		LastRequestAt        *time.Time           `json:"lastRequestAt"`
 		LastUnverifiedAt     *time.Time           `json:"lastUnverifiedAt"`
 		Requests             []scimRequestOutcome `json:"requests"`
-	}]()))
-	paths.content("POST /api/v1/scim/group-mappings/preview", "200", responseContent("application/json", wireObject(map[string]any{"changes": dtoSchema[[]scim.MappingChange](), "observedAt": dtoSchema[time.Time]()})))
+	}]()
+	// MappingScope and the nullable custom UUID have their own JSON encoders.
+	groups := status["properties"].(map[string]any)["groups"].(map[string]any)
+	groups["items"].(map[string]any)["properties"].(map[string]any)["scope"] = accessScopeSchema()
+	paths.content("GET /api/v1/scim/status", "200", responseContent("application/json", status))
+	changes := dtoSchema[[]scim.MappingChange]()
+	fields := changes["items"].(map[string]any)["properties"].(map[string]any)
+	fields["currentCustomRoleId"] = map[string]any{"type": []string{"string", "null"}, "format": "uuid"}
+	fields["currentScope"] = map[string]any{"anyOf": []any{accessScopeSchema(), map[string]any{"type": "null"}}}
+	fields["nextScope"] = accessScopeSchema()
+	paths.content("POST /api/v1/scim/group-mappings/preview", "200", responseContent("application/json", wireObject(map[string]any{"version": accessVersionSchema(), "changes": changes, "observedAt": dtoSchema[time.Time]()})))
 	schemas := map[string]any{"type": "array", "items": str}
 	user := map[string]any{"type": "object", "required": []string{"schemas", "id", "externalId", "userName", "displayName", "active"}, "properties": map[string]any{"schemas": schemas, "id": str, "externalId": str, "userName": str, "displayName": str, "active": boolean, "title": str, scimEnterpriseUserSchema: wireObject(map[string]any{"department": str})}}
 	group := wireObject(map[string]any{"schemas": schemas, "id": str, "externalId": str, "displayName": str, "members": map[string]any{"type": "array", "items": wireObject(map[string]any{"value": str})}})

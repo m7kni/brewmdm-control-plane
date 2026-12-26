@@ -98,6 +98,24 @@ func (fixture scimRouteSessions) AuthorizeReportRequest(*http.Request, authz.Cap
 	return fixture.session, nil
 }
 
+func setFixtureMapping(ctx context.Context, service *scim.Service, actor auth.Session, group string, role scim.ProvisionedRole) error {
+	choice := scim.GroupMappingChoice{Role: role}
+	preview, err := service.PreviewGroupMapping(ctx, group, choice)
+	if err != nil {
+		return err
+	}
+	return service.SetGroupMapping(ctx, actor, group, choice, preview.Version)
+}
+
+func fixtureMappingBody(t *testing.T, service *scim.Service, group string, role scim.ProvisionedRole) string {
+	t.Helper()
+	preview, err := service.PreviewGroupMapping(t.Context(), group, scim.GroupMappingChoice{Role: role})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return `{"role":"` + string(role) + `","scope":{"kind":"fleet"},"expectedVersion":"` + preview.Version + `"}`
+}
+
 func TestSCIMBrowserMutationsAreForbiddenWithoutFreshAuthentication(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -133,7 +151,7 @@ func TestSCIMBrowserMutationsAreForbiddenWithoutFreshAuthentication(t *testing.T
 				want               int
 			}{
 				{http.MethodPost, "/api/v1/scim/credentials/rotate", "", phase.rotate},
-				{http.MethodPut, "/api/v1/scim/group-mappings/fixture-group", `{"role":"admin"}`, phase.set},
+				{http.MethodPut, "/api/v1/scim/group-mappings/fixture-group", fixtureMappingBody(t, service, "fixture-group", scim.RoleAdmin), phase.set},
 			} {
 				request := httptest.NewRequest(mutation.method, mutation.path, strings.NewReader(mutation.body))
 				request.Header.Set("Origin", origin)
@@ -188,15 +206,19 @@ func TestSCIMMappingFailureClasses(t *testing.T) {
 	}
 	const group = "fixture-group"
 	const origin = "https://console.example.test"
-	if err := service.SetGroupMapping(ctx, actor.session, group, scim.RoleOperator); err != nil {
+	if err := setFixtureMapping(ctx, service, actor.session, group, scim.RoleOperator); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := service.ReplaceGroup(ctx, seedSCIMRouteActor(ctx, t, harness), scim.Group{ID: group, DisplayName: "Fixture Group", Members: []string{identity.String()}}); err != nil {
 		t.Fatal(err)
 	}
 	// Exercise the refusal using a fixture whose member is now an Owner.
-	if _, err := harness.ApplicationPool().Exec(ctx, `UPDATE users SET role='owner' WHERE id=$1`, member); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `UPDATE access_assignments SET role='owner',role_source='local',current_role_event_id=NULL WHERE user_id=$1`, member); err != nil {
 		t.Fatal(err)
+	}
+	// The conflict must already exist at preview, independently of any stale version.
+	if _, err := service.PreviewGroupMapping(ctx, group, scim.GroupMappingChoice{Role: scim.RoleAuditor}); !errors.Is(err, scim.ErrLastOwner) {
+		t.Fatalf("Owner member preview = %v", err)
 	}
 
 	router := chi.NewRouter()
@@ -212,7 +234,7 @@ func TestSCIMMappingFailureClasses(t *testing.T) {
 		{"invalid role", group, "owner", "invalid-request", http.StatusBadRequest, false, false},
 		{"blank group", "%20", "auditor", "invalid-request", http.StatusBadRequest, false, false},
 		{"Owner member", group, "auditor", "invalid-state", http.StatusConflict, false, false},
-		{"storage fault", group, "auditor", "unavailable", http.StatusServiceUnavailable, true, true},
+		{"storage fault", "storage-fault", "auditor", "unavailable", http.StatusServiceUnavailable, true, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.denyWrite {
@@ -220,7 +242,11 @@ func TestSCIMMappingFailureClasses(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			request := httptest.NewRequest(http.MethodPut, "/api/v1/scim/group-mappings/"+tc.groupID, strings.NewReader(`{"role":"`+tc.role+`"}`))
+			bodyText := `{"role":"` + tc.role + `","scope":{"kind":"fleet"},"expectedVersion":"` + strings.Repeat("0", 64) + `"}`
+			if tc.denyWrite {
+				bodyText = fixtureMappingBody(t, service, tc.groupID, scim.RoleAuditor)
+			}
+			request := httptest.NewRequest(http.MethodPut, "/api/v1/scim/group-mappings/"+tc.groupID, strings.NewReader(bodyText))
 			request.Header.Set("Content-Type", "application/json")
 			request.Header.Set("Origin", origin)
 			request.Header.Set("Sec-Fetch-Site", "same-origin")
@@ -257,7 +283,7 @@ func TestSCIMMappingSerializesWithNativeDisplayName(t *testing.T) {
 		t.Fatal(err)
 	}
 	const group = "fixture-group"
-	if err := service.SetGroupMapping(ctx, owner.session, group, scim.RoleOperator); err != nil {
+	if err := setFixtureMapping(ctx, service, owner.session, group, scim.RoleOperator); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := service.ReplaceGroup(ctx, seedSCIMRouteActor(ctx, t, h), scim.Group{ID: group, DisplayName: "Fixture Group", Members: []string{identity.String()}}); err != nil {
@@ -275,6 +301,7 @@ func TestSCIMMappingSerializesWithNativeDisplayName(t *testing.T) {
 		return state
 	}
 	before := nameAndAudit()
+	body := fixtureMappingBody(t, service, group, scim.RoleOperator)
 
 	const origin = "https://console.example.test"
 	router := chi.NewRouter()
@@ -335,7 +362,7 @@ func TestSCIMMappingSerializesWithNativeDisplayName(t *testing.T) {
 			}
 		}
 	}
-	mapping := put("/api/v1/scim/group-mappings/"+group, `{"role":"operator"}`)
+	mapping := put("/api/v1/scim/group-mappings/"+group, body)
 	mappingPID := waitBehind("SCIM mapping", int(gate.Conn().PgConn().PID()), mapping)
 	name := put("/api/v1/access/users/"+member.String()+"/display-name", `{"displayName":"Console Fixture"}`)
 	waitBehind("native display name", mappingPID, name)
@@ -380,7 +407,8 @@ func TestSCIMGroupReplacementFailureClasses(t *testing.T) {
 		{"unknown member", "", http.StatusBadRequest},
 		{"inactive member", `UPDATE scim_identities SET active=false, deactivated_at=now()`, http.StatusBadRequest},
 		{"membership insert fault", `REVOKE INSERT ON scim_group_memberships FROM brewmdm_app`, http.StatusServiceUnavailable},
-		{"role read fault", `REVOKE SELECT ON users FROM brewmdm_app`, http.StatusServiceUnavailable},
+		{"user read fault", `REVOKE SELECT ON users FROM brewmdm_app`, http.StatusServiceUnavailable},
+		{"role read fault", `REVOKE SELECT ON access_assignments FROM brewmdm_app`, http.StatusServiceUnavailable},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
@@ -395,7 +423,7 @@ func TestSCIMGroupReplacementFailureClasses(t *testing.T) {
 				t.Fatal(err)
 			}
 			const group = "fixture-group"
-			if err := service.SetGroupMapping(ctx, actor.session, group, scim.RoleOperator); err != nil {
+			if err := setFixtureMapping(ctx, service, actor.session, group, scim.RoleOperator); err != nil {
 				t.Fatal(err)
 			}
 			if tc.fault == "" {
@@ -451,7 +479,7 @@ func TestMountedSCIMBearerBoundaryAndUserPathBinding(t *testing.T) {
 	}
 	assertSCIMRouteStatus(t, router, http.MethodGet, "/scim/v2/Users", "", "Bearer "+alias, http.StatusUnauthorized)
 
-	if err := service.SetGroupMapping(ctx, actor.session, "fixture-group", scim.RoleOperator); err != nil {
+	if err := setFixtureMapping(ctx, service, actor.session, "fixture-group", scim.RoleOperator); err != nil {
 		t.Fatal(err)
 	}
 	assertSCIMRouteStatus(t, router, http.MethodPost, "/scim/v2/Groups", `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:Group"],"externalId":"fixture-group","displayName":"Fixture Group","members":[]}`, "Bearer "+firstToken, http.StatusCreated)
@@ -589,7 +617,7 @@ func TestSCIMUserRoutesStripInvisibleCharactersFromDisplayNamesAndAcceptTheUser(
 	// SCIM identity yet (subject-c), with the same stripping and trimming. The
 	// seeded subject-b is locally disabled, which SCIM may not reinstate (#1667).
 	userC := uuid.New()
-	if _, err := harness.ApplicationPool().Exec(ctx, `WITH adopted AS (INSERT INTO users (id,role,state) VALUES ($1,'operator','active') RETURNING id) INSERT INTO oidc_identities (connection_id,issuer,subject,user_id) SELECT c.id,c.issuer,'subject-c',adopted.id FROM oidc_connections c, adopted WHERE c.state='active'`, userC); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH adopted AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id), assigned AS (INSERT INTO access_assignments(user_id,limited,role) SELECT id,false,'operator' FROM adopted) INSERT INTO oidc_identities (connection_id,issuer,subject,user_id) SELECT c.id,c.issuer,'subject-c',adopted.id FROM oidc_connections c, adopted WHERE c.state='active'`, userC); err != nil {
 		t.Fatal(err)
 	}
 	post := `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User"],"externalId":"subject-c","userName":"person-c@example.test","displayName":"\u200b Grace\u202e Hopper\u2028","active":true}`
@@ -674,7 +702,7 @@ func TestMicrosoftEntraFixtureCompatibilityCorrelatesWithoutDuplicateAndPatchesL
 
 	user, oidc := uuid.New(), uuid.New()
 	now := time.Now().UTC()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id,role,state,created_at) VALUES ($1,'operator','active',$2)`, user, now); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH person AS (INSERT INTO users (id,state,created_at) VALUES ($1,'active',$2) RETURNING id) INSERT INTO access_assignments(user_id,limited,role) SELECT id,false,'operator' FROM person`, user, now); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO oidc_identities (id,connection_id,issuer,subject,user_id,state,created_at) SELECT $1,id,issuer,'entra-oidc-subject',$2,'active',$3 FROM oidc_connections`, oidc, user, now); err != nil {
@@ -715,7 +743,7 @@ func TestMicrosoftEntraFixtureCompatibilityCorrelatesWithoutDuplicateAndPatchesL
 	assertSCIMRouteStatus(t, router, http.MethodGet, "/scim/v2/ServiceProviderConfig", "", "Bearer "+token, http.StatusOK)
 	assertSCIMRouteStatus(t, router, http.MethodGet, "/scim/v2/ResourceTypes", "", "Bearer "+token, http.StatusOK)
 	assertSCIMRouteStatus(t, router, http.MethodGet, "/scim/v2/Schemas", "", "Bearer "+token, http.StatusOK)
-	if err := service.SetGroupMapping(ctx, actor.session, "entra-managed", scim.RoleOperator); err != nil {
+	if err := setFixtureMapping(ctx, service, actor.session, "entra-managed", scim.RoleOperator); err != nil {
 		t.Fatal(err)
 	}
 	assertSCIMRouteStatus(t, router, http.MethodPost, "/scim/v2/Groups", `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:Group"],"externalId":"entra-managed","displayName":"Entra managed","members":[]}`, "Bearer "+token, http.StatusCreated)
@@ -810,7 +838,7 @@ func seedSCIMRouteIdentities(ctx context.Context, t *testing.T, harness *testdb.
 	t.Helper()
 	actor, userA, userB, connection, oidcA, oidcB, scimA := uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	now := time.Now().UTC()
-	if _, err := harness.ApplicationPool().Exec(ctx, `INSERT INTO users (id,role,state,created_at,disabled_at) VALUES ($1,'owner','active',$4,NULL),($2,'operator','active',$4,NULL),($3,'operator','disabled',$4,$4)`, actor, userA, userB, now); err != nil {
+	if _, err := harness.ApplicationPool().Exec(ctx, `WITH people AS (INSERT INTO users (id,state,created_at,disabled_at) VALUES ($1,'active',$4,NULL),($2,'active',$4,NULL),($3,'disabled',$4,$4) RETURNING id) INSERT INTO access_assignments(user_id,limited,role) SELECT id,false,CASE WHEN id=$1 THEN 'owner' ELSE 'operator' END FROM people`, actor, userA, userB, now); err != nil {
 		t.Fatal(err)
 	}
 	discoveryDigest, configDigest := sha256.Sum256([]byte("discovery")), sha256.Sum256([]byte("config"))

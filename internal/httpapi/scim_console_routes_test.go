@@ -33,7 +33,7 @@ func TestSCIMConsoleRoutes(t *testing.T) {
 	const previewPath = "/api/v1/scim/group-mappings/preview"
 	const groupID = "fixture/group"
 	const groupPath = "/api/v1/scim/group-mappings/fixture%2Fgroup"
-	const previewBody = `{"externalGroupId":"` + groupID + `","role":"auditor"}`
+	const previewBody = `{"externalGroupId":"` + groupID + `","role":"auditor","scope":{"kind":"fleet"}}`
 	router, err := NewRouter(RouterConfig{ReleaseVersion: "test", Ready: mdmProfileOpenAPIReadiness{}, SCIM: &SCIMRoutesConfig{Service: service, Sessions: sessions, ExpectedOrigin: origin}})
 	if err != nil {
 		t.Fatal(err)
@@ -96,9 +96,34 @@ func TestSCIMConsoleRoutes(t *testing.T) {
 	status(browser(http.MethodGet, statusPath, "", nil, func(r *http.Request) {
 		r.Header.Set("Authorization", "Bearer "+issued.Token)
 	}), http.StatusBadRequest)
-	status(browser(http.MethodPost, previewPath, `{"externalGroupId":"fixture-group","role":"owner"}`, &owner, nil), http.StatusBadRequest)
+	for _, bad := range []string{
+		`{"externalGroupId":"fixture-group","role":"owner","scope":{"kind":"fleet"}}`,
+		`{"externalGroupId":"fixture-group","role":"admin","scope":{"kind":"groups","deviceGroupIds":[]}}`,
+		`{"externalGroupId":"fixture-group","role":"operator","role":"admin","scope":{"kind":"fleet"}}`,
+		`{"externalGroupId":"fixture-group","role":"auditor","scope":{"kind":"groups","deviceGroupIds":null}}`,
+		`{"externalGroupId":"fixture-group","role":"auditor"}`,
+	} {
+		status(browser(http.MethodPost, previewPath, bad, &owner, nil), http.StatusBadRequest)
+	}
+	status(browser(http.MethodPut, groupPath, `{"role":"operator","scope":{"kind":"fleet"}}`, &owner, nil), http.StatusBadRequest)
 	for _, change := range []struct{ path, role string }{{groupPath, "admin"}, {"/api/v1/scim/group-mappings/overlap", "operator"}, {"/api/v1/scim/group-mappings/awaiting-push", "auditor"}} {
-		status(browser(http.MethodPut, change.path, `{"role":"`+change.role+`"}`, &owner, nil), http.StatusNoContent)
+		id := strings.TrimPrefix(change.path, "/api/v1/scim/group-mappings/")
+		if change.path == groupPath {
+			id = groupID
+		}
+		scope := `{"kind":"fleet"}`
+		if id == "overlap" {
+			scope = `{"kind":"groups","deviceGroupIds":[]}`
+		}
+		preview := browser(http.MethodPost, previewPath, `{"externalGroupId":"`+id+`","role":"`+change.role+`","scope":`+scope+`}`, &owner, nil)
+		status(preview, http.StatusOK)
+		var projected struct{ Version string }
+		if err := json.Unmarshal(preview.Body.Bytes(), &projected); err != nil || len(projected.Version) != 64 {
+			t.Fatalf("mapping version: %v", err)
+		}
+		save := `{"role":"` + change.role + `","scope":` + scope + `,"expectedVersion":"` + projected.Version + `"}`
+		status(browser(http.MethodPut, change.path, save, &owner, nil), http.StatusNoContent)
+		status(browser(http.MethodPut, change.path, save, &owner, nil), http.StatusConflict)
 	}
 	for _, id := range []string{groupID, "overlap"} {
 		typeName := "urn:ietf:params:scim:schemas:core:2.0:Group"
@@ -145,12 +170,14 @@ func TestSCIMConsoleRoutes(t *testing.T) {
 	preview := browser(http.MethodPost, previewPath, previewBody, &owner, nil)
 	status(preview, http.StatusOK)
 	var impact struct {
+		Version string
 		Changes []struct{ UserName, CurrentRole, NextRole string }
 	}
 	if err := json.Unmarshal(preview.Body.Bytes(), &impact); err != nil || len(impact.Changes) != 1 || impact.Changes[0].UserName != "subject-b" || impact.Changes[0].CurrentRole != "admin" || impact.Changes[0].NextRole != "operator" {
 		t.Fatal("mapping preview did not show the lower effective role from overlapping membership")
 	}
-	refused := browser(http.MethodPut, groupPath, `{"role":"auditor"}`, &owner, nil)
+	save := `{"role":"auditor","scope":{"kind":"fleet"},"expectedVersion":"` + impact.Version + `"}`
+	refused := browser(http.MethodPut, groupPath, save, &owner, nil)
 	status(refused, http.StatusForbidden)
 	if !strings.Contains(refused.Body.String(), `"error":"step-up-required"`) {
 		t.Fatal("stale mapping write did not ask for in-place step-up")
@@ -161,14 +188,15 @@ func TestSCIMConsoleRoutes(t *testing.T) {
 		t.Fatal("stale rotation did not ask for in-place step-up")
 	}
 	var role string
-	if err := pool.QueryRow(ctx, `SELECT role FROM users WHERE id=$1`, member).Scan(&role); err != nil || role != "admin" {
+	if err := pool.QueryRow(ctx, `SELECT (SELECT role FROM access_assignments WHERE user_id=$1)`, member).Scan(&role); err != nil || role != "admin" {
 		t.Fatal("preview or refused save modified the effective role")
 	}
 	if _, err := pool.Exec(ctx, `UPDATE sessions SET fresh_at=clock_timestamp() WHERE id=$1`, owner.session.ID); err != nil {
 		t.Fatal(err)
 	}
-	status(browser(http.MethodPut, groupPath, `{"role":"auditor"}`, &owner, nil), http.StatusNoContent)
-	if err := pool.QueryRow(ctx, `SELECT role FROM users WHERE id=$1`, member).Scan(&role); err != nil || role != "operator" {
+	status(browser(http.MethodPut, groupPath, save, &owner, nil), http.StatusNoContent)
+	var emptyLimit bool
+	if err := pool.QueryRow(ctx, `SELECT role,limited AND NOT EXISTS(SELECT FROM access_assignment_groups WHERE assignment_id=a.id) FROM access_assignments a WHERE user_id=$1`, member).Scan(&role, &emptyLimit); err != nil || role != "operator" || !emptyLimit {
 		t.Fatal("saved mapping did not match the previewed effective role")
 	}
 }
