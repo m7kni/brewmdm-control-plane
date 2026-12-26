@@ -1255,11 +1255,14 @@ test('scoped auditor uses reports, exports, vulnerabilities and conformance whil
     route.fulfill({ json: { items: [] } }),
   )
 
-  // Start from navigation and verify fleet-wide sections (Settings, Library, Audit log) stay absent.
+  // Library opens the scoped catalogue, never the fleet configuration page.
   await page.goto('/devices')
   const nav = page.getByRole('navigation').first()
   await expect(nav).not.toContainText('Settings')
-  await expect(nav).not.toContainText('Library')
+  await expect(page.locator('a[href="/library"]')).toHaveCount(0)
+  await expect(
+    page.getByRole('link', { name: 'Library', exact: true }),
+  ).toHaveAttribute('href', '/library/signed-packages')
 
   // The auditor can read operations, so Activity opens there first.
   await page.route(
