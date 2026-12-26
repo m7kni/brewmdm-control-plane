@@ -71,7 +71,10 @@ replaced from its profile page or by an agent.
 
 The same content-based rule covers direct and layered assignments: a file that
 matches a settings form can use `operations.create` within the caller's scope;
-a custom file needs the extra authority above. Editor-owned assignments
+a custom file needs the extra authority above. For layered claims, the
+[API reference](api/reference/mdm-layer-assignments.md) also describes the
+checks for shipped benchmarks and an existing custom profile with the same
+identifier. Editor-owned assignments
 cannot be replaced through raw upload. Raw upload, from an Owner or an agent,
 excludes the FileVault escrow, recovery redirect and enablement payloads
 (`com.apple.security.FDERecoveryKeyEscrow`,
