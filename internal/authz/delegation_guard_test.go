@@ -41,11 +41,6 @@ type softwareManageFinding struct {
 func (f softwareManageFinding) key() string { return f.file + "|" + f.scope }
 
 var softwareManageCodeInventory = []softwareManageSite{
-	// Delegable only fleet-wide: upgrade comparisons do not grant authority.
-	{"internal/access/upgrade_plan.go", "PreUpgradeAdminCapabilities", 1, softwareDelegable, "include software.manage in the pre-upgrade Admin comparison baseline"},
-	{"internal/access/upgrade_plan.go", "LimitedAdministratorCapabilities", 1, softwareDelegable, "exclude fleet-wide software.manage from the group-limited replacement"},
-	{"internal/access/upgrade_plan.go", "describeAdminCapabilityLoss", 1, softwareDelegable, "explain the loss of fleet-wide software management before replacement"},
-
 	// Delegable: caller-supplied application packages, agent package sequence and replay.
 	{"internal/httpapi/mdm_application_routes.go", "MountMDMApplicationRoutes", 2, softwareDelegable, "POST /mdm/applications and /mdm/applications/agent route admission"},
 	{"internal/httpapi/mdm_application_agent_openapi.go", "addMDMApplicationAgentOpenAPI", 1, softwareDelegable, "agent application delivery OpenAPI x-capability"},
