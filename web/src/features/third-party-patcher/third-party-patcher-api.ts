@@ -1,6 +1,7 @@
 import patcherLimits from '../../../../internal/mdm/thirdpartypatcher/thirdpartypatcher-limits.v1.json' with { type: 'json' }
 import { ConsoleAPIError } from '../../lib/console-api-error'
 import { readCSRFCookie } from '../../lib/csrf-cookie'
+import { record as isRecord } from '../../lib/wire-json'
 
 export type PatcherValue = boolean | number | string
 export type PatcherManager = 'patcher' | 'other'
@@ -650,10 +651,6 @@ export function createThirdPartyPatcherApi(
 }
 
 export type ThirdPartyPatcherApi = ReturnType<typeof createThirdPartyPatcherApi>
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
 
 function invalid(): never {
   throw ConsoleAPIError.invalidResponse()

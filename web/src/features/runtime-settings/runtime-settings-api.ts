@@ -1,5 +1,6 @@
 import { ConsoleAPIError } from '../../lib/console-api-error'
 import { readCSRFCookie } from '../../lib/csrf-cookie'
+import { record as isRecord } from '../../lib/wire-json'
 import {
   parseOwnership,
   type CodeOwnership,
@@ -571,10 +572,6 @@ export function humanSeconds(seconds: number): string {
     }
   }
   return '0 seconds'
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
 function nullableString(value: unknown): value is string | null {

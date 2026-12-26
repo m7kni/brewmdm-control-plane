@@ -1,6 +1,7 @@
 import { ConsoleAPIError, toConsoleAPIError } from '../../lib/console-api-error'
 import { stepUpRecoveryMessage, stepUpRequiredCode } from '../../lib/step-up'
 import { readCSRFCookie } from '../../lib/csrf-cookie'
+import { record } from '../../lib/wire-json'
 
 /**
  * A device group's automatic agent rollout setting. A group that never saved
@@ -76,10 +77,6 @@ function csrfToken(cookies: string): string {
   const csrf = readCSRFCookie(cookies)
   if (!csrf) throw ConsoleAPIError.fromHTTPStatus(401)
   return csrf
-}
-
-function record(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
 function parseRollout(value: unknown, groupId: string): AgentRollout {

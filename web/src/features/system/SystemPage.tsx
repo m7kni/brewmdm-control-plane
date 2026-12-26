@@ -1,5 +1,6 @@
 import { getControlPlaneNodes } from '../../app/platform-health-api'
 import { useLivePage } from '../../lib/use-live-page'
+import { record } from '../../lib/wire-json'
 import {
   consolePollHeaders,
   type ConsoleReadOptions,
@@ -48,10 +49,6 @@ interface SystemSnapshot {
   readonly readiness: string
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
 async function readJSON(
   path: string,
   accepted: readonly number[] = [200],
@@ -63,7 +60,7 @@ async function readJSON(
     redirect: 'error',
   })
   const payload: unknown = await response.json()
-  if (!accepted.includes(response.status) || !isRecord(payload))
+  if (!accepted.includes(response.status) || !record(payload))
     throw new Error('invalid system response')
   return { httpStatus: response.status, payload }
 }

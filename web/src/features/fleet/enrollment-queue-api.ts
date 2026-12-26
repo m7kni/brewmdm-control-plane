@@ -4,6 +4,7 @@ import {
   type ConsoleReadOptions,
 } from '../../lib/console-poll'
 import { readCSRFCookie } from '../../lib/csrf-cookie'
+import { exactKeys, record } from '../../lib/wire-json'
 
 export type EnrollmentQueueItem = {
   readonly claimId: string
@@ -128,7 +129,7 @@ export function createEnrollmentQueueApi(
 
 function parseEnrollmentQueuePage(value: unknown): EnrollmentQueuePage {
   if (
-    !isRecord(value) ||
+    !record(value) ||
     !exactKeys(value, [
       'items',
       'nextCursor',
@@ -274,21 +275,6 @@ function parseEnrollmentQueueItem(value: unknown): EnrollmentQueueItem {
     createdAt: value.createdAt,
     expiresAt: value.expiresAt,
   }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-}
-
-function exactKeys(
-  value: unknown,
-  keys: readonly string[],
-): value is Record<string, unknown> {
-  return (
-    isRecord(value) &&
-    Object.keys(value).length === keys.length &&
-    keys.every((key) => Object.hasOwn(value, key))
-  )
 }
 
 function isUUID(value: unknown): value is string {
