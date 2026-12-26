@@ -6,8 +6,11 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	dbschema "github.com/m7kni/brewmdm-control-plane/db/schema"
+	appschema "github.com/m7kni/brewmdm-control-plane/internal/schema"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 )
 
 func onboardingFixtureDebitKey(t *testing.T, f *onboardFixture, session string) string {
@@ -96,26 +99,23 @@ func TestADEOnboardingLegacyMissingKeyIncident(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := newOnboardFixtureWithSchema(t, onboardingSchema206(t, current))
-	start := startInitial(t, f)
 	ctx := t.Context()
-	pool := f.h.ApplicationPool()
-	repo, err := newOnboardingRepository(ctx, pool, f.manager)
-	if err != nil {
-		t.Fatal(err)
+	h := testdb.StartEmpty(t)
+	if err := appschema.Apply(ctx, h.MigrationPool(), onboardingSchema206(t, current)); err != nil {
+		t.Fatal("apply historical ADE schema", err)
 	}
-	intent, _, err := repo.head(ctx, false)
-	if err != nil || intent == nil {
-		t.Fatal("legacy fixture intent unavailable", err)
-	}
+	f := newOnboardFixtureWithHarness(t, h)
+	pool := h.ApplicationPool()
 
-	// Seed only synthetic pre-207 validation history. The current Validate
-	// needs the new debit columns, so it is not used to seed this control.
+	// Seed the pending ceremony and its unkeyed Validate on the immutable
+	// pre-207 schema. Current service authority requires the migrated schema.
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	startID := uuid.NewString()
+	intent := seedLegacyOnboardingIntent(t, tx, f.manager, startID)
 	verifiedAt, err := storeDatabaseInstant(ctx, tx)
 	if err != nil {
 		t.Fatal(err)
@@ -124,15 +124,15 @@ func TestADEOnboardingLegacyMissingKeyIncident(t *testing.T) {
 	raw := constructedADEToken(t, expiry)
 	defer clear(raw)
 	p := onboardingCandidate{
-		Version: 1, CandidateID: uuid.NewString(), InstanceID: repo.instance,
-		SessionID: start.SessionID, IntentID: intent.RecordID, KeyID: intent.KeyID,
+		Version: 1, CandidateID: uuid.NewString(), InstanceID: intent.InstanceID,
+		SessionID: intent.SessionID, IntentID: intent.RecordID, KeyID: intent.KeyID,
 		CertificateDigest: intent.CertificateDigest, UploadDigest: digest([]byte("legacy synthetic upload")),
 		Token: raw, Account: onboardingAccount(f.account), ExpiresAt: expiry, VerifiedAt: verifiedAt,
 		Deadline:        verifiedAt.Add(time.Duration(f.service.limits.CandidateSeconds) * time.Second),
 		OperationDigest: operationDigest("validate", uuid.NewString()),
 	}
 	attemptID := uuid.NewString()
-	if _, err = tx.Exec(ctx, `INSERT INTO mdm_ade_onboarding_attempts(attempt_id,attempt_kind,session_id) VALUES($1,'validate',$2)`, attemptID, start.SessionID); err != nil {
+	if _, err = tx.Exec(ctx, `INSERT INTO mdm_ade_onboarding_attempts(attempt_id,attempt_kind,session_id) VALUES($1,'validate',$2)`, attemptID, intent.SessionID); err != nil {
 		t.Fatal(err)
 	}
 	if err = insertOnboardingCandidate(ctx, tx, f.manager, p); err != nil {
@@ -140,6 +140,14 @@ func TestADEOnboardingLegacyMissingKeyIncident(t *testing.T) {
 	}
 	if err = tx.Commit(ctx); err != nil {
 		t.Fatal(err)
+	}
+	if err = appschema.Apply(ctx, h.MigrationPool(), current); err != nil {
+		t.Fatal("migrate legacy ADE evidence to the current schema", err)
+	}
+	f.owner = newOnboardFixtureOwner(t, h)
+	start, err := f.service.Start(ctx, f.owner, OnboardingStartRequest{Mode: "initial"}, startID)
+	if err != nil || start.SessionID != intent.SessionID {
+		t.Fatal("current Start did not replay the migrated legacy intent", err)
 	}
 	activatePreview(t, f, start, OnboardingPreview{CandidateID: p.CandidateID, ServerUUID: f.account.ServerUUID}, uuid.NewString())
 	coords, err := f.service.custody.Coordinates(ctx)
@@ -177,4 +185,60 @@ func TestADEOnboardingLegacyMissingKeyIncident(t *testing.T) {
 		WHERE attempt_id=$1 AND attempt_kind='validate' AND session_id=$2)`, attemptID, start.SessionID).Scan(&retained); err != nil || !retained {
 		t.Fatal("legacy rotation did not retain the original validation debit", err)
 	}
+}
+
+func seedLegacyOnboardingIntent(t *testing.T, tx pgx.Tx, envelope OnboardingEnvelope, startID string) onboardingIntent {
+	t.Helper()
+	ctx := t.Context()
+	repo, err := newOnboardingRepository(ctx, tx, envelope)
+	if err != nil {
+		t.Fatal(err)
+	}
+	createdAt, err := storeDatabaseInstant(ctx, tx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := generateOnboardingKey(repo.instance, uuid.NewString(), createdAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer clear(key.PrivateKey)
+	keyRaw, err := marshalOnboarding(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealedKey, err := envelope.SealADEOnboardingKey(ctx, key.KeyID, keyRaw)
+	clear(keyRaw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	intent := onboardingIntent{
+		Version: 1, RecordID: uuid.NewString(), InstanceID: repo.instance, Kind: "intent",
+		SessionID: uuid.NewString(), Mode: "initial", KeyID: key.KeyID, CertificateDigest: key.CertificateDigest,
+		CreatedAt: createdAt, OperationDigest: operationDigest("start", startID),
+	}
+	intentRaw, err := marshalOnboarding(intent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealedIntent, err := envelope.SealADEOnboardingState(ctx, intent.RecordID, intentRaw)
+	clear(intentRaw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO mdm_ade_onboarding_key_custody(key_id,dek_generation,aad_version,nonce,ciphertext,tag,created_at)
+		VALUES($1,$2,$3,$4,$5,$6,$7)`, key.KeyID, sealedKey.DEKGeneration, sealedKey.AADVersion, sealedKey.Nonce, sealedKey.Ciphertext, sealedKey.Tag, adeExpiryDatabaseProjection(key.CreatedAt)); err != nil {
+		t.Fatal("seed legacy ADE key", err)
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO mdm_ade_onboarding_records(record_id,record_kind,intent_id,operation_digest,dek_generation,aad_version,nonce,ciphertext,tag)
+		VALUES($1,'intent',$1,$2,$3,$4,$5,$6,$7)`, intent.RecordID, intent.OperationDigest, sealedIntent.DEKGeneration, sealedIntent.AADVersion, sealedIntent.Nonce, sealedIntent.Ciphertext, sealedIntent.Tag); err != nil {
+		t.Fatal("seed legacy ADE intent", err)
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO mdm_ade_onboarding_head(singleton,intent_id) VALUES(true,$1)`, intent.RecordID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(ctx, `INSERT INTO mdm_ade_onboarding_attempts(attempt_kind) VALUES('start')`); err != nil {
+		t.Fatal(err)
+	}
+	return intent
 }
