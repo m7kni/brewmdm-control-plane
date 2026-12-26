@@ -141,9 +141,12 @@ func TestUpgradePlanReadAuthorityAndReadOnly(t *testing.T) {
 	// and a limited Admin.
 	seedDirectScopeRow(ctx, t, h, owner.UserID, owner.UserID, groupLab)
 	seedDirectScopeRow(ctx, t, h, roleless, owner.UserID)
-	seedDirectScopeRow(ctx, t, h, admin.UserID, owner.UserID, groupLab)
-
 	svc := NewService(h.ApplicationPool(), audit.NewPostgresAppender())
+	empty, err := svc.ReadUpgradePlan(ctx, owner)
+	if err != nil || empty.PlanRequired || empty.ReadyToConfirm || len(empty.LimitedPeople) != 0 || len(empty.DormantLimits) != 2 {
+		t.Fatalf("dormant limits alone should need no conversion plan: %+v, %v", empty, err)
+	}
+	seedDirectScopeRow(ctx, t, h, admin.UserID, owner.UserID, groupLab)
 
 	// Non-Owners and read-only tokens receive ErrForbidden before any data is read.
 	for name, caller := range map[string]auth.Session{
@@ -423,6 +426,19 @@ func TestUpgradePlanConfirmTimeZonesEventClearConcurrencyAndDrift(t *testing.T) 
 	}
 	if succeeded != 1 || stale != 1 {
 		t.Fatalf("concurrent confirmations: succeeded=%d stale=%d, want 1 and 1 (errs=%v)", succeeded, stale, errs)
+	}
+
+	for i, result := range views {
+		if errs[i] != nil {
+			continue
+		}
+		if !result.Confirmed || result.ReadyToConfirm {
+			t.Fatalf("saved plan still needs confirmation: %+v", result)
+		}
+		validReq.ExpectedVersion = result.Version
+		if _, err := svc.ConfirmUpgradePlan(ctx, owner, validReq); !errors.Is(err, ErrUpgradePlanConflict) {
+			t.Fatalf("repeat confirmation with current version = %v, want conflict", err)
+		}
 	}
 
 	// Live users and scopes did not change; exactly one access.plan.confirmed audit row exists.

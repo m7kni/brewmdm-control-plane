@@ -49,7 +49,7 @@ const (
 // {"kind":"groups","deviceGroupIds":[...]}.
 type UpgradeScope struct {
 	Kind           UpgradeScopeKind `json:"kind"`
-	DeviceGroupIDs []string         `json:"deviceGroupIds,omitempty"`
+	DeviceGroupIDs []string         `json:"deviceGroupIds,omitzero"`
 }
 
 // UpgradeCapabilityLoss names one capability dropped relative to the frozen
@@ -412,6 +412,9 @@ func (service *Service) ConfirmUpgradePlan(ctx context.Context, session auth.Ses
 		if req.ExpectedVersion != current.Version {
 			return ErrUpgradePlanStale
 		}
+		if !current.ReadyToConfirm {
+			return ErrUpgradePlanConflict
+		}
 		if err := validateSubmittedPlan(raw, parsedMappings); err != nil {
 			return err
 		}
@@ -594,7 +597,7 @@ func validateUpgradePlanActor(ctx context.Context, session auth.Session) (uuid.U
 
 func authorizeUpgradePlanOwner(ctx context.Context, tx pgx.Tx, session auth.Session, actorID, sessionID uuid.UUID, agent, mutation bool) error {
 	if agent {
-		if err := auth.RequireAgentGrant(ctx, tx, session, "", mutation); err != nil {
+		if err := auth.RequireAgentOwnerGrant(ctx, tx, session, "", mutation); err != nil {
 			if errors.Is(err, auth.ErrSessionUnavailable) {
 				return ErrForbidden
 			}
@@ -627,12 +630,10 @@ type liveRoleRow struct {
 }
 
 type upgradePlanRawState struct {
-	limitedAdminCount int
-	groups            map[uuid.UUID]UpgradeDeviceGroup
-	mappings          []scim.DirectoryGroupMatch
-	mappingSet        map[scim.MappingKey]scim.ProvisionedRole
-	members           []scim.DirectoryMemberScopeInput
-	eval              scim.DirectoryScopeEvaluation
+	groups     map[uuid.UUID]UpgradeDeviceGroup
+	mappings   []scim.DirectoryGroupMatch
+	mappingSet map[scim.MappingKey]scim.ProvisionedRole
+	members    []scim.DirectoryMemberScopeInput
 }
 
 func readUpgradePlanTx(ctx context.Context, tx pgx.Tx) (UpgradePlanView, upgradePlanRawState, error) {
@@ -944,7 +945,6 @@ func readUpgradePlanTx(ctx context.Context, tx pgx.Tx) (UpgradePlanView, upgrade
 	limitedPeople := []UpgradeLimitedPerson{}
 	missingWinners := []UpgradeMissingWinner{}
 	blockers := []UpgradePlanBlocker{}
-	limitedAdminCount := 0
 	planRequired := false
 
 	for _, p := range people {
@@ -1011,7 +1011,6 @@ func readUpgradePlanTx(ctx context.Context, tx pgx.Tx) (UpgradePlanView, upgrade
 		var lostCaps []string
 		var resolutionPaths []string
 		if isAdmin {
-			limitedAdminCount++
 			lostCaps = slices.Clone(limitedAdminLossNames)
 			if p.directoryManaged || isSCIM || dirAdminRisk {
 				resolutionPaths = []string{"grant-fleet-wide-admin", "change-directory-mapping"}
@@ -1204,7 +1203,7 @@ func readUpgradePlanTx(ctx context.Context, tx pgx.Tx) (UpgradePlanView, upgrade
 		PlanRequired:      planRequired,
 		Confirmed:         savedValid,
 		Drifted:           drifted,
-		ReadyToConfirm:    len(blockers) == 0,
+		ReadyToConfirm:    planRequired && !savedValid && len(blockers) == 0,
 		ConfirmedAt:       confirmedAtUTC,
 		ConfirmedByUserID: confirmedByStr,
 		LimitedAdministrator: UpgradeLimitedAdminRole{
@@ -1224,12 +1223,10 @@ func readUpgradePlanTx(ctx context.Context, tx pgx.Tx) (UpgradePlanView, upgrade
 		Blockers:         blockers,
 	}
 	raw := upgradePlanRawState{
-		limitedAdminCount: limitedAdminCount,
-		groups:            groupByID,
-		mappings:          scimMappings,
-		mappingSet:        mappingSet,
-		members:           memberInputs,
-		eval:              eval,
+		groups:     groupByID,
+		mappings:   scimMappings,
+		mappingSet: mappingSet,
+		members:    memberInputs,
 	}
 	return view, raw, nil
 }
@@ -1402,12 +1399,6 @@ func parseUpgradeScope(scope UpgradeScope) (scim.MappingScope, error) {
 }
 
 func validateSubmittedPlan(raw upgradePlanRawState, submitted map[scim.MappingKey]scim.MappingScope) error {
-	if raw.limitedAdminCount > 0 {
-		return ErrUpgradePlanConflict
-	}
-	if len(raw.eval.MissingWinnerIDs) > 0 || len(raw.eval.ProtectedOwnerMemberIDs) > 0 {
-		return ErrUpgradePlanConflict
-	}
 	for key, scope := range submitted {
 		if _, exists := raw.mappingSet[key]; !exists {
 			return ErrUpgradePlanConflict

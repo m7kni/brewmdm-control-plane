@@ -793,9 +793,10 @@ export function UpgradeAccessPanel({
         label="Directory mapping scopes"
       >
         <p className={accessCopyClassName}>
-          Mappings matched by limited directory people need a scope decision in
-          release A. Equal-role winning mappings union their scopes; unaffected
-          mappings default to fleet-wide.
+          Only winning mappings for limited directory accounts need a scope
+          decision now. Admin takes precedence over Operator, then Auditor.
+          Mappings for the winning role combine their groups. Other mappings
+          default to fleet-wide.
         </p>
         {plan.mappings.length === 0 ? (
           <DataEmptyState
@@ -971,7 +972,7 @@ export function UpgradeAccessPanel({
           kind: 'fleet-change',
           description:
             pendingAction?.kind === 'grant-fleet'
-              ? 'New fleet-wide access takes effect immediately after confirmation and ends the person’s existing API tokens.'
+              ? 'New fleet-wide access takes effect immediately after confirmation. The person’s agent credentials also gain fleet-wide access.'
               : `Drops ${plan.limitedAdministrator.lostCapabilities.length} capabilities: ${plan.limitedAdministrator.lostCapabilities.map((loss) => loss.capability).join(', ')}.`,
         }}
         busy={busy}

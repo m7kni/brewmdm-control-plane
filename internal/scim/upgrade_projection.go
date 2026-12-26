@@ -185,9 +185,7 @@ func EvaluateDirectoryScopes(
 		Members:  make(map[uuid.UUID]MemberScopeResult, len(members)),
 		Mappings: make(map[MappingKey]MappingAssessment, len(mappings)),
 	}
-	mappingRoles := make(map[MappingKey]ProvisionedRole, len(mappings))
 	for _, mapping := range mappings {
-		mappingRoles[mapping.Key] = mapping.Role
 		eval.Mappings[mapping.Key] = MappingAssessment{
 			Key:            mapping.Key,
 			Role:           mapping.Role,
@@ -197,7 +195,6 @@ func EvaluateDirectoryScopes(
 
 	// Track per-mapping winning SCIM members and protected Owners.
 	limitedWinnersByMapping := make(map[MappingKey][]DirectoryMemberScopeInput)
-	unrestrictedWinnersByMapping := make(map[MappingKey][]DirectoryMemberScopeInput)
 	protectedOwnersByMapping := make(map[MappingKey][]uuid.UUID)
 
 	for _, member := range members {
@@ -220,13 +217,9 @@ func EvaluateDirectoryScopes(
 			if winRole == "" || string(winRole) != *member.CurrentRole {
 				missingWinner = true
 				eval.MissingWinnerIDs = append(eval.MissingWinnerIDs, member.UserID)
-			} else {
+			} else if member.Limited {
 				for _, key := range winKeys {
-					if member.Limited {
-						limitedWinnersByMapping[key] = append(limitedWinnersByMapping[key], member)
-					} else {
-						unrestrictedWinnersByMapping[key] = append(unrestrictedWinnersByMapping[key], member)
-					}
+					limitedWinnersByMapping[key] = append(limitedWinnersByMapping[key], member)
 				}
 			}
 		}

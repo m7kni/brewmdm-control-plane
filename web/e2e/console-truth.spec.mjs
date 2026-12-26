@@ -594,7 +594,7 @@ test('Owner navigates People and roles > Upgrade access while denied Admin sees 
     planRequired: true,
     confirmed,
     drifted: false,
-    readyToConfirm: replaced,
+    readyToConfirm: replaced && !confirmed,
     confirmedAt: confirmed ? '2026-12-25T22:00:00Z' : null,
     confirmedByUserId: confirmed
       ? '33333333-3333-4333-8333-333333333331'
@@ -730,6 +730,17 @@ test('Owner navigates People and roles > Upgrade access while denied Admin sees 
   await page.route('**/api/v1/access/upgrade-plan', async (route) => {
     upgradePlanRequests++
     if (route.request().method() === 'PUT') {
+      expect(route.request().postDataJSON()).toEqual({
+        expectedVersion: version2,
+        confirmed: true,
+        mappings: [
+          {
+            connectionId: connId,
+            externalGroupId: 'lab-ops',
+            scope: { kind: 'fleet' },
+          },
+        ],
+      })
       confirmed = true
     }
     await route.fulfill({ json: makePlan() })
@@ -737,14 +748,26 @@ test('Owner navigates People and roles > Upgrade access while denied Admin sees 
   await page.route(
     '**/api/v1/access/upgrade-plan/replacements',
     async (route) => {
+      expect(route.request().postDataJSON()).toEqual({
+        expectedVersion: version1,
+        userId: localAdminId,
+      })
       replaced = true
       await route.fulfill({ json: makePlan() })
     },
   )
 
+  let scopeWrites = 0
+  await page.route('**/api/v1/access/users/*/device-group-scope', (route) => {
+    scopeWrites++
+    return route.fulfill({ status: 204 })
+  })
   // Allowed Owner reaches Upgrade access through real console navigation.
   await page.goto('/settings')
-  await page.getByRole('link', { name: 'People and roles' }).first().click()
+  await page
+    .getByRole('navigation', { name: 'Settings navigation' })
+    .getByRole('link', { name: 'People and roles', exact: true })
+    .click()
   await expect(page.getByRole('tab', { name: 'Upgrade access' })).toBeVisible()
   await page.getByRole('tab', { name: 'Upgrade access' }).click()
   await expect(page.getByText('Hidden Local Admin')).toBeVisible()
@@ -753,6 +776,9 @@ test('Owner navigates People and roles > Upgrade access while denied Admin sees 
     page.getByRole('button', { name: 'Confirm upgrade plan' }),
   ).toBeDisabled()
 
+  await page.getByRole('button', { name: 'Grant fleet-wide access' }).click()
+  await expect(page.getByRole('dialog')).toContainText('New fleet-wide access')
+  await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click()
   await page
     .getByRole('button', { name: 'Replace with Limited administrator' })
     .click()
@@ -766,6 +792,7 @@ test('Owner navigates People and roles > Upgrade access while denied Admin sees 
   ).toBeEnabled()
   await page.getByRole('button', { name: 'Confirm upgrade plan' }).click()
   await expect(page.getByText('Confirmed', { exact: true })).toBeVisible()
+  expect(scopeWrites).toBe(0)
 
   // Denied Admin sees no Upgrade access tab and direct URL navigation leaks nothing.
   await page.route('**/api/v1/session', (route) =>
@@ -787,11 +814,15 @@ test('Owner navigates People and roles > Upgrade access while denied Admin sees 
       },
     }),
   )
-  await page.route('**/api/v1/access/upgrade-plan', (route) =>
-    route.fulfill({ status: 403, json: { error: 'forbidden' } }),
-  )
+  await page.route('**/api/v1/access/upgrade-plan', (route) => {
+    upgradePlanRequests++
+    return route.fulfill({ status: 403, json: { error: 'forbidden' } })
+  })
   const requestsBeforeAdmin = upgradePlanRequests
   await page.goto('/settings/people?tab=upgrade-access')
+  await expect(
+    page.getByRole('tab', { name: 'People', exact: true }),
+  ).toBeVisible()
   await expect(page.getByRole('tab', { name: 'Upgrade access' })).toHaveCount(0)
   await expect(page.getByText('Hidden Local Admin')).toHaveCount(0)
   expect(upgradePlanRequests).toBe(requestsBeforeAdmin)

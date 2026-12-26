@@ -290,8 +290,9 @@ func TestUpgradePlanProjectionAndUnequalConflict(t *testing.T) {
 			officeOpKey: {Limited: true, GroupIDs: []uuid.UUID{groupOffice}},
 		}
 		check := EvaluateDirectoryScopes(mappings, members, proposed)
-		if len(check.UnequalMemberIDs) == 0 {
-			t.Fatalf("%s: expected unequal members, got none", name)
+		if len(check.UnequalMemberIDs) == 0 || check.Members[unrestrictedOpID].Equal == sharedScope.Limited ||
+			check.Members[limitedOpID].Equal != (sharedScope.Limited && len(sharedScope.GroupIDs) == 1) {
+			t.Fatalf("%s: wrong members changed: %v", name, check.UnequalMemberIDs)
 		}
 	}
 }
