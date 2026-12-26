@@ -137,6 +137,61 @@ func TestScriptWorkFollowsAMacsValues(t *testing.T) {
 	}
 }
 
+func TestScriptWorkAuditsOnlySelectedRequests(t *testing.T) {
+	t.Parallel()
+	f := newScriptWorkFixture(t)
+	f.reportRunner(t, f.mac)
+	plain := f.script(t, scriptSeed{interval: 3600})
+	first, _ := f.work(t, f.mac)
+	const email = "handoff@example.test"
+	subject, contact := f.person(t, email)
+	f.assignPerson(t, f.mac, subject)
+	delete(f.emails, contact)
+	request := f.runNow(t, f.script(t, scriptSeed{unassigned: true, parameters: emailParameter}), f.mac.id)
+	check := func(stage string, want int) {
+		t.Helper()
+		const allowed = ` FROM audit_events a WHERE a.event_type='access.delivery.decision' AND a.subject_id=$1 AND a.data->>'target'=$2 AND a.data->>'reason'='allowed'`
+		events := f.count(t, `SELECT count(*)`+allowed, request, f.mac.id)
+		linked := f.count(t, `SELECT count(*) FROM outbox_events o WHERE EXISTS (SELECT 1`+allowed+` AND a.id=(o.payload->>'auditEventId')::uuid)`, request, f.mac.id)
+		if events != want || linked != want {
+			t.Errorf("%s: allowed decisions/outbox = %d/%d, want %d each", stage, events, linked, want)
+		}
+	}
+	for range 2 {
+		cached, _ := f.work(t, f.mac)
+		if cached.IssuedAt != first.IssuedAt || !slices.Equal(workIDs(cached), []string{plain}) {
+			t.Fatalf("expected the earlier document, got %v", workIDs(cached))
+		}
+		check("cached before request", 0)
+	}
+	for range 2 {
+		if ids := workIDs(f.nextWork(t, f.mac)); !slices.Equal(ids, []string{plain}) {
+			t.Fatalf("work while the parameter is unreadable = %v", ids)
+		}
+		check("omitted", 0)
+	}
+	f.emails[contact] = email
+	f.nextMinute(t)
+	func() {
+		f.exec(t, `REVOKE INSERT ON outbox_events FROM brewmdm_app`)
+		defer f.exec(t, `GRANT INSERT ON outbox_events TO brewmdm_app`)
+		f.send(t, http.MethodGet, agentScriptWorkPath, f.mac.token, nil, http.StatusServiceUnavailable)
+	}()
+	if f.count(t, `SELECT count(*) FROM script_work_entries WHERE entry_id=$1`, request) != 0 {
+		t.Fatal("the request was persisted without its delivery evidence")
+	}
+	check("failed outbox write", 0)
+	selected, _ := f.work(t, f.mac)
+	if onlyValue(t, selected, request) != email {
+		t.Fatal("the selected request did not receive its parameter")
+	}
+	check("selected", 1)
+	if cached, _ := f.work(t, f.mac); cached.IssuedAt != selected.IssuedAt {
+		t.Fatal("expected cached redelivery")
+	}
+	check("cached after selection", 1)
+}
+
 // An address goes to its own Mac, in the current document, and nowhere else.
 func TestScriptWorkKeepsAnAddressToItsMac(t *testing.T) {
 	t.Parallel()
