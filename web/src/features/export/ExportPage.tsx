@@ -345,7 +345,11 @@ export function ExportWorkspace({
     <ListPage
       eyebrow="Activity"
       title="Saved exports"
-      description="Download matching list rows or save a fixed snapshot of a fleet read model."
+      description={
+        deviceGroupScoped
+          ? 'Export devices in your permitted groups. Licences and Policy revisions require fleet-wide access.'
+          : 'Download matching list rows or save a fixed snapshot of a fleet read model.'
+      }
       about={
         <>
           <p>
@@ -354,14 +358,13 @@ export function ExportWorkspace({
             the model has one. Artifacts expire seven days after creation.
           </p>
           <p>
-            The latest 100 durable jobs remain visible after navigation. Expired
-            artifacts cannot be downloaded.
+            History shows the latest 100 jobs you can access. You cannot
+            download expired exports.
           </p>
           {deviceGroupScoped ? (
             <p>
-              Exports include only devices in your permitted groups. Licences
-              and Policy revisions require fleet-wide access. Saved downloads
-              are rechecked against your current group scope.
+              Each download checks that you still have access to every device in
+              the saved export.
             </p>
           ) : null}
         </>
