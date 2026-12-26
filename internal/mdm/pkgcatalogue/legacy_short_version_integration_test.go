@@ -47,7 +47,7 @@ func (f deliveryFixture) legacyBuild(t *testing.T) (uuid.UUID, []byte) {
 
 func TestLegacyPackageShortVersionOnFirstUse(t *testing.T) {
 	t.Parallel()
-	for _, first := range []string{"download", "reconcile"} {
+	for _, first := range []string{"download", "reconcile", "status"} {
 		t.Run(first, func(t *testing.T) {
 			f := newDeliveryFixture(t)
 			id, raw := f.legacyBuild(t)
@@ -61,12 +61,19 @@ func TestLegacyPackageShortVersionOnFirstUse(t *testing.T) {
 			if f.count(t, `SELECT count(*) FROM mdm_package_catalogue_revisions WHERE id=$1 AND target_short_version IS NULL`, id) != 1 {
 				t.Fatal("expected a pre-307 revision")
 			}
-			if first == "download" {
+			switch first {
+			case "download":
 				if !bytes.Equal(f.readBack(t, f.item, id.String()), raw) {
 					t.Fatal("download changed the signed package")
 				}
-			} else if result := f.reconcile(t); result.Queued != 0 || len(result.Failures) != 0 {
-				t.Fatalf("first reconciliation did not recognise the installed build: %+v", result)
+			case "reconcile":
+				if result := f.reconcile(t); result.Queued != 0 || len(result.Failures) != 0 {
+					t.Fatalf("first reconciliation did not recognise the installed build: %+v", result)
+				}
+			case "status":
+				if got := f.target(t, mac); got.State != pkgcatalogue.StateVerified {
+					t.Fatalf("first assignment status = %+v; want verified", got)
+				}
 			}
 			if f.count(t, `SELECT count(*) FROM mdm_package_catalogue_revisions WHERE id=$1 AND target_short_version='2.1'`, id) != 1 {
 				t.Fatal("first use did not store the package's short version")
