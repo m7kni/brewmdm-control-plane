@@ -72,6 +72,7 @@ func BenchmarkAssignmentListScaleEnrolments(b *testing.B) {
 		cursor = ""
 		measureAssignmentPages(b, func(page int) time.Duration { return read(b, page) })
 	})
+	trace.splitScope(b, h.MigrationPool(), actor.UserID)
 	b.Run("ListSQL", func(b *testing.B) {
 		trace.replay(b, h.ApplicationPool())
 	})
@@ -146,6 +147,39 @@ func (t *assignmentListTrace) TraceQueryStart(ctx context.Context, _ *pgx.Conn, 
 	return ctx
 }
 func (*assignmentListTrace) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+// B admits only one effective role. After the service measurements, split
+// those same 20 groups across 20 distinct fleet readers in the isolated clone.
+// Only replay the captured list queries against this synthetic state.
+func (t *assignmentListTrace) splitScope(b *testing.B, db *pgxpool.Pool, user string) {
+	ctx := b.Context()
+	if _, err := db.Exec(ctx, `
+ DELETE FROM access_assignment_groups WHERE assignment_id IN
+ (SELECT id FROM access_assignments WHERE user_id='20000000-0000-4000-8000-000000000002');
+ INSERT INTO access_assignments(id,user_id,role,custom_role_id,role_source,limited,set_by_user_id,set_at)
+ SELECT r.id,a.user_id,'custom',r.id,'local',true,a.set_by_user_id,a.set_at
+ FROM access_assignments a JOIN custom_roles r ON r.id<>a.custom_role_id
+ WHERE a.user_id='20000000-0000-4000-8000-000000000002' AND r.name LIKE 'Scale %';
+ INSERT INTO access_assignment_groups(assignment_id,group_id)
+ SELECT a.id,g.id FROM access_assignments a JOIN custom_roles r ON r.id=a.custom_role_id
+ JOIN device_groups g ON g.name=r.name WHERE a.user_id='20000000-0000-4000-8000-000000000002';
+ ANALYZE access_assignments; ANALYZE access_assignment_groups`); err != nil {
+		b.Fatal(err)
+	}
+	var ids []uuid.UUID
+	if err := db.QueryRow(ctx, `SELECT array_agg(a.id ORDER BY a.id) FROM access_assignments a
+ JOIN custom_role_capabilities c ON c.role_id=a.custom_role_id AND c.capability='fleet.read'
+ WHERE a.user_id=$1 AND a.limited`, user).Scan(&ids); err != nil || len(ids) != 20 {
+		b.Fatalf("synthetic fleet readers: count=%d err=%v", len(ids), err)
+	}
+	for _, page := range t.pages {
+		// SearchEnrolments passes the qualified IDs as $8 to access_rows.
+		if current, ok := page.Args[7].([]uuid.UUID); !ok || len(current) != 1 || !slices.Contains(ids, current[0]) {
+			b.Fatal("missing single qualified assignment in captured service query")
+		}
+		page.Args[7] = ids
+	}
+}
 
 // Replay the service's SQL separately to measure the coverage join without
 // requiring a multiple-role session. Include the lookahead row before paging.
