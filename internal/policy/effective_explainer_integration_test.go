@@ -5,11 +5,15 @@ import (
 	"context"
 	"crypto/sha256"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	adminapi "github.com/m7kni/brewmdm-control-plane/api"
+	"github.com/m7kni/brewmdm-control-plane/internal/apitoken"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/policyread"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
 )
@@ -94,6 +98,37 @@ func TestExplainUsesTheSameSelectedBaselineAsSignedPolicyAndAttributesIt(t *test
 	if err != nil || ownerExplained.BaselineRevision != explained.BaselineRevision || ownerExplained.EffectiveRevision == nil || *ownerExplained.EffectiveRevision != *explained.EffectiveRevision {
 		t.Fatalf("owner explanation = %#v, %v", ownerExplained, err)
 	}
+	t.Run("selected fleet token reads the effective policy and revisions", func(t *testing.T) {
+		tokens, err := apitoken.NewService(harness.ApplicationPool())
+		if err != nil {
+			t.Fatal(err)
+		}
+		issuer := auth.Session{ID: owner.sessionID, UserID: owner.userID, Scope: auth.GeneralSession}
+		minted, err := tokens.EnableReadScopes().Mint(ctx, issuer, apitoken.MintInput{
+			Name: "Policy reader", ExpiresAt: time.Now().Add(time.Hour), Actions: []string{"policy:read"},
+			Scope: &apitoken.ActionScope{Kind: "fleet"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		session, err := tokens.AdmitSelected(ctx, minted.Secret, "policy:read", "GET /api/v1/devices/{deviceId}/effective-policy")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := service.ExplainForOwner(ctx, session, device.deviceID)
+		if err != nil || got.BaselineRevision != decoded.BaselineRevision || got.Source.Group == nil || got.Source.Group.ID != groupID.String() {
+			t.Fatalf("wrong selected policy explanation: %v", err)
+		}
+		limits, err := adminapi.LimitsV1()
+		if err != nil {
+			t.Fatal(err)
+		}
+		reads := policyread.NewService(harness.ApplicationPool(), limits.PageItems, limits.ResponseBytes)
+		page, err := reads.ListRevisions(ctx, session, "")
+		if err != nil || len(page.Items) == 0 || page.Items[0].Policy.Revision == 0 {
+			t.Fatalf("missing fleet policy revisions: %v", err)
+		}
+	})
 	var curlEntry *EffectivePolicyExplanationEntry
 	for index := range explained.Entries {
 		entry := &explained.Entries[index]
