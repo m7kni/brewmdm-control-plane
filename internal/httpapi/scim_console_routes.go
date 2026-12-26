@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -53,11 +54,20 @@ func (routes scimRoutes) consoleStatus(writer http.ResponseWriter, request *http
 
 // mappingChoice translates validated, canonical group IDs without losing an empty limit.
 func mappingChoice(body access.RoleChoice) (scim.GroupMappingChoice, bool) {
-	if !validRoleChoice(body) || body.CustomRoleID != "" {
+	if !validRoleChoice(body) || authz.IsStructuralOwner(body.Role) {
 		return scim.GroupMappingChoice{}, false
 	}
 	choice := scim.GroupMappingChoice{Role: scim.ProvisionedRole(body.Role)}
+	if body.CustomRoleID != "" {
+		choice.CustomRoleID = uuid.MustParse(body.CustomRoleID)
+	}
 	choice.Scope.Limited = body.Scope.Kind == "groups"
+	if choice.Scope.Limited {
+		if slices.Contains(authz.AdministrativePresets(), body.Role) {
+			return scim.GroupMappingChoice{}, false
+		}
+		choice.Scope.GroupIDs = make([]uuid.UUID, 0, len(body.Scope.DeviceGroupIDs))
+	}
 	for _, id := range body.Scope.DeviceGroupIDs {
 		choice.Scope.GroupIDs = append(choice.Scope.GroupIDs, uuid.MustParse(id))
 	}

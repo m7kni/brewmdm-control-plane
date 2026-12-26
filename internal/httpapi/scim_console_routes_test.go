@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -9,9 +10,21 @@ import (
 	"testing"
 	"time"
 
+	"github.com/m7kni/brewmdm-control-plane/internal/access"
+	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/customrole"
 	"github.com/m7kni/brewmdm-control-plane/internal/scim"
 )
+
+type mappingImpact struct {
+	Version string
+	Changes []struct {
+		UserID, UserName string
+		Before, After    []access.Assignment
+	}
+}
 
 func TestSCIMConsoleRoutes(t *testing.T) {
 	t.Parallel()
@@ -102,6 +115,8 @@ func TestSCIMConsoleRoutes(t *testing.T) {
 		`{"externalGroupId":"fixture-group","role":"operator","role":"admin","scope":{"kind":"fleet"}}`,
 		`{"externalGroupId":"fixture-group","role":"auditor","scope":{"kind":"groups","deviceGroupIds":null}}`,
 		`{"externalGroupId":"fixture-group","role":"auditor"}`,
+		`{"externalGroupId":"fixture-group","customRoleId":"invalid","scope":{"kind":"fleet"}}`,
+		`{"externalGroupId":"fixture-group","role":"auditor","customRoleId":"44444444-4444-4444-8444-444444444444","scope":{"kind":"fleet"}}`,
 	} {
 		status(browser(http.MethodPost, previewPath, bad, &owner, nil), http.StatusBadRequest)
 	}
@@ -169,13 +184,24 @@ func TestSCIMConsoleRoutes(t *testing.T) {
 	}
 	preview := browser(http.MethodPost, previewPath, previewBody, &owner, nil)
 	status(preview, http.StatusOK)
-	var impact struct {
-		Version string
-		Changes []struct{ UserName, CurrentRole, NextRole string }
+	var impact mappingImpact
+	if err := json.Unmarshal(preview.Body.Bytes(), &impact); err != nil || len(impact.Changes) != 1 || impact.Changes[0].UserName != "subject-b" {
+		t.Fatal("missing directory member in mapping preview")
 	}
-	if err := json.Unmarshal(preview.Body.Bytes(), &impact); err != nil || len(impact.Changes) != 1 || impact.Changes[0].UserName != "subject-b" || impact.Changes[0].CurrentRole != "admin" || impact.Changes[0].NextRole != "operator" {
-		t.Fatal("mapping preview did not show the lower effective role from overlapping membership")
+	checkOverlap := func(assignments []access.Assignment, fleet authz.Role) {
+		t.Helper()
+		if len(assignments) != 2 {
+			t.Fatalf("expected two assignments: %+v", assignments)
+		}
+		if assignments[0].Role == authz.Operator {
+			assignments[0], assignments[1] = assignments[1], assignments[0]
+		}
+		if assignments[0].Role != fleet || assignments[0].Scope.Kind != "fleet" || assignments[1].Role != authz.Operator || assignments[1].Scope.Kind != "groups" || assignments[1].Scope.DeviceGroupIDs == nil || len(assignments[1].Scope.DeviceGroupIDs) != 0 {
+			t.Fatalf("wrong mapping impact: %+v", assignments)
+		}
 	}
+	checkOverlap(impact.Changes[0].Before, authz.Admin)
+	checkOverlap(impact.Changes[0].After, authz.Auditor)
 	save := `{"role":"auditor","scope":{"kind":"fleet"},"expectedVersion":"` + impact.Version + `"}`
 	refused := browser(http.MethodPut, groupPath, save, &owner, nil)
 	status(refused, http.StatusForbidden)
@@ -187,16 +213,53 @@ func TestSCIMConsoleRoutes(t *testing.T) {
 	if !strings.Contains(refused.Body.String(), `"error":"step-up-required"`) {
 		t.Fatal("stale rotation did not ask for in-place step-up")
 	}
-	var role string
-	if err := pool.QueryRow(ctx, `SELECT (SELECT role FROM access_assignments WHERE user_id=$1)`, member).Scan(&role); err != nil || role != "admin" {
-		t.Fatal("preview or refused save modified the effective role")
+	checkStored := func(fleet string) {
+		t.Helper()
+		var ok bool
+		if err := pool.QueryRow(ctx, `SELECT count(*)=2 AND bool_and(role_source IS NOT DISTINCT FROM 'scim') AND bool_or(role=$2 AND NOT limited)
+		 AND bool_or(role='operator' AND limited AND NOT EXISTS(SELECT FROM access_assignment_groups WHERE assignment_id=a.id)) FROM access_assignments a WHERE user_id=$1`, member, fleet).Scan(&ok); err != nil || !ok {
+			t.Fatalf("expected fleet %s and empty Operator: %v", fleet, err)
+		}
 	}
+	checkStored("admin")
 	if _, err := pool.Exec(ctx, `UPDATE sessions SET fresh_at=clock_timestamp() WHERE id=$1`, owner.session.ID); err != nil {
 		t.Fatal(err)
 	}
 	status(browser(http.MethodPut, groupPath, save, &owner, nil), http.StatusNoContent)
-	var emptyLimit bool
-	if err := pool.QueryRow(ctx, `SELECT role,limited AND NOT EXISTS(SELECT FROM access_assignment_groups WHERE assignment_id=a.id) FROM access_assignments a WHERE user_id=$1`, member).Scan(&role, &emptyLimit); err != nil || role != "operator" || !emptyLimit {
-		t.Fatal("saved mapping did not match the previewed effective role")
+	checkStored("auditor")
+
+	custom := seedProfileScopeCustomRole(ctx, t, pool, owner.session.UserID, "Directory reader", authz.FleetRead)
+	choice := `"customRoleId":"` + custom.String() + `","scope":{"kind":"groups","deviceGroupIds":[]}`
+	preview = browser(http.MethodPost, previewPath, `{"externalGroupId":"`+groupID+`",`+choice+`}`, &owner, nil)
+	status(preview, http.StatusOK)
+	var adoption mappingImpact
+	if err := json.Unmarshal(preview.Body.Bytes(), &adoption); err != nil || len(adoption.Changes) != 1 || len(adoption.Changes[0].After) != 2 || !strings.Contains(preview.Body.String(), custom.String()) {
+		t.Fatal("missing custom role preview")
+	}
+	status(browser(http.MethodPut, groupPath, `{`+choice+`,"expectedVersion":"`+adoption.Version+`"}`, &owner, nil), http.StatusNoContent)
+	read = browser(http.MethodGet, statusPath, "", &owner, nil)
+	status(read, http.StatusOK)
+	if !strings.Contains(read.Body.String(), `"customRoleId":"`+custom.String()+`"`) {
+		t.Fatal("custom mapping missing from status")
+	}
+	status(performSCIMRoute(router, http.MethodDelete, "/scim/v2/Groups/overlap", "", "Bearer "+issued.Token), http.StatusNoContent)
+	var retained bool
+	if err := pool.QueryRow(ctx, `SELECT count(*)=1 AND bool_and(limited AND custom_role_id=$2 AND role_source='scim' AND NOT EXISTS(SELECT FROM access_assignment_groups WHERE assignment_id=a.id)) FROM access_assignments a WHERE user_id=$1`, member, custom).Scan(&retained); err != nil || !retained {
+		t.Fatalf("custom assignment widened or lost after dropping overlap: %v", err)
+	}
+	actor, ok := service.VerifyBearer(ctx, issued.Token)
+	if !ok {
+		t.Fatal("test bearer was refused")
+	}
+	if err := service.DeleteGroup(ctx, actor, groupID); err != nil {
+		t.Fatal(err)
+	}
+	var roleless bool
+	if err := pool.QueryRow(ctx, `SELECT NOT EXISTS(SELECT FROM access_assignments WHERE user_id=$1)`, member).Scan(&roleless); err != nil || !roleless {
+		t.Fatalf("last membership did not remove all roles: %v", err)
+	}
+	roles := customrole.NewService(pool, audit.NewPostgresAppender())
+	if _, err := roles.Retire(ctx, owner.session, custom, 1); !errors.Is(err, customrole.ErrInUse) {
+		t.Fatalf("retiring a role mapped to an empty group: %v", err)
 	}
 }
