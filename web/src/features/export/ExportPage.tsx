@@ -345,11 +345,7 @@ export function ExportWorkspace({
     <ListPage
       eyebrow="Activity"
       title="Saved exports"
-      description={
-        deviceGroupScoped
-          ? 'Export devices in your permitted groups. Licences and Policy revisions require fleet-wide access.'
-          : 'Download matching list rows or save a fixed snapshot of a fleet read model.'
-      }
+      description="Download matching list rows or save a fixed snapshot of a fleet read model."
       about={
         <>
           <p>
@@ -464,6 +460,12 @@ export function ExportWorkspace({
       ) : null}
       <Panel>
         <h2>Export history</h2>
+        {deviceGroupScoped ? (
+          <p>
+            Exports cover your permitted groups. Licences and Policy revisions
+            require fleet-wide access.
+          </p>
+        ) : null}
         {populatedHistory === null ? (
           <QueryBoundary
             state={historyState}
