@@ -21,12 +21,14 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/campaign"
 	"github.com/m7kni/brewmdm-control-plane/internal/command"
 	"github.com/m7kni/brewmdm-control-plane/internal/groups"
 	"github.com/m7kni/brewmdm-control-plane/internal/maintenancewindow"
 	appschema "github.com/m7kni/brewmdm-control-plane/internal/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
+	"github.com/m7kni/brewmdm-control-plane/internal/targetplatform"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 	"github.com/m7kni/brewmdm-control-plane/internal/vettedcommand"
 	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
@@ -286,6 +288,51 @@ func TestRunNextDueDefersVisiblyUntilMaintenanceWindowOpensAndOverrideIsAudited(
 	if err := harness.ApplicationPool().QueryRow(ctx, `SELECT count(*) FROM maintenance_window_audit WHERE action='schedule-override' AND schedule_id=$1`, created.ID).Scan(&overrides); err != nil || overrides != 1 {
 		t.Fatalf("override audit count = %d, %v", overrides, err)
 	}
+}
+
+func TestScheduleHandoffDefersBeforeSavedChecks(t *testing.T) {
+	ctx := t.Context()
+	h := startScheduleSchema(t)
+	owner := seedScheduleSession(ctx, t, h, "owner")
+	mac := seedScheduleEndpoint(ctx, t, h, owner.UserID)
+	s := newScheduleService(t, h)
+	created := createPendingSchedule(ctx, t, s, owner, mac, "dispatch-saved-checks")
+	seedScheduleEndpointAuthority(ctx, t, h, mac)
+	seedScheduleEffectivePolicy(ctx, t, h, owner.UserID, mac)
+	forceScheduleDue(ctx, t, h, created.ID)
+	// Bound an unexpected blocking acquisition. The production materializer
+	// checks the creator even when the schedule has no associated checks.
+	cfg := h.ApplicationPool().Config()
+	cfg.ConnConfig.RuntimeParams["lock_timeout"] = "1s"
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	s.pool = pool
+	if err := s.SetSavedCheckMaterializer(vettedcommand.NewService(pool, s.commands)); err != nil {
+		t.Fatal(err)
+	}
+	// Model another dispatcher holding the same creator through commit.
+	other, err := h.ApplicationPool().Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = other.Rollback(context.Background()) }()
+	if _, err := other.Exec(ctx, `SELECT id FROM users WHERE id=$1 FOR SHARE`, owner.UserID); err != nil {
+		t.Fatal(err)
+	}
+	if worked, err := s.RunNextDue(ctx); err != nil || worked {
+		t.Fatalf("contended saved-check dispatch = (%t, %v), want pending deferral", worked, err)
+	}
+	assertScheduleOperationEffects(ctx, t, h, created.ID, 0, 0)
+	if err := other.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if worked, err := s.RunNextDue(ctx); err != nil || !worked {
+		t.Fatalf("dispatch after release = (%t, %v), want materialisation", worked, err)
+	}
+	assertScheduleOperationEffects(ctx, t, h, created.ID, 1, 1)
 }
 
 func TestRunNextDueMaterializesAssociatedSavedChecksAtTheSameDueEvent(t *testing.T) {
@@ -959,6 +1006,90 @@ func TestCreateRejectsExplicitTargetsAboveLimitWithBoundedCount(t *testing.T) {
 	var limitError TargetLimitError
 	if !errors.As(err, &limitError) || limitError.Count != 2 || limitError.Maximum != 1 {
 		t.Fatalf("Create(over-limit explicit targets) error = %#v, want bounded 2/1 limit error", err)
+	}
+}
+
+func TestScheduleHandoffProjectsCurrentSkippedMembers(t *testing.T) {
+	ctx := t.Context()
+	h := startScheduleSchema(t)
+	owner := seedScheduleSession(ctx, t, h, "owner")
+	reader := seedScheduleSession(ctx, t, h, "operator")
+	mac := seedScheduleEndpoint(ctx, t, h, owner.UserID)
+	kept := seedScheduleEndpoint(ctx, t, h, owner.UserID)
+	moved := seedScheduleEndpoint(ctx, t, h, owner.UserID)
+	if _, err := h.MigrationPool().Exec(ctx, `UPDATE managed_endpoints SET platform='linux',homebrew_prefix='/home/linuxbrew/.linuxbrew' WHERE id IN ($1,$2)`, kept, moved); err != nil {
+		t.Fatal(err)
+	}
+	s := newScheduleService(t, h)
+	members := []string{mac, kept, moved}
+	group, err := s.groups.Create(ctx, groups.CreateInput{
+		UserID: owner.UserID, SessionID: owner.ID, Name: "Mixed devices", EndpointIDs: members,
+		IdempotencyDigest: scheduleDigest("mixed-group"), RequestFingerprint: scheduleDigest("mixed-group-create"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now().UTC().Add(time.Hour)
+	input := CreateInput{Session: owner, Operation: protocol.HomebrewPolicyOperationV1Install,
+		Target:    protocol.HomebrewPackageReferenceV1{Kind: protocol.HomebrewPackageKindV1Formula, Identity: "homebrew/core/tree"},
+		Selector:  TargetSelector{GroupID: group.Group.ID, GroupRevision: 1},
+		NotBefore: start, NotAfter: start.Add(time.Hour), IdempotencyKey: "mixed-schedule"}
+	created, err := s.Create(ctx, input)
+	if err != nil || created.Group == nil || len(created.Group.Skipped) != 2 {
+		t.Fatalf("initial group = %+v, %v", created.Group, err)
+	}
+	seedScheduleEndpointAuthority(ctx, t, h, mac)
+	seedScheduleEffectivePolicy(ctx, t, h, owner.UserID, mac)
+	forceScheduleDue(ctx, t, h, created.ID)
+	if worked, err := s.RunNextDue(ctx); err != nil || !worked {
+		t.Fatalf("dispatch = (%t, %v)", worked, err)
+	}
+	rollout, err := s.campaigns.CreateResolved(ctx, campaign.CreateInput{
+		OwnerUserID: owner.UserID, SessionID: owner.ID, Operation: input.Operation, Target: input.Target,
+		IdempotencyDigest: scheduleDigest("mixed-campaign"), RequestFingerprint: scheduleDigest("mixed-campaign-create"),
+		CumulativeStageBasisPoints: []uint64{protocol.OperationCampaignV1StagedRatioBasisPointsDenominator},
+	}, func(context.Context, pgx.Tx) ([]string, *campaign.GroupProvenance, error) {
+		return members, &campaign.GroupProvenance{GroupID: group.Group.ID, Name: created.Group.Name, Revision: 1, MembershipDigest: created.Group.MembershipDigest}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.groups.Revise(ctx, groups.ReviseInput{
+		UserID: owner.UserID, SessionID: owner.ID, GroupID: group.Group.ID, Name: "Mixed devices", EndpointIDs: []string{mac, kept},
+		IdempotencyDigest: scheduleDigest("mixed-revise"), RequestFingerprint: scheduleDigest("mixed-revise-request"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	scopeScheduleUser(ctx, t, h, owner.UserID, reader.UserID, uuid.MustParse(group.Group.ID))
+	check := func(source string, skipped []targetplatform.Skipped) {
+		t.Helper()
+		if len(skipped) != 1 || skipped[0].EndpointID != kept || skipped[0].Reason != targetplatform.SkipReasonPlatform {
+			t.Errorf("%s skipped members = %+v, want only the currently visible Linux member", source, skipped)
+		}
+	}
+	page, err := s.List(ctx, ListInput{Session: reader})
+	if err != nil || len(page.Items) != 1 || page.Items[0].Group == nil {
+		t.Fatalf("list = %+v, %v", page, err)
+	}
+	check("schedule list", page.Items[0].Group.Skipped)
+	detail, err := s.Read(ctx, reader, created.ID)
+	if err != nil || detail.Group == nil || detail.OperationID == nil {
+		t.Fatalf("schedule = %+v, %v", detail, err)
+	}
+	check("schedule detail", detail.Group.Skipped)
+	op, err := s.commands.Read(ctx, command.ReadInput{OwnerUserID: reader.UserID, SessionID: reader.ID, OperationID: *detail.OperationID, PageItems: 8})
+	if err != nil || op.Group == nil {
+		t.Fatalf("operation group = %+v, %v", op.Group, err)
+	}
+	check("operation detail", op.Group.Skipped)
+	view, err := s.campaigns.Read(ctx, reader.UserID, reader.ID, rollout.CampaignID)
+	if err != nil || view.Group == nil {
+		t.Fatalf("campaign group = %+v, %v", view.Group, err)
+	}
+	check("campaign detail", view.Group.Skipped)
+	full, err := s.Read(ctx, owner, created.ID)
+	if err != nil || full.Group == nil || len(full.Group.Skipped) != 2 {
+		t.Fatalf("fleet-wide historical group = %+v, %v", full.Group, err)
 	}
 }
 
