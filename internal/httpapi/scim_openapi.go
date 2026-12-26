@@ -23,6 +23,7 @@ func addSCIMOpenAPI(document map[string]any, config *SCIMRoutesConfig) {
 		"role":            map[string]any{"type": "string", "enum": []string{"admin", "operator", "auditor"}},
 	})}}}
 	preview["responses"].(map[string]any)["403"] = map[string]any{"description": "Forbidden"}
+	preview["responses"].(map[string]any)["404"] = map[string]any{"description": "Resource not found"}
 	paths["/api/v1/scim/group-mappings/preview"] = map[string]any{"post": preview}
 }
 
