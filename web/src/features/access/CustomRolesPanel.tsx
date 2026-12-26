@@ -47,7 +47,7 @@ function failureMessage(error: unknown): string {
     if (error.cause.status === 409 || error.cause.status === 404)
       return 'This role is in use, changed, or could not be saved. Reload before trying again. Roles in use can be renamed but not retired or given different permissions.'
     if (error.cause.status === 403)
-      return 'Only an Owner with recent sign-in confirmation can change custom roles.'
+      return 'Only an Owner or Admin with recent sign-in confirmation can change custom roles.'
   }
   return 'The console could not confirm this change. Reload to see the current roles.'
 }

@@ -981,7 +981,9 @@ export function FleetView({
                 </li>
               ))}
           </ul>
-          {mayManage ? null : <p>Only an Owner can switch a rule off or on.</p>}
+          {mayManage ? null : (
+            <p>Only an Owner or Admin can switch a rule off or on.</p>
+          )}
         </Panel>
       ))}
     </>
@@ -1107,7 +1109,9 @@ function DeviceGroupExceptionsPanel({
         ]}
       />
       {mayManage ? null : (
-        <p>Only an Owner can grant or revoke a device group exception.</p>
+        <p>
+          Only an Owner or Admin can grant or revoke a device group exception.
+        </p>
       )}
     </Panel>
   )

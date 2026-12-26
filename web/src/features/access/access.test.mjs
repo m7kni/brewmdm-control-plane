@@ -121,7 +121,7 @@ test('directory adoption previews use source and role choices, never assignment 
 })
 
 test(
-  'Settings Authentication only lets the Owner review SCIM access and reveal a bearer once',
+  'Settings Authentication requires identity management to review SCIM access and reveal a bearer once',
   { timeout: 60_000 },
   async () => {
     const bundle = await preview({
@@ -154,7 +154,7 @@ test(
       let rotates = 0
       let rejected = false
       let reads = 0
-      const visit = async (owner) => {
+      const visit = async (owner, managesIdentity = owner) => {
         const context = await browser.newContext({ serviceWorkers: 'block' })
         await context.route('**/*', async (route) => {
           const request = route.request()
@@ -176,7 +176,7 @@ test(
                 displayName: 'Fixture person',
                 role: owner ? 'owner' : 'admin',
                 ownerAuthority: owner,
-                capabilities: owner
+                capabilities: managesIdentity
                   ? ['access.read', 'access.mutate', 'identity.manage']
                   : ['access.read', 'access.mutate'],
                 scope: 'general',
@@ -194,7 +194,7 @@ test(
               },
             })
           if (
-            owner &&
+            managesIdentity &&
             method === 'GET' &&
             pathname === '/api/v1/access/custom-roles'
           )
@@ -213,7 +213,7 @@ test(
             })
           if (pathname.startsWith('/api/v1/scim/')) {
             if (
-              !owner ||
+              !managesIdentity ||
               request.headers()['x-csrf-token'] !== 'scim-console-fixture' ||
               request.headers().authorization !== undefined
             )
@@ -397,6 +397,13 @@ test(
       unavailable = false
       await panel.getByRole('button', { name: 'Refresh SCIM' }).click()
       await expect(panel.getByText(baseUrl, { exact: true })).toBeVisible()
+      const admin = await visit(false, true)
+      await expect(
+        admin
+          .getByRole('region', { name: 'SCIM provisioning' })
+          .getByText(baseUrl, { exact: true }),
+      ).toBeVisible()
+      await admin.close()
       await expect(
         panel.getByRole('link', {
           name: 'Identity-provider setup instructions',
@@ -1602,7 +1609,7 @@ test('Access sections render published Label, Input and Button with closed statu
   const markup = renderToStaticMarkup(
     createElement(AssignUserPanel, {
       canAssign: true,
-      canAssignPresets: true,
+      ownerAuthority: true,
       api: { assignUser: async () => assert.fail('not submitted') },
       onAssigned: async () => true,
     }),
@@ -1877,7 +1884,7 @@ test('just-in-time access is shown off by default and enabling it needs the prov
     }),
   )
   assert.doesNotMatch(readOnly, /<form/)
-  assert.match(readOnly, /Only an Owner can change this setting/)
+  assert.match(readOnly, /Only an Owner or Admin can change this setting/)
 
   const stale = AccessConsoleAPIError.fromHTTPStatus(409)
   assert.match(admissionErrorMessage(stale), /changed since this page was read/)
@@ -1997,7 +2004,7 @@ test('an Owner gets the preassignment form, and it never offers Owner', () => {
   const owner = renderToStaticMarkup(
     createElement(AssignUserPanel, {
       canAssign: true,
-      canAssignPresets: true,
+      ownerAuthority: true,
       api: { assignUser: async () => assert.fail('not submitted') },
       onAssigned: async () => true,
     }),
@@ -2013,7 +2020,7 @@ test('an Owner gets the preassignment form, and it never offers Owner', () => {
   const other = renderToStaticMarkup(
     createElement(AssignUserPanel, {
       canAssign: false,
-      canAssignPresets: false,
+      ownerAuthority: false,
       api: { assignUser: async () => assert.fail('not submitted') },
       onAssigned: async () => true,
     }),
@@ -2023,11 +2030,11 @@ test('an Owner gets the preassignment form, and it never offers Owner', () => {
   assert.match(assignmentErrorMessage(conflict), /Nothing was changed/)
 })
 
-test('an Admin gets the assignment form with Operator, Auditor and directory lookup, with no Owner or Admin role', () => {
+test('an Admin can preassign Admin and lower roles but never Owner', () => {
   const admin = renderToStaticMarkup(
     createElement(AssignUserPanel, {
       canAssign: true,
-      canAssignPresets: false,
+      ownerAuthority: false,
       api: {
         assignUser: async () => assert.fail('not submitted'),
         listUsers: async () => assert.fail('not searched'),
@@ -2039,10 +2046,9 @@ test('an Admin gets the assignment form with Operator, Auditor and directory loo
   )
   assert.match(admin, /<form/)
   assert.match(admin, /Choose a role/)
-  for (const role of ['operator', 'auditor', 'directory'])
+  for (const role of ['admin', 'operator', 'auditor', 'directory'])
     assert.match(admin, new RegExp(`value="${role}"`))
-  for (const role of ['owner', 'admin'])
-    assert.doesNotMatch(admin, new RegExp(`value="${role}"`))
+  assert.doesNotMatch(admin, /value="owner"/)
 })
 
 test('assignment distinguishes in-session confirmation from a role refusal', () => {
@@ -2076,12 +2082,12 @@ test('an Admin with no available custom role is told which presets they can stil
   assert.equal(noAssignableRoleNote(false, true, 1), null)
   assert.match(
     noAssignableRoleNote(false, true, 0),
-    /You can still choose Operator or Auditor/,
+    /You can still choose Admin, Operator or Auditor/,
   )
   const form = renderToStaticMarkup(
     createElement(AssignUserPanel, {
       canAssign: true,
-      canAssignPresets: false,
+      ownerAuthority: false,
       api: { assignUser: async () => assert.fail('not submitted') },
       onAssigned: async () => true,
     }),
@@ -2422,10 +2428,22 @@ test(
         }
         if (url.pathname.startsWith('/api/v1/access/custom-roles')) {
           authoringRequests.push(request.method())
-          if (ownerAuthority && request.method() === 'GET') {
-            const { assignableByMe: _, ...definition } = assignableRole
+          if (canAssign && request.method() === 'GET') {
+            const definitions = ownerAuthority
+              ? [assignableRole]
+              : [assignableRole, unassignableRole]
             return route.fulfill({
-              json: { items: [definition], grantable: ['fleet.read'] },
+              json: {
+                items: definitions.map(
+                  ({ id, name, revision, capabilities }) => ({
+                    id,
+                    name,
+                    revision,
+                    capabilities,
+                  }),
+                ),
+                grantable: ['fleet.read', 'access.read'],
+              },
             })
           }
           return route.fulfill({ status: 403, json: { error: 'forbidden' } })
@@ -2544,8 +2562,9 @@ test(
       for (const name of ['New role', 'Edit', 'Retire'])
         await expect(
           page.getByRole('button', { name, exact: true }),
-        ).toHaveCount(0)
-      assert.deepEqual(authoringRequests, [])
+        ).toBeVisible()
+      assert.ok(authoringRequests.length > 0)
+      assert.ok(authoringRequests.every((method) => method === 'GET'))
       await page.getByRole('tab', { name: 'People', exact: true }).click()
 
       const table = page.getByRole('table', {
@@ -2661,7 +2680,12 @@ test(
       await expect(
         roleSelect.locator(`option[value="custom:${unassignableRole.id}"]`),
       ).toHaveCount(0)
-      await expect(roleSelect.locator('option[value="admin"]')).toHaveCount(0)
+      await expect(roleSelect.locator('option[value="owner"]')).toHaveCount(0)
+      await roleSelect.selectOption('admin')
+      await expect(
+        drawer.getByText('Admin applies to all devices.'),
+      ).toBeVisible()
+      await roleSelect.selectOption('')
       await expect(roleSelect.locator('option[value="operator"]')).toHaveCount(
         1,
       )
@@ -2695,7 +2719,7 @@ test(
       await submit.click()
       await expect(
         page.getByText(
-          'An Admin can assign only Operator, Auditor, or a custom role whose capabilities they all hold. Nothing was changed.',
+          'An Admin can assign Admin, Operator, Auditor, or a custom role whose capabilities they all hold. Nothing was changed.',
         ),
       ).toBeVisible()
 
@@ -2707,6 +2731,7 @@ test(
       ).toBeVisible()
 
       canAssign = false
+      authoringRequests.length = 0
       await page.reload()
       await expect(table.getByText('Fixture person, first page')).toBeVisible()
       await expect(open).toHaveCount(0)
@@ -3245,6 +3270,14 @@ test('UsersPanel shows assignment scope and gates authoring on deviceGroupScopeE
       }),
     )
 
+  const protectedTarget = renderPanel({
+    ...listedPerson(),
+    assignments: [assignment('auditor'), assignment('owner')],
+  })
+  assert.doesNotMatch(
+    protectedTarget,
+    />Disable<|>Reinstate<|>Remove<|>Remove Auditor role<|aria-label="Add assignment for/u,
+  )
   const editable = renderPanel({
     ...listedPerson(),
     assignments: [assignment('auditor', limited(groupA))],
@@ -3332,7 +3365,7 @@ test('UsersPanel shows assignment scope and gates authoring on deviceGroupScopeE
   )
 })
 
-test('Release gains separates recorded assignments from projected Admin rights', async () => {
+test('Release gains requires separate recorded assignment and Admin upgrades', async () => {
   const defaultTabs = accessTabs('people-and-roles').map((tab) => tab.id)
   assert.deepEqual(defaultTabs, ['people', 'roles'])
   const ownerTabs = accessTabs('people-and-roles', {
@@ -3361,7 +3394,7 @@ test('Release gains separates recorded assignments from projected Admin rights',
   }
   const next = {
     release: '10',
-    recordedAt: null,
+    recordedAt: '2026-12-26T22:00:00Z',
     gains: [
       {
         userId: assignedUserId,
@@ -3377,7 +3410,13 @@ test('Release gains separates recorded assignments from projected Admin rights',
   assert.equal(calls[0].method, 'GET')
   assert.equal(calls[0].path, '/api/v1/access/release-gains')
   assert.equal(calls[0].headers['X-CSRF-Token'], 'csrf-token')
+  await assert.rejects(
+    recordingAccessClient(200, {
+      releases: [projection, { ...next, recordedAt: null }],
+    }).client.getReleaseGains(),
+  )
   for (const bad of [
+    { assignments: [assignment('operator')] },
     { agentCredentialCount: -1 },
     { agentCredentialCount: undefined },
     { addedCapabilities: [null] },

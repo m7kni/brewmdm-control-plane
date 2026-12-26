@@ -125,7 +125,7 @@ function PolicyWorkbench({
   historyApi = defaultHistoryApi,
   catalogueApi = defaultCatalogueApi,
 }: PolicyPageProps) {
-  const { role, ownerAuthority, hasCapability } = useCapabilities()
+  const { role, administrativeAuthority, hasCapability } = useCapabilities()
   const [policy, setPolicy] = useState<PolicyDocument | null>(null)
   const [history, setHistory] = useState<readonly PolicyRevision[]>([])
   const [nextCursor, setNextCursor] = useState<string | null>(null)
@@ -344,8 +344,8 @@ function PolicyWorkbench({
 
   const activationMode = policyActivationMode(
     role,
-    hasCapability('policy.activate'),
-    ownerAuthority,
+    hasCapability('policy.activate', 'fleet'),
+    administrativeAuthority,
   )
   const hasHistoryFilters =
     historyQuery.search !== undefined ||
@@ -817,7 +817,9 @@ export function PolicyEditor({
             : 'Activate policy'}
         </Button>
         {mode === 'owner-approval-required' ? (
-          <p className="policy-editor__notice">Owner approval required</p>
+          <p className="policy-editor__notice">
+            Owner or Admin approval required
+          </p>
         ) : null}
         {activationState === 'ready' ? (
           <p className="policy-editor__status" role="status">
@@ -1266,8 +1268,8 @@ export function PolicyReadOnly({
     <div className="policy-read-only">
       <p className="policy-lock-note">
         <Icon name="lock" size={14} />
-        This role can review policy but cannot change it. Only an Owner can
-        activate a policy change.
+        This role can review policy but cannot change it. Only an Owner or Admin
+        can activate a policy change.
       </p>
       <section
         className="policy-read-only__section"

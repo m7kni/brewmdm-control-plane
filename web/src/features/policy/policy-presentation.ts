@@ -12,9 +12,9 @@ export type PolicyActivationMode =
 export function policyActivationMode(
   role: SessionRole,
   canActivate: boolean,
-  ownerAuthority: boolean,
+  administrativeAuthority: boolean,
 ): PolicyActivationMode {
-  if (ownerAuthority && canActivate) return 'editable'
+  if (administrativeAuthority && canActivate) return 'editable'
   if (role === 'auditor' || role === 'custom') return 'read-only'
   return 'owner-approval-required'
 }

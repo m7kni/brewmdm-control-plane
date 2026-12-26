@@ -424,6 +424,7 @@ function mountRequestsPage(t, { role, ownerAuthority, capabilities }) {
   const authority = {
     role,
     ownerAuthority,
+    administrativeAuthority: ownerAuthority || role === 'admin',
     capabilities,
     hasCapability: (capability) => capabilities.includes(capability),
     sessionIdentity: {},
@@ -583,6 +584,10 @@ test('RequestsPage gates combined policy activation on server ownerAuthority rat
     assert.match(nonAuthorityOwner, />Approve<\/button>/u)
     assert.doesNotMatch(nonAuthorityOwner, />Approve and activate<\/button>/u)
 
+    assert.match(
+      await renderFor('admin', false),
+      />Approve and activate<\/button>/u,
+    )
     const customOwner = await renderFor('custom', true)
     assert.match(customOwner, />Approve and activate<\/button>/u)
   } finally {

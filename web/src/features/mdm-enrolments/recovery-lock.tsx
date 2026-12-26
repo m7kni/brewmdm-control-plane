@@ -121,7 +121,7 @@ type LoadState =
   | { readonly kind: 'failed' }
   | { readonly kind: 'ready'; readonly status: MDMRecoveryLockStatus }
 
-// Status is readable with fleet.read. The server checks the Owner role and
+// Status is readable with fleet.read. The server checks the Owner or Admin role and
 // recent confirmation on every change and reveal. The password lives only
 // inside the open reveal dialog.
 export function RecoveryLockSection({
@@ -133,7 +133,7 @@ export function RecoveryLockSection({
   readonly deviceName: string
   readonly api: RecoveryLockApi
 }) {
-  const { ownerAuthority, hasCapability } = useCapabilities()
+  const { administrativeAuthority, hasCapability } = useCapabilities()
   const [state, setState] = useState<LoadState>({ kind: 'loading' })
   const [refreshNote, setRefreshNote] = useState('')
   const [pending, setPending] = useState<MDMRecoveryLockChange | null>(null)
@@ -188,7 +188,7 @@ export function RecoveryLockSection({
     return invalidate
   }, [load, invalidate])
   if (!hasCapability('fleet.read')) return null
-  const owner = ownerAuthority
+  const owner = administrativeAuthority
 
   const closeChange = () => {
     if (inFlight.current) return
@@ -325,8 +325,8 @@ export function RecoveryLockSection({
           onConfirm={() => void confirmChange()}
         >
           <p>
-            Only Owners can make this change. If asked, confirm your sign-in
-            without leaving this page.
+            Only Owners and Admins can make this change. If asked, confirm your
+            sign-in without leaving this page.
           </p>
           {failure === '' ? null : (
             <p role="alert">
@@ -359,7 +359,7 @@ export function RecoveryLockSection({
 }
 
 // The pure view of one status: every state it can report, and the Owner
-// controls only when the session is an Owner's.
+// controls only for an Owner or Admin.
 export function RecoveryLockView({
   status,
   owner,
@@ -439,9 +439,9 @@ export function RecoveryLockView({
         <section aria-label="Recovery Lock changes">
           <h3>Change the Recovery Lock</h3>
           <p className={accessCopyClassName}>
-            Only Owners can make changes. If asked, confirm your sign-in without
-            leaving this page. The server generates every password; the request
-            never carries one.
+            Only Owners and Admins can make changes. If asked, confirm your
+            sign-in without leaving this page. The server generates every
+            password; the request never carries one.
           </p>
           <ul className="m-0 flex list-none flex-col gap-3 p-0">
             {changes.map(({ operation, availability }) => (
@@ -464,7 +464,7 @@ export function RecoveryLockView({
         </section>
       ) : (
         <p className={accessCopyClassName}>
-          Changing or revealing the Recovery Lock is for Owners only.
+          Changing or revealing the Recovery Lock is for Owners and Admins only.
         </p>
       )}
     </>
@@ -718,9 +718,9 @@ function RevealDialog({
       ) : (
         <>
           <p>
-            Only Owners can reveal a password. Each reveal needs a reason and is
-            recorded in the audit log. If asked, confirm your sign-in without
-            leaving this page. Version{' '}
+            Only Owners and Admins can reveal a password. Each reveal needs a
+            reason and is recorded in the audit log. If asked, confirm your
+            sign-in without leaving this page. Version{' '}
             {shortCredentialId(credential.credentialId)} (
             {stateLabels[credential.state].toLowerCase()}).
           </p>

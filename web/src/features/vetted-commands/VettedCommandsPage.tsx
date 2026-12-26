@@ -2,7 +2,7 @@ import { skippedTargetsNotice } from '../../lib/skipped-targets'
 import { NativeSelect } from '@m7kni/ui'
 import { useEffect, useMemo, useState } from 'react'
 import { createOwnerApiClient } from '../../admin-api'
-import { useCapability } from '../../auth/CapabilityContext'
+import { useCapabilities } from '../../auth/CapabilityContext'
 import {
   Badge,
   Button,
@@ -123,10 +123,16 @@ export function CheckAssignment({
 }
 
 export function VettedCommandsPage() {
-  const hasVettedRun = useCapability('vetted-commands.run')
-  const hasCommandsRun = useCapability('commands.run')
-  const canRun = hasVettedRun && hasCommandsRun
-  const canManage = useCapability('vetted-commands.manage')
+  const { hasOperation, hasFleetCapability, administrativeAuthority } =
+    useCapabilities()
+  // Only the server can check each default device and pinned group revision.
+  const canRun = hasOperation(
+    'vetted-commands.run',
+    'commands.run',
+    'commands.read',
+  )
+  const canManage =
+    administrativeAuthority && hasFleetCapability('vetted-commands.manage')
   const directory = useGroupDirectory()
   const pickerClient = useMemo(() => createOwnerApiClient(), [])
   // The server refuses these operations on Linux.

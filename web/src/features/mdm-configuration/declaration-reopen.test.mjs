@@ -220,7 +220,7 @@ for (const [declarationClass, type, identifier] of [
   })
 }
 
-test('the library detail links an Owner to the hosted credential editor, not an ordinary operator', async () => {
+test('the library detail links an Owner or Admin to the hosted credential editor, not an ordinary operator', async () => {
   const { ConfigurationDetail } = await server.ssrLoadModule(
     '/src/features/mdm-configuration/ConfigurationDetailPage.tsx',
   )
@@ -243,7 +243,7 @@ test('the library detail links an Owner to the hosted credential editor, not an 
       unactivated: 0,
     },
   }
-  const detail = (ownerAuthority) =>
+  const detail = (role) =>
     renderToStaticMarkup(
       createElement(
         MemoryRouter,
@@ -251,8 +251,8 @@ test('the library detail links an Owner to the hosted credential editor, not an 
         createElement(
           CapabilityProvider,
           {
-            role: ownerAuthority ? 'owner' : 'admin',
-            ownerAuthority,
+            role,
+            ownerAuthority: role === 'owner',
             sessionIdentity: {},
             capabilities: [
               'fleet.read',
@@ -269,8 +269,9 @@ test('the library detail links an Owner to the hosted credential editor, not an 
     )
   const editor =
     /href="\/library\/configuration\/declaration\/11111111-1111-4111-8111-111111111111\/edit"/u
-  assert.match(detail(true), editor)
-  assert.doesNotMatch(detail(false), editor)
+  assert.match(detail('owner'), editor)
+  assert.match(detail('admin'), editor)
+  assert.doesNotMatch(detail('operator'), editor)
 })
 
 test('library profile detail offers Save as a new item for my groups for form-shaped profiles only (#93 AC5)', async () => {

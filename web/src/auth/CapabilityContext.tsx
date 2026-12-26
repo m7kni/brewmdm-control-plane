@@ -1,7 +1,7 @@
 import { createContext, useContext, useMemo, type ReactNode } from 'react'
 import {
   capabilityKeys,
-  isAdministrativeRole,
+  humanRoles,
   type ConsoleCapability,
   type SessionRole,
   type SessionAssignment,
@@ -110,9 +110,9 @@ export function CapabilityProvider({
     return {
       role,
       ownerAuthority,
-      administrativeAuthority: grants.some(
-        (a) => isAdministrativeRole(a.role ?? 'custom') && !a.limited,
-      ),
+      administrativeAuthority:
+        ownerAuthority ||
+        grants.some((a) => a.role === humanRoles.Admin && !a.limited),
       deviceDataErasureAuthority: resolvedDeviceDataErasureAuthority,
       deviceGroupScoped: grants.every((a) => a.limited) && !ownerAuthority,
       appleMDMDisabled,

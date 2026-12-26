@@ -78,6 +78,59 @@ test('the capability provider carries the server ownerAuthority and refuses a se
   }
 })
 
+test('a fleet Admin assignment enables policy activation without conferring Owner status', () => {
+  function PolicyProbe() {
+    const {
+      role,
+      ownerAuthority,
+      administrativeAuthority,
+      hasFleetCapability,
+    } = useCapabilities()
+    return `${ownerAuthority}:${policyActivationMode(role, hasFleetCapability('policy.activate'), administrativeAuthority)}`
+  }
+  const render = (assignments) =>
+    renderToStaticMarkup(
+      createElement(
+        CapabilityProvider,
+        {
+          role: 'auditor',
+          ownerAuthority: false,
+          deviceGroupScoped: true,
+          sessionIdentity: {},
+          capabilities: ['policy.activate', 'policy.read'],
+          assignments,
+        },
+        createElement(PolicyProbe),
+      ),
+    )
+  const reader = {
+    id: 'one',
+    role: 'auditor',
+    limited: true,
+    capabilities: ['policy.read'],
+  }
+  const admin = {
+    id: 'two',
+    role: 'admin',
+    limited: false,
+    capabilities: ['policy.activate', 'policy.read'],
+  }
+  assert.equal(render([reader, admin]), 'false:editable')
+  assert.equal(render([reader, { ...admin, limited: true }]), 'false:read-only')
+  assert.equal(
+    render([
+      reader,
+      {
+        id: 'two',
+        customRoleId: 'custom',
+        limited: false,
+        capabilities: admin.capabilities,
+      },
+    ]),
+    'false:read-only',
+  )
+})
+
 const ownerRoleGatePattern =
   /[!=]==?\s*['"]owner['"]|['"]owner['"]\s*[!=]==?|\bcase\s+['"]owner['"]\s*:|humanRoles\.Owner\b/u
 

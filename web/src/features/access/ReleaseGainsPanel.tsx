@@ -50,28 +50,26 @@ export function ReleaseGainsPanel({
       }
     >
       <p className={accessCopyClassName}>
-        The recorded roles took effect at upgrade. Projected Admin permissions
-        are not active yet. Agent credentials follow their issuer’s access.
-        Viewing this page does not change access.
+        These roles and Admin permissions took effect at upgrade. Full-access
+        agent credentials follow their issuer’s access. Viewing this page does
+        not change access.
       </p>
       {result === undefined ? (
-        <p role="status">Loading projected access…</p>
+        <p role="status">Loading recorded access…</p>
       ) : result === null ? (
         <AccessMessage failed>
-          Projected access could not be loaded.
+          Recorded access could not be loaded.
         </AccessMessage>
       ) : (
         result.releases.map(({ release, gains, recordedAt }) => (
           <div key={release} className="flex flex-col gap-2">
             <h3 className="m-0 font-semibold text-ink">
-              Release {release}: {recordedAt ? 'recorded' : 'projected'}
+              Release {release}: recorded
             </h3>
-            {recordedAt && (
-              <Timestamp value={{ kind: 'rfc3339', value: recordedAt }} />
-            )}
+            <Timestamp value={{ kind: 'rfc3339', value: recordedAt }} />
             {gains.length === 0 ? (
               <p className={accessCopyClassName}>
-                No additional access {recordedAt ? 'recorded' : 'projected'}.
+                No additional access recorded.
               </p>
             ) : (
               gains.map(

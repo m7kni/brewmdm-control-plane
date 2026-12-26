@@ -202,8 +202,8 @@ function AppleBetaProgrammes({
 }: {
   readonly read: ConnectorReads['adeToken']
 }) {
-  const { ownerAuthority, appleMDMDisabled } = useCapabilities()
-  if (!ownerAuthority || appleMDMDisabled) return null
+  const { administrativeAuthority, appleMDMDisabled } = useCapabilities()
+  if (!administrativeAuthority || appleMDMDisabled) return null
   const catalogue = read.kind === 'ready' ? read.value.betaCatalogue : undefined
   return (
     <section aria-label="Apple beta programmes">

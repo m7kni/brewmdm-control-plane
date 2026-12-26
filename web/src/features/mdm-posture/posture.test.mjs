@@ -1568,7 +1568,10 @@ test('update delay forms open for fleet-wide Operators and stay read-only for sc
   })
   assert.match(fleetOperator, /aria-label="iOS and iPadOS update delay"/u)
   assert.match(fleetOperator, /aria-label="macOS update delay"/u)
-  assert.match(fleetOperator, /Only an Owner can switch a rule off or on\./u)
+  assert.match(
+    fleetOperator,
+    /Only an Owner or Admin can switch a rule off or on\./u,
+  )
   const scopedOperator = renderFleet({
     mayManage: false,
     mayManageUpdateDelay: false,

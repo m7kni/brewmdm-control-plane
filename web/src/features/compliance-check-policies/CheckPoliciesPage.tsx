@@ -75,7 +75,7 @@ async function readGroupNames(): Promise<ReadonlyMap<string, string>> {
 }
 
 export function CheckPoliciesPage() {
-  // The server also enforces the Owner session requirement for writes.
+  // The server also enforces the Owner or Admin session requirement for writes.
   const mayManage = useCapability('identity.manage')
   const [list, setList] = useState<CheckPolicyList | null>(null)
   const [groupNames, setGroupNames] = useState<ReadonlyMap<string, string>>(
@@ -296,7 +296,7 @@ export function CheckPoliciesPage() {
         item.retired ? (
           'Retired'
         ) : !mayManage ? (
-          'Owner only'
+          'Owner or Admin only'
         ) : (
           <>
             <Button
@@ -427,7 +427,9 @@ export function CheckPoliciesPage() {
             list === null ||
             !mayCreatePolicy(list.policies, list.limits)
           }
-          disabledReason={mayManage ? undefined : 'Only an Owner can do this.'}
+          disabledReason={
+            mayManage ? undefined : 'Only an Owner or Admin can do this.'
+          }
         >
           New check policy
         </Button>

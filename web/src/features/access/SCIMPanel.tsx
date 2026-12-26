@@ -182,7 +182,7 @@ const requestColumns: readonly TableColumn<SCIMStatus['requests'][number]>[] = [
   },
 ]
 
-/** Owner-only setup and mapping review in Settings > Authentication. */
+/** Owner and Admin setup and mapping review in Settings > Authentication. */
 export function SCIMPanel({
   customRoles,
 }: {
@@ -391,7 +391,7 @@ export function SCIMPanel({
         </DocumentationLink>
         {' · '}
         <Link to="/settings/people?tab=release-gains" className="underline">
-          Review projected access gains
+          Review recorded access gains
         </Link>
       </p>
       {read.failed ? (

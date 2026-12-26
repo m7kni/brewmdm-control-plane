@@ -52,6 +52,7 @@ import {
   accessQueriesFromSearchParams,
   accessQueriesToSearchParams,
   createAccessApiClient,
+  isAssignableRole,
   editAssignments,
   type AccessUser,
   type LifecycleMutation,
@@ -217,18 +218,21 @@ export function AccessPage({
     hasCapability,
     hasFleetCapability,
     ownerAuthority,
+    administrativeAuthority,
     deviceGroupScoped,
     sessionIdentity,
   } = useCapabilities()
-  const canMutate = hasFleetCapability('access.mutate')
-  const canManageOwnerAccess = canMutate && ownerAuthority
+  const canMutate =
+    administrativeAuthority && hasFleetCapability('access.mutate')
+  const canManageIdentity =
+    administrativeAuthority && hasFleetCapability('identity.manage')
   const canReviewReleaseGains =
-    section === 'people-and-roles' && ownerAuthority && !deviceGroupScoped
+    section === 'people-and-roles' &&
+    administrativeAuthority &&
+    !deviceGroupScoped
   const canReadCustomRoles =
     (section === 'people-and-roles' ||
-      (section === 'authentication' &&
-        ownerAuthority &&
-        hasCapability('identity.manage'))) &&
+      (section === 'authentication' && canManageIdentity)) &&
     hasFleetCapability('access.read')
   const [rolesAttempt, setRolesAttempt] = useState(0)
   const [rolesResult, setRolesResult] = useState<{
@@ -241,7 +245,7 @@ export function AccessPage({
     canReadCustomRoles &&
     rolesResult?.attempt === rolesAttempt &&
     rolesResult.identity === sessionIdentity &&
-    rolesResult.authoring === canManageOwnerAccess
+    rolesResult.authoring === canMutate
       ? rolesResult.view
       : undefined
   const reloadCustomRoles = () => setRolesAttempt((attempt) => attempt + 1)
@@ -253,11 +257,11 @@ export function AccessPage({
         setRolesResult({
           identity: sessionIdentity,
           attempt: rolesAttempt,
-          authoring: canManageOwnerAccess,
+          authoring: canMutate,
           view,
         })
     }
-    const read = canManageOwnerAccess
+    const read = canMutate
       ? accessApi
           .listCustomRoleCatalogue()
           .then((catalogue) => ({ ...catalogue, assignable: catalogue.items }))
@@ -269,7 +273,7 @@ export function AccessPage({
     return () => {
       live = false
     }
-  }, [canManageOwnerAccess, canReadCustomRoles, sessionIdentity, rolesAttempt])
+  }, [canMutate, canReadCustomRoles, sessionIdentity, rolesAttempt])
   const sectionReads = accessReadsFor(section)
   const [users, setUsers] = useState<AccessUserPage | null>(null)
   const [oidc, setOIDC] = useState<OIDCConnection | null | undefined>(undefined)
@@ -531,7 +535,7 @@ export function AccessPage({
           assignment={
             <AssignUserPanel
               canAssign={canMutate}
-              canAssignPresets={ownerAuthority}
+              ownerAuthority={ownerAuthority}
               api={accessApi}
               onAssigned={reloadUsers}
             />
@@ -553,6 +557,7 @@ export function AccessPage({
           }
           onLoadMore={() => void loadMoreUsers()}
           canMutate={canMutate}
+          ownerAuthority={ownerAuthority}
           customRoles={rolesView?.assignable}
           catalogue={rolesView?.items}
           api={accessApi}
@@ -578,7 +583,7 @@ export function AccessPage({
         ) : (
           <OIDCPanel connection={oidc} />
         )}
-        <AdmissionPanel canMutate={canManageOwnerAccess} api={accessApi} />
+        <AdmissionPanel canMutate={canMutate} api={accessApi} />
       </section>
     )
   }
@@ -594,7 +599,7 @@ export function AccessPage({
               <CustomRolesPanel
                 roles={rolesView === null ? null : rolesView?.items}
                 authoring={
-                  canManageOwnerAccess
+                  canMutate
                     ? { api: accessApi, grantable: rolesView?.grantable ?? [] }
                     : undefined
                 }
@@ -626,10 +631,7 @@ export function AccessPage({
               <DataLoadingState label="Loading access information" />
             ) : null}
             {tabId !== 'release-gains' && ready ? tabContent(tabId) : null}
-            {tabId === 'authentication' &&
-            ownerAuthority &&
-            !deviceGroupScoped &&
-            hasCapability('identity.manage') ? (
+            {tabId === 'authentication' && canManageIdentity ? (
               <SCIMPanel customRoles={rolesView?.assignable ?? []} />
             ) : null}
             {loadPartialMessage !== null && ready ? (
@@ -845,6 +847,7 @@ export function UsersPanel({
   onQueryChange,
   onLoadMore,
   canMutate,
+  ownerAuthority = false,
   customRoles = noCustomRoles,
   catalogue = customRoles,
   api,
@@ -859,6 +862,7 @@ export function UsersPanel({
   readonly onQueryChange: (query: UserListQuery) => void
   readonly onLoadMore: () => void
   readonly canMutate: boolean
+  readonly ownerAuthority?: boolean
   readonly catalogue?: readonly CustomRole[]
   // The assignable subset is separate from names visible to a reader.
   readonly customRoles?: readonly CustomRole[] | undefined
@@ -905,6 +909,7 @@ export function UsersPanel({
       if (
         !current ||
         !canMutate ||
+        (!ownerAuthority && holdsOwner(current)) ||
         policyUnavailable ||
         mutationState === 'submitting' ||
         !assignment ||
@@ -969,6 +974,7 @@ export function UsersPanel({
     [
       api,
       canMutate,
+      ownerAuthority,
       canReadGroups,
       mutationState,
       onChanged,
@@ -988,6 +994,11 @@ export function UsersPanel({
       if (
         !current ||
         !canMutate ||
+        (!ownerAuthority &&
+          (holdsOwner(current) ||
+            (input.action === 'change-role' &&
+              input.choice?.role &&
+              !isAssignableRole(input.choice.role)))) ||
         policyUnavailable ||
         mutationState === 'submitting' ||
         (input.action === 'change-role'
@@ -1057,6 +1068,7 @@ export function UsersPanel({
       onChanged,
       users,
       canMutate,
+      ownerAuthority,
       customRoles,
       policyUnavailable,
       mutationState,
@@ -1189,221 +1201,233 @@ export function UsersPanel({
               {
                 key: 'id' as const,
                 header: 'Actions',
-                render: (user: AccessUser) => (
-                  <div className={accessActionsClassName}>
-                    {[
-                      ...user.assignments,
-                      ...(user.assignments.length && !canEditRole(user)
-                        ? []
-                        : [undefined]),
-                    ].map((a) => {
-                      const adding = !a && user.assignments.length > 0
-                      const currentLabel = a
-                        ? choiceLabel(a, catalogue, user)
-                        : adding
-                          ? 'Add role'
-                          : 'No role'
-                      const person =
-                        user.displayName ?? user.email ?? 'this person'
-                      const selected = a?.customRoleId
-                        ? customRoleOptionValue(a.customRoleId)
-                        : (a?.role ?? '')
-                      return (
-                        <div
-                          key={a?.id ?? 'add'}
-                          className={accessActionsClassName}
-                        >
-                          <NativeSelect
-                            aria-label={
-                              adding
-                                ? `Add assignment for ${person}`
-                                : user.assignments.length > 1
-                                  ? `Change ${currentLabel} for ${person}`
-                                  : `Role for ${person}`
-                            }
-                            aria-describedby={`owner-policy-${user.id}`}
-                            disabled={
-                              mutationState === 'submitting' ||
-                              policyUnavailable ||
-                              !canEditRole(user)
-                            }
-                            value={selected}
-                            onChange={(event) => {
-                              const customRole = customRoles.find(
-                                ({ id }) =>
-                                  event.target.value ===
-                                  customRoleOptionValue(id),
-                              )
-                              const role = event.target.value as HumanRole
-                              const scope =
-                                a?.scope ??
-                                (adding && canReadGroups
-                                  ? {
-                                      kind: 'groups' as const,
-                                      deviceGroupIds: [],
-                                    }
-                                  : fleetScope)
-                              setPending({
-                                userId: user.id,
-                                action: 'change-role',
-                                version: user.version,
-                                assignmentId: a?.id,
-                                choice: customRole
-                                  ? { customRoleId: customRole.id, scope }
-                                  : {
-                                      role,
-                                      scope: isAdministrativeRole(role)
-                                        ? fleetScope
-                                        : scope,
-                                    },
-                              })
-                            }}
+                render: (user: AccessUser) =>
+                  !ownerAuthority && holdsOwner(user) ? (
+                    'Only an Owner can change this person.'
+                  ) : (
+                    <div className={accessActionsClassName}>
+                      {[
+                        ...user.assignments,
+                        ...(user.assignments.length && !canEditRole(user)
+                          ? []
+                          : [undefined]),
+                      ].map((a) => {
+                        const adding = !a && user.assignments.length > 0
+                        const currentLabel = a
+                          ? choiceLabel(a, catalogue, user)
+                          : adding
+                            ? 'Add role'
+                            : 'No role'
+                        const person =
+                          user.displayName ?? user.email ?? 'this person'
+                        const selected = a?.customRoleId
+                          ? customRoleOptionValue(a.customRoleId)
+                          : (a?.role ?? '')
+                        return (
+                          <div
+                            key={a?.id ?? 'add'}
+                            className={accessActionsClassName}
                           >
-                            <NativeSelectOption value={selected} disabled={!a}>
-                              {currentLabel}
-                            </NativeSelectOption>
-                            {user.lifecycle.changeRoleOptions
-                              .filter(
-                                (role) =>
-                                  !user.assignments.some(
-                                    (item) => item.role === role,
-                                  ),
-                              )
-                              .map((role) => (
-                                <NativeSelectOption key={role} value={role}>
-                                  {roleLabel(role)}
-                                </NativeSelectOption>
-                              ))}
-                            {offersCustomRoles(user, customRoles)
-                              ? customRoles
-                                  .filter(
-                                    ({ id }) =>
-                                      !user.assignments.some(
-                                        (item) => id === item.customRoleId,
-                                      ),
-                                  )
-                                  .map(({ id, name }) => (
-                                    <NativeSelectOption
-                                      key={id}
-                                      value={customRoleOptionValue(id)}
-                                    >
-                                      {name} (custom)
-                                    </NativeSelectOption>
-                                  ))
-                              : null}
-                          </NativeSelect>
-                          {a && (
-                            <Button
-                              size="sm"
-                              variant="secondary"
+                            <NativeSelect
                               aria-label={
-                                user.assignments.length > 1
-                                  ? `Scope for ${currentLabel}`
-                                  : undefined
+                                adding
+                                  ? `Add assignment for ${person}`
+                                  : user.assignments.length > 1
+                                    ? `Change ${currentLabel} for ${person}`
+                                    : `Role for ${person}`
                               }
+                              aria-describedby={`owner-policy-${user.id}`}
                               disabled={
                                 mutationState === 'submitting' ||
                                 policyUnavailable ||
-                                !canReadGroups ||
-                                !canEditScope(user, a)
+                                !canEditRole(user)
                               }
-                              onClick={() => {
-                                setScopeDialogError(null)
-                                setScopeEdit({ user, assignment: a })
+                              value={selected}
+                              onChange={(event) => {
+                                const customRole = customRoles.find(
+                                  ({ id }) =>
+                                    event.target.value ===
+                                    customRoleOptionValue(id),
+                                )
+                                const role = event.target.value as HumanRole
+                                const scope =
+                                  a?.scope ??
+                                  (adding && canReadGroups
+                                    ? {
+                                        kind: 'groups' as const,
+                                        deviceGroupIds: [],
+                                      }
+                                    : fleetScope)
+                                setPending({
+                                  userId: user.id,
+                                  action: 'change-role',
+                                  version: user.version,
+                                  assignmentId: a?.id,
+                                  choice: customRole
+                                    ? { customRoleId: customRole.id, scope }
+                                    : {
+                                        role,
+                                        scope: isAdministrativeRole(role)
+                                          ? fleetScope
+                                          : scope,
+                                      },
+                                })
                               }}
                             >
-                              Scope
-                            </Button>
-                          )}
-                          {a &&
-                            user.assignments.length > 1 &&
-                            canEditRole(user) && (
+                              <NativeSelectOption
+                                value={selected}
+                                disabled={!a}
+                              >
+                                {currentLabel}
+                              </NativeSelectOption>
+                              {user.lifecycle.changeRoleOptions
+                                .filter(
+                                  (role) =>
+                                    (ownerAuthority ||
+                                      isAssignableRole(role)) &&
+                                    !user.assignments.some(
+                                      (item) => item.role === role,
+                                    ),
+                                )
+                                .map((role) => (
+                                  <NativeSelectOption key={role} value={role}>
+                                    {roleLabel(role)}
+                                  </NativeSelectOption>
+                                ))}
+                              {offersCustomRoles(user, customRoles)
+                                ? customRoles
+                                    .filter(
+                                      ({ id }) =>
+                                        !user.assignments.some(
+                                          (item) => id === item.customRoleId,
+                                        ),
+                                    )
+                                    .map(({ id, name }) => (
+                                      <NativeSelectOption
+                                        key={id}
+                                        value={customRoleOptionValue(id)}
+                                      >
+                                        {name} (custom)
+                                      </NativeSelectOption>
+                                    ))
+                                : null}
+                            </NativeSelect>
+                            {a && (
                               <Button
                                 size="sm"
                                 variant="secondary"
+                                aria-label={
+                                  user.assignments.length > 1
+                                    ? `Scope for ${currentLabel}`
+                                    : undefined
+                                }
                                 disabled={
                                   mutationState === 'submitting' ||
-                                  policyUnavailable
+                                  policyUnavailable ||
+                                  !canReadGroups ||
+                                  !canEditScope(user, a)
                                 }
-                                onClick={() =>
-                                  setPending({
-                                    userId: user.id,
-                                    action: 'change-role',
-                                    version: user.version,
-                                    assignmentId: a.id,
-                                  })
-                                }
+                                onClick={() => {
+                                  setScopeDialogError(null)
+                                  setScopeEdit({ user, assignment: a })
+                                }}
                               >
-                                Remove {currentLabel} role
+                                Scope
                               </Button>
                             )}
-                        </div>
-                      )
-                    })}
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      aria-describedby={`owner-policy-${user.id}`}
-                      disabled={
-                        mutationState === 'submitting' ||
-                        policyUnavailable ||
-                        !(user.state === 'active'
-                          ? user.lifecycle.disable.allowed
-                          : user.lifecycle.reinstate.allowed)
-                      }
-                      onClick={() =>
-                        void mutate(user, {
-                          action:
-                            user.state === 'active' ? 'disable' : 'reinstate',
-                        })
-                      }
-                    >
-                      {user.state === 'active' ? 'Disable' : 'Reinstate'}
-                    </Button>
-                    {user.state === 'active' ? (
+                            {a &&
+                              user.assignments.length > 1 &&
+                              canEditRole(user) && (
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  disabled={
+                                    mutationState === 'submitting' ||
+                                    policyUnavailable
+                                  }
+                                  onClick={() =>
+                                    setPending({
+                                      userId: user.id,
+                                      action: 'change-role',
+                                      version: user.version,
+                                      assignmentId: a.id,
+                                    })
+                                  }
+                                >
+                                  Remove {currentLabel} role
+                                </Button>
+                              )}
+                          </div>
+                        )
+                      })}
                       <Button
                         size="sm"
-                        variant="destructive"
+                        variant="secondary"
                         aria-describedby={`owner-policy-${user.id}`}
                         disabled={
                           mutationState === 'submitting' ||
                           policyUnavailable ||
-                          !user.lifecycle.remove.allowed
+                          !(user.state === 'active'
+                            ? user.lifecycle.disable.allowed
+                            : user.lifecycle.reinstate.allowed)
                         }
                         onClick={() =>
-                          setPending({ userId: user.id, action: 'remove' })
+                          void mutate(user, {
+                            action:
+                              user.state === 'active' ? 'disable' : 'reinstate',
+                          })
                         }
                       >
-                        Remove
+                        {user.state === 'active' ? 'Disable' : 'Reinstate'}
                       </Button>
-                    ) : null}
-                    <p
-                      className={accessCopyClassName}
-                      id={`owner-policy-${user.id}`}
-                    >
-                      {user.lifecycle.disable.reasons.includes('self')
-                        ? 'You cannot change your own account lifecycle. '
-                        : ''}
-                      {user.ownerProtectionReasons.includes('last-active-owner')
-                        ? 'This person is the last active Owner. '
-                        : ''}
-                      {user.ownerProtectionReasons.includes('last-native-owner')
-                        ? 'This person holds the last native Owner sign-in path. '
-                        : ''}
-                      {user.lifecycle.disable.reasons.includes(
-                        'directory-managed',
-                      ) && user.removedAt === null
-                        ? 'Manage this account and its group memberships at the identity provider. '
-                        : user.directoryManaged &&
-                            user.assignments.every(
-                              (a) => a.source === 'scim',
-                            ) &&
-                            user.removedAt === null
-                          ? 'The directory can reinstate this person after a Disable. For a lasting suspension, disable their assignment at the identity provider. '
+                      {user.state === 'active' ? (
+                        <Button
+                          size="sm"
+                          variant="destructive"
+                          aria-describedby={`owner-policy-${user.id}`}
+                          disabled={
+                            mutationState === 'submitting' ||
+                            policyUnavailable ||
+                            !user.lifecycle.remove.allowed
+                          }
+                          onClick={() =>
+                            setPending({ userId: user.id, action: 'remove' })
+                          }
+                        >
+                          Remove
+                        </Button>
+                      ) : null}
+                      <p
+                        className={accessCopyClassName}
+                        id={`owner-policy-${user.id}`}
+                      >
+                        {user.lifecycle.disable.reasons.includes('self')
+                          ? 'You cannot change your own account lifecycle. '
                           : ''}
-                    </p>
-                  </div>
-                ),
+                        {user.ownerProtectionReasons.includes(
+                          'last-active-owner',
+                        )
+                          ? 'This person is the last active Owner. '
+                          : ''}
+                        {user.ownerProtectionReasons.includes(
+                          'last-native-owner',
+                        )
+                          ? 'This person holds the last native Owner sign-in path. '
+                          : ''}
+                        {user.lifecycle.disable.reasons.includes(
+                          'directory-managed',
+                        ) && user.removedAt === null
+                          ? 'Manage this account and its group memberships at the identity provider. '
+                          : user.directoryManaged &&
+                              user.assignments.every(
+                                (a) => a.source === 'scim',
+                              ) &&
+                              user.removedAt === null
+                            ? 'The directory can reinstate this person after a Disable. For a lasting suspension, disable their assignment at the identity provider. '
+                            : ''}
+                      </p>
+                    </div>
+                  ),
               },
             ]
           : []),
@@ -1411,6 +1435,7 @@ export function UsersPanel({
     [
       canReadGroups,
       canMutate,
+      ownerAuthority,
       customRoles,
       catalogue,
       mutate,
@@ -1740,6 +1765,12 @@ function roleLabel(role: HumanRole | null): string {
 
 function customRoleOptionValue(id: string): string {
   return `custom:${id}`
+}
+
+function holdsOwner(user: AccessUser): boolean {
+  return user.assignments.some(
+    (a) => a.role !== undefined && !isAssignableRole(a.role),
+  )
 }
 
 function canEditRole(user: AccessUser): boolean {

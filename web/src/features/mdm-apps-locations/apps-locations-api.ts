@@ -183,7 +183,7 @@ export function renewalFailure(failure: ConsoleAPIError | null): string {
       return 'Use the whole, unexpired content token downloaded from Apple for this location.'
     case 401:
     case 403:
-      return 'Only an Owner can renew a location token.'
+      return 'Only an Owner or Admin can renew a location token.'
     case 409:
       return (
         detail ??
@@ -218,7 +218,7 @@ export function registrationFailure(
       return 'The request was not accepted. Use the whole token as downloaded from Apple, and check that it has not expired.'
     case 401:
     case 403:
-      return 'Only an Owner can register a location. Nothing was changed.'
+      return 'Only an Owner or Admin can register a location. Nothing was changed.'
     case 404:
     case 405:
       return 'This server does not offer Apps and Books registration. It needs Apple device management, which is set up when the server starts.'

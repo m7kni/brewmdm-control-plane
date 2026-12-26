@@ -86,7 +86,7 @@ export function assignmentFailure(error: unknown, creating = false): string {
     cause?.kind === 'http-status' &&
     cause.code === 'code-owned'
   )
-    return 'Git manages this assignment. Change it in Git, or ask an Owner to suspend its code ownership. Nothing changed.'
+    return 'Git manages this assignment. Change it in Git, or ask an Owner or Admin to suspend its code ownership. Nothing changed.'
   switch (status) {
     case 400:
       return creating

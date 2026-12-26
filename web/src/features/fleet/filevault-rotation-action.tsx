@@ -36,7 +36,7 @@ export function fileVaultRotationFailure(error: unknown): string {
     if (error.status === 403) {
       if (error.failure !== null && consoleAPIErrorIsStepUp(error.failure))
         return 'No rotation was queued. Try again and confirm your sign-in when asked.'
-      return 'This session is not authorised to rotate the recovery key. Only an Owner can request rotation.'
+      return 'This session is not authorised to rotate the recovery key. Only an Owner or Admin can request rotation.'
     }
     if (error.status === 409)
       return 'Key rotation was refused because the device or escrow state changed. Refresh MDM before retrying.'

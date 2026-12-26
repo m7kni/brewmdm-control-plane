@@ -749,7 +749,7 @@ function DevicePostureRead({
                   </Button>
                 </form>
               ) : (
-                <p>Only an Owner can grant or revoke an exception.</p>
+                <p>Only an Owner or Admin can grant or revoke an exception.</p>
               )}
             </Panel>
           ) : null}

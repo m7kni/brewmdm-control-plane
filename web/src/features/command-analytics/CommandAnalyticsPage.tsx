@@ -41,7 +41,8 @@ export function CommandAnalyticsPage() {
     () => agentDeviceSource(pickerClient, { status: 'active' }),
     [pickerClient],
   )
-  const { ownerAuthority, sessionIdentity, hasCapability } = useCapabilities()
+  const { administrativeAuthority, sessionIdentity, hasCapability } =
+    useCapabilities()
   const canExport = hasCapability('commands.read')
   const [deviceID, setDeviceID] = useState('')
   const [pickerOpen, setPickerOpen] = useState(false)
@@ -132,7 +133,7 @@ export function CommandAnalyticsPage() {
   useEffect(() => {
     const generation = { active: true, readID: 0, sessionIdentity }
     controlGeneration.current = generation
-    if (!ownerAuthority)
+    if (!administrativeAuthority)
       return () => {
         generation.active = false
       }
@@ -140,7 +141,7 @@ export function CommandAnalyticsPage() {
     return () => {
       generation.active = false
     }
-  }, [readControl, ownerAuthority, sessionIdentity])
+  }, [readControl, administrativeAuthority, sessionIdentity])
 
   function retryControl() {
     const generation = controlGeneration.current
@@ -299,7 +300,7 @@ export function CommandAnalyticsPage() {
       ) : (
         <FleetRollup fleet={fleet} names={deviceNames} search={searchTerm} />
       )}
-      {ownerAuthority ? (
+      {administrativeAuthority ? (
         <section
           className="ui-panel ui-panel--default"
           aria-labelledby="user-origin-control-heading"
@@ -376,7 +377,7 @@ export function CommandAnalyticsPage() {
         <p role="alert">{exportError}</p>
       ) : null}
       <ConfirmWithBlastRadius
-        open={confirmDisable && controlCurrent && ownerAuthority}
+        open={confirmDisable && controlCurrent && administrativeAuthority}
         title="Disable user-origin analytics"
         actionLabel="Disable and remove windows"
         object={{ kind: 'Fleet setting', name: 'User-origin analytics' }}

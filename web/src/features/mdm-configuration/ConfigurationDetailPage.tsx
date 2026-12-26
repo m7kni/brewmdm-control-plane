@@ -631,7 +631,6 @@ export function ConfigurationDetail({
   const isDeclaration = item.kind === 'declaration'
   const {
     hasCapability,
-    ownerAuthority,
     administrativeAuthority,
     deviceGroupScoped,
     sessionIdentity,
@@ -643,7 +642,7 @@ export function ConfigurationDetail({
     !deviceGroupScoped
   const editable =
     canEdit(item) &&
-    (item.class !== 'asset' || (ownerAuthority && canChange)) &&
+    (item.class !== 'asset' || (administrativeAuthority && canChange)) &&
     (canManageReserved || !carriesSoftware(item.type ?? ''))
   const archiveScope = useMemo(
     () => ({ identity: sessionIdentity, key: crypto.randomUUID() }),

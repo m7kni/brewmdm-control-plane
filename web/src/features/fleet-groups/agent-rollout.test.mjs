@@ -181,7 +181,7 @@ test('the rollout panel is on the group page and links to the installer setting'
     /homebrewInstallerSetting = 'mdm\.homebrewInstaller\.pin'/,
   )
   assert.match(panel, /<Link to=\{settingHref\(homebrewInstallerSetting\)\}>/)
-  assert.match(panel, /ownerAuthority \?/)
+  assert.match(panel, /administrativeAuthority \?/)
 })
 
 const enrolment = '33333333-3333-4333-8333-333333333333'
