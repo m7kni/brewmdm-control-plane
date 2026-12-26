@@ -746,10 +746,13 @@ test('delivery history keeps other profiles visible and names a withheld PPPC co
   assert.deepEqual(page.deliveryIds(), ['Privacy', 'Privacy upload'])
   const [ordinaryState, withheldState] = page.deliveryStates()
   assert.ok(!ordinaryState.includes(key))
+  assert.match(
+    withheldState,
+    new RegExp(`href="/devices/enrolments/${id}"[^>]*>Device</a>`, 'u'),
+  )
   for (const text of [
     'evaluation_withheld',
     key,
-    `href="/devices/enrolments/${id}">Device</a>`,
     first,
     'Assignment revision 2',
     second,
@@ -1032,7 +1035,10 @@ test('a device upload shows the outcome of its exact layer revision', async () =
     assert.match(blocked, /withheld by a layer conflict/i)
     for (const text of [key, 'Assignment revision 2', 'Assignment revision 1'])
       assert.ok(blocked.includes(text), `upload outcome includes ${text}`)
-    assert.ok(blocked.includes(`href="/devices/enrolments/${id}">Fixture</a>`))
+    assert.match(
+      blocked,
+      new RegExp(`href="/devices/enrolments/${id}"[^>]*>Fixture</a>`, 'u'),
+    )
     assert.doesNotMatch(blocked, /selected|installed/i)
 
     await refresh([
@@ -1056,9 +1062,11 @@ test('a device upload shows the outcome of its exact layer revision', async () =
     await setImmediate()
     const groupConflict = page.uploadOutcome()
     for (const group of groups)
-      assert.ok(
-        groupConflict.includes(
-          `href="/devices/groups/${group.id}">${group.name}</a>`,
+      assert.match(
+        groupConflict,
+        new RegExp(
+          `href="/devices/groups/${group.id}"[^>]*>${group.name}</a>`,
+          'u',
         ),
       )
     assert.match(groupConflict, /Group priority: 20/u)
