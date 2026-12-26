@@ -314,29 +314,37 @@ func LimitedAdministratorLosses() []UpgradeCapabilityLoss {
 	return losses
 }
 
-func describeAdminCapabilityLoss(cap authz.Capability) UpgradeCapabilityLoss {
-	switch cap {
+func describeAdminCapabilityLoss(capability authz.Capability) UpgradeCapabilityLoss {
+	loss := UpgradeCapabilityLoss{Capability: string(capability)}
+	switch capability {
 	case authz.AccessMutate:
-		return UpgradeCapabilityLoss{Capability: string(cap), AlreadyFleetWide: true, Note: "Access changes already required fleet-wide access."}
+		loss.AlreadyFleetWide = true
+		loss.Note = "Access changes already required fleet-wide access."
 	case authz.FleetConfigApply:
-		return UpgradeCapabilityLoss{Capability: string(cap), AlreadyFleetWide: true, Note: "Fleet configuration apply already required fleet-wide access."}
+		loss.AlreadyFleetWide = true
+		loss.Note = "Fleet configuration apply already required fleet-wide access."
 	case authz.FleetConfigExport:
-		return UpgradeCapabilityLoss{Capability: string(cap), AlreadyFleetWide: true, Note: "Fleet configuration export already required fleet-wide access."}
+		loss.AlreadyFleetWide = true
+		loss.Note = "Fleet configuration export already required fleet-wide access."
 	case authz.FleetConfigPlan:
-		return UpgradeCapabilityLoss{Capability: string(cap), AlreadyFleetWide: true, Note: "Fleet configuration planning already required fleet-wide access."}
+		loss.AlreadyFleetWide = true
+		loss.Note = "Fleet configuration planning already required fleet-wide access."
 	case authz.GovernanceMutate:
-		return UpgradeCapabilityLoss{Capability: string(cap), AlreadyFleetWide: true, Note: "Governance changes already required fleet-wide access."}
+		loss.AlreadyFleetWide = true
+		loss.Note = "Governance changes already required fleet-wide access."
 	case authz.MDMEnrolmentLinksManage:
-		return UpgradeCapabilityLoss{Capability: string(cap), AlreadyFleetWide: true, Note: "Enrolment link management already required fleet-wide access."}
+		loss.AlreadyFleetWide = true
+		loss.Note = "Enrolment link management already required fleet-wide access."
 	case authz.MDMRemoteOperations:
-		return UpgradeCapabilityLoss{Capability: string(cap), AlreadyFleetWide: false, Note: "Drops scoped remote MDM operations on assigned devices."}
+		loss.Note = "Drops scoped remote MDM operations on assigned devices."
 	case authz.ScriptsManage:
-		return UpgradeCapabilityLoss{Capability: string(cap), AlreadyFleetWide: false, Note: "Drops script authoring, approval and management, which requires fleet-wide access."}
+		loss.Note = "Drops script authoring, approval and management, which requires fleet-wide access."
 	case authz.SoftwareManage:
-		return UpgradeCapabilityLoss{Capability: string(cap), AlreadyFleetWide: false, Note: "Drops software catalogue, Homebrew tap and application management, which requires fleet-wide access."}
+		loss.Note = "Drops software catalogue, Homebrew tap and application management, which requires fleet-wide access."
 	default:
-		return UpgradeCapabilityLoss{Capability: string(cap), AlreadyFleetWide: false, Note: "Dropped compared to pre-upgrade Admin."}
+		loss.Note = "Dropped compared to pre-upgrade Admin."
 	}
+	return loss
 }
 
 func adminLossesAgainst(held []authz.Capability) []string {
@@ -521,7 +529,7 @@ func (service *Service) ReplaceLimitedAdmin(ctx context.Context, session auth.Se
 			return ErrUpgradePlanConflict
 		}
 		var scoped bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM user_device_group_scopes WHERE user_id=$1)`, subjectID).Scan(&scoped); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT limited FROM public.access_before WHERE user_id=$1`, subjectID).Scan(&scoped); err != nil {
 			return ErrUnavailable
 		}
 		if !scoped {
@@ -549,8 +557,7 @@ func (service *Service) ReplaceLimitedAdmin(ctx context.Context, session auth.Se
 			}
 			return ErrUnavailable
 		}
-		// Keep user_device_group_scopes and user_device_group_scope_groups
-		// untouched so every assigned group (including an empty set) survives.
+		// Change only the role, preserving the scope even when its group set is empty.
 		if err := service.applyLocalCustomRoleTx(ctx, tx, actorID, subjectID, currentRole, ensured.Version.ID, agent, now); err != nil {
 			if errors.Is(err, ErrConflict) {
 				return ErrUpgradePlanConflict
@@ -898,14 +905,7 @@ func readUpgradePlanTx(ctx context.Context, tx pgx.Tx) (UpgradePlanView, upgrade
 	personRows.Close()
 
 	// 7. Read dormant limits: stored scope rows on Owners or roleless users.
-	dormantRows, err := tx.Query(ctx, `SELECT u.id, u.display_name,
-			(SELECT si.user_name FROM public.scim_identities si WHERE si.user_id = u.id ORDER BY si.active DESC, si.id LIMIT 1),
-			u.state, u.role IS NOT NULL,
-			ARRAY(SELECT g.group_id FROM public.user_device_group_scope_groups g WHERE g.user_id = u.id ORDER BY g.group_id)
-		FROM public.user_device_group_scopes sc
-		JOIN public.users u ON u.id = sc.user_id
-		WHERE u.role IS NULL OR u.role = $1
-		ORDER BY u.id`, authz.Owner)
+	dormantRows, err := queryDormantDeviceScopes(ctx, tx)
 	if err != nil {
 		return UpgradePlanView{}, upgradePlanRawState{}, ErrUnavailable
 	}
@@ -1470,7 +1470,7 @@ func validSHA256Hex(value string) bool {
 	}
 	for i := 0; i < len(value); i++ {
 		c := value[i]
-		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
 			return false
 		}
 	}

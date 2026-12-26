@@ -184,6 +184,19 @@ func deviceScopeGroups(groupIDs []string) ([]uuid.UUID, error) {
 	return groups, nil
 }
 
+// queryDormantDeviceScopes lists stored limits that access_before deliberately
+// omits. These rows are for upgrade review, never for granting access.
+func queryDormantDeviceScopes(ctx context.Context, tx pgx.Tx) (pgx.Rows, error) {
+	return tx.Query(ctx, `SELECT u.id, u.display_name,
+			(SELECT si.user_name FROM public.scim_identities si WHERE si.user_id = u.id ORDER BY si.active DESC, si.id LIMIT 1),
+			u.state, u.role IS NOT NULL,
+			ARRAY(SELECT g.group_id FROM public.user_device_group_scope_groups g WHERE g.user_id = u.id ORDER BY g.group_id)
+		FROM public.user_device_group_scopes sc
+		JOIN public.users u ON u.id = sc.user_id
+		WHERE u.role IS NULL OR u.role = $1
+		ORDER BY u.id`, authz.Owner)
+}
+
 // readDeviceScope returns the stored scope: nil when fleet-wide, otherwise the
 // sorted groups (empty once every scope group has been deleted).
 func readDeviceScope(ctx context.Context, tx pgx.Tx, subjectID uuid.UUID) ([]uuid.UUID, error) {

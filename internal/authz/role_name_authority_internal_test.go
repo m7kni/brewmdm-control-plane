@@ -201,6 +201,7 @@ var roleNameAllowlist = []roleNameSite{
 
 	// Go, keyed by enclosing function.
 	{"internal/access/custom_role_change.go", "Service.changeToCustomRole", 1, reasonInvariant},
+	{"internal/access/device_scope.go", "queryDormantDeviceScopes", 1, "release A upgrade review identifies stored limits that do not apply to Owners (#85)"},
 	{"internal/access/device_scope.go", "Service.SetDeviceGroupScope", 1, "an Owner is always fleet-wide: a device-group scope never applies to one (#2927)"},
 	{"internal/access/email_preassignment.go", "canChangeRoleWhileEmailPending", 1, reasonPreassignCeiling},
 	{"internal/access/lifecycle_policy.go", "ReadLifecyclePolicy", 5, reasonInvariant + "; the role list is the lifecycle option vocabulary"},
@@ -211,7 +212,7 @@ var roleNameAllowlist = []roleNameSite{
 	{"internal/access/service.go", "authorized", 6, reasonLifecycleS6},
 	{"internal/access/upgrade_plan.go", "Service.ReplaceLimitedAdmin", 1, "release A upgrade replacement applies only to a limited Admin (#85); authority is checked by RequireFreshOIDCOwnerSession/RequireAgentOwnerGrant"},
 	{"internal/access/upgrade_plan.go", "buildRoleAlternatives", 4, reasonProjection + " (Operator and Auditor replacement loss comparisons, #85)"},
-	{"internal/access/upgrade_plan.go", "readUpgradePlanTx", 2, "release A upgrade plan reports dormant Owner scopes and unresolved limited Admins (#85); read authority is RequireOIDCOwnerSessionRead/RequireAgentOwnerGrant"},
+	{"internal/access/upgrade_plan.go", "readUpgradePlanTx", 1, "release A upgrade plan reports unresolved limited Admins (#85); read authority is RequireOIDCOwnerSessionRead/RequireAgentOwnerGrant"},
 	{"internal/accessread/service.go", "roleCapabilitySets", 4, reasonProjection},
 	{"internal/auth/fresh_authority.go", "requireOIDCOwnerSession", 1, "structural Owner under OIDC session authority (#1668), the replacement of the native Owner check"},
 	{"internal/auth/owner_invariant.go", "CountActiveOwners", 1, reasonInvariant},
