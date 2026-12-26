@@ -104,7 +104,7 @@ func (service *Service) SetFileVaultRotationSchedule(ctx context.Context, sessio
 
 func requireFreshFileVaultOwnerTx(ctx context.Context, tx pgx.Tx, owner, session uuid.UUID) error {
 	if session == uuid.Nil {
-		err := auth.RequireAgentOperation(ctx, tx, owner, authz.OperationsCreate, false)
+		err := auth.RequireAgentOwnerOperation(ctx, tx, owner, authz.OperationsCreate, false)
 		if errors.Is(err, auth.ErrSessionUnavailable) {
 			return ErrForbidden
 		}

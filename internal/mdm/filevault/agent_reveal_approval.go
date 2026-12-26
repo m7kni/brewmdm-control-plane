@@ -350,6 +350,9 @@ func (s *RevealService) redeemAgentApproval(run *revealRun, session auth.Session
 	if err = auth.RequireAgentDeviceSecrets(run.ctx, tx, session, RevealCapability, true); err != nil {
 		return RevealedKey{}, err
 	}
+	if err = auth.RequireAgentOwnerGrant(run.ctx, tx, session, RevealCapability, true); err != nil {
+		return RevealedKey{}, err
+	}
 	if err = requireOrdinaryApprovalIssuer(run, tx, actor); err != nil {
 		return RevealedKey{}, err
 	}

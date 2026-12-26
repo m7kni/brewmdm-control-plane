@@ -92,7 +92,7 @@ func enrolmentFileVaultReveal(ctx context.Context, tx pgx.Tx, session auth.Sessi
 	locator := &EnrolmentFileVaultReveal{DeviceChannelID: channel}
 	canApproveAgentReveal := false
 	for _, assignment := range principal.Assignments {
-		if assignment.ID != uuid.Nil && authz.CanIssueAgentGrant(assignment.Role) && assignment.Capabilities.Has(authz.DeviceSecretsReveal) {
+		if assignment.ID != uuid.Nil && authz.IsStructuralOwner(assignment.Role) && assignment.Capabilities.Has(authz.DeviceSecretsReveal) {
 			canApproveAgentReveal = true
 			break
 		}

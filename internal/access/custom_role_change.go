@@ -16,8 +16,8 @@ import (
 
 const changeToCustomRoleAction Action = "change-custom-role"
 
-// ChangeToCustomRole lets an elevated Owner or Admin (or an Owner's agent
-// credential) give an existing, locally managed person a live custom role
+// ChangeToCustomRole lets an elevated Owner or Admin (or an Owner's or Admin's
+// agent credential) give an existing, locally managed person a live custom role
 // within the actor's own grants, as preassignment does for a new one. Admins
 // keep their subject ceiling (never Owner, Admin, or self). The directory keeps
 // managing the people it provisions, so a directory-managed person is refused.
@@ -124,9 +124,10 @@ func (service *Service) changeToCustomRole(ctx context.Context, tx pgx.Tx, sessi
 	if result.RowsAffected() != 1 {
 		return ErrConflict
 	}
-	// A custom role's minted tokens are not yet re-gated scope by scope, so
-	// the change ends every token the person minted under their old role.
-	if err := apitoken.RevokeMintedTokensInTx(ctx, tx, actorID, subjectID, "", now); err != nil {
+	// Re-evaluate minted tokens under the issuer lock against the remaining
+	// custom-role assignment and device-group scope: retain read tokens whose
+	// capability and fleet-wide coverage remain complete, and revoke the rest.
+	if err := apitoken.RevokeDisallowedMintedTokensInTx(ctx, tx, actorID, subjectID, now); err != nil {
 		return ErrUnavailable
 	}
 	entry, err := audit.NewUserRoleChanged(actorID.String(), subjectID.String())

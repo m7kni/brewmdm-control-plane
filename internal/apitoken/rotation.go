@@ -23,8 +23,8 @@ type Rotation struct {
 
 // Rotate replaces one active token without changing its issuer, name or scopes.
 // The issuer must still pass the live mint gates for those exact scopes. An
-// agent credential rotates its Owner's tokens too: the replacement cannot expire
-// after that credential, so rotating itself never extends its life.
+// agent credential rotates its issuer's tokens too: the replacement cannot
+// expire after that credential, so rotating itself never extends its life.
 func (service *Service) Rotate(ctx context.Context, session auth.Session, tokenID string) (Rotation, error) {
 	if service == nil || service.pool == nil {
 		return Rotation{}, ErrUnavailable

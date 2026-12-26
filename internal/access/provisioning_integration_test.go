@@ -321,11 +321,26 @@ func TestPreassignByAnOwnersAgentCredentialIsLinkedToTheUse(t *testing.T) {
 		}
 	}
 
-	users := f.count(`SELECT count(*) FROM users`)
+	// Issue #89 (docs/design/roles-and-scoped-access/design.md step 07): an
+	// active Admin's agent credential may preassign within Admin's ceiling,
+	// cannot grant Owner or Admin, and an Operator cannot back a credential.
 	admin := seedLifecycleSession(f.ctx, t, f.h, authz.Admin)
+	adminAllowedCtx, adminAllowedGrant := f.agentUse(admin.UserID)
+	if got, err := f.service.Preassign(adminAllowedCtx, adminAllowedGrant, PreassignRequest{Subject: "admin-agent-custom", CustomRoleID: roleID}); err != nil || !got.Created {
+		t.Fatalf("Admin agent Preassign custom role = %+v, %v; want created", got, err)
+	}
+	users := f.count(`SELECT count(*) FROM users`)
 	adminCtx, adminGrant := f.agentUse(admin.UserID)
-	if _, err := f.service.Preassign(adminCtx, adminGrant, PreassignRequest{Subject: "admin-agent", CustomRoleID: roleID}); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("credential issued by an Admin = %v, want forbidden", err)
+	if _, err := f.service.Preassign(adminCtx, adminGrant, PreassignRequest{Subject: "admin-agent-owner", Role: authz.Owner}); !errors.Is(err, ErrInvalidInput) {
+		t.Fatalf("Admin agent granting Owner = %v, want invalid input", err)
+	}
+	if _, err := f.service.Preassign(adminCtx, adminGrant, PreassignRequest{Subject: "admin-agent-admin", Role: authz.Admin}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("Admin agent granting Admin = %v, want forbidden", err)
+	}
+	operator := seedLifecycleSession(f.ctx, t, f.h, authz.Operator)
+	operatorCtx, operatorGrant := f.agentUse(operator.UserID)
+	if _, err := f.service.Preassign(operatorCtx, operatorGrant, PreassignRequest{Subject: "operator-agent", CustomRoleID: roleID}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("credential issued by an Operator = %v, want forbidden", err)
 	}
 	revokedCtx, revoked := f.agentUse(f.owner.UserID)
 	if _, err := f.h.ApplicationPool().Exec(f.ctx, `UPDATE api_tokens SET revoked_at=clock_timestamp(), revoked_by_user_id=created_by_user_id WHERE id=$1`, revoked.AgentGrant.TokenID); err != nil {
@@ -473,21 +488,46 @@ WHERE d.use_event_id=$1 AND e.actor_user_id=$2 AND e.subject_id=$3 AND e.actor_d
 		t.Fatalf("agent Mutate(Remove) = %v", err)
 	}
 
-	// Admin-issued, expired, or revoked credentials are refused.
+	// Issue #89 (07-credential-lifecycle.md): an Admin's agent credential
+	// follows the Admin's own ceiling (may manage Operator/Auditor, never
+	// Owner or another Admin); Operator credentials are refused everywhere.
 	admin := seedLifecycleSession(f.ctx, t, f.h, authz.Admin)
 	adminCtx, adminGrant := f.agentUse(admin.UserID)
+	otherAdmin := seedLifecycleSession(f.ctx, t, f.h, authz.Admin)
 	other, err := f.preassign(f.owner, "agent-other", authz.Operator, "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.service.Mutate(adminCtx, adminGrant, other.UserID, ChangeRole, authz.Auditor); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("Admin agent Mutate = %v, want forbidden", err)
+	if err := f.service.Mutate(adminCtx, adminGrant, other.UserID, ChangeRole, authz.Owner); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("Admin agent granting Owner = %v, want forbidden", err)
 	}
-	if err := f.service.ChangeToCustomRole(adminCtx, adminGrant, other.UserID, roleID); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("Admin agent ChangeToCustomRole = %v, want forbidden", err)
+	if err := f.service.Mutate(adminCtx, adminGrant, f.owner.UserID, ChangeRole, authz.Admin); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("Admin agent demoting Owner = %v, want forbidden", err)
 	}
-	if err := f.service.SetDeviceGroupScope(adminCtx, adminGrant, other.UserID, []string{groupID}); !errors.Is(err, ErrForbidden) {
-		t.Fatalf("Admin agent SetDeviceGroupScope = %v, want forbidden", err)
+	if err := f.service.Mutate(adminCtx, adminGrant, otherAdmin.UserID, Disable, ""); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("Admin agent disabling Admin = %v, want forbidden", err)
+	}
+	if err := f.service.Mutate(adminCtx, adminGrant, other.UserID, ChangeRole, authz.Auditor); err != nil {
+		t.Fatalf("Admin agent Mutate(Operator -> Auditor) = %v, want nil", err)
+	}
+	adminCtx, adminGrant = f.agentUse(admin.UserID)
+	if err := f.service.ChangeToCustomRole(adminCtx, adminGrant, other.UserID, roleID); err != nil {
+		t.Fatalf("Admin agent ChangeToCustomRole = %v, want nil", err)
+	}
+	adminCtx, adminGrant = f.agentUse(admin.UserID)
+	if err := f.service.SetDeviceGroupScope(adminCtx, adminGrant, other.UserID, []string{groupID}); err != nil {
+		t.Fatalf("Admin agent SetDeviceGroupScope = %v, want nil", err)
+	}
+	operator := seedLifecycleSession(f.ctx, t, f.h, authz.Operator)
+	opCtx, opGrant := f.agentUse(operator.UserID)
+	if err := f.service.Mutate(opCtx, opGrant, other.UserID, ChangeRole, authz.Auditor); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("Operator agent Mutate = %v, want forbidden", err)
+	}
+	if err := f.service.ChangeToCustomRole(opCtx, opGrant, other.UserID, roleID); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("Operator agent ChangeToCustomRole = %v, want forbidden", err)
+	}
+	if err := f.service.SetDeviceGroupScope(opCtx, opGrant, other.UserID, []string{groupID}); !errors.Is(err, ErrForbidden) {
+		t.Fatalf("Operator agent SetDeviceGroupScope = %v, want forbidden", err)
 	}
 }
 

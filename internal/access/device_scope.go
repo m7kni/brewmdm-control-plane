@@ -128,7 +128,7 @@ func (service *Service) SetDeviceGroupScope(ctx context.Context, session auth.Se
 			if err := secrettarget.PublishAccessChange(ctx, tx); err != nil {
 				return ErrUnavailable
 			}
-			if err := apitoken.RevokeMintedTokensInTx(ctx, tx, actorID, subjectID, "", now); err != nil {
+			if err := apitoken.RevokeDisallowedMintedTokensInTx(ctx, tx, actorID, subjectID, now); err != nil {
 				return ErrUnavailable
 			}
 		}

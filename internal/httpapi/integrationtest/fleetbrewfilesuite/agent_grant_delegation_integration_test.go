@@ -615,8 +615,9 @@ WHERE u.operation='use' AND u.actor_token_id=$1 AND u.actor_user_id=$2 AND u.req
 		t.Fatal("a revoked grant deleted the window")
 	}
 
-	// Disabling the issuing Owner or removing the Owner role ends the grant.
-	for _, loss := range []string{"UPDATE users SET state='disabled' WHERE id=$1", "UPDATE users SET role='admin' WHERE id=$1"} {
+	// Disabling the issuer or losing both Owner and Admin roles ends the grant
+	// (issue #89, 07-credential-lifecycle.md).
+	for _, loss := range []string{"UPDATE users SET state='disabled' WHERE id=$1", "UPDATE users SET role='operator' WHERE id=$1"} {
 		issuer := seedAPITokenBrowserSession(ctx, t, h, authz.Owner)
 		lost := mint(issuer, apitoken.AgentOperations)
 		if _, err := h.MigrationPool().Exec(ctx, loss, issuer.UserID); err != nil {

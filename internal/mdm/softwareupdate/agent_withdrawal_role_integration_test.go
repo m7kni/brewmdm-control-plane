@@ -71,8 +71,9 @@ func TestDelegatedMajorWithdrawalRequiresTheIssuersAcknowledgingRole(t *testing.
 			if !errors.Is(err, test.want) || (err == nil) == now.IsZero() {
 				t.Fatalf("delegated withdrawal issued by a %s = %v, %v; want %v", test.role, now, err, test.want)
 			}
-			// An Owner's grant is the only one admitted today.
-			if _, err := requireAgentWithdrawal(t.Context(), tx, session, uuid.MustParse(session.UserID)); (err == nil) != (test.role == "owner") {
+			// Issue #89 (07-credential-lifecycle.md): Owners and Admins may
+			// issue and back agent credentials; Operators may not.
+			if _, err := requireAgentWithdrawal(t.Context(), tx, session, uuid.MustParse(session.UserID)); (err == nil) != (test.role == "owner" || test.role == "admin") {
 				t.Fatalf("delegated withdrawal by a live %s issuer = %v", test.role, err)
 			}
 		})

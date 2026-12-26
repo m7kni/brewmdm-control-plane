@@ -125,7 +125,10 @@ func TestRunNowEndsWithItsRequestersRight(t *testing.T) {
 		// An Admin's own approval ends with their right to approve.
 		{"may no longer approve", unapproved, func() scriptCaller { return f.people.person(authz.Admin) }, func(t *testing.T, who scriptCaller) { f.role(t, who, authz.Operator) }},
 		{"credential revoked", f.script, func() scriptCaller { return f.people.agentOf(f.people.person(authz.Owner)) }, f.revoke},
-		{"credential's Owner demoted", f.script, func() scriptCaller { return f.people.agentOf(f.people.person(authz.Owner)) }, func(t *testing.T, who scriptCaller) { f.role(t, who, authz.Admin) }},
+		// Issue #89 (07-credential-lifecycle.md): Owner -> Admin keeps the
+		// agent credential with Admin's script rights; losing both Owner and
+		// Admin ends the credential and its queued runs.
+		{"credential's issuer demoted below Admin", f.script, func() scriptCaller { return f.people.agentOf(f.people.person(authz.Owner)) }, func(t *testing.T, who scriptCaller) { f.role(t, who, authz.Operator) }},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			mac, late, who := f.newMac(t), f.newMac(t), test.who()
