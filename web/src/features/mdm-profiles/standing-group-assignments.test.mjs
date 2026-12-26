@@ -32,7 +32,7 @@ test(
       const page = await browser.newPage({ serviceWorkers: 'block' })
       const origin = server.resolvedUrls.local[0]
       const retracts = []
-      let memberReads = 0
+      let failMemberRead = true
       let upgraded = false
       await page.addInitScript(() => {
         document.cookie = '__Host-brewmdm-csrf=fixture-csrf; Path=/; Secure'
@@ -107,7 +107,7 @@ test(
             })
           }
           case `/api/v1/mdm/layer-assignments/${id(1)}/members`:
-            return ++memberReads === 1
+            return failMemberRead
               ? route.fulfill({ status: 503 })
               : route.fulfill({
                   json: {
@@ -157,10 +157,12 @@ test(
       ).toHaveAttribute('href', `/devices/groups/${id(11)}`)
       await engineering.getByRole('button', { name: /View delivery/u }).click()
       const delivery = page.getByRole('dialog', { name: /Group delivery/u })
-      await delivery
+      const retry = delivery
         .getByRole('alert')
         .getByRole('button', { name: 'Try again' })
-        .click()
+      await expect(retry).toBeVisible()
+      failMemberRead = false
+      await retry.click()
       await expect(
         delivery.getByRole('link', { name: 'Fixture Mac' }),
       ).toHaveAttribute('href', `/devices/enrolments/${id(21)}`)

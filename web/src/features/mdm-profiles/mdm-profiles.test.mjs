@@ -749,8 +749,11 @@ test('delivery history keeps other profiles visible and names a withheld PPPC co
   for (const text of [
     'evaluation_withheld',
     key,
-    `${first} (revision 2)`,
-    `${second} (revision 1)`,
+    `href="/devices/enrolments/${id}">Device</a>`,
+    first,
+    'Assignment revision 2',
+    second,
+    'Assignment revision 1',
   ])
     assert.ok(withheldState.includes(text), `withheld readback shows ${text}`)
 
