@@ -45,7 +45,6 @@ export function SaveProfileForMyGroups({
   const [selectedGroups, setSelectedGroups] = useState<readonly string[]>([])
   const [name, setName] = useState(`${displayName(item)} (copy)`)
   const [settingsText, setSettingsText] = useState('{}')
-  const [reinstall, setReinstall] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
 
@@ -104,7 +103,8 @@ export function SaveProfileForMyGroups({
             payloadType,
             payload: parsedPayload,
           },
-          reinstall,
+          // The field is required, but a new identifier needs no reinstall request.
+          reinstall: false,
           groupIds: selectedGroups,
           copy: true,
         },
@@ -135,7 +135,6 @@ export function SaveProfileForMyGroups({
           setName(`${displayName(item)} (copy)`)
           setSettingsText('{}')
           setSelectedGroups([])
-          setReinstall(false)
           setOpen(true)
         }}
       >
@@ -145,7 +144,7 @@ export function SaveProfileForMyGroups({
         <CreateDialog
           open
           title="Save as a new item for my groups"
-          description="Create a separate profile with a new identifier assigned only to your selected static groups. The original profile and its assignments stay unchanged."
+          description="Create a separate profile with a new identifier. It will be installed as a new profile on eligible devices in your selected static groups. The original profile and its assignments stay unchanged."
           submitLabel="Save as a new item for my groups"
           submitDisabled={
             busy ||
@@ -225,18 +224,6 @@ export function SaveProfileForMyGroups({
               ))
             )}
           </fieldset>
-          <label className="flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={reinstall}
-              disabled={busy}
-              onChange={(event) => {
-                resetKey()
-                setReinstall(event.target.checked)
-              }}
-            />
-            <span>Reinstall on devices that already have this profile</span>
-          </label>
         </CreateDialog>
       ) : null}
     </>
