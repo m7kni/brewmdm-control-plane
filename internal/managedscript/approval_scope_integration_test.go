@@ -316,6 +316,17 @@ func (f *approvalScopeFixture) deliveryAudits(requestID string) []deliveryDecisi
 	return out
 }
 
+func (f *approvalScopeFixture) wantRequesterEnded(requestID string) {
+	f.t.Helper()
+	var closedReason string
+	if err := f.harness.ApplicationPool().QueryRow(f.ctx, `SELECT COALESCE(closed_reason,'') FROM managed_script_run_requests WHERE id=$1 AND completed_at IS NOT NULL`, requestID).Scan(&closedReason); err != nil {
+		f.t.Fatalf("read closed request %s: %v", requestID, err)
+	}
+	if closedReason != "requester-ended" {
+		f.t.Fatalf("request %s closed_reason = %q, want requester-ended", requestID, closedReason)
+	}
+}
+
 func entryIDs(payload protocol.ScriptWorkPayloadV1) []string {
 	ids := make([]string, 0, len(payload.Entries))
 	for _, e := range payload.Entries {
@@ -451,8 +462,8 @@ func TestManagedScriptApprovalScopeDeliveryAuditAndRecheck(t *testing.T) {
 	// Cached document fetch (within 1-minute signing window) still serves reqAID
 	// and audits the replacement live approval basis.
 	cachedPayload := f.fetchWork(officeToken)
-	if !slices.Contains(entryIDs(cachedPayload), reqAID) {
-		t.Fatalf("cached fetch dropped %s after replacement approval: %+v", reqAID, cachedPayload.Entries)
+	if cachedPayload.IssuedAt != officePayload.IssuedAt || !slices.Equal(entryIDs(cachedPayload), []string{reqAID}) {
+		t.Fatalf("replacement approval must keep %s in the same cached document: %+v", reqAID, cachedPayload.Entries)
 	}
 	audits = f.deliveryAudits(reqAID)
 	if !slices.ContainsFunc(audits, func(a deliveryDecisionAudit) bool {
@@ -476,16 +487,10 @@ func TestManagedScriptApprovalScopeDeliveryAuditAndRecheck(t *testing.T) {
 		t.Fatalf("demote officeOpA: %v", err)
 	}
 	cachedAfterDemotion := f.fetchWork(officeToken)
-	if !slices.Contains(entryIDs(cachedAfterDemotion), reqAID) {
-		t.Fatalf("surviving officeOpB should keep %s active on cached fetch: %+v", reqAID, cachedAfterDemotion.Entries)
+	if cachedAfterDemotion.IssuedAt != officePayload.IssuedAt || !slices.Equal(entryIDs(cachedAfterDemotion), []string{reqAID}) {
+		t.Fatalf("surviving officeOpB should keep exactly %s in the same cached document: %+v", reqAID, cachedAfterDemotion.Entries)
 	}
-	var closedReasonA string
-	if err := f.harness.ApplicationPool().QueryRow(f.ctx, `SELECT COALESCE(closed_reason,'') FROM managed_script_run_requests WHERE id=$1`, reqAID).Scan(&closedReasonA); err != nil {
-		t.Fatalf("read reqA closed_reason: %v", err)
-	}
-	if closedReasonA != "requester-ended" {
-		t.Fatalf("demoted officeOpA closed_reason = %q, want requester-ended", closedReasonA)
-	}
+	f.wantRequesterEnded(reqAID)
 	bAudits := f.deliveryAudits(reqBRowID)
 	if len(bAudits) != 2 || bAudits[1].Actor != officeOpB.UserID || bAudits[1].Approval != labApproval2 || bAudits[1].Reason != "allowed" {
 		t.Fatalf("expected queue and surviving officeOpB delivery audits for %s, got %+v", reqBRowID, bAudits)
@@ -501,22 +506,18 @@ func TestManagedScriptApprovalScopeDeliveryAuditAndRecheck(t *testing.T) {
 	if slices.Contains(entryIDs(withdrawnPayload), reqAID) {
 		t.Fatalf("cached fetch must withdraw %s once last requester loses role: %+v", reqAID, withdrawnPayload.Entries)
 	}
-	var issuedEntry protocol.ScriptWorkEntryV1
-	for _, e := range cachedAfterDemotion.Entries {
-		if e.EntryID == reqAID {
-			issuedEntry = e
-			break
-		}
-	}
-	receipt := f.recordRun(officeToken, cachedAfterDemotion, issuedEntry, 0, "ran before withdrawal")
+	f.wantRequesterEnded(reqBRowID)
+	receipt := f.recordRun(officeToken, cachedAfterDemotion, cachedAfterDemotion.Entries[0], 0, "ran before withdrawal")
 	if receipt.Status != scriptwork.StatusRecorded {
 		t.Fatalf("late receipt status = %q, want recorded", receipt.Status)
 	}
-	if _, err := f.scripts.List(f.ctx, officeOpB); !errors.Is(err, managedscript.ErrForbidden) {
-		t.Fatalf("former requester List after late receipt = %v, want ErrForbidden", err)
-	}
-	if _, err := f.scripts.RunNow(f.ctx, officeOpB, script.ID, []string{officeMac.String()}, 1); !errors.Is(err, managedscript.ErrForbidden) {
-		t.Fatalf("former requester RunNow after late receipt = %v, want ErrForbidden", err)
+	for _, former := range []auth.Session{officeOpA, officeOpB} {
+		if _, err := f.scripts.List(f.ctx, former); !errors.Is(err, managedscript.ErrForbidden) {
+			t.Fatalf("former requester %s List after late receipt = %v, want ErrForbidden", former.UserID, err)
+		}
+		if _, err := f.scripts.RunNow(f.ctx, former, script.ID, []string{officeMac.String()}, 1); !errors.Is(err, managedscript.ErrForbidden) {
+			t.Fatalf("former requester %s RunNow after late receipt = %v, want ErrForbidden", former.UserID, err)
+		}
 	}
 
 	// AC3: Cached document recheck on group move out of reach ends request with scope-ended.
