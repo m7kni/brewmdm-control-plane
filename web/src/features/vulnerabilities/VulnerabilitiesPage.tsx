@@ -123,6 +123,7 @@ function exploitedText(item: PackageFinding): string {
 export function VulnerabilitiesPage() {
   const { hasCapability, deviceGroupScoped } = useCapabilities()
   const canReadFleet = hasCapability('fleet.read')
+  const canOpenPackage = canReadFleet && !deviceGroupScoped
   const canAcceptRisk = hasCapability('identity.manage') && !deviceGroupScoped
   const assessment = useConsoleQuery<VulnerabilityAssessment>({
     key: deviceGroupScoped ? 'vulnerabilities:scoped' : 'vulnerabilities',
@@ -396,6 +397,7 @@ export function VulnerabilitiesPage() {
               groups={groups}
               filtered={isFiltered(filters)}
               canReadFleet={canReadFleet}
+              canOpenPackage={canOpenPackage}
               onClearFilters={clearFilters}
               sort={packageSort}
               onSortChange={setPackageSort}
@@ -407,6 +409,7 @@ export function VulnerabilitiesPage() {
               draft={transitionDraft}
               search={transitionSearch}
               canReadFleet={canReadFleet}
+              canOpenPackage={canOpenPackage}
               onDraft={setTransitionDraft}
               onState={(next) =>
                 change({ changes: next === 'resolved' ? next : '' })
@@ -527,6 +530,7 @@ function AssessmentPanels({
   groups,
   filtered,
   canReadFleet,
+  canOpenPackage,
   onClearFilters,
   sort,
   onSortChange,
@@ -536,6 +540,7 @@ function AssessmentPanels({
   readonly groups: readonly VulnerabilityPackageGroup[]
   readonly filtered: boolean
   readonly canReadFleet: boolean
+  readonly canOpenPackage: boolean
   readonly onClearFilters: () => void
   readonly sort: TableSort<PackageSortKey>
   readonly onSortChange: (sort: TableSort<PackageSortKey>) => void
@@ -556,6 +561,7 @@ function AssessmentPanels({
           groups={groups}
           filtered={filtered}
           canReadFleet={canReadFleet}
+          canOpenPackage={canOpenPackage}
           onClearFilters={onClearFilters}
           sort={sort}
           onSortChange={onSortChange}
@@ -747,6 +753,7 @@ export function RetainedFindings({
   groups,
   filtered,
   canReadFleet,
+  canOpenPackage,
   onClearFilters,
   sort,
   onSortChange,
@@ -758,6 +765,7 @@ export function RetainedFindings({
   readonly groups: readonly VulnerabilityPackageGroup[]
   readonly filtered: boolean
   readonly canReadFleet: boolean
+  readonly canOpenPackage: boolean
   readonly onClearFilters: () => void
   readonly sort: TableSort<PackageSortKey>
   readonly onSortChange: (sort: TableSort<PackageSortKey>) => void
@@ -902,6 +910,7 @@ export function RetainedFindings({
             group={selectedGroup}
             filtered={filtered}
             canReadFleet={canReadFleet}
+            canOpenPackage={canOpenPackage}
             refresh={refresh}
             onRiskSaved={onRiskSaved}
           />
@@ -916,12 +925,14 @@ export function PackageFindingEvidence({
   group,
   filtered,
   canReadFleet,
+  canOpenPackage,
   refresh,
   onRiskSaved,
 }: {
   readonly group: VulnerabilityPackageGroup
   readonly filtered: boolean
   readonly canReadFleet: boolean
+  readonly canOpenPackage: boolean
   readonly refresh: NonNullable<VulnerabilityOverview['refresh']>
   readonly onRiskSaved?: (() => void) | undefined
 }) {
@@ -1032,9 +1043,11 @@ export function PackageFindingEvidence({
             affected {group.affectedDevices === 1 ? 'device' : 'devices'} in
             Fleet
           </Link>
-          <Link to={packageRecordPath(group.kind, group.identity)}>
-            Open package
-          </Link>
+          {canOpenPackage ? (
+            <Link to={packageRecordPath(group.kind, group.identity)}>
+              Open package
+            </Link>
+          ) : null}
         </div>
       ) : null}
       {group.assessmentIncomplete ? (
@@ -1119,6 +1132,7 @@ function FindingChangesPanel({
   draft,
   search,
   canReadFleet,
+  canOpenPackage,
   onDraft,
   onState,
   onSubmit,
@@ -1132,6 +1146,7 @@ function FindingChangesPanel({
   readonly draft: string
   readonly search: string
   readonly canReadFleet: boolean
+  readonly canOpenPackage: boolean
   readonly onDraft: (value: string) => void
   readonly onState: (state: FindingTransitionState) => void
   readonly onSubmit: (event: FormEvent) => void
@@ -1150,7 +1165,7 @@ function FindingChangesPanel({
       key: 'identity',
       header: 'Package',
       render: (item) =>
-        canReadFleet ? (
+        canOpenPackage ? (
           <Link to={packageRecordPath(item.kind, item.identity)}>
             <span className="ui-machine-value">{item.identity}</span>
           </Link>
