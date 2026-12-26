@@ -22,6 +22,7 @@ type readScope struct {
 	op         auth.Operation
 	qualified  []uuid.UUID
 	restricted bool
+	selected   uuid.NullUUID
 }
 
 // authorizeRead resolves the active actor and qualifying role assignments for a
@@ -31,7 +32,7 @@ func authorizeRead(ctx context.Context, tx pgx.Tx, session auth.Session, now tim
 	if session.AgentGrant != nil && session.ID != "" {
 		return readScope{}, ErrForbidden
 	}
-	resolved, err := auth.ResolveActorForSession(ctx, tx, session, now, capability, auth.LockShare)
+	resolved, err := resolveScriptActor(ctx, tx, session, now, capability, "scripts:read")
 	if errors.Is(err, auth.ErrSessionUnavailable) {
 		return readScope{}, ErrForbidden
 	}
@@ -56,7 +57,13 @@ func authorizeRead(ctx context.Context, tx pgx.Tx, session auth.Session, now tim
 	if capability == authz.ScriptsManage && restricted {
 		return readScope{}, ErrForbidden
 	}
-	return readScope{actor: resolved, op: op, qualified: qualified, restricted: restricted}, nil
+	scope := readScope{actor: resolved, op: op, qualified: qualified, restricted: restricted}
+	if session.SelectedGrant != nil {
+		// Fleet-wide device access never confers script management or draft access.
+		scope.restricted = true
+		scope.selected = uuid.NullUUID{UUID: session.SelectedGrant.TokenID, Valid: true}
+	}
+	return scope, nil
 }
 
 // visibleHistoryScript also applies to device history, where there is no
@@ -120,7 +127,7 @@ const libraryAttempts = `SELECT a.run_id, a.device_id, p.source_id, a.script_rev
 	(j.body->'outcome'->>'exitCode')::smallint, (j.body->'outcome'->>'signal')::smallint, j.body->'outcome'->>'reason',
 	(j.body->'outcome'->>'kind')<>'exited' OR (j.body->'outcome'->>'exitCode')::integer<>0,
 	j.body->'stdout'->>'maskedText', (j.body->'stdout'->>'truncated')::boolean,
-	j.body->'stderr'->>'maskedText', (j.body->'stderr'->>'truncated')::boolean, a.received_at, NULL::text, false
+	j.body->'stderr'->>'maskedText', (j.body->'stderr'->>'truncated')::boolean, a.received_at, NULL::text, false, NULL::uuid
 	FROM managed_script_attempts a
 	JOIN managed_script_permits p USING (device_id, effective_revision, script_id)
 	CROSS JOIN LATERAL (SELECT convert_from(a.result_body, 'UTF8')::jsonb AS body) j
@@ -135,7 +142,7 @@ const workRuns = `SELECT w.run_id, w.device_id, w.script_id, w.script_revision, 
 	LEAST(COALESCE(extract(epoch FROM w.finished_at-w.started_at)*1000, 0), 2147483647)::integer, w.outcome,
 	w.exit_code, w.signal, NULL::text,
 	CASE WHEN w.outcome='not-started' THEN w.run_as<>'signed-in-user' ELSE w.outcome<>'exited' OR w.exit_code<>0 END,
-	w.stdout_text, w.stdout_truncated, w.stderr_text, w.stderr_truncated, w.received_at, w.run_as, w.may_still_be_running
+	w.stdout_text, w.stdout_truncated, w.stderr_text, w.stderr_truncated, w.received_at, w.run_as, w.may_still_be_running, CASE WHEN w.purpose='library' THEN w.entry_id END
 	FROM script_work_runs w WHERE w.purpose IN ('library','package') AND w.expired_at IS NULL`
 
 // runHistory is every recorded run of a library script, for itself or for a
@@ -143,20 +150,36 @@ const workRuns = `SELECT w.run_id, w.device_id, w.script_id, w.script_revision, 
 // administrator permit, and runs reported against a signed script work document.
 const runHistory = `SELECT run_id, device_id, script_id, script_revision, trigger, started_at, duration_milliseconds, outcome,
 	exit_code, signal, refusal_reason, failed, stdout_text, stdout_truncated, stderr_text, stderr_truncated, received_at,
-	NULL::text AS run_as, false AS may_still_be_running
+	NULL::text AS run_as, false AS may_still_be_running, NULL::uuid AS entry_id
 	FROM managed_script_runs UNION ALL ` + libraryAttempts + ` UNION ALL ` + workRuns
+
+// A shared run's entry ID names one requester, not necessarily the one
+// reading it. Match the same cohort as SettleWork and the exact token, not
+// merely its issuer. Legacy attempts and package steps have no library entry.
+const permittedResult = `((SELECT token_id FROM reader) IS NULL OR (
+	s.archived_at IS NULL AND x.script_revision=s.latest_revision AND EXISTS (
+		SELECT FROM managed_script_assignments a WHERE a.script_id=s.id AND a.removed_at IS NULL AND a.approved_revision=x.script_revision
+	) AND EXISTS (
+		SELECT FROM managed_script_run_requests entry
+		JOIN managed_script_run_requests own USING (device_id,script_id,script_revision,origin,expires_at)
+		JOIN api_token_audit_events u ON u.id=own.agent_use_id
+		WHERE entry.id=x.entry_id AND entry.device_id=x.device_id AND entry.script_id=x.script_id
+		  AND entry.script_revision=x.script_revision AND entry.origin='run-now' AND own.closed_reason='answered'
+		  AND u.actor_token_id=(SELECT token_id FROM reader)
+	)))`
 
 const summarySelect = `SELECT s.id, s.name, s.description, s.latest_revision, r.interpreter, r.execution_context, s.created_at, s.archived_at,
 	(SELECT count(*) FROM managed_script_assignments a WHERE a.script_id=s.id AND a.removed_at IS NULL
+		AND (SELECT token_id FROM reader) IS NULL
 		AND (EXISTS (SELECT 1 FROM access_scope WHERE fleet) OR EXISTS (SELECT 1 FROM access_scope sc WHERE sc.group_id = a.group_id))) AS assignments,
-	(SELECT count(*) FROM (` + runHistory + `) x WHERE x.script_id=s.id
+	(SELECT count(*) FROM (` + runHistory + `) x WHERE x.script_id=s.id AND ` + permittedResult + `
 		AND (EXISTS (SELECT 1 FROM access_scope WHERE fleet) OR EXISTS (
 			SELECT 1 FROM access_scope sc
 			JOIN device_groups g ON g.id = sc.group_id
 			JOIN device_group_memberships m ON m.group_id = g.id AND m.revision = g.current_revision
 			WHERE m.endpoint_id = x.device_id
 		))) AS runs,
-	(SELECT count(*) FROM (` + runHistory + `) x WHERE x.script_id=s.id AND x.failed
+	(SELECT count(*) FROM (` + runHistory + `) x WHERE x.script_id=s.id AND x.failed AND ` + permittedResult + `
 		AND (EXISTS (SELECT 1 FROM access_scope WHERE fleet) OR EXISTS (
 			SELECT 1 FROM access_scope sc
 			JOIN device_groups g ON g.id = sc.group_id
@@ -197,14 +220,14 @@ func (s *Service) List(ctx context.Context, session auth.Session) ([]Summary, er
 			return err
 		}
 		rows, err := tx.Query(ctx, `WITH access_scope AS MATERIALIZED (
-			SELECT fleet, group_id FROM public.access_rows($1::uuid, $2::uuid[], false, NULL::uuid[])
-		) `+summarySelect+`
+			SELECT fleet, group_id FROM public.access_rows($1::uuid, $2::uuid[], false, $4::uuid[])
+		), reader AS (SELECT $5::uuid AS token_id) `+summarySelect+`
 		WHERE s.archived_at IS NULL
 		  AND (NOT $3 OR EXISTS(
 			SELECT 1 FROM managed_script_assignments a
 			WHERE a.script_id=s.id AND a.removed_at IS NULL AND a.approved_revision=s.latest_revision
 		  ))
-		ORDER BY s.created_at DESC, s.id`, scope.actor.Principal.UserID, scope.qualified, scope.restricted)
+		ORDER BY s.created_at DESC, s.id`, scope.actor.Principal.UserID, scope.qualified, scope.restricted, scope.actor.TokenGroups, scope.selected)
 		if err != nil {
 			return ErrUnavailable
 		}
@@ -264,8 +287,8 @@ func (s *Service) get(ctx context.Context, session auth.Session, scriptID string
 		// One statement gives all detail the same snapshot. Stream history and
 		// attach the ordered groups just once, not once per revision.
 		revisions, err := tx.Query(ctx, `WITH access_scope AS MATERIALIZED (
-			SELECT fleet, group_id FROM public.access_rows($3::uuid, $4::uuid[], false, NULL::uuid[])
-		), summary AS MATERIALIZED (`+summarySelect+` WHERE s.id=$1
+			SELECT fleet, group_id FROM public.access_rows($3::uuid, $4::uuid[], false, $6::uuid[])
+		), reader AS (SELECT $7::uuid AS token_id), summary AS MATERIALIZED (`+summarySelect+` WHERE s.id=$1
 			AND (NOT $5 OR (s.archived_at IS NULL AND EXISTS(
 				SELECT 1 FROM managed_script_assignments a
 				WHERE a.script_id=s.id AND a.removed_at IS NULL AND a.approved_revision=s.latest_revision
@@ -277,7 +300,7 @@ func (s *Service) get(ctx context.Context, session auth.Session, scriptID string
 				CASE WHEN h.revision=summary.latest_revision THEN (
 					SELECT coalesce(json_agg(`+assignmentProjection+` ORDER BY g.name, a.group_id), '[]'::json)
 					FROM managed_script_assignments a JOIN device_groups g ON g.id=a.group_id
-					WHERE a.script_id=$1 AND a.removed_at IS NULL
+					WHERE a.script_id=$1 AND a.removed_at IS NULL AND $7::uuid IS NULL
 					  AND (EXISTS (SELECT 1 FROM access_scope WHERE fleet) OR EXISTS (SELECT 1 FROM access_scope sc WHERE sc.group_id = a.group_id))
 				) END,
 				CASE WHEN NOT $5 AND h.revision=summary.latest_revision THEN (
@@ -306,7 +329,7 @@ func (s *Service) get(ctx context.Context, session auth.Session, scriptID string
 				) WHEN h.revision=summary.latest_revision THEN '[]'::json END
 			FROM summary JOIN managed_script_revisions h ON h.script_id=summary.id
 			WHERE NOT $5 OR h.revision=summary.latest_revision
-			ORDER BY h.revision DESC`, id, targetplatform.SkipReasonPlatform, scope.actor.Principal.UserID, scope.qualified, scope.restricted)
+			ORDER BY h.revision DESC`, id, targetplatform.SkipReasonPlatform, scope.actor.Principal.UserID, scope.qualified, scope.restricted, scope.actor.TokenGroups, scope.selected)
 		if err != nil {
 			return ErrUnavailable
 		}
@@ -333,6 +356,10 @@ func (s *Service) get(ctx context.Context, session auth.Session, scriptID string
 		}
 		if len(script.Revisions) == 0 {
 			return ErrNotFound
+		}
+		if scope.selected.Valid {
+			// Assignment readiness is not a manual run result.
+			return nil
 		}
 		for i := range script.AssignmentList {
 			script.AssignmentList[i].AssignedAt = script.AssignmentList[i].AssignedAt.UTC()
@@ -391,6 +418,9 @@ func (s *Service) WaitingForUser(ctx context.Context, session auth.Session, filt
 	script, device, err := filter.scope()
 	if err != nil {
 		return nil, err
+	}
+	if session.SelectedGrant != nil {
+		return nil, ErrForbidden
 	}
 	waiting := []WaitingRun{}
 	err = store.WithTx(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
@@ -495,14 +525,15 @@ func (s *Service) Runs(ctx context.Context, session auth.Session, filter RunFilt
 			return err
 		}
 		rows, err := tx.Query(ctx, `WITH access_scope AS MATERIALIZED (
-			SELECT fleet, group_id FROM public.access_rows($8::uuid, $9::uuid[], false, NULL::uuid[])
-		)
+			SELECT fleet, group_id FROM public.access_rows($8::uuid, $9::uuid[], false, $10::uuid[])
+		), reader AS (SELECT $11::uuid AS token_id)
 		SELECT x.run_id, x.device_id, e.name, x.script_id, s.name, x.script_revision, x.trigger, x.started_at, x.duration_milliseconds, x.outcome,
 			x.exit_code, x.signal, x.refusal_reason, x.failed, x.stdout_text, x.stdout_truncated, x.stderr_text, x.stderr_truncated, x.received_at, x.run_as, x.may_still_be_running
 			FROM (`+runHistory+`) x
 			JOIN managed_scripts s ON s.id=x.script_id
 			JOIN managed_endpoints e ON e.id=x.device_id
 			WHERE ($1::uuid IS NULL OR x.script_id=$1) AND ($2::uuid IS NULL OR x.device_id=$2) AND (NOT $3 OR x.failed)
+			  AND `+permittedResult+`
 			  AND `+visibleHistoryScript+`
 			  AND (EXISTS (SELECT 1 FROM access_scope WHERE fleet) OR EXISTS (
 				SELECT 1 FROM access_scope sc
@@ -512,7 +543,7 @@ func (s *Service) Runs(ctx context.Context, session auth.Session, filter RunFilt
 			  ))
 			  AND ($4::timestamptz IS NULL OR x.received_at < $4
 			       OR (x.received_at = $4 AND (x.run_id, x.device_id) > ($5::uuid, $6::uuid)))
-			ORDER BY x.received_at DESC, x.run_id, x.device_id LIMIT $7`, script, device, filter.FailedOnly, before, beforeRun, beforeDevice, limit, scope.actor.Principal.UserID, scope.qualified)
+			ORDER BY x.received_at DESC, x.run_id, x.device_id LIMIT $7`, script, device, filter.FailedOnly, before, beforeRun, beforeDevice, limit, scope.actor.Principal.UserID, scope.qualified, scope.actor.TokenGroups, scope.selected)
 		if err != nil {
 			return ErrUnavailable
 		}
