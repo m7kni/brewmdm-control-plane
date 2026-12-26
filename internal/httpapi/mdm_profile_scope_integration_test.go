@@ -654,6 +654,57 @@ func TestMDMFormRevisionAndUpdateDelayHTTPRoutes(t *testing.T) {
 		t.Fatalf("correct HTTP = %d, want 201: %s", correctRec.Code, correctRec.Body.String())
 	}
 
+	t.Run("pin waits for identifier before assignment", func(t *testing.T) {
+		// A form save takes the identifier first. While a re-pin waits for
+		// that lock the form must still be able to lock the assignment.
+		blocker, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = blocker.Rollback(ctx) }()
+		if err := profiles.LockLibraryIdentifier(ctx, blocker, copyResult.ProfileIdentifier); err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan *httptest.ResponseRecorder, 1)
+		go func() {
+			done <- sendProfileScopeHTTP(router, fleetOp, http.MethodPost, "/api/v1/mdm/layer-assignments/"+copyResult.AssignmentIDs[0]+"/revisions", `{"state":"claim","expectedRevision":2,"claim":{"libraryProfileId":"`+copyResult.ProfileID+`"}}`)
+		}()
+		tick := time.NewTicker(10 * time.Millisecond)
+		defer tick.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			case res := <-done:
+				t.Fatalf("pin completed before the identifier was unlocked: %d %s", res.Code, res.Body)
+			case <-tick.C:
+			}
+			var waiting bool
+			if err := h.AdminPool().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND $1::int=ANY(pg_blocking_pids(pid)))`, int64(blocker.Conn().PgConn().PID())).Scan(&waiting); err != nil {
+				t.Fatal(err)
+			}
+			if waiting {
+				break
+			}
+		}
+		var revision int64
+		if err := blocker.QueryRow(ctx, `SELECT current_revision FROM mdm_layer_assignments WHERE id=$1 FOR UPDATE NOWAIT`, copyResult.AssignmentIDs[0]).Scan(&revision); err != nil || revision != 2 {
+			t.Errorf("assignment unavailable while re-pin waits for identifier: revision=%d err=%v", revision, err)
+		}
+		if err := blocker.Rollback(ctx); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case res := <-done:
+			var receipt layercompose.AssignmentRevision
+			if res.Code != http.StatusAccepted || json.Unmarshal(res.Body.Bytes(), &receipt) != nil || receipt.Revision != 3 || receipt.AssignmentID.String() != copyResult.AssignmentIDs[0] {
+				t.Fatalf("re-pin after lock release: %d %s", res.Code, res.Body)
+			}
+		}
+	})
+
 	// AC1 + AC2 HTTP restore proof: custom software manager (holding software.manage
 	// + operations.create + every ordinary prerequisite) is refused 403 on custom
 	// profile restore without creating any revision, while Owner and Admin succeed;
