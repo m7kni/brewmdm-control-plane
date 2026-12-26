@@ -5,7 +5,6 @@ import {
   ScopeFields,
   deviceGroupScopeLabel,
   fleetScope,
-  deviceGroupScopeChanged,
 } from './DeviceGroupScopeDialog'
 import { Button, Input, NativeSelect, NativeSelectOption } from '@m7kni/ui'
 import { Table, Timestamp, type TableColumn } from '../../components'
@@ -306,8 +305,7 @@ export function SCIMPanel({
       render: (group) => {
         const id = group.externalGroupId
         const editing = draft?.externalGroupId === id
-        const current = selectedRole(group)
-        const proposed = editing ? selectedRole(draft) : current
+        const proposed = editing ? selectedRole(draft) : selectedRole(group)
         const scope =
           proposed === humanRoles.Admin
             ? fleetScope
@@ -356,11 +354,7 @@ export function SCIMPanel({
             <Button
               variant="outline"
               size="sm"
-              disabled={
-                !editable ||
-                (proposed === current &&
-                  !deviceGroupScopeChanged(group.scope, scope))
-              }
+              disabled={!editable || !validSCIMGroupId(id)}
               onClick={() =>
                 reviewMapping(
                   { externalGroupId: id, ...mappingChoice(proposed, scope) },

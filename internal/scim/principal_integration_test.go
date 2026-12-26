@@ -183,8 +183,8 @@ func TestUpgradePlanProjectionAndUnequalConflict(t *testing.T) {
 	// 1. The mapping preview refuses protected Owners with ErrLastOwner,
 	// while the pure projection keeps every member visible.
 	rawProjection := []directoryMember{
-		{User: ownerMemberID, Role: &roleOwner, Active: true, Enabled: true, Matches: []directoryMapping{{Group: "operators"}}},
-		{User: limitedOpID, Role: &roleOperator, Active: true, Enabled: true, Matches: []directoryMapping{{Group: "operators"}, {Group: "admins", Role: RoleAdmin}}},
+		{User: ownerMemberID, Current: []directoryAssignment{{Role: ProvisionedRole(roleOwner), Source: "local"}}, Active: true, Enabled: true, Matches: []directoryMapping{{Group: "operators"}}},
+		{User: limitedOpID, Current: []directoryAssignment{{Role: RoleOperator, Source: "scim"}}, Active: true, Enabled: true, Matches: []directoryMapping{{Group: "operators"}, {Group: "admins", directoryAssignment: directoryAssignment{Role: RoleAdmin}}}},
 	}
 	if _, err := projectMappingChanges(rawProjection, "operators", GroupMappingChoice{Role: RoleOperator}); !errors.Is(err, ErrLastOwner) {
 		t.Fatalf("mapping preview with protected Owner = %v, want ErrLastOwner", err)

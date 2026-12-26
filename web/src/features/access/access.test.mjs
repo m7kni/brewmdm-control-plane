@@ -268,33 +268,63 @@ test(
                       userName: 'directory-user',
                       displayName: 'Fixture member',
                       active: true,
-                      currentAssignments: changes
-                        ? [
-                            {
-                              role: 'auditor',
-                              scope: limited(),
-                              source: 'scim',
-                            },
-                            { role: 'operator', scope: fleet, source: 'scim' },
-                          ]
-                        : [
-                            { role: 'admin', scope: fleet, source: 'local' },
-                            { role: 'auditor', scope: limited(), source: null },
-                          ],
-                      nextAssignments: [
-                        changes
-                          ? {
-                              customRoleId: assignedCustomRoleId,
-                              scope: limited(),
-                              source: 'scim',
-                            }
-                          : {
-                              role: 'auditor',
-                              scope: limited(),
-                              source: 'scim',
-                            },
-                        { role: 'operator', scope: fleet, source: 'scim' },
-                      ],
+                      currentAssignments:
+                        changes === 0
+                          ? [
+                              { role: 'admin', scope: fleet, source: 'local' },
+                              {
+                                role: 'auditor',
+                                scope: limited(),
+                                source: null,
+                              },
+                            ]
+                          : changes === 1
+                            ? [
+                                {
+                                  role: 'auditor',
+                                  scope: limited(),
+                                  source: 'scim',
+                                },
+                                {
+                                  role: 'operator',
+                                  scope: fleet,
+                                  source: 'scim',
+                                },
+                              ]
+                            : [
+                                {
+                                  role: 'operator',
+                                  scope: fleet,
+                                  source: 'local',
+                                },
+                              ],
+                      nextAssignments:
+                        changes === 2
+                          ? [
+                              {
+                                customRoleId: assignedCustomRoleId,
+                                scope: limited(),
+                                source: 'scim',
+                              },
+                            ]
+                          : [
+                              changes
+                                ? {
+                                    customRoleId: assignedCustomRoleId,
+                                    scope: limited(),
+                                    source: 'scim',
+                                  }
+                                : {
+                                    role: 'auditor',
+                                    scope: limited(),
+                                    source: 'scim',
+                                  },
+                              {
+                                role: 'operator',
+                                scope: fleet,
+                                source: 'scim',
+                              },
+                            ],
                     },
                   ],
                 },
@@ -313,7 +343,7 @@ test(
                 {
                   ...group,
                   role: changes === 1 ? 'auditor' : undefined,
-                  ...(changes === 2
+                  ...(changes >= 2
                     ? { customRoleId: assignedCustomRoleId }
                     : {}),
                   scope: limited(),
@@ -451,6 +481,24 @@ test(
       await expect(panel.getByText('Group mapping saved.')).toBeVisible()
       await expect(select).toHaveValue(assignedCustomRoleId)
       assert.equal(changes, 2)
+      // Re-review an unchanged standing mapping so newly linked manual members
+      // can be previewed and adopted without editing role or scope.
+      await row.getByRole('button', { name: 'Review mapping' }).click()
+      await expect(
+        person.getByRole('cell', {
+          name: 'Operator (manual): All devices',
+          exact: true,
+        }),
+      ).toBeVisible()
+      await expect(
+        person.getByRole('cell', {
+          name: 'Lab reader (directory): No devices',
+          exact: true,
+        }),
+      ).toBeVisible()
+      await impact.getByRole('button', { name: 'Save mapping' }).click()
+      await expect(panel.getByText('Group mapping saved.')).toBeVisible()
+      assert.equal(changes, 3)
 
       await panel.getByRole('button', { name: 'Generate bearer' }).click()
       const confirm = panel.getByRole('button', {
