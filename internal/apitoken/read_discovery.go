@@ -56,9 +56,18 @@ func (service *Service) liveReadScopes(ctx context.Context, admitted presentatio
 	if !hasReadScope(selected) {
 		return nil, ErrForbidden
 	}
+	actor := auth.Actor{Principal: principal}
 	live := make([]Scope, 0, len(selected))
 	for _, scope := range selected {
-		if capability, ok := CapabilityForScope(scope); IsReadScope(scope) && ok && principal.HasCompleteCapability(capability) {
+		capability, ok := CapabilityForScope(scope)
+		if !IsReadScope(scope) || !ok {
+			continue
+		}
+		decision, err := auth.Decide(ctx, tx, actor, auth.OperationFor("api.read-discovery", capability))
+		if err != nil {
+			return nil, ErrUnavailable
+		}
+		if decision.Result == auth.Permit {
 			live = append(live, scope)
 		}
 	}

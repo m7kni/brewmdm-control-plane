@@ -252,7 +252,7 @@ func (service *Service) apply(ctx context.Context, tx pgx.Tx, actorID, subjectID
 		if result.RowsAffected() != 1 {
 			return nil, ErrConflict
 		}
-		if err := apitoken.RevokeMintedTokensInTx(ctx, tx, actorID, subjectID, requestedRole, now); err != nil {
+		if err := apitoken.RevokeDisallowedMintedTokensInTx(ctx, tx, actorID, subjectID, now); err != nil {
 			return nil, ErrUnavailable
 		}
 		return audit.NewUserRoleChanged(actorID.String(), subjectID.String())

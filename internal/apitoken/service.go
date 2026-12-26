@@ -892,18 +892,17 @@ func requireApplyMinter(ctx context.Context, tx pgx.Tx, tokenID uuid.UUID, requi
 	if !ok {
 		return "", ErrForbidden
 	}
-	allowed := false
-	for _, assignment := range principal.Assignments {
-		if assignment.ID == uuid.Nil || !assignment.Capabilities.Has(capability) {
-			continue
+	if required == AgentOperations {
+		if !principal.HasPreset(authz.AdministrativePresets(), capability) || !auth.PrincipalMatchesAgentOperation(ctx, principal) {
+			return "", ErrForbidden
 		}
-		if required == AgentOperations && !authz.CanIssueAgentGrant(assignment.Role) {
-			continue
-		}
-		allowed = true
-		break
+		return minter.String(), nil
 	}
-	if !allowed {
+	decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, auth.OperationFor("api-tokens.use", capability))
+	if err != nil {
+		return "", tokenUseFailure(err)
+	}
+	if decision.Result != auth.Permit {
 		return "", ErrForbidden
 	}
 	if required != FleetConfigApply {
@@ -936,21 +935,43 @@ func requireGrantedScope(ctx context.Context, tx pgx.Tx, tokenID uuid.UUID, mint
 		if !hasGrant {
 			return ErrForbidden
 		}
-		principal, err := resolveMinterPrincipal(ctx, tx, minterID, auth.LockNone)
-		if errors.Is(err, auth.ErrSessionUnavailable) {
-			return ErrForbidden
-		}
+	}
+	principal, err := resolveMinterPrincipal(ctx, tx, minterID, auth.LockNone)
+	if errors.Is(err, auth.ErrSessionUnavailable) {
+		return ErrForbidden
+	}
+	if err != nil {
+		return tokenUseFailure(err)
+	}
+	capability, ok := CapabilityForScope(grant)
+	if !ok {
+		return ErrForbidden
+	}
+	switch grant {
+	case AgentEnrolmentProfiles:
+		decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, auth.Operation{
+			Key:   "api-tokens.grant.enrolment-profiles",
+			AnyOf: []auth.Requirement{{All: []authz.Capability{capability}, Presets: authz.StructuralOwnerPresets()}},
+		})
 		if err != nil {
 			return tokenUseFailure(err)
 		}
-		allowed := false
-		for _, assignment := range principal.Assignments {
-			if assignment.ID != uuid.Nil && authz.CanIssueAgentGrant(assignment.Role) && assignment.Capabilities.Has(authz.ApproveDeviceEnrollment) {
-				allowed = true
-				break
-			}
+		if decision.Result != auth.Permit {
+			return ErrForbidden
 		}
-		if !allowed {
+	case AgentEnrolmentPreauthorizations:
+		decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, auth.Operation{
+			Key:   "api-tokens.grant.enrolment-preauthorizations",
+			AnyOf: []auth.Requirement{{All: []authz.Capability{capability}, Presets: authz.AdministrativePresets()}},
+		})
+		if err != nil {
+			return tokenUseFailure(err)
+		}
+		if decision.Result != auth.Permit {
+			return ErrForbidden
+		}
+	default:
+		if !principal.HasPreset(authz.AdministrativePresets(), capability) {
 			return ErrForbidden
 		}
 	}
@@ -1014,12 +1035,56 @@ func RevokeDisallowedMintedTokensForSCIMInTx(ctx context.Context, tx pgx.Tx, cre
 	return revokeMintedTokens(ctx, tx, revoker{kind: "scim-credential", scimCredentialID: credentialID}, minterID, remaining, now)
 }
 
+// RevokeDisallowedMintedTokensInTx re-evaluates every unrevoked token minted by
+// minterID against minterID's remaining assignments in tx (including custom
+// roles and device-group limits) and revokes any token whose scopes are no
+// longer completely covered. Callers must already have locked minterID's tokens
+// with LockMintedTokensInTx and persisted the new assignments in tx.
+func RevokeDisallowedMintedTokensInTx(ctx context.Context, tx pgx.Tx, actorID, minterID uuid.UUID, now time.Time) error {
+	if actorID == uuid.Nil {
+		return ErrInvalidInput
+	}
+	by := revoker{kind: "browser-user", userID: actorID}
+	if agent, ok := auth.AdmittedAgent(ctx); ok && agent.UserID == actorID.String() {
+		by.kind, by.tokenID = "api-token", agent.AgentGrant.TokenID
+	}
+	return revokeMintedTokensByCurrentAuthority(ctx, tx, by, minterID, now)
+}
+
 // revoker is exactly one of a browser user, an agent credential of userID, or a
 // SCIM bearer credential.
 type revoker struct {
 	kind             string
 	userID, tokenID  uuid.UUID
 	scimCredentialID uuid.UUID
+}
+
+func revokeMintedTokensByCurrentAuthority(ctx context.Context, tx pgx.Tx, by revoker, minterID uuid.UUID, now time.Time) error {
+	if tx == nil || minterID == uuid.Nil || now.IsZero() {
+		return ErrInvalidInput
+	}
+	rows, err := tx.Query(ctx, `SELECT id FROM api_tokens WHERE created_by_user_id=$1 AND revoked_at IS NULL ORDER BY id FOR UPDATE`, minterID)
+	if err != nil {
+		return fmt.Errorf("%w: read minted tokens: %w", ErrUnavailable, err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return fmt.Errorf("%w: read minted tokens: %w", ErrUnavailable, err)
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	principal, err := auth.ResolveActiveUserPrincipal(ctx, tx, minterID, auth.LockShare)
+	if err != nil && !errors.Is(err, auth.ErrSessionUnavailable) {
+		return fmt.Errorf("%w: resolve minter assignments: %w", ErrUnavailable, err)
+	}
+	hasPrincipal := err == nil
+	return revokeTokensUnless(ctx, tx, by, ids, now, func(scopes []Scope) (bool, error) {
+		if !hasPrincipal {
+			return false, nil
+		}
+		return principalRetainsScopesInTx(ctx, tx, principal, scopes)
+	})
 }
 
 func revokeMintedTokens(ctx context.Context, tx pgx.Tx, by revoker, minterID uuid.UUID, remaining authz.Role, now time.Time) error {
@@ -1034,12 +1099,38 @@ func revokeMintedTokens(ctx context.Context, tx pgx.Tx, by revoker, minterID uui
 	if err != nil {
 		return fmt.Errorf("%w: read minted tokens: %w", ErrUnavailable, err)
 	}
+	if len(ids) == 0 {
+		return nil
+	}
+	limited := false
+	if remaining != "" && !authz.IsStructuralOwner(remaining) {
+		restricted, scopeErr := auth.AccessRestricted(ctx, tx, auth.Actor{
+			Principal: auth.Principal{
+				UserID:      minterID,
+				Assignments: []auth.Assignment{{ID: minterID, Role: remaining}},
+			},
+		}, []uuid.UUID{minterID})
+		if scopeErr != nil {
+			return fmt.Errorf("%w: read minter scope: %w", ErrUnavailable, scopeErr)
+		}
+		limited = restricted
+	}
+	return revokeTokensUnless(ctx, tx, by, ids, now, func(scopes []Scope) (bool, error) {
+		return remaining != "" && !limited && roleRetainsScopes(remaining, scopes), nil
+	})
+}
+
+func revokeTokensUnless(ctx context.Context, tx pgx.Tx, by revoker, ids []uuid.UUID, now time.Time, retain func([]Scope) (bool, error)) error {
 	for _, id := range ids {
 		scopes, err := tokenScopesForID(ctx, tx, id, false)
 		if err != nil {
 			return fmt.Errorf("%w: read minted token scopes: %w", ErrUnavailable, err)
 		}
-		if remaining != "" && roleRetainsScopes(remaining, scopes) {
+		keep, err := retain(scopes)
+		if err != nil {
+			return fmt.Errorf("%w: evaluate minted token scopes: %w", ErrUnavailable, err)
+		}
+		if keep {
 			continue
 		}
 		if _, err := tx.Exec(ctx, `UPDATE api_tokens SET revoked_at=$2,revoked_by_user_id=NULLIF($3,'00000000-0000-0000-0000-000000000000'::uuid),revoked_by_scim_credential_id=NULLIF($4,'00000000-0000-0000-0000-000000000000'::uuid) WHERE id=$1 AND revoked_at IS NULL`, id, now, by.userID, by.scimCredentialID); err != nil {
@@ -1047,7 +1138,7 @@ func revokeMintedTokens(ctx context.Context, tx pgx.Tx, by revoker, minterID uui
 		}
 		actor := by.userID
 		if by.tokenID != uuid.Nil {
-			actor = uuid.Nil // The credential names its Owner.
+			actor = uuid.Nil // The credential names its issuer.
 		}
 		if err := appendActorAudit(ctx, tx, "revoke", by.kind, actor, by.tokenID, by.scimCredentialID, id, scopes, now); err != nil {
 			return fmt.Errorf("%w: audit minted token revocation: %w", ErrUnavailable, err)
@@ -1056,20 +1147,147 @@ func revokeMintedTokens(ctx context.Context, tx pgx.Tx, by revoker, minterID uui
 	return nil
 }
 
+// principalRetainsScopesInTx evaluates whether the issuer's live assignments
+// in tx still satisfy every scope on a token (including device-group limits),
+// keeping agent, fleet-configuration and legacy read eligibility distinct.
+func principalRetainsScopesInTx(ctx context.Context, tx pgx.Tx, principal auth.Principal, scopes []Scope) (bool, error) {
+	if len(principal.Assignments) == 0 || len(scopes) == 0 {
+		return false, nil
+	}
+	actor := auth.Actor{Principal: principal}
+	if slices.Contains(scopes, AgentOperations) {
+		caps := make([]authz.Capability, 0, len(scopes))
+		for _, scope := range scopes {
+			capability, ok := CapabilityForScope(scope)
+			if !ok {
+				return false, nil
+			}
+			caps = append(caps, capability)
+		}
+		presets := authz.AdministrativePresets()
+		if slices.Contains(scopes, AgentEnrolmentProfiles) {
+			presets = authz.StructuralOwnerPresets()
+		}
+		decision, err := auth.Decide(ctx, tx, actor, auth.Operation{
+			Key:   "api-tokens.retain.agent",
+			AnyOf: []auth.Requirement{{All: caps, Presets: presets}},
+		})
+		if err != nil {
+			return false, err
+		}
+		return decision.Result == auth.Permit, nil
+	}
+	if hasReadScope(scopes) {
+		for _, scope := range scopes {
+			capability, ok := CapabilityForScope(scope)
+			if !ok {
+				return false, nil
+			}
+			decision, err := auth.Decide(ctx, tx, actor, auth.OperationFor("api-tokens.retain.read", capability))
+			if err != nil {
+				return false, err
+			}
+			if decision.Result != auth.Permit {
+				return false, nil
+			}
+		}
+		return true, nil
+	}
+	caps := make([]authz.Capability, 0, len(scopes))
+	for _, scope := range scopes {
+		capability, ok := CapabilityForScope(scope)
+		if !ok {
+			return false, nil
+		}
+		caps = append(caps, capability)
+	}
+	decision, err := auth.Decide(ctx, tx, actor, auth.OperationFor("api-tokens.retain.fleet-config", caps...))
+	if err != nil {
+		return false, err
+	}
+	return decision.Result == auth.Permit, nil
+}
+
+// assignmentsRetainScopes evaluates whether the issuer's remaining assignments
+// still satisfy every scope on a token, keeping agent, fleet-configuration and
+// legacy read eligibility distinct.
+func assignmentsRetainScopes(assignments []auth.Assignment, scopes []Scope) bool {
+	if len(assignments) == 0 || len(scopes) == 0 {
+		return false
+	}
+	if slices.Contains(scopes, AgentOperations) {
+		needsStructuralOwner := slices.Contains(scopes, AgentEnrolmentProfiles)
+		for _, assignment := range assignments {
+			if assignment.ID == uuid.Nil || assignment.Limited || !authz.CanIssueAgentGrant(assignment.Role) {
+				continue
+			}
+			if needsStructuralOwner && !authz.IsStructuralOwner(assignment.Role) {
+				continue
+			}
+			allHeld := true
+			for _, scope := range scopes {
+				capability, ok := CapabilityForScope(scope)
+				if !ok || !assignment.Capabilities.Has(capability) {
+					allHeld = false
+					break
+				}
+			}
+			if allHeld {
+				return true
+			}
+		}
+		return false
+	}
+	if hasReadScope(scopes) {
+		for _, scope := range scopes {
+			capability, ok := CapabilityForScope(scope)
+			if !ok {
+				return false
+			}
+			covered := false
+			for _, assignment := range assignments {
+				if assignment.ID != uuid.Nil && !assignment.Limited && assignment.Capabilities.Has(capability) {
+					covered = true
+					break
+				}
+			}
+			if !covered {
+				return false
+			}
+		}
+		return true
+	}
+	// Fleet configuration tokens require one complete fleet-wide assignment.
+	for _, assignment := range assignments {
+		if assignment.ID == uuid.Nil || assignment.Limited {
+			continue
+		}
+		allHeld := true
+		for _, scope := range scopes {
+			capability, ok := CapabilityForScope(scope)
+			if !ok || !assignment.Capabilities.Has(capability) {
+				allHeld = false
+				break
+			}
+		}
+		if allHeld {
+			return true
+		}
+	}
+	return false
+}
+
 func roleRetainsScopes(role authz.Role, scopes []Scope) bool {
 	// This is prospective policy input: SCIM callers may not have persisted
 	// the new role yet. Never substitute the minter's current database role.
-	if slices.Contains(scopes, AgentOperations) && !authz.CanIssueAgentGrant(role) {
+	if !authz.ValidRole(role) {
 		return false
 	}
-	capabilities := authz.Preset(role)
-	for _, scope := range scopes {
-		capability, ok := CapabilityForScope(scope)
-		if !ok || !capabilities.Has(capability) {
-			return false
-		}
-	}
-	return true
+	return assignmentsRetainScopes([]auth.Assignment{{
+		ID:           uuid.Max,
+		Role:         role,
+		Capabilities: authz.Preset(role),
+	}}, scopes)
 }
 
 // tokenUseFailure preserves concurrent-write aborts across the authority seam.
@@ -1439,21 +1657,41 @@ func (service *Service) consumeRate(ctx context.Context, tx pgx.Tx, tokenID uuid
 	return nil
 }
 
-func requireTokenOwner(ctx context.Context, tx pgx.Tx, session auth.Session) error {
-	err := auth.RequireOwnerSession(ctx, tx, session.UserID, session.ID)
-	switch {
-	case errors.Is(err, auth.ErrOwnerSessionForbidden), errors.Is(err, auth.ErrOwnerSessionUnavailable):
+func requireAgentGrantIssuer(ctx context.Context, tx pgx.Tx, session auth.Session, now time.Time) error {
+	userID, sessionID, err := sessionIDs(session)
+	if err != nil {
 		return ErrForbidden
-	case err != nil:
-		return ErrUnavailable
-	default:
-		return nil
 	}
+	principal, err := auth.ResolveSessionPrincipal(ctx, tx, userID, sessionID, now, auth.LockUpdate)
+	if errors.Is(err, auth.ErrSessionUnavailable) {
+		return ErrForbidden
+	}
+	if err != nil {
+		return ErrUnavailable
+	}
+	decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, auth.Operation{
+		Key:   "api-tokens.issue-agent",
+		AnyOf: []auth.Requirement{{Presets: authz.AdministrativePresets()}},
+	})
+	if err != nil {
+		return ErrUnavailable
+	}
+	if decision.Result != auth.Permit {
+		return ErrForbidden
+	}
+	return nil
+}
+
+func withGlobalTokenOperation(ctx context.Context, key string, capabilities ...authz.Capability) context.Context {
+	if _, _, hasOp := auth.OperationFromContext(ctx); hasOp {
+		return ctx
+	}
+	return auth.WithOperation(ctx, auth.OperationFor(key, capabilities...))
 }
 
 // authorizeMutation admits a browser session or an admitted agent credential to
 // one token change. The caller has already locked the token it changes.
-func authorizeMutation(ctx context.Context, tx pgx.Tx, session auth.Session, owner bool, proof auth.Proof) (issuer, error) {
+func authorizeMutation(ctx context.Context, tx pgx.Tx, session auth.Session, agentGrant bool, proof auth.Proof) (issuer, error) {
 	userID, _, err := auth.OperationIdentity(session)
 	if err != nil {
 		if session.AgentGrant != nil {
@@ -1465,7 +1703,8 @@ func authorizeMutation(ctx context.Context, tx pgx.Tx, session auth.Session, own
 	if err != nil {
 		return issuer{}, ErrUnavailable
 	}
-	if err := auth.RequireActorCapability(ctx, tx, session, now, authz.AccessMutate, proof); errors.Is(err, auth.ErrSessionUnavailable) {
+	manageCtx := withGlobalTokenOperation(ctx, "apitoken.manage", authz.AccessMutate)
+	if err := auth.RequireActorCapability(manageCtx, tx, session, now, authz.AccessMutate, proof); errors.Is(err, auth.ErrSessionUnavailable) {
 		return issuer{}, ErrForbidden
 	} else if err != nil {
 		// A deadlock or a lost connection says nothing about the caller's rights.
@@ -1473,8 +1712,8 @@ func authorizeMutation(ctx context.Context, tx pgx.Tx, session auth.Session, own
 	}
 	by := issuer{user: userID, now: now, notAfter: now.Add(MaximumLifetime)}
 	if session.AgentGrant != nil {
-		// The credential proved a live Owner above. What it issues never
-		// outlives it.
+		// The credential proved a live fleet-wide Owner or Admin above. What
+		// it issues never outlives it.
 		by.token = session.AgentGrant.TokenID
 		expiresAt, err := auth.AgentCredentialExpiry(ctx, tx, *session.AgentGrant)
 		if err != nil {
@@ -1485,17 +1724,17 @@ func authorizeMutation(ctx context.Context, tx pgx.Tx, session auth.Session, own
 		}
 		return by, nil
 	}
-	if owner {
-		return by, requireTokenOwner(ctx, tx, session)
+	if agentGrant {
+		return by, requireAgentGrantIssuer(manageCtx, tx, session, now)
 	}
 	return by, nil
 }
 
 // authorizeScopeCapabilities stops a token from carrying bearer authority its
 // minter's session lacks. Every scope, apply included, must pass the live
-// capability check the browser path uses (all three are Owner and Admin), and a
-// scope with no mapped capability is refused, so a scope added later fails
-// closed until it is mapped. Use-time checks re-verify apply authority.
+// fleet-wide capability check the browser path uses, and a scope with no mapped
+// capability is refused, so a scope added later fails closed until it is mapped.
+// Use-time checks re-verify apply authority.
 func authorizeScopeCapabilities(ctx context.Context, tx pgx.Tx, session auth.Session, now time.Time, scopes []Scope) error {
 	for _, scope := range scopes {
 		capability, ok := CapabilityForScope(scope)
@@ -1503,31 +1742,36 @@ func authorizeScopeCapabilities(ctx context.Context, tx pgx.Tx, session auth.Ses
 			return ErrInvalidInput
 		}
 		if scope == AgentOperations {
-			// Mint already required fresh AccessMutate and the Owner role.
+			// Mint already required fresh fleet-wide AccessMutate and an active
+			// Owner or Admin issuer.
 			continue
 		}
-		if err := auth.RequireActorCapability(ctx, tx, session, now, capability, auth.StepUp); err != nil {
+		scopeCtx := withGlobalTokenOperation(ctx, "apitoken.mint.scope", capability)
+		if err := auth.RequireActorCapability(scopeCtx, tx, session, now, capability, auth.StepUp); err != nil {
 			return ErrForbidden
 		}
 	}
 	return nil
 }
 
-// authorizeTokenList admits a browser session, or an agent credential in the
-// place of its Owner: both see every token, since both can revoke one.
+// authorizeTokenList admits a fleet-wide browser session, or an agent
+// credential in the place of its issuer: both see every token, since both can
+// revoke one.
 func authorizeTokenList(ctx context.Context, tx pgx.Tx, session auth.Session) error {
 	now, err := databaseNow(ctx, tx)
 	if err != nil {
 		return ErrUnavailable
 	}
 	if session.AgentGrant != nil {
-		err = auth.RequireAgentGrant(ctx, tx, session, authz.AccessRead, false, authz.AccessMutate)
+		listCtx := withGlobalTokenOperation(ctx, "apitoken.list", authz.AccessRead, authz.AccessMutate)
+		err = auth.RequireAgentGrant(listCtx, tx, session, authz.AccessRead, false, authz.AccessMutate)
 	} else {
 		var userID, sessionID uuid.UUID
 		if userID, sessionID, err = sessionIDs(session); err != nil {
 			return ErrUnauthorized
 		}
-		err = auth.RequireSessionCapabilityRead(ctx, tx, userID, sessionID, now, authz.AccessMutate)
+		listCtx := withGlobalTokenOperation(ctx, "apitoken.list", authz.AccessMutate)
+		err = auth.RequireSessionCapabilityRead(listCtx, tx, userID, sessionID, now, authz.AccessMutate)
 	}
 	if errors.Is(err, auth.ErrSessionUnavailable) {
 		return ErrForbidden

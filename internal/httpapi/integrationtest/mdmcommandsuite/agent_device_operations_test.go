@@ -181,11 +181,12 @@ AND (a.event_type<>'mdm.destructive-command.requested' OR a.data->>'sessionKind'
 			t.Errorf("revoked credential %s replay = %d, want 401", tc.command, w.Code)
 		}
 	}
-	// Leave the other token row live to test the Owner authority lookup itself.
-	oidcExec(t, f.h, `UPDATE users SET role='admin' WHERE id=$1`, f.user)
+	// Leave the other token row live to test the live issuer authority lookup
+	// itself: losing both Owner and Admin roles ends the grant (issue #89).
+	oidcExec(t, f.h, `UPDATE users SET role='operator' WHERE id=$1`, f.user)
 	for _, tc := range cases {
 		if w := postOperationFixture(f.router, other.Secret, tc.path, tc.body, key+tc.command); w.Code != http.StatusForbidden {
-			t.Errorf("demoted Owner's credential %s = %d, want 403", tc.command, w.Code)
+			t.Errorf("demoted issuer's credential %s = %d, want 403", tc.command, w.Code)
 		}
 	}
 	if w := postOperationFixture(f.router, other.Secret, phone+"/destructive-commands", destructiveLockBody, key+"EraseDevice"); w.Code != http.StatusForbidden {

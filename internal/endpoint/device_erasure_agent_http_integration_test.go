@@ -139,3 +139,79 @@ func TestDeviceErasureHTTPAgentPermissionAndAudit(t *testing.T) {
 		t.Fatal("erasure audit does not record the exact synthetic target, serial, issuer and credential use")
 	}
 }
+
+func TestDeviceErasureHTTPAgentAdmitsAdminAndSurvivingOwnerToAdmin(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	fixture := newPreauthorizedEnrollmentFixture(t)
+	pool := fixture.harness.ApplicationPool()
+	owner, connectionID := seedFirstOIDCHTTPActor(t, fixture, "owner")
+	admin := seedSiblingOIDCHTTPActor(t, fixture, connectionID, "admin")
+	demoted := seedSiblingOIDCHTTPActor(t, fixture, connectionID, "owner")
+	tokens, err := apitoken.NewService(pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mintAgent := func(actor erasureHTTPActor, name string) apitoken.Minted {
+		t.Helper()
+		credential, err := tokens.Mint(ctx, auth.Session{
+			UserID: actor.userID.String(), ID: actor.sessionID.String(), Scope: auth.GeneralSession,
+		}, apitoken.MintInput{Name: name, Scopes: []apitoken.Scope{apitoken.AgentOperations}, ExpiresAt: time.Now().UTC().Add(time.Hour)})
+		if err != nil {
+			t.Fatalf("mint agent credential %s: %v", name, err)
+		}
+		return credential
+	}
+	adminCred := mintAgent(admin, "admin-erasure-agent")
+	survivingCred := mintAgent(demoted, "owner-to-admin-erasure-agent")
+	if _, err := fixture.harness.MigrationPool().Exec(ctx, `UPDATE users SET role='admin' WHERE id=$1`, demoted.userID); err != nil {
+		t.Fatal(err)
+	}
+
+	sessions := auth.NewStore(pool)
+	erasure := device.NewErasureService(pool, audit.NewPostgresAppender())
+	router, err := httpapi.NewRouter(httpapi.RouterConfig{
+		ReleaseVersion: "test", Ready: erasureHTTPReady{}, OIDCSessionAuthority: true,
+		APITokens: &httpapi.APITokenRoutesConfig{Sessions: sessions, Service: tokens, ExpectedOrigin: erasureHTTPTestOrigin},
+		DeviceErasure: &httpapi.DeviceErasureRoutesConfig{
+			Sessions: sessions, Service: erasure, ExpectedOrigin: erasureHTTPTestOrigin,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const name = "Synthetic retired endpoint"
+	const confirmation = `{"confirmDeviceName":"` + name + `"}`
+	adminTarget, survivingTarget, operatorTarget := uuid.New(), uuid.New(), uuid.New()
+	for _, id := range []uuid.UUID{adminTarget, survivingTarget, operatorTarget} {
+		if _, err := pool.Exec(ctx, `INSERT INTO managed_endpoints
+			(id,name,platform,homebrew_prefix,endpoint_update_variant,status,enrollment_approving_owner_user_id,created_at,revoked_at)
+			VALUES ($1,$2,'macos','/opt/homebrew','test','revoked',$3,statement_timestamp(),statement_timestamp())`, id, name, owner.userID); err != nil {
+			t.Fatalf("seed revoked fixture endpoint: %v", err)
+		}
+	}
+
+	post := func(credential apitoken.Minted, id uuid.UUID, want int) {
+		t.Helper()
+		r := httptest.NewRequest(http.MethodPost, "/api/v1/devices/"+id.String()+"/erase", strings.NewReader(confirmation))
+		r.Header.Set("Authorization", "Bearer "+credential.Secret)
+		r.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, r)
+		if w.Code != want {
+			t.Fatalf("erase with %s: status=%d, want %d; body=%s", credential.Token.Name, w.Code, want, w.Body.String())
+		}
+	}
+
+	// Both an Admin-issued credential and a surviving Owner -> Admin credential
+	// are admitted for device erasure (declared AdministrativePresets()).
+	post(adminCred, adminTarget, http.StatusOK)
+	post(survivingCred, survivingTarget, http.StatusOK)
+
+	// Losing both Owner and Admin refuses erasure.
+	if _, err := fixture.harness.MigrationPool().Exec(ctx, `UPDATE users SET role='operator' WHERE id=$1`, demoted.userID); err != nil {
+		t.Fatal(err)
+	}
+	post(survivingCred, operatorTarget, http.StatusForbidden)
+}

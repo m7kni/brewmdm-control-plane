@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/commandorigin"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/schema"
@@ -46,10 +47,19 @@ func (store *PostgresStore) removeAssignmentTx(ctx context.Context, tx pgx.Tx, s
 	var present bool
 	var raw []byte
 	var profileID uuid.UUID
-	err = tx.QueryRow(ctx, `SELECT assignment.desired_present,profile.id,profile.raw_profile FROM mdm_profile_assignments assignment
-JOIN mdm_profiles profile ON profile.id=COALESCE(assignment.desired_profile_id,assignment.effective_profile_id,(SELECT action.profile_id FROM mdm_profile_route_actions action WHERE action.assignment_id=assignment.id ORDER BY action.generation DESC,action.created_at LIMIT 1)) WHERE assignment.id=$1`, current.id).Scan(&present, &profileID, &raw)
+	var source string
+	err = tx.QueryRow(ctx, `SELECT assignment.desired_present,profile.id,profile.raw_profile,profile.source FROM mdm_profile_assignments assignment
+JOIN mdm_profiles profile ON profile.id=COALESCE(assignment.desired_profile_id,assignment.effective_profile_id,(SELECT action.profile_id FROM mdm_profile_route_actions action WHERE action.assignment_id=assignment.id ORDER BY action.generation DESC,action.created_at LIMIT 1)) WHERE assignment.id=$1`, current.id).Scan(&present, &profileID, &raw, &source)
 	if err != nil {
 		return Removal{}, err
+	}
+	if source == "editor_filevault" && session.AgentGrant != nil {
+		if err := auth.RequireAgentOwnerGrant(ctx, tx, session, authz.OperationsCreate, true); err != nil {
+			if errors.Is(err, auth.ErrSessionUnavailable) {
+				return Removal{}, ErrForbidden
+			}
+			return Removal{}, err
+		}
 	}
 	// The authority union can contain larger immutable versions than this one.
 	validator, err := NewValidator(16 << 20)

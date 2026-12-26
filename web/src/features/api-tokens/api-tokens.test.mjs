@@ -81,7 +81,9 @@ test('the API token panel explains the required capability to an Auditor', async
   assert.match(markup, /role="status".*access\.mutate/su)
 })
 
-test('the agent credential action follows the server ownerAuthority, not the role name', async () => {
+// Issue #89 (07-credential-lifecycle.md): unscoped Owners and Admins may issue
+// full agent credentials; group-limited Admins and custom roles may not.
+test('the agent credential action is offered to unscoped Owners and Admins, not scoped or custom roles', async () => {
   const { createElement } = await import('react')
   const { renderToStaticMarkup } = await import('react-dom/server')
   const { CapabilityProvider } = await server.ssrLoadModule(
@@ -90,24 +92,27 @@ test('the agent credential action follows the server ownerAuthority, not the rol
   const { APITokensPanel } = await server.ssrLoadModule(
     '/src/features/api-tokens/APITokensPanel.tsx',
   )
-  const render = (role, ownerAuthority) =>
+  const render = (role, ownerAuthority, deviceGroupScoped = false) =>
     renderToStaticMarkup(
       createElement(
         CapabilityProvider,
         {
           role,
           ownerAuthority,
+          deviceGroupScoped,
           sessionIdentity: {},
           capabilities: ['access.mutate', 'fleet.read'],
         },
         createElement(APITokensPanel),
       ),
     )
-  assert.doesNotMatch(render('owner', false), /New agent credential/u)
-  assert.match(render('admin', true), /New agent credential/u)
+  assert.match(render('owner', true), /New agent credential/u)
+  assert.match(render('admin', false), /New agent credential/u)
+  assert.doesNotMatch(render('admin', false, true), /New agent credential/u)
+  assert.doesNotMatch(render('custom', false), /New agent credential/u)
 })
 
-test('an eligible Admin gets a separate read-only mint action in Access', async () => {
+test('an eligible Admin gets agent credential and read-only mint actions in Access', async () => {
   const { createElement } = await import('react')
   const { renderToStaticMarkup } = await import('react-dom/server')
   const { CapabilityProvider } = await server.ssrLoadModule(
@@ -132,7 +137,7 @@ test('an eligible Admin gets a separate read-only mint action in Access', async 
   const eligible = render(['access.mutate', 'fleet.read'])
   assert.match(eligible, /<button[^>]*>New read-only API token<\/button>/u)
   assert.match(eligible, /<button[^>]*>New API token<\/button>/u)
-  assert.doesNotMatch(eligible, /New agent credential/u)
+  assert.match(eligible, /<button[^>]*>New agent credential<\/button>/u)
   assert.doesNotMatch(render(['access.mutate']), /New read-only API token/u)
   assert.doesNotMatch(render(['fleet.read']), /New read-only API token/u)
 })

@@ -338,8 +338,9 @@ func TestMdmlayerAgentGrantDelegatesLayerCohortAndUpdateLatestRoutes(t *testing.
 	}
 	unchanged("a revoked bearer", revoked)
 
-	// Removing the Owner role or disabling the issuer ends the grant.
-	for _, loss := range []string{"UPDATE users SET role='admin' WHERE id=$1", "UPDATE users SET state='disabled' WHERE id=$1"} {
+	// Losing both Owner and Admin roles or disabling the issuer ends the grant
+	// (issue #89, 07-credential-lifecycle.md).
+	for _, loss := range []string{"UPDATE users SET role='operator' WHERE id=$1", "UPDATE users SET state='disabled' WHERE id=$1"} {
 		issuer := seedAPITokenBrowserSession(ctx, t, h, authz.Owner)
 		lost := mint(issuer)
 		if _, err := h.MigrationPool().Exec(ctx, loss, issuer.UserID); err != nil {

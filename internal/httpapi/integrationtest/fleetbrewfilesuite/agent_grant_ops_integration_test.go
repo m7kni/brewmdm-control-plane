@@ -553,8 +553,9 @@ func TestOpsAgentGrantDelegatesHomebrewOperationWrites(t *testing.T) {
 	}
 	unchanged("revoked bearer", revoked)
 
-	// Disabling the issuing Owner or removing the Owner role ends the grant.
-	for _, loss := range []string{"UPDATE users SET state='disabled' WHERE id=$1", "UPDATE users SET role='admin' WHERE id=$1"} {
+	// Disabling the issuer or losing both Owner and Admin roles ends the grant
+	// (issue #89, 07-credential-lifecycle.md).
+	for _, loss := range []string{"UPDATE users SET state='disabled' WHERE id=$1", "UPDATE users SET role='operator' WHERE id=$1"} {
 		issuer := seedAPITokenBrowserSession(ctx, t, h, authz.Owner)
 		lost := mint(issuer)
 		if _, err := admin.Exec(ctx, loss, issuer.UserID); err != nil {

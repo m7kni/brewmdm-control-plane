@@ -74,12 +74,21 @@ func (s *Service) ReadCuratedPolicy(ctx context.Context, session auth.Session, i
 	return state.policy(), nil
 }
 
-// A policy change needs the Owner's consent. requireFresh already checks the
-// current Owner issuer and exact use for an agent, which has no browser proof.
+// A policy change needs the Owner's consent. An agent credential must still
+// prove an active structural Owner issuer.
 func (who actor) requirePolicyOwner(ctx context.Context, tx pgx.Tx) (time.Time, error) {
 	now, err := who.requireFresh(ctx, tx)
-	if err != nil || who.agent != nil {
+	if err != nil {
 		return now, err
+	}
+	if who.agent != nil {
+		if err := auth.RequireAgentOwnerGrant(ctx, tx, *who.agent, who.agent.AgentGrant.Capability, true); err != nil {
+			if errors.Is(err, auth.ErrSessionUnavailable) {
+				return time.Time{}, ErrForbidden
+			}
+			return time.Time{}, err
+		}
+		return now, nil
 	}
 	err = auth.RequireFreshNativeOwnerSession(ctx, tx, who.user, who.session, now)
 	if errors.Is(err, auth.ErrSessionUnavailable) {

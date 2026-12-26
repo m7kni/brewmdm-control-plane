@@ -328,8 +328,10 @@ func SessionProjectedCapability(capability Capability) bool {
 	return slices.Contains(SessionCapabilityNames(), string(capability))
 }
 
-// CanIssueAgentGrant ties unattended administration to a current structural Owner.
-func CanIssueAgentGrant(role Role) bool { return IsStructuralOwner(role) }
+// CanIssueAgentGrant reports whether role may issue and back a full agent
+// credential: active Owner and Admin presets only, never Operator, Auditor or
+// custom roles.
+func CanIssueAgentGrant(role Role) bool { return slices.Contains(AdministrativePresets(), role) }
 
 // CanEraseDeviceData reports whether role is a built-in Owner or Admin preset
 // permitted to erase a retired or revoked device's collected data (#255).

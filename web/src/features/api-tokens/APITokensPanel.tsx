@@ -666,7 +666,8 @@ export function APITokensPanel() {
 }
 
 function APITokensView() {
-  const { hasCapability, ownerAuthority } = useCapabilities()
+  const { role, hasCapability, ownerAuthority, deviceGroupScoped } =
+    useCapabilities()
   // Listing is the one read here; a failed mint or revoke keeps its own error.
   const { state: tokens, reload } = useConsoleQuery({
     key: 'api-tokens',
@@ -724,7 +725,12 @@ function APITokensView() {
       ? new Map(groups.map((group) => [group.id, group.name]))
       : undefined
 
-  const canIssueAgent = ownerAuthority
+  const canIssueAgent =
+    hasCapability('access.mutate') && !deviceGroupScoped && role !== 'custom'
+  const canGrantEnrolmentProfiles =
+    ownerAuthority && hasCapability('identity.manage')
+  const canGrantPreauthorizations = hasCapability('device.approve')
+  const canGrantDeviceSecrets = hasCapability('device-secrets.reveal')
   const availableReadScopes = readScopeOptions
     .filter(([, capability]) => hasCapability(capability))
     .map(([scope]) => scope)
@@ -738,11 +744,11 @@ function APITokensView() {
         case 'agent:operations':
           return canIssueAgent
         case 'agent:enrolment-profiles':
-          return hasCapability('identity.manage')
+          return canGrantEnrolmentProfiles
         case 'agent:device-secrets':
-          return hasCapability('device-secrets.reveal')
+          return canGrantDeviceSecrets
         case 'agent:enrolment-preauthorizations':
-          return hasCapability('device.approve')
+          return canGrantPreauthorizations
         default:
           return [...availableReadScopes, ...availableFleetScopes].some(
             (allowed) => allowed === scope,
@@ -753,9 +759,9 @@ function APITokensView() {
     mode === 'agent'
       ? canIssueAgent
         ? agentCredentialScopes(
-            enrolmentProfiles,
-            deviceSecrets,
-            enrolmentPreauthorizations,
+            canGrantEnrolmentProfiles && enrolmentProfiles,
+            canGrantDeviceSecrets && deviceSecrets,
+            canGrantPreauthorizations && enrolmentPreauthorizations,
           )
         : []
       : selected.filter((scope) => availableScopes.includes(scope))
@@ -997,40 +1003,46 @@ function APITokensView() {
               <>
                 <ScopeLabel scope="agent:operations" />
                 <p>
-                  Issue a credential with your Owner authority on delegated
+                  Issue a credential with your current authority on delegated
                   routes. Anyone holding it can lock, erase or restart devices.
                 </p>
-                <AgentEnrolmentProfilesChoice
-                  checked={enrolmentProfiles}
-                  disabled={mutationInFlight}
-                  onChange={setEnrolmentProfiles}
-                />
-                <AgentPreauthorisationsChoice
-                  checked={enrolmentPreauthorizations}
-                  disabled={mutationInFlight}
-                  draft={preauthDraft}
-                  groups={groups}
-                  onCheckedChange={setEnrolmentPreauthorizations}
-                  onDraftChange={setPreauthDraft}
-                />
-                <div className="flex flex-col gap-1">
-                  <label className="flex items-center gap-2 text-sm text-ink">
-                    <input
-                      className="size-4 accent-[var(--color-bg-accent)]"
-                      type="checkbox"
-                      checked={deviceSecrets}
-                      disabled={mutationInFlight}
-                      onChange={(event) =>
-                        setDeviceSecrets(event.target.checked)
-                      }
-                    />
-                    <ScopeLabel scope="agent:device-secrets" />
-                  </label>
-                  <p className="m-0 text-sm text-ink-soft">
-                    Anyone holding this credential can reveal escrowed device
-                    secrets without a browser session.
-                  </p>
-                </div>
+                {canGrantEnrolmentProfiles && (
+                  <AgentEnrolmentProfilesChoice
+                    checked={enrolmentProfiles}
+                    disabled={mutationInFlight}
+                    onChange={setEnrolmentProfiles}
+                  />
+                )}
+                {canGrantPreauthorizations && (
+                  <AgentPreauthorisationsChoice
+                    checked={enrolmentPreauthorizations}
+                    disabled={mutationInFlight}
+                    draft={preauthDraft}
+                    groups={groups}
+                    onCheckedChange={setEnrolmentPreauthorizations}
+                    onDraftChange={setPreauthDraft}
+                  />
+                )}
+                {canGrantDeviceSecrets && (
+                  <div className="flex flex-col gap-1">
+                    <label className="flex items-center gap-2 text-sm text-ink">
+                      <input
+                        className="size-4 accent-[var(--color-bg-accent)]"
+                        type="checkbox"
+                        checked={deviceSecrets}
+                        disabled={mutationInFlight}
+                        onChange={(event) =>
+                          setDeviceSecrets(event.target.checked)
+                        }
+                      />
+                      <ScopeLabel scope="agent:device-secrets" />
+                    </label>
+                    <p className="m-0 text-sm text-ink-soft">
+                      Anyone holding this credential can reveal escrowed device
+                      secrets without a browser session.
+                    </p>
+                  </div>
+                )}
               </>
             ) : (
               <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">

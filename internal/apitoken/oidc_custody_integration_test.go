@@ -126,13 +126,8 @@ func TestOIDCMintNeedsElevationAndRevocationNeedsLiveAuthority(t *testing.T) {
 		}
 		refuse("operator", operator)
 		refuse("signed-out Owner", endedOwner)
-		if scope == apitoken.AgentOperations {
-			refuse("aged Admin", admin)
-			c.age(admin, 0)
-			refuse("elevated Admin", admin)
-		}
-		// A fleet configuration token still uses access.mutate. An agent
-		// credential still needs the built-in Owner.
+		// Issue #89 (07-credential-lifecycle.md): both Owners and Admins may
+		// manage agent credentials as well as fleet configuration tokens.
 		revoker := owner
 		if scope == apitoken.FleetConfigPlan {
 			revoker = admin

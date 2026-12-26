@@ -239,7 +239,7 @@ var routeAuthorityManifest = map[string]routeAuthority{
 	"GET /api/v1/devices/{deviceId}/details":                                                              needs(authz.FleetMetadataRead),
 	"POST /api/v1/devices/{deviceId}/details":                                                             needs(authz.FleetMetadataManage).withAgentCapability(authz.FleetMetadataManage),
 	"POST /api/v1/devices/{deviceId}/directory":                                                           needs(authz.FleetMetadataManage),
-	"POST /api/v1/devices/{deviceId}/erase":                                                               ownerOnly().withAnyOf(reqPresets(authz.AdministrativePresets())), // built-in Owner or Admin with fresh OIDC proof, or a live Owner agent grant
+	"POST /api/v1/devices/{deviceId}/erase":                                                               ownerOnly().withAnyOf(reqPresets(authz.AdministrativePresets())), // built-in Owner or Admin with fresh OIDC proof, or their live agent grant
 	"POST /api/v1/directory-users/search":                                                                 needs(authz.FleetMetadataRead),
 	"GET /api/v1/directory-users/{directoryUserId}":                                                       needs(authz.FleetMetadataRead),
 	"DELETE /api/v1/devices/{deviceId}/diagnostics-levels":                                                needs(authz.DiagnosticsManage),
