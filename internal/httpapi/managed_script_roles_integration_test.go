@@ -744,9 +744,9 @@ func TestManagedScriptLabApprovalOfficeOperatorHTTP(t *testing.T) {
 		&auditTarget, &auditAssignment, &auditApproval, &auditReason, &auditRaw); err != nil {
 		t.Fatalf("query queue access.delivery.decision audit: %v", err)
 	}
-	if auditTarget != officeMac || auditAssignment != officeOp.session.UserID || auditApproval != labApprovalID.String() || auditReason != "allowed" {
+	if auditTarget != officeMac || auditAssignment != officeAssignmentID.String() || auditApproval != labApprovalID.String() || auditReason != "allowed" {
 		t.Fatalf("queue audit = target:%s assignment:%s approval:%s reason:%s, want target:%s assignment:%s approval:%s reason:allowed",
-			auditTarget, auditAssignment, auditApproval, auditReason, officeMac, officeOp.session.UserID, labApprovalID)
+			auditTarget, auditAssignment, auditApproval, auditReason, officeMac, officeAssignmentID, labApprovalID)
 	}
 	var runReqAuditRaw string
 	if err := f.harness.ApplicationPool().QueryRow(f.ctx, `SELECT data::text FROM audit_events
