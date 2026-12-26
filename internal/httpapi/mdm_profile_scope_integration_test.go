@@ -43,7 +43,8 @@ func seedProfileScopeActor(ctx context.Context, t *testing.T, h *testdb.Harness,
 	tokenDigest := sha256.Sum256(append([]byte("brewmdm.session-token/v1\x00"), creds.SessionToken...))
 	csrfDigest := sha256.Sum256(append([]byte("brewmdm.session-csrf/v1\x00"), creds.CSRFToken...))
 	userID, sessionID := uuid.New(), uuid.New()
-	if _, err := pool.Exec(ctx, `INSERT INTO users(id,role,custom_role_id,state) VALUES($1,$2,$3,'active')`, userID, role, customRoleID); err != nil {
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,custom_role_id,limited) SELECT id,$2,$3,false FROM person`, userID, role, customRoleID); err != nil {
 		t.Fatalf("insert user: %v", err)
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at)
@@ -148,12 +149,12 @@ func moveProfileScopeEnrolmentOutOfGroup(ctx context.Context, t *testing.T, h *t
 
 func scopeActorToGroups(ctx context.Context, t *testing.T, pool *pgxpool.Pool, ownerUserID string, actor profileScopeActor, groups ...uuid.UUID) {
 	t.Helper()
-	if _, err := pool.Exec(ctx, `INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,clock_timestamp())`, actor.session.UserID, ownerUserID); err != nil {
-		t.Fatalf("insert user_device_group_scopes: %v", err)
+	if _, err := pool.Exec(ctx, `UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=clock_timestamp() WHERE user_id=$1`, actor.session.UserID, ownerUserID); err != nil {
+		t.Fatalf("limit assignment: %v", err)
 	}
 	for _, g := range groups {
-		if _, err := pool.Exec(ctx, `INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, actor.session.UserID, g); err != nil {
-			t.Fatalf("insert user_device_group_scope_groups: %v", err)
+		if _, err := pool.Exec(ctx, `INSERT INTO access_assignment_groups(assignment_id,group_id) SELECT id,$2 FROM access_assignments WHERE user_id=$1`, actor.session.UserID, g); err != nil {
+			t.Fatalf("insert access_assignment_groups: %v", err)
 		}
 	}
 }

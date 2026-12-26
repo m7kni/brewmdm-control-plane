@@ -39,7 +39,8 @@ func TestMDMEnrolmentListStateFilterHTTP(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	exec(`INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, user)
+	exec(`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, user)
 	exec(`INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour')`, sid, user, token[:], csrf[:])
 	testdb.SignIn(ctx, t, h.MigrationPool(), sid)
 

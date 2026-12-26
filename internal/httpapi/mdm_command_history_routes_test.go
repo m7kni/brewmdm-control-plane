@@ -34,7 +34,8 @@ func TestMDMCommandHistoryHTTP(t *testing.T) {
 	user, session := uuid.New(), uuid.New()
 	token := profileRemovalHTTPDigest("brewmdm.session-token/v1", bytes.Repeat([]byte{0x41}, 32))
 	csrf := profileRemovalHTTPDigest("brewmdm.session-csrf/v1", bytes.Repeat([]byte{0x42}, 32))
-	exec(`INSERT INTO users(id,role,state) VALUES($1,'auditor','active')`, user)
+	exec(`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'auditor',false FROM person`, user)
 	exec(`INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,now(),now(),now()+interval '1 hour',now()+interval '1 hour')`, session, user, token[:], csrf[:])
 	testdb.SignIn(ctx, t, pool, session)
 	seedEnrolment := func(channel string) uuid.UUID {

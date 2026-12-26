@@ -171,7 +171,8 @@ func TestMDMSettingsCommandsActorIsolationAndEligibleIPad(t *testing.T) {
 		sql  string
 		args []any
 	}{
-		{`INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, []any{actor}},
+		{`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, []any{actor}},
 		{`INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour')`, []any{session, actor, td[:], cd[:]}},
 	} {
 		if _, err := h.ApplicationPool().Exec(t.Context(), q.sql, q.args...); err != nil {

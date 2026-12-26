@@ -164,7 +164,7 @@ func TestMDMDeclarationsReadRealTransportRolesIsolationAndEvidence(t *testing.T)
 	// An operator who can read individual in-scope devices cannot use a
 	// configuration-wide evidence read to enumerate the fleet.
 	scoped := identities[2]
-	if _, err := h.ApplicationPool().Exec(ctx, `INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,clock_timestamp())`, scoped.session.UserID, identity.session.UserID); err != nil {
+	if _, err := h.ApplicationPool().Exec(ctx, `UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=clock_timestamp() WHERE user_id=$1`, scoped.session.UserID, identity.session.UserID); err != nil {
 		t.Fatal(err)
 	}
 	for _, bearer := range []bool{false, true} {
@@ -398,7 +398,8 @@ func seedForeignDeclarationsReader(ctx context.Context, t *testing.T, pool *pgxp
 	t.Helper()
 	identity := mountedSyncIdentity{token: bytes.Repeat([]byte{0x85}, 32), csrf: bytes.Repeat([]byte{0x86}, 32)}
 	userID, sessionID := uuid.New(), uuid.New()
-	if _, err := pool.Exec(ctx, `INSERT INTO users(id,role,state) VALUES ($1,'auditor','active')`, userID); err != nil {
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'auditor',false FROM person`, userID); err != nil {
 		t.Fatal(err)
 	}
 	tokenDigest := mountedSyncSecretDigest("brewmdm.session-token/v1", identity.token)
