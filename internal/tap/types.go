@@ -173,20 +173,18 @@ func (store *Store) NextOffer(ctx context.Context, binding DeviceBinding) (proto
 			var operationID uuid.UUID
 			var requestDigest, requestJSON []byte
 			var principal *auth.DeliveryPrincipal
-			var inScope, restricted bool
 			var needsSoftware *bool
 			var tapName, remote string
 			err = tx.QueryRow(ctx, `SELECT target.operation_id,target.active_key_id,target.active_key_fingerprint,target.authority_version,target.policy_effective_revision,target.policy_envelope_digest,target.state,target.current_delivery_attempt_id,operation.request_digest,operation.request_json,
  operation.requires_software_manage,operation.tap_name,operation.git_remote_url,
- public.access_endpoint(requester.user_id,ARRAY[grant_row.id],false,NULL::uuid[],target.endpoint_id),
- public.access_restricted(requester.user_id,ARRAY[grant_row.id],false,NULL::uuid[]),`+auth.DeliveryPrincipalSQL+`
+ `+auth.DeliveryPrincipalSQL+`
 			FROM tap_operation_targets target JOIN tap_operations operation ON operation.id=target.operation_id
-			CROSS JOIN LATERAL (SELECT operation.created_by_user_id AS user_id,operation.agent_use_id,false AS secrets) requester
- LEFT JOIN access_assignments grant_row ON grant_row.user_id=requester.user_id
+			CROSS JOIN LATERAL (SELECT operation.created_by_user_id AS user_id,operation.agent_use_id,false AS secrets,
+   target.endpoint_id,NULL::uuid AS enrolment_id) requester
  WHERE target.endpoint_id=$1 AND target.closed_reason IS NULL AND target.state IN ('offered','queued')
 			ORDER BY (target.state='offered') DESC,target.operation_id LIMIT 1 FOR UPDATE OF target`, endpointID).Scan(
 				&operationID, &activeKeyID, &keyFingerprint, &authorityVersion,
-				&policyRevision, &policyDigest, &state, &currentAttempt, &requestDigest, &requestJSON, &needsSoftware, &tapName, &remote, &inScope, &restricted, &principal)
+				&policyRevision, &policyDigest, &state, &currentAttempt, &requestDigest, &requestJSON, &needsSoftware, &tapName, &remote, &principal)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return ErrNotFound
 			}
@@ -241,12 +239,12 @@ func (store *Store) NextOffer(ctx context.Context, binding DeviceBinding) (proto
 			var allowed bool
 			switch {
 			case needsSoftware != nil && *needsSoftware:
-				allowed = principal.HasFleetWide(authz.SoftwareManage, restricted)
+				allowed = principal.HasFleetWide(authz.SoftwareManage)
 			case needsSoftware != nil:
-				allowed = principal.HasFleetWide(authz.SoftwareManage, restricted) || (inScope && principal.Has(authz.OperationsCreate))
-			case principal.HasFleetWide(authz.SoftwareManage, restricted):
+				allowed = principal.HasFleetWide(authz.SoftwareManage) || principal.Has(authz.OperationsCreate)
+			case principal.HasFleetWide(authz.SoftwareManage):
 				allowed = true
-			case inScope && principal.Has(authz.OperationsCreate):
+			case principal.Has(authz.OperationsCreate):
 				if !legacyNeedsPolicy {
 					// A legacy row appeared after the lock-free check. If a
 					// lease just expired, return noOffer so the next poll

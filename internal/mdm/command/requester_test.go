@@ -8,63 +8,79 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 )
 
+func deliveryPerson(role authz.Role) *auth.DeliveryPrincipal {
+	return &auth.DeliveryPrincipal{User: uuid.New(), Assignments: []auth.DeliveryAssignment{{Assignment: uuid.New(), Role: role}}}
+}
+
 func TestDeliveryAuthorityAcceptsOnlyCommandRights(t *testing.T) {
-	person := &auth.DeliveryPrincipal{User: uuid.New(), Assignment: uuid.New(), Role: authz.Owner}
+	person := deliveryPerson(authz.Owner)
 	for _, right := range []string{"", "unrecognised", string(authz.FleetRead)} {
-		access := deliveryAccess{authority: &right, inScope: true, person: person}
+		access := deliveryAccess{authority: &right, person: person}
 		if access.allowed() {
 			t.Errorf("accepted %q as command authority", right)
 		}
 	}
 }
 
-// Issue #89 (docs/design/roles-and-scoped-access/design.md step 07): Owners and
-// Admins may issue agent credentials, so delegated delivery continues for Admin
-// on Admin-capable rights while Owner-only delivery stays structural Owner and
-// loss of both Owner and Admin (e.g. Operator) ends delegated delivery.
 func TestDelegatedDeliveryRequiresCurrentIssuer(t *testing.T) {
 	right := string(authz.MDMRemoteOperations)
-	adminAccess := deliveryAccess{authority: &right, inScope: true, person: &auth.DeliveryPrincipal{User: uuid.New(), Assignment: uuid.New(), Role: authz.Admin}}
+	adminAccess := deliveryAccess{authority: &right, person: deliveryPerson(authz.Admin)}
 	if !adminAccess.allowed() {
 		t.Fatal("admin cannot request a remote command")
 	}
-	adminAccess.delegated = true
+	adminAccess.person.Delegated = true
 	if !adminAccess.allowed() {
 		t.Fatal("admin delegated access refused for MDMRemoteOperations")
 	}
 	nativeOwner := "native_owner"
-	adminOwnerOnly := deliveryAccess{authority: &nativeOwner, delegated: true, inScope: true, person: &auth.DeliveryPrincipal{User: uuid.New(), Assignment: uuid.New(), Role: authz.Admin}}
+	adminOwnerOnly := deliveryAccess{authority: &nativeOwner, person: adminAccess.person}
 	if adminOwnerOnly.allowed() {
 		t.Fatal("admin delegated access allowed for Owner-only native_owner delivery")
 	}
-	operatorAccess := deliveryAccess{authority: &right, inScope: true, person: &auth.DeliveryPrincipal{User: uuid.New(), Assignment: uuid.New(), Role: authz.Operator}}
+	operatorAccess := deliveryAccess{authority: &right, person: deliveryPerson(authz.Operator)}
 	if !operatorAccess.allowed() {
 		t.Fatal("operator cannot request a remote command in a browser")
 	}
-	operatorAccess.delegated = true
+	operatorAccess.person.Delegated = true
 	if operatorAccess.allowed() {
 		t.Fatal("delegated access survived loss of issuer authority")
 	}
 }
 
+func TestDeliveryNeedsOneCompleteAssignment(t *testing.T) {
+	right := "assignment-removal"
+	person := deliveryPerson(authz.Operator)
+	person.Assignments = append(person.Assignments, auth.DeliveryAssignment{Assignment: uuid.New(), Role: authz.Custom, Custom: uuid.New(), Revision: 1, Grants: []string{string(authz.FleetRead), string(authz.DeviceDestructive)}})
+	access := deliveryAccess{authority: &right, person: person}
+	if !person.Has(authz.DeviceDestructive) || !person.Has(authz.OperationsCreate) {
+		t.Fatal("fixture lacks one of the separate rights")
+	}
+	if access.allowed() {
+		t.Fatal("joined partial grants for removal")
+	}
+	person.Assignments = append(person.Assignments, deliveryPerson(authz.Admin).Assignments...)
+	if !access.allowed() {
+		t.Fatal("complete assignment did not permit removal")
+	}
+}
+
 func TestSoftwareManageDeliveryRequiresUnrestrictedScope(t *testing.T) {
 	right := string(authz.SoftwareManage)
-	custom := &auth.DeliveryPrincipal{
-		User:       uuid.New(),
-		Assignment: uuid.New(),
-		Role:       authz.Custom,
-		Custom:     uuid.New(),
-		Revision:   1,
-		Grants:     []string{string(authz.FleetRead), string(authz.SoftwareManage)},
-	}
-	if !(deliveryAccess{authority: &right, inScope: true, restricted: false, person: custom}).allowed() {
+	custom := deliveryPerson(authz.Custom)
+	grant := &custom.Assignments[0]
+	grant.Custom = uuid.New()
+	grant.Revision = 1
+	grant.Grants = []string{string(authz.FleetRead), string(authz.SoftwareManage)}
+	if !(deliveryAccess{authority: &right, person: custom}).allowed() {
 		t.Fatal("unrestricted custom role with software.manage was refused")
 	}
-	if (deliveryAccess{authority: &right, inScope: true, restricted: true, person: custom}).allowed() {
+	grant.Limited = true
+	custom.Assignments = append(custom.Assignments, deliveryPerson(authz.Auditor).Assignments...)
+	if (deliveryAccess{authority: &right, person: custom}).allowed() {
 		t.Fatal("group-restricted custom role with software.manage was allowed")
 	}
-	owner := &auth.DeliveryPrincipal{User: uuid.New(), Assignment: uuid.New(), Role: authz.Owner}
-	if !(deliveryAccess{authority: &right, inScope: true, restricted: true, person: owner}).allowed() {
+	custom.Assignments = append(custom.Assignments, deliveryPerson(authz.Owner).Assignments...)
+	if !(deliveryAccess{authority: &right, person: custom}).allowed() {
 		t.Fatal("structural owner was refused software.manage delivery")
 	}
 }

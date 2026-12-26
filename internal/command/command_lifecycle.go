@@ -545,17 +545,16 @@ func (s *Store) NextCommandOffer(ctx context.Context, endpointID string) (protoc
 			var attemptRaw []byte
 			var current *uuid.UUID
 			var principal *auth.DeliveryPrincipal
-			var inScope bool
 			var trigger string
 			e = tx.QueryRow(ctx, `SELECT target.invocation_id,invocation.request_json,invocation.target_snapshot_json,
  invocation.request_digest,target.current_delivery_attempt_id,coalesce(run.trigger,''),
- public.access_endpoint(requester.user_id,ARRAY[grant_row.id],false,NULL::uuid[],target.endpoint_id),`+auth.DeliveryPrincipalSQL+`
+ `+auth.DeliveryPrincipalSQL+`
  FROM command_targets target JOIN command_invocations invocation ON invocation.id=target.invocation_id
- CROSS JOIN LATERAL (SELECT invocation.actor_user_id AS user_id,invocation.agent_use_id,false AS secrets) requester
- LEFT JOIN access_assignments grant_row ON grant_row.user_id=requester.user_id
+ CROSS JOIN LATERAL (SELECT invocation.actor_user_id AS user_id,invocation.agent_use_id,false AS secrets,
+   target.endpoint_id,NULL::uuid AS enrolment_id) requester
  LEFT JOIN vetted_command_runs run ON run.command_invocation_id=invocation.id
  WHERE target.endpoint_id=$1 AND target.state IN ('queued','offered')
- ORDER BY invocation.created_at LIMIT 1 FOR UPDATE OF target`, endpoint).Scan(&invocation, &requestRaw, &snapshotRaw, &requestDigest, &current, &trigger, &inScope, &principal)
+ ORDER BY invocation.created_at LIMIT 1 FOR UPDATE OF target`, endpoint).Scan(&invocation, &requestRaw, &snapshotRaw, &requestDigest, &current, &trigger, &principal)
 			if errors.Is(e, pgx.ErrNoRows) {
 				if ended {
 					idle = true
@@ -594,7 +593,11 @@ func (s *Store) NextCommandOffer(ctx context.Context, endpointID string) (protoc
 					continue
 				}
 			}
-			if trigger == "scheduled" || (inScope && principal.Has(authz.CommandsRun) && (trigger == "" || principal.Has(authz.VettedCommandsRun))) {
+			rights := []authz.Capability{authz.CommandsRun, authz.CommandsRead}
+			if trigger != "" {
+				rights = append(rights, authz.VettedCommandsRun)
+			}
+			if principal.Has(rights...) {
 				break
 			}
 			if _, e = tx.Exec(ctx, `UPDATE command_targets SET state='failed',closed_reason='requester-ended',current_delivery_attempt_id=NULL

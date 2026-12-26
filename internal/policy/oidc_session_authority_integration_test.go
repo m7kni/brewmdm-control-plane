@@ -40,8 +40,12 @@ func TestActivateUnderOIDCSessionAuthority(t *testing.T) {
 	if receipt, err := service.Activate(background, testActivationRequest(t, owner, 0, "oidc-owner", input)); err != nil || receipt.Revision != 1 || receipt.ActivatedByOwnerUserID != owner.userID {
 		t.Fatalf("OIDC Owner = %#v, %v", receipt, err)
 	}
-	exec(`UPDATE access_assignments SET role = 'admin' WHERE user_id = $1`, owner.userID)
-	if _, err := service.Activate(background, testActivationRequest(t, owner, 1, "oidc-admin", input)); !errors.Is(err, ErrActivationForbidden) {
+	exec(`INSERT INTO access_assignments(user_id,role,limited) VALUES ($1,'auditor',false)`, owner.userID)
+	if receipt, err := service.Activate(background, testActivationRequest(t, owner, 1, "oidc-owner-and-auditor", input)); err != nil || receipt.Revision != 2 || receipt.ActivatedByOwnerUserID != owner.userID {
+		t.Fatalf("OIDC Owner and Auditor = %#v, %v", receipt, err)
+	}
+	exec(`UPDATE access_assignments SET role = 'admin' WHERE user_id = $1 AND role='owner'`, owner.userID)
+	if _, err := service.Activate(background, testActivationRequest(t, owner, 2, "oidc-admin", input)); !errors.Is(err, ErrActivationForbidden) {
 		t.Fatalf("OIDC Admin = %v, want forbidden", err)
 	}
 }
@@ -92,6 +96,7 @@ func TestPublishForFleetApplyTxUnderOIDCSessionAuthority(t *testing.T) {
 		}
 		exec(change[1])
 	}
+	exec(`INSERT INTO access_assignments(user_id,role,limited) VALUES ($1,'auditor',false)`, owner.userID)
 	if err := publish(background, token, owner.userID, "restored"); err != nil {
 		t.Errorf("restored OIDC Owner = %v", err)
 	}

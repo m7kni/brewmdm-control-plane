@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -56,9 +57,9 @@ func (r *AssignmentReader) ReadAssignedItems(ctx context.Context, session auth.S
 		return AssignedItems{}, ErrUnavailable
 	}
 	userID, userErr := canonicalUUID(session.UserID)
-	sessionID, sessionErr := canonicalUUID(session.ID)
+	_, sessionErr := canonicalUUID(session.ID)
 	delegated := session.AgentGrant != nil
-	if userErr != nil || !delegated && (sessionErr != nil || session.Scope != auth.GeneralSession) {
+	if session.ReadGrant != nil || userErr != nil || !delegated && (sessionErr != nil || session.Scope != auth.GeneralSession) {
 		return AssignedItems{}, ErrForbidden
 	}
 	groupID, err := canonicalUUID(group)
@@ -85,27 +86,25 @@ func (r *AssignmentReader) ReadAssignedItems(ctx context.Context, session auth.S
 		if err != nil {
 			return ErrUnavailable
 		}
-		var principal auth.Principal
-		if delegated {
-			// An admitted agent grant issued by an Owner is rechecked in this
-			// snapshot; the issuer's current capabilities then gate each source.
-			if err = auth.RequireAgentGrant(ctx, tx, session, authz.DeviceGroupsRead, false); err == nil {
-				principal, err = auth.ResolveActiveUserPrincipal(ctx, tx, userID, auth.LockNone)
-			}
-		} else {
-			principal, err = auth.ResolveSessionPrincipal(ctx, tx, userID, sessionID, now, auth.LockNone)
-		}
-		if errors.Is(err, auth.ErrSessionUnavailable) || err == nil && !principal.HasCompleteCapability(authz.DeviceGroupsRead) {
+		actor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.DeviceGroupsRead, auth.LockNone)
+		if errors.Is(err, auth.ErrSessionUnavailable) {
 			return ErrForbidden
 		}
 		if err != nil {
 			return ErrUnavailable
 		}
-		var exists bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT FROM device_groups WHERE id = $1)`, groupID).Scan(&exists); err != nil {
+		qualified, err := auth.QualifyForList(ctx, tx, actor, auth.OperationFor("groups.assignments", authz.DeviceGroupsRead))
+		if err != nil {
+			return ErrForbidden
+		}
+		var covered []uuid.UUID
+		if err := tx.QueryRow(ctx, `SELECT ARRAY(SELECT DISTINCT assignment_id FROM public.access_rows($1::uuid,$2::uuid[],false,NULL::uuid[])
+		 WHERE (fleet OR group_id=$3) AND EXISTS(SELECT FROM device_groups WHERE id=$3))`, userID, qualified, groupID).Scan(&covered); err != nil {
 			return ErrUnavailable
 		}
-		if !exists {
+		principal := actor.Principal
+		principal.Assignments = slices.DeleteFunc(principal.Assignments, func(a auth.Assignment) bool { return !slices.Contains(covered, a.ID) })
+		if len(principal.Assignments) == 0 {
 			return ErrNotFound
 		}
 		for _, source := range assignmentSources {

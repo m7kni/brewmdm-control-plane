@@ -88,24 +88,17 @@ func lockFleetApplyAuthority(ctx context.Context, tx pgx.Tx, queries *policydb.Q
 	if err != nil {
 		return uuid.Nil, publishFailure(err)
 	}
-	// Serialise with lifecycle changes before reading the current assignment.
+	// Serialise with lifecycle changes before checking the current assignments.
 	err = tx.QueryRow(ctx, `SELECT id FROM users WHERE id=$1 AND state='active' AND removed_at IS NULL FOR UPDATE`, minter).Scan(&locked)
-	var role string
-	if err == nil {
-		err = tx.QueryRow(ctx, `SELECT role FROM access_assignments WHERE user_id=$1 FOR UPDATE`, minter).Scan(&role)
-	}
 	if errors.Is(err, pgx.ErrNoRows) {
 		return uuid.Nil, ErrActivationForbidden
 	}
 	if err != nil {
 		return uuid.Nil, publishFailure(err)
 	}
-	if authz.Role(role) != authz.Owner || !authz.Allows(authz.Role(role), authz.FleetConfigApply) {
-		return uuid.Nil, ErrActivationForbidden
-	}
-	// There is no session or grant check here to require the minter's active
-	// OIDC identity, so this entry requires it.
-	if _, err := auth.ResolveActiveUserPrincipal(ctx, tx, minter, auth.LockNone); errors.Is(err, auth.ErrSessionUnavailable) {
+	// This entry also requires the minter's active OIDC identity.
+	principal, err := auth.ResolveActiveUserPrincipal(ctx, tx, minter, auth.LockShare)
+	if errors.Is(err, auth.ErrSessionUnavailable) || (err == nil && !principal.HasPreset([]authz.Role{authz.Owner}, authz.FleetConfigApply)) {
 		return uuid.Nil, ErrActivationForbidden
 	} else if err != nil {
 		return uuid.Nil, publishFailure(err)
