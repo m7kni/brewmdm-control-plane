@@ -7,7 +7,9 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/settings"
 )
 
 func setFleetMapping(ctx context.Context, service *Service, session auth.Session, group string, role ProvisionedRole) error {
@@ -50,6 +52,71 @@ func TestDirectoryAdoptionRequiresCurrentPreview(t *testing.T) {
 	d.wantRole(user, "operator")
 	d.members("team")
 	d.wantRole(user, "")
+}
+
+func TestDirectoryAdoptionRechecksPendingRenamesAfterCompleteSet(t *testing.T) {
+	t.Parallel()
+	d := newDirectory(t)
+	owner := seedSCIMOwnerSession(d.ctx, t, d.h, d.owner, true)
+	enrolment := uuid.New()
+	d.exec(`INSERT INTO mdm_devices(device_channel_id,operating_system,os_version,platform,model_family) VALUES('scim-rename-ipad','iOS','26.0','ios','iPad')`)
+	d.exec(`INSERT INTO mdm_enrolments(id,normalised_id,device_channel_id,enrolment_type,topic,push_magic,token_hex,enabled,supervised,token_update_tally) VALUES($1,'scim-rename-ipad','scim-rename-ipad','device','com.apple.mgmt.test','magic','aa',true,true,1)`, enrolment)
+	d.exec(`INSERT INTO mdm_issued_access_rights(enrolment_id,rights_mask) VALUES($1,8191)`, enrolment)
+
+	admin := d.signedInUser("adopted-admin", "admin", "local")
+	adminSession := auth.Session{ID: d.session(admin).String(), UserID: admin.String(), Scope: auth.GeneralSession}
+	settingsSvc := settings.NewService(d.h.ApplicationPool(), audit.NewPostgresAppender())
+	receipt, err := settingsSvc.Enqueue(d.ctx, adminSession, enrolment, settings.Request{
+		Command:    settings.CommandSettings,
+		Item:       settings.ItemDeviceName,
+		DeviceName: "Lab iPad",
+	}, uuid.NewString())
+	if err != nil {
+		t.Fatalf("enqueue iPad rename: %v", err)
+	}
+	renameState := func() string {
+		t.Helper()
+		var state string
+		if err := d.h.ApplicationPool().QueryRow(d.ctx, `SELECT q.state FROM mdm_enrolment_queue q JOIN mdm_commands c ON c.id=q.command_id WHERE c.command_uuid=$1`, receipt.CommandUUID.String()).Scan(&state); err != nil {
+			t.Fatalf("read rename queue state: %v", err)
+		}
+		return state
+	}
+
+	person := d.mustUpsert("adopted-admin")
+	d.mapping("ops", "operator")
+	d.members("ops", person.ID)
+	d.members("auditors", person.ID)
+
+	// Adopt manual Admin into group-limited Auditor + fleet-wide Operator.
+	// Auditor is written before Operator; pending renames must be checked only
+	// after the complete set (including fleet-wide Operator) is persisted.
+	limitedAuditor := GroupMappingChoice{Role: RoleAuditor, Scope: MappingScope{Limited: true}}
+	preview, err := d.svc.PreviewGroupMapping(d.ctx, "auditors", limitedAuditor)
+	if err != nil {
+		t.Fatalf("preview limited auditor adoption: %v", err)
+	}
+	if err := d.svc.SetGroupMapping(d.ctx, owner, "auditors", limitedAuditor, preview.Version); err != nil {
+		t.Fatalf("adopt into limited auditor + fleet operator: %v", err)
+	}
+	d.wantRole(admin, "auditor", "operator")
+	if got := renameState(); got != "queued" {
+		t.Fatalf("pending iPad rename after adopting into limited auditor + fleet operator = %q, want queued", got)
+	}
+
+	// Narrowing Operator to an empty device-group scope removes remote-operation
+	// coverage for the iPad and must cancel the pending rename.
+	limitedOperator := GroupMappingChoice{Role: RoleOperator, Scope: MappingScope{Limited: true}}
+	preview, err = d.svc.PreviewGroupMapping(d.ctx, "ops", limitedOperator)
+	if err != nil {
+		t.Fatalf("preview narrowed operator: %v", err)
+	}
+	if err := d.svc.SetGroupMapping(d.ctx, owner, "ops", limitedOperator, preview.Version); err != nil {
+		t.Fatalf("narrow operator mapping: %v", err)
+	}
+	if got := renameState(); got != "cancelled" {
+		t.Fatalf("pending iPad rename after losing fleet operator = %q, want cancelled", got)
+	}
 }
 
 func TestEmptyMappingWaitsForConcurrentRoleRetirement(t *testing.T) {

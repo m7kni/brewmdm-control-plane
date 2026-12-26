@@ -1049,7 +1049,7 @@ func (service *Service) recomputeRoles(ctx context.Context, tx pgx.Tx, targets [
 		userID := m.User.String()
 		item.changed = true
 		changed := !slices.EqualFunc(m.Current, next, directoryAssignment.sameRole)
-		if err := service.applyAssignments(ctx, tx, m, connection, next, now); err != nil {
+		if err := service.applyAssignments(ctx, tx, m, connection, next, actorKind, actorID, now); err != nil {
 			return err
 		}
 		switch actorKind {
