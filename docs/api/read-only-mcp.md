@@ -26,7 +26,7 @@ same settings page when the client no longer needs access.
 | `vulnerabilities:read` | `list_package_vulnerabilities` |
 | `policy:read` | `get_effective_policy` |
 
-An Owner agent credential or a fleet-configuration token does not work here.
+An agent credential or a fleet-configuration token does not work here.
 
 ## Connect a client
 

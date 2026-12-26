@@ -72,7 +72,7 @@ about: `id`, `eventType`, `occurredAt`, `subject`, `related` and
 `consoleUrl`, the same values the webhook carried. It needs the
 `notifications.manage` capability, the capability every notification read
 uses. An agent credential (an API token with the agent operations scope issued
-by an Owner) presents it as `Authorization: Bearer <token>`; a console session
+by an Owner or Admin) presents it as `Authorization: Bearer <token>`; a console session
 uses the usual Owner headers. A credential without the capability gets `403`,
 an unknown record `400`, and a missing or invalid credential `401`. The route
 takes no query string and no body.

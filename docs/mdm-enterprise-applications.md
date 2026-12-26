@@ -23,7 +23,7 @@ history and promotions, and download the exact stored revision bytes. Creating i
 importing revisions, approving and promoting need `software.manage` (Owner or Admin). Managing
 assignments and self-service offers uses routine `operations.create` authority. Both work on an
 eligible signed-in session, except for [curated advancement](#advance-a-reviewed-title). The console and the API use the same routes under `/api/v1/mdm/package-catalogue`.
-Those routes also accept an admitted [Owner-issued agent credential](agent-credentials.md#agent-credentials).
+Those routes also accept an admitted [agent credential](agent-credentials.md#agent-credentials).
 The service rechecks the credential and its issuer's current capability: `fleet.read` for reads and
 the same capability as a person needs for each change.
 
@@ -89,7 +89,7 @@ Use the API under `/api/v1/mdm/package-catalogue/items/{itemId}`:
    `200` for a reverified staged revision). A changed policy or active revision during the fetch,
    an equal or older version, or an incomparable version returns `409` without promotion.
 
-Browser users may need in-session step-up. A full-access agent uses its issuing Owner's current
+Browser users may need in-session step-up. A full-access agent uses its issuer's current
 rights. The `mdm.package-catalogue.curated-policy-changed` and
 `mdm.package-catalogue.curated-policy-applied` events share the policy change ID and identify
 who set the choice and who imported the release. Metadata checks, including scheduled checks,
@@ -172,7 +172,7 @@ version string.
 
 ## API equivalent
 
-The console calls the same route as any other caller: `POST /api/v1/mdm/applications`, with the same contract, authority and audit. An agent credential (see the operator guide's agent credentials section) can call it with its issuing Owner's authority. Write the request body to `delivery.json`:
+The console calls the same route as any other caller: `POST /api/v1/mdm/applications`, with the same contract, authority and audit. An agent credential (see the operator guide's agent credentials section) can call it with its issuer's authority. Write the request body to `delivery.json`:
 
 ```json
 {

@@ -26,7 +26,7 @@ edits them one device at a time. **All devices**, then **Device details**, expor
 - The export lists every active device. Its columns are `serialNumber`, `deviceName`, `custodian`,
   `assetTag`, `department`, `location`, `notes`, `purchaseDate`, `supplier`, `orderNumber`, `warrantyEnd`,
   `leaseEnd` and `price`. Exporting needs `fleet.metadata.read`, importing
-  `fleet.metadata.manage`. An [Owner's agent credential](agent-credentials.md) can export, preview and apply an import.
+  `fleet.metadata.manage`. An [agent credential](agent-credentials.md) with the required authority can export, preview and apply an import.
 - An import matches each row to exactly one active device by serial number, as the agent or a verified MDM
   correlation reports it. A serial an agent reports for itself that an MDM enrolment also reports, with no
   verified correlation between them, is a conflict row (`uncorrelated_enrolment`), and the export leaves that
@@ -146,7 +146,7 @@ with the key each Mac holds, and **Stop using this key** is refused while an enr
 | Approve a revision and assign it to device groups (`scripts.manage`) | yes | yes | no | no |
 | Open scripts, see runs and run an approved revision (`scripts.run`) | yes | yes | yes | no |
 
-An Owner's agent credential can do all of it. Custom roles cannot hold either capability.
+An Owner or Admin's agent credential can do it within its issuer's authority. Custom roles cannot hold either capability.
 
 - To approve a revision, open the script, choose **Review assignments**, add a group and choose **Approve revision**. Set
   the frequency to **On demand** to approve the script without scheduling it.
@@ -162,7 +162,7 @@ An Owner's agent credential can do all of it. Custom roles cannot hold either ca
 - If you clear every approval, BrewMDM withdraws the waiting runs that Operators queued, and those of anyone whose role
   has changed since they asked. A Mac that already has a request may still run it.
 - A **Run now** lasts only while whoever asked for it could still ask. BrewMDM checks each time the Mac fetches its work: the
-  person's role and account, the device groups their role covers, or the agent credential and the Owner who issued it.
+  person's role and account, the device groups their role covers, or the agent credential and its issuer.
   If the right has gone at that moment, the run ends and does not come back with the right. A right that
   is lost and restored between two fetches leaves the run in place. If several people asked for the same run,
   it lasts while one of them could still ask. A Mac that already started it still reports the result. The run list
@@ -319,7 +319,7 @@ Everyone who can open a script can read its body, its parameters and the capture
 key or token in a script.
 
 New revisions, assignment changes, archiving and run requests are written to the audit log with the person, or with the
-agent credential and the Owner who issued it.
+agent credential and its issuer.
 
 ## Third-Party-Patcher profile
 
@@ -618,15 +618,15 @@ enrolment token whose managers you trust with it.
 
 These rules also apply:
 
-- An agent credential has the same authority as the Owner who issued it over a
+- An agent credential has its issuer's current authority and scope over a
   group that an endpoint secret targets, or that a managed package is offered to
   for self-service without approval. It may change the group's members or rule,
   evaluate it, and store any device fact its rule reads: a custodian, update ring,
   note, device detail, tag, migration wave, device correlation or custom attribute.
   A leaked credential could therefore move a device into a group that receives a
   secret. Permission is the control: each write needs the permission it needs from
-  a person, and the credential stops working when its Owner loses the role. Each
-  change is recorded against both the credential and its Owner. Revoke a
+  a person, and the credential stops working when its issuer loses both Owner and Admin roles. Each
+  change is recorded against both the credential and its issuer. Revoke a
   credential you no longer use, and target devices directly for a secret that must
   not follow group changes.
 - A verified correlation made by an agent credential counts the same as one made
@@ -635,15 +635,15 @@ These rules also apply:
   shows the latest manual binding author. For an offer that does need approval,
   check the **Install enrolment** in Managed app requests. It shows the enrolment
   that will receive the package and the latest manual author of its current
-  binding, when known. An agent credential can approve with its issuing Owner's
+  binding, when known. An agent credential can approve with its issuer's
   authority, and the approval is audited against that credential.
 - An install, an approved request or an uninstall from an agent credential can wait
-  for a script to run on the Mac. The server checks the credential and its Owner
+  for a script to run on the Mac. The server checks the credential and its issuer
   again before it sends the script or the package. If either no longer qualifies,
   nothing is sent and the request ends as `credential-ended`. After the package
   goes to the Mac, its post-install script still runs.
 - An offer without approval is a standing choice, as an assignment is. An agent
-  credential can make one with its issuing Owner's authority. The offer stays
+  credential can make one with its issuer's authority. The offer stays
   live when the person who made it loses their role or account, or the credential
   ends: withdraw it
   (`POST /api/v1/mdm/package-catalogue/items/{itemId}/self-service-offers/{offerId}/withdrawal`)

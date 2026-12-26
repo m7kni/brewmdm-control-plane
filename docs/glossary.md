@@ -16,7 +16,7 @@ exported values keep their own spelling, even where this page rejects the word.
 | --- | --- | --- | --- |
 | Control plane | The server, database and console. It owns desired state, authorisation and the record of work. The console showing an operation is not proof that it ran on a device. | "server" when you mean only one of the three | `internal/`, `cmd/brewmdmd`, `web/` |
 | Agent | The BrewMDM program on a Mac that reports observations and carries out admitted Homebrew work over its own channel, apart from Apple MDM. Say "BrewMDM agent" where an agent credential could be meant. | "client"; "agent" for an agent credential or for automation software | `brewmdm-macos-agent`; server side `internal/endpoint` |
-| Agent credential | A credential that automation software uses to call the API with authority granted by an Owner. It is not a device identity. Always say both words. | "agent", "agent token" | `internal/auth/agent_grant.go`, `internal/apitoken` |
+| Agent credential | A credential that automation software uses to call the API with the current authority of its issuing Owner or Admin. It is not a device identity. Always say both words. | "agent", "agent token" | `internal/auth/agent_grant.go`, `internal/apitoken` |
 | Companion | The Mac app in the user's session that submits self-service requests to the agent's daemon. It runs no software changes itself. | "agent", "installer" | `brewmdm-macos-agent` |
 | Protocol | The versioned wire contracts and numeric limits shared by the control plane and the agent. | "API" for the wire contracts | `brewmdm-protocol` |
 | Agent core | Shared Swift code that consumes the protocol. It is released separately from the protocol. | "protocol" | `brewmdm-agent-core` |

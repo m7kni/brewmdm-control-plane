@@ -134,7 +134,7 @@ then rotate the SCIM credential and map the groups again.
 ### Who can add software
 
 Putting new software, or your own code, in reach of a Mac needs the `software.manage` capability. Owners and Admins
-hold it. No custom role can. An agent credential works on these routes with the authority of the Owner who issued it.
+hold it. No custom role can. An agent credential works on these routes with the current authority and scope of its issuer.
 
 | Needs `software.manage` | Stays with `operations.create` (Owner, Admin, Operator) |
 | --- | --- |
