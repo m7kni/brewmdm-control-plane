@@ -37,7 +37,7 @@ func (a deliveryAccess) allowed() bool {
 	case string(authz.OperationsCreate):
 		return a.person.Has(authz.OperationsCreate)
 	case string(authz.SoftwareManage):
-		return a.person.Has(authz.SoftwareManage)
+		return a.person.HasFleetWide(authz.SoftwareManage)
 	case string(authz.DeviceSecretsReveal):
 		return a.person.Has(authz.DeviceSecretsReveal)
 	default:

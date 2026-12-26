@@ -253,7 +253,7 @@ func TestCustomRolePrincipalIgnoresNonGrantableStoredCapabilities(t *testing.T) 
 	}
 	mustExec(ctx, t, h.AdminPool(), `ALTER TABLE custom_role_capabilities DROP CONSTRAINT custom_role_capabilities_capability_check`)
 	planted := []string{
-		string(authz.AccessMutate), string(authz.GovernanceMutate), string(authz.DeviceSecretsReveal), string(authz.FleetConfigApply), // preset only
+		string(authz.AccessMutate), string(authz.GovernanceMutate), string(authz.MDMRemoteOperations), string(authz.FleetConfigApply), // preset only
 		string(authz.DeviceRevoke), string(authz.EndpointSecretsManage), // Owner reserved
 		string(authz.ManageAuthenticators), string(authz.ApproveDeviceEnrollment), // unprojected atoms
 		"invented.capability", "", "FLEET.READ", "fleet.read ", // not capabilities at all

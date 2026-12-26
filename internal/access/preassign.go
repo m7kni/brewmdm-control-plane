@@ -351,24 +351,32 @@ func lockAssignableCustomRole(ctx context.Context, tx pgx.Tx, actorCaps authz.Ca
 	return roleID, nil
 }
 
-// WithinCeiling reports whether every stored capability is grantable and
-// already held by the assigner. An existing principal ignores an unsupported
-// row when resolving authority, but a new assignment must not accept a
-// definition it cannot verify in full. The role picker applies the same rule.
+// WithinCeiling reports whether stored is non-empty, every stored capability
+// is grantable and already held by the assigner, and every read prerequisite in
+// authz.CheckImplications is satisfied. An existing principal drops unsupported
+// or incomplete rows when resolving authority, but a new assignment must not
+// accept a definition it cannot verify in full. The role picker applies the
+// same rule.
 func WithinCeiling(held authz.CapabilitySet, stored []string) bool {
+	if len(stored) == 0 {
+		return false
+	}
 	grantable := authz.Grantable().Values()
-	assignable := make(map[string]struct{}, len(grantable))
+	assignable := make(map[string]authz.Capability, len(grantable))
 	for _, capability := range grantable {
 		if held.Has(capability) {
-			assignable[string(capability)] = struct{}{}
+			assignable[string(capability)] = capability
 		}
 	}
+	resolved := make([]authz.Capability, 0, len(stored))
 	for _, value := range stored {
-		if _, ok := assignable[value]; !ok {
+		capability, ok := assignable[value]
+		if !ok {
 			return false
 		}
+		resolved = append(resolved, capability)
 	}
-	return true
+	return authz.CheckImplications(resolved) == nil
 }
 
 type existingBinding struct {

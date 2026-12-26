@@ -1,6 +1,7 @@
 import { createContext, useContext, useMemo, type ReactNode } from 'react'
 import {
   capabilityKeys,
+  isAdministrativeRole,
   type ConsoleCapability,
   type SessionRole,
 } from '../auth-client'
@@ -13,6 +14,10 @@ export interface CapabilityContextValue {
   // Server-issued Owner authority (session ownerAuthority). Gate Owner-only
   // actions on this, never on `role`.
   readonly ownerAuthority: boolean
+  // True for built-in Owner and Admin presets (never custom roles), used to
+  // align reserved profile, data-asset and code-declaration controls with the
+  // server's AdministrativePresets checks.
+  readonly administrativeAuthority: boolean
   // Server-issued retired-device data erasure authority (session
   // deviceDataErasureAuthority): true for built-in Owner or Admin OIDC
   // sessions when the erasure route is served, never custom roles.
@@ -76,6 +81,7 @@ export function CapabilityProvider({
     return {
       role,
       ownerAuthority,
+      administrativeAuthority: isAdministrativeRole(role),
       deviceDataErasureAuthority: resolvedDeviceDataErasureAuthority,
       deviceGroupScoped: deviceGroupScoped && !ownerAuthority,
       appleMDMDisabled,

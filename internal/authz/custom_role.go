@@ -8,11 +8,11 @@ package authz
 // preset matrix (TestAuthorityMatrixRolesAreClosed).
 const Custom Role = "custom"
 
-// CustomRoleSet resolves a custom role's stored capability strings to
-// authority: the stored set intersected with Grantable(). A string that is not
-// a grantable capability (a preset-only or Owner-reserved name, a recovery or
-// enrolment atom, or an unknown string) confers nothing; it is dropped, not
-// refused, so one bad row cannot change what the rest of the set grants.
+// CustomRoleSet resolves a custom role's stored capability strings to the
+// grantable subset. A string that is not a grantable capability (a preset-only
+// or Owner-reserved name, a recovery or enrolment atom, or an unknown string)
+// confers nothing; it is dropped, not refused, so one bad row cannot change
+// what the rest of the set grants.
 func CustomRoleSet(stored []string) CapabilitySet {
 	grantable := Grantable()
 	set := CapabilitySet{held: make(map[Capability]struct{}, len(stored))}
@@ -22,4 +22,28 @@ func CustomRoleSet(stored []string) CapabilitySet {
 		}
 	}
 	return set
+}
+
+// EffectiveCustomRoleSet resolves a custom role's stored capabilities to the
+// grantable set with every read prerequisite in impliedReads satisfied. An
+// incomplete stored role never conveys a capability whose prerequisite is
+// missing, including transitive chains such as scripts.manage -> scripts.run ->
+// fleet.read.
+func EffectiveCustomRoleSet(stored []string) CapabilitySet {
+	set := CustomRoleSet(stored)
+	for {
+		changed := false
+		for capability := range set.held {
+			for _, required := range impliedReads[capability] {
+				if !set.Has(required) {
+					delete(set.held, capability)
+					changed = true
+					break
+				}
+			}
+		}
+		if !changed {
+			return set
+		}
+	}
 }

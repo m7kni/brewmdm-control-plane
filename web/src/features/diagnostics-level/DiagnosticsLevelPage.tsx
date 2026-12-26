@@ -116,8 +116,8 @@ export function diagnosticsSaveBlastRadius(
 
 export function DiagnosticsLevelPage() {
   const api = useMemo(() => createOwnerApiClient(), [])
-  const { hasCapability } = useCapabilities()
-  const mayManage = hasCapability('diagnostics.manage')
+  const { hasCapability, deviceGroupScoped } = useCapabilities()
+  const mayManage = hasCapability('diagnostics.manage') && !deviceGroupScoped
   const mayRead = hasCapability('endpoint.update.read')
   const [fleet, setFleet] = useState<DiagnosticsConfiguration | null>(null)
   const [overrides, setOverrides] =

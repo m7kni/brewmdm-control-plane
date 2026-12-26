@@ -498,3 +498,80 @@ test('group delivery matches a reported phone name to its enrolment', async ({
   await expect(dialog).toContainText('effective')
   await expect(dialog).toContainText('Pilot phone')
 })
+
+test('custom role editor shows the six delegated capabilities and the software.manage boundary note', async ({
+  page,
+}) => {
+  await page.route('**/api/v1/access/custom-roles', (route) =>
+    route.fulfill({
+      json: {
+        items: [],
+        grantable: [
+          'fleet.read',
+          'scripts.run',
+          'scripts.manage',
+          'software.manage',
+          'device-secrets.reveal',
+          'device.commands.cancel',
+          'diagnostics.manage',
+        ],
+      },
+    }),
+  )
+  await page.goto('/settings/people?tab=roles')
+  await page.getByRole('button', { name: 'New role' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText(
+    'Includes adding or changing Homebrew taps. Only Owners and Admins can import profiles, manage reusable data files or save declarations that deliver code.',
+  )
+  for (const key of [
+    'scripts.run',
+    'scripts.manage',
+    'software.manage',
+    'device-secrets.reveal',
+    'device.commands.cancel',
+    'diagnostics.manage',
+  ]) {
+    await expect(dialog).toContainText(key)
+  }
+})
+
+test('custom software manager sees package catalogue controls but not reserved profile imports', async ({
+  page,
+}) => {
+  await page.route('**/api/v1/session', (route) =>
+    route.fulfill({
+      headers: {
+        'Set-Cookie':
+          '__Host-brewmdm-csrf=synthetic; Path=/; Secure; SameSite=Strict',
+      },
+      json: {
+        authenticated: true,
+        userId: '33333333-3333-4333-8333-333333333339',
+        displayName: 'Custom software manager',
+        role: 'custom',
+        ownerAuthority: false,
+        scope: 'general',
+        capabilities: [
+          'fleet.read',
+          'software.manage',
+          'operations.read',
+          'operations.create',
+        ],
+        idleExpiresAt: '2099-12-10T12:00:00Z',
+        absoluteExpiresAt: '2099-12-10T12:00:00Z',
+      },
+    }),
+  )
+  await page.goto('/library/signed-packages')
+  await expect(
+    page.getByRole('button', { name: 'Add a catalogue item' }),
+  ).toBeVisible()
+  await page.goto('/library')
+  await expect(
+    page.getByRole('link', { name: 'New configuration' }),
+  ).toBeVisible()
+  await expect(
+    page.getByRole('button', { name: 'Import profile' }),
+  ).toHaveCount(0)
+})

@@ -69,7 +69,13 @@ const systemExtensionsAPI = {
 }
 
 export function MDMProfilesPage() {
-  const { hasCapability, ownerAuthority, sessionIdentity } = useCapabilities()
+  const {
+    hasCapability,
+    ownerAuthority,
+    administrativeAuthority,
+    deviceGroupScoped,
+    sessionIdentity,
+  } = useCapabilities()
   const canRead = hasCapability('operations.read')
   // Reuse the device selector's authorised read. The assignment read may
   // only know an enrolment ID for a device without an agent.
@@ -90,8 +96,12 @@ export function MDMProfilesPage() {
   )
   const canUpload = hasCapability('operations.create')
   const canEdit = canUpload && ownerAuthority
-  // A file and the custom preferences editor take content of the author's own.
-  const canAddCustom = hasCapability('software.manage')
+  // A file and the custom preferences editor take content of the author's own,
+  // reserved to fleet-wide Owners and Admins with software.manage.
+  const canAddCustom =
+    administrativeAuthority &&
+    hasCapability('software.manage') &&
+    !deviceGroupScoped
   // Keep the chosen file and target's key on failure so Retry can replay a
   // receipt that was committed but did not reach the browser.
   const requestKeys = useRef(new Map<string, string>())

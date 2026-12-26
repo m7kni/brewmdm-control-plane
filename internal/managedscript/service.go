@@ -18,6 +18,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/targetplatform"
 )
@@ -38,8 +39,9 @@ type actor struct {
 }
 
 // authorize checks the capability on the exact browser session, or on the
-// admitted agent use and its issuing Owner, inside tx.
-func authorize(ctx context.Context, tx pgx.Tx, session auth.Session, now time.Time, capability authz.Capability) (actor, error) {
+// admitted agent use and its issuing Owner, inside tx. scripts.manage is always
+// fleet-wide; targets restrict scripts.run when supplied.
+func authorize(ctx context.Context, tx pgx.Tx, session auth.Session, now time.Time, capability authz.Capability, targets ...devicescope.Target) (actor, error) {
 	if session.AgentGrant != nil {
 		user, err := canonicalid.Read(session.UserID)
 		if err != nil || session.ID != "" {
@@ -58,14 +60,26 @@ func authorize(ctx context.Context, tx pgx.Tx, session auth.Session, now time.Ti
 	if err != nil || sidErr != nil {
 		return actor{}, ErrForbidden
 	}
+	if capability == authz.ScriptsManage {
+		if err := auth.RequireFleetSessionCapability(ctx, tx, user, sid, now, authz.ScriptsManage, false); err != nil {
+			return actor{}, ErrForbidden
+		}
+		return actor{user: user, session: sid}, nil
+	}
+	if len(targets) > 0 {
+		if err := auth.RequireTargetedSessionCapability(ctx, tx, user, sid, now, capability, false, targets...); err != nil {
+			return actor{}, ErrForbidden
+		}
+		return actor{user: user, session: sid}, nil
+	}
 	if err := auth.RequireRoutineSessionCapability(ctx, tx, user, sid, now, capability); err != nil {
 		return actor{}, ErrForbidden
 	}
 	return actor{user: user, session: sid}, nil
 }
 
-// managesScripts reports whether an active user holds scripts.manage. A user
-// who can no longer sign in holds nothing.
+// managesScripts reports whether an active user holds fleet-wide scripts.manage.
+// A user who can no longer sign in or who is group-limited holds nothing here.
 func managesScripts(ctx context.Context, tx pgx.Tx, user uuid.UUID) (bool, error) {
 	principal, err := auth.ResolveActiveUserPrincipal(ctx, tx, user, auth.LockNone)
 	if errors.Is(err, auth.ErrSessionUnavailable) {
@@ -74,7 +88,11 @@ func managesScripts(ctx context.Context, tx pgx.Tx, user uuid.UUID) (bool, error
 	if err != nil {
 		return false, ErrUnavailable
 	}
-	return principal.HasCompleteCapability(authz.ScriptsManage), nil
+	allowed, err := auth.HasFleetCapability(ctx, tx, principal, authz.ScriptsManage)
+	if err != nil {
+		return false, ErrUnavailable
+	}
+	return allowed, nil
 }
 
 // revisionApproved reports whether a live assignment approves the revision.
@@ -530,7 +548,11 @@ func (s *Service) RunNow(ctx context.Context, session auth.Session, scriptID str
 		if err != nil {
 			return ErrUnavailable
 		}
-		who, err := authorize(ctx, tx, session, now, authz.ScriptsRun)
+		targets := make([]devicescope.Target, len(devices))
+		for i, device := range devices {
+			targets[i] = devicescope.Target{Kind: devicescope.TargetEndpoint, ID: device}
+		}
+		who, err := authorize(ctx, tx, session, now, authz.ScriptsRun, targets...)
 		if err != nil {
 			return err
 		}

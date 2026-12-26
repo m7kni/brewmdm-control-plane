@@ -235,24 +235,27 @@ func (store *Store) NextOffer(ctx context.Context, binding DeviceBinding) (proto
 			if currentAttempt != nil {
 				return ErrUnavailable
 			}
-			allowed := inScope && principal.Has(authz.OperationsCreate)
-			if allowed && !principal.Has(authz.SoftwareManage) {
-				if needsSoftware != nil {
-					allowed = !*needsSoftware
-				} else {
-					if !legacyNeedsPolicy {
-						// A legacy row appeared after the lock-free check. If a
-						// lease just expired, return noOffer so the next poll
-						// locks policy_state first; otherwise retry now (#126).
-						if !noOffer {
-							retryNextTx = true
-						}
-						return nil
+			var allowed bool
+			switch {
+			case needsSoftware != nil && *needsSoftware:
+				allowed = principal.HasFleetWide(authz.SoftwareManage)
+			case needsSoftware != nil:
+				allowed = principal.HasFleetWide(authz.SoftwareManage) || (inScope && principal.Has(authz.OperationsCreate))
+			case principal.HasFleetWide(authz.SoftwareManage):
+				allowed = true
+			case inScope && principal.Has(authz.OperationsCreate):
+				if !legacyNeedsPolicy {
+					// A legacy row appeared after the lock-free check. If a
+					// lease just expired, return noOffer so the next poll
+					// locks policy_state first; otherwise retry now (#126).
+					if !noOffer {
+						retryNextTx = true
 					}
-					allowed, err = command.TapSetUpShared(ctx, tx, tapName, remote, []uuid.UUID{endpointID}, operationID)
-					if err != nil {
-						return storeFault(err)
-					}
+					return nil
+				}
+				allowed, err = command.TapSetUpShared(ctx, tx, tapName, remote, []uuid.UUID{endpointID}, operationID)
+				if err != nil {
+					return storeFault(err)
 				}
 			}
 			if !allowed {

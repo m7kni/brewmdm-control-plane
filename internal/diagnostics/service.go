@@ -16,6 +16,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/diagnosticsdb"
 )
@@ -210,7 +211,7 @@ func (s *Service) SetGroup(ctx context.Context, session auth.Session, groupID st
 	}
 	return store.WithTx(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		now := s.now().UTC()
-		actor, e := fresh(ctx, tx, session, authz.DiagnosticsManage, now)
+		actor, e := fresh(ctx, tx, session, authz.DiagnosticsManage, now, devicescope.Target{Kind: devicescope.TargetGroup, ID: id})
 		if e != nil {
 			return e
 		}
@@ -238,7 +239,11 @@ func (s *Service) set(ctx context.Context, session auth.Session, device *uuid.UU
 	}
 	return store.WithTx(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		now := s.now().UTC()
-		actor, e := fresh(ctx, tx, session, authz.DiagnosticsManage, now)
+		var targets []devicescope.Target
+		if device != nil {
+			targets = []devicescope.Target{{Kind: devicescope.TargetEndpoint, ID: *device}}
+		}
+		actor, e := fresh(ctx, tx, session, authz.DiagnosticsManage, now, targets...)
 		if e != nil {
 			return e
 		}
@@ -289,7 +294,7 @@ func (s *Service) ClearGroup(ctx context.Context, session auth.Session, groupID 
 	}
 	return store.WithTx(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		now := s.now().UTC()
-		actor, e := fresh(ctx, tx, session, authz.DiagnosticsManage, now)
+		actor, e := fresh(ctx, tx, session, authz.DiagnosticsManage, now, devicescope.Target{Kind: devicescope.TargetGroup, ID: id})
 		if e != nil {
 			return e
 		}
@@ -316,7 +321,11 @@ func (s *Service) clear(ctx context.Context, session auth.Session, device *uuid.
 	}
 	return store.WithTx(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		now := s.now().UTC()
-		actor, e := fresh(ctx, tx, session, authz.DiagnosticsManage, now)
+		var targets []devicescope.Target
+		if device != nil {
+			targets = []devicescope.Target{{Kind: devicescope.TargetEndpoint, ID: *device}}
+		}
+		actor, e := fresh(ctx, tx, session, authz.DiagnosticsManage, now, targets...)
 		if e != nil {
 			return e
 		}
@@ -409,10 +418,11 @@ func current(ctx context.Context, tx pgx.Tx, session auth.Session, capability au
 	return canonicalid.Read(session.UserID)
 }
 
-// fresh resolves the write authority: a fresh browser session, or an
-// admitted agent grant issued by an Owner, rechecked in this transaction with
-// the token and issuer share-locked until commit.
-func fresh(ctx context.Context, tx pgx.Tx, session auth.Session, capability authz.Capability, now time.Time) (uuid.UUID, error) {
+// fresh resolves the write authority: a browser session covering targets (or
+// fleet-wide when targets is empty), or an admitted agent grant issued by an
+// Owner, rechecked in this transaction with the token and issuer share-locked
+// until commit.
+func fresh(ctx context.Context, tx pgx.Tx, session auth.Session, capability authz.Capability, now time.Time, targets ...devicescope.Target) (uuid.UUID, error) {
 	if session.AgentGrant != nil {
 		u, e := canonicalid.Read(session.UserID)
 		if e != nil || auth.RequireAgentGrant(ctx, tx, session, capability, true) != nil {
@@ -425,7 +435,13 @@ func fresh(ctx context.Context, tx pgx.Tx, session auth.Session, capability auth
 	if e != nil || se != nil || session.Scope != authz.GeneralSession {
 		return uuid.Nil, ErrForbidden
 	}
-	if auth.RequireRoutineSessionCapability(ctx, tx, u, sid, now, capability) != nil {
+	if len(targets) == 0 {
+		if auth.RequireFleetSessionCapability(ctx, tx, u, sid, now, capability, false) != nil {
+			return uuid.Nil, ErrForbidden
+		}
+		return u, nil
+	}
+	if auth.RequireTargetedSessionCapability(ctx, tx, u, sid, now, capability, false, targets...) != nil {
 		return uuid.Nil, ErrForbidden
 	}
 	return u, nil

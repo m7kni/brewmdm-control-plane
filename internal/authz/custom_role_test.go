@@ -25,7 +25,7 @@ func TestCustomRoleIsNotAPreset(t *testing.T) {
 func TestCustomRoleSetIsTheStoredSetWithinGrantable(t *testing.T) {
 	stored := []string{
 		string(authz.FleetRead), string(authz.ReportsRead), string(authz.FleetRead),
-		string(authz.AccessMutate), string(authz.DeviceSecretsReveal), string(authz.FleetConfigApply),
+		string(authz.AccessMutate), string(authz.MDMRemoteOperations), string(authz.FleetConfigApply),
 		string(authz.ManageAuthenticators), string(authz.ApproveDeviceEnrollment), "invented.capability", "", "FLEET.READ",
 	}
 	got := authz.CustomRoleSet(stored).Values()
@@ -42,5 +42,44 @@ func TestCustomRoleSetIsTheStoredSetWithinGrantable(t *testing.T) {
 	}
 	if len(authz.CustomRoleSet(nil).Values()) != 0 {
 		t.Fatal("an empty stored set grants something")
+	}
+}
+
+func TestEffectiveCustomRoleSetDropsMissingPrerequisites(t *testing.T) {
+	// Issue #84 AC1/AC4: incomplete roles missing read prerequisites convey no
+	// newly delegated capability, including transitive scripts.manage chains.
+	cases := []struct {
+		name   string
+		stored []string
+		want   []authz.Capability
+	}{
+		{"scripts.manage without scripts.run", []string{string(authz.FleetRead), string(authz.ScriptsManage)}, []authz.Capability{authz.FleetRead}},
+		{"scripts.manage without fleet.read", []string{string(authz.ScriptsRun), string(authz.ScriptsManage)}, nil},
+		{"scripts.manage complete", []string{string(authz.FleetRead), string(authz.ScriptsRun), string(authz.ScriptsManage)}, []authz.Capability{authz.FleetRead, authz.ScriptsManage, authz.ScriptsRun}},
+		{"software.manage without fleet.read", []string{string(authz.SoftwareManage)}, nil},
+		{"device-secrets.reveal without fleet.read", []string{string(authz.DeviceSecretsReveal)}, nil},
+		{"device.commands.cancel without fleet.read", []string{string(authz.MDMCommandsCancel)}, nil},
+		{"diagnostics.manage without fleet.read", []string{string(authz.DiagnosticsManage)}, nil},
+		{"all six newly delegated with fleet.read", []string{
+			string(authz.FleetRead), string(authz.ScriptsRun), string(authz.ScriptsManage),
+			string(authz.SoftwareManage), string(authz.DeviceSecretsReveal),
+			string(authz.MDMCommandsCancel), string(authz.DiagnosticsManage),
+		}, []authz.Capability{
+			authz.DeviceSecretsReveal, authz.MDMCommandsCancel, authz.DiagnosticsManage,
+			authz.FleetRead, authz.ScriptsManage, authz.ScriptsRun, authz.SoftwareManage,
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := authz.EffectiveCustomRoleSet(tc.stored).Values()
+			if len(got) != len(tc.want) {
+				t.Fatalf("EffectiveCustomRoleSet(%v) = %v, want %v", tc.stored, got, tc.want)
+			}
+			for i := range got {
+				if got[i] != tc.want[i] {
+					t.Fatalf("EffectiveCustomRoleSet(%v) = %v, want %v", tc.stored, got, tc.want)
+				}
+			}
+		})
 	}
 }

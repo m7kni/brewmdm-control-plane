@@ -162,7 +162,7 @@ func (who actor) requireAdvancement(ctx context.Context, tx pgx.Tx, now time.Tim
 	if who.agent != nil {
 		err = auth.RequireAgentGrant(ctx, tx, *who.agent, authz.SoftwareManage, true)
 	} else {
-		err = auth.RequireFreshSessionCapability(ctx, tx, who.user, who.session, now, authz.SoftwareManage)
+		err = auth.RequireFleetSessionCapability(ctx, tx, who.user, who.session, now, authz.SoftwareManage, true)
 	}
 	if errors.Is(err, auth.ErrSessionUnavailable) {
 		return ErrForbidden

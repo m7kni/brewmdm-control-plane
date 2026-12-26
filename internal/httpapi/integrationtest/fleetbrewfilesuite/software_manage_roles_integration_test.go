@@ -13,6 +13,7 @@ import (
 	"net/textproto"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
@@ -24,6 +25,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/inventory"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue/flatpkg/flatpkgtest"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 )
 
 const (
@@ -73,6 +75,57 @@ func newSoftwareRoles(t *testing.T, env *k1CatEnv) *softwareRoles {
 		owner: softwareCaller{name: "owner", user: kit.owner.UserID, token: kit.session, csrf: kit.csrf},
 		admin: browser(authz.Admin), operator: browser(authz.Operator), auditor: browser(authz.Auditor),
 		agent: softwareCaller{name: "agent credential", user: kit.owner.UserID, secret: kit.grant.Secret}}
+}
+
+func (s *softwareRoles) custom(name string, caps ...authz.Capability) softwareCaller {
+	s.t.Helper()
+	kit := s.kit
+	roleID, userID, sessionID := uuid.New(), uuid.New(), uuid.New()
+	if _, err := kit.pool.Exec(kit.ctx, `INSERT INTO custom_roles(id,name,revision,created_by_user_id,created_at,updated_by_user_id,updated_at) VALUES($1,$2,1,$3,clock_timestamp(),$3,clock_timestamp())`, roleID, name+"-"+roleID.String()[:8], kit.owner.UserID); err != nil {
+		s.t.Fatal(err)
+	}
+	for _, cap := range caps {
+		if _, err := kit.pool.Exec(kit.ctx, `INSERT INTO custom_role_capabilities(role_id,capability) VALUES($1,$2)`, roleID, string(cap)); err != nil {
+			s.t.Fatal(err)
+		}
+	}
+	if _, err := kit.pool.Exec(kit.ctx, `INSERT INTO users(id,role,state,custom_role_id) VALUES($1,$2,'active',$3)`, userID, string(authz.Custom), roleID); err != nil {
+		s.t.Fatal(err)
+	}
+	token, csrf := sha256.Sum256([]byte("software-custom-token:"+sessionID.String())), sha256.Sum256([]byte("software-custom-csrf:"+sessionID.String()))
+	tokenDigest, csrfDigest := profileRemovalHTTPDigest("brewmdm.session-token/v1", token[:]), profileRemovalHTTPDigest("brewmdm.session-csrf/v1", csrf[:])
+	var now time.Time
+	if err := kit.pool.QueryRow(kit.ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
+		s.t.Fatal(err)
+	}
+	if _, err := kit.pool.Exec(kit.ctx, `INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,$5,$5,$6,$7)`, sessionID, userID, tokenDigest[:], csrfDigest[:], now, now.Add(time.Hour), now.Add(2*time.Hour)); err != nil {
+		s.t.Fatal(err)
+	}
+	testdb.SignIn(kit.ctx, s.t, kit.pool, sessionID)
+	return softwareCaller{name: name, user: userID.String(), token: token[:], csrf: csrf[:]}
+}
+
+func (s *softwareRoles) limitToGroup(userID string, groupID uuid.UUID) {
+	s.t.Helper()
+	if _, err := s.kit.h.MigrationPool().Exec(s.kit.ctx, `INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,clock_timestamp())`, userID, s.kit.owner.UserID); err != nil {
+		s.t.Fatal(err)
+	}
+	if groupID != uuid.Nil {
+		if _, err := s.kit.h.MigrationPool().Exec(s.kit.ctx, `INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, userID, groupID); err != nil {
+			s.t.Fatal(err)
+		}
+	}
+}
+
+func (s *softwareRoles) refusedCallers(name string, request softwareRequest, callers ...softwareCaller) {
+	s.t.Helper()
+	before := s.kit.snapshot(softwareTables...)
+	for _, who := range callers {
+		if w := s.send(who, request); w.Code != http.StatusForbidden {
+			s.t.Errorf("%s: %s got %d %s, want 403", name, who.name, w.Code, w.Body)
+		}
+	}
+	s.kit.unchanged(before)
 }
 
 func (s *softwareRoles) send(who softwareCaller, request softwareRequest) *httptest.ResponseRecorder {
@@ -225,6 +278,9 @@ func TestNewSoftwareNeedsAdminOrOwner(t *testing.T) {
 	})
 	s := newSoftwareRoles(t, &k1CatEnv{kit: kit, service: service, authority: authority, queue: command.NewPostgresQueue(kit.pool)})
 	mac := s.declarativeMac()
+	customSoftware := s.custom("custom software manager", authz.FleetRead, authz.SoftwareManage, authz.OperationsRead, authz.OperationsCreate)
+	scopedSoftware := s.custom("scoped software manager", authz.FleetRead, authz.SoftwareManage, authz.OperationsRead, authz.OperationsCreate)
+	s.limitToGroup(scopedSoftware.user, uuid.Nil)
 
 	var archive bytes.Buffer
 	zipped := zip.NewWriter(&archive)
@@ -246,11 +302,16 @@ func TestNewSoftwareNeedsAdminOrOwner(t *testing.T) {
 
 	step := func(name string, who softwareCaller, request softwareRequest, want int, event string) *httptest.ResponseRecorder {
 		t.Helper()
-		s.refused(name, request)
+		s.refusedCallers(name, request, s.operator, s.auditor, scopedSoftware)
+		return s.allowed(name, who, request, want, event)
+	}
+	reservedStep := func(name string, who softwareCaller, request softwareRequest, want int, event string) *httptest.ResponseRecorder {
+		t.Helper()
+		s.refusedCallers(name, request, s.operator, s.auditor, customSoftware, scopedSoftware)
 		return s.allowed(name, who, request, want, event)
 	}
 	var sides []*k1CatSide
-	for label, who := range map[string]softwareCaller{"owner": s.owner, "admin": s.admin, "agent": s.agent} {
+	for label, who := range map[string]softwareCaller{"owner": s.owner, "admin": s.admin, "agent": s.agent, "custom": customSoftware} {
 		side := &k1CatSide{name: "Software " + label, installer: "com.example.software." + label + ".pkg", bundle: "com.example.software." + label}
 		sides = append(sides, side)
 		var item pkgcatalogue.Item
@@ -272,20 +333,24 @@ func TestNewSoftwareNeedsAdminOrOwner(t *testing.T) {
 		s.allowed("assign an approved package", s.operator, fixed, 201, "mdm.package-catalogue.assignment-set")
 
 		step("deliver from an address", who, oneOff(softwareApplications, "com.example.oneoff."+label), 202, "mdm.application.delivery-requested")
+	}
 
+	// Code-bearing declarations and reusable data files stay reserved for Owners
+	// and Admins even when a custom role holds software.manage and operations.create.
+	for label, who := range map[string]softwareCaller{"owner": s.owner, "admin": s.admin, "agent": s.agent} {
 		asset, program := "com.example.launchd."+label, "com.example.program."+label
 		launchd := map[string]string{"contentType": "application/xml", "contentBase64": base64.StdEncoding.EncodeToString([]byte("<plist/>"))}
-		step("save a launchd file", who, s.declaration("asset", "com.apple.asset.data", asset, `{"Authentication":{"Type":"MDM"}}`, mac, launchd), 200, "mdm.declaration.saved")
+		reservedStep("save a launchd file", who, s.declaration("asset", "com.apple.asset.data", asset, `{"Authentication":{"Type":"MDM"}}`, mac, launchd), 200, "mdm.declaration.saved")
 		metadata := `{"class":"asset","type":"com.apple.asset.data","identifier":"` + program + `","payload":"` + base64.StdEncoding.EncodeToString([]byte("{}")) + `","enrolmentIds":["` + mac.String() + `"]}`
 		uploaded := s.multipart(softwareDeclarations+"/upload", "declaration", metadata, "file", "application/zip", archive.Bytes())
 		uploaded.keyed = true
-		step("upload a program archive", who, uploaded, 200, "mdm.declaration.saved")
-		step("save a background task", who, s.declaration("configuration", "com.apple.configuration.services.background-tasks", "com.example.task."+label,
+		reservedStep("upload a program archive", who, uploaded, 200, "mdm.declaration.saved")
+		reservedStep("save a background task", who, s.declaration("configuration", "com.apple.configuration.services.background-tasks", "com.example.task."+label,
 			`{"TaskType":"com.example.task.`+label+`","ExecutableAssetReference":"`+program+`","LaunchdConfigurations":[{"FileAssetReference":"`+asset+`","Context":"daemon"}]}`, mac, nil), 200, "mdm.declaration.saved")
 	}
 
-	// The remaining ways in share those checks. Each refuses an Operator before
-	// it judges the request, and lets an Admin past the authority check.
+	// Delegated software intake routes admit fleet-wide custom software managers
+	// and refuse Operators, Auditors and group-limited custom managers.
 	intakeSide := &k1CatSide{name: "Software intake", installer: "com.example.software.intake.pkg", bundle: "com.example.software.intake"}
 	intakeRaw := s.build(t, intakeSide, "2.0.0")
 	intakeDigest := sha256.Sum256(intakeRaw)
@@ -295,22 +360,39 @@ func TestNewSoftwareNeedsAdminOrOwner(t *testing.T) {
 		"inspect a package": {path: k1CatBase + "/inspection", contentType: "application/octet-stream", body: intakeRaw},
 		"add from a package": s.multipart(k1CatBase+"/from-package", "metadata",
 			`{"displayName":"Software intake","targetBundleIdentifier":"`+intakeSide.bundle+`","targetVersionField":"CFBundleShortVersionString","packageSha256":"`+k1CatDigest(intakeDigest)+`"}`, "package", "application/octet-stream", intakeRaw),
-		"import from an address":  softwareJSON(k1CatBase+"/"+sides[0].item+"/revisions", `{"savedSource":true}`),
-		"set a release source":    softwareJSON(k1CatBase+"/"+sides[0].item+"/release-source", `{"sourceUrl":"https://packages.example.test/tool.pkg"}`),
-		"admit definitions":       {path: definitions, contentType: "application/octet-stream", body: intakeRaw},
-		"approve definitions":     softwareJSON(definitions+"/"+unknown+"/revisions/"+unknown+"/approval", `{"packageSha256":"`+digest+`"}`),
-		"deliver an agent":        oneOff(softwareApplications+"/agent", "com.example.oneoff.package"),
-		"declare a package":       s.declaration("configuration", "com.apple.configuration.package", "com.example.package", `{"ManifestURL":"https://packages.example.test/manifest.plist"}`, mac, nil),
-		"declare an app manifest": s.declaration("configuration", "com.apple.configuration.app.managed", "com.example.app", `{"ManifestURL":"https://packages.example.test/manifest.plist"}`, mac, nil),
+		"import from an address": softwareJSON(k1CatBase+"/"+sides[0].item+"/revisions", `{"savedSource":true}`),
+		"set a release source":   softwareJSON(k1CatBase+"/"+sides[0].item+"/release-source", `{"sourceUrl":"https://packages.example.test/tool.pkg"}`),
+		"admit definitions":      {path: definitions, contentType: "application/octet-stream", body: intakeRaw},
+		"approve definitions":    softwareJSON(definitions+"/"+unknown+"/revisions/"+unknown+"/approval", `{"packageSha256":"`+digest+`"}`),
+		"deliver an agent":       oneOff(softwareApplications+"/agent", "com.example.oneoff.package"),
 	} {
-		s.refused(name, request)
-		if w := s.send(s.admin, request); w.Code == http.StatusForbidden || w.Code == http.StatusUnauthorized || w.Code >= 500 && w.Code != http.StatusServiceUnavailable {
-			t.Errorf("%s: admin got %d %s, want the request judged", name, w.Code, w.Body)
-		} else {
-			t.Logf("%s: admin got %d", name, w.Code)
+		s.refusedCallers(name, request, s.operator, s.auditor, scopedSoftware)
+		for _, who := range []softwareCaller{s.admin, customSoftware} {
+			if w := s.send(who, request); w.Code == http.StatusForbidden || w.Code == http.StatusUnauthorized || w.Code >= 500 && w.Code != http.StatusServiceUnavailable {
+				t.Errorf("%s: %s got %d %s, want the request judged", name, who.name, w.Code, w.Body)
+			} else {
+				t.Logf("%s: %s got %d", name, who.name, w.Code)
+			}
 		}
 	}
 
-	// A declaration that carries no code stays with Operators.
+	// Code-bearing declaration branches refuse custom software managers while
+	// both Owner and Admin are admitted.
+	for name, request := range map[string]softwareRequest{
+		"declare a package":       s.declaration("configuration", "com.apple.configuration.package", "com.example.package", `{"ManifestURL":"https://packages.example.test/manifest.plist"}`, mac, nil),
+		"declare an app manifest": s.declaration("configuration", "com.apple.configuration.app.managed", "com.example.app", `{"ManifestURL":"https://packages.example.test/manifest.plist"}`, mac, nil),
+		"declare a null manifest": s.declaration("configuration", "com.apple.configuration.app.managed", "com.example.app.null", `{"ManifestURL":null}`, mac, nil),
+	} {
+		s.refusedCallers(name, request, s.operator, s.auditor, customSoftware, scopedSoftware)
+		for _, who := range []softwareCaller{s.owner, s.admin} {
+			if w := s.send(who, request); w.Code == http.StatusForbidden || w.Code == http.StatusUnauthorized || w.Code >= 500 && w.Code != http.StatusServiceUnavailable {
+				t.Errorf("%s: %s got %d %s, want the request judged", name, who.name, w.Code, w.Body)
+			}
+		}
+	}
+
+	// A declaration that carries no code stays with Operators and custom roles
+	// holding operations.create.
 	s.allowed("save passcode settings", s.operator, s.declaration("configuration", "com.apple.configuration.passcode.settings", "com.example.passcode", `{"MinimumLength":8}`, mac, nil), 200, "mdm.declaration.saved")
+	s.allowed("custom save passcode settings", customSoftware, s.declaration("configuration", "com.apple.configuration.passcode.settings", "com.example.passcode.custom", `{"MinimumLength":8}`, mac, nil), 200, "mdm.declaration.saved")
 }

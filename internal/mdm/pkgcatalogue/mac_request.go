@@ -552,6 +552,9 @@ func (r macRequest) credentialStands(ctx context.Context, tx pgx.Tx, lock bool) 
  FROM (SELECT $1::uuid AS user_id,$2::uuid AS agent_use_id,false AS secrets) requester`, r.user, r.agentUse, r.enrolment).Scan(&inScope, &person); err != nil {
 		return false, err
 	}
+	if capability == authz.SoftwareManage {
+		return person.HasFleetWide(authz.SoftwareManage), nil
+	}
 	return inScope && person.Has(capability), nil
 }
 

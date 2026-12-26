@@ -410,11 +410,12 @@ export function PackageCataloguePage({
   readonly api: PackageCatalogueAPI
   readonly scriptLibrary?: ScriptLibrary
 }) {
-  const { hasCapability, ownerAuthority, sessionIdentity } = useCapabilities()
+  const { hasCapability, ownerAuthority, deviceGroupScoped, sessionIdentity } =
+    useCapabilities()
   const canRead = hasCapability('fleet.read')
   const canAssign = hasCapability('operations.create')
-  // Only an Owner or Admin adds, approves or promotes software.
-  const canManage = hasCapability('software.manage')
+  // Fleet-wide software.manage adds, approves or promotes catalogue packages.
+  const canManage = hasCapability('software.manage') && !deviceGroupScoped
   const formId = useId()
   const [catalogue, setCatalogue] = useState<Load<Catalogue>>({
     kind: 'loading',

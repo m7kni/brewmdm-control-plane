@@ -96,6 +96,7 @@ function profilesPageBoundary(component = MDMProfilesPage) {
   const authority = {
     role: 'owner',
     ownerAuthority: true,
+    administrativeAuthority: true,
     hasCapability: () => true,
   }
   const internals =
@@ -1721,6 +1722,13 @@ test('PPPC uses ordinary profile authority, file import is for Owners and Admins
   assert.match(page('operator', false), /New system extensions policy/)
   assert.doesNotMatch(
     page('operator', false),
+    /Import profile|New custom preference domain/,
+  )
+  // A custom role holding software.manage and operations.create still cannot
+  // import profiles or save custom preferences (issue #84 AC3/AC7).
+  assert.match(page('custom', false), /New policy/)
+  assert.doesNotMatch(
+    page('custom', false),
     /Import profile|New custom preference domain/,
   )
 })

@@ -12,6 +12,11 @@ export type HumanRole = (typeof humanRoles)[keyof typeof humanRoles]
 export type SessionRole = HumanRole | 'custom'
 export type DeviceUpdateRing = 'canary' | 'early' | 'broad'
 
+/** True for built-in Owner and Admin presets, never custom roles. */
+export function isAdministrativeRole(role: SessionRole | null): boolean {
+  return role === humanRoles.Owner || role === humanRoles.Admin
+}
+
 export const capabilityKeys = [
   'fleet.read',
   'vulnerabilities.read',

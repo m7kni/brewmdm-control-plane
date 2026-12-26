@@ -298,7 +298,7 @@ func customPrincipal(userID uuid.UUID, role customRole) (Principal, error) {
 	}
 	capabilities := authz.CapabilitySet{}
 	if !role.retired {
-		capabilities = authz.CustomRoleSet(role.stored)
+		capabilities = authz.EffectiveCustomRoleSet(role.stored)
 	}
 	return Principal{
 		UserID: userID,

@@ -999,6 +999,7 @@ test('device-scoped self-service panels keep local user view without fleet-wide 
           displayName: 'Fixture',
           role: 'operator',
           ownerAuthority: false,
+          administrativeAuthority: false,
           deviceGroupScoped: false,
           capabilities: new Set(['fleet.read']),
           hasCapability: (capability) => capability === 'fleet.read',

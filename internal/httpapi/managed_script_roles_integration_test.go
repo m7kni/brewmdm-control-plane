@@ -514,3 +514,98 @@ func TestManagedScriptScopedOperatorAndAuditorOverHTTP(t *testing.T) {
 		refused(http.StatusForbidden, auditor, call.method, call.path, call.body)
 	}
 }
+
+// Issue #84 AC1 and AC2: custom roles delegate scripts.run (including inside a
+// device-group limit) and fleet-wide scripts.manage without elevating any holder
+// to Owner or Admin.
+func TestManagedScriptCustomRolesOverHTTP(t *testing.T) {
+	t.Parallel()
+	f := startScriptRoleFixture(t)
+	owner := f.person(authz.Owner)
+	inside, outside := f.device(owner, "Custom inside"), f.device(owner, "Custom outside")
+	group := f.group(owner, "Custom script group", inside)
+	customPerson := func(name string, scopedGroup string, caps ...authz.Capability) scriptCaller {
+		t.Helper()
+		roleID, userID, sid := uuid.New(), uuid.New(), uuid.New()
+		caller := scriptCaller{
+			name:    name,
+			session: auth.Session{ID: sid.String(), UserID: userID.String(), Scope: authz.GeneralSession},
+			token:   make([]byte, 32),
+			csrf:    make([]byte, 32),
+		}
+		_, _ = rand.Read(caller.token)
+		_, _ = rand.Read(caller.csrf)
+		tokenDigest, csrfDigest := profileRemovalHTTPDigest("brewmdm.session-token/v1", caller.token), profileRemovalHTTPDigest("brewmdm.session-csrf/v1", caller.csrf)
+		if err := pgx.BeginFunc(f.ctx, f.harness.MigrationPool(), func(tx pgx.Tx) error {
+			if _, err := tx.Exec(f.ctx, `INSERT INTO custom_roles(id,name,revision,created_by_user_id,created_at,updated_by_user_id,updated_at) VALUES($1,$2,1,$3,clock_timestamp(),$3,clock_timestamp())`, roleID, name+"-"+roleID.String()[:8], owner.session.UserID); err != nil {
+				return err
+			}
+			for _, cap := range caps {
+				if _, err := tx.Exec(f.ctx, `INSERT INTO custom_role_capabilities(role_id,capability) VALUES($1,$2)`, roleID, string(cap)); err != nil {
+					return err
+				}
+			}
+			if _, err := tx.Exec(f.ctx, `INSERT INTO users(id,role,state,custom_role_id) VALUES($1,$2,'active',$3)`, userID, string(authz.Custom), roleID); err != nil {
+				return err
+			}
+			if scopedGroup != "" {
+				if _, err := tx.Exec(f.ctx, `INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,clock_timestamp())`, userID, owner.session.UserID); err != nil {
+					return err
+				}
+				if _, err := tx.Exec(f.ctx, `INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, userID, scopedGroup); err != nil {
+					return err
+				}
+			}
+			var now time.Time
+			if err := tx.QueryRow(f.ctx, `SELECT clock_timestamp()`).Scan(&now); err != nil {
+				return err
+			}
+			_, err := tx.Exec(f.ctx, `INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at) VALUES($1,$2,'general',$3,$4,$5,$5,$6,$7)`, sid, userID, tokenDigest[:], csrfDigest[:], now, now.Add(time.Hour), now.Add(2*time.Hour))
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		testdb.SignIn(f.ctx, t, f.harness.MigrationPool(), sid)
+		return caller
+	}
+
+	scriptManager := customPerson("custom script manager", "", authz.FleetRead, authz.ScriptsRun, authz.ScriptsManage)
+	scopedScriptManager := customPerson("scoped script manager", group, authz.FleetRead, authz.ScriptsRun, authz.ScriptsManage)
+	scopedRunner := customPerson("scoped script runner", group, authz.FleetRead, authz.ScriptsRun)
+
+	// Fleet-wide script manager creates, revises and approves scripts.
+	created := f.want(http.StatusCreated, scriptManager, http.MethodPost, scriptRoleLibrary, scriptRoleCreate("Delegated")).ID
+	path := scriptRoleLibrary + "/" + created
+	f.want(http.StatusCreated, scriptManager, http.MethodPost, path+"/revisions", scriptRoleDraft())
+	f.want(http.StatusOK, scriptManager, http.MethodPut, path+"/assignments", scriptRoleApproval(group, 2))
+	f.want(http.StatusCreated, scriptManager, http.MethodPost, path+"/runs", scriptRoleRun(2, inside))
+
+	// A group-limited custom role holding scripts.manage cannot manage scripts
+	// fleet-wide, while still running approved scripts on covered devices.
+	f.want(http.StatusForbidden, scopedScriptManager, http.MethodPost, scriptRoleLibrary, scriptRoleCreate("Scoped denied"))
+	f.want(http.StatusForbidden, scopedScriptManager, http.MethodPut, path+"/assignments", scriptRoleApproval(group, 2))
+	f.want(http.StatusCreated, scopedScriptManager, http.MethodPost, path+"/runs", scriptRoleRun(2, inside))
+	f.want(http.StatusForbidden, scopedScriptManager, http.MethodPost, path+"/runs", scriptRoleRun(2, outside))
+
+	// A group-limited custom runner runs approved content on covered devices,
+	// cannot author or approve scripts, and loses access when the device moves out.
+	f.want(http.StatusForbidden, scopedRunner, http.MethodPost, scriptRoleLibrary, scriptRoleCreate("Runner denied"))
+	f.want(http.StatusForbidden, scopedRunner, http.MethodPut, path+"/assignments", scriptRoleApproval(group, 2))
+	f.want(http.StatusCreated, scopedRunner, http.MethodPost, path+"/runs", scriptRoleRun(2, inside))
+	f.want(http.StatusForbidden, scopedRunner, http.MethodPost, path+"/runs", scriptRoleRun(2, outside))
+
+	if err := pgx.BeginFunc(f.ctx, f.harness.MigrationPool(), func(tx pgx.Tx) error {
+		if _, err := tx.Exec(f.ctx, `INSERT INTO device_group_revisions(group_id,revision,previous_revision,name_snapshot,membership_digest,created_by_user_id,created_at) VALUES($1,2,1,'Custom script group',$2,$3,clock_timestamp())`, group, bytes.Repeat([]byte{2}, 32), owner.session.UserID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(f.ctx, `UPDATE device_groups SET current_revision=2,updated_at=clock_timestamp() WHERE id=$1`, group); err != nil {
+			return err
+		}
+		_, err := tx.Exec(f.ctx, `SELECT end_device_group_memberships($1,2,NULL,NULL)`, group)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.want(http.StatusForbidden, scopedRunner, http.MethodPost, path+"/runs", scriptRoleRun(2, inside))
+	f.want(http.StatusNotFound, scopedRunner, http.MethodGet, "/api/v1/devices/"+inside+"/script-runs", nil)
+}

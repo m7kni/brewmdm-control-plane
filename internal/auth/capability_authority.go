@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/obs"
 )
 
@@ -197,4 +199,114 @@ func freshEnough(ctx context.Context, fresh bool, freshAt, now time.Time) bool {
 	}
 	RecordStepUpRequired(ctx)
 	return false
+}
+
+// RequireFleetSessionCapability enforces one fleet-wide capability on a live
+// locked browser session, ignoring any device targets attached to ctx.
+func RequireFleetSessionCapability(ctx context.Context, tx pgx.Tx, userID, sessionID uuid.UUID, now time.Time, capability authz.Capability, fresh bool) error {
+	return RequireFleetSessionCapabilities(ctx, tx, userID, sessionID, now, fresh, capability)
+}
+
+// RequireFleetSessionCapabilities enforces all listed capabilities on one
+// complete fleet-wide role assignment of a live locked browser session.
+func RequireFleetSessionCapabilities(ctx context.Context, tx pgx.Tx, userID, sessionID uuid.UUID, now time.Time, fresh bool, capabilities ...authz.Capability) error {
+	if tx == nil || userID == uuid.Nil || sessionID == uuid.Nil || now.IsZero() || len(capabilities) == 0 {
+		return ErrSessionUnavailable
+	}
+	for _, capability := range capabilities {
+		if !authz.ValidCapability(capability) {
+			return ErrSessionUnavailable
+		}
+	}
+	principal, err := ResolveSessionPrincipal(ctx, tx, userID, sessionID, now, LockUpdate)
+	allowed := false
+	if err == nil {
+		decision, decideErr := Decide(ctx, tx, Actor{Principal: principal}, Operation{
+			Key:   "fleet." + string(capabilities[0]),
+			AnyOf: []Requirement{{All: slices.Clone(capabilities), Fresh: fresh}},
+		})
+		allowed, err = decision.Result == Permit, decideErr
+	}
+	return recordSessionCapability(ctx, capabilities[0], allowed, err, "resolve fleet session capability authority")
+}
+
+// RequireFleetAdministrativeCapability enforces an explicit Owner or Admin
+// preset holding all listed capabilities fleet-wide on a live locked browser
+// session. Custom roles never satisfy this check, even if they hold the named
+// capabilities.
+func RequireFleetAdministrativeCapability(ctx context.Context, tx pgx.Tx, userID, sessionID uuid.UUID, now time.Time, fresh bool, capabilities ...authz.Capability) error {
+	if tx == nil || userID == uuid.Nil || sessionID == uuid.Nil || now.IsZero() || len(capabilities) == 0 {
+		return ErrSessionUnavailable
+	}
+	for _, capability := range capabilities {
+		if !authz.ValidCapability(capability) {
+			return ErrSessionUnavailable
+		}
+	}
+	principal, err := ResolveSessionPrincipal(ctx, tx, userID, sessionID, now, LockUpdate)
+	allowed := false
+	if err == nil {
+		decision, decideErr := Decide(ctx, tx, Actor{Principal: principal}, Operation{
+			Key:   "admin." + string(capabilities[0]),
+			AnyOf: []Requirement{{All: slices.Clone(capabilities), Presets: authz.AdministrativePresets(), Fresh: fresh}},
+		})
+		allowed, err = decision.Result == Permit, decideErr
+	}
+	return recordSessionCapability(ctx, capabilities[0], allowed, err, "resolve administrative capability authority")
+}
+
+// RequireFleetActiveUserCapability enforces one fleet-wide capability on a
+// locked active user without a browser session (for example scheduled
+// materialisation of an install that adds a Homebrew tap).
+func RequireFleetActiveUserCapability(ctx context.Context, tx pgx.Tx, userID uuid.UUID, capability authz.Capability) error {
+	if tx == nil || userID == uuid.Nil || !authz.ValidCapability(capability) {
+		return ErrSessionUnavailable
+	}
+	principal, err := resolveActiveUserPrincipal(ctx, tx, userID)
+	allowed := false
+	if err == nil {
+		decision, decideErr := Decide(ctx, tx, Actor{Principal: principal}, OperationFor("fleet.active."+string(capability), capability))
+		allowed, err = decision.Result == Permit, decideErr
+	}
+	return recordSessionCapability(ctx, capability, allowed, err, "resolve fleet active user capability authority")
+}
+
+// RequireTargetedSessionCapability enforces one capability on a live locked
+// browser session covering every named target (or fleet-wide if no targets are
+// supplied).
+func RequireTargetedSessionCapability(ctx context.Context, tx pgx.Tx, userID, sessionID uuid.UUID, now time.Time, capability authz.Capability, fresh bool, targets ...devicescope.Target) error {
+	if tx == nil || userID == uuid.Nil || sessionID == uuid.Nil || now.IsZero() || !authz.ValidCapability(capability) {
+		return ErrSessionUnavailable
+	}
+	principal, err := ResolveSessionPrincipal(ctx, tx, userID, sessionID, now, LockUpdate)
+	allowed := false
+	if err == nil {
+		actor := Actor{Principal: principal}
+		op := Operation{
+			Key:   "target." + string(capability),
+			AnyOf: []Requirement{{All: []authz.Capability{capability}, Fresh: fresh}},
+		}
+		if len(targets) == 0 {
+			decision, decideErr := Decide(ctx, tx, actor, op)
+			allowed, err = decision.Result == Permit, decideErr
+		} else {
+			qualified, qualErr := QualifyForList(ctx, tx, actor, op)
+			if errors.Is(qualErr, ErrSessionUnavailable) {
+				allowed, err = false, nil
+			} else if qualErr != nil {
+				allowed, err = false, qualErr
+			} else {
+				restricted, restErr := AccessRestricted(ctx, tx, actor, qualified)
+				if restErr != nil {
+					allowed, err = false, restErr
+				} else if !restricted {
+					allowed, err = true, nil
+				} else {
+					decision, decideErr := Decide(ctx, tx, actor, op, targets...)
+					allowed, err = decision.Result == Permit, decideErr
+				}
+			}
+		}
+	}
+	return recordSessionCapability(ctx, capability, allowed, err, "resolve targeted session capability authority")
 }

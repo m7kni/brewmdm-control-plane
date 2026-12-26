@@ -140,12 +140,21 @@ func TestAccessFoundationAuditConstraintsAndViews(t *testing.T) {
 		t.Fatalf("access_enrolment verified=%t suggested=%t, want true/false", verifiedOK, suggestedOK)
 	}
 
-	// 6. Release A keeps authz.Grantable() unchanged (neither DeviceSecretsReveal,
-	// MDMCommandsCancel, nor DiagnosticsManage are added before issue 03).
+	// 6. Issue #84 (step 03) delegates script, software and device capabilities
+	// into authz.Grantable() while preset-only and owner-reserved capabilities
+	// remain excluded.
 	grantable := authz.Grantable()
-	for _, excluded := range []authz.Capability{authz.DeviceSecretsReveal, authz.MDMCommandsCancel, authz.DiagnosticsManage} {
+	for _, included := range []authz.Capability{
+		authz.ScriptsRun, authz.ScriptsManage, authz.SoftwareManage,
+		authz.DeviceSecretsReveal, authz.MDMCommandsCancel, authz.DiagnosticsManage,
+	} {
+		if !grantable.Has(included) {
+			t.Fatalf("authz.Grantable() must include %q after issue #84", included)
+		}
+	}
+	for _, excluded := range []authz.Capability{authz.AccessMutate, authz.GovernanceMutate} {
 		if grantable.Has(excluded) {
-			t.Fatalf("authz.Grantable() must not yet include %q in Release A", excluded)
+			t.Fatalf("authz.Grantable() must not include %q", excluded)
 		}
 	}
 }

@@ -78,7 +78,11 @@ func enrolmentFileVaultReveal(ctx context.Context, tx pgx.Tx, session auth.Sessi
 	if err != nil {
 		return nil, ErrUnavailable
 	}
-	if !principal.HasCompleteCapability(authz.DeviceSecretsReveal) {
+	fleetAllowed, err := auth.HasFleetCapability(ctx, tx, principal, authz.DeviceSecretsReveal)
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	if !fleetAllowed {
 		return nil, nil
 	}
 	var channel string

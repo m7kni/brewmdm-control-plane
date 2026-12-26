@@ -69,7 +69,7 @@ func rightsOf(ctx context.Context, tx pgx.Tx, device uuid.UUID, request openRequ
 	if runDecision.Result != auth.Permit {
 		return requesterRights{}, nil
 	}
-	manageDecision, err := auth.Decide(ctx, tx, actor, auth.OperationFor("managedscript.run-now.manage-deliver", authz.ScriptsRun, authz.ScriptsManage), target)
+	manageDecision, err := auth.Decide(ctx, tx, actor, auth.OperationFor("managedscript.run-now.manage-deliver", authz.ScriptsRun, authz.ScriptsManage))
 	if err != nil {
 		return requesterRights{}, ErrUnavailable
 	}

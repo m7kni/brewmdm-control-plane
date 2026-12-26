@@ -37,7 +37,7 @@ export function AppAutoPatchPreviewPanel({
   readonly api: ThirdPartyPatcherApi
   readonly maximumTitles?: number
 }) {
-  const { hasCapability } = useCapabilities()
+  const { hasCapability, deviceGroupScoped } = useCapabilities()
   const canReadTitles = hasCapability('fleet.read')
   const canReadTargets = hasCapability('device-groups.read') && canReadTitles
   const [titles, setTitles] = useState<readonly PreviewTitleChoice[]>([])
@@ -391,7 +391,9 @@ export function AppAutoPatchPreviewPanel({
         </Panel>
       )}
       {canReadTitles ? (
-        <AppAutoPatchDefinitions canChange={hasCapability('software.manage')} />
+        <AppAutoPatchDefinitions
+          canChange={hasCapability('software.manage') && !deviceGroupScoped}
+        />
       ) : null}
       {canReadTargets ? (
         <AppAutoPatchAssignments

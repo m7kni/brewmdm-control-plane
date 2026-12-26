@@ -899,7 +899,7 @@ func TestTapDeliveryCredentialAndOperationsList(t *testing.T) {
 	exec(`INSERT INTO api_token_scopes(token_id,scope) VALUES($1,'agent:operations')`, token)
 	exec(`INSERT INTO api_token_audit_events(id,operation,actor_kind,actor_user_id,actor_token_id,subject_token_id,scopes,request_operation,occurred_at)
  VALUES($1,'use','api-token',$2,$3,$3,ARRAY['agent:operations'],'POST /api/v1/tap-operations',now())`, use, user, token)
-	actor := auth.Session{UserID: user, AgentGrant: &auth.AgentGrant{TokenID: token, UseID: use, Capability: authz.OperationsCreate}}
+	actor := auth.Session{UserID: user, AgentGrant: &auth.AgentGrant{TokenID: token, UseID: use, Capability: authz.SoftwareManage}}
 	recorder, err := NewPostgresAuditRecorder(audit.NewPostgresAppender())
 	if err != nil {
 		t.Fatal(err)

@@ -260,7 +260,7 @@ func requireScriptAuthority(ctx context.Context, tx pgx.Tx, session auth.Session
 		if session.Scope != authz.GeneralSession || userErr != nil || sessionErr != nil {
 			return ErrForbidden
 		}
-		err = auth.RequireRoutineSessionCapability(ctx, tx, userID, sessionID, now, authz.ScriptsManage)
+		err = auth.RequireFleetSessionCapability(ctx, tx, userID, sessionID, now, authz.ScriptsManage, false)
 	}
 	if errors.Is(err, auth.ErrSessionUnavailable) {
 		return ErrForbidden

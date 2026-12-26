@@ -3,7 +3,7 @@ import { createMemoryRouter, Link, Outlet, RouterProvider } from 'react-router'
 import { UnsavedChangesGuard } from '../../components/unsaved-changes-guard'
 import { InstalledApplications } from '../mdm-enrolments/installed-applications'
 import { CapabilityProvider } from '../../auth/CapabilityContext'
-import { createAuthClient } from '../../auth-client'
+import { createAuthClient, humanRoles } from '../../auth-client'
 import type { MDMFleetEnrolment } from '../../admin-api'
 import withdrawalPreviewRequest from './withdrawal-preview-request.fixture.json' with { type: 'json' }
 import declarationResponse from '../mdm-declarations/server-response.fixture.json'
@@ -1391,7 +1391,7 @@ const root = createRoot(document.getElementById('root')!)
 function render(identity: object) {
   root.render(
     <CapabilityProvider
-      role="custom"
+      role={walk || groupOnly ? humanRoles.Admin : 'custom'}
       ownerAuthority={startersScenario}
       capabilities={
         fixtureMode === 'block-app' ||

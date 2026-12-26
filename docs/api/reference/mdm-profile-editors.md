@@ -11,7 +11,7 @@ Generated from the served OpenAPI document. See the [API reference](index.md) fo
 
 Author a third-party managed preference domain and persist its route intent
 
-Requires fresh software.manage authority (Owner or Admin) revalidated inside one locked transaction. The server validates the domain and typed dictionary, serialises an unsigned profile with one payload typed by the domain and queues it through the profile intent route, which selects the imperative or declarative legacy-profile route. macOS targets only. The App Auto-Patch and patcher domains are refused with 400 (reserved-patcher-domain): use the App Auto-Patch settings instead. Acceptance does not establish device effect.
+Requires a fleet-wide Owner or Admin session holding operations.create and software.manage (never a delegated custom role) revalidated inside one locked transaction. The server validates the domain and typed dictionary, serialises an unsigned profile with one payload typed by the domain and queues it through the profile intent route, which selects the imperative or declarative legacy-profile route. macOS targets only. The App Auto-Patch and patcher domains are refused with 400 (reserved-patcher-domain): use the App Auto-Patch settings instead. Acceptance does not establish device effect.
 
 - Agent credential: `operations.create`.
 - Parameters: `Idempotency-Key` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).

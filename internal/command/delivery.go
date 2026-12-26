@@ -234,7 +234,7 @@ func (service *Store) NextOffer(ctx context.Context, binding DeviceBinding) (pro
 				// including one after a lost lease, needs a current decision.
 				if (!resume || expiredLease) && personal {
 					allowed := inScope && principal.Has(authz.OperationsCreate)
-					if allowed && target.commandKind == "homebrew-install" && !principal.Has(authz.SoftwareManage) {
+					if allowed && target.commandKind == "homebrew-install" && !principal.HasFleetWide(authz.SoftwareManage) {
 						if needsSoftware == nil {
 							// An older writer recorded the person but not the extra right.
 							// Stay in shared policy_state mode so NextOffer never upgrades

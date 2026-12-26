@@ -491,6 +491,12 @@ func requireCreate(ctx context.Context, tx pgx.Tx, session auth.Session, capabil
 	if err != nil {
 		return fmt.Errorf("enterprise application authority unavailable: %w", err)
 	}
+	if capability == authz.SoftwareManage {
+		if err := auth.RequireFleetSessionCapability(ctx, tx, user, sid, now, authz.SoftwareManage, false); err != nil {
+			return ErrForbidden
+		}
+		return nil
+	}
 	if err := auth.RequireRoutineSessionCapability(ctx, tx, user, sid, now, capability); err != nil {
 		return ErrForbidden
 	}

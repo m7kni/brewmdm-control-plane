@@ -8,6 +8,7 @@ internal/gaterecipe TestHostedGoTestEnvironmentsDisableRyuk
 internal/authz TestRoleNameAuthorityIsAllowlisted
 internal/authz TestCapabilitiesBuiltFromStringsAreClosed
 internal/authz TestDirectRoleCapabilityAuthorityUsesPrincipal
+internal/authz TestSoftwareManageDelegationIsClassified
 internal/mdm/profiles/nativeownercallsites TestNativeOwnerCallSiteAllowlist
 # OIDC session authority is selected only by the router boundary, off in the serving binary (#1668)
 internal/mdm/profiles/nativeownercallsites TestOIDCSessionAuthorityIsSelectedOnlyAtServingBoundaries

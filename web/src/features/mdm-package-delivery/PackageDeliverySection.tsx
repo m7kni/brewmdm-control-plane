@@ -279,7 +279,9 @@ export function PackageDeliverySection({
   readonly runtimeSettings?: Pick<RuntimeSettingsApi, 'read'>
   readonly onAgentDelivery?: () => void
 }) {
-  const { hasCapability } = useCapabilities()
+  const { hasCapability, deviceGroupScoped } = useCapabilities()
+  const canManageSoftware =
+    hasCapability('software.manage') && !deviceGroupScoped
   const [parameters, setParameters] = useSearchParams()
   const selected = parameters.get('packageDelivery')
   const clearSelection = () =>
@@ -550,116 +552,112 @@ export function PackageDeliverySection({
           </>
         )}
         {hasCapability('operations.create') ? (
+          <CatalogueInstallForm
+            api={catalogue}
+            busy={busy}
+            onReview={reviewCatalogue}
+            onUninstall={canManageSoftware ? reviewUninstall : undefined}
+          />
+        ) : null}
+        {canManageSoftware ? (
           <>
-            <CatalogueInstallForm
-              api={catalogue}
+            <FreshMacDeliverySection
+              enrolmentId={enrolmentId}
               busy={busy}
-              onReview={reviewCatalogue}
-              onUninstall={
-                hasCapability('software.manage') ? reviewUninstall : undefined
-              }
+              runtimeSettings={runtimeSettings}
+              onReview={reviewAgent}
             />
-            {hasCapability('software.manage') ? (
-              <>
-                <FreshMacDeliverySection
-                  enrolmentId={enrolmentId}
-                  busy={busy}
-                  runtimeSettings={runtimeSettings}
-                  onReview={reviewAgent}
-                />
-                <details>
-                  <summary>Advanced: install from a package URL</summary>
-                  <form
-                    aria-label="Deliver a signed package from a URL"
-                    onSubmit={(event) => {
-                      event.preventDefault()
-                      review()
-                    }}
-                  >
-                    <Field
-                      id={`${formId}-url`}
-                      label="Package URL"
-                      hint="HTTPS only. The Mac fetches it directly."
-                    >
-                      <input
-                        value={form.packageUrl}
-                        onChange={update('packageUrl')}
-                        inputMode="url"
-                        autoComplete="off"
-                      />
-                    </Field>
-                    <Field id={`${formId}-sha`} label="Package SHA-256">
-                      <input
-                        value={form.sha256}
-                        onChange={update('sha256')}
-                        autoComplete="off"
-                        spellCheck={false}
-                      />
-                    </Field>
-                    <Field id={`${formId}-size`} label="Package size in bytes">
-                      <input
-                        value={form.size}
-                        onChange={update('size')}
-                        inputMode="numeric"
-                        autoComplete="off"
-                      />
-                    </Field>
-                    <Field
-                      id={`${formId}-chunk-size`}
-                      label="Chunk size in bytes (optional)"
-                    >
-                      <input
-                        value={form.chunkSize}
-                        onChange={update('chunkSize')}
-                        inputMode="numeric"
-                        autoComplete="off"
-                      />
-                    </Field>
-                    <Field
-                      id={`${formId}-chunks`}
-                      label="Chunk SHA-256 hashes (optional, one per line)"
-                    >
-                      <textarea
-                        value={form.chunkSHA256s}
-                        onChange={update('chunkSHA256s')}
-                        rows={3}
-                        spellCheck={false}
-                      />
-                    </Field>
-                    <Field
-                      id={`${formId}-bundle`}
-                      label="Verification bundle identifier"
-                      hint="The app bundle identifier inventory reports once installed."
-                    >
-                      <input
-                        value={form.bundleIdentifier}
-                        onChange={update('bundleIdentifier')}
-                        autoComplete="off"
-                        spellCheck={false}
-                      />
-                    </Field>
-                    <Field
-                      id={`${formId}-version`}
-                      label="Expected version"
-                      hint="The short or build version inventory reports once installed."
-                    >
-                      <input
-                        value={form.expectedVersion}
-                        onChange={update('expectedVersion')}
-                        autoComplete="off"
-                        spellCheck={false}
-                      />
-                    </Field>
-                    {formError === '' ? null : (
-                      <AccessMessage failed>{formError}</AccessMessage>
-                    )}
-                    <Button type="submit" disabled={busy}>
-                      Review delivery
-                    </Button>
-                  </form>
-                </details>
-              </>
-            ) : null}
+            <details>
+              <summary>Advanced: install from a package URL</summary>
+              <form
+                aria-label="Deliver a signed package from a URL"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  review()
+                }}
+              >
+                <Field
+                  id={`${formId}-url`}
+                  label="Package URL"
+                  hint="HTTPS only. The Mac fetches it directly."
+                >
+                  <input
+                    value={form.packageUrl}
+                    onChange={update('packageUrl')}
+                    inputMode="url"
+                    autoComplete="off"
+                  />
+                </Field>
+                <Field id={`${formId}-sha`} label="Package SHA-256">
+                  <input
+                    value={form.sha256}
+                    onChange={update('sha256')}
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                </Field>
+                <Field id={`${formId}-size`} label="Package size in bytes">
+                  <input
+                    value={form.size}
+                    onChange={update('size')}
+                    inputMode="numeric"
+                    autoComplete="off"
+                  />
+                </Field>
+                <Field
+                  id={`${formId}-chunk-size`}
+                  label="Chunk size in bytes (optional)"
+                >
+                  <input
+                    value={form.chunkSize}
+                    onChange={update('chunkSize')}
+                    inputMode="numeric"
+                    autoComplete="off"
+                  />
+                </Field>
+                <Field
+                  id={`${formId}-chunks`}
+                  label="Chunk SHA-256 hashes (optional, one per line)"
+                >
+                  <textarea
+                    value={form.chunkSHA256s}
+                    onChange={update('chunkSHA256s')}
+                    rows={3}
+                    spellCheck={false}
+                  />
+                </Field>
+                <Field
+                  id={`${formId}-bundle`}
+                  label="Verification bundle identifier"
+                  hint="The app bundle identifier inventory reports once installed."
+                >
+                  <input
+                    value={form.bundleIdentifier}
+                    onChange={update('bundleIdentifier')}
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                </Field>
+                <Field
+                  id={`${formId}-version`}
+                  label="Expected version"
+                  hint="The short or build version inventory reports once installed."
+                >
+                  <input
+                    value={form.expectedVersion}
+                    onChange={update('expectedVersion')}
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                </Field>
+                {formError === '' ? null : (
+                  <AccessMessage failed>{formError}</AccessMessage>
+                )}
+                <Button type="submit" disabled={busy}>
+                  Review delivery
+                </Button>
+              </form>
+            </details>
           </>
         ) : null}
         {notice === '' ? null : (

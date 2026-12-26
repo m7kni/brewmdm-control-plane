@@ -297,8 +297,9 @@ func customRoleVocabularyDrift(definition string, grantable []authz.Capability) 
 	return drift
 }
 
-// Design section 7, item 1: the database vocabulary is exactly the Go
-// grantable set on the current schema, whichever later step restated it.
+// Design section 7, item 1 and issue #84 AC5: the database vocabulary is
+// exactly the Go grantable set on both fresh and upgraded databases, and
+// existing custom roles gain nothing automatically when the CHECK widens.
 func TestCustomRoleSchemaCapabilityVocabulary(t *testing.T) {
 	grantable := authz.Grantable().Values()
 	quoted := make([]string, len(grantable))
@@ -320,12 +321,116 @@ func TestCustomRoleSchemaCapabilityVocabulary(t *testing.T) {
 	h := startEmptyParallel(t)
 	ctx := t.Context()
 	current := currentSchemaCached(t)
+
+	// Fresh database.
 	fingerprinttest.Apply(ctx, t, h, current)
+	freshCatalog := fingerprinttest.CatalogFingerprint(ctx, t, h)
 	var definition string
 	if err := h.MigrationPool().QueryRow(ctx, `SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = to_regclass('public.custom_role_capabilities') AND conname = 'custom_role_capabilities_capability_check'`).Scan(&definition); err != nil {
-		t.Fatalf("read the grantable CHECK: %v", err)
+		t.Fatalf("read the fresh grantable CHECK: %v", err)
 	}
 	if drift := customRoleVocabularyDrift(definition, grantable); len(drift) != 0 {
-		t.Fatalf("custom_role_capabilities CHECK and authz.Grantable() differ:\n%s\n%s", strings.Join(drift, "\n"), definition)
+		t.Fatalf("fresh custom_role_capabilities CHECK and authz.Grantable() differ:\n%s\n%s", strings.Join(drift, "\n"), definition)
+	}
+
+	// Upgraded database: locate the step widening custom_role_capabilities with
+	// the six delegated script, software and device capabilities.
+	wideningIndex := -1
+	for i, step := range current.Steps {
+		if bytes.Contains(step.SQL, []byte("custom_role_capabilities_capability_check")) && bytes.Contains(step.SQL, []byte("'software.manage'")) {
+			wideningIndex = i
+		}
+	}
+	if wideningIndex < 1 {
+		t.Fatal("no migration step widens custom_role_capabilities_capability_check with software.manage")
+	}
+	predecessor := fingerprinttest.SnapshotSource(t, current, wideningIndex)
+	target := current
+	if wideningIndex+1 < len(current.Steps) {
+		target = fingerprinttest.SnapshotSource(t, current, wideningIndex+1)
+	}
+
+	h.Reset(t)
+	fingerprinttest.Apply(ctx, t, h, predecessor)
+	migration, app := h.MigrationPool(), h.ApplicationPool()
+
+	var owner uuid.UUID
+	if err := migration.QueryRow(ctx, `INSERT INTO users (role, state) VALUES ('owner', 'active') RETURNING id`).Scan(&owner); err != nil {
+		t.Fatalf("seed owner: %v", err)
+	}
+	existingRole := uuid.New()
+	if _, err := app.Exec(ctx, `INSERT INTO custom_roles (id, name, revision, created_by_user_id, created_at, updated_by_user_id, updated_at)
+VALUES ($1, 'Existing reader', 1, $2, clock_timestamp(), $2, clock_timestamp())`, existingRole, owner); err != nil {
+		t.Fatalf("seed existing custom role: %v", err)
+	}
+	if _, err := app.Exec(ctx, `INSERT INTO custom_role_capabilities (role_id, capability) VALUES ($1, 'fleet.read')`, existingRole); err != nil {
+		t.Fatalf("seed existing custom role capability: %v", err)
+	}
+	newlyDelegated := []authz.Capability{
+		authz.ScriptsRun, authz.ScriptsManage, authz.SoftwareManage,
+		authz.DeviceSecretsReveal, authz.MDMCommandsCancel, authz.DiagnosticsManage,
+	}
+	for _, capability := range newlyDelegated {
+		var pgErr *pgconn.PgError
+		_, err := app.Exec(ctx, `INSERT INTO custom_role_capabilities (role_id, capability) VALUES ($1, $2)`, existingRole, string(capability))
+		if !errors.As(err, &pgErr) || pgErr.Code != "23514" || pgErr.ConstraintName != "custom_role_capabilities_capability_check" {
+			t.Fatalf("predecessor unexpectedly accepted %s: %v", capability, err)
+		}
+	}
+
+	// Walk forward to target and then current.
+	fingerprinttest.Apply(ctx, t, h, target)
+	if target.HexDigest() != current.HexDigest() {
+		fingerprinttest.Apply(ctx, t, h, current)
+	}
+	if got := fingerprinttest.CatalogFingerprint(ctx, t, h); !bytes.Equal(got, freshCatalog) {
+		t.Fatal("upgraded catalog differs from fresh schema")
+	}
+	if err := migration.QueryRow(ctx, `SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conrelid = to_regclass('public.custom_role_capabilities') AND conname = 'custom_role_capabilities_capability_check'`).Scan(&definition); err != nil {
+		t.Fatalf("read upgraded grantable CHECK: %v", err)
+	}
+	if drift := customRoleVocabularyDrift(definition, grantable); len(drift) != 0 {
+		t.Fatalf("upgraded custom_role_capabilities CHECK and authz.Grantable() differ:\n%s\n%s", strings.Join(drift, "\n"), definition)
+	}
+
+	// Existing custom roles gain nothing automatically.
+	var existingCaps []string
+	if err := app.QueryRow(ctx, `SELECT ARRAY(SELECT capability FROM custom_role_capabilities WHERE role_id = $1 ORDER BY capability)`, existingRole).Scan(&existingCaps); err != nil {
+		t.Fatalf("read existing role capabilities after upgrade: %v", err)
+	}
+	if len(existingCaps) != 1 || existingCaps[0] != string(authz.FleetRead) {
+		t.Fatalf("existing custom role capabilities after upgrade = %v, want [fleet.read]", existingCaps)
+	}
+
+	// All six newly delegated capabilities are accepted after upgrade while
+	// remaining preset-only and Owner-reserved capabilities stay refused.
+	newRole := uuid.New()
+	if _, err := app.Exec(ctx, `INSERT INTO custom_roles (id, name, revision, created_by_user_id, created_at, updated_by_user_id, updated_at)
+VALUES ($1, 'Delegated operator', 1, $2, clock_timestamp(), $2, clock_timestamp())`, newRole, owner); err != nil {
+		t.Fatalf("seed upgraded role: %v", err)
+	}
+	for _, capability := range newlyDelegated {
+		if _, err := app.Exec(ctx, `INSERT INTO custom_role_capabilities (role_id, capability) VALUES ($1, $2)`, newRole, string(capability)); err != nil {
+			t.Fatalf("upgraded CHECK refused newly grantable %s: %v", capability, err)
+		}
+	}
+	for _, capability := range append(authz.PresetOnly().Values(), authz.OwnerReserved().Values()...) {
+		var pgErr *pgconn.PgError
+		_, err := app.Exec(ctx, `INSERT INTO custom_role_capabilities (role_id, capability) VALUES ($1, $2)`, newRole, string(capability))
+		if !errors.As(err, &pgErr) || pgErr.Code != "23514" || pgErr.ConstraintName != "custom_role_capabilities_capability_check" {
+			t.Fatalf("upgraded CHECK accepted non-grantable %s: %v", capability, err)
+		}
+	}
+
+	// audit_events_custom_role_check must match the same grantable vocabulary.
+	if _, err := app.Exec(ctx, `INSERT INTO audit_events (event_type, actor_user_id, subject_id, occurred_at, data)
+VALUES ('access.role.created', $1, $2, clock_timestamp(), '{"schemaVersion":1,"revision":1,"added":["device-secrets.reveal","device.commands.cancel","diagnostics.manage","fleet.read","scripts.manage","scripts.run","software.manage"],"removed":[]}'::jsonb)`, owner, newRole); err != nil {
+		t.Fatalf("upgraded audit_events_custom_role_check refused newly grantable capabilities: %v", err)
+	}
+	var pgErr *pgconn.PgError
+	_, err := app.Exec(ctx, `INSERT INTO audit_events (event_type, actor_user_id, subject_id, occurred_at, data)
+VALUES ('access.role.created', $1, $2, clock_timestamp(), '{"schemaVersion":1,"revision":1,"added":["access.mutate"],"removed":[]}'::jsonb)`, owner, uuid.New())
+	if !errors.As(err, &pgErr) || pgErr.Code != "23514" || pgErr.ConstraintName != "audit_events_custom_role_check" {
+		t.Fatalf("upgraded audit_events_custom_role_check accepted non-grantable access.mutate: %v", err)
 	}
 }

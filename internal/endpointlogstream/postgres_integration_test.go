@@ -803,9 +803,10 @@ func TestFreshOwnerUsesDatabaseClockAndRefusesClockLookupFailure(t *testing.T) {
 	ctx := context.Background()
 	actor := uuid.New()
 	sessionID := uuid.New()
+	deviceID := uuid.NewString()
 	databaseNow := time.Date(2040, time.January, 2, 3, 4, 5, 6, time.UTC)
 	tx := &freshOwnerProbeTx{databaseNow: databaseNow, expectedActor: actor}
-	got, err := freshOwner(ctx, tx, auth.Session{ID: sessionID.String(), UserID: actor.String(), Scope: auth.GeneralSession}, authz.DiagnosticsManage)
+	got, err := freshOwner(ctx, tx, auth.Session{ID: sessionID.String(), UserID: actor.String(), Scope: auth.GeneralSession}, authz.DiagnosticsManage, deviceID)
 	if err != nil || got != actor {
 		t.Fatalf("freshOwner() = actor=%s error=%v, want actor=%s", got, err, actor)
 	}
@@ -819,12 +820,12 @@ func TestFreshOwnerUsesDatabaseClockAndRefusesClockLookupFailure(t *testing.T) {
 	// The session ends exactly at the database's now, far ahead of this
 	// process's clock, so only the database clock can refuse it.
 	ended := &freshOwnerProbeTx{databaseNow: databaseNow, expectedActor: actor, ended: true}
-	if _, err := freshOwner(ctx, ended, auth.Session{ID: sessionID.String(), UserID: actor.String(), Scope: auth.GeneralSession}, authz.DiagnosticsManage); !errors.Is(err, ErrRefused) {
+	if _, err := freshOwner(ctx, ended, auth.Session{ID: sessionID.String(), UserID: actor.String(), Scope: auth.GeneralSession}, authz.DiagnosticsManage, deviceID); !errors.Is(err, ErrRefused) {
 		t.Fatalf("freshOwner() on a session ended by the database clock = %v, want %v", err, ErrRefused)
 	}
 
 	lookupFailure := &freshOwnerProbeTx{databaseNowErr: errors.New("database clock unavailable"), expectedActor: actor}
-	if _, err := freshOwner(ctx, lookupFailure, auth.Session{ID: sessionID.String(), UserID: actor.String(), Scope: auth.GeneralSession}, authz.DiagnosticsManage); !errors.Is(err, ErrRefused) {
+	if _, err := freshOwner(ctx, lookupFailure, auth.Session{ID: sessionID.String(), UserID: actor.String(), Scope: auth.GeneralSession}, authz.DiagnosticsManage, deviceID); !errors.Is(err, ErrRefused) {
 		t.Fatalf("freshOwner() with clock lookup failure = %v, want %v", err, ErrRefused)
 	}
 	for _, tc := range []struct {

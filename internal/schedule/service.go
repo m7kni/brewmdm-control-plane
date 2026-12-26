@@ -596,7 +596,7 @@ func (service *Service) RunNextDue(ctx context.Context) (bool, error) {
 			return ErrUnavailable
 		}
 		if adds {
-			if err := auth.RequireActiveUserCapability(ctx, tx, creator, authz.SoftwareManage); errors.Is(err, auth.ErrSessionUnavailable) {
+			if err := auth.RequireFleetActiveUserCapability(ctx, tx, creator, authz.SoftwareManage); errors.Is(err, auth.ErrSessionUnavailable) {
 				return service.terminalize(ctx, tx, id, now, "failed", "creator-authority-unavailable")
 			} else if err != nil {
 				return ErrUnavailable
