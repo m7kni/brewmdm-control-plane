@@ -371,6 +371,20 @@ cause `stale-assignment-revision`. Read the assignment again to see its new
 head. Other library revisions and other assignments are unchanged. This
 readback proves configuration, not device delivery.
 
+To find one active, visible standing group profile assignment without paging
+the list, use `GET /api/v1/mdm/layer-assignments?assignmentId=<assignment-uuid>`.
+Do not combine `assignmentId` with `cursor` or another query parameter. The
+result contains at most one item; an empty list means no active assignment is
+visible to the caller. The checked retraction in step 5 also works for other
+active ordinary group profile claims, including imported profiles. A
+group-published assignment must instead be changed through its publication.
+
+In `GET /api/v1/mdm/builder/library`, profile `layerAssignments.groupIds`
+correspond to `groupNames` in the same order. Names and IDs are visible only
+to a browser session with persisted `device-groups.read`, not to an agent
+credential. See the [API reference](api/reference/mdm-builder.md) for the read
+authority.
+
 ## How the API checks authority
 
 A change can still be refused after the server admits the request. For example,
