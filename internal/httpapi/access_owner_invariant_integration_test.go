@@ -125,6 +125,19 @@ func TestAccessHTTPProtectsTheLastActiveOwner(t *testing.T) {
 		t.Fatalf("last Owner changed: active=%t events=%d err=%v", active, events, err)
 	}
 
+	limited, limitedLogin := signIn("operator")
+	if _, err := h.ApplicationPool().Exec(ctx, `UPDATE access_assignments SET limited=true WHERE user_id=$1`, limited.UserID); err != nil {
+		t.Fatal(err)
+	}
+	limitedSession := call(limitedLogin, http.MethodGet, "/api/v1/session", "")
+	var limitedView struct {
+		DeviceGroupScoped bool
+		Assignments       []struct{ Limited bool }
+	}
+	if limitedSession.Code != http.StatusOK || json.Unmarshal(limitedSession.Body.Bytes(), &limitedView) != nil || !limitedView.DeviceGroupScoped || len(limitedView.Assignments) != 1 || !limitedView.Assignments[0].Limited {
+		t.Fatalf("empty group limit absent from session: %d %+v", limitedSession.Code, limitedView)
+	}
+
 	second, _ := signIn("owner")
 	if other := newestOwner(); other.ID != second.UserID || other.ProtectedOwner || !other.Lifecycle.Disable.Allowed {
 		t.Fatalf("one of two Owners = %#v", other)

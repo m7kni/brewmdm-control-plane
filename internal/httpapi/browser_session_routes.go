@@ -502,7 +502,9 @@ func (routes browserSessionRoutes) browserSessionProjection(view auth.BrowserSes
 	absolute := view.AbsoluteExpiresAt.UTC().Format(time.RFC3339Nano)
 	return browserSessionResponse{
 		Assignments: assignments, Authenticated: true, UserID: &userID, DisplayName: displayName, Role: &role, Capabilities: capabilities, Scope: &scope,
-		OwnerAuthority:             authz.IsStructuralOwner(view.Role),
+		OwnerAuthority: authz.IsStructuralOwner(view.Role),
+		// Keep the scope visible even when there is no navigation operation to check.
+		DeviceGroupScoped:          len(assignments) == 1 && assignments[0].Limited,
 		AppleMDMDisabled:           routes.appleMDMDisabled && canReadApple,
 		LinuxEnrolmentDisabled:     routes.linuxEnrolmentDisabled && canApprove,
 		DeviceDataErasureAuthority: routes.oidcOnly && routes.deviceErasureMounted && authz.CanEraseDeviceData(view.Role),
