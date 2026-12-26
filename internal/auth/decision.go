@@ -137,6 +137,30 @@ func isSingleDeviceTarget(targets []devicescope.Target) bool {
 	}
 }
 
+func isSingleGroupTarget(targets []devicescope.Target) bool {
+	if len(targets) != 1 {
+		return false
+	}
+	switch targets[0].Kind {
+	case devicescope.TargetGroup, devicescope.TargetGroupRevision:
+		return true
+	default:
+		return false
+	}
+}
+
+func allGroupTargets(targets []devicescope.Target) bool {
+	if len(targets) == 0 {
+		return false
+	}
+	for _, target := range targets {
+		if target.Kind != devicescope.TargetGroup && target.Kind != devicescope.TargetGroupRevision {
+			return false
+		}
+	}
+	return true
+}
+
 // Decide evaluates one Operation and zero or more Targets for actor inside tx.
 // Every target requires one complete role assignment supplying all capabilities
 // and prerequisites of a matching Requirement clause and covering that target.
@@ -318,6 +342,7 @@ ORDER BY req.ord`, personArg, idsArg, actor.SystemJob, tokenGroupsArg, kinds, id
 	defer rows.Close()
 
 	evidence := make([]Evidence, 0, len(targets))
+	var failed []devicescope.Target
 	allAdmitted := true
 	idx := 0
 	for rows.Next() {
@@ -332,6 +357,7 @@ ORDER BY req.ord`, personArg, idsArg, actor.SystemJob, tokenGroupsArg, kinds, id
 		}
 		if !admitted {
 			allAdmitted = false
+			failed = append(failed, targets[idx])
 		}
 		evidence = append(evidence, Evidence{
 			Target:            targets[idx],
@@ -351,26 +377,40 @@ ORDER BY req.ord`, personArg, idsArg, actor.SystemJob, tokenGroupsArg, kinds, id
 	if allAdmitted {
 		return Decision{Result: Permit, Qualified: qualified, Evidence: evidence}, nil
 	}
-	if !actor.SystemJob && isSingleDeviceTarget(targets) {
+	if !actor.SystemJob {
 		readable, err := ReadableTargets(ctx, tx, actor, targets...)
 		if err != nil {
 			return Decision{Result: Deny}, err
 		}
 		if !readable {
-			return Decision{Result: Invisible, Qualified: qualified}, nil
+			if isSingleDeviceTarget(targets) || isSingleGroupTarget(targets) {
+				return Decision{Result: Invisible, Qualified: qualified}, nil
+			}
+			return Decision{Result: Deny, Qualified: qualified}, nil
 		}
+		return Decision{Result: Deny, Qualified: qualified, FailedTargets: failed}, nil
 	}
 	return Decision{Result: Deny, Qualified: qualified}, nil
 }
 
 // ReadableTargets reports whether actor holds a complete fleet.read assignment
-// covering every target. Callers use this before naming failing targets in a
-// batch refusal so hidden and missing targets remain indistinguishable.
+// (or device-groups.read when checking group targets) covering every target.
+// Callers use this before naming failing targets in a batch refusal so hidden
+// and missing targets remain indistinguishable.
 func ReadableTargets(ctx context.Context, tx pgx.Tx, actor Actor, targets ...devicescope.Target) (bool, error) {
 	if tx == nil || len(targets) == 0 {
 		return false, nil
 	}
 	readOp := OperationFor("access.readable-target", authz.FleetRead)
+	if allGroupTargets(targets) {
+		readOp = Operation{
+			Key: "access.readable-group-target",
+			AnyOf: []Requirement{
+				{All: []authz.Capability{authz.DeviceGroupsRead}},
+				{All: []authz.Capability{authz.FleetRead}},
+			},
+		}
+	}
 	qualified := qualifyAssignments(ctx, actor, readOp, false)
 	if len(qualified) == 0 {
 		return false, nil

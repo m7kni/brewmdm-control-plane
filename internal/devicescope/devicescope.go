@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	strictjson "encoding/json/v2"
 	"math"
+	"strconv"
 	"strings"
 
 	"github.com/google/uuid"
@@ -65,12 +66,14 @@ const (
 )
 
 // Route is one matched request: its route authority key ("METHOD /pattern"),
-// whether a human role governs it (capability or structural authority), and
-// its path parameters.
+// whether a human role governs it (capability or structural authority), its
+// path parameters, and its raw query string (for routes whose per-device view
+// is selected by an exact query parameter).
 type Route struct {
 	Key      string
 	Governed bool
 	Param    func(name string) string
+	RawQuery string
 }
 
 // Plan is what a request needs if its caller turns out to be scoped.
@@ -79,12 +82,29 @@ type Plan struct {
 	Target  Target
 }
 
-// scopedLists are the device collections whose queries filter to the scope
-// themselves, so search and export through them are filtered too.
+// scopedLists are the device and permitted-group collections whose queries
+// filter to the scope themselves, so search and export through them are
+// filtered too.
 var scopedLists = map[string]bool{
 	"GET /api/v1/devices":                                 true,
 	"GET /api/v1/mdm/enrolments":                          true,
 	"GET /api/v1/mdm/apps-catalogue/removals/{removalId}": true,
+	"GET /api/v1/device-groups":                           true,
+}
+
+// scopedGroupReads are read-only group summary routes keyed by {groupId}.
+// Permitted groups pass; out-of-scope groups hide as not found (404) so
+// hidden and missing groups are indistinguishable. Group definitions and
+// management routes stay under fleet-wide management checks.
+var scopedGroupReads = map[string]bool{
+	"GET /api/v1/device-groups/{groupId}": true,
+}
+
+// scopedGroupRevisionReads read one pinned revision of a permitted group;
+// access_group checks both group coverage and every recorded member against
+// current membership.
+var scopedGroupRevisionReads = map[string]bool{
+	"GET /api/v1/device-groups/{groupId}/revisions/{revision}": true,
 }
 
 // eitherDeviceRoutes name a Mac by its agent device id, or an iPhone or iPad
@@ -161,6 +181,44 @@ func PlanRoute(route Route) Plan {
 	if scopedLists[route.Key] {
 		return Plan{Outcome: Narrow}
 	}
+	// GET /api/v1/custom-attributes?deviceId=<uuid> reads one device's
+	// observations (without script bodies); the unfiltered collection stays
+	// fleet-wide. Check the full raw query just like the route handler so extra
+	// or malformed parameters fail closed.
+	if route.Key == "GET /api/v1/custom-attributes" {
+		if raw, filtered := strings.CutPrefix(route.RawQuery, "deviceId="); filtered {
+			id, ok := parseCanonicalUUID(raw)
+			if !ok {
+				return Plan{Outcome: Hide}
+			}
+			return Plan{Outcome: Check, Target: Target{Kind: TargetEndpoint, ID: id}}
+		}
+		return Plan{Outcome: Refuse}
+	}
+	if scopedGroupReads[route.Key] {
+		raw := ""
+		if route.Param != nil {
+			raw = route.Param("groupId")
+		}
+		id, ok := parseCanonicalUUID(raw)
+		if !ok {
+			return Plan{Outcome: Hide}
+		}
+		return Plan{Outcome: Check, Target: Target{Kind: TargetGroup, ID: id}}
+	}
+	if scopedGroupRevisionReads[route.Key] {
+		rawID, rawRev := "", ""
+		if route.Param != nil {
+			rawID = route.Param("groupId")
+			rawRev = route.Param("revision")
+		}
+		id, idOK := parseCanonicalUUID(rawID)
+		rev, revOK := parsePositiveRevision(rawRev)
+		if !idOK || !revOK {
+			return Plan{Outcome: Hide}
+		}
+		return Plan{Outcome: Check, Target: Target{Kind: TargetGroupRevision, ID: id, Revision: rev}}
+	}
 	if scopedGroupActions[route.Key] {
 		raw := ""
 		if route.Param != nil {
@@ -236,7 +294,7 @@ func ExtractBodyTargets(routeKey string, body []byte) ([]Target, bool) {
 		}
 		return parseUUIDTargets(raw, TargetEndpoint)
 	case bodyEndpointsOrGroupRevision:
-		if hasCaseFoldCollision(fields, "targetEndpointIds", "targetGroup") {
+		if hasCaseFoldCollision(fields, "targetEndpointIds", "targetGroup", "excludedGroupIds") {
 			return nil, false
 		}
 		rawEndpoints, hasEndpoints := fields["targetEndpointIds"]
@@ -244,14 +302,28 @@ func ExtractBodyTargets(routeKey string, body []byte) ([]Target, bool) {
 		if hasEndpoints == hasGroup {
 			return nil, false
 		}
+		var targets []Target
+		var ok bool
 		if hasEndpoints {
-			return parseUUIDTargets(rawEndpoints, TargetEndpoint)
+			targets, ok = parseUUIDTargets(rawEndpoints, TargetEndpoint)
+		} else {
+			var target Target
+			target, ok = parseGroupRevisionTarget(rawGroup)
+			if ok {
+				targets = []Target{target}
+			}
 		}
-		target, ok := parseGroupRevisionTarget(rawGroup)
 		if !ok {
 			return nil, false
 		}
-		return []Target{target}, true
+		if rawExclusions, hasExclusions := fields["excludedGroupIds"]; hasExclusions {
+			exclusions, ok := parseOptionalUUIDTargets(rawExclusions, TargetGroup)
+			if !ok {
+				return nil, false
+			}
+			targets = append(targets, exclusions...)
+		}
+		return targets, true
 	case bodyEnrolmentID:
 		if hasCaseFoldCollision(fields, "enrolmentId") {
 			return nil, false
@@ -307,6 +379,47 @@ func ExtractBodyTargets(routeKey string, body []byte) ([]Target, bool) {
 }
 
 func parseCanonicalUUID(raw string) (uuid.UUID, bool) { return canonicalid.Parse(raw) }
+
+func parsePositiveRevision(raw string) (uint64, bool) {
+	if len(raw) == 0 || raw[0] < '1' || raw[0] > '9' {
+		return 0, false
+	}
+	for i := range len(raw) {
+		if raw[i] < '0' || raw[i] > '9' {
+			return 0, false
+		}
+	}
+	value, err := strconv.ParseUint(raw, 10, 64)
+	if err != nil || value == 0 || value > math.MaxInt64 {
+		return 0, false
+	}
+	return value, true
+}
+
+func parseOptionalUUIDTargets(raw json.RawMessage, kind TargetKind) ([]Target, bool) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || trimmed[0] != '[' {
+		return nil, false
+	}
+	var values []string
+	if strictjson.Unmarshal(trimmed, &values) != nil {
+		return nil, false
+	}
+	targets := make([]Target, 0, len(values))
+	seen := make(map[uuid.UUID]struct{}, len(values))
+	for _, value := range values {
+		id, ok := parseCanonicalUUID(value)
+		if !ok {
+			return nil, false
+		}
+		if _, duplicate := seen[id]; duplicate {
+			continue
+		}
+		seen[id] = struct{}{}
+		targets = append(targets, Target{Kind: kind, ID: id})
+	}
+	return targets, true
+}
 
 func hasCaseFoldCollision(fields map[string]json.RawMessage, exact ...string) bool {
 	for key := range fields {
@@ -402,13 +515,15 @@ func parseGroupRevisionTarget(raw json.RawMessage) (Target, bool) {
 }
 
 // Verdict is the caller's scope as read for one plan: whether the caller is
-// scoped at all, whether every target in the plan is in scope, and whether
-// the refusal is a forbidden action on a visible target (403) rather than an
-// invisible target (404).
+// scoped at all, whether every target in the plan is in scope, whether the
+// refusal is a forbidden action on a visible target (403) rather than an
+// invisible target (404), and — only when every target in a rejected batch is
+// readable — the targets that failed the action check.
 type Verdict struct {
-	Restricted bool
-	Admitted   bool
-	Forbidden  bool
+	Restricted    bool
+	Admitted      bool
+	Forbidden     bool
+	FailedTargets []Target
 }
 
 // Decide combines a plan with the caller's verdict. An unscoped caller always

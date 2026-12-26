@@ -144,7 +144,7 @@ List custom attribute definitions and agent or script observations
 
 - Agent credential: `custom-attributes.read`.
 - Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `deviceId` (query).
-- Responses: 200 Custom attributes; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
+- Responses: 200 Custom attributes; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 404 Device not found; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
 
 ## `POST /api/v1/custom-attributes`
 

@@ -51,16 +51,27 @@ non-Owner's scope; an Admin can change the scope of an active person who is
 neither an Owner nor an Admin. Confirm the change with the identity provider.
 Owners are always fleet-wide.
 
-A group scope limits access to current members of the selected groups and
-hides fleet-wide navigation. Changing to a group scope revokes the person's
-API tokens. If all selected groups are deleted, the person sees no devices
-until you assign another group or restore fleet-wide access.
+Current published group membership decides every device list, count, filter,
+search result, attachment, detail view and action. History follows the device
+when it moves between groups, and pagination cursors recheck current membership
+on every page. Group selectors and group summaries show only permitted groups
+and their current members, while creating, changing or deleting group rules and
+rosters stays fleet-wide. Changing to a group scope hides fleet-wide navigation
+and revokes the person's API tokens. If all selected groups are deleted, the
+person sees no devices until you assign another group or restore fleet-wide
+access. Unverified MDM-to-agent links never widen access.
 
 The role must have the permissions required for the action and cover its
 targets. A fleet-wide action needs a fleet-wide role. A bulk action is refused
 if any target is outside the permitted scope. A request for an unreadable
 device can return 404; a readable device on which the action is forbidden can
 return 403.
+
+Dynamic groups whose rules depend on device-reported facts, directly or through
+another group, display a warning in the group rule editor and in the scope
+dialog because a device can change what it reports. Editing any fact, link,
+rule or group that decides access requires fleet-wide access, while fleet-wide
+administrators keep unrestricted editing.
 
 ## SCIM provisions people and groups
 

@@ -134,6 +134,9 @@ func (service *Service) ReadDetails(ctx context.Context, session auth.Session, d
 		if err := service.authorizeRead(ctx, tx, session, authz.FleetMetadataRead); err != nil {
 			return err
 		}
+		if err := requireEndpointScope(ctx, tx, session, deviceID, "devicemeta.details.read", authz.FleetMetadataRead); err != nil {
+			return err
+		}
 		if err := requireDevice(ctx, tx, deviceID, false); err != nil {
 			return err
 		}

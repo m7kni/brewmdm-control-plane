@@ -85,6 +85,9 @@ func (service *Service) ChangeTags(ctx context.Context, session auth.Session, in
 		if _, err := service.authorizeMutation(ctx, tx, session, authz.FleetMetadataManage); err != nil {
 			return err
 		}
+		if err := requireEndpointsScope(ctx, tx, session, deviceIDs, "devicemeta.tags.change", authz.FleetMetadataManage); err != nil {
+			return err
+		}
 		if err := lockDevices(ctx, tx, deviceIDs); err != nil {
 			return err
 		}

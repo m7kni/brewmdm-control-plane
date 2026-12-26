@@ -98,11 +98,13 @@ const (
 
 // Decision is the result of Decide: the Verdict, the sorted distinct
 // assignment IDs that qualified for the operation's capabilities and
-// prerequisites, and per-target Evidence when permitted.
+// prerequisites, per-target Evidence when permitted, and FailedTargets ONLY
+// when Result is Deny and every submitted target is readable by the caller.
 type Decision struct {
-	Result    Verdict
-	Qualified []uuid.UUID
-	Evidence  []Evidence
+	Result        Verdict
+	Qualified     []uuid.UUID
+	Evidence      []Evidence
+	FailedTargets []devicescope.Target
 }
 
 type operationContextKey struct{}
