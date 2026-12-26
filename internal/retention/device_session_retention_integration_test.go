@@ -2,11 +2,15 @@ package retention
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 )
 
@@ -88,6 +92,11 @@ func TestTransientRetentionDeviceSessionReceiptDeletionRespectsPartialBatchCapac
 
 func TestTransientRetentionKeepsOldSessionsWithOtherAuthorityReferences(t *testing.T) {
 	t.Parallel()
+	checkTransientRetentionKeepsOldSessionsWithOtherAuthorityReferences(t, nil)
+}
+
+func checkTransientRetentionKeepsOldSessionsWithOtherAuthorityReferences(t *testing.T, proof *retentionReferenceProof) {
+	t.Helper()
 	harness := startTransientRetentionSchema(t)
 	ctx := context.Background()
 
@@ -100,7 +109,11 @@ func TestTransientRetentionKeepsOldSessionsWithOtherAuthorityReferences(t *testi
 	bootstrapSession := seedRetentionDeviceSession(ctx, t, harness, "8 days")
 	seedRetentionBootstrapEntitlement(ctx, t, harness, bootstrapSession)
 
-	_, err := NewService(harness.ApplicationPool(), &recordingAppender{}).Run(ctx, RunInput{
+	pool := harness.ApplicationPool()
+	if proof != nil {
+		pool = proof.pool(t, pool)
+	}
+	_, err := NewService(pool, &recordingAppender{}).Run(ctx, RunInput{
 		RunID: uuid.NewString(), Class: TransientAuthDeviceState, Policy: testPolicy{window: time.Minute, batch: 50},
 	})
 	if err != nil {
@@ -122,6 +135,86 @@ func TestTransientRetentionKeepsOldSessionsWithOtherAuthorityReferences(t *testi
 	}
 	assertRetentionRows(ctx, t, harness, rotationSession, rotationSessionReceipt, 1, 1)
 	assertRetentionRows(ctx, t, harness, bootstrapSession, nil, 1, -1)
+}
+
+// These controls intentionally fail. Run each separately on the proof-only commit.
+func TestTransientRetentionAuthorityReferenceControls(t *testing.T) {
+	t.Parallel()
+	for _, proof := range []retentionReferenceProof{
+		{
+			name:       "other_receipt",
+			before:     "HAVING bool_and(receipt.operation = 'device-session')",
+			after:      "HAVING bool_or(receipt.operation = 'device-session')",
+			constraint: "device_authority_receipts_session_hierarchy_fkey",
+		},
+		{
+			name: "rotation_reference",
+			before: "\n      AND NOT EXISTS (SELECT 1 FROM device_key_rotation_operations AS op" +
+				"\n                      WHERE op.initiating_session_id = s.id OR op.replacement_session_id = s.id)",
+			constraint: "device_key_rotation_operation_initiating_session_fkey",
+		},
+	} {
+		t.Run(proof.name, func(t *testing.T) {
+			checkTransientRetentionKeepsOldSessionsWithOtherAuthorityReferences(t, &proof)
+		})
+	}
+}
+
+type retentionReferenceProof struct {
+	name, before, after, constraint string
+	rewrites, violations            int
+}
+
+func (proof *retentionReferenceProof) pool(t *testing.T, source *pgxpool.Pool) *pgxpool.Pool {
+	t.Helper()
+	config := source.Config()
+	config.ConnConfig.Tracer = proof
+	pool, err := pgxpool.NewWithConfig(t.Context(), config)
+	if err != nil {
+		t.Fatalf("open retention control pool: %v", err)
+	}
+	t.Cleanup(pool.Close)
+	t.Cleanup(func() {
+		if proof.rewrites != 1 || proof.violations != 1 {
+			t.Errorf("control rewrites=%d expected FK violations=%d, want one of each", proof.rewrites, proof.violations)
+			return
+		}
+		t.Logf("one filter rewritten (%q -> %q); PostgreSQL 23503: %s", proof.before, proof.after, proof.constraint)
+	})
+	return pool
+}
+
+type retentionReferenceProofKey struct{}
+
+func (proof *retentionReferenceProof) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	if !strings.HasPrefix(data.SQL, "-- name: DeleteExpiredDeviceSessionsWithOnlyDeviceSessionReceipts :one\n") || len(data.Args) != 2 {
+		return ctx
+	}
+	// pgx calls the tracer with the argument slice before scanning it for a
+	// QueryRewriter. The wrapper restores the cutoff and leaves the batch size alone.
+	data.Args[0] = retentionReferenceRewrite{proof: proof, cutoff: data.Args[0]}
+	return context.WithValue(ctx, retentionReferenceProofKey{}, true)
+}
+
+func (proof *retentionReferenceProof) TraceQueryEnd(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryEndData) {
+	var err *pgconn.PgError
+	if ctx.Value(retentionReferenceProofKey{}) == true && errors.As(data.Err, &err) && err.Code == "23503" && err.ConstraintName == proof.constraint {
+		proof.violations++
+	}
+}
+
+type retentionReferenceRewrite struct {
+	proof  *retentionReferenceProof
+	cutoff any
+}
+
+func (rewrite retentionReferenceRewrite) RewriteQuery(_ context.Context, _ *pgx.Conn, sql string, args []any) (string, []any, error) {
+	proof := rewrite.proof
+	if strings.Count(sql, proof.before) != 1 {
+		return "", nil, errors.New("retention control filter did not match exactly once")
+	}
+	proof.rewrites++
+	return strings.Replace(sql, proof.before, proof.after, 1), []any{rewrite.cutoff, args[0]}, nil
 }
 
 type retentionSession struct {
