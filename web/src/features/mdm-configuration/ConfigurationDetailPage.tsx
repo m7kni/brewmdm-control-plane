@@ -726,6 +726,7 @@ export function ConfigurationDetail({
             <AssignProfileToGroup
               profileId={item.revisionId}
               name={displayName(item)}
+              revision={item.libraryRevision}
               onSaved={refreshAssignments}
             />
           ) : null}

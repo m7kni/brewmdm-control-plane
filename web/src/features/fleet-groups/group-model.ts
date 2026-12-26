@@ -1,4 +1,5 @@
 import type { EntityPickerOption } from '../../components/entity-picker'
+import { consoleHref } from '../../lib/console-links'
 import type {
   DeviceGroup,
   DeviceGroupRevision,
@@ -27,6 +28,7 @@ export type AssignedItemKind = keyof typeof itemKindLabels
 export type AssignedItemRelation = 'included' | 'excluded' | 'targeted'
 
 export interface AssignedItem {
+  readonly id: string
   readonly key: string
   readonly kind: AssignedItemKind
   readonly name: string
@@ -84,12 +86,20 @@ export function assignedItemRelationLabel(
   return relationLabels[relation]
 }
 
+export const standingGroupAssignmentsAnchor = 'standing-group-assignments'
+
 /** The console page that owns each kind of assigned item. */
-export function assignedItemPath(kind: AssignedItemKind): string | null {
+export function assignedItemPath(
+  kind: AssignedItemKind,
+  id?: string,
+): string | null {
   switch (kind) {
     case 'profile':
       return '/library'
+    case 'profile-layer':
+      return `${consoleHref('mdm-profiles', undefined, { assignment: id })}#${standingGroupAssignmentsAnchor}`
     case 'declaration':
+    case 'declaration-layer':
       return '/library/declarations'
     case 'app':
       return '/library/apps'
@@ -163,6 +173,7 @@ export function assignedItemsByGroup(input: {
       const name = names.get(workload.sourceId)?.name ?? unnamedItem[kind]
       for (const groupId of workload.includeGroups)
         add(groupId, {
+          id: workload.id,
           key: `workload:${workload.id}:included`,
           kind,
           name,
@@ -170,6 +181,7 @@ export function assignedItemsByGroup(input: {
         })
       for (const groupId of workload.excludeGroups)
         add(groupId, {
+          id: workload.id,
           key: `workload:${workload.id}:excluded`,
           kind,
           name,
@@ -180,6 +192,7 @@ export function assignedItemsByGroup(input: {
   for (const brewfile of input.brewfiles ?? []) {
     if (brewfile.targetGroup === null) continue
     add(brewfile.targetGroup.groupId, {
+      id: brewfile.id,
       key: `brewfile:${brewfile.id}`,
       kind: 'brewfile',
       name: brewfile.name,

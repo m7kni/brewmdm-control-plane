@@ -1575,6 +1575,38 @@ export async function repinStandingProfileAssignment(
   return receipt.revision
 }
 
+// The revision shown for this one group is checked again in the write transaction.
+export async function retractStandingGroupAssignment(
+  assignmentId: string,
+  expectedRevision: number,
+  idempotencyKey: string,
+): Promise<void> {
+  if (!isNonzeroUUID(assignmentId)) throw ConsoleAPIError.invalidResponse()
+  const response = await fetch(
+    `/api/v1/mdm/layer-assignments/${assignmentId}/revisions`,
+    {
+      method: 'POST',
+      credentials: 'same-origin',
+      redirect: 'error',
+      headers: mutationHeaders(idempotencyKey),
+      body: JSON.stringify({ state: 'retracted', expectedRevision }),
+    },
+  )
+  if (!response.ok) throw await ConsoleAPIError.fromHTTPResponse(response)
+  if (response.status !== 202) throw ConsoleAPIError.invalidResponse()
+  const receipt = object(await response.json().catch(() => null), [
+    'assignmentId',
+    'revision',
+    'state',
+  ])
+  if (
+    receipt.assignmentId !== assignmentId ||
+    receipt.state !== 'evaluation_pending' ||
+    layerInteger(receipt.revision) !== expectedRevision + 1
+  )
+    throw ConsoleAPIError.invalidResponse()
+}
+
 // A group import creates standing intent. The receipt does not report delivery.
 export async function createGroupProfileAssignment(
   groupId: string,
@@ -1777,6 +1809,9 @@ export interface GroupAssignmentSummary {
   readonly groupId: string
   readonly groupName: string
   readonly displayName: string
+  readonly currentRevision: number
+  readonly profileId: string | undefined
+  readonly published: boolean | undefined
   readonly ownership: CodeOwnership | null
 }
 
@@ -1788,8 +1823,19 @@ export interface GroupAssignmentSummaryPage {
 // One bounded page of the standing group profile assignments.
 export async function listGroupAssignments(
   cursor: string | null,
+  assignmentId: string | null = null,
 ): Promise<GroupAssignmentSummaryPage> {
-  const query = cursor === null ? '' : `?cursor=${encodeURIComponent(cursor)}`
+  if (
+    assignmentId !== null &&
+    (!isNonzeroUUID(assignmentId) || cursor !== null)
+  )
+    throw ConsoleAPIError.invalidResponse()
+  const query =
+    assignmentId !== null
+      ? `?assignmentId=${assignmentId}`
+      : cursor === null
+        ? ''
+        : `?cursor=${encodeURIComponent(cursor)}`
   const response = await fetch(`/api/v1/mdm/layer-assignments${query}`, {
     credentials: 'same-origin',
     redirect: 'error',
@@ -1806,19 +1852,25 @@ export async function listGroupAssignments(
   )
     throw ConsoleAPIError.invalidResponse()
   const items = value.items.map((entry: unknown): GroupAssignmentSummary => {
-    const item = object(entry, [
-      'assignmentId',
-      'groupId',
-      'groupName',
-      'displayName',
-      'currentRevision',
-      'ownership',
-    ])
+    const item = object(
+      entry,
+      [
+        'assignmentId',
+        'groupId',
+        'groupName',
+        'displayName',
+        'currentRevision',
+        'ownership',
+      ],
+      ['profileId', 'published'],
+    )
     if (
       !isNonzeroUUID(item.assignmentId) ||
       !isNonzeroUUID(item.groupId) ||
       typeof item.groupName !== 'string' ||
-      typeof item.displayName !== 'string'
+      typeof item.displayName !== 'string' ||
+      (item.profileId !== undefined && !isNonzeroUUID(item.profileId)) ||
+      (item.published !== undefined && typeof item.published !== 'boolean')
     )
       throw ConsoleAPIError.invalidResponse()
     return {
@@ -1826,9 +1878,19 @@ export async function listGroupAssignments(
       groupId: item.groupId,
       groupName: item.groupName,
       displayName: item.displayName,
+      currentRevision: layerInteger(item.currentRevision),
+      profileId: item.profileId,
+      published: item.published,
       ownership: parseOwnership(item.ownership),
     }
   })
+  if (
+    assignmentId !== null &&
+    (items.length > 1 ||
+      value.nextCursor !== null ||
+      items.some((item) => item.assignmentId !== assignmentId))
+  )
+    throw ConsoleAPIError.invalidResponse()
   return { items, nextCursor: value.nextCursor }
 }
 

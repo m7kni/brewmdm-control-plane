@@ -91,8 +91,7 @@ var scopedProfilesLibrarySQL = visibleProfilesCTESQL("$6", "$7", "$4", "$5") + `
     SELECT c.profile_identifier,
       count(*) FILTER (WHERE c.selector_kind='group' AND c.group_id IN (SELECT group_id FROM access_scope WHERE NOT fleet)) AS groups,
       count(*) FILTER (WHERE c.selector_kind='device' AND c.enrolment_id IN (SELECT id FROM active)) AS devices,
-      array_agg(DISTINCT g.name ORDER BY g.name) FILTER (WHERE g.id IS NOT NULL) AS group_names,
-      array_agg(DISTINCT g.id::text ORDER BY g.id::text) FILTER (WHERE g.id IS NOT NULL) AS group_ids,
+      jsonb_object_agg(g.id::text,g.name) FILTER (WHERE g.id IS NOT NULL) AS groups_by_id,
       array_agg(DISTINCT COALESCE(c.selector_platform,'supported') ORDER BY COALESCE(c.selector_platform,'supported'))
         FILTER (WHERE c.selector_kind='all-devices') AS standing_platforms
     FROM claims c LEFT JOIN device_groups g ON $2::boolean AND g.id=c.group_id
@@ -192,12 +191,15 @@ var scopedProfilesLibrarySQL = visibleProfilesCTESQL("$6", "$7", "$4", "$5") + `
       COALESCE(t.total,0) AS total, COALESCE(t.ok,0) AS ok, COALESCE(t.warn,0) AS warn, COALESCE(t.fail,0) AS fail,
       COALESCE(history.withdrawing,0) AS withdrawing, COALESCE(history.ever_assigned,0) AS ever_assigned,
       COALESCE(l.groups,0) AS layer_groups, COALESCE(l.devices,0) AS layer_devices,
-      CASE WHEN $2::boolean THEN COALESCE(l.group_names,ARRAY[]::text[]) END AS group_names,
-      l.group_ids, l.standing_platforms
+      ` + pairedStandingGroupsSQL + `, l.standing_platforms
     FROM heads h LEFT JOIN totals t USING(profile_identifier) LEFT JOIN history USING(profile_identifier)
     LEFT JOIN layer_counts l USING(profile_identifier)
     WHERE $3::uuid IS NULL OR h.id=$3
   )`
+
+// Keep the names and IDs in the same order, regardless of claim count.
+const pairedStandingGroupsSQL = `CASE WHEN $2::boolean THEN ARRAY(SELECT value FROM jsonb_each_text(l.groups_by_id) ORDER BY value,key) END AS group_names,
+      CASE WHEN $2::boolean THEN ARRAY(SELECT key FROM jsonb_each_text(l.groups_by_id) ORDER BY value,key) END AS group_ids`
 
 // Read intent from current group rosters, standing selectors and publication
 // target heads, independently of whether a worker has evaluated or delivered
@@ -215,8 +217,7 @@ const profileTargetsSQL = `
   ), layer_counts AS (
     SELECT c.profile_identifier, count(*) FILTER (WHERE c.selector_kind='group') AS groups,
       count(*) FILTER (WHERE c.selector_kind='device') AS devices,
-      array_agg(DISTINCT g.name ORDER BY g.name) FILTER (WHERE g.id IS NOT NULL) AS group_names,
-      array_agg(DISTINCT g.id::text ORDER BY g.id::text) FILTER (WHERE g.id IS NOT NULL) AS group_ids,
+      jsonb_object_agg(g.id::text,g.name) FILTER (WHERE g.id IS NOT NULL) AS groups_by_id,
       array_agg(DISTINCT COALESCE(c.selector_platform,'supported') ORDER BY COALESCE(c.selector_platform,'supported'))
         FILTER (WHERE c.selector_kind='all-devices') AS standing_platforms
     FROM claims c LEFT JOIN device_groups g ON $2::boolean AND g.id=c.group_id
@@ -317,8 +318,7 @@ const profileTargetsSQL = `
       COALESCE(t.total,0) AS total, COALESCE(t.ok,0) AS ok, COALESCE(t.warn,0) AS warn, COALESCE(t.fail,0) AS fail,
       COALESCE(history.withdrawing,0) AS withdrawing, COALESCE(history.ever_assigned,0) AS ever_assigned,
       COALESCE(l.groups,0) AS layer_groups, COALESCE(l.devices,0) AS layer_devices,
-      CASE WHEN $2::boolean THEN COALESCE(l.group_names,ARRAY[]::text[]) END AS group_names,
-      l.group_ids, l.standing_platforms
+      ` + pairedStandingGroupsSQL + `, l.standing_platforms
     FROM heads h LEFT JOIN totals t USING(profile_identifier) LEFT JOIN history USING(profile_identifier)
     LEFT JOIN layer_counts l USING(profile_identifier)
     WHERE $3::uuid IS NULL OR h.id=$3

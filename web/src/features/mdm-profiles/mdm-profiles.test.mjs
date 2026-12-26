@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises'
 import { setImmediate } from 'node:timers/promises'
 import React, { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { MemoryRouter } from 'react-router'
 import { createServer } from 'vite'
 import { registerBaselineTests } from './baseline-editor-tests.mjs'
 import { registerProfileBaselineTests } from './profile-baseline-editor-tests.mjs'
@@ -98,8 +99,28 @@ function profilesPageBoundary(component = MDMProfilesPage) {
     ownerAuthority: true,
     administrativeAuthority: true,
     deviceGroupScoped: false,
+    sessionIdentity: {},
     hasCapability: () => true,
   }
+  const evidenceMarkup = (node) =>
+    renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(
+          CapabilityProvider,
+          {
+            ...authority,
+            capabilities: [
+              'operations.read',
+              'fleet.read',
+              'device-groups.read',
+            ],
+          },
+          node,
+        ),
+      ),
+    )
   const internals =
     React.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE
   const render = () => {
@@ -166,7 +187,7 @@ function profilesPageBoundary(component = MDMProfilesPage) {
     deliveryStates: () => {
       const { columns, rows } = history()
       const state = columns.find((column) => column.key === 'state')
-      return rows.map((row) => renderToStaticMarkup(state.render(row)))
+      return rows.map((row) => evidenceMarkup(state.render(row)))
     },
     deliveryActions: () => {
       const { columns, rows } = history()
@@ -216,7 +237,7 @@ function profilesPageBoundary(component = MDMProfilesPage) {
       find((node) => node.props?.title === 'Import profile').props,
     fileInput: () => find((node) => node.props?.type === 'file').props,
     uploadOutcome: () =>
-      renderToStaticMarkup(
+      evidenceMarkup(
         nodes(render()).find((node) => node.props?.role === 'status') ?? null,
       ),
     alert: () => find((node) => node.props?.role === 'alert').props.children,
@@ -725,11 +746,17 @@ test('delivery history keeps other profiles visible and names a withheld PPPC co
   assert.deepEqual(page.deliveryIds(), ['Privacy', 'Privacy upload'])
   const [ordinaryState, withheldState] = page.deliveryStates()
   assert.ok(!ordinaryState.includes(key))
+  assert.match(
+    withheldState,
+    new RegExp(`href="/devices/enrolments/${id}"[^>]*>Device</a>`, 'u'),
+  )
   for (const text of [
     'evaluation_withheld',
     key,
-    `${first} (revision 2)`,
-    `${second} (revision 1)`,
+    first,
+    'Assignment revision 2',
+    second,
+    'Assignment revision 1',
   ])
     assert.ok(withheldState.includes(text), `withheld readback shows ${text}`)
 
@@ -945,6 +972,21 @@ test('a device upload shows the outcome of its exact layer revision', async () =
       claimants: [claim(assignment, 2), claim(conflictingAssignment, 1)],
     },
   }
+  const groups = [
+    [id, 'Engineering'],
+    [conflictingAssignment, 'Support'],
+  ].map(([groupId, name]) => ({
+    id: groupId,
+    name,
+    ownership: null,
+    description: null,
+    kind: 'static',
+    currentRevision: 1,
+    memberCount: 1,
+    endpointCount: 1,
+    createdAt: receipt.requestedAt,
+    updatedAt: receipt.requestedAt,
+  }))
   const page = profilesPageBoundary()
   page
     .enrolment()
@@ -970,6 +1012,8 @@ test('a device upload shows the outcome of its exact layer revision', async () =
       assert.equal(reads, 0, 'the upload starts before its immediate readback')
       return new Response(JSON.stringify(receipt), { status: 202 })
     }
+    if (url === '/api/v1/device-groups')
+      return Response.json({ items: groups, nextCursor: null })
     assert.equal(url, historyRequest.url)
     ++reads
     return history === null
@@ -989,13 +1033,47 @@ test('a device upload shows the outcome of its exact layer revision', async () =
     assert.ok(page.deliveryStates().some((state) => state.includes(key)))
     const blocked = page.uploadOutcome()
     assert.match(blocked, /withheld by a layer conflict/i)
-    for (const text of [
-      key,
-      `${assignment} (revision 2)`,
-      `${conflictingAssignment} (revision 1)`,
-    ])
+    for (const text of [key, 'Assignment revision 2', 'Assignment revision 1'])
       assert.ok(blocked.includes(text), `upload outcome includes ${text}`)
-    assert.doesNotMatch(blocked, /selected|installed/i)
+    assert.match(
+      blocked,
+      new RegExp(`href="/devices/enrolments/${id}"[^>]*>Fixture</a>`, 'u'),
+    )
+    assert.doesNotMatch(
+      blocked.replace(/<[^>]+>/gu, ' '),
+      /selected|installed/i,
+    )
+
+    await refresh([
+      {
+        ...withheld,
+        layerConflict: {
+          key,
+          claimants: withheld.layerConflict.claimants.map(
+            (claimant, index) => ({
+              ...claimant,
+              selectorKind: 'group',
+              selectorId: groups[index].id,
+              selectorRevision: 1,
+              groupPriority: 20,
+            }),
+          ),
+        },
+      },
+    ])
+    const cleanups = page.runEffects()
+    await setImmediate()
+    const groupConflict = page.uploadOutcome()
+    for (const group of groups)
+      assert.match(
+        groupConflict,
+        new RegExp(
+          `href="/devices/groups/${group.id}"[^>]*>${group.name}</a>`,
+          'u',
+        ),
+      )
+    assert.match(groupConflict, /Group priority: 20/u)
+    cleanups.forEach((cleanup) => cleanup?.())
 
     assert.match(await refresh([older]), /no current layer result/i)
     assert.match(await refresh([other]), /no current layer result/i)

@@ -56,18 +56,13 @@ test('the assigned-items read accepts only the requested group and its closed me
   assert.equal(accepted.restricted, true)
   assert.equal(accepted.truncated, false)
   assert.deepEqual(
-    accepted.items.map(({ kind, name, relation }) => ({
+    accepted.items.map(({ id, kind, name, relation }) => ({
+      id,
       kind,
       name,
       relation,
     })),
-    [
-      {
-        kind: 'operation-schedule',
-        name: 'Fixture formula',
-        relation: 'targeted',
-      },
-    ],
+    payload.items,
   )
   await assert.rejects(
     request({ ...payload, groupId: otherGroupId }),
@@ -212,14 +207,25 @@ test('assigned items join MDM workloads and Brewfiles to the group they target',
 test('every assigned item links to a console route that exists', () => {
   for (const kind of [
     'profile',
+    'profile-layer',
     'declaration',
+    'declaration-layer',
     'app',
     'update-policy',
     'brewfile',
   ]) {
-    const path = model.assignedItemPath(kind)
-    assert.ok(manifest.consoleRouteForPath(path), `${kind} -> ${path}`)
+    const path = model.assignedItemPath(kind, groupId)
+    assert.ok(
+      manifest.consoleRouteForPath(
+        new URL(path, 'https://console.example').pathname,
+      ),
+      `${kind} -> ${path}`,
+    )
   }
+  assert.equal(
+    model.assignedItemPath('profile-layer', otherGroupId),
+    `/library/configuration/import?assignment=${otherGroupId}#standing-group-assignments`,
+  )
 })
 
 test('a revision change counts members added and removed against the previous revision', () => {

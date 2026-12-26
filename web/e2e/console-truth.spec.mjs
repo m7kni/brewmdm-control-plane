@@ -495,7 +495,8 @@ test('group delivery matches a reported phone name to its enrolment', async ({
     .getByRole('button', { name: 'View delivery for Pilot settings' })
     .click()
   const dialog = page.getByRole('dialog')
-  await expect(dialog).toContainText('effective')
+  await expect(dialog).toContainText('Current member')
+  await expect(dialog).toContainText('Effective')
   await expect(dialog).toContainText('Pilot phone')
 })
 

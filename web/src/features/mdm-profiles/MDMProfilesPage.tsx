@@ -1,15 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link } from 'react-router'
 import { CreateDrawer } from '../../components/create-drawer'
 import { useCapabilities } from '../../auth/CapabilityContext'
 import {
   Button,
   CreateDialog,
   Field,
+  IdentifierCopy,
   ListPage,
   Table,
   type TableColumn,
 } from '../../components'
 import { ConsoleAPIError } from '../../lib/console-api-error'
+import { consoleLinkVisible } from '../../lib/console-links'
+import { enrolmentPath, groupDetailPath } from '../fleet-groups/group-model'
+import { loadGroupDirectory } from '../library-assignments/group-directory'
 import { ProfileImportTarget } from '../mdm-configuration/ProfileImportTarget'
 import {
   noImportTarget,
@@ -137,6 +142,40 @@ export function MDMProfilesPage() {
       ? history.read
       : undefined
   const deliveries = currentHistory?.deliveries ?? []
+  const hasGroupConflict =
+    hasCapability('device-groups.read') &&
+    deliveries.some((delivery) =>
+      delivery.layerConflict?.claimants.some(
+        (claimant) => claimant.selectorKind === 'group',
+      ),
+    )
+  const [conflictDirectory, setConflictDirectory] = useState<{
+    readonly session: object
+    readonly names: ReadonlyMap<string, string>
+  }>()
+  useEffect(() => {
+    if (!hasGroupConflict) return
+    let active = true
+    void loadGroupDirectory().then(
+      ({ groups }) => {
+        if (active)
+          setConflictDirectory({
+            session: sessionIdentity,
+            names: new Map(groups.map(({ id, name }) => [id, name])),
+          })
+      },
+      () => {
+        if (active) setConflictDirectory(undefined)
+      },
+    )
+    return () => {
+      active = false
+    }
+  }, [hasGroupConflict, sessionIdentity, currentHistory])
+  const conflictGroupNames =
+    hasGroupConflict && conflictDirectory?.session === sessionIdentity
+      ? conflictDirectory?.names
+      : undefined
   const [historyError, setHistoryError] = useState('')
   const [error, setError] = useState('')
   const [importOpen, setImportOpen] = useState(false)
@@ -358,7 +397,11 @@ export function MDMProfilesPage() {
             ? profileRejectionMessages[delivery.rejectionReason]
             : `${delivery.state || 'queued'}${delivery.status ? ` (${delivery.status})` : ''}`}
           {delivery.layerConflict ? (
-            <LayerConflictEvidence conflict={delivery.layerConflict} />
+            <LayerConflictEvidence
+              conflict={delivery.layerConflict}
+              groupNames={conflictGroupNames}
+              target={target}
+            />
           ) : null}
         </>
       ),
@@ -486,7 +529,11 @@ export function MDMProfilesPage() {
               : layerUploadOutcome(evaluated?.state)}
           </p>
           {evaluated?.layerConflict ? (
-            <LayerConflictEvidence conflict={evaluated.layerConflict} />
+            <LayerConflictEvidence
+              conflict={evaluated.layerConflict}
+              groupNames={conflictGroupNames}
+              target={target}
+            />
           ) : null}
         </div>
       ) : null}
@@ -957,18 +1004,69 @@ function layerUploadOutcome(state: string | undefined): string {
 
 function LayerConflictEvidence({
   conflict,
+  groupNames,
+  target,
 }: {
   readonly conflict: NonNullable<MDMProfileDelivery['layerConflict']>
+  readonly groupNames: ReadonlyMap<string, string> | undefined
+  readonly target: ResolvedImportTarget
 }) {
+  const session = useCapabilities()
+  const canLinkGroup = consoleLinkVisible('fleet-group-detail', session)
+  const canLinkDevice = consoleLinkVisible('mdm-enrolment-detail', session)
   return (
     <div>
       Blocking key: <code>{conflict.key}</code>
       <ul>
-        {conflict.claimants.map(({ assignmentId, revision }) => (
-          <li key={`${assignmentId}:${revision}`}>
-            {`${assignmentId} (revision ${revision})`}
-          </li>
-        ))}
+        {conflict.claimants.map(
+          ({
+            assignmentId,
+            revision,
+            selectorKind,
+            selectorId,
+            groupPriority,
+          }) => {
+            const group = selectorKind === 'group'
+            const device = selectorKind === 'device'
+            const name = group
+              ? (groupNames?.get(selectorId) ??
+                'Device group (name unavailable)')
+              : device
+                ? target.kind === 'device' && target.enrolmentId === selectorId
+                  ? target.name
+                  : 'Device (name unavailable)'
+                : 'All devices'
+            const path =
+              group && canLinkGroup
+                ? groupDetailPath(selectorId)
+                : device && canLinkDevice
+                  ? enrolmentPath(selectorId)
+                  : null
+            return (
+              <li key={`${assignmentId}:${revision}`}>
+                {path === null ? (
+                  name
+                ) : (
+                  <Link className="ui-inline-link" to={path}>
+                    {name}
+                  </Link>
+                )}
+                {group
+                  ? ` · Group priority: ${groupPriority ?? 'Not set'}`
+                  : device
+                    ? ' · Device assignment'
+                    : null}
+                <details>
+                  <summary>Assignment revision {revision}</summary>
+                  <IdentifierCopy
+                    value={assignmentId}
+                    label="assignment identifier"
+                  />
+                </details>
+              </li>
+            )
+          },
+        )}
       </ul>
     </div>
   )
