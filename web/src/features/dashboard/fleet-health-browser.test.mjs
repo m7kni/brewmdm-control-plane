@@ -1,9 +1,11 @@
+import assert from 'node:assert/strict'
 import { after, before, test } from 'node:test'
 import { chromium, expect } from '@playwright/test'
 import { createServer } from 'vite'
 import { browserLaunchOptions } from '../../../e2e/fixtures/browser-network-isolation.ts'
 import ownerFixture from '../../../e2e/fixtures/owner-device-fixture.json' with { type: 'json' }
 import postureFixture from '../mdm-posture/fleet.fixture.json' with { type: 'json' }
+import { consoleAnswer } from '../../../test/fixtures/console-walk-api.mjs'
 
 const now = '2026-11-02T12:00:00Z'
 const recent = '2026-11-02T11:30:00Z'
@@ -54,6 +56,272 @@ after(async () => {
   }
 })
 
+const catalogueRequests = '/api/v1/catalogue/requests'
+const managedRequests = '/api/v1/mdm/self-service/requests'
+const remediation = '/api/v1/remediation'
+const operationId = '55555555-5555-4555-8555-555555555555'
+const softwareFinding = 'Software requests awaiting approval'
+const remediationFinding = 'Automatic remediation halted'
+
+async function attentionDashboard(t, capabilities) {
+  const page = await browser.newPage({
+    viewport: { width: 1280, height: 900 },
+    serviceWorkers: 'block',
+  })
+  t.after(() => page.close())
+  await page.clock.setFixedTime(new Date(now))
+  const calls = []
+  const state = { pending: true, halted: true }
+  await page.route('**/api/v1/**', (route) => {
+    const url = new URL(route.request().url())
+    const path = url.pathname
+    const body = consoleAnswer(path, url)
+    if ([catalogueRequests, managedRequests, remediation].includes(path))
+      calls.push(`${path}${url.search}`)
+    switch (path) {
+      case '/api/v1/session':
+        return route.fulfill({
+          headers: {
+            'Set-Cookie':
+              '__Host-brewmdm-csrf=fixture; Path=/; Secure; SameSite=Strict',
+          },
+          json: {
+            authenticated: true,
+            userId: '11111111-1111-4111-8111-111111111111',
+            displayName: 'Fixture reader',
+            role: 'custom',
+            ownerAuthority: false,
+            scope: 'general',
+            idleExpiresAt: '2026-11-02T14:00:00Z',
+            absoluteExpiresAt: '2026-11-02T15:00:00Z',
+            capabilities,
+          },
+        })
+      case '/api/v1/dashboard':
+        return route.fulfill({
+          json: {
+            ...empty,
+            operations: {
+              running: 1,
+              queued: 0,
+              recentlyFailed: 1,
+              observedAt: recent,
+              latestFailure: { operationId, observedAt: recent },
+            },
+          },
+        })
+      case '/api/v1/mdm/credential-alarms':
+        return route.fulfill({ json: { asOf: now, alarms: [] } })
+      case catalogueRequests:
+        return route.fulfill({
+          json: {
+            ...body,
+            items:
+              state.pending || url.searchParams.get('state') !== 'pending'
+                ? [
+                    {
+                      requestId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+                      kind: 'formula',
+                      identity: 'homebrew/core/example-tool',
+                      globalPopularity: null,
+                      creator: { kind: 'console-user', userId: 'fixture-user' },
+                      justification: 'Required for a fixture',
+                      state: state.pending ? 'pending' : 'withdrawn',
+                      createdAt: Date.parse(recent) / 1000,
+                      stateChangedAt: Date.parse(recent) / 1000,
+                      stateChangedByUserId: null,
+                      rejectionReason: null,
+                      proposedPolicyRevisionId: null,
+                      activatedPolicyRevision: null,
+                    },
+                  ]
+                : [],
+            nextCursor: state.pending ? 'next-page' : null,
+          },
+        })
+      case managedRequests:
+        return route.fulfill({
+          json: {
+            ...body,
+            items: state.pending
+              ? [
+                  {
+                    ...body.items[0],
+                    state: 'awaiting-approval',
+                    deliveryId: null,
+                    decidedByUserId: null,
+                  },
+                ]
+              : url.searchParams.get('state') === 'awaiting-approval'
+                ? []
+                : body.items,
+          },
+        })
+      case remediation:
+        return route.fulfill({
+          json: {
+            ...body,
+            globalEnabled: true,
+            failureHalted: state.halted,
+            manualHalted: !state.halted,
+          },
+        })
+      default:
+        return body === undefined
+          ? route.fulfill({ status: 404, json: {} })
+          : route.fulfill({ json: body })
+    }
+  })
+  await page.goto(origin, { waitUntil: 'domcontentloaded' })
+  const content = page.locator('#console-content')
+  const attention = content.getByRole('table', { name: 'Attention findings' })
+  await expect(
+    content.getByRole('heading', { name: 'Fleet health', exact: true }),
+  ).toBeVisible({ timeout: 15_000 })
+  return { page, content, attention, calls, state }
+}
+
+test(
+  'Dashboard approval and remediation attention opens the destination pages',
+  { timeout: 60_000 },
+  async (t) => {
+    const { page, content, attention, calls, state } = await attentionDashboard(
+      t,
+      [
+        'catalogue.requests.read',
+        'fleet.read',
+        'operations.read',
+        'remediation.manage',
+      ],
+    )
+    const requestsLink = attention.getByRole('link', {
+      name: softwareFinding,
+      exact: true,
+    })
+    const remediationLink = attention.getByRole('link', {
+      name: remediationFinding,
+      exact: true,
+    })
+    const check = expect.configure({ timeout: 10_000 })
+    await check(
+      requestsLink,
+      'Dashboard is missing the software approval finding',
+    ).toBeVisible()
+    await check(
+      attention
+        .getByRole('row')
+        .filter({
+          has: page.getByRole('link', { name: softwareFinding, exact: true }),
+        })
+        .getByRole('cell', { name: '2+', exact: true }),
+    ).toBeVisible()
+    await check(
+      remediationLink,
+      'Dashboard is missing the remediation failure halt',
+    ).toBeVisible()
+    await check(
+      attention.getByRole('link', {
+        name: 'Recently failed operation targets',
+        exact: true,
+      }),
+    ).toHaveAttribute(
+      'href',
+      `/activity/operations/${operationId}?state=failed`,
+    )
+    assert.ok(calls.includes(`${catalogueRequests}?state=pending`))
+    assert.ok(calls.includes(`${managedRequests}?state=awaiting-approval`))
+
+    await requestsLink.click()
+    await check(page).toHaveURL(/\/software\/requests\?requestState=pending$/u)
+    await check(
+      content.getByRole('table', { name: 'Catalogue request lifecycle' }),
+    ).toContainText('homebrew/core/example-tool')
+    await check(
+      content.getByRole('table', { name: 'Managed app requests' }),
+    ).toContainText('Example Tool')
+    await page.goBack()
+    await remediationLink.click()
+    await check(page).toHaveURL(/\/compliance\/remediation$/u)
+    await check(
+      content.getByRole('button', { name: 'Clear failure halt' }),
+    ).toBeVisible()
+
+    state.pending = false
+    state.halted = false
+    await page.goBack()
+    await check(
+      content.getByRole('heading', { name: 'Fleet health', exact: true }),
+    ).toBeVisible()
+    await check(
+      content.getByText('Review items', { exact: true }),
+    ).toBeVisible()
+    await check(requestsLink).toHaveCount(0)
+    await check(remediationLink).toHaveCount(0)
+  },
+)
+
+test(
+  'Dashboard approval and remediation attention uses the rights of each source',
+  { timeout: 60_000 },
+  async (t) => {
+    const check = expect.configure({ timeout: 10_000 })
+    const fleetReader = await attentionDashboard(t, [
+      'fleet.read',
+      'operations.read',
+    ])
+    const managedOnly = fleetReader.attention.getByRole('link', {
+      name: softwareFinding,
+      exact: true,
+    })
+    await check(
+      managedOnly,
+      'Dashboard is missing the managed app approval finding',
+    ).toBeVisible()
+    await check(
+      fleetReader.attention
+        .getByRole('row')
+        .filter({
+          has: fleetReader.page.getByRole('link', {
+            name: softwareFinding,
+            exact: true,
+          }),
+        })
+        .getByRole('cell', { name: '1', exact: true }),
+    ).toBeVisible()
+    await check(
+      fleetReader.attention.getByRole('link', {
+        name: remediationFinding,
+        exact: true,
+      }),
+    ).toHaveCount(0)
+    assert.deepEqual(
+      [...new Set(fleetReader.calls)],
+      [`${managedRequests}?state=awaiting-approval`],
+    )
+
+    const operationsReader = await attentionDashboard(t, ['operations.read'])
+    await check(
+      operationsReader.attention.getByRole('link', {
+        name: 'Recently failed operation targets',
+        exact: true,
+      }),
+    ).toBeVisible()
+    await check(
+      operationsReader.attention.getByRole('link', {
+        name: softwareFinding,
+        exact: true,
+      }),
+    ).toHaveCount(0)
+    await check(
+      operationsReader.attention.getByRole('link', {
+        name: remediationFinding,
+        exact: true,
+      }),
+    ).toHaveCount(0)
+    assert.deepEqual(operationsReader.calls, [])
+  },
+)
+
 for (const colorScheme of ['light', 'dark']) {
   test(
     `Dashboard separates fleet check-ins from declaration evidence (${colorScheme})`,
@@ -92,6 +360,8 @@ for (const colorScheme of ['light', 'dark']) {
               : route.fulfill({ json: snapshot })
           case '/api/v1/mdm/credential-alarms':
             return route.fulfill({ json: { asOf: now, alarms: [] } })
+          case managedRequests:
+            return route.fulfill({ json: { items: [], nextCursor: null } })
           case '/api/v1/posture/devices':
             return route.fulfill({ json: postureFixture })
           default:

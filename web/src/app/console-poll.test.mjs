@@ -17,6 +17,7 @@ const responses = new Map([
     '/api/v1/mdm/credential-alarms',
     { asOf: '2026-01-01T00:00:00Z', alarms: [] },
   ],
+  ['/api/v1/mdm/self-service/requests', { items: [], nextCursor: null }],
   ['/api/v1/notifications/sinks', { items: [] }],
   [
     '/api/v1/system/nodes',
