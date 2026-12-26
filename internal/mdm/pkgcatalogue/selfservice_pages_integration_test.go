@@ -6,14 +6,17 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
+	"github.com/m7kni/brewmdm-control-plane/internal/httpapi"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/inventory"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue/flatpkg/flatpkgtest"
@@ -498,6 +501,100 @@ func encodeJSON(t *testing.T, value any) string {
 		t.Fatal(err)
 	}
 	return string(raw)
+}
+
+func TestSelfServiceRequestListsPageWithLongSearch(t *testing.T) {
+	t.Parallel()
+	f := newSelfServiceFixture(t)
+	enrolment := f.mac(t, 8191)
+	search := strings.Repeat("m", 3072)
+	nameQuery, err := inventory.NewService(f.h.ApplicationPool()).Enqueue(f.ctx, f.owner, enrolment.String(), "DeviceInformation")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.answer(t, enrolment, nameQuery.CommandUUID, map[string]any{"QueryResponses": map[string]any{"DeviceName": "Studio " + search}})
+	_, device := f.agentMac(t, enrolment)
+	group := f.groupOf(t, enrolment)
+	offer := f.offer(t, group, pkgcatalogue.ApprovalRequired)
+	const requests = 110
+	managed := f.recordRequests(t, offer, device, enrolment, requests, time.Now().UTC().Add(-time.Hour), pkgcatalogue.ApprovalRequired, false)
+
+	unit, assignment := uuid.New(), uuid.New()
+	f.exec(t, `INSERT INTO mdm_apps_books_units(id,library_uid,mdm_info) VALUES($1,'fixture-library','{}')`, unit)
+	f.exec(t, `INSERT INTO mdm_apps_books_group_assignments(id,unit_id,adam_id,pricing_param,group_id,assigned_by_user_id,assigned_at,install_mode)
+ VALUES($1,$2,'1234567890','STDQ',$3,$4,now(),'optional')`, assignment, unit, group, f.owner.UserID)
+	f.exec(t, `INSERT INTO mdm_licensed_self_service_requests(id,unit_id,adam_id,pricing_param,group_assignment_id,device_id,enrolment_id,authentication_generation,requester_local_uid,requester_audit_session_id,requested_at,closed_at)
+ SELECT gen_random_uuid(),$1,'1234567890','STDQ',$2,$3,e.id,d.authentication_generation,501,1,now()-n*interval '1 minute',now()
+ FROM mdm_enrolments e JOIN mdm_devices d USING(device_channel_id), generate_series(1,$5::int) n WHERE e.id=$4`, unit, assignment, device, enrolment, requests)
+	var licensed []string
+	if err := f.h.MigrationPool().QueryRow(f.ctx, `SELECT array_agg(id::text) FROM mdm_licensed_self_service_requests WHERE enrolment_id=$1`, enrolment).Scan(&licensed); err != nil {
+		t.Fatal(err)
+	}
+	if len(licensed) != requests {
+		t.Fatalf("seeded %d licensed requests, want %d", len(licensed), requests)
+	}
+
+	router := chi.NewRouter()
+	if err := httpapi.MountMDMPackageCatalogueRoutes(router, httpapi.MDMPackageCatalogueRoutesConfig{
+		Sessions: auth.NewStore(f.h.ApplicationPool()), Service: f.service, ExpectedOrigin: policyConsoleOrigin,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		path string
+		ids  []string
+	}{
+		{"requests", managed},
+		{"store-requests", licensed},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			get := f.catalogueCallAt(t, router, f.auditor.ID, "/api/v1/mdm/self-service/"+tc.path)
+			query := url.Values{"search": {search}, "enrolmentId": {enrolment.String()}}
+			type page struct {
+				Items      []struct{ ID string }
+				NextCursor string
+			}
+			var first page
+			get(http.MethodGet, "?"+query.Encode(), "", http.StatusOK, &first)
+			if len(first.Items) == 0 || first.NextCursor == "" {
+				t.Fatal("long search did not return a first page with a continuation")
+			}
+			var got []string
+			for current := first; ; {
+				for _, item := range current.Items {
+					got = append(got, item.ID)
+				}
+				if current.NextCursor == "" {
+					break
+				}
+				if len(current.Items) == 0 || len(got) >= len(tc.ids) {
+					t.Fatal("long search did not finish paging through its matches")
+				}
+				query.Set("cursor", current.NextCursor)
+				current = page{}
+				get(http.MethodGet, "?"+query.Encode(), "", http.StatusOK, &current)
+			}
+			slices.Sort(got)
+			slices.Sort(tc.ids)
+			if !slices.Equal(got, tc.ids) {
+				t.Fatalf("long search returned %d rows, want the same %d IDs without gaps or duplicates", len(got), len(tc.ids))
+			}
+
+			// Each changed filter would still match these rows without the cursor.
+			query.Set("cursor", first.NextCursor)
+			query.Set("search", search[1:])
+			get(http.MethodGet, "?"+query.Encode(), "", http.StatusBadRequest, nil)
+			query.Set("search", search)
+			if tc.path == "requests" {
+				query.Set("state", pkgcatalogue.RequestStateFilterAwaitingApproval)
+				get(http.MethodGet, "?"+query.Encode(), "", http.StatusBadRequest, nil)
+				query.Del("state")
+			}
+			query.Del("enrolmentId")
+			query.Set("deviceId", device.String())
+			get(http.MethodGet, "?"+query.Encode(), "", http.StatusBadRequest, nil)
+		})
+	}
 }
 
 // Paging with a state filter or search returns every matching managed app
