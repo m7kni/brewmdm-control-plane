@@ -108,6 +108,10 @@ Verify any package files you stored separately.
 
 ## Upgrade the copy
 
+If the target image applies migration 323, use the
+[stopped access conversion](upgrade-backup-restore.md#convert-to-role-assignments)
+to rehearse plan review, role and device checks, and the rollback cutoff.
+
 1. In the restored lab, record the [committed checkpoint](upgrade-backup-restore.md#read-the-committed-checkpoint)
    and a few device records. Repeat [the backup](#back-up-the-lab) with a new
    directory such as `backup=../before-upgrade`. Keep the original backup.

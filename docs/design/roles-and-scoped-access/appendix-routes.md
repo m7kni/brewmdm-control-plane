@@ -6,8 +6,8 @@ design_status: approved
 
 # Capabilities and routes
 
-**Design record, approved, mostly not built yet.** One part is in use: queued one-off MDM
-commands follow the requester's current access. For the current behaviour, see
+**Design record, approved.** The role table describes the final design; the route inventory
+reflects the mounted routes. For current behaviour, see
 [Console identity and access](../../guide/identity/console-access.md).
 
 This appendix belongs to [Roles and scoped access](design.md). Numbers refer to the [implementation plan](design.md#implementation-plan).
@@ -95,13 +95,12 @@ still apply. For example, revealing a FileVault recovery key requires fleet-wide
 
 ## Routes by capability
 
-The inventory covers 598 distinct method and path pairs for console and automation access.
-The OpenID Connect (OIDC) router accounts for 597. The remaining route belongs only to the
-legacy test router.
-The OIDC router takes display names from the identity provider.
+The inventory covers the distinct method and path pairs for console and automation access.
+Only the OpenID Connect (OIDC) router serves production. The legacy test router retains its own
+Owner-only display-name operation. The OIDC router takes display names from the identity provider.
 
-The [request contracts](appendix-interfaces.md#request-contracts) identify routes that will
-be replaced. The role table above describes the intended result after those changes.
+The [request contracts](appendix-interfaces.md#request-contracts) distinguish release B's
+assignment and lifecycle operations from the retired routes and later steps.
 
 | Capability | Method and path |
 | --- | --- |

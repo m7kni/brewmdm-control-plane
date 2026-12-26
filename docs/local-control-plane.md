@@ -115,11 +115,11 @@ session. When their groups stop mapping to any role, the role is removed, their
 sessions and API tokens end, and a `scim.user.role-changed` audit event records
 the removal. They remain active so a later mapping restores access.
 
-On upgrade, one reconcile applies the same rule to existing data: every non-Owner SCIM user in no mapped group
-loses whatever console role they held (the old Auditor fallback, but also an Admin, Operator or custom role
-assigned by hand), along with their sessions, API tokens and agent grants. The group mapping is the only role
-authority for a SCIM user, as it is for every later SCIM change. Owners are never touched. Map the groups before
-upgrading if any SCIM user should keep a role.
+A directory mapping is the source of the role assignment for a directory-managed person. The
+server keeps existing Owners outside directory control. For the winning-role and device-group rules,
+see [console identity and access](guide/identity/console-access.md#scim-provisions-people-and-groups).
+An upgrade to assignment storage compares existing access rather than silently removing an unmatched
+role. [Resolve missing winners before conversion](guide/self-hosting/upgrade-backup-restore.md#convert-to-role-assignments).
 
 A directory change reinstates a disabled person only when the request itself says `active: true`. A name, user name or
 group update never does, on PATCH, PUT or POST, so it cannot undo **Disable** in **Settings > People and roles**.
