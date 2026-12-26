@@ -199,7 +199,7 @@ func TestRequireReadGrantRechecksBetweenAdmissionAndRead(t *testing.T) {
 		session = seedAdmissionOwner(ctx, t, pool)
 		minted = mintAdmission(ctx, t, service, session, apitoken.FleetRead)
 		if role != "" {
-			if _, err := admin.Exec(ctx, `UPDATE users SET role=$2 WHERE id=$1`, session.UserID, role); err != nil {
+			if _, err := admin.Exec(ctx, `UPDATE access_assignments SET role=$2 WHERE user_id=$1`, session.UserID, role); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -284,7 +284,7 @@ VALUES ($1, 'Fleet Readers', 1, $2, clock_timestamp(), $2, clock_timestamp())`, 
 	if _, err := admin.Exec(ctx, `INSERT INTO custom_role_capabilities (role_id, capability) VALUES ($1, $2)`, roleID, authz.FleetRead); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := admin.Exec(ctx, `UPDATE users SET role='custom', custom_role_id=$2 WHERE id=$1`, session.UserID, roleID); err != nil {
+	if _, err := admin.Exec(ctx, `UPDATE access_assignments SET role='custom', custom_role_id=$2 WHERE user_id=$1`, session.UserID, roleID); err != nil {
 		t.Fatal(err)
 	}
 	if err := check(read, authz.FleetRead); err != nil {

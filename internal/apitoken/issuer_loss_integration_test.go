@@ -85,6 +85,22 @@ func admitAgentSession(ctx context.Context, t *testing.T, service *apitoken.Serv
 	return audit.WithAgentUse(auth.WithAdmittedAgent(ctx, session), actor.UseID), session, actor
 }
 
+func (c *oidcCustody) assign(ctx context.Context, session auth.Session, user uuid.UUID, choice access.RoleChoice) error {
+	var current access.AssignmentProjection
+	if err := storepkg.WithTx(ctx, c.pool, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		var err error
+		current, err = access.ReadAssignments(ctx, tx, user.String())
+		return err
+	}); err != nil {
+		return err
+	}
+	if choice.Scope.Kind == "" {
+		choice.Scope.Kind = "fleet"
+	}
+	_, err := access.NewService(c.pool, audit.NewPostgresAppender()).SetAssignments(ctx, session, user.String(), access.AssignmentSet{ExpectedVersion: current.Version, Assignments: []access.RoleChoice{choice}})
+	return err
+}
+
 // First failing test + AC5: move the issuer of a read token to a custom role
 // that keeps the same read capability (read succeeds while configuration and
 // agent tokens revoke), then remove the last matching capability (API read
@@ -95,7 +111,6 @@ func TestReadTokenFollowsCustomRoleAndScopeLoss(t *testing.T) {
 	ctx := t.Context()
 	c := startOIDCCustody(t)
 	service := newAdmissionService(t, c.pool, 1000).EnableReadScopes()
-	accessSvc := access.NewService(c.pool, audit.NewPostgresAppender())
 	owner := c.minter(authz.Owner, 0)
 	issuer := c.minter(authz.Admin, 0)
 
@@ -109,7 +124,7 @@ func TestReadTokenFollowsCustomRoleAndScopeLoss(t *testing.T) {
 
 	// Moving to a custom role that keeps fleet.read preserves fleet:read while
 	// revoking policy:read, fleet-config:export and agent:operations.
-	if err := accessSvc.ChangeToCustomRole(ctx, owner.session, issuer.user.String(), readRole.String()); err != nil {
+	if err := c.assign(ctx, owner.session, issuer.user, access.RoleChoice{CustomRoleID: readRole.String()}); err != nil {
 		t.Fatalf("ChangeToCustomRole(readRole): %v", err)
 	}
 	admitted, err := service.AdmitRead(ctx, fleetRead.Secret, apitoken.FleetRead, "GET /api/v1/devices")
@@ -143,7 +158,7 @@ func TestReadTokenFollowsCustomRoleAndScopeLoss(t *testing.T) {
 	}
 
 	// Removing the last matching capability revokes fleet:read permanently.
-	if err := accessSvc.ChangeToCustomRole(ctx, owner.session, issuer.user.String(), auditOnlyRole.String()); err != nil {
+	if err := c.assign(ctx, owner.session, issuer.user, access.RoleChoice{CustomRoleID: auditOnlyRole.String()}); err != nil {
 		t.Fatalf("ChangeToCustomRole(auditOnlyRole): %v", err)
 	}
 	if c.count(`SELECT count(*) FROM api_tokens WHERE id=$1 AND revoked_at IS NOT NULL`, fleetRead.Token.ID) != 1 {
@@ -154,7 +169,7 @@ func TestReadTokenFollowsCustomRoleAndScopeLoss(t *testing.T) {
 	}
 
 	// A later promotion back to Owner cannot revive the revoked token.
-	if err := accessSvc.Mutate(ctx, owner.session, issuer.user.String(), access.ChangeRole, authz.Owner); err != nil {
+	if err := c.assign(ctx, owner.session, issuer.user, access.RoleChoice{Role: authz.Owner}); err != nil {
 		t.Fatalf("Mutate(promote to Owner): %v", err)
 	}
 	if _, err := service.AdmitRead(ctx, fleetRead.Secret, apitoken.FleetRead, "GET /api/v1/devices"); !errors.Is(err, apitoken.ErrUnauthorized) {
@@ -166,13 +181,19 @@ func TestReadTokenFollowsCustomRoleAndScopeLoss(t *testing.T) {
 	scopedIssuer := c.minter(authz.Admin, 0)
 	scopedRead := mintAdmission(ctx, t, service, scopedIssuer.session, apitoken.FleetRead)
 	groupID, _ := seedGroupWithEndpoint(t, c, owner.user, "Scope Loss Group")
-	if err := accessSvc.SetDeviceGroupScope(ctx, owner.session, scopedIssuer.user.String(), []string{groupID.String()}); err != nil {
-		t.Fatalf("SetDeviceGroupScope: %v", err)
+	if err := c.assign(ctx, owner.session, scopedIssuer.user, access.RoleChoice{Role: authz.Operator}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.AdmitRead(ctx, scopedRead.Secret, apitoken.FleetRead, "GET /api/v1/devices"); err != nil {
+		t.Fatalf("fleet-wide Operator lost fleet:read: %v", err)
+	}
+	if err := c.assign(ctx, owner.session, scopedIssuer.user, access.RoleChoice{Role: authz.Operator, Scope: access.Scope{Kind: "groups", DeviceGroupIDs: []string{groupID.String()}}}); err != nil {
+		t.Fatalf("limit Operator: %v", err)
 	}
 	if c.count(`SELECT count(*) FROM api_tokens WHERE id=$1 AND revoked_at IS NOT NULL`, scopedRead.Token.ID) != 1 {
 		t.Fatal("fleet:read token was not revoked when issuer became group-limited")
 	}
-	if err := accessSvc.SetDeviceGroupScope(ctx, owner.session, scopedIssuer.user.String(), nil); err != nil {
+	if err := c.assign(ctx, owner.session, scopedIssuer.user, access.RoleChoice{Role: authz.Operator}); err != nil {
 		t.Fatalf("clear device group scope: %v", err)
 	}
 	if _, err := service.AdmitRead(ctx, scopedRead.Secret, apitoken.FleetRead, "GET /api/v1/devices"); !errors.Is(err, apitoken.ErrUnauthorized) {
@@ -187,7 +208,7 @@ func TestReadTokenFollowsCustomRoleAndScopeLoss(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c.exec(`INSERT INTO user_device_group_scopes (user_id, set_by_user_id, set_at) VALUES ($1, $2, clock_timestamp())`, directScoped.user, owner.user)
+	c.exec(`UPDATE access_assignments SET role='operator',limited=true,set_by_user_id=$2,set_at=clock_timestamp() WHERE user_id=$1`, directScoped.user, owner.user)
 	if _, err := service.AdmitRead(ctx, directRead.Secret, apitoken.FleetRead, "GET /api/v1/devices"); !errors.Is(err, apitoken.ErrForbidden) {
 		t.Fatalf("direct-scoped AdmitRead = %v, want ErrForbidden", err)
 	}
@@ -275,7 +296,7 @@ func TestAgentCredentialSurvivesOwnerToAdminAndRechecksDeferredWork(t *testing.T
 	}
 
 	// Move issuer from Owner to Admin under the issuer lifecycle lock.
-	if err := accessSvc.Mutate(ctx, actorOwner.session, issuer.user.String(), access.ChangeRole, authz.Admin); err != nil {
+	if err := c.assign(ctx, actorOwner.session, issuer.user, access.RoleChoice{Role: authz.Admin}); err != nil {
 		t.Fatalf("demote Owner -> Admin: %v", err)
 	}
 
@@ -308,7 +329,7 @@ func TestAgentCredentialSurvivesOwnerToAdminAndRechecksDeferredWork(t *testing.T
 	// Direct checks after Owner -> Admin: Admin agent cannot pass
 	// RequireActorOwner, RequireAgentOwnerGrant, or Owner-only route operations,
 	// and cannot change or grant Owner.
-	adminAgentCtx, adminAgentSession, _ := admitAgentSession(ctx, t, service, parent.Secret, "PATCH /api/v1/access/users/{userId}", authz.AccessMutate)
+	adminAgentCtx, adminAgentSession, _ := admitAgentSession(ctx, t, service, parent.Secret, "PUT /api/v1/access/users/{userId}/assignments", authz.AccessMutate)
 	if err := storepkg.WithTx(ctx, c.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		now := time.Now().UTC()
 		if err := auth.RequireActorOwner(adminAgentCtx, tx, adminAgentSession, now, auth.StepUp); !errors.Is(err, auth.ErrSessionUnavailable) {
@@ -369,19 +390,19 @@ func TestAgentCredentialSurvivesOwnerToAdminAndRechecksDeferredWork(t *testing.T
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := accessSvc.Mutate(adminAgentCtx, adminAgentSession, targetOperator.user.String(), access.ChangeRole, authz.Owner); !errors.Is(err, access.ErrForbidden) {
+	if err := c.assign(adminAgentCtx, adminAgentSession, targetOperator.user, access.RoleChoice{Role: authz.Owner}); !errors.Is(err, access.ErrForbidden) {
 		t.Fatalf("Admin agent granting Owner = %v, want ErrForbidden", err)
 	}
-	if err := accessSvc.Mutate(adminAgentCtx, adminAgentSession, actorOwner.user.String(), access.Disable, ""); !errors.Is(err, access.ErrForbidden) {
+	if err := accessSvc.ChangeLifecycle(adminAgentCtx, adminAgentSession, actorOwner.user.String(), access.Disable); !errors.Is(err, access.ErrForbidden) {
 		t.Fatalf("Admin agent disabling Owner = %v, want ErrForbidden", err)
 	}
-	if err := accessSvc.Mutate(adminAgentCtx, adminAgentSession, targetOperator.user.String(), access.ChangeRole, authz.Auditor); err != nil {
+	if err := c.assign(adminAgentCtx, adminAgentSession, targetOperator.user, access.RoleChoice{Role: authz.Auditor}); err != nil {
 		t.Fatalf("Admin agent demoting Operator -> Auditor = %v, want nil", err)
 	}
 
 	// Bidirectional transition: promoting Admin back to Owner restores Owner
 	// capabilities on the same surviving credential.
-	if err := accessSvc.Mutate(ctx, actorOwner.session, issuer.user.String(), access.ChangeRole, authz.Owner); err != nil {
+	if err := c.assign(ctx, actorOwner.session, issuer.user, access.RoleChoice{Role: authz.Owner}); err != nil {
 		t.Fatalf("promote Admin -> Owner: %v", err)
 	}
 	if err := storepkg.WithTx(ctx, c.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
@@ -398,7 +419,7 @@ func TestAgentCredentialSurvivesOwnerToAdminAndRechecksDeferredWork(t *testing.T
 
 	// Losing both Owner and Admin roles revokes parent, secrets agent and child
 	// permanently; promoting back to Owner cannot revive them.
-	if err := accessSvc.Mutate(ctx, actorOwner.session, issuer.user.String(), access.ChangeRole, authz.Operator); err != nil {
+	if err := c.assign(ctx, actorOwner.session, issuer.user, access.RoleChoice{Role: authz.Operator}); err != nil {
 		t.Fatalf("demote Owner -> Operator: %v", err)
 	}
 	if c.count(`SELECT count(*) FROM api_tokens WHERE id=ANY($1::uuid[]) AND revoked_at IS NOT NULL`, []uuid.UUID{uuid.MustParse(parent.Token.ID), uuid.MustParse(secretsAgent.Token.ID), uuid.MustParse(child.Token.ID)}) != 3 {
@@ -417,7 +438,7 @@ func TestAgentCredentialSurvivesOwnerToAdminAndRechecksDeferredWork(t *testing.T
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := accessSvc.Mutate(ctx, actorOwner.session, issuer.user.String(), access.ChangeRole, authz.Owner); err != nil {
+	if err := c.assign(ctx, actorOwner.session, issuer.user, access.RoleChoice{Role: authz.Owner}); err != nil {
 		t.Fatalf("promote back to Owner: %v", err)
 	}
 	for name, secret := range map[string]string{"parent": parent.Secret, "child": child.Secret} {
@@ -442,10 +463,10 @@ func TestAgentCredentialSurvivesOwnerToAdminAndRechecksDeferredWork(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := accessSvc.Mutate(ctx, actorOwner.session, disabledAdmin.user.String(), access.Disable, ""); err != nil {
+	if err := accessSvc.ChangeLifecycle(ctx, actorOwner.session, disabledAdmin.user.String(), access.Disable); err != nil {
 		t.Fatalf("disable Admin: %v", err)
 	}
-	if err := accessSvc.Mutate(ctx, actorOwner.session, disabledAdmin.user.String(), access.Reinstate, ""); err != nil {
+	if err := accessSvc.ChangeLifecycle(ctx, actorOwner.session, disabledAdmin.user.String(), access.Reinstate); err != nil {
 		t.Fatalf("reinstate Admin: %v", err)
 	}
 	for name, secret := range map[string]string{"disabled parent": dParent.Secret, "disabled child": dChild.Secret} {
@@ -456,8 +477,7 @@ func TestAgentCredentialSurvivesOwnerToAdminAndRechecksDeferredWork(t *testing.T
 }
 
 // AC1 + AC2: Active Owners and Admins may issue full agent credentials; other
-// roles and group-limited Admins are denied management; a group-limited Admin's
-// credential follows its group limits.
+// roles are denied management. An Admin cannot have a group limit.
 func TestAdminAgentCredentialIssuanceLimitsAndOptIns(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
@@ -469,7 +489,7 @@ func TestAdminAgentCredentialIssuanceLimitsAndOptIns(t *testing.T) {
 	auditor := c.minter(authz.Auditor, 0)
 	customUser := c.minter(authz.Auditor, 0)
 	customRole := seedCustomRoleWithCapabilities(t, c, owner.user, "Custom Ops", authz.FleetRead, authz.OperationsRead, authz.OperationsCreate)
-	c.exec(`UPDATE users SET role='custom', custom_role_id=$2 WHERE id=$1`, customUser.user, customRole)
+	c.exec(`UPDATE access_assignments SET role='custom', custom_role_id=$2 WHERE user_id=$1`, customUser.user, customRole)
 
 	expiry := time.Now().UTC().Add(time.Hour)
 	// Active Admin mints plain agent credential and agent:device-secrets opt-in.
@@ -534,60 +554,78 @@ func TestAdminAgentCredentialIssuanceLimitsAndOptIns(t *testing.T) {
 		}
 	}
 
-	// Group-limited Admin cannot manage tokens and its agent credential follows
-	// its device-group limits on targeted vs fleet-wide operations.
+	// An invalid limit leaves the Admin and credential intact. Switching
+	// to a limited Operator ends the credential, including admitted work.
 	limitedAdmin := c.minter(authz.Admin, 0)
 	limitedAgent, err := service.Mint(ctx, limitedAdmin.session, apitoken.MintInput{Name: "pre-limit-admin", Scopes: []apitoken.Scope{apitoken.AgentOperations}, ExpiresAt: expiry})
 	if err != nil {
 		t.Fatal(err)
 	}
-	accessSvc := access.NewService(c.pool, audit.NewPostgresAppender())
-	if err := accessSvc.SetDeviceGroupScope(ctx, owner.session, limitedAdmin.user.String(), []string{groupID.String()}); err != nil {
-		t.Fatalf("limit Admin to one group: %v", err)
-	}
-
-	if _, err := service.Mint(ctx, limitedAdmin.session, apitoken.MintInput{Name: "limited-mint", Scopes: []apitoken.Scope{apitoken.AgentOperations}, ExpiresAt: expiry}); !errors.Is(err, apitoken.ErrForbidden) {
-		t.Fatalf("group-limited Admin Mint = %v, want ErrForbidden", err)
-	}
-	if _, err := service.List(ctx, limitedAdmin.session); !errors.Is(err, apitoken.ErrForbidden) {
-		t.Fatalf("group-limited Admin List = %v, want ErrForbidden", err)
+	limit := access.Scope{Kind: "groups", DeviceGroupIDs: []string{groupID.String()}}
+	if err := c.assign(ctx, owner.session, limitedAdmin.user, access.RoleChoice{Role: authz.Admin, Scope: limit}); !errors.Is(err, access.ErrConflict) {
+		t.Fatalf("limited Admin: %v, want conflict", err)
 	}
 	limCtx, limSession, _ := admitAgentSession(ctx, t, service, limitedAgent.Secret, "GET /api/v1/devices/{deviceId}", authz.FleetRead)
 	// Reports now support narrowed reads. Package detail still needs the
 	// same fleet.read grant with fleet-wide coverage.
 	const fleetRoute = "GET /api/v1/inventory/homebrew/package-rollups/detail"
 	fleetCtx, fleetSession, _ := admitAgentSession(ctx, t, service, limitedAgent.Secret, fleetRoute, authz.FleetRead)
+	if err := c.assign(ctx, owner.session, limitedAdmin.user, access.RoleChoice{Role: authz.Operator, Scope: limit}); err != nil {
+		t.Fatal(err)
+	}
+	if c.count(`SELECT count(*) FROM api_tokens WHERE id=$1 AND revoked_at IS NOT NULL`, limitedAgent.Token.ID) != 1 {
+		t.Fatal("demotion left the agent token live")
+	}
+	if _, err := service.Mint(ctx, limitedAdmin.session, apitoken.MintInput{Name: "limited-mint", Scopes: []apitoken.Scope{apitoken.AgentOperations}, ExpiresAt: expiry}); !errors.Is(err, apitoken.ErrForbidden) {
+		t.Fatalf("limited Operator Mint = %v, want ErrForbidden", err)
+	}
+	if _, err := service.List(ctx, limitedAdmin.session); !errors.Is(err, apitoken.ErrForbidden) {
+		t.Fatalf("limited Operator List = %v, want ErrForbidden", err)
+	}
 	if err := storepkg.WithTx(ctx, c.pool, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 		inScopeCtx := auth.WithOperation(limCtx, auth.OperationFor("GET /api/v1/devices/{deviceId}", authz.FleetRead), devicescope.Target{Kind: devicescope.TargetEndpoint, ID: inScopeEndpoint})
-		if err := auth.RequireAgentGrant(inScopeCtx, tx, limSession, authz.FleetRead, false); err != nil {
-			t.Fatalf("limited Admin agent in-scope endpoint = %v, want nil", err)
+		principal, err := auth.ResolveActiveUserPrincipal(ctx, tx, limitedAdmin.user, auth.LockNone)
+		if err != nil {
+			return err
+		}
+		for target, want := range map[uuid.UUID]bool{inScopeEndpoint: true, outOfScopeEndpoint: false} {
+			d, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, auth.OperationFor("devices.read", authz.FleetRead), devicescope.Target{Kind: devicescope.TargetEndpoint, ID: target})
+			if err != nil || (d.Result == auth.Permit) != want {
+				t.Fatalf("limited Operator read = %+v, %v; want permit=%t", d, err, want)
+			}
+		}
+		if err := auth.RequireAgentGrant(inScopeCtx, tx, limSession, authz.FleetRead, false); !errors.Is(err, auth.ErrSessionUnavailable) {
+			t.Fatalf("demoted agent in-scope endpoint = %v, want ErrSessionUnavailable", err)
 		}
 		outScopeCtx := auth.WithOperation(limCtx, auth.OperationFor("GET /api/v1/devices/{deviceId}", authz.FleetRead), devicescope.Target{Kind: devicescope.TargetEndpoint, ID: outOfScopeEndpoint})
 		if err := auth.RequireAgentGrant(outScopeCtx, tx, limSession, authz.FleetRead, false); !errors.Is(err, auth.ErrSessionUnavailable) {
-			t.Fatalf("limited Admin agent out-of-scope endpoint = %v, want ErrSessionUnavailable", err)
+			t.Fatalf("demoted agent out-of-scope endpoint = %v, want ErrSessionUnavailable", err)
 		}
 		fleetRead := auth.WithOperation(fleetCtx, auth.OperationFor(fleetRoute, authz.FleetRead))
 		if err := auth.RequireAgentGrant(fleetRead, tx, fleetSession, authz.FleetRead, false); !errors.Is(err, auth.ErrSessionUnavailable) {
-			t.Fatalf("limited Admin agent fleet-wide route = %v, want ErrSessionUnavailable", err)
+			t.Fatalf("demoted agent fleet-wide route = %v, want ErrSessionUnavailable", err)
 		}
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := accessSvc.SetDeviceGroupScope(ctx, owner.session, limitedAdmin.user.String(), nil); err != nil {
-		t.Fatalf("restore fleet-wide access: %v", err)
+	if err := c.assign(ctx, owner.session, limitedAdmin.user, access.RoleChoice{Role: authz.Admin}); err != nil {
+		t.Fatal(err)
 	}
 	if err := storepkg.WithTx(ctx, c.pool, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 		restored := auth.WithOperation(limCtx, auth.OperationFor("GET /api/v1/devices/{deviceId}", authz.FleetRead), devicescope.Target{Kind: devicescope.TargetEndpoint, ID: outOfScopeEndpoint})
 		return auth.RequireAgentGrant(restored, tx, limSession, authz.FleetRead, false)
-	}); err != nil {
-		t.Fatalf("Admin agent read after restoring fleet-wide access: %v", err)
-	}
-	if err := service.Revoke(ctx, limitedAdmin.session, limitedAgent.Token.ID); err != nil {
-		t.Fatalf("revoke Admin agent: %v", err)
+	}); !errors.Is(err, auth.ErrSessionUnavailable) {
+		t.Fatalf("demoted agent after restoring fleet-wide access: %v, want refusal", err)
 	}
 	if _, err := service.AdmitAgent(ctx, limitedAgent.Secret, "GET /api/v1/devices/{deviceId}"); !errors.Is(err, apitoken.ErrUnauthorized) {
+		t.Fatalf("revoked credential revived: %v", err)
+	}
+	if err := service.Revoke(ctx, admin.session, adminPlain.Token.ID); err != nil {
+		t.Fatalf("revoke Admin agent: %v", err)
+	}
+	if _, err := service.AdmitAgent(ctx, adminPlain.Secret, "GET /api/v1/devices/{deviceId}"); !errors.Is(err, apitoken.ErrUnauthorized) {
 		t.Fatalf("revoked Admin agent = %v, want ErrUnauthorized", err)
 	}
 }
@@ -711,11 +749,15 @@ func TestSCIMDirectoryChangesRevokeAgentAndChildCredentials(t *testing.T) {
 	}
 
 	// Provision a directory Admin and mint parent agent, child agent and fleet:read.
-	if err := scimSvc.SetGroupMapping(ctx, owner.session, "dir-admins", scim.RoleAdmin); err != nil {
-		t.Fatal(err)
-	}
-	if err := scimSvc.SetGroupMapping(ctx, owner.session, "dir-operators", scim.RoleOperator); err != nil {
-		t.Fatal(err)
+	for group, role := range map[string]scim.ProvisionedRole{"dir-admins": scim.RoleAdmin, "dir-operators": scim.RoleOperator} {
+		choice := scim.GroupMappingChoice{Role: role}
+		preview, err := scimSvc.PreviewGroupMapping(ctx, group, choice)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := scimSvc.SetGroupMapping(ctx, owner.session, group, choice, preview.Version); err != nil {
+			t.Fatal(err)
+		}
 	}
 	dirUser, err := scimSvc.UpsertUser(ctx, scimActor, scim.User{
 		ExternalID: "dir-admin-subject",

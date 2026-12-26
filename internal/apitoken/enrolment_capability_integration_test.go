@@ -58,7 +58,7 @@ func TestEnrolmentProfileCapabilityIsMintedOnlyByTheOwnerWhoCouldIssue(t *testin
 
 	for name, statement := range map[string]string{
 		"stale":            `UPDATE sessions SET fresh_at=clock_timestamp()-interval '1 hour' WHERE user_id=$1`,
-		"admin":            `UPDATE users SET role='admin' WHERE id=$1`,
+		"admin":            `UPDATE access_assignments SET role='admin' WHERE user_id=$1`,
 		"recovery session": `UPDATE sessions SET scope='recovery',oidc_identity_id=NULL WHERE user_id=$1`,
 	} {
 		session := seedAdmissionOwner(ctx, t, c.pool)
