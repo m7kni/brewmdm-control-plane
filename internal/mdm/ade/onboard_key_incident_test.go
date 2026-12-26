@@ -131,7 +131,8 @@ func TestADEOnboardingLegacyMissingKeyIncident(t *testing.T) {
 		Deadline:        verifiedAt.Add(time.Duration(f.service.limits.CandidateSeconds) * time.Second),
 		OperationDigest: operationDigest("validate", uuid.NewString()),
 	}
-	if _, err = tx.Exec(ctx, `INSERT INTO mdm_ade_onboarding_attempts(attempt_kind,session_id) VALUES('validate',$1)`, start.SessionID); err != nil {
+	attemptID := uuid.NewString()
+	if _, err = tx.Exec(ctx, `INSERT INTO mdm_ade_onboarding_attempts(attempt_id,attempt_kind,session_id) VALUES($1,'validate',$2)`, attemptID, start.SessionID); err != nil {
 		t.Fatal(err)
 	}
 	if err = insertOnboardingCandidate(ctx, tx, f.manager, p); err != nil {
@@ -170,5 +171,10 @@ func TestADEOnboardingLegacyMissingKeyIncident(t *testing.T) {
 	}
 	if f.calls != callsBeforeKeyLoss {
 		t.Fatal("legacy key loss or rotation contacted the provider fixture")
+	}
+	var retained bool
+	if err = pool.QueryRow(ctx, `SELECT EXISTS(SELECT FROM mdm_ade_onboarding_attempts
+		WHERE attempt_id=$1 AND attempt_kind='validate' AND session_id=$2)`, attemptID, start.SessionID).Scan(&retained); err != nil || !retained {
+		t.Fatal("legacy rotation did not retain the original validation debit", err)
 	}
 }
