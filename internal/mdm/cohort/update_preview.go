@@ -156,7 +156,7 @@ func (s *Service) LatestRoleDevices(ctx context.Context, tx pgx.Tx, role string)
 // latestDevices is the enforce-latest device reader. Unlike the update preview
 // it needs only each device's cohort and reported facts, so it reads no
 // effective policy revision and holds no policy bytes: its cost is the one
-// bounded ID query plus role, status and receipt windows and any active group verdicts.
+// bounded ID query plus role, iOS eligibility, status and receipt windows and any active group verdicts.
 // It reads facts only for the wanted scopes. Content the facts reader refuses leaves that device's
 // facts unknown (the resolver then holds it); a database or context failure
 // aborts the transaction instead of being read as "no evidence".
@@ -194,27 +194,31 @@ func (s *Service) latestDevices(ctx context.Context, tx pgx.Tx, wanted func(role
 	}
 	devices := make([]softwareupdate.DeviceInput, 0, len(targets))
 	wantMac := wanted("laptop") || wanted("server") || slices.ContainsFunc(selector.ids, wanted)
-	var macs []uuid.UUID
-	if wantMac {
-		for _, item := range targets {
-			if item.platform == "macos" {
-				macs = append(macs, item.id)
-			}
+	wantIOS := wanted(softwareupdate.LatestIOSRole)
+	var macs, mobiles []uuid.UUID
+	for _, item := range targets {
+		if wantMac && item.platform == "macos" {
+			macs = append(macs, item.id)
+		} else if wantIOS && item.platform == "ios" {
+			mobiles = append(mobiles, item.id)
 		}
 	}
 	roles := newTargetWindow(s.readAhead, macs, readProfileRoles)
+	ios := newTargetWindow(s.readAhead, mobiles, readIOSUpdateTargets)
 	var selected []uuid.UUID
 	var until time.Time
 	for _, item := range targets {
 		device := softwareupdate.DeviceInput{ID: item.id.String()}
 		if item.platform == "ios" {
-			device.Role = softwareupdate.LatestIOSRole
-			if !wanted(device.Role) {
+			if !wantIOS {
 				continue
 			}
-			if _, device.UpdateRefusal, err = readIOSUpdateTarget(ctx, tx, item.id); err != nil {
+			mobile, err := ios.get(ctx, tx, item.id)
+			if err != nil {
 				return nil, false, err
 			}
+			device.Role = softwareupdate.LatestIOSRole
+			device.UpdateRefusal = mobile.refusal
 		} else {
 			if !wantMac {
 				continue
