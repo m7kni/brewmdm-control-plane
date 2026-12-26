@@ -2220,6 +2220,14 @@ test(
         'com.example.starter-filevault-anomaly',
       )
 
+      // Choosing a different type also drops the editor without a route change.
+      await page.getByRole('button', { name: /Choose type/u }).click()
+      await expect(dialog).toBeVisible()
+      await dialog.getByRole('button', { name: 'Keep editing' }).click()
+      await expect(page.locator('#filevault-profile-id')).toHaveValue(
+        'com.example.starter-filevault-anomaly',
+      )
+
       // Saving the FileVault policy itself clears the guard and navigates.
       await page
         .getByRole('button', { name: 'Save FileVault policy', exact: true })

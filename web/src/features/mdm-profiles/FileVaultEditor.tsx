@@ -1,6 +1,8 @@
 import { NativeSelect } from '@m7kni/ui'
 import { useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { Button, Field, Panel } from '../../components'
+import { useUnsavedChanges } from '../../components/unsaved-changes'
 import { ConsoleAPIError } from '../../lib/console-api-error'
 import { profileAPIErrorMessage } from './profile-refusal'
 import { EditorRevisionDownloadButton } from './ProfileDownloadButton'
@@ -69,6 +71,8 @@ export function FileVaultEditor({
   )
   const [values, setValues] = useState<FileVaultValues>({})
   const [message, setMessage] = useState('')
+  const [edited, setEdited] = useState(false)
+  useUnsavedChanges(active && edited)
   const [anomalies, setAnomalies] = useState<FileVaultAnomalies | null>(null)
   const [confirming, setConfirming] = useState<string | null>(null)
   // The scheduled rotation interval as the select holds it: '' is off.
@@ -147,6 +151,7 @@ export function FileVaultEditor({
   }, [active, copy, enrolmentId, hasTarget, documentId, onError])
   const changed = () => {
     request.current = null
+    setEdited(true)
     setMessage('')
   }
   const resolve = async (id: string) => {
@@ -305,6 +310,8 @@ export function FileVaultEditor({
           : 'Saved. Device effect and key confirmation remain pending.',
       )
       try {
+        // The caller may navigate immediately; release the editor's guard first.
+        flushSync(() => setEdited(false))
         await onSaved()
       } catch {
         onError(
