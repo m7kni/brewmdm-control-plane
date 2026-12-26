@@ -305,7 +305,7 @@ func TestReleaseGainsOnlyRecordsNewRolesAndProjectsAdminAccess(t *testing.T) {
 	if len(expected) != 0 || authz.Preset(authz.Admin).Has(authz.PolicyActivate) {
 		t.Fatal("missing Admin projection or rights granted early")
 	}
-	before := displayed(t, f.service, ctx, f.member.UserID)
+	before := displayed(ctx, t, f.service, f.member.UserID)
 	if len(before.Assignments) != 3 || !slices.ContainsFunc(before.Assignments, func(a Assignment) bool { return reflect.DeepEqual(a, operator) }) {
 		t.Fatalf("recorded operator was not granted: %+v", before)
 	}
@@ -313,7 +313,7 @@ func TestReleaseGainsOnlyRecordsNewRolesAndProjectsAdminAccess(t *testing.T) {
 	if got := f.read(); !reflect.DeepEqual(view, got) {
 		t.Fatal("reading projected gains rewrote the recorded upgrade")
 	}
-	if got := displayed(t, f.service, ctx, f.member.UserID); !reflect.DeepEqual(got, before) {
+	if got := displayed(ctx, t, f.service, f.member.UserID); !reflect.DeepEqual(got, before) {
 		t.Fatalf("reading projected gains changed live assignments: %+v", got)
 	}
 	f.exec(`UPDATE access_assignments SET role='auditor' WHERE user_id=$1`, f.owner.UserID)

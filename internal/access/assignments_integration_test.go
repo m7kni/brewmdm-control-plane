@@ -108,7 +108,7 @@ func TestLocalAssignmentSetKeepsIndependentScopesAndEvidence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	before := displayed(t, f.service, f.ctx, person.UserID)
+	before := displayed(f.ctx, t, f.service, person.UserID)
 	auditor := before.Assignments[0]
 	lab, office := seedScopeGroup(f.ctx, t, f.h, f.owner.UserID), seedScopeGroup(f.ctx, t, f.h, f.owner.UserID)
 	operator := RoleChoice{Role: authz.Operator, Scope: Scope{Kind: "groups", DeviceGroupIDs: []string{office, lab}}}
@@ -195,7 +195,7 @@ func TestLocalAssignmentSetChecksEveryProtectedRole(t *testing.T) {
 	person := seedLifecycleSession(f.ctx, t, f.h, authz.Operator)
 	fleet := Scope{Kind: "fleet"}
 	set := func(actor auth.Session, roles ...authz.Role) error {
-		p := displayed(t, f.service, f.ctx, person.UserID)
+		p := displayed(f.ctx, t, f.service, person.UserID)
 		request := AssignmentSet{ExpectedVersion: p.Version}
 		for _, role := range roles {
 			request.Assignments = append(request.Assignments, RoleChoice{Role: role, Scope: fleet})

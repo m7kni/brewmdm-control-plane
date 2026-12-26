@@ -654,7 +654,7 @@ func TestChangeRoleOnADirectoryManagedUserKeepsTheDirectoryAsItsSource(t *testin
 	// The Owner signs in again through the namespace that replaces it.
 	bindIdentity(f.ctx, t, f.h, f.owner)
 	change(historic, authz.Operator, RoleSourceLocal)
-	before := displayed(t, f.service, f.ctx, retained)
+	before := displayed(f.ctx, t, f.service, retained)
 	set := AssignmentSet{ExpectedVersion: before.Version, Assignments: []RoleChoice{
 		before.Assignments[0].RoleChoice, {Role: authz.Operator, Scope: Scope{Kind: "fleet"}},
 	}}

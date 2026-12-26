@@ -165,12 +165,12 @@ func TestTokenFollowsCommittedAssignmentSet(t *testing.T) {
  INSERT INTO api_token_scopes(token_id,scope) SELECT id,'fleet:read' FROM minted`, token, digest[:], person.UserID); err != nil {
 		t.Fatal(err)
 	}
-	before := displayed(t, f.service, f.ctx, person.UserID)
+	before := displayed(f.ctx, t, f.service, person.UserID)
 	limited := RoleChoice{Role: authz.Operator, Scope: Scope{Kind: "groups", DeviceGroupIDs: []string{}}}
 	auditor := RoleChoice{Role: authz.Auditor, Scope: Scope{Kind: "fleet"}}
 	invalid := RoleChoice{Role: authz.Auditor, Scope: Scope{Kind: "groups", DeviceGroupIDs: []string{uuid.NewString()}}}
 	request := AssignmentSet{ExpectedVersion: before.Version, Assignments: []RoleChoice{limited, invalid}}
-	if _, err := f.service.SetAssignments(f.ctx, f.owner, person.UserID, request); !errors.Is(err, ErrConflict) || displayed(t, f.service, f.ctx, person.UserID).Version != before.Version || len(readScopeAudit(f.ctx, t, f.h, person.UserID)) != 0 {
+	if _, err := f.service.SetAssignments(f.ctx, f.owner, person.UserID, request); !errors.Is(err, ErrConflict) || displayed(f.ctx, t, f.service, person.UserID).Version != before.Version || len(readScopeAudit(f.ctx, t, f.h, person.UserID)) != 0 {
 		t.Fatalf("invalid second grant did not roll back the set: %v", err)
 	}
 	request.Assignments[1] = auditor
@@ -180,7 +180,7 @@ func TestTokenFollowsCommittedAssignmentSet(t *testing.T) {
 	if f.count(`SELECT count(*) FROM api_tokens WHERE id=$1 AND revoked_at IS NULL`, token) != 1 {
 		t.Fatal("intermediate Operator restriction revoked a still-covered read token")
 	}
-	if err := assignChoice(t, f.service, f.ctx, f.owner, person.UserID, limited); err != nil {
+	if err := assignChoice(f.ctx, t, f.service, f.owner, person.UserID, limited); err != nil {
 		t.Fatal(err)
 	}
 	if f.count(`SELECT count(*) FROM api_tokens WHERE id=$1 AND revoked_at IS NOT NULL`, token) != 1 {
