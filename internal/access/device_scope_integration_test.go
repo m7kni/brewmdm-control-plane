@@ -153,6 +153,41 @@ func TestDeviceGroupScopeIsStoredAuditedAndRevokesTokens(t *testing.T) {
 	}
 }
 
+func TestTokenFollowsCommittedAssignmentSet(t *testing.T) {
+	t.Parallel()
+	f := newProvisioningFixture(t)
+	person := seedLifecycleSession(f.ctx, t, f.h, authz.Operator)
+	token := uuid.New()
+	digest := sha256.Sum256([]byte(token.String()))
+	if _, err := f.h.ApplicationPool().Exec(f.ctx, `WITH minted AS (
+ INSERT INTO api_tokens(id,name,token_digest,created_by_user_id,created_at,expires_at)
+ VALUES($1,'set reader',$2,$3,clock_timestamp(),clock_timestamp()+interval '1 hour') RETURNING id)
+ INSERT INTO api_token_scopes(token_id,scope) SELECT id,'fleet:read' FROM minted`, token, digest[:], person.UserID); err != nil {
+		t.Fatal(err)
+	}
+	before := displayed(t, f.service, f.ctx, person.UserID)
+	limited := RoleChoice{Role: authz.Operator, Scope: Scope{Kind: "groups", DeviceGroupIDs: []string{}}}
+	auditor := RoleChoice{Role: authz.Auditor, Scope: Scope{Kind: "fleet"}}
+	invalid := RoleChoice{Role: authz.Auditor, Scope: Scope{Kind: "groups", DeviceGroupIDs: []string{uuid.NewString()}}}
+	request := AssignmentSet{ExpectedVersion: before.Version, Assignments: []RoleChoice{limited, invalid}}
+	if _, err := f.service.SetAssignments(f.ctx, f.owner, person.UserID, request); !errors.Is(err, ErrConflict) || displayed(t, f.service, f.ctx, person.UserID).Version != before.Version || len(readScopeAudit(f.ctx, t, f.h, person.UserID)) != 0 {
+		t.Fatalf("invalid second grant did not roll back the set: %v", err)
+	}
+	request.Assignments[1] = auditor
+	if _, err := f.service.SetAssignments(f.ctx, f.owner, person.UserID, request); err != nil {
+		t.Fatal(err)
+	}
+	if f.count(`SELECT count(*) FROM api_tokens WHERE id=$1 AND revoked_at IS NULL`, token) != 1 {
+		t.Fatal("intermediate Operator restriction revoked a still-covered read token")
+	}
+	if err := assignChoice(t, f.service, f.ctx, f.owner, person.UserID, limited); err != nil {
+		t.Fatal(err)
+	}
+	if f.count(`SELECT count(*) FROM api_tokens WHERE id=$1 AND revoked_at IS NOT NULL`, token) != 1 {
+		t.Fatal("dropping fleet Auditor retained an uncovered read token")
+	}
+}
+
 // The authority is a role change's: an Admin may scope an Operator but not
 // another Admin or an Owner, nobody may scope themselves, an Owner is never
 // scoped, and unknown or duplicate groups are refused without writing.

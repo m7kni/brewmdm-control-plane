@@ -34,12 +34,18 @@ func (scope Scope) groups() ([]uuid.UUID, error) {
 	return groups, nil
 }
 
-// The caller holds the roster lease and locks the person before the assignment.
-func (service *Service) writeScope(ctx context.Context, tx pgx.Tx, id string, actor, subject uuid.UUID, groups []uuid.UUID, now time.Time) error {
-	prior, err := secrettarget.ReadNameProtection(ctx, tx)
-	if err != nil {
+func publishAssignments(ctx context.Context, tx pgx.Tx, prior secrettarget.NameProtection, actor, subject uuid.UUID, now time.Time) error {
+	if err := prior.CloseRenamesAfterScopeChange(ctx, tx, actor, subject, now); err != nil {
 		return ErrUnavailable
 	}
+	if err := secrettarget.PublishAccessChange(ctx, tx); err != nil {
+		return ErrUnavailable
+	}
+	return nil
+}
+
+// The caller holds the roster lease and locks the person before the assignment.
+func (service *Service) writeScope(ctx context.Context, tx pgx.Tx, id string, actor, subject uuid.UUID, groups []uuid.UUID, now time.Time) error {
 	if groups != nil {
 		var known int
 		if err := tx.QueryRow(ctx, `SELECT count(*) FROM device_groups g JOIN device_group_revisions r ON r.group_id=g.id AND r.revision=g.current_revision WHERE g.id=ANY($1::uuid[]) AND r.protected_target_eligible`, groups).Scan(&known); err != nil {
@@ -59,12 +65,6 @@ func (service *Service) writeScope(ctx context.Context, tx pgx.Tx, id string, ac
 		if _, err := tx.Exec(ctx, `INSERT INTO access_assignment_groups(assignment_id,group_id) SELECT $1,unnest($2::uuid[])`, id, groups); err != nil {
 			return mapWriteError(err)
 		}
-	}
-	if err := prior.CloseRenamesAfterScopeChange(ctx, tx, actor, subject, now); err != nil {
-		return ErrUnavailable
-	}
-	if err := secrettarget.PublishAccessChange(ctx, tx); err != nil {
-		return ErrUnavailable
 	}
 	entry, err := audit.NewUserDeviceScopeChanged(actor, subject, groups, now.UTC())
 	if err != nil {

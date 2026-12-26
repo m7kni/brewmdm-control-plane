@@ -11,7 +11,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/m7kni/brewmdm-control-plane/internal/apitoken"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
@@ -30,7 +29,7 @@ type RoleChoice struct {
 	Scope        Scope      `json:"scope"`
 }
 
-// AssignmentSet replaces the local assignment only if the displayed version is current.
+// AssignmentSet replaces the local roles only if the displayed version is current.
 type AssignmentSet struct {
 	Assignments     []RoleChoice `json:"assignments"`
 	ExpectedVersion string       `json:"expectedVersion"`
@@ -73,7 +72,7 @@ func ReadAssignments(ctx context.Context, tx pgx.Tx, userID string) (AssignmentP
 		}
 		return a, nil
 	})
-	if err != nil || len(assignments) > 1 {
+	if err != nil {
 		return AssignmentProjection{}, ErrUnavailable
 	}
 	if assignments == nil {
@@ -87,11 +86,12 @@ func ReadAssignments(ctx context.Context, tx pgx.Tx, userID string) (AssignmentP
 	return AssignmentProjection{Assignments: assignments, Version: hex.EncodeToString(digest[:])}, nil
 }
 
-func (p AssignmentProjection) current() Assignment {
-	if len(p.Assignments) == 0 {
-		return Assignment{RoleChoice: RoleChoice{Scope: Scope{Kind: "fleet"}}}
+// Preset names and canonical custom role UUIDs are disjoint.
+func (c RoleChoice) key() string {
+	if c.CustomRoleID != "" {
+		return c.CustomRoleID
 	}
-	return p.Assignments[0]
+	return string(c.Role)
 }
 
 func (c RoleChoice) storedRole() authz.Role {
@@ -117,19 +117,76 @@ func (c RoleChoice) validate() error {
 	return err
 }
 
-// SetAssignments replaces one local role and its complete scope atomically.
+// SetAssignments replaces a non-empty set of distinct local roles and scopes atomically.
 func (service *Service) SetAssignments(ctx context.Context, session auth.Session, userID string, request AssignmentSet) (AssignmentProjection, error) {
 	version, err := hex.DecodeString(request.ExpectedVersion)
-	if err != nil || len(version) != sha256.Size || hex.EncodeToString(version) != request.ExpectedVersion || len(request.Assignments) != 1 {
+	if err != nil || len(version) != sha256.Size || hex.EncodeToString(version) != request.ExpectedVersion || len(request.Assignments) == 0 {
 		return AssignmentProjection{}, ErrInvalidInput
 	}
-	if err := request.Assignments[0].validate(); err != nil {
-		return AssignmentProjection{}, err
+	seen := make(map[string]bool, len(request.Assignments))
+	for _, choice := range request.Assignments {
+		if choice.validate() != nil || seen[choice.key()] {
+			return AssignmentProjection{}, ErrInvalidInput
+		}
+		seen[choice.key()] = true
 	}
 	return service.change(ctx, session, userID, replaceAssignments, request)
 }
 
-func (service *Service) replaceAssignment(ctx context.Context, tx pgx.Tx, actor, subject uuid.UUID, current Assignment, choice RoleChoice, custom uuid.UUID, now time.Time) error {
+// Reserve existing IDs for retained roles before pairing replacements with
+// vacated slots. Scope edits and request reordering never move role evidence.
+func (service *Service) reconcileAssignments(ctx context.Context, tx pgx.Tx, actor, subject uuid.UUID, current []Assignment, choices []RoleChoice, now time.Time) error {
+	wanted := make(map[string]RoleChoice, len(choices))
+	for _, choice := range choices {
+		wanted[choice.key()] = choice
+	}
+	var spare []Assignment
+	var adopted bool
+	for _, a := range current {
+		// Only a retired namespace can reach this local writer. Even a
+		// retained role needs new provenance when local control takes over.
+		adopted = adopted || a.Source != nil && *a.Source == "scim"
+		choice, ok := wanted[a.key()]
+		if !ok {
+			spare = append(spare, a)
+			continue
+		}
+		delete(wanted, a.key())
+		if err := service.replaceAssignment(ctx, tx, actor, subject, a, choice, now); err != nil {
+			return err
+		}
+	}
+	if !adopted && len(spare) == 0 && len(wanted) == 0 {
+		return nil
+	}
+	for _, choice := range choices {
+		if _, ok := wanted[choice.key()]; !ok {
+			continue
+		}
+		previous := Assignment{RoleChoice: RoleChoice{Scope: Scope{Kind: "fleet"}}}
+		if len(spare) > 0 {
+			previous, spare = spare[0], spare[1:]
+		}
+		if err := service.replaceAssignment(ctx, tx, actor, subject, previous, choice, now); err != nil {
+			return err
+		}
+	}
+	for _, a := range spare {
+		if _, err := tx.Exec(ctx, `DELETE FROM access_assignments WHERE id=$1`, a.ID); err != nil {
+			return mapWriteError(err)
+		}
+	}
+	entry, err := audit.NewUserRoleChanged(actor.String(), subject.String())
+	if err != nil {
+		return ErrInvalidInput
+	}
+	if err := service.appender.Append(ctx, tx, entry); err != nil {
+		return fmt.Errorf("%w: append role change: %w", ErrUnavailable, err)
+	}
+	return nil
+}
+
+func (service *Service) replaceAssignment(ctx context.Context, tx pgx.Tx, actor, subject uuid.UUID, current Assignment, choice RoleChoice, now time.Time) error {
 	groups, err := choice.Scope.groups()
 	if err != nil {
 		return err
@@ -142,21 +199,19 @@ func (service *Service) replaceAssignment(ctx context.Context, tx pgx.Tx, actor,
 		return ErrUnavailable
 	}
 	scopeChanged := (groups == nil) != (previous == nil) || !slices.Equal(groups, previous)
-	roleChanged := choice.Role != current.Role || choice.CustomRoleID != current.CustomRoleID
+	roleChanged := choice.key() != current.key() || current.Source != nil && *current.Source == "scim"
 	if !scopeChanged && !roleChanged {
 		return nil
 	}
-	if !canChangeRoleWhileEmailPending(choice.Role) {
-		pending, err := hasPendingEmail(ctx, tx, subject)
-		if err != nil {
-			return ErrUnavailable
-		}
-		if pending {
-			return ErrConflict
-		}
-	}
 	var event uuid.NullUUID
 	if roleChanged {
+		var custom uuid.UUID
+		if choice.CustomRoleID != "" {
+			custom, err = canonicalUUID(choice.CustomRoleID)
+			if err != nil {
+				return err
+			}
+		}
 		event, err = service.roleEditEvidence(ctx, tx, actor, subject, choice.storedRole(), custom)
 		if err != nil {
 			return err
@@ -177,18 +232,6 @@ func (service *Service) replaceAssignment(ctx context.Context, tx pgx.Tx, actor,
 	if scopeChanged {
 		if err := service.writeScope(ctx, tx, id, actor, subject, groups, now); err != nil {
 			return err
-		}
-	}
-	if err := apitoken.RevokeDisallowedMintedTokensInTx(ctx, tx, actor, subject, now); err != nil {
-		return ErrUnavailable
-	}
-	if roleChanged {
-		entry, err := audit.NewUserRoleChanged(actor.String(), subject.String())
-		if err != nil {
-			return ErrInvalidInput
-		}
-		if err := service.appender.Append(ctx, tx, entry); err != nil {
-			return fmt.Errorf("%w: append role change: %w", ErrUnavailable, err)
 		}
 	}
 	return nil

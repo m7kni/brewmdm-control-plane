@@ -107,6 +107,39 @@ func TestAccessReadListsCustomRoleUsersAndExposesProvenance(t *testing.T) {
 	}
 }
 
+func TestPeopleListPagesAndFiltersPeopleNotAssignments(t *testing.T) {
+	t.Parallel()
+	h := startAccessReadSchema(t)
+	ctx := t.Context()
+	pool := h.ApplicationPool()
+	at := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
+	admin := seedAccessReadSession(ctx, t, h, "admin", at)
+	person := seedAccessReadUser(ctx, t, h, "operator", "active", at.Add(time.Hour), nil)
+	if _, err := pool.Exec(ctx, `INSERT INTO access_assignments(user_id,role,role_source,limited) VALUES ($1,'auditor','local',false),($1,'admin','local',false),($2,'operator','local',true)`, person, admin.UserID); err != nil {
+		t.Fatal(err)
+	}
+	svc := NewService(pool, 2)
+	check := func(page UserPage, err error) {
+		t.Helper()
+		if err != nil || len(page.Items) != 2 || page.NextCursor != nil || page.Items[0].ID != person || page.Items[1].ID != admin.UserID {
+			t.Fatalf("people page: %+v %v", page, err)
+		}
+		item := page.Items[0]
+		if len(item.Assignments) != 3 || item.Role != nil || item.RoleSource != nil || item.Lifecycle.Disable.Allowed || len(item.Lifecycle.ChangeRoleOptions) != 0 || item.DeviceGroupScopeEditable {
+			t.Fatalf("multi-role Admin not protected: %+v", item)
+		}
+	}
+	check(svc.ListUsers(ctx, admin, ""))
+	check(svc.ListUsersForConsole(ctx, admin, UserQuery{}))
+	check(svc.ListUsersForConsole(ctx, admin, UserQuery{Role: "operator"}))
+	for _, query := range []UserQuery{{Role: "auditor"}, {Search: "auditor"}} {
+		page, err := svc.ListUsersForConsole(ctx, admin, query)
+		if err != nil || len(page.Items) != 1 || page.Items[0].ID != person || len(page.Items[0].Assignments) != 3 {
+			t.Fatalf("filter %+v: %+v %v", query, page, err)
+		}
+	}
+}
+
 // Access marks a user the directory provisions in the active namespace, so the
 // console can advise that the directory may reinstate it (#1667).
 func TestAccessReadMarksDirectoryManagedUsers(t *testing.T) {
@@ -178,6 +211,9 @@ VALUES ($1, 'https://idp.example.test', 'retired', 'secret://oidc/console', 'ver
 	}
 
 	t.Run("picker", func(t *testing.T) {
+		if _, err := pool.Exec(ctx, `INSERT INTO access_assignments(user_id,role,limited) VALUES($1,'auditor',false)`, active); err != nil {
+			t.Fatal(err)
+		}
 		const username = "directory.person@fixture.example.test"
 		if _, err := pool.Exec(ctx, `UPDATE scim_identities SET user_name=$1 WHERE active`, username); err != nil {
 			t.Fatal(err)
@@ -187,7 +223,7 @@ VALUES ($1, 'https://idp.example.test', 'retired', 'secret://oidc/console', 'ver
 			t.Fatal(err)
 		}
 		found, err := NewService(pool, 1).ListUsersForConsole(ctx, owner, query)
-		if err != nil || len(found.Items) != 1 || found.Items[0].ID != active || found.NextCursor != nil {
+		if err != nil || len(found.Items) != 1 || found.Items[0].ID != active || len(found.Items[0].Assignments) != 2 || found.NextCursor != nil {
 			t.Fatalf("directory lookup did not return only the active provisioned person: %v", err)
 		}
 		encoded, err := json.Marshal(found.Items[0])

@@ -136,11 +136,6 @@ func (service *Service) change(ctx context.Context, session auth.Session, subjec
 	if service == nil || service.pool == nil || service.appender == nil || ctx == nil {
 		return result, ErrInvalidInput
 	}
-	var choice RoleChoice
-	if action == replaceAssignments {
-		choice = request.Assignments[0]
-	}
-	requestedRole := choice.storedRole()
 	actorID, sessionID, agent, ok := validateSessionActor(session)
 	subjectID, subjectErr := canonicalUUID(subjectUserID)
 	if !ok || subjectErr != nil {
@@ -190,20 +185,28 @@ func (service *Service) change(ctx context.Context, session auth.Session, subjec
 		if err != nil {
 			return err
 		}
-		assignment := current.current()
-		subjectRole := assignment.storedRole()
 		actorRole, caps, err := requireGlobalAccessMutate(ctx, tx, session, principal)
 		if err != nil {
 			return err
 		}
-		if !authorized(actorRole, subjectRole, actorID == subjectID, action, requestedRole) {
+		var subjectRoles []authz.Role
+		for _, a := range current.Assignments {
+			subjectRoles = append(subjectRoles, a.storedRole())
+		}
+		protectedRole := administrativePreset(subjectRoles)
+		if action != replaceAssignments && !authorized(actorRole, protectedRole, actorID == subjectID, action, "") {
 			return ErrForbidden
 		}
-		var custom uuid.UUID
-		if choice.CustomRoleID != "" {
-			custom, err = lockAssignableCustomRole(ctx, tx, caps, choice.CustomRoleID)
-			if err != nil {
-				return err
+		var grantsOwner bool
+		for _, choice := range request.Assignments {
+			if !authorized(actorRole, protectedRole, actorID == subjectID, action, choice.storedRole()) {
+				return ErrForbidden
+			}
+			grantsOwner = grantsOwner || authz.IsStructuralOwner(choice.Role)
+			if choice.CustomRoleID != "" {
+				if _, err := lockAssignableCustomRole(ctx, tx, caps, choice.CustomRoleID); err != nil {
+					return err
+				}
 			}
 		}
 		now, err := confirmAccess(ctx, tx, session, actorID, sessionID)
@@ -213,16 +216,26 @@ func (service *Service) change(ctx context.Context, session auth.Session, subjec
 		var protected bool
 		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM oidc_emergency_selectors WHERE protected_user_id=$1)
  OR EXISTS(SELECT 1 FROM scim_identities s JOIN oidc_connections c ON c.id=s.connection_id AND c.state='active' WHERE s.user_id=$1)
+ OR EXISTS(SELECT 1 FROM access_assignments WHERE user_id=$1 AND role_source='emergency')
  OR (EXISTS(SELECT 1 FROM access_assignments WHERE user_id=$1 AND role_source='scim') AND NOT EXISTS(SELECT 1 FROM scim_identities WHERE user_id=$1))`, subjectID).Scan(&protected); err != nil {
 			return ErrUnavailable
 		}
-		if protected || subjectRemoved || (assignment.Source != nil && *assignment.Source == "emergency") {
+		if protected || subjectRemoved {
 			return ErrConflict
 		}
 		if action == replaceAssignments && (subjectState != "active" || request.ExpectedVersion != current.Version) {
 			return ErrConflict
 		}
-		if subjectState == "active" && authz.IsStructuralOwner(subjectRole) && (action == Disable || action == Remove || action == replaceAssignments && !authz.IsStructuralOwner(requestedRole)) {
+		if grantsOwner {
+			pending, err := hasPendingEmail(ctx, tx, subjectID)
+			if err != nil {
+				return ErrUnavailable
+			}
+			if pending {
+				return ErrConflict
+			}
+		}
+		if subjectState == "active" && authz.IsStructuralOwner(protectedRole) && (action == Disable || action == Remove || action == replaceAssignments && !grantsOwner) {
 			// Hold surviving people and their assignments through commit. Recount in a
 			// fresh snapshot after any row wait under the global Owner invariant lock.
 			if _, err := tx.Exec(ctx, `SELECT u.id FROM users u JOIN access_assignments a ON a.user_id=u.id
@@ -238,7 +251,11 @@ func (service *Service) change(ctx context.Context, session auth.Session, subjec
 			}
 		}
 		if action == replaceAssignments {
-			if err := service.replaceAssignment(ctx, tx, actorID, subjectID, assignment, choice, custom, now); err != nil {
+			prior, err := secrettarget.ReadNameProtection(ctx, tx)
+			if err != nil {
+				return ErrUnavailable
+			}
+			if err := service.reconcileAssignments(ctx, tx, actorID, subjectID, current.Assignments, request.Assignments, now); err != nil {
 				return err
 			}
 			result, err = ReadAssignments(ctx, tx, subjectUserID)
@@ -247,6 +264,13 @@ func (service *Service) change(ctx context.Context, session auth.Session, subjec
 			}
 			if current.Version == result.Version {
 				return nil
+			}
+			// Recheck once against the complete set, never an intermediate edit.
+			if err := publishAssignments(ctx, tx, prior, actorID, subjectID, now); err != nil {
+				return err
+			}
+			if err := apitoken.RevokeDisallowedMintedTokensInTx(ctx, tx, actorID, subjectID, now); err != nil {
+				return ErrUnavailable
 			}
 		} else {
 			entry, err := service.apply(ctx, tx, actorID, subjectID, subjectState, action, now)

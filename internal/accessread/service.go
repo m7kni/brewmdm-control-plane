@@ -76,8 +76,8 @@ type User struct {
 	SSOProfile        *SSOProfile `json:"ssoProfile"`
 	SignInMethods     []string    `json:"signInMethods"`
 	LastSignInAt      *time.Time  `json:"lastSignInAt"`
-	// Role is nil for a user with no console role (a directory user whose
-	// groups map to none).
+	// Single-role details are absent for people with zero or several grants.
+	// Assignments carries the source and scope of every role.
 	Role *authz.Role `json:"role"`
 	// RoleSource is how the current role was set: local, scim, jit or
 	// emergency. It is nil for a role that predates provenance (never inferred).
@@ -89,9 +89,7 @@ type User struct {
 	// Role is "custom".
 	CustomRoleID   *string `json:"customRoleId"`
 	CustomRoleName *string `json:"customRoleName"`
-	// DeviceGroupScope is nil when the person is fleet-wide, or points to the
-	// assigned scope groups (empty once every scope group has been deleted)
-	// when a device-group scope restricts them (#2927).
+	// DeviceGroupScope names the groups of a single limited assignment.
 	DeviceGroupScope *[]DeviceGroupScopeGroup `json:"deviceGroupScope,omitempty"`
 	// RemovedAt is the terminal tombstone an Access Remove leaves.
 	RemovedAt  *time.Time `json:"removedAt"`
@@ -129,7 +127,7 @@ func (service *Service) ListUsers(ctx context.Context, session auth.Session, cur
 				return queryErr
 			}
 			for _, row := range queryRows {
-				rows = append(rows, accessUserLifecycleRow{ID: row.ID, Role: row.Role, State: row.State, CreatedAt: row.CreatedAt, DisabledAt: row.DisabledAt})
+				rows = append(rows, accessUserLifecycleRow{ID: row.ID, State: row.State, CreatedAt: row.CreatedAt, DisabledAt: row.DisabledAt})
 			}
 		} else {
 			queryRows, queryErr := queries.ListAccessUsersBefore(ctx, authdb.ListAccessUsersBeforeParams{
@@ -139,7 +137,7 @@ func (service *Service) ListUsers(ctx context.Context, session auth.Session, cur
 				return queryErr
 			}
 			for _, row := range queryRows {
-				rows = append(rows, accessUserLifecycleRow{ID: row.ID, Role: row.Role, State: row.State, CreatedAt: row.CreatedAt, DisabledAt: row.DisabledAt})
+				rows = append(rows, accessUserLifecycleRow{ID: row.ID, State: row.State, CreatedAt: row.CreatedAt, DisabledAt: row.DisabledAt})
 			}
 		}
 		for _, row := range rows {
@@ -209,7 +207,6 @@ func (service *Service) queryLimit() int64 {
 // accessUserLifecycleRow closes the lifecycle projection independently of generated table models.
 type accessUserLifecycleRow struct {
 	ID                pgtype.UUID
-	Role              pgtype.Text
 	State             string
 	CreatedAt         pgtype.Timestamptz
 	DisabledAt        pgtype.Timestamptz
@@ -218,14 +215,10 @@ type accessUserLifecycleRow struct {
 
 func userProjection(row accessUserLifecycleRow) (User, error) {
 	id, err := canonicalPGUUID(row.ID)
-	if err != nil || (row.Role.Valid && !authz.ValidRole(authz.Role(row.Role.String)) && authz.Role(row.Role.String) != authz.Custom) || (row.State != "active" && row.State != "disabled") || !row.CreatedAt.Valid || row.CreatedAt.Time.IsZero() {
+	if err != nil || (row.State != "active" && row.State != "disabled") || !row.CreatedAt.Valid || row.CreatedAt.Time.IsZero() {
 		return User{}, ErrUnavailable
 	}
 	item := User{ID: id.String(), SignInMethods: []string{}, State: row.State, CreatedAt: row.CreatedAt.Time.UTC(), DirectoryUsername: row.DirectoryUsername}
-	if row.Role.Valid {
-		role := authz.Role(row.Role.String)
-		item.Role = &role
-	}
 	if row.DisabledAt.Valid {
 		value := row.DisabledAt.Time.UTC()
 		item.DisabledAt = &value
@@ -246,26 +239,31 @@ func (service *Service) enrichUser(ctx context.Context, tx pgx.Tx, session auth.
 	if err != nil {
 		return ErrUnavailable
 	}
+	var singleID *string
+	if len(user.Assignments) == 1 {
+		a := user.Assignments[0]
+		singleID = &a.ID
+		user.RoleSource = a.Source
+		role := a.Role
+		if a.CustomRoleID != "" {
+			role = authz.Custom
+			user.CustomRoleID = &a.CustomRoleID
+		}
+		user.Role = &role
+	}
 	var removedAt pgtype.Timestamptz
 	var scopeGroupsJSON []byte
 	if err := tx.QueryRow(ctx, `SELECT c.name,u.removed_at,
  EXISTS(SELECT 1 FROM scim_identities s JOIN oidc_connections o ON o.id=s.connection_id AND o.state='active' WHERE s.user_id=u.id)
- OR (a.role_source IS NOT DISTINCT FROM 'scim' AND NOT EXISTS(SELECT 1 FROM scim_identities WHERE user_id=u.id)),
+ OR (EXISTS(SELECT 1 FROM access_assignments WHERE user_id=u.id AND role_source='scim') AND NOT EXISTS(SELECT 1 FROM scim_identities WHERE user_id=u.id)),
  COALESCE((SELECT jsonb_agg(jsonb_build_object('id',g.id::text,'name',g.name) ORDER BY g.name,g.id)
  FROM access_assignment_groups s JOIN device_groups g ON g.id=s.group_id WHERE s.assignment_id=a.id),'[]'::jsonb)
- FROM users u LEFT JOIN access_assignments a ON a.user_id=u.id LEFT JOIN custom_roles c ON c.id=a.custom_role_id WHERE u.id=$1`, user.ID).Scan(&user.CustomRoleName, &removedAt, &user.DirectoryManaged, &scopeGroupsJSON); err != nil {
+ FROM users u LEFT JOIN access_assignments a ON a.user_id=u.id AND a.id=$2 LEFT JOIN custom_roles c ON c.id=a.custom_role_id WHERE u.id=$1`, user.ID, singleID).Scan(&user.CustomRoleName, &removedAt, &user.DirectoryManaged, &scopeGroupsJSON); err != nil {
 		return ErrUnavailable
 	}
 	if removedAt.Valid {
 		value := removedAt.Time.UTC()
 		user.RemovedAt = &value
-	}
-	if len(user.Assignments) == 1 {
-		a := user.Assignments[0]
-		user.RoleSource = a.Source
-		if a.CustomRoleID != "" {
-			user.CustomRoleID = &a.CustomRoleID
-		}
 	}
 	if len(user.Assignments) == 1 && user.Assignments[0].Scope.Kind == "groups" {
 		groups := []DeviceGroupScopeGroup{}

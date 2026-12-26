@@ -644,6 +644,7 @@ func TestChangeRoleOnADirectoryManagedUserKeepsTheDirectoryAsItsSource(t *testin
 		t.Fatal("directory authority changed")
 	}
 	historic := managed("historic-subject")
+	retained := managed("retained-subject")
 	local, err := f.preassign(f.owner, "local-subject", authz.Auditor, "")
 	if err != nil {
 		t.Fatal(err)
@@ -653,4 +654,15 @@ func TestChangeRoleOnADirectoryManagedUserKeepsTheDirectoryAsItsSource(t *testin
 	// The Owner signs in again through the namespace that replaces it.
 	bindIdentity(f.ctx, t, f.h, f.owner)
 	change(historic, authz.Operator, RoleSourceLocal)
+	before := displayed(t, f.service, f.ctx, retained)
+	set := AssignmentSet{ExpectedVersion: before.Version, Assignments: []RoleChoice{
+		before.Assignments[0].RoleChoice, {Role: authz.Operator, Scope: Scope{Kind: "fleet"}},
+	}}
+	if _, err := f.service.SetAssignments(f.ctx, f.owner, retained, set); err != nil {
+		t.Fatal(err)
+	}
+	if f.count(`SELECT count(*) FROM access_assignments WHERE user_id=$1 AND role_source='local'
+ AND ((id=$2 AND role='auditor') OR role='operator')`, retained, before.Assignments[0].ID) != 2 {
+		t.Fatal("retired namespace left mixed local and directory grants")
+	}
 }
