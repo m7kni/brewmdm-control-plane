@@ -21,8 +21,8 @@ import (
 type mappingImpact struct {
 	Version string
 	Changes []struct {
-		UserID, UserName string
-		Before, After    []access.Assignment
+		UserID, UserName                    string
+		CurrentAssignments, NextAssignments []access.Assignment
 	}
 }
 
@@ -200,8 +200,8 @@ func TestSCIMConsoleRoutes(t *testing.T) {
 			t.Fatalf("wrong mapping impact: %+v", assignments)
 		}
 	}
-	checkOverlap(impact.Changes[0].Before, authz.Admin)
-	checkOverlap(impact.Changes[0].After, authz.Auditor)
+	checkOverlap(impact.Changes[0].CurrentAssignments, authz.Admin)
+	checkOverlap(impact.Changes[0].NextAssignments, authz.Auditor)
 	save := `{"role":"auditor","scope":{"kind":"fleet"},"expectedVersion":"` + impact.Version + `"}`
 	refused := browser(http.MethodPut, groupPath, save, &owner, nil)
 	status(refused, http.StatusForbidden)
@@ -233,7 +233,7 @@ func TestSCIMConsoleRoutes(t *testing.T) {
 	preview = browser(http.MethodPost, previewPath, `{"externalGroupId":"`+groupID+`",`+choice+`}`, &owner, nil)
 	status(preview, http.StatusOK)
 	var adoption mappingImpact
-	if err := json.Unmarshal(preview.Body.Bytes(), &adoption); err != nil || len(adoption.Changes) != 1 || len(adoption.Changes[0].After) != 2 || !strings.Contains(preview.Body.String(), custom.String()) {
+	if err := json.Unmarshal(preview.Body.Bytes(), &adoption); err != nil || len(adoption.Changes) != 1 || len(adoption.Changes[0].NextAssignments) != 2 || !strings.Contains(preview.Body.String(), custom.String()) {
 		t.Fatal("missing custom role preview")
 	}
 	status(browser(http.MethodPut, groupPath, `{`+choice+`,"expectedVersion":"`+adoption.Version+`"}`, &owner, nil), http.StatusNoContent)
