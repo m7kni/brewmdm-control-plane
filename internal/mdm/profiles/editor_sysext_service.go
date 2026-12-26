@@ -9,9 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
-	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/schema"
-	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/micromdm/plist"
 )
 
@@ -48,7 +46,7 @@ func (service *Service) SaveSystemExtensionsEditor(ctx context.Context, session 
 		if err != nil {
 			return SystemExtensionsEditorSaveResponse{}, err
 		}
-		existing, err := store.loadSystemExtensionsEditorDocument(ctx, reader, mustUUID(request.DocumentID))
+		existing, err := store.loadEditorDocumentByKind(ctx, reader, mustUUID(request.DocumentID), "sysext", true)
 		if err != nil {
 			return SystemExtensionsEditorSaveResponse{}, err
 		}
@@ -98,29 +96,7 @@ func (service *Service) GetSystemExtensionsEditor(ctx context.Context, session a
 	if !ok || !canonicalUUID(documentID) {
 		return SystemExtensionsEditorDocument{}, ErrInvalidDelivery
 	}
-	return store.loadSystemExtensionsEditorDocument(ctx, session, mustUUID(documentID))
-}
-
-func (store *PostgresStore) loadSystemExtensionsEditorDocument(ctx context.Context, session auth.Session, id uuid.UUID) (SystemExtensionsEditorDocument, error) {
-	// editor_kind is immutable to the application role. Scope the common read to
-	// this kind before returning its established revision/history representation.
-	err := storepkg.WithTx(ctx, store.pool, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-		if err := requireCapability(ctx, tx, session, authz.OperationsRead, false); err != nil {
-			return err
-		}
-		var found bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM mdm_profile_documents WHERE id=$1 AND editor_kind='sysext')`, id).Scan(&found); err != nil {
-			return err
-		}
-		if !found {
-			return ErrNotFound
-		}
-		return nil
-	})
-	if err != nil {
-		return SystemExtensionsEditorDocument{}, err
-	}
-	document, err := store.loadEditorDocument(ctx, session, id)
+	document, err := store.loadEditorDocumentByKind(ctx, session, mustUUID(documentID), "sysext", false)
 	return SystemExtensionsEditorDocument(document), err
 }
 

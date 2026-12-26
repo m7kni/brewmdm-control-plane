@@ -75,7 +75,7 @@ var softwareManageCodeInventory = []softwareManageSite{
 	{"internal/tap/types.go", "Store.NextOffer", 3, softwareDelegable, "deferred tap operation delivery fleet-wide software.manage recheck"},
 
 	// Reserved: profile imports, custom profiles, protected replacements, reusable data files and code-bearing declarations.
-	{"internal/mdm/profiles/custom_profile.go", "RequireCustomProfileAuthority", 2, softwareReserved, "profile imports, custom profiles, protected replacements, restore, custom preferences and layer file claims require Owner or Admin with operations.create and software.manage"},
+	{"internal/mdm/profiles/custom_profile.go", "RequireCustomProfileAuthority", 2, softwareReserved, "profile imports, custom profiles, protected replacements, restore and layer file claims require Owner or Admin with operations.create and software.manage"},
 	{"internal/mdm/declarative/operator.go", "OperatorService.requireActor", 2, softwareReserved, "declarations where carriesSoftware is true (background tasks, data assets, optional packages, manifest-URL managed apps) require Owner or Admin with operations.create and software.manage"},
 }
 
@@ -105,12 +105,11 @@ var softwareManageRouteInventory = []softwareManageRouteEntry{
 	{"POST /api/v1/operations", softwareDelegable, "immediate install introducing a tap"},
 	{"POST /api/v1/tap-operations", softwareDelegable, "direct tap creation or change with software.manage alone"},
 
-	// Reserved (8 routes).
+	// Reserved routes. Typed settings forms use operations.create; raw imports stay here.
 	{"POST /api/v1/mdm/declarations", softwareReserved, "code-bearing declarations and data assets reserved to Owner or Admin"},
 	{"POST /api/v1/mdm/declarations/upload", softwareReserved, "reusable data asset file uploads reserved to Owner or Admin"},
 	{"POST /api/v1/mdm/layer-assignments", softwareReserved, "layer assignments carrying raw profile files reserved to Owner or Admin"},
 	{"POST /api/v1/mdm/layer-assignments/{assignmentId}/revisions", softwareReserved, "layer assignment revisions carrying raw profile files reserved to Owner or Admin"},
-	{"POST /api/v1/mdm/profile-editors/custom-preferences", softwareReserved, "custom preferences reserved to Owner or Admin"},
 	{"POST /api/v1/mdm/profiles", softwareReserved, "profile imports and custom profile uploads reserved to Owner or Admin"},
 	{"POST /api/v1/mdm/profiles/library/{profileId}/revisions", softwareReserved, "protected library profile replacements reserved to Owner or Admin"},
 	{"POST /api/v1/mdm/profiles/restore/{enrolmentId}", softwareReserved, "profile backup restore reserved to Owner or Admin"},

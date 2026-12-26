@@ -435,7 +435,7 @@ Resolve one FileVault anomaly as fresh native Owner; shred held keys only when l
 - Agent credential: any Owner credential.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `anomalyAuditId` (path, required), `deviceChannelId` (path, required).
 - Request body: `application/json` with `heldCount` (required).
-- Responses: 200 Committed resolution and shred count; 400 Invalid request; 401 Unauthorized; 403 Fresh native Owner required for mutations; 409 Conflicting source, changed held count, or an ineligible or busy rotation target; 429 Too Many Requests; 503 Dependency unavailable.
+- Responses: 200 Committed resolution and shred count; 400 Invalid request; 401 Unauthorized; 403 Fresh operations.create or Owner authority required for mutations; 409 Conflicting source, changed held count, or an ineligible or busy rotation target; 429 Too Many Requests; 503 Dependency unavailable.
 
 ## `POST /api/v1/mdm/filevault/devices/{deviceChannelId}/recovery-key/reveal`
 
@@ -465,7 +465,7 @@ Read open FileVault anomalies and unrevealable held count
 
 - Agent credential: `operations.read`.
 - Parameters: `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `enrolmentId` (path, required).
-- Responses: 200 Current anomaly confirmation facts; 400 Invalid request; 401 Unauthorized; 403 Fresh native Owner required for mutations; 409 Conflicting source, changed held count, or an ineligible or busy rotation target; 429 Too Many Requests; 503 Dependency unavailable.
+- Responses: 200 Current anomaly confirmation facts; 400 Invalid request; 401 Unauthorized; 403 Fresh operations.create or Owner authority required for mutations; 409 Conflicting source, changed held count, or an ineligible or busy rotation target; 429 Too Many Requests; 503 Dependency unavailable.
 
 ## `GET /api/v1/mdm/fleet-certificates`
 

@@ -34,7 +34,7 @@ export interface FileVaultEditorField {
 }
 export interface FileVaultEditorSchema {
   readonly appleRevision: string
-  readonly target: {
+  readonly target?: {
     readonly OS: string
     readonly OSVersion: string
     readonly Channel: string

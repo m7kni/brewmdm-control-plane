@@ -101,6 +101,9 @@ func (a *Authoring) PreviewStandingMobile(ctx context.Context, session auth.Sess
 		if err := auth.RequireActorSecondaryRead(ctx, tx, session, now, authz.OperationsCreate, authz.FleetRead, false); err != nil {
 			return standingReadFailure(err)
 		}
+		if err := requireLayerScopeTx(ctx, tx, session, "all-devices", uuid.Nil, uuid.Nil, exclusions, authz.FleetRead); err != nil {
+			return err
+		}
 		if err := checkStandingExclusionGroups(ctx, tx, session, exclusions, false); err != nil {
 			return err
 		}

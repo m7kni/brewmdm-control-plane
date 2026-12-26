@@ -349,6 +349,50 @@ func requirePostureAgent(ctx context.Context, tx pgx.Tx, session auth.Session) e
 	return err
 }
 
+func (service *Service) writeUpdateDelay(ctx context.Context, session auth.Session, operation func(context.Context, pgx.Tx, uuid.UUID, time.Time) error) error {
+	actor, sid, err := auth.OperationIdentity(session)
+	if err != nil {
+		return ErrForbidden
+	}
+	return service.run(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(ctx context.Context, tx pgx.Tx) error {
+		now, err := store.DatabaseNow(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if session.AgentGrant != nil {
+			if err := requireUpdateDelayAgent(ctx, tx, session, now); err != nil {
+				return err
+			}
+			if err := operation(ctx, tx, actor, now); err != nil {
+				return err
+			}
+			return requireUpdateDelayAgent(ctx, tx, session, now)
+		}
+		if err := auth.RequireFleetSessionCapability(ctx, tx, actor, sid, now, authz.OperationsCreate, true); err != nil {
+			return ErrForbidden
+		}
+		return operation(ctx, tx, actor, now)
+	})
+}
+
+func requireUpdateDelayAgent(ctx context.Context, tx pgx.Tx, session auth.Session, now time.Time) error {
+	actor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.OperationsCreate, auth.LockShare)
+	if errors.Is(err, auth.ErrSessionUnavailable) {
+		return ErrForbidden
+	}
+	if err != nil {
+		return err
+	}
+	decision, err := auth.Decide(ctx, tx, actor, auth.OperationFor("posture.update-delay.write", authz.OperationsCreate))
+	if err != nil {
+		return err
+	}
+	if decision.Result != auth.Permit {
+		return ErrForbidden
+	}
+	return nil
+}
+
 type deviceRow struct {
 	enrolment   uuid.UUID
 	lastSeen    time.Time
@@ -1763,8 +1807,8 @@ func (service *Service) SetRuleSwitch(ctx context.Context, session auth.Session,
 }
 
 // SetIOSUpdateDelay sets the iOS and iPadOS update delay in whole days, 0
-// through the limits file's maximum. It needs a fresh native Owner session
-// holding identity.manage and is audited in the same transaction with the
+// through the limits file's maximum. It needs a fresh fleet-wide session
+// holding operations.create and is audited in the same transaction with the
 // actor alone: the audit fact carries no delay value. Setting the value the
 // setting already holds is a conflict, so a retry never records a second
 // change. Nothing is sent to any device.
@@ -1773,7 +1817,7 @@ func (service *Service) SetIOSUpdateDelay(ctx context.Context, session auth.Sess
 		return IOSUpdateDelaySetting{}, ErrInvalidInput
 	}
 	var result IOSUpdateDelaySetting
-	err := service.write(ctx, session, func(ctx context.Context, tx pgx.Tx, actor uuid.UUID, now time.Time) error {
+	err := service.writeUpdateDelay(ctx, session, func(ctx context.Context, tx pgx.Tx, actor uuid.UUID, now time.Time) error {
 		tag, err := tx.Exec(ctx, `UPDATE posture_ios_update_settings SET delay_days = $1, changed_by = $2, changed_at = $3 WHERE singleton AND delay_days IS DISTINCT FROM $1`, int32(delayDays), actor, now) // #nosec G115 -- the limits file bounds the delay below MaxInt32.
 		if err != nil {
 			return err
@@ -1796,7 +1840,7 @@ func (service *Service) SetIOSUpdateDelay(ctx context.Context, session auth.Sess
 
 // SetMacOSUpdateDelay sets the macOS update delay in whole days, 0 through the
 // limits file's maximum, under the same custody as SetIOSUpdateDelay: a fresh
-// native Owner session holding identity.manage, one value-free audit fact in
+// fleet-wide session holding operations.create, one value-free audit fact in
 // the same transaction, and a conflict for the value already held. Nothing is
 // sent to any device.
 func (service *Service) SetMacOSUpdateDelay(ctx context.Context, session auth.Session, delayDays int) (UpdateDelaySetting, error) {
@@ -1804,7 +1848,7 @@ func (service *Service) SetMacOSUpdateDelay(ctx context.Context, session auth.Se
 		return UpdateDelaySetting{}, ErrInvalidInput
 	}
 	var result UpdateDelaySetting
-	err := service.write(ctx, session, func(ctx context.Context, tx pgx.Tx, actor uuid.UUID, now time.Time) error {
+	err := service.writeUpdateDelay(ctx, session, func(ctx context.Context, tx pgx.Tx, actor uuid.UUID, now time.Time) error {
 		tag, err := tx.Exec(ctx, `UPDATE posture_macos_update_settings SET delay_days = $1, changed_by = $2, changed_at = $3 WHERE singleton AND delay_days IS DISTINCT FROM $1`, int32(delayDays), actor, now) // #nosec G115 -- the limits file bounds the delay below MaxInt32.
 		if err != nil {
 			return err

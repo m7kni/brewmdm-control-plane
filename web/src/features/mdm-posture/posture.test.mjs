@@ -1531,3 +1531,55 @@ test('the fleet posture page leads an administrator to the two periods in Settin
   assert.ok(markup(['fleet.read', 'governance.read']).includes(href))
   assert.equal(markup(['fleet.read']).includes(href), false)
 })
+
+test('update delay forms open for fleet-wide Operators and stay read-only for scoped Operators (#93 AC2)', async () => {
+  const { CapabilityProvider } = await server.ssrLoadModule(
+    '/src/auth/CapabilityContext.tsx',
+  )
+  const sampleFleet = api.parseFleet(fixture('fleet'))
+  const renderFleet = ({ mayManage, mayManageUpdateDelay }) =>
+    renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        { initialEntries: ['/compliance/device-posture'] },
+        createElement(
+          CapabilityProvider,
+          {
+            role: 'operator',
+            ownerAuthority: false,
+            sessionIdentity: {},
+            capabilities: ['fleet.read', 'operations.create'],
+          },
+          createElement(fleetPage.FleetView, {
+            fleet: sampleFleet,
+            mayManage,
+            mayManageUpdateDelay,
+            busy: false,
+            onToggle: () => {},
+            onSaveDelay: () => {},
+            onRevokeCohort: () => {},
+          }),
+        ),
+      ),
+    )
+  const fleetOperator = renderFleet({
+    mayManage: false,
+    mayManageUpdateDelay: true,
+  })
+  assert.match(fleetOperator, /aria-label="iOS and iPadOS update delay"/u)
+  assert.match(fleetOperator, /aria-label="macOS update delay"/u)
+  assert.match(fleetOperator, /Only an Owner can switch a rule off or on\./u)
+  const scopedOperator = renderFleet({
+    mayManage: false,
+    mayManageUpdateDelay: false,
+  })
+  assert.doesNotMatch(
+    scopedOperator,
+    /aria-label="iOS and iPadOS update delay"/u,
+  )
+  assert.doesNotMatch(scopedOperator, /aria-label="macOS update delay"/u)
+  assert.match(
+    scopedOperator,
+    /requires fleet-wide operations editing rights\./u,
+  )
+})

@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/mdm/profiles"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -99,8 +100,17 @@ func (routes mdmDeclarationsReadRoutes) readProfileTargets(ctx context.Context, 
 			return err
 		}
 		// The profile delivery history is operations.read, as for one enrolment.
-		if err := auth.RequireActorCapabilityRead(ctx, tx, session, now, authz.OperationsRead); err != nil {
+		actor, err := auth.ResolveActorForSession(ctx, tx, session, now, authz.OperationsRead, auth.LockNone)
+		if err != nil {
 			return errMDMDeclarationsReadForbidden
+		}
+		qualified, err := auth.QualifyForList(ctx, tx, actor, auth.OperationFor("mdm.profile-targets.read", authz.OperationsRead))
+		if err != nil {
+			return errMDMDeclarationsReadForbidden
+		}
+		restricted, err := auth.AccessRestricted(ctx, tx, actor, qualified)
+		if err != nil {
+			return err
 		}
 		page.ReadAt = now.UTC()
 		err = tx.QueryRow(ctx, `SELECT profile_identifier FROM mdm_profiles WHERE id = $1`, profileID).Scan(&page.ProfileIdentifier)
@@ -109,6 +119,15 @@ func (routes mdmDeclarationsReadRoutes) readProfileTargets(ctx context.Context, 
 		}
 		if err != nil {
 			return err
+		}
+		if restricted {
+			visible, err := profiles.ProfileVisibleTx(ctx, tx, actor.Principal.UserID, qualified, profileID)
+			if err != nil {
+				return err
+			}
+			if !visible {
+				return errMDMProfileTargetsNotFound
+			}
 		}
 		// One row per enrolment: its latest delivery of any revision of this
 		// profile identity. Keyset on enrolment_id; pageItems+1 rows say whether
@@ -127,10 +146,26 @@ func (routes mdmDeclarationsReadRoutes) readProfileTargets(ctx context.Context, 
 		const order = ` ORDER BY delivery.enrolment_id, delivery.requested_at DESC, delivery.id DESC, result.received_at DESC NULLS LAST`
 		var rows pgx.Rows
 		limit := routes.config.Limits.PageItems + 1
-		if cursor == uuid.Nil {
-			rows, err = tx.Query(ctx, columns+order+` LIMIT $2`, page.ProfileIdentifier, limit)
+		if !restricted {
+			if cursor == uuid.Nil {
+				rows, err = tx.Query(ctx, columns+order+` LIMIT $2`, page.ProfileIdentifier, limit)
+			} else {
+				rows, err = tx.Query(ctx, columns+` WHERE delivery.enrolment_id > $2`+order+` LIMIT $3`, page.ProfileIdentifier, cursor, limit)
+			}
 		} else {
-			rows, err = tx.Query(ctx, columns+` WHERE delivery.enrolment_id > $2`+order+` LIMIT $3`, page.ProfileIdentifier, cursor, limit)
+			const scopedPrefix = `WITH access_scope AS MATERIALIZED (
+  SELECT fleet, group_id FROM public.access_rows($2::uuid, $3::uuid[], false, NULL::uuid[])
+) `
+			const scopePredicate = `(
+  EXISTS (SELECT 1 FROM access_scope WHERE fleet)
+  OR EXISTS (SELECT 1 FROM access_scope sc JOIN device_groups dg ON dg.id=sc.group_id JOIN device_group_enrolment_memberships dm ON dm.group_id=dg.id AND dm.revision=dg.current_revision WHERE dm.enrolment_id=delivery.enrolment_id)
+  OR EXISTS (SELECT 1 FROM mdm_agent_device_correlations corr JOIN access_scope sc ON NOT sc.fleet JOIN device_groups dg ON dg.id=sc.group_id JOIN device_group_memberships dm ON dm.group_id=dg.id AND dm.revision=dg.current_revision WHERE corr.device_channel_id=enrolment.device_channel_id AND corr.status='verified' AND dm.endpoint_id=corr.agent_device_id)
+)`
+			if cursor == uuid.Nil {
+				rows, err = tx.Query(ctx, scopedPrefix+columns+` WHERE `+scopePredicate+order+` LIMIT $4`, page.ProfileIdentifier, actor.Principal.UserID, qualified, limit)
+			} else {
+				rows, err = tx.Query(ctx, scopedPrefix+columns+` WHERE delivery.enrolment_id > $4 AND `+scopePredicate+order+` LIMIT $5`, page.ProfileIdentifier, actor.Principal.UserID, qualified, cursor, limit)
+			}
 		}
 		if err != nil {
 			return err

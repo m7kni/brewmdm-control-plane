@@ -532,17 +532,36 @@ func (service *Service) GetFileVaultEditor(ctx context.Context, session auth.Ses
 		return FileVaultEditorDocument{}, ErrInvalidDelivery
 	}
 	var document FileVaultEditorDocument
-	err = store.pool.QueryRow(ctx, `SELECT d.enrolment_id,d.profile_identifier,d.profile_uuid,d.payload_uuid,d.current_revision_id,COALESCE(r.profile_id::text,''),r.canonical_payload,COALESCE(r.filevault_display_name,p.display_name,layer.display_name),COALESCE(cert.payload_uuid::text,''),COALESCE(k.epoch,0),COALESCE(enable.payload_uuid::text,''),schedule.interval_months FROM mdm_profile_documents d JOIN mdm_profile_document_revisions r ON r.id=d.current_revision_id LEFT JOIN mdm_layer_assignments layer ON layer.id=d.layer_assignment_id LEFT JOIN mdm_profiles p ON p.id=r.profile_id LEFT JOIN mdm_profile_document_payloads cert ON cert.revision_id=r.id AND cert.payload_role='filevault.escrow-certificate' LEFT JOIN mdm_filevault_escrow_keys k ON k.id=cert.escrow_key_id LEFT JOIN mdm_profile_document_payloads enable ON enable.revision_id=r.id AND enable.payload_role='filevault.enable' LEFT JOIN mdm_filevault_rotation_schedules schedule ON schedule.document_id=d.id WHERE d.id=$1 AND d.editor_kind='filevault'`, id).Scan(&document.EnrolmentID, &document.ProfileIdentifier, &document.ProfileUUID, &document.EscrowUUID, &document.RevisionID, &document.ProfileID, &document.Payload, &document.DisplayName, &document.CertificateUUID, &document.EscrowEpoch, &document.EnableUUID, &document.RotationIntervalMonths)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return document, ErrNotFound
+	err = storepkg.WithTx(ctx, store.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		actor, qualified, restricted, err := requireEditorSchemaReadTx(ctx, tx, session)
+		if err != nil {
+			return err
 		}
-		return document, err
-	}
-	document.ID = id.String()
-	// Do not expose the document to an unauthorised browser merely because it
-	// knows the UUID. Reuse the same read-capability check as the PPPC editor.
-	if _, err = store.editorTarget(ctx, session, document.EnrolmentID); err != nil {
+		var enrolmentID uuid.UUID
+		err = tx.QueryRow(ctx, `SELECT d.enrolment_id,d.profile_identifier,d.profile_uuid,d.payload_uuid,d.current_revision_id,COALESCE(r.profile_id::text,''),r.canonical_payload,COALESCE(r.filevault_display_name,p.display_name,layer.display_name),COALESCE(cert.payload_uuid::text,''),COALESCE(k.epoch,0),COALESCE(enable.payload_uuid::text,''),schedule.interval_months FROM mdm_profile_documents d JOIN mdm_profile_document_revisions r ON r.id=d.current_revision_id LEFT JOIN mdm_layer_assignments layer ON layer.id=d.layer_assignment_id LEFT JOIN mdm_profiles p ON p.id=r.profile_id LEFT JOIN mdm_profile_document_payloads cert ON cert.revision_id=r.id AND cert.payload_role='filevault.escrow-certificate' LEFT JOIN mdm_filevault_escrow_keys k ON k.id=cert.escrow_key_id LEFT JOIN mdm_profile_document_payloads enable ON enable.revision_id=r.id AND enable.payload_role='filevault.enable' LEFT JOIN mdm_filevault_rotation_schedules schedule ON schedule.document_id=d.id WHERE d.id=$1 AND d.editor_kind='filevault'`, id).Scan(&enrolmentID, &document.ProfileIdentifier, &document.ProfileUUID, &document.EscrowUUID, &document.RevisionID, &document.ProfileID, &document.Payload, &document.DisplayName, &document.CertificateUUID, &document.EscrowEpoch, &document.EnableUUID, &document.RotationIntervalMonths)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ErrNotFound
+			}
+			return err
+		}
+		if restricted {
+			visible, err := DocumentVisibleTx(ctx, tx, actor.Principal.UserID, qualified, id)
+			if err != nil {
+				return err
+			}
+			if !visible {
+				return ErrNotFound
+			}
+		}
+		document.ID = id.String()
+		document.EnrolmentID = enrolmentID.String()
+		if _, err := editorTargetTx(ctx, tx, toPGUUID(enrolmentID)); err != nil {
+			return err
+		}
+		return nil
+	})
+	if err != nil {
 		return FileVaultEditorDocument{}, err
 	}
 	return document, nil
@@ -550,7 +569,19 @@ func (service *Service) GetFileVaultEditor(ctx context.Context, session auth.Ses
 
 func (service *Service) FileVaultEditorSchema(ctx context.Context, session auth.Session, enrolmentID string) (map[string]any, error) {
 	store, ok := service.store.(*PostgresStore)
-	if !ok || !canonicalUUID(enrolmentID) {
+	if !ok {
+		return nil, ErrInvalidDelivery
+	}
+	if enrolmentID == "" {
+		if err := storepkg.WithTx(ctx, store.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+			_, _, _, err := requireEditorSchemaReadTx(ctx, tx, session)
+			return err
+		}); err != nil {
+			return nil, err
+		}
+		return fileVaultStaticEditorSchema()
+	}
+	if !canonicalUUID(enrolmentID) {
 		return nil, ErrInvalidDelivery
 	}
 	target, err := store.editorTarget(ctx, session, enrolmentID)

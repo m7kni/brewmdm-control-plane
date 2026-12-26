@@ -199,9 +199,9 @@ Ends an active exception early. Requires a fresh native Owner session holding id
 
 Set the iOS and iPadOS update delay
 
-Sets the number of whole days (0 through maximumDays, a limits file bound) a release must have been posted before iOS and iPadOS devices are expected to run it; the iOS os-current posture rule is judged against the newest catalogue release for the device's hardware posted at least that long ago. Requires a fresh native Owner session holding identity.manage. Audited as posture.ios-update-delay.set with no delay value. Setting the value already held is a 409; an out-of-range value is a 400; an Idempotency-Key is refused. Nothing is sent to any device. The current value is read with the fleet posture read. No response is cached.
+Sets the number of whole days (0 through maximumDays, a limits file bound) a release must have been posted before iOS and iPadOS devices are expected to run it; the iOS os-current posture rule is judged against the newest catalogue release for the device's hardware posted at least that long ago. Requires a fresh fleet-wide session holding operations.create. Audited as posture.ios-update-delay.set with no delay value. Setting the value already held is a 409; an out-of-range value is a 400; an Idempotency-Key is refused. Nothing is sent to any device. The current value is read with the fleet posture read. No response is cached.
 
-- Agent credential: `identity.manage`.
+- Agent credential: `operations.create`.
 - Parameters: `Content-Type` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
 - Request body: `application/json` with `delayDays` (required).
 - Responses: 200 OK; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.
@@ -210,9 +210,9 @@ Sets the number of whole days (0 through maximumDays, a limits file bound) a rel
 
 Set the macOS update delay
 
-Sets the number of whole days (0 through maximumDays, a limits file bound) a release must have been posted before Macs are expected to run it; the macOS os-current posture rule is judged against the newest catalogue release for the Mac's software-update device identifier posted at least that long ago. Deferrals set on the device by a profile or declaration are not read. Requires a fresh native Owner session holding identity.manage. Audited as posture.macos-update-delay.set with no delay value. Setting the value already held is a 409; an out-of-range value is a 400; an Idempotency-Key is refused. Nothing is sent to any device. The current value is read with the fleet posture read. No response is cached.
+Sets the number of whole days (0 through maximumDays, a limits file bound) a release must have been posted before Macs are expected to run it; the macOS os-current posture rule is judged against the newest catalogue release for the Mac's software-update device identifier posted at least that long ago. Deferrals set on the device by a profile or declaration are not read. Requires a fresh fleet-wide session holding operations.create. Audited as posture.macos-update-delay.set with no delay value. Setting the value already held is a 409; an out-of-range value is a 400; an Idempotency-Key is refused. Nothing is sent to any device. The current value is read with the fleet posture read. No response is cached.
 
-- Agent credential: `identity.manage`.
+- Agent credential: `operations.create`.
 - Parameters: `Content-Type` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
 - Request body: `application/json` with `delayDays` (required).
 - Responses: 200 OK; 400 Bad Request; 401 Unauthorized; 403 Forbidden; 409 Conflict; 429 Too Many Requests; 503 Service Unavailable.

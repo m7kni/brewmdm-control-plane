@@ -77,6 +77,38 @@ func (p postureHarness) session(role string) auth.Session {
 	return session
 }
 
+// scopedOperator seeds an active Operator whose role assignment is limited to
+// one named static device group.
+func (p postureHarness) scopedOperator() auth.Session {
+	p.t.Helper()
+	ctx := context.Background()
+	session := p.session("operator")
+	pool := p.h.ApplicationPool()
+	groupID := uuid.New()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	name := "Scoped " + groupID.String()[:8]
+	if _, err := tx.Exec(ctx, `INSERT INTO device_groups(id,name,current_revision,created_by_user_id,created_at,updated_at) VALUES($1,$2,1,$3,clock_timestamp(),clock_timestamp())`, groupID, name, p.owner.UserID); err != nil {
+		p.t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO device_group_revisions(group_id,revision,name_snapshot,membership_digest,created_by_user_id,created_at) VALUES($1,1,$2,$3,$4,clock_timestamp())`, groupID, name, make([]byte, 32), p.owner.UserID); err != nil {
+		p.t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,clock_timestamp())`, session.UserID, p.owner.UserID); err != nil {
+		p.t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, session.UserID, groupID); err != nil {
+		p.t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		p.t.Fatal(err)
+	}
+	return session
+}
+
 // unsignedSession seeds a live session row that no provider sign-in proved, so
 // it carries no authority.
 func (p postureHarness) unsignedSession(role string) auth.Session {

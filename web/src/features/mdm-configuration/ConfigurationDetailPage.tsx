@@ -73,6 +73,7 @@ import { AssignProfileToGroup } from './AssignProfileToGroup'
 import { StandingAssignment } from './StandingAssignment'
 import { ConfigurationArchive } from './ConfigurationArchive'
 import { LibraryProfileReplace } from './LibraryProfileReplace'
+import { SaveProfileForMyGroups } from './SaveProfileForMyGroups'
 
 // Configuration detail (frozen frame ConfigDetail).
 
@@ -751,6 +752,15 @@ export function ConfigurationDetail({
           ) : null}
           {canManageReserved && item.libraryRevision !== undefined ? (
             <LibraryProfileReplace item={item} onReplaced={onWithdrawn} />
+          ) : null}
+          {!isDeclaration &&
+          canChange &&
+          hasCapability('device-groups.read') &&
+          item.libraryRevision !== undefined &&
+          item.worst !== 'RETIRED' &&
+          item.payloadTypes.length === 1 &&
+          item.payloadTypes[0] !== 'com.apple.ManagedClient.preferences' ? (
+            <SaveProfileForMyGroups item={item} onSaved={refreshAssignments} />
           ) : null}
         </>
       }

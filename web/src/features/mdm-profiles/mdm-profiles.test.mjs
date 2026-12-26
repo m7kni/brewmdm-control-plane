@@ -97,6 +97,7 @@ function profilesPageBoundary(component = MDMProfilesPage) {
     role: 'owner',
     ownerAuthority: true,
     administrativeAuthority: true,
+    deviceGroupScoped: false,
     hasCapability: () => true,
   }
   const internals =
@@ -1690,14 +1691,15 @@ test('PPPC no-op and predecessor-blocked saves have nullable delivery and comman
   }
 })
 
-test('PPPC uses ordinary profile authority, file import is for Owners and Admins and FileVault remains Owner-only', () => {
-  const page = (role, ownerAuthority) =>
+test('settings forms (PPPC, FileVault, system extensions, custom preferences) use operations.create while file import stays Owner/Admin with software.manage (#93 AC1/AC2)', () => {
+  const page = (role, ownerAuthority, deviceGroupScoped = false) =>
     renderToStaticMarkup(
       createElement(
         CapabilityProvider,
         {
           role,
           ownerAuthority,
+          deviceGroupScoped,
           capabilities: [
             'operations.read',
             'operations.create',
@@ -1707,30 +1709,27 @@ test('PPPC uses ordinary profile authority, file import is for Owners and Admins
         createElement(MDMProfilesPage),
       ),
     )
-  assert.match(page('owner', true), /Load editor/)
-  assert.match(page('owner', true), /New FileVault policy/)
-  assert.doesNotMatch(page('owner', false), /New FileVault policy/)
-  assert.match(page('owner', false), /Load editor/)
-  assert.doesNotMatch(page('admin', false), /New FileVault policy/)
-  assert.match(page('admin', false), /Load editor/)
-  assert.match(page('admin', true), /New FileVault policy/)
-  assert.match(page('operator', false), /Load editor/)
-  assert.doesNotMatch(page('operator', false), /New FileVault policy/)
+  for (const [role, ownerAuthority] of [
+    ['owner', true],
+    ['owner', false],
+    ['admin', false],
+    ['operator', false],
+    ['custom', false],
+  ]) {
+    const markup = page(role, ownerAuthority)
+    assert.match(markup, /New policy/, role)
+    assert.match(markup, /Load editor/, role)
+    assert.match(markup, /New FileVault policy/, role)
+    assert.match(markup, /New system extensions policy/, role)
+    assert.match(markup, /New custom preference domain/, role)
+  }
+  // Raw profile import stays reserved to fleet-wide Owners and Admins with
+  // software.manage (issue #93 AC2).
+  assert.match(page('owner', true), /Import profile/)
   assert.match(page('admin', false), /Import profile/)
-  // An Operator keeps the settings forms and loses only the custom content.
-  assert.match(page('operator', false), /New policy/)
-  assert.match(page('operator', false), /New system extensions policy/)
-  assert.doesNotMatch(
-    page('operator', false),
-    /Import profile|New custom preference domain/,
-  )
-  // A custom role holding software.manage and operations.create still cannot
-  // import profiles or save custom preferences (issue #84 AC3/AC7).
-  assert.match(page('custom', false), /New policy/)
-  assert.doesNotMatch(
-    page('custom', false),
-    /Import profile|New custom preference domain/,
-  )
+  assert.doesNotMatch(page('admin', false, true), /Import profile/)
+  assert.doesNotMatch(page('operator', false), /Import profile/)
+  assert.doesNotMatch(page('custom', false), /Import profile/)
 })
 
 test('FileVault exclusion accepts only absent material and stays bound to its request', async () => {
@@ -2529,4 +2528,49 @@ test('device upload sends an interactive offer only when a visible name is suppl
       202,
     )
   }
+})
+
+test('static editor schema clients omit enrolmentId when opened without a visible device (#93 AC6)', async () => {
+  const { target: _pppcTarget, ...staticPPPC } = schema()
+  await respond(
+    {
+      url: '/api/v1/mdm/profile-editors/pppc/schema',
+      method: 'GET',
+    },
+    staticPPPC,
+    async () => {
+      const loaded = await api.getPPPCEditorSchema()
+      assert.equal(loaded.target, undefined)
+      return loaded
+    },
+    200,
+  )
+  const { target: _fvTarget, ...staticFileVault } = fileVaultSchema()
+  await respond(
+    {
+      url: '/api/v1/mdm/profile-editors/filevault/schema',
+      method: 'GET',
+    },
+    staticFileVault,
+    async () => {
+      const loaded = await api.getFileVaultEditorSchema()
+      assert.equal(loaded.target, undefined)
+      return loaded
+    },
+    200,
+  )
+  const { target: _sysextTarget, ...staticSysext } = sysextSchema()
+  await respond(
+    {
+      url: '/api/v1/mdm/profile-editors/sysext/schema',
+      method: 'GET',
+    },
+    staticSysext,
+    async () => {
+      const loaded = await api.getSystemExtensionsEditorSchema()
+      assert.equal(loaded.target, undefined)
+      return loaded
+    },
+    200,
+  )
 })
