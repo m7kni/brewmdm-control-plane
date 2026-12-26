@@ -49,11 +49,13 @@ func TestMountedConformanceInstalledFindingsBound(t *testing.T) {
 		}
 	}
 	owner, reader, role, sessionID := uuid.New(), uuid.New(), uuid.New(), uuid.New()
-	exec(`INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, owner)
+	exec(`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'owner',false FROM person`, owner)
 	exec(`INSERT INTO custom_roles(id,name,revision,created_by_user_id,created_at,updated_by_user_id,updated_at)
 		VALUES($1,'Conformance reader',1,$2,now(),$2,now())`, role, owner)
 	exec(`INSERT INTO custom_role_capabilities(role_id,capability) VALUES($1,$2)`, role, authz.ConformanceRead)
-	exec(`INSERT INTO users(id,role,custom_role_id,state) VALUES($1,'custom',$2,'active')`, reader, role)
+	exec(`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,custom_role_id,limited) SELECT id,'custom',$2,false FROM person`, reader, role)
 	exec(`INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,idle_expires_at,absolute_expires_at)
 		VALUES($1,$2,'general',sha256($3),sha256($4),now(),now()+interval '1 hour',now()+interval '2 hours')`,
 		sessionID, reader, []byte(sessionID.String()), []byte(reader.String()))

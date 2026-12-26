@@ -742,7 +742,8 @@ func TestManagementAppNoticeGenerationAndDeviceScope(t *testing.T) {
 	sessionToken := bytes.Repeat([]byte{0x45}, 32)
 	token := profileRemovalHTTPDigest("brewmdm.session-token/v1", sessionToken)
 	csrf := profileRemovalHTTPDigest("brewmdm.session-csrf/v1", bytes.Repeat([]byte{0x46}, 32))
-	f.exec(`INSERT INTO users(id,role,state) VALUES($1,'operator','active')`, person)
+	f.exec(`WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,'operator',false FROM person`, person)
 	f.exec(`INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at)
  VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour')`, session, person, token[:], csrf[:])
 	testdb.SignIn(ctx, t, f.migration, session)
@@ -754,8 +755,8 @@ func TestManagementAppNoticeGenerationAndDeviceScope(t *testing.T) {
 			{`INSERT INTO device_groups(id,name,current_revision,created_by_user_id,created_at,updated_at) VALUES($1,'Scoped iPads',1,$2,now(),now())`, []any{group, f.user}},
 			{`INSERT INTO device_group_revisions(group_id,revision,name_snapshot,membership_digest,created_by_user_id,created_at) VALUES($1,1,'Scoped iPads',decode(repeat('01',32),'hex'),$2,now())`, []any{group, f.user}},
 			{`INSERT INTO device_group_enrolment_membership_spans(group_id,added_revision,enrolment_id) VALUES($1,1,$2)`, []any{group, ipad}},
-			{`INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,clock_timestamp())`, []any{person, f.user}},
-			{`INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, []any{person, group}},
+			{`UPDATE access_assignments SET limited=true,set_by_user_id=$2,set_at=clock_timestamp() WHERE user_id=$1`, []any{person, f.user}},
+			{`INSERT INTO access_assignment_groups(assignment_id,group_id) SELECT id,$2 FROM access_assignments WHERE user_id=$1`, []any{person, group}},
 		} {
 			if _, err := tx.Exec(ctx, statement.sql, statement.args...); err != nil {
 				return err

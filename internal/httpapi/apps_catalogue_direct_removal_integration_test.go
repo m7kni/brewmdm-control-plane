@@ -41,11 +41,13 @@ func TestAppsCatalogueDirectWithdrawalRequiresConfirmedManagedRemoval(t *testing
 	user, owner, sid := uuid.New(), uuid.New(), uuid.New()
 	token := profileRemovalHTTPDigest("brewmdm.session-token/v1", bytes.Repeat([]byte{0x41}, 32))
 	csrf := profileRemovalHTTPDigest("brewmdm.session-csrf/v1", bytes.Repeat([]byte{0x42}, 32))
-	exec(`INSERT INTO users(id,role,state) VALUES($1,'admin','active'),($2,'owner','active')`, user, owner)
+	exec(`WITH people AS (INSERT INTO users(id,state) VALUES($1,'active'),($2,'active') RETURNING id)
+		INSERT INTO access_assignments(user_id,role,limited) SELECT id,CASE WHEN id=$1 THEN 'admin' ELSE 'owner' END,false FROM people`, user, owner)
 	exec(`INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at)
  VALUES($1,$2,'general',$3,$4,clock_timestamp(),clock_timestamp(),clock_timestamp()+interval '1 hour',clock_timestamp()+interval '1 hour')`, sid, user, token[:], csrf[:])
 	testdb.SignIn(ctx, t, h.MigrationPool(), sid)
 	testdb.EnsureIdentity(ctx, t, h.MigrationPool(), owner)
+	removalRole := seedProfileScopeCustomRole(ctx, t, h.ApplicationPool(), owner.String(), "Scoped removals", authz.FleetRead, authz.DeviceDestructive, authz.DeviceGroupsRead, authz.DeviceGroupsManage, authz.OperationsRead, authz.OperationsCreate, authz.SoftwareManage)
 	limits, err := adminapi.LimitsV1()
 	if err != nil {
 		t.Fatal(err)
@@ -178,10 +180,11 @@ func TestAppsCatalogueDirectWithdrawalRequiresConfirmedManagedRemoval(t *testing
 		write(strings.Replace(selection, `"revision":1`, `"revision":2`, 1), http.StatusConflict)
 		write(strings.Replace(selection, `"kind":`, `"value":"invalid","kind":`, 1), http.StatusBadRequest)
 		afterScopeRead = func() {
-			exec(`INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,clock_timestamp())`, user, owner)
+			exec(`UPDATE access_assignments SET role='custom',custom_role_id=$3,limited=true,set_by_user_id=$2,set_at=clock_timestamp() WHERE user_id=$1`, user, owner, removalRole)
 		}
 		write(selection, http.StatusForbidden)
-		exec(`DELETE FROM user_device_group_scopes WHERE user_id=$1`, user)
+		exec(`WITH restored AS (UPDATE access_assignments SET role='admin',custom_role_id=NULL,limited=false,set_by_user_id=NULL,set_at=NULL WHERE user_id=$1 RETURNING id)
+		DELETE FROM access_assignment_groups WHERE assignment_id IN (SELECT id FROM restored)`, user)
 		write(selection, http.StatusNoContent)
 		// audited requires this many assignment events so far, this many of
 		// them saying that credential references changed.
@@ -230,7 +233,7 @@ func TestAppsCatalogueDirectWithdrawalRequiresConfirmedManagedRemoval(t *testing
 		if kept.AssignmentID == got.AssignmentID || kept.InstallMode != "required" || kept.Configuration != got.Configuration || len(kept.CredentialRefs) != 1 || kept.CredentialRefs[0] != got.CredentialRefs[0] {
 			t.Fatal("mode edit did not preserve omitted choices")
 		}
-		exec(`UPDATE users SET role='auditor' WHERE id=$1`, user)
+		exec(`UPDATE access_assignments SET role='auditor' WHERE user_id=$1`, user)
 		for _, query := range []string{"", "?includeConfiguration=true"} {
 			res := httptest.NewRecorder()
 			router.ServeHTTP(res, mdmDeviceRouteRequest(http.MethodGet, assignments+query))
@@ -239,7 +242,7 @@ func TestAppsCatalogueDirectWithdrawalRequiresConfirmedManagedRemoval(t *testing
 			}
 		}
 		write(selection, http.StatusForbidden)
-		exec(`UPDATE users SET role='admin' WHERE id=$1`, user)
+		exec(`UPDATE access_assignments SET role='admin' WHERE user_id=$1`, user)
 		// An overlapping group cannot select a different certificate for the same slot.
 		other, second, secondRev := uuid.New(), uuid.New(), uuid.New()
 		if err := pgx.BeginFunc(ctx, h.MigrationPool(), func(tx pgx.Tx) error {
@@ -337,13 +340,14 @@ func TestAppsCatalogueDirectWithdrawalRequiresConfirmedManagedRemoval(t *testing
 			install(t, id, channel)
 			confirm := preview(t, id)
 			if tc.name == "managed" {
-				exec(`INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,clock_timestamp())`, user, owner)
+				exec(`UPDATE access_assignments SET role='custom',custom_role_id=$3,limited=true,set_by_user_id=$2,set_at=clock_timestamp() WHERE user_id=$1`, user, owner, removalRole)
 				put(t, id, false, confirm, http.StatusForbidden)
-				exec(`DELETE FROM user_device_group_scopes WHERE user_id=$1`, user)
-				exec(`UPDATE users SET role='operator' WHERE id=$1`, user)
+				exec(`WITH restored AS (UPDATE access_assignments SET role='admin',custom_role_id=NULL,limited=false,set_by_user_id=NULL,set_at=NULL WHERE user_id=$1 RETURNING id)
+		DELETE FROM access_assignment_groups WHERE assignment_id IN (SELECT id FROM restored)`, user)
+				exec(`UPDATE access_assignments SET role='operator' WHERE user_id=$1`, user)
 				put(t, id, false, `,"previewRemoval":true`, http.StatusForbidden)
 				put(t, id, false, confirm, http.StatusForbidden)
-				exec(`UPDATE users SET role='admin' WHERE id=$1`, user)
+				exec(`UPDATE access_assignments SET role='admin' WHERE user_id=$1`, user)
 
 				// A real group still covers this exact app, even though this
 				// direct withdrawal already had a review before the group edit.
@@ -431,10 +435,10 @@ func TestAppsCatalogueDirectWithdrawalRequiresConfirmedManagedRemoval(t *testing
 	}
 	t.Run("opted-off and unconfirmed withdrawals", func(t *testing.T) {
 		id, channel := prepare(t, "opted-off")
-		exec(`UPDATE users SET role='operator' WHERE id=$1`, user)
+		exec(`UPDATE access_assignments SET role='operator' WHERE user_id=$1`, user)
 		put(t, id, true, `,"removeOnUnassign":true`, http.StatusForbidden)
 		put(t, id, true, "", http.StatusNoContent)
-		exec(`UPDATE users SET role='admin' WHERE id=$1`, user)
+		exec(`UPDATE access_assignments SET role='admin' WHERE user_id=$1`, user)
 		readOption(t, id, false)
 		install(t, id, channel)
 		put(t, id, false, `,"previewRemoval":true`, http.StatusConflict)
@@ -556,7 +560,7 @@ func TestAppsCatalogueDirectWithdrawalRequiresConfirmedManagedRemoval(t *testing
 		putGroups("", http.StatusNoContent)
 		readGroups(true)
 		afterScopeRead = func() {
-			exec(`INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,clock_timestamp())`, user, owner)
+			exec(`UPDATE access_assignments SET role='custom',custom_role_id=$3,limited=true,set_by_user_id=$2,set_at=clock_timestamp() WHERE user_id=$1`, user, owner, removalRole)
 		}
 		res := groupRequest(groupPath+"/"+a+"/revisions", "Fixture opted group", "exit-opted", 1)
 		if afterScopeRead != nil || res.Code != http.StatusForbidden {
@@ -565,7 +569,8 @@ func TestAppsCatalogueDirectWithdrawalRequiresConfirmedManagedRemoval(t *testing
 		if reply := poll(t, last, command.Result{Status: "Idle"}); reply.Command != nil {
 			t.Fatalf("refused roster edit queued a removal check: %+v", reply.Command)
 		}
-		exec(`DELETE FROM user_device_group_scopes WHERE user_id=$1`, user)
+		exec(`WITH restored AS (UPDATE access_assignments SET role='admin',custom_role_id=NULL,limited=false,set_by_user_id=NULL,set_at=NULL WHERE user_id=$1 RETURNING id)
+		DELETE FROM access_assignment_groups WHERE assignment_id IN (SELECT id FROM restored)`, user)
 		if saved := groupWrite(groupPath+"/"+a+"/revisions", "Fixture opted group", "exit-opted", 1); saved.Replayed || saved.Revision.Revision != 2 {
 			t.Fatalf("refused roster edit saved a revision or receipt: %+v", saved)
 		}
@@ -646,12 +651,12 @@ func TestAppsCatalogueDirectWithdrawalRequiresConfirmedManagedRemoval(t *testing
 			}
 		}
 		putGroups([]string{old, defaultOff}, []string{old}, http.StatusNoContent)
-		exec(`UPDATE users SET role='operator' WHERE id=$1`, user)
+		exec(`UPDATE access_assignments SET role='operator' WHERE user_id=$1`, user)
 		putGroups([]string{replacement}, nil, http.StatusForbidden)
 		if reply := poll(t, last, command.Result{Status: "Idle"}); reply.Command != nil {
 			t.Fatalf("refused withdrawal queued a check: %+v", reply.Command)
 		}
-		exec(`UPDATE users SET role='admin' WHERE id=$1`, user)
+		exec(`UPDATE access_assignments SET role='admin' WHERE user_id=$1`, user)
 		putGroups([]string{replacement}, nil, http.StatusNoContent)
 		putGroups([]string{replacement}, nil, http.StatusNoContent) // Retry; no second removal.
 		for _, id := range []uuid.UUID{off, overlap, withoutRight} {
@@ -876,14 +881,14 @@ func TestAppsCatalogueDirectWithdrawalRequiresConfirmedManagedRemoval(t *testing
 		if firstOffer.Command == nil || firstOffer.Command.RequestType != "RemoveApplication" {
 			t.Fatalf("missing original offer: %+v", firstOffer.Command)
 		}
-		exec(`UPDATE users SET role='operator' WHERE id=$1`, user)
+		exec(`UPDATE access_assignments SET role='operator' WHERE user_id=$1`, user)
 		if got := poll(t, ids["demoted"], firstAnswer); got.Command != nil {
 			t.Errorf("demoted actor still issued %s", got.Command.RequestType)
 		}
 		if got := poll(t, reoffer, command.Result{Status: "Idle"}); got.Command != nil {
 			t.Errorf("demoted actor still re-offered %s", got.Command.RequestType)
 		}
-		exec(`UPDATE users SET role='admin' WHERE id=$1`, user)
+		exec(`UPDATE access_assignments SET role='admin' WHERE user_id=$1`, user)
 
 		// Hold the uninstall behind another command so that the last send
 		// decision sees an expiry after the authenticated management reply.
@@ -1036,10 +1041,11 @@ func TestAppsCatalogueDirectWithdrawalRequiresConfirmedManagedRemoval(t *testing
 			if _, err := tx.Exec(ctx, `SELECT id FROM users WHERE id=$1 FOR UPDATE`, user); err != nil {
 				return err
 			}
-			_, err := tx.Exec(ctx, `INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,clock_timestamp())`, user, owner)
+			_, err := tx.Exec(ctx, `UPDATE access_assignments SET role='custom',custom_role_id=$3,limited=true,set_by_user_id=$2,set_at=clock_timestamp() WHERE user_id=$1`, user, owner, removalRole)
 			return err
 		}, "")
-		exec(`DELETE FROM user_device_group_scopes WHERE user_id=$1`, user)
+		exec(`WITH restored AS (UPDATE access_assignments SET role='admin',custom_role_id=NULL,limited=false,set_by_user_id=NULL,set_at=NULL WHERE user_id=$1 RETURNING id)
+		DELETE FROM access_assignment_groups WHERE assignment_id IN (SELECT id FROM restored)`, user)
 		// A release from an earlier enrolment can reserve the same serial
 		// without touching this enrolment or the group writer lease.
 		licence := ids["licence"]
@@ -1328,7 +1334,7 @@ func TestAppsCatalogueDirectWithdrawalRequiresConfirmedManagedRemoval(t *testing
 		put(t, enrolment, true, `,"automaticUpdates":"sometimes"`, http.StatusBadRequest)
 		put(t, enrolment, false, `,"automaticUpdates":"always-on"`, http.StatusBadRequest)
 		checkUpdates("always-off", "store-settings")
-		exec(`UPDATE users SET role='operator' WHERE id=$1`, user)
+		exec(`UPDATE access_assignments SET role='operator' WHERE user_id=$1`, user)
 		putGroups(optIn, http.StatusForbidden)
 		put(t, enrolment, true, `,"removeOnUnenrol":true`, http.StatusForbidden)
 	})
