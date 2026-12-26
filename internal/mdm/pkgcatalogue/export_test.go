@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/appinstall"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/thirdpartypatcher"
 )
@@ -89,4 +90,11 @@ func (worker *AssignmentSweep) RunWakeOnlyForTest(ctx context.Context) error {
 func (s *Service) CheckHostedDeliveryForTest(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
 	_, err := s.loadHosted(ctx, tx, id)
 	return err
+}
+
+// AuthorizeInstallForActorForTest exposes the service's actor-level install
+// scope check so multi-assignment combinations (such as fleet-wide Auditor +
+// limited Operator) can be tested against the SQL access functions directly.
+func AuthorizeInstallForActorForTest(ctx context.Context, tx pgx.Tx, actor auth.Actor, itemID, revisionID uuid.UUID, enrolments ...uuid.UUID) error {
+	return authorizeInstallForActor(ctx, tx, actor, itemID, revisionID, enrolments...)
 }

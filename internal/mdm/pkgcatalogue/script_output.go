@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -42,20 +43,44 @@ func (s *Service) ReadScriptOutput(ctx context.Context, session auth.Session, it
 		return ScriptOutput{}, ErrInvalid
 	}
 	out := ScriptOutput{StepID: stepID.String()}
-	err = storepkg.WithTx(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
-		if _, err := who.requireCapability(ctx, tx, authz.FleetRead, authz.ScriptsRun); err != nil {
+	err = storepkg.WithTx(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		_, sc, err := who.resolveScope(ctx, tx, session, opCatalogueStepOutput, authz.FleetRead, auth.LockNone, authz.ScriptsRun)
+		if err != nil {
 			return err
 		}
-		err := tx.QueryRow(ctx, `SELECT run.outcome,run.exit_code::integer,run.signal::integer,run.started_at,run.finished_at,
+		var enrolmentID uuid.UUID
+		err = tx.QueryRow(ctx, `SELECT st.enrolment_id,run.outcome,run.exit_code::integer,run.signal::integer,run.started_at,run.finished_at,
  run.stdout_text,run.stdout_truncated,run.stderr_text,run.stderr_truncated
  FROM mdm_package_catalogue_script_steps st
  JOIN script_work_runs run ON run.device_id=st.device_id AND run.entry_id=st.request_id AND run.spent
- WHERE st.id=$1 AND st.item_id=$2 AND run.expired_at IS NULL`, stepID, itemID).Scan(&out.Outcome, &out.ExitCode, &out.Signal, &out.StartedAt, &out.FinishedAt,
+ WHERE st.id=$1 AND st.item_id=$2 AND run.expired_at IS NULL`, stepID, itemID).Scan(&enrolmentID, &out.Outcome, &out.ExitCode, &out.Signal, &out.StartedAt, &out.FinishedAt,
 			&out.Stdout.Text, &out.Stdout.Truncated, &out.Stderr.Text, &out.Stderr.Truncated)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
-		return err
+		if err != nil {
+			return err
+		}
+		if sc.restricted {
+			decision, err := auth.Decide(ctx, tx, sc.actor, opCatalogueStepOutput, devicescope.Target{Kind: devicescope.TargetEnrolment, ID: enrolmentID})
+			if err != nil {
+				return err
+			}
+			if decision.Result == auth.Invisible {
+				return ErrNotFound
+			}
+			if decision.Result != auth.Permit {
+				return ErrForbidden
+			}
+			_, covered, err := enrolmentCoveredByItemOfferOrAssignment(ctx, tx, itemID, uuid.Nil, enrolmentID, false)
+			if err != nil {
+				return err
+			}
+			if !covered {
+				return ErrNotFound
+			}
+		}
+		return nil
 	})
 	if err != nil {
 		return ScriptOutput{}, err

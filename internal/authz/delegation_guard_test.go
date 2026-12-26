@@ -64,7 +64,7 @@ var softwareManageCodeInventory = []softwareManageSite{
 	{"internal/mdm/pkgcatalogue/service.go", "actor.requireCapability", 1, softwareDelegable, "fleet-wide session enforcement whenever software.manage or scripts.manage is required"},
 	{"internal/mdm/pkgcatalogue/scripts.go", "Service.SetItemScripts", 1, softwareDelegable, "package script attachment requires fleet-wide software.manage and scripts.manage together"},
 	{"internal/mdm/pkgcatalogue/curated_policy.go", "actor.requireAdvancement", 2, softwareDelegable, "fresh fleet-wide software.manage for automatic advancement under approved curated policy"},
-	{"internal/mdm/pkgcatalogue/mac_request.go", "macRequest.credentialStands", 3, softwareDelegable, "deferred package uninstall handoff fleet-wide software.manage recheck"},
+	{"internal/mdm/pkgcatalogue/mac_request.go", "macRequest.checkDelivery", 1, softwareDelegable, "deferred package uninstall handoff fleet-wide software.manage recheck via auth.CheckDeliveryWith"},
 
 	// Delegable: Homebrew tap creation/change and tap-adding installs across operations, campaigns and schedules.
 	{"internal/httpapi/owner_tap_routes.go", "MountTapRoutes", 1, softwareDelegable, "POST /tap-operations agent admission uses software.manage without operations.create"},

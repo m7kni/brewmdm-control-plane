@@ -167,7 +167,8 @@ func askStands(ctx context.Context, tx pgx.Tx, step pendingScript) (bool, error)
 	if err != nil || ask.device != step.device {
 		return false, err
 	}
-	return ask.stepAllowed(ctx, tx, item, step.work.Stage != StagePreInstall, true)
+	fetchDeadline, _ := ctx.Deadline()
+	return ask.stepAllowed(ctx, tx, item, step.work.Stage != StagePreInstall, fetchDeadline)
 }
 
 // ScriptAnswered closes the request that a recorded run answered and wakes the catalogue,

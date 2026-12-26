@@ -545,8 +545,8 @@ var routeAuthorityManifest = map[string]routeAuthority{
 	"POST /api/v1/mdm/package-catalogue/items/{itemId}/assignments/{assignmentId}/withdrawal":                    needs(authz.OperationsCreate),
 	"GET /api/v1/mdm/package-catalogue/items/{itemId}/assignment-status":                                         needs(authz.FleetRead),
 	"POST /api/v1/mdm/package-catalogue/items/{itemId}/reconciliation":                                           needs(authz.OperationsCreate),
-	"POST /api/v1/mdm/package-catalogue/items/{itemId}/delivery-retries":                                         needs(authz.OperationsCreate),
-	"POST /api/v1/mdm/package-catalogue/items/{itemId}/script-steps/{stepId}/retry":                              needs(authz.OperationsCreate),
+	"POST /api/v1/mdm/package-catalogue/items/{itemId}/delivery-retries":                                         needs(authz.OperationsCreate).withAnyOf(reqAll(authz.OperationsCreate, authz.FleetRead)),
+	"POST /api/v1/mdm/package-catalogue/items/{itemId}/script-steps/{stepId}/retry":                              needs(authz.OperationsCreate).withAnyOf(reqAll(authz.OperationsCreate, authz.FleetRead)),
 	"GET /api/v1/mdm/package-catalogue/items/{itemId}/mac-requests":                                              needs(authz.FleetRead),
 	"GET /api/v1/mdm/package-catalogue/items/{itemId}/script-steps/{stepId}/output":                              needs(authz.FleetRead, authz.ScriptsRun).withAnyOf(reqAll(authz.FleetRead, authz.ScriptsRun)), // both rights together
 

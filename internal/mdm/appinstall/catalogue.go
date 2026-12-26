@@ -12,7 +12,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
-	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
+	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 )
 
 // OneOffPackageLocator is an internal identity in the immutable delivery, not a
@@ -40,11 +40,11 @@ type CatalogueSelection struct {
 	Sent func(Delivery) error
 }
 
-// CreateCatalogueSelection publishes a one-off selection using the catalogue
+// CreateCatalogueSelectionTx publishes a one-off selection using the catalogue
 // producer. Replays use the selection rather than the resolved package, so a
 // promotion does not change the outcome of a retry. The resolver returns the
 // exact revision it selected in the delivery transaction.
-func (service *Service) CreateCatalogueSelection(ctx context.Context, session auth.Session, enrolment, item, revision uuid.UUID, idempotencyKey string, resolve func(pgx.Tx) (CatalogueSelection, error)) (Delivery, error) {
+func (service *Service) CreateCatalogueSelectionTx(ctx context.Context, tx pgx.Tx, session auth.Session, enrolment, item, revision uuid.UUID, idempotencyKey string, authorize func() error, resolve func() (CatalogueSelection, error)) (Delivery, error) {
 	if service == nil || service.pool == nil || enrolment == uuid.Nil || item == uuid.Nil {
 		return Delivery{}, ErrInvalidDelivery
 	}
@@ -54,9 +54,12 @@ func (service *Service) CreateCatalogueSelection(ctx context.Context, session au
 		return Delivery{}, err
 	}
 	var result Delivery
-	err = storepkg.WithTx(ctx, service.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
-		if replayed, err := key.replay(ctx, tx, session, authz.OperationsCreate, &result, nil); err != nil || replayed {
+	err = func() error {
+		if replayed, err := key.replay(ctx, tx, session, authz.OperationsCreate, &result, nil); err != nil {
 			return err
+		} else if replayed {
+			// Do not disclose an existing receipt after the caller loses coverage.
+			return authorize()
 		}
 		scope, err := mdmboundary.LockTargetMutationScope(ctx, tx, mdmboundary.TargetMutationPlan{EnrolmentIDs: []uuid.UUID{enrolment}})
 		if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, mdmboundary.ErrEnrolmentRetired) {
@@ -68,10 +71,18 @@ func (service *Service) CreateCatalogueSelection(ctx context.Context, session au
 		if err != nil {
 			return err
 		}
+		// Keep group membership stable before locking user/session authority
+		// and checking offer/assignment scope in authorize.
+		if err := secrettarget.LockGroupDelivery(ctx, tx); err != nil {
+			return err
+		}
 		if err := requireCreateAuthority(ctx, tx, session, authz.OperationsCreate); err != nil {
 			return err
 		}
-		selected, err := resolve(tx)
+		if err := authorize(); err != nil {
+			return err
+		}
+		selected, err := resolve()
 		if err != nil {
 			return err
 		}
@@ -109,7 +120,7 @@ func (service *Service) CreateCatalogueSelection(ctx context.Context, session au
 			return err
 		}
 		return key.store(ctx, tx, result, nil)
-	})
+	}()
 	if err != nil {
 		return Delivery{}, err
 	}

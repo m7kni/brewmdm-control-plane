@@ -342,10 +342,36 @@ func agentUseOf(session auth.Session) pgtype.UUID {
 	return hostedUUID(session.AgentGrant.UseID)
 }
 
-// requireFresh checks the authority to use the catalogue: assign, offer and
-// install what is approved, and change how it is shown or withdrawn.
+// requireFresh checks fleet-wide operations.create authority for catalogue
+// edits, assignments, offers, retirements and reconciliation. Scoped installs
+// and retries use resolveScope instead.
 func (a actor) requireFresh(ctx context.Context, tx pgx.Tx) (time.Time, error) {
-	return a.requireCapability(ctx, tx, authz.OperationsCreate)
+	now, err := storepkg.DatabaseNow(ctx, tx)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if a.apply != nil {
+		if err := a.apply.Require(ctx, tx, authz.OperationsCreate, authz.FleetRead); errors.Is(err, codeownership.ErrForbidden) {
+			return time.Time{}, ErrForbidden
+		} else if err != nil {
+			return time.Time{}, err
+		}
+		return now, nil
+	}
+	if a.agent != nil {
+		if err := auth.RequireAgentGrant(ctx, tx, *a.agent, authz.OperationsCreate, true); errors.Is(err, auth.ErrSessionUnavailable) {
+			return time.Time{}, ErrForbidden
+		} else if err != nil {
+			return time.Time{}, err
+		}
+		return now, nil
+	}
+	if err := auth.RequireFleetSessionCapabilities(ctx, tx, a.user, a.session, now, false, authz.OperationsCreate); errors.Is(err, auth.ErrSessionUnavailable) {
+		return time.Time{}, ErrForbidden
+	} else if err != nil {
+		return time.Time{}, err
+	}
+	return now, nil
 }
 
 // requireSoftware checks the authority to decide what may run on a Mac: every
@@ -1006,16 +1032,43 @@ func (s *Service) SearchCatalogue(ctx context.Context, session auth.Session, sea
 	}
 	out := Catalogue{Admission: s.admission(ctx), Items: []Item{}, CuratedTitles: listed}
 	err = storepkg.WithTx(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-		if _, err := who.requireRead(ctx, tx); err != nil {
+		_, sc, err := who.resolveScope(ctx, tx, session, opCatalogueList, authz.FleetRead, auth.LockNone)
+		if err != nil {
 			return err
 		}
-		rows, err := tx.Query(ctx, `SELECT `+itemColumns+itemFrom+`
+		var rows pgx.Rows
+		if sc.restricted {
+			out.CuratedTitles = []titles.Title{}
+			rows, err = tx.Query(ctx, `WITH `+visibleEnrolmentsCTE("$3", "$4", "$5")+`
+SELECT `+itemColumns+itemFrom+` AND `+visibleRevisionSQL()+`
+ WHERE i.retired_at IS NULL
+   AND (
+     EXISTS (
+       SELECT 1 FROM public.mdm_package_catalogue_assignments a
+       JOIN visible_enrolments ve ON true
+       WHERE `+approvedAssignmentCoversSQL("ve.enrolment_id")+`
+     )
+     OR EXISTS (
+       SELECT 1 FROM public.mdm_self_service_offers o
+       JOIN visible_enrolments ve ON true
+       WHERE `+approvedOfferCoversSQL("ve.enrolment_id")+`
+     )
+   )
+   AND ($2::text = ''
+     OR strpos(lower(i.display_name), lower($2)) > 0
+     OR strpos(lower(i.installer_identifier), lower($2)) > 0
+     OR strpos(lower(i.target_bundle_identifier), lower($2)) > 0
+     OR strpos(i.id::text, lower($2)) > 0)
+ ORDER BY i.display_name, i.id LIMIT $1`, pageItems+1, search, sc.actor.Principal.UserID, sc.qualified, sc.tokenGroupsArg())
+		} else {
+			rows, err = tx.Query(ctx, `SELECT `+itemColumns+itemFrom+`
  WHERE $2::text = ''
     OR strpos(lower(i.display_name), lower($2)) > 0
     OR strpos(lower(i.installer_identifier), lower($2)) > 0
     OR strpos(lower(i.target_bundle_identifier), lower($2)) > 0
     OR strpos(i.id::text, lower($2)) > 0
  ORDER BY i.display_name, i.id LIMIT $1`, pageItems+1, search)
+		}
 		if err != nil {
 			return err
 		}
@@ -1051,10 +1104,27 @@ func (s *Service) ReadItem(ctx context.Context, session auth.Session, itemID uui
 	}
 	out := ItemDetail{Revisions: []Revision{}, Promotions: []Promotion{}}
 	err = storepkg.WithTx(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-		if _, err := who.requireRead(ctx, tx); err != nil {
+		_, sc, err := who.resolveScope(ctx, tx, session, opCatalogueItem, authz.FleetRead, auth.LockNone)
+		if err != nil {
 			return err
 		}
-		item, err := scanItem(tx.QueryRow(ctx, `SELECT `+itemColumns+itemFrom+` WHERE i.id = $1`, itemID))
+		if sc.restricted {
+			visible, err := itemVisibleToScope(ctx, tx, sc, itemID)
+			if err != nil {
+				return err
+			}
+			if !visible {
+				return ErrNotFound
+			}
+		}
+		var row pgx.Row
+		if sc.restricted {
+			row = tx.QueryRow(ctx, `WITH `+visibleEnrolmentsCTE("$2", "$3", "$4")+`
+SELECT `+itemColumns+itemFrom+` AND `+visibleRevisionSQL()+` WHERE i.id = $1`, itemID, sc.actor.Principal.UserID, sc.qualified, sc.tokenGroupsArg())
+		} else {
+			row = tx.QueryRow(ctx, `SELECT `+itemColumns+itemFrom+` WHERE i.id = $1`, itemID)
+		}
+		item, err := scanItem(row)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -1074,8 +1144,17 @@ func (s *Service) ReadItem(ctx context.Context, session auth.Session, itemID uui
 		if before != nil {
 			bound = *before
 		}
-		rows, err := tx.Query(ctx, `SELECT `+revisionColumns+` FROM mdm_package_catalogue_revisions r JOIN mdm_package_catalogue_items i ON i.id = r.item_id
+		var rows pgx.Rows
+		if sc.restricted {
+			rows, err = tx.Query(ctx, `WITH `+visibleEnrolmentsCTE("$4", "$5", "$6")+`
+SELECT `+revisionColumns+` FROM mdm_package_catalogue_revisions r JOIN mdm_package_catalogue_items i ON i.id = r.item_id
+ WHERE r.item_id = $1 AND r.revision_number < $2
+   AND `+visibleRevisionSQL()+`
+ ORDER BY r.revision_number DESC LIMIT $3`, itemID, bound, pageItems+1, sc.actor.Principal.UserID, sc.qualified, sc.tokenGroupsArg())
+		} else {
+			rows, err = tx.Query(ctx, `SELECT `+revisionColumns+` FROM mdm_package_catalogue_revisions r JOIN mdm_package_catalogue_items i ON i.id = r.item_id
  WHERE r.item_id = $1 AND r.revision_number < $2 ORDER BY r.revision_number DESC LIMIT $3`, itemID, bound, pageItems+1)
+		}
 		if err != nil {
 			return err
 		}
@@ -1089,6 +1168,47 @@ func (s *Service) ReadItem(ctx context.Context, session auth.Session, itemID uui
 			out.NextRevisionsBefore = &next
 		}
 		out.Revisions = append(out.Revisions, revisions...)
+		if sc.restricted {
+			visibleRevIDs := make(map[string]bool, len(out.Revisions))
+			for _, rev := range out.Revisions {
+				visibleRevIDs[rev.ID] = true
+			}
+			rows, err = tx.Query(ctx, `WITH `+visibleEnrolmentsCTE("$3", "$4", "$5")+`
+SELECT p.revision_id, p.previous_revision_id, p.promoted_at, p.promoted_by_user_id
+ FROM mdm_package_catalogue_promotions p
+ JOIN mdm_package_catalogue_items i ON i.id = p.item_id
+ JOIN mdm_package_catalogue_revisions r ON r.item_id = p.item_id AND r.id = p.revision_id
+  AND r.approved_at IS NOT NULL AND r.retired_at IS NULL
+ WHERE p.item_id = $1 AND `+visibleRevisionSQL()+`
+ ORDER BY p.promoted_at DESC, p.id DESC LIMIT $2`, itemID, pageItems+1, sc.actor.Principal.UserID, sc.qualified, sc.tokenGroupsArg())
+			if err != nil {
+				return err
+			}
+			promotions, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Promotion, error) {
+				var p Promotion
+				var revision, by uuid.UUID
+				var previous pgtype.UUID
+				if err := row.Scan(&revision, &previous, &p.PromotedAt, &by); err != nil {
+					return Promotion{}, err
+				}
+				p.RevisionID, p.PromotedByUserID = revision.String(), by.String()
+				if previous.Valid {
+					value := uuid.UUID(previous.Bytes).String()
+					if visibleRevIDs[value] {
+						p.PreviousRevisionID = &value
+					}
+				}
+				return p, nil
+			})
+			if err != nil {
+				return err
+			}
+			if len(promotions) > pageItems {
+				promotions, out.PromotionsTruncated = promotions[:pageItems], true
+			}
+			out.Promotions = append(out.Promotions, promotions...)
+			return nil
+		}
 		rows, err = tx.Query(ctx, `SELECT revision_id, previous_revision_id, promoted_at, promoted_by_user_id FROM mdm_package_catalogue_promotions
  WHERE item_id = $1 ORDER BY promoted_at DESC, id DESC LIMIT $2`, itemID, pageItems+1)
 		if err != nil {

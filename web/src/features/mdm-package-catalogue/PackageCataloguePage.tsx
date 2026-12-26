@@ -413,7 +413,10 @@ export function PackageCataloguePage({
   const { hasCapability, ownerAuthority, deviceGroupScoped, sessionIdentity } =
     useCapabilities()
   const canRead = hasCapability('fleet.read')
-  const canAssign = hasCapability('operations.create')
+  // Catalogue edits, new assignments, new offers and fleet reconciliation stay
+  // fleet-wide. Scoped Operators keep per-Mac retries and offered installs.
+  const canAssign = hasCapability('operations.create') && !deviceGroupScoped
+  const canRetry = hasCapability('operations.create')
   // Fleet-wide software.manage adds, approves or promotes catalogue packages.
   const canManage = hasCapability('software.manage') && !deviceGroupScoped
   const formId = useId()
@@ -648,7 +651,11 @@ export function PackageCataloguePage({
               <DataEmptyState
                 kind="no-data"
                 subject="catalogue items"
-                description="Add an item to host its signed package."
+                description={
+                  deviceGroupScoped
+                    ? 'No approved signed packages are assigned or offered to your permitted Macs.'
+                    : 'Add an item to host its signed package.'
+                }
               />
             ) : shown.length === 0 ? (
               <DataEmptyState
@@ -766,6 +773,8 @@ export function PackageCataloguePage({
           scriptLibrary={scriptLibrary}
           canPresent={canAssign && available}
           canAssign={canAssign}
+          canRetry={canRetry}
+          scoped={deviceGroupScoped}
           canSetCuratedPolicy={canAssign && ownerAuthority}
           notice={message}
           refreshes={refreshes}
@@ -802,6 +811,8 @@ function CatalogueItemPanel({
   scriptLibrary,
   canPresent,
   canAssign,
+  canRetry,
+  scoped,
   canSetCuratedPolicy,
   notice,
   refreshes,
@@ -824,6 +835,8 @@ function CatalogueItemPanel({
   readonly scriptLibrary?: ScriptLibrary
   readonly canPresent: boolean
   readonly canAssign: boolean
+  readonly canRetry: boolean
+  readonly scoped: boolean
   readonly canSetCuratedPolicy: boolean
   readonly notice: { readonly text: string; readonly failed: boolean } | null
   /** Rises each time the operator refreshes the page. */
@@ -1334,12 +1347,14 @@ function CatalogueItemPanel({
               header: 'Actions',
               render: (row: CatalogueRevision) => (
                 <>
-                  <Button
-                    variant="secondary"
-                    onClick={() => void download(row)}
-                  >
-                    Download revision {row.number}
-                  </Button>
+                  {!scoped && (
+                    <Button
+                      variant="secondary"
+                      onClick={() => void download(row)}
+                    >
+                      Download revision {row.number}
+                    </Button>
+                  )}
                   {canAssign && !itemRetired && row.retiredAt === null && (
                     <Button
                       variant="secondary"
@@ -1502,7 +1517,7 @@ function CatalogueItemPanel({
             ) : null}
           </section>
         ) : null}
-        {!itemRetired && (
+        {!itemRetired && !scoped && (
           <CuratedImportPolicySection
             api={api}
             itemId={itemId}
@@ -1520,20 +1535,22 @@ function CatalogueItemPanel({
             }}
           />
         )}
-        <ReleaseSourceSection
-          api={api}
-          itemId={itemId}
-          reviewed={curatedTitle !== undefined}
-          canChange={canManage && !itemRetired}
-          canStage={canAdmit}
-          busy={busy}
-          refreshToken={refreshes + releaseRefreshes}
-          checkToken={releaseCheck}
-          sessionIdentity={sessionIdentity}
-          onStage={() => void importAndReport(null)}
-          onSave={act}
-          acceptFailure={acceptCatalogueFailure}
-        />
+        {!scoped && (
+          <ReleaseSourceSection
+            api={api}
+            itemId={itemId}
+            reviewed={curatedTitle !== undefined}
+            canChange={canManage && !itemRetired}
+            canStage={canAdmit}
+            busy={busy}
+            refreshToken={refreshes + releaseRefreshes}
+            checkToken={releaseCheck}
+            sessionIdentity={sessionIdentity}
+            onStage={() => void importAndReport(null)}
+            onSave={act}
+            acceptFailure={acceptCatalogueFailure}
+          />
+        )}
         <CatalogueScriptsSection
           scripts={detail.value.scripts}
           route={item.deliveryRoute}
@@ -1573,6 +1590,8 @@ function CatalogueItemPanel({
           catalogueItems={catalogueItems}
           catalogueItemsComplete={catalogueItemsComplete}
           canAssign={canAssign}
+          canRetry={canRetry}
+          scoped={scoped}
           canReadScriptOutput={canReadScriptOutput}
           itemRetired={itemRetired}
           waitingForPromotion={item.activeRevision === null}
@@ -1595,15 +1614,17 @@ function CatalogueItemPanel({
             await load()
           }}
         />
-        <SelfServiceOffersSection
-          itemId={itemId}
-          itemName={item.displayName}
-          revisions={revisions}
-          canOffer={canAssign}
-          itemRetired={itemRetired}
-          waitingForPromotion={item.activeRevision === null}
-          refreshes={refreshes + historyRefreshes}
-        />
+        {!scoped && (
+          <SelfServiceOffersSection
+            itemId={itemId}
+            itemName={item.displayName}
+            revisions={revisions}
+            canOffer={canAssign}
+            itemRetired={itemRetired}
+            waitingForPromotion={item.activeRevision === null}
+            refreshes={refreshes + historyRefreshes}
+          />
+        )}
         {retirement !== null && canAssign && !itemRetired && (
           <ConfirmWithBlastRadius
             open

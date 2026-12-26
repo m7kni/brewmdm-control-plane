@@ -70,7 +70,11 @@ const macRequestText: Readonly<Record<MacRequestState, string>> = {
     'Stopped: the item, its scripts, the offer or the Mac changed first.',
   expired: 'The Mac did not answer in 7 days.',
   'credential-ended':
-    'Stopped: the agent credential that asked for this ended or lost its access first.',
+    'Stopped: the requester or agent credential that asked for this ended or lost its access first.',
+  'scope-ended':
+    'Stopped: the Mac left the requester’s permitted device scope before release.',
+  'offer-ended':
+    'Stopped: the offer or assignment for this Mac ended before release.',
 }
 
 /** How an install or uninstall that someone asked for on one Mac stands. */
