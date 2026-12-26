@@ -79,8 +79,11 @@ func TestServingMacAgentEnrolmentMode(t *testing.T) {
 				routes = *r
 			})
 			owner := console.signIn(oidcOnlySubject)
-			if tag, err := pool.Exec(ctx, `WITH fixture_reader AS (
-				INSERT INTO users (id,role,state,role_source) VALUES (gen_random_uuid(),'auditor','active','local') RETURNING id
+			if tag, err := pool.Exec(ctx, `WITH person AS (
+				INSERT INTO users(state) VALUES ('active') RETURNING id
+			), fixture_reader AS (
+				INSERT INTO access_assignments(user_id,role,role_source,limited)
+				SELECT id,'auditor','local',false FROM person RETURNING user_id AS id
 			) INSERT INTO oidc_identities (connection_id,issuer,subject,user_id,state)
 			SELECT c.id,c.issuer,$1,u.id,'active' FROM oidc_connections c CROSS JOIN fixture_reader u WHERE c.state='active'`, reader); err != nil || tag.RowsAffected() != 1 {
 				t.Fatal("assign the synthetic reader to the startup-bound provider")

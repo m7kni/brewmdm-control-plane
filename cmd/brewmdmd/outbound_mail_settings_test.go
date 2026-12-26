@@ -172,7 +172,7 @@ func TestOutboundMailSettingsRestartCutsOverActualNotificationDelivery(t *testin
 
 	pool := harness.ApplicationPool()
 	var user uuid.UUID
-	if err := pool.QueryRow(ctx, `SELECT id FROM users WHERE role='owner'`).Scan(&user); err != nil {
+	if err := pool.QueryRow(ctx, `SELECT user_id FROM access_assignments WHERE role='owner'`).Scan(&user); err != nil {
 		t.Fatal(err)
 	}
 	sink, subscription, revision := uuid.New(), uuid.New(), uuid.New()

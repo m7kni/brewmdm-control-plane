@@ -169,7 +169,7 @@ func TestMDMPushSigningEndpoint(t *testing.T) {
 	if status := console.call(admin, http.MethodGet, "/api/v1/session", "", &adminSession); status != http.StatusOK || adminSession.UserID == "" {
 		t.Fatalf("Admin fixture session = %d", status)
 	}
-	if tag, err := h.AdminPool().Exec(ctx, `UPDATE users SET role='admin',role_source='local' WHERE id=$1 AND role='auditor'`, adminSession.UserID); err != nil || tag.RowsAffected() != 1 {
+	if tag, err := h.AdminPool().Exec(ctx, `UPDATE access_assignments SET role='admin',role_source='local',current_role_event_id=NULL WHERE user_id=$1 AND role='auditor'`, adminSession.UserID); err != nil || tag.RowsAffected() != 1 {
 		t.Fatal("could not prepare the fixture's ordinary Admin")
 	}
 	console.confirmIdentityProvider(admin, adminSubject)

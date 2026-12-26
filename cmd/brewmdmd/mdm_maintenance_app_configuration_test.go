@@ -22,7 +22,7 @@ func TestMDMMaintenanceQueuesAppConfigurationForGroupJoinAndNewAuthentication(t 
 	user, group, enrolment, generation := uuid.New(), uuid.New(), uuid.New(), uuid.New()
 	const channel = "fixture-app-configuration-ipad"
 	const bundle = "com.example.app-config"
-	exec(`INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, user)
+	exec(insertFixtureAssignment, user, "owner")
 	if err := pgx.BeginFunc(ctx, h.MigrationPool(), func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `INSERT INTO device_groups(id,name,current_revision,created_by_user_id,created_at,updated_at)
 VALUES($1,'Fixture group',1,$2,clock_timestamp(),clock_timestamp())`, group, user); err != nil {

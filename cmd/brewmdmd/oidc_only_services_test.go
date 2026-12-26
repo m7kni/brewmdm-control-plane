@@ -498,7 +498,7 @@ SELECT pg_catalog.clock_timestamp() - make_interval(secs => $1::double precision
 		t.Fatal("reconstruction changed the saved schedule or recipient")
 	}
 	console.confirmIdentityProvider(owner, oidcOnlySubject)
-	if status := console.call(owner, http.MethodPatch, "/api/v1/access/users/"+minterID, `{"action":"disable"}`, nil); status != http.StatusNoContent {
+	if status := console.call(owner, http.MethodPost, "/api/v1/access/users/"+minterID+"/lifecycle", `{"action":"disable"}`, nil); status != http.StatusNoContent {
 		t.Fatalf("disable original minter: status %d, want 204", status)
 	}
 	readWithBearer("after minter disable", http.StatusUnauthorized)
@@ -563,7 +563,7 @@ func seedOrdinaryOIDCOwnerWithJIT(ctx context.Context, t *testing.T, harness *te
 		t.Fatal(err)
 	}
 	ownerID := uuid.New()
-	if _, err := pool.Exec(ctx, `INSERT INTO users (id, role, state) VALUES ($1, 'owner', 'active')`, ownerID); err != nil {
+	if _, err := pool.Exec(ctx, insertFixtureAssignment, ownerID, "owner"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO oidc_identities (connection_id, issuer, subject, user_id, state)

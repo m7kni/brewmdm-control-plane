@@ -238,8 +238,11 @@ func mountedHostRenewal(t *testing.T, lifetime time.Duration, savedDays int) {
 			t.Fatalf("shipped window scheduled an identity outside it: attempt=%t err=%v", attempted, err)
 		}
 		// The same Owner-saved setting the settings route stores.
-		if _, err := pool.Exec(ctx, `WITH actor AS (
- INSERT INTO users(id,role,state) VALUES(gen_random_uuid(),'owner','active') RETURNING id
+		if _, err := pool.Exec(ctx, `WITH person AS (
+ INSERT INTO users(state) VALUES('active') RETURNING id
+ ), actor AS (
+ INSERT INTO access_assignments(user_id,role,role_source,limited)
+ SELECT id,'owner','local',false FROM person RETURNING user_id AS id
  ) INSERT INTO runtime_settings(key,value,revision,updated_by_user_id,updated_by_session_id,updated_at)
  SELECT 'mdm.enrolment.identityRenewalDays',to_jsonb($1::integer),1,id,gen_random_uuid(),clock_timestamp() FROM actor`, savedDays); err != nil {
 			t.Fatal(err)

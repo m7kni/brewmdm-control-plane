@@ -62,7 +62,7 @@ func TestADEManualSyncCooldownAndActorAudit(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := h.MigrationPool().Exec(ctx, `UPDATE users SET role='owner' WHERE id=$1`, session.UserID); err != nil {
+		if _, err := h.MigrationPool().Exec(ctx, `UPDATE access_assignments SET role='owner',current_role_event_id=NULL WHERE user_id=$1`, session.UserID); err != nil {
 			t.Fatal(err)
 		}
 		return credentials, session.UserID
@@ -102,7 +102,7 @@ func TestADEManualSyncCooldownAndActorAudit(t *testing.T) {
 	}
 	agent, narrow := mint(apitoken.AgentOperations), mint(apitoken.FleetRead)
 	setIssuerRole := func(ctx context.Context, role string) error {
-		_, err := h.MigrationPool().Exec(ctx, `UPDATE users SET role=$1 WHERE id=$2`, role, issuer.UserID)
+		_, err := h.MigrationPool().Exec(ctx, `UPDATE access_assignments SET role=$1,current_role_event_id=NULL WHERE user_id=$2`, role, issuer.UserID)
 		return err
 	}
 	if _, err := h.MigrationPool().Exec(ctx, `UPDATE sessions SET fresh_at=clock_timestamp()-interval '30 minutes' WHERE id=$1`, issuer.ID); err != nil {

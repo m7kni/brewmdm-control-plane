@@ -125,7 +125,7 @@ func TestSignedADEQualifiedReturnPoll(t *testing.T) {
 					f.seedUserTokenIdentity(ctx, t, unrelated, "")
 					other = unrelated.Raw
 				}
-				exec(`INSERT INTO users(id,role,state) VALUES($1,'owner','active')`, actor)
+				exec(insertFixtureAssignment, actor, "owner")
 				exec(`INSERT INTO mdm_profiles(id,profile_identifier,profile_uuid,raw_profile,raw_sha256,payload_types,source) VALUES($1,'example.test.return',$1,$2,sha256($2),ARRAY['com.apple.wifi.managed'],'raw_upload')`, wifiID, wifi)
 				exec(`INSERT INTO mdm_rts_successor_handoffs(id,command_id,mode,predecessor_enrolment_id,device_channel_id,
  predecessor_authentication_generation,predecessor_certificate_sha256,predecessor_ade_challenge_sha256,wifi_profile_id,wifi_profile_sha256,

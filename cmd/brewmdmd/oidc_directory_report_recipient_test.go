@@ -69,7 +69,7 @@ func TestDirectoryEmailRecipientSavedScheduleDispatches(t *testing.T) {
 	var directoryUser uuid.UUID
 	for _, subject := range []string{verifiedSubject, directorySubject, falseSubject, noAddressSubject} {
 		id := uuid.New()
-		if _, err := pool.Exec(ctx, `INSERT INTO users (id, role, state) VALUES ($1, 'operator', 'active')`, id); err != nil {
+		if _, err := pool.Exec(ctx, insertFixtureAssignment, id, "operator"); err != nil {
 			t.Fatal(err)
 		}
 		tag, err := pool.Exec(ctx, `INSERT INTO oidc_identities (connection_id, issuer, subject, user_id, state)

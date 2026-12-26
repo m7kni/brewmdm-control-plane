@@ -746,7 +746,7 @@ func TestRecoveryStartsFromAPopulatedDumpAndRefusesWrongKeys(t *testing.T) {
 		stop()
 	})
 	var role string
-	if err := restored.ApplicationPool().QueryRow(t.Context(), `SELECT role FROM public.users WHERE id = $1`, owner).Scan(&role); err != nil || role != "owner" {
+	if err := restored.ApplicationPool().QueryRow(t.Context(), `SELECT role FROM public.access_assignments WHERE user_id = $1`, owner).Scan(&role); err != nil || role != "owner" {
 		t.Fatalf("restored owner not readable after startup: %v", err)
 	}
 	if err := run(t.Context(), []string{"oidc-config", "preflight"}, io.Discard); err != nil {

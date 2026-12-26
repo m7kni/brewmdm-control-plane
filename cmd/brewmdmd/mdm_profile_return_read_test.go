@@ -118,12 +118,12 @@ func TestMountedProfileReturnChoices(t *testing.T) {
 			if scenario.ade && !choicesMatch(a.ADE) || !scenario.ade && a.ADE != nil {
 				t.Fatal("ADE choices did not follow independent qualification")
 			}
-			exec(`UPDATE users SET role='admin' WHERE id=$1`, owner.UserID)
+			exec(`UPDATE access_assignments SET role='admin',current_role_event_id=NULL WHERE user_id=$1`, owner.UserID)
 			a = read(true)
 			if a.Profile != nil || a.On != scenario.ade || scenario.ade && !choicesMatch(a.ADE) || !scenario.ade && !strings.Contains(a.Reason, "profile issuance permission") {
 				t.Fatal("destructive authority alone offered profile choices or lost the eligible ADE choice")
 			}
-			exec(`UPDATE users SET role='auditor' WHERE id=$1`, owner.UserID)
+			exec(`UPDATE access_assignments SET role='auditor',current_role_event_id=NULL WHERE user_id=$1`, owner.UserID)
 			refused := func(reason string) {
 				t.Helper()
 				if a := read(true); a.On || a.ADE != nil || a.Profile != nil || !strings.Contains(a.Reason, reason) {
@@ -131,7 +131,7 @@ func TestMountedProfileReturnChoices(t *testing.T) {
 				}
 			}
 			refused("erase permission")
-			exec(`UPDATE users SET role='owner' WHERE id=$1`, owner.UserID)
+			exec(`UPDATE access_assignments SET role='owner',current_role_event_id=NULL WHERE user_id=$1`, owner.UserID)
 			if scenario.ade {
 				exec(`UPDATE mdm_ade_profiles SET retired_at=clock_timestamp(),retired_by=$1 WHERE server_id='server' AND profile_uuid='profile'`, owner.UserID)
 				if a := read(true); !a.On || a.ADE != nil || !choicesMatch(a.Profile) {
