@@ -39,7 +39,7 @@ jobs:
           cache: false
       - name: Install just
         if: ${{ runner.environment == 'github-hosted' }}
-        uses: rknightion/.github/.github/actions/setup-just@296391240ac63a6a9b2d9a1682ff0fe0d96e04f6 # v1.65.0
+        uses: rknightion/.github/.github/actions/setup-just@257cc4ef4873e83d71b3f6b764a94ced14d95bc9 # v1.65.1
       - name: Build the list from the signed feeds
         run: just availability-index-refresh </dev/null
       - name: Hand over the list
@@ -76,7 +76,7 @@ jobs:
           path: ${{ runner.temp }}/list
       - name: Mint a scoped pull request token
         id: token
-        uses: rknightion/.github/.github/actions/broker-token@296391240ac63a6a9b2d9a1682ff0fe0d96e04f6 # v1.65.0
+        uses: rknightion/.github/.github/actions/broker-token@257cc4ef4873e83d71b3f6b764a94ced14d95bc9 # v1.65.1
         with:
           permission-set: availability-index-brewmdm-control-plane
           join-tailnet: ${{ runner.environment == 'github-hosted' }}
