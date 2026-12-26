@@ -117,14 +117,16 @@ export function diagnosticsSaveBlastRadius(
 export function DiagnosticsLevelPage() {
   const api = useMemo(() => createOwnerApiClient(), [])
   const { hasCapability, deviceGroupScoped } = useCapabilities()
-  const mayManage = hasCapability('diagnostics.manage') && !deviceGroupScoped
+  const mayManageScoped = hasCapability('diagnostics.manage')
+  const mayManageFleet = mayManageScoped && !deviceGroupScoped
   const mayRead = hasCapability('endpoint.update.read')
+  const mayReadFleet = mayRead && !deviceGroupScoped
   const [fleet, setFleet] = useState<DiagnosticsConfiguration | null>(null)
   const [overrides, setOverrides] =
     useState<DiagnosticsOverridePage>(emptyOverrides)
   const [hasLoadedAdditionalOverrides, setHasLoadedAdditionalOverrides] =
     useState(false)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(mayReadFleet)
   const [params, setParams] = useSearchParams()
   const query = params.get('overrideSearch') ?? ''
   const [queryDraft, writeQuery] = useAddressDraft(query)
@@ -153,7 +155,11 @@ export function DiagnosticsLevelPage() {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [failure, setFailure] = useState<ConsoleAPIError | null>(null)
-  const [scope, setScope] = useState<Scope>('fleet')
+  const [scope, setScope] = useState<Scope>(() =>
+    mayManageFleet ? 'fleet' : 'group',
+  )
+  const effectiveScope: Scope =
+    !mayManageFleet && scope === 'fleet' ? 'group' : scope
   const [target, setTarget] = useState<DiagnosticsTarget>({ id: '' })
   const [levels, setLevels] = useState<DiagnosticsLevels>(initialLevels)
   const [pending, setPending] = useState<PendingSave | null>(null)
@@ -204,13 +210,17 @@ export function DiagnosticsLevelPage() {
   }, [api])
 
   useEffect(() => {
-    if (!mayRead) return
+    if (!mayReadFleet) {
+      setLoading(false)
+      return
+    }
     const frame = window.requestAnimationFrame(() => void load())
     return () => window.cancelAnimationFrame(frame)
-  }, [load, mayRead])
+  }, [load, mayReadFleet])
 
   function refreshDiagnostics() {
     recheckScope()
+    if (!mayReadFleet) return Promise.resolve(true)
     return load()
   }
 
@@ -260,18 +270,24 @@ export function DiagnosticsLevelPage() {
     }
     const id = target.id.trim()
     if (
-      scope !== 'fleet' &&
+      effectiveScope !== 'fleet' &&
       !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
         id,
       )
     ) {
-      setDialogError(`Choose a ${scope} or enter a canonical ID.`)
+      setDialogError(`Choose a ${effectiveScope} or enter a canonical ID.`)
       return
     }
     setMessage('')
     setDialogError('')
     setFormOpen(false)
-    setPending({ scope, id, name: target.name ?? id, levels, duration })
+    setPending({
+      scope: effectiveScope,
+      id,
+      name: target.name ?? id,
+      levels,
+      duration,
+    })
   }
 
   async function save(request: PendingSave) {
@@ -338,7 +354,7 @@ export function DiagnosticsLevelPage() {
       description="Raised levels expire automatically."
       about="Device overrides take precedence over group settings, then the fleet default. Overlapping groups use the least verbose level for each component."
       filters={
-        mayRead ? (
+        mayReadFleet ? (
           <FilterBar label="Diagnostics override filters">
             <Field
               id="diagnostics-override-search"
@@ -392,10 +408,10 @@ export function DiagnosticsLevelPage() {
             >
               Refresh diagnostics
             </Button>
-            {mayManage ? (
+            {mayManageScoped ? (
               <Button
                 icon="plus"
-                disabled={loading || busy || fleet === null}
+                disabled={busy || (mayReadFleet && (loading || fleet === null))}
                 onClick={() => setFormOpen(true)}
               >
                 Set diagnostics levels
@@ -406,7 +422,7 @@ export function DiagnosticsLevelPage() {
       }
     >
       {!mayRead ? <PermissionState capability="endpoint.update.read" /> : null}
-      {mayRead && failure !== null ? (
+      {mayReadFleet && failure !== null ? (
         <DataErrorState
           subject="diagnostics levels"
           failure={failure}
@@ -424,46 +440,57 @@ export function DiagnosticsLevelPage() {
       ) : null}
       {mayRead ? (
         <>
-          <DiagnosticsOverridesTable
-            overrides={overrides}
-            ready={fleet !== null}
-            loading={loading}
-            editable={mayManage}
-            search={query}
-            scopeFilter={scopeFilter}
-            sort={sort}
-            onSortChange={(next) =>
-              updateListParams({
-                overrideSort: next.key,
-                overrideDirection:
-                  next.direction === 'descending' ? 'desc' : '',
-              })
-            }
-            onEdit={edit}
-          />
-          {overrides.nextGroupCursor || overrides.nextDeviceCursor ? (
+          {mayReadFleet ? (
             <>
-              <p>
-                More active{' '}
-                {overrides.nextGroupCursor && overrides.nextDeviceCursor
-                  ? 'group and device'
-                  : overrides.nextGroupCursor
-                    ? 'group'
-                    : 'device'}{' '}
-                overrides are available. Search only checks loaded overrides.
-              </p>
-              <Button
-                variant="secondary"
-                disabled={busy || loading}
-                onClick={() => void loadMore()}
-              >
-                Load more overrides
-              </Button>
+              <DiagnosticsOverridesTable
+                overrides={overrides}
+                ready={fleet !== null}
+                loading={loading}
+                editable={mayManageScoped}
+                search={query}
+                scopeFilter={scopeFilter}
+                sort={sort}
+                onSortChange={(next) =>
+                  updateListParams({
+                    overrideSort: next.key,
+                    overrideDirection:
+                      next.direction === 'descending' ? 'desc' : '',
+                  })
+                }
+                onEdit={edit}
+              />
+              {overrides.nextGroupCursor || overrides.nextDeviceCursor ? (
+                <>
+                  <p>
+                    More active{' '}
+                    {overrides.nextGroupCursor && overrides.nextDeviceCursor
+                      ? 'group and device'
+                      : overrides.nextGroupCursor
+                        ? 'group'
+                        : 'device'}{' '}
+                    overrides are available. Search only checks loaded
+                    overrides.
+                  </p>
+                  <Button
+                    variant="secondary"
+                    disabled={busy || loading}
+                    onClick={() => void loadMore()}
+                  >
+                    Load more overrides
+                  </Button>
+                </>
+              ) : null}
             </>
           ) : null}
           <Panel>
             <h2>Fleet default</h2>
-            {fleet !== null ? (
+            {!mayReadFleet ? (
+              <p>
+                Fleet default diagnostics levels require fleet-wide access. You
+                can inspect and set overrides for your assigned groups and
+                devices below.
+              </p>
+            ) : fleet !== null ? (
               <FactList
                 label="Fleet default diagnostics levels"
                 items={[
@@ -508,7 +535,7 @@ export function DiagnosticsLevelPage() {
             readRevision={scopedReadRevision}
             onRecheck={recheckScope}
           />
-          {mayManage && mayRead ? (
+          {mayManageScoped && mayRead ? (
             <CreateDialog
               dirty={false}
               open={formOpen}
@@ -516,7 +543,9 @@ export function DiagnosticsLevelPage() {
               description="Choose the minimum level needed for an investigation. Every raised level needs an expiry of at most 24 hours. Setting a level starts collection, so you confirm before it is sent."
               submitLabel="Review and set"
               busy={busy}
-              submitDisabled={loading || fleet === null}
+              submitDisabled={
+                effectiveScope === 'fleet' && (loading || fleet === null)
+              }
               error={dialogError === '' ? undefined : dialogError}
               onClose={() => {
                 setFormOpen(false)
@@ -527,7 +556,7 @@ export function DiagnosticsLevelPage() {
               <Field id="diagnostics-page-scope" label="Apply to">
                 <NativeSelect
                   id="diagnostics-page-scope"
-                  value={scope}
+                  value={effectiveScope}
                   disabled={busy}
                   onChange={(event) => {
                     // A new scope starts a new draft. Never carry an edited
@@ -541,18 +570,18 @@ export function DiagnosticsLevelPage() {
                     setMessage('')
                   }}
                 >
-                  <option value="fleet">Fleet</option>
+                  {mayManageFleet ? <option value="fleet">Fleet</option> : null}
                   <option value="group">Group</option>
                   <option value="device">Device</option>
                 </NativeSelect>
               </Field>
-              {scope !== 'fleet' && formOpen ? (
+              {effectiveScope !== 'fleet' && formOpen ? (
                 <DiagnosticsTargetPicker
-                  key={scope}
+                  key={effectiveScope}
                   api={api}
-                  scope={scope}
+                  scope={effectiveScope}
                   id="diagnostics-page-target"
-                  label={scope === 'group' ? 'Group' : 'Device'}
+                  label={effectiveScope === 'group' ? 'Group' : 'Device'}
                   target={target}
                   onChange={(next) => {
                     setEdited(true)

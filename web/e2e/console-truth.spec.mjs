@@ -524,15 +524,15 @@ test('custom role editor shows the six delegated capabilities and the software.m
   await expect(dialog).toContainText(
     'Includes adding or changing Homebrew taps. Only Owners and Admins can import profiles, manage reusable data files or save declarations that deliver code.',
   )
-  for (const key of [
-    'scripts.run',
-    'scripts.manage',
-    'software.manage',
-    'device-secrets.reveal',
-    'device.commands.cancel',
-    'diagnostics.manage',
+  for (const label of [
+    'Run scripts',
+    'Manage scripts',
+    'Manage software',
+    'Device secrets: Reveal',
+    'Cancel device commands',
+    'Manage diagnostics',
   ]) {
-    await expect(dialog).toContainText(key)
+    await expect(dialog).toContainText(label)
   }
 })
 
@@ -574,4 +574,47 @@ test('custom software manager sees package catalogue controls but not reserved p
   await expect(
     page.getByRole('button', { name: 'Import profile' }),
   ).toHaveCount(0)
+})
+
+test('group-limited diagnostics manager can set group and device overrides without fleet defaults', async ({
+  page,
+}) => {
+  await page.route('**/api/v1/session', (route) =>
+    route.fulfill({
+      headers: {
+        'Set-Cookie':
+          '__Host-brewmdm-csrf=synthetic; Path=/; Secure; SameSite=Strict',
+      },
+      json: {
+        authenticated: true,
+        userId: '33333333-3333-4333-8333-333333333340',
+        displayName: 'Scoped diagnostics manager',
+        role: 'custom',
+        ownerAuthority: false,
+        deviceGroupScoped: true,
+        scope: 'general',
+        capabilities: [
+          'fleet.read',
+          'endpoint.update.read',
+          'diagnostics.manage',
+        ],
+        idleExpiresAt: '2099-12-10T12:00:00Z',
+        absoluteExpiresAt: '2099-12-10T12:00:00Z',
+      },
+    }),
+  )
+  await page.goto('/settings/diagnostics')
+  await expect(page).toHaveURL(/\/settings\/diagnostics$/u)
+  await expect(
+    page.getByText(
+      'Fleet default diagnostics levels require fleet-wide access.',
+    ),
+  ).toBeVisible()
+  await page.getByRole('button', { name: 'Set diagnostics levels' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Set diagnostics levels' })
+  await expect(dialog).toBeVisible()
+  const scopeSelect = dialog.getByLabel('Apply to')
+  await expect(scopeSelect.locator('option[value="fleet"]')).toHaveCount(0)
+  await expect(scopeSelect.locator('option[value="group"]')).toHaveCount(1)
+  await expect(scopeSelect.locator('option[value="device"]')).toHaveCount(1)
 })

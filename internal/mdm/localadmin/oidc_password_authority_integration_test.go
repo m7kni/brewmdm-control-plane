@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -276,7 +277,7 @@ func TestCustomRoleLocalAdminRevealRespectsGroupScopeAndFreshness(t *testing.T) 
 	if w := post(path+"/reveal", revealBody, ""); w.Code != http.StatusNotFound && w.Code != http.StatusForbidden {
 		t.Fatalf("out-of-scope custom HTTP reveal = HTTP %d, want 404 or 403", w.Code)
 	}
-	if _, err := x.service.Reveal(t.Context(), actor, enrolment, credential, "device_recovery"); err != localadmin.ErrForbidden {
+	if _, err := x.service.Reveal(t.Context(), actor, enrolment, credential, "device_recovery"); !errors.Is(err, localadmin.ErrForbidden) {
 		t.Fatalf("out-of-scope direct Reveal = %v, want forbidden", err)
 	}
 }

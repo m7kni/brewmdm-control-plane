@@ -145,18 +145,6 @@ func (s *softwareRoles) send(who softwareCaller, request softwareRequest) *httpt
 	return s.kit.serve(r)
 }
 
-// refused requires 403 and no effect for the roles without the authority.
-func (s *softwareRoles) refused(name string, request softwareRequest) {
-	s.t.Helper()
-	before := s.kit.snapshot(softwareTables...)
-	for _, who := range []softwareCaller{s.operator, s.auditor} {
-		if w := s.send(who, request); w.Code != http.StatusForbidden {
-			s.t.Errorf("%s: %s got %d %s, want 403", name, who.name, w.Code, w.Body)
-		}
-	}
-	s.kit.unchanged(before)
-}
-
 // allowed requires the status and one audit event naming who as its actor.
 func (s *softwareRoles) allowed(name string, who softwareCaller, request softwareRequest, want int, event string) *httptest.ResponseRecorder {
 	s.t.Helper()
