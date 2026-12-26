@@ -245,7 +245,7 @@ test(
     await expect(action.locator('option:checked')).toHaveText(
       'Create a new group',
     )
-    await expect(fact).toBeDisabled()
+    await expect(fact).toBeHidden()
     await action.selectOption({ label: `Revise ${group.name}` })
     await expect(action).toHaveValue(group.id)
     await expect(
@@ -311,8 +311,7 @@ test(
     await expect(
       drawer.getByRole('textbox', { name: 'Group name' }),
     ).toHaveValue('')
-    await expect(choice('Rule kind')).toHaveValue('predicate')
-    await expect(fact).toBeDisabled()
+    await expect(fact).toBeHidden()
 
     const groupName = drawer.getByRole('textbox', { name: 'Group name' })
     const description = drawer.getByRole('textbox', { name: 'Description' })
@@ -323,6 +322,7 @@ test(
     await groupName.fill(createdGroup.name)
     await description.fill(createdGroup.description)
     await choice('Group kind').selectOption({ label: 'Rule-based' })
+    await expect(choice('Rule kind')).toHaveValue('predicate')
     await expect(submit).toBeDisabled()
     await fact.selectOption({ label: 'Assigned user’s directory group' })
     await directory.selectOption({ label: 'Lab staff' })

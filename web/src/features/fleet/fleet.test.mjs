@@ -2077,7 +2077,10 @@ test('unavailable rule options remain visible through selection and creation wit
         if (readFailure) throw ConsoleAPIError.fromHTTPStatus(503)
         return compositeRule
       },
-      create: async () => result,
+      create: async () => {
+        writes++
+        return result
+      },
       appRemovals: async () => ({ apps: [], atLeast: false }),
       setRule: async () => {
         writes++
@@ -2123,7 +2126,17 @@ test('unavailable rule options remain visible through selection and creation wit
   ).props.onClick()
   tree = harness.render(props)
   await settle()
+  field('device-group-kind').props.onChange({ target: { value: 'dynamic' } })
+  field('device-group-name').props.onChange({ target: { value: 'Cohort' } })
+  tree = harness.render(props)
   assertUnavailable()
+  const submit = () =>
+    findElement(tree, (node) => node.type === 'form').props.onSubmit({
+      preventDefault() {},
+    })
+  submit()
+  await settle()
+  assert.equal(writes, 0)
   field('device-group-editing').props.onChange({ target: { value: groupId } })
   await settle()
   assertUnavailable()
@@ -2145,28 +2158,23 @@ test('unavailable rule options remain visible through selection and creation wit
   )
   field('device-group-editing').props.onChange({ target: { value: '' } })
   await settle()
-  assertUnavailable()
   field('device-group-name').props.onChange({ target: { value: 'Cohort' } })
   tree = harness.render(props)
-  findElement(tree, (node) => node.type === 'form').props.onSubmit({
-    preventDefault() {},
-  })
+  submit()
   await settle()
   assertUnavailable()
-  assert.match(
-    renderRoutedMarkup(tree),
-    /Group created\. Define and save its dynamic rule/,
-  )
-  assert.equal(writes, 0)
+  assert.match(renderRoutedMarkup(tree), /Saved group revision/)
+  assert.equal(writes, 1)
 })
 
-test('group creation proceeds to the complete rule editor, evaluates server membership and refuses failed inspection', async () => {
+test('group creation previews the draft, evaluates server membership and refuses failed inspection', async () => {
   const groupId = '22222222-2222-4222-8222-222222222222'
   const endpointId = '11111111-1111-4111-8111-111111111111'
   const dateFact = 'custom_attribute.33333333-3333-4333-8333-333333333333'
   let savedRule = null
   let readFailure = null
   let saveFailure = false
+  let evaluations = 0
   const revision = {
     groupId,
     revision: 1,
@@ -2230,15 +2238,18 @@ test('group creation proceeds to the complete rule editor, evaluates server memb
         unknownReasons: { missingOrInvalid: 2, stale: 1, unsupported: 0 },
       }
     },
-    evaluateRule: async () => ({
-      revision: {
-        ...revision,
-        revision: 2,
-        endpointIds: [endpointId],
-        mdmMembers: [],
-      },
-      changed: true,
-    }),
+    evaluateRule: async () => {
+      evaluations++
+      return {
+        revision: {
+          ...revision,
+          revision: 2,
+          endpointIds: [endpointId],
+          mdmMembers: [],
+        },
+        changed: true,
+      }
+    },
   }
   const props = {
     canManage: true,
@@ -2263,14 +2274,9 @@ test('group creation proceeds to the complete rule editor, evaluates server memb
   button('New group').props.onClick()
   await settle()
   field('device-group-name').props.onChange({ target: { value: 'Cohort' } })
+  field('device-group-kind').props.onChange({ target: { value: 'dynamic' } })
   tree = harness.render(props)
-  findElement(tree, (node) => node.type === 'form').props.onSubmit({
-    preventDefault() {},
-  })
-  await settle()
-  assert.deepEqual(writes, [{ name: 'Cohort', endpointIds: [] }])
-  assert.equal(field('device-group-editing').props.value, groupId)
-  let editor = findElement(tree, (node) => node.type === DynamicRuleEditor)
+  const editor = findElement(tree, (node) => node.type === DynamicRuleEditor)
   assert.equal(editor.props.disabled, false)
   editor.props.onChange(compositeRule)
   tree = harness.render(props)
@@ -2300,7 +2306,7 @@ test('group creation proceeds to the complete rule editor, evaluates server memb
     /Enter a date and time with a time zone/,
   )
   assert.doesNotMatch(renderRoutedMarkup(tree), /3 devices unknown/)
-  assert.equal(button('Save dynamic rule').props.disabled, false)
+  assert.equal(button('Create group').props.disabled, false)
   const validDate = await previewDate(
     'greater_than',
     '2026-01-01T8:15:00,5+01:00',
@@ -2316,11 +2322,25 @@ test('group creation proceeds to the complete rule editor, evaluates server memb
     compositeRule,
   )
   tree = harness.render(props)
-  assert.equal(button('Save dynamic rule').props.disabled, false)
-  button('Save dynamic rule').props.onClick()
+  assert.deepEqual(writes, [])
+  assert.equal(button('Create group').props.disabled, false)
+  findElement(tree, (node) => node.type === 'form').props.onSubmit({
+    preventDefault() {},
+  })
   await settle()
+  assert.deepEqual(writes, [{ name: 'Cohort', endpointIds: [] }])
+  assert.equal(field('device-group-editing').props.value, groupId)
   assert.deepEqual(savedRule, compositeRule)
+  assert.equal(evaluations, 1)
+  assert.match(
+    renderRoutedMarkup(tree),
+    /Published membership revision 2\. Matched 1 device\./,
+  )
   saveFailure = true
+  findElement(tree, (node) => node.type === DynamicRuleEditor).props.onChange(
+    presence,
+  )
+  tree = harness.render(props)
   button('Save dynamic rule').props.onClick()
   await settle()
   assert.match(
@@ -2337,16 +2357,11 @@ test('group creation proceeds to the complete rule editor, evaluates server memb
     false,
   )
   assert.deepEqual(savedRule, compositeRule)
-  button('Evaluate membership').props.onClick()
-  await settle()
+  assert.equal(evaluations, 1, 'a failed save must not evaluate the old rule')
   assert.deepEqual(
     findElement(tree, (node) => node.props?.id === 'device-group-endpoints')
       .props.selectedIdentifiers,
     [endpointId],
-  )
-  assert.match(
-    renderRoutedMarkup(tree),
-    /Published membership revision 2\. Matched 1 device\./,
   )
   field('device-group-editing').props.onChange({ target: { value: groupId } })
   await settle()
