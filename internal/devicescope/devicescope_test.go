@@ -17,8 +17,8 @@ func params(values map[string]string) func(string) string {
 	return func(name string) string { return values[name] }
 }
 
-// A scoped person reaches only device routes for devices in scope and the
-// two device lists; every other governed route is fleet-wide and refused.
+// Scoped readers can reach authorised targets and filtered collections,
+// but cannot reach fleet-wide routes.
 func TestScopedPersonReachesOnlyInScopeDevicesAndTheDeviceLists(t *testing.T) {
 	id := uuid.MustParse(device)
 	for _, test := range []struct {
@@ -38,6 +38,22 @@ func TestScopedPersonReachesOnlyInScopeDevicesAndTheDeviceLists(t *testing.T) {
 		{"device list is narrowed", Route{Key: "GET /api/v1/devices", Governed: true}, false, Narrow},
 		{"enrolment list is narrowed", Route{Key: "GET /api/v1/mdm/enrolments", Governed: true}, false, Narrow},
 		{"group selector list is narrowed", Route{Key: "GET /api/v1/device-groups", Governed: true}, false, Narrow},
+		{"conformance list is narrowed", Route{Key: "GET /api/v1/conformance", Governed: true}, false, Narrow},
+		{"export list is narrowed", Route{Key: "GET /api/v1/exports", Governed: true}, false, Narrow},
+		{"export create is narrowed", Route{Key: "POST /api/v1/exports", Governed: true}, false, Narrow},
+		{"export download is narrowed", Route{Key: "GET /api/v1/exports/{exportID}/{format}", Governed: true, Param: params(map[string]string{"exportID": device, "format": "json"})}, false, Narrow},
+		{"report metadata is narrowed", Route{Key: "GET /api/v1/reports", Governed: true}, false, Narrow},
+		{"filterable report is narrowed", Route{Key: "GET /api/v1/reports/{type}", Governed: true, Param: params(map[string]string{"type": "compliance-posture"})}, false, Narrow},
+		{"patch-compliance report stays fleet-wide", Route{Key: "GET /api/v1/reports/{type}", Governed: true, Param: params(map[string]string{"type": "patch-compliance"})}, true, Refuse},
+		{"vulnerabilities overview is narrowed", Route{Key: "GET /api/v1/vulnerabilities", Governed: true}, false, Narrow},
+		{"vulnerabilities changes is narrowed", Route{Key: "GET /api/v1/vulnerabilities/changes", Governed: true}, false, Narrow},
+		{"vulnerabilities packages is narrowed", Route{Key: "GET /api/v1/vulnerabilities/packages", Governed: true}, false, Narrow},
+		{"vulnerabilities trend stays fleet-wide", Route{Key: "GET /api/v1/vulnerabilities/trend", Governed: true}, true, Refuse},
+		{"report schedules stay fleet-wide", Route{Key: "GET /api/v1/report-schedules", Governed: true}, true, Refuse},
+		{"report recipients stay fleet-wide", Route{Key: "GET /api/v1/report-recipients", Governed: true}, true, Refuse},
+		{"audit timeline stays fleet-wide", Route{Key: "GET /api/v1/audit-events/timeline", Governed: true}, true, Refuse},
+		{"audit exports stay fleet-wide", Route{Key: "GET /api/v1/audit-events/exports", Governed: true}, true, Refuse},
+		{"oidc connection stays fleet-wide", Route{Key: "GET /api/v1/oidc/connection", Governed: true}, true, Refuse},
 		{"fleet-wide read is refused", Route{Key: "GET /api/v1/policy", Governed: true}, true, Refuse},
 		{"unfiltered custom attributes collection is refused", Route{Key: "GET /api/v1/custom-attributes", Governed: true}, true, Refuse},
 		{"custom attributes with unrelated query is refused", Route{Key: "GET /api/v1/custom-attributes", Governed: true, RawQuery: "other=" + device}, true, Refuse},

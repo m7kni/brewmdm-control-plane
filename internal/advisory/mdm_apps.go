@@ -57,15 +57,23 @@ type AppAssessment struct {
 	ObservedAt       time.Time `json:"observedAt"`
 }
 
-func readAppAssessments(ctx context.Context, tx pgx.Tx, refreshID uuid.UUID, limit int64) (*AppAssessmentPage, error) {
-	rows, err := tx.Query(ctx, `SELECT a.device_id::text,i.bundle,i.platform,a.assessment_state,
+func readAppAssessments(ctx context.Context, tx pgx.Tx, refreshID uuid.UUID, limit int64, scope advisoryScope) (*AppAssessmentPage, error) {
+	scopeCTE := ""
+	scopeFilter := ""
+	args := []any{refreshID, limit}
+	if scope.restricted {
+		scopeCTE = scope.cte("$3", "$4")
+		scopeFilter = ` AND ` + scope.enrolmentIDPredicate("a.device_id")
+		args = append(args, scope.userID, scope.qualified)
+	}
+	rows, err := tx.Query(ctx, scopeCTE+`SELECT a.device_id::text,i.bundle,i.platform,a.assessment_state,
 		NULLIF(i.version,''),f.advisory_id,f.fixed_version,f.severity,i.observed_at
 		FROM advisory_package_assessments a
 		JOIN advisory_current_mdm_apps i ON (i.enrolment_id,i.command_id,i.bundle_key,i.version_key)=(a.device_id,a.observation_id,a.token,a.installed_version)
 		LEFT JOIN advisory_findings f USING(refresh_id,device_id,observation_id,kind,tap_key,token,installed_version)
-		WHERE a.refresh_id=$1 AND a.kind='mdm-app'
+		WHERE a.refresh_id=$1 AND a.kind='mdm-app'`+scopeFilter+`
 		ORDER BY CASE WHEN f.advisory_id IS NOT NULL THEN 0 WHEN a.assessment_state='zero-findings' THEN 2 ELSE 1 END,
-		 CASE WHEN upper(f.severity)='CRITICAL' THEN 0 ELSE 1 END, a.token,a.device_id,a.installed_version,f.advisory_id LIMIT $2`, refreshID, limit)
+		 CASE WHEN upper(f.severity)='CRITICAL' THEN 0 ELSE 1 END, a.token,a.device_id,a.installed_version,f.advisory_id LIMIT $2`, args...)
 	if err != nil {
 		return nil, ErrUnavailable
 	}

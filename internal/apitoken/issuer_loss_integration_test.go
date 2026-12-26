@@ -553,6 +553,10 @@ func TestAdminAgentCredentialIssuanceLimitsAndOptIns(t *testing.T) {
 		t.Fatalf("group-limited Admin List = %v, want ErrForbidden", err)
 	}
 	limCtx, limSession, _ := admitAgentSession(ctx, t, service, limitedAgent.Secret, "GET /api/v1/devices/{deviceId}", authz.FleetRead)
+	// Reports now support narrowed reads. Package detail still needs the
+	// same fleet.read grant with fleet-wide coverage.
+	const fleetRoute = "GET /api/v1/inventory/homebrew/package-rollups/detail"
+	fleetCtx, fleetSession, _ := admitAgentSession(ctx, t, service, limitedAgent.Secret, fleetRoute, authz.FleetRead)
 	if err := storepkg.WithTx(ctx, c.pool, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
 		inScopeCtx := auth.WithOperation(limCtx, auth.OperationFor("GET /api/v1/devices/{deviceId}", authz.FleetRead), devicescope.Target{Kind: devicescope.TargetEndpoint, ID: inScopeEndpoint})
 		if err := auth.RequireAgentGrant(inScopeCtx, tx, limSession, authz.FleetRead, false); err != nil {
@@ -562,8 +566,8 @@ func TestAdminAgentCredentialIssuanceLimitsAndOptIns(t *testing.T) {
 		if err := auth.RequireAgentGrant(outScopeCtx, tx, limSession, authz.FleetRead, false); !errors.Is(err, auth.ErrSessionUnavailable) {
 			t.Fatalf("limited Admin agent out-of-scope endpoint = %v, want ErrSessionUnavailable", err)
 		}
-		fleetCtx := auth.WithOperation(limCtx, auth.OperationFor("GET /api/v1/reports", authz.FleetRead))
-		if err := auth.RequireAgentGrant(fleetCtx, tx, limSession, authz.FleetRead, false); !errors.Is(err, auth.ErrSessionUnavailable) {
+		fleetRead := auth.WithOperation(fleetCtx, auth.OperationFor(fleetRoute, authz.FleetRead))
+		if err := auth.RequireAgentGrant(fleetRead, tx, fleetSession, authz.FleetRead, false); !errors.Is(err, auth.ErrSessionUnavailable) {
 			t.Fatalf("limited Admin agent fleet-wide route = %v, want ErrSessionUnavailable", err)
 		}
 		return nil

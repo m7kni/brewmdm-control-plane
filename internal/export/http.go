@@ -196,9 +196,9 @@ func (routes httpRoutes) download(w http.ResponseWriter, r *http.Request) {
 		writeSessionError(w, sessionErr, refused)
 		return
 	}
-	ctx := r.Context()
+	ctx := exportRequestContext(r.Context(), session)
 	if job.Model == CompliancePostureDevices {
-		ctx = context.WithValue(exportRequestContext(ctx, session), scopedDownloadKey{}, job.ID)
+		ctx = context.WithValue(ctx, scopedDownloadKey{}, job.ID)
 	}
 	artifact, err := routes.config.Service.Open(ctx, session.UserID, job.ID, format)
 	if errors.Is(err, ErrNotFound) {

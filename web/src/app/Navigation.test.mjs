@@ -1355,8 +1355,16 @@ test('a device-group scoped session hides fleet-wide sections, tabs, settings an
     scopedNav.map(({ label, href }) => [label, href]),
     [
       ['Devices', '/devices'],
+      ['Software', '/software/vulnerabilities'],
+      ['Compliance', '/compliance/conformance'],
       ['Activity', '/activity'],
     ],
+  )
+  assert.equal(
+    shellNavigation('/devices', (cap) => cap === 'reports.read', true).find(
+      (item) => item.label === 'Activity',
+    )?.href,
+    '/activity/reports',
   )
   // An unscoped session with the same capabilities keeps all seven sections.
   assert.equal(shellNavigation('/devices', allGranted, false).length, 7)
@@ -1415,6 +1423,7 @@ test('a device-group scoped session hides fleet-wide sections, tabs, settings an
   // prop were set.
   globalThis.window = { localStorage: storage(), sessionStorage: storage() }
   let scopedShell
+  let scopedExportsShell
   let ownerShell
   try {
     scopedShell = renderInRouter(
@@ -1426,6 +1435,21 @@ test('a device-group scoped session hides fleet-wide sections, tabs, settings an
           deviceGroupScoped: true,
           sessionIdentity: {},
           capabilities: richCapabilities,
+        },
+        createElement(AppShell),
+      ),
+      '/devices',
+    )
+    // With no operations or report read, Activity opens saved exports.
+    scopedExportsShell = renderInRouter(
+      createElement(
+        CapabilityProvider,
+        {
+          role: 'auditor',
+          ownerAuthority: false,
+          deviceGroupScoped: true,
+          sessionIdentity: {},
+          capabilities: ['fleet.read'],
         },
         createElement(AppShell),
       ),
@@ -1452,23 +1476,27 @@ test('a device-group scoped session hides fleet-wide sections, tabs, settings an
   assert.match(scopedShell, /href="\/activity"/u)
   assert.match(ownerShell, /href="\/activity"/u)
   assert.doesNotMatch(scopedShell, /href="\/activity\/audit-export"/u)
+  assert.match(scopedExportsShell, /href="\/activity\/exports"/u)
   for (const hidden of [
     'href="/settings"',
     'href="/settings/system"',
     'href="/library"',
     'href="/software"',
     'href="/compliance"',
+    'href="/activity/audit-export"',
   ]) {
     assert.equal(
       scopedShell.includes(hidden),
       false,
       `scoped shell leaked ${hidden}`,
     )
-    assert.equal(
-      ownerShell.includes(hidden),
-      true,
-      `owner shell missing ${hidden}`,
-    )
+    if (hidden !== 'href="/activity/audit-export"') {
+      assert.equal(
+        ownerShell.includes(hidden),
+        true,
+        `owner shell missing ${hidden}`,
+      )
+    }
   }
 
   // Global search skips fleet-wide sources, pages, settings and recents when scoped.

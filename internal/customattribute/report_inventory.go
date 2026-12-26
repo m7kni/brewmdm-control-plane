@@ -9,6 +9,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/auditexport"
 )
@@ -28,6 +29,38 @@ type InventoryReading struct {
 // read snapshot, which visit must not use. It includes only current observed definitions, even when a Mac
 // has no observation. It does not read script bodies or admin-set values.
 func VisitReportedInventory(ctx context.Context, tx pgx.Tx, visit func(InventoryReading) error) error {
+	return visitReportedInventory(ctx, tx, uuid.Nil, nil, false, visit)
+}
+
+// VisitReportedInventoryForScope restricts reported inventory rows to active
+// Macs visible under the caller's qualifying assignments.
+func VisitReportedInventoryForScope(ctx context.Context, tx pgx.Tx, userID uuid.UUID, qualified []uuid.UUID, visit func(InventoryReading) error) error {
+	if userID == uuid.Nil || len(qualified) == 0 {
+		return nil
+	}
+	return visitReportedInventory(ctx, tx, userID, qualified, true, visit)
+}
+
+func visitReportedInventory(ctx context.Context, tx pgx.Tx, userID uuid.UUID, qualified []uuid.UUID, scoped bool, visit func(InventoryReading) error) error {
+	scopeCTE := ""
+	scopeFilter := ""
+	var args []any
+	if scoped {
+		scopeCTE = `, access_scope AS MATERIALIZED (
+    SELECT fleet, group_id FROM public.access_rows($1::uuid, $2::uuid[], false, NULL::uuid[])
+)`
+		scopeFilter = ` AND (
+    EXISTS (SELECT 1 FROM access_scope WHERE fleet)
+    OR EXISTS (
+        SELECT 1 FROM access_scope AS sc
+        JOIN device_groups AS dg ON dg.id = sc.group_id
+        JOIN device_group_memberships AS dm
+            ON dm.group_id = dg.id AND dm.revision = dg.current_revision
+        WHERE dm.endpoint_id = e.id
+    )
+)`
+		args = []any{userID, qualified}
+	}
 	rows, err := tx.Query(ctx, `
 WITH published AS (
     SELECT canonical_document, admin_definition_ids
@@ -42,7 +75,7 @@ WITH published AS (
     SELECT DISTINCT ON (s.definition_id) s.definition_id, s.revision, s.body IS NOT NULL AS active, s.created_at
     FROM custom_attribute_scripts s JOIN definitions d ON d.id=s.definition_id
     ORDER BY s.definition_id, s.revision DESC
-)
+)`+scopeCTE+`
 SELECT e.id::text, e.name, d.id::text, d.name, d.value_type,
        COALESCE(v.source, CASE WHEN s.active THEN 'script' ELSE 'agent' END),
        CASE WHEN v.value_type=d.value_type THEN NULLIF(v.value, 'null'::jsonb) END,
@@ -55,8 +88,8 @@ FROM managed_endpoints e CROSS JOIN definitions d
 LEFT JOIN scripts s ON s.definition_id=d.id
 LEFT JOIN custom_attribute_values v ON v.device_id=e.id AND v.definition_id=d.id
 LEFT JOIN custom_attribute_reports r ON r.device_id=e.id
-WHERE e.status='active' AND e.platform='macos'
-ORDER BY e.id, d.id`)
+WHERE e.status='active' AND e.platform='macos'`+scopeFilter+`
+ORDER BY e.id, d.id`, args...)
 	if err != nil {
 		return ErrUnavailable
 	}

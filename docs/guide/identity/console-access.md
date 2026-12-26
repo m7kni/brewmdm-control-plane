@@ -87,6 +87,14 @@ group-limited Admin cannot manage tokens. See
 If all selected groups are deleted, the person sees no devices until you assign another group or restore fleet-wide
 access. Unverified MDM-to-agent links never widen access.
 
+Group-limited readers can open device-backed reports, saved exports,
+vulnerability views and conformance summaries calculated from their current
+authorised devices without duplicate rows. Patch compliance, the vulnerability
+trend, licences and policy revision exports, report recipients, report
+schedules, external delivery, fleet audit and connections remain fleet-wide.
+Saved export downloads recheck current group membership on access and refuse
+snapshots that include devices outside the reader's current scope.
+
 The role must have the permissions required for the action and cover its
 targets. A fleet-wide action needs a fleet-wide role. A bulk action is refused
 if any target is outside the permitted scope, including an excluded group. A
@@ -122,9 +130,10 @@ and other revisions while keeping static form schemas and configuration type
 catalogues readable whenever the caller holds the matching read capability.
 In-place edits to a library profile require every current and proposed
 assignment to target named groups covered by the caller's editing assignment;
-shared, unassigned or fleet-wide items require fleet-wide editing rights, or a
-scoped caller can use **Save as a new item for my groups** to create a separate
-identifier assigned only to their authorised groups.
+unassigned, device-targeted or fleet-wide items and items assigned outside that scope require fleet-wide editing
+rights. A scoped caller can use **Save as a new item for my groups** to create a separate
+identifier assigned only to their authorised groups. A custom source profile
+still requires the authority reserved for protected profile replacements.
 
 Dynamic groups whose rules depend on device-reported facts, directly or through
 another group, display a warning in the group rule editor and in the scope

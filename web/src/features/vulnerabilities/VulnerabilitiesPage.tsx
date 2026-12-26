@@ -25,7 +25,7 @@ import {
   type TableSort,
 } from '../../components'
 import { CreateDrawer } from '../../components/create-drawer'
-import { consoleHref } from '../../lib/console-links'
+import { consoleHref, consoleLinkVisible } from '../../lib/console-links'
 import { changedParameters } from '../../lib/url-parameters'
 import { useConsoleQuery, type QueryState } from '../../lib/use-console-query'
 import { downloadVisibleCSV } from '../operations/operations-surface-utils'
@@ -81,15 +81,17 @@ const defaultPackageSort: TableSort<PackageSortKey> = {
 interface VulnerabilityAssessment {
   readonly overview: VulnerabilityOverview
   readonly packageFindings: PackageFindingPage
-  readonly trend: OpenFindingTrend
+  readonly trend: OpenFindingTrend | null
 }
 
-async function loadAssessment(): Promise<VulnerabilityAssessment> {
+async function loadAssessment(
+  deviceGroupScoped: boolean,
+): Promise<VulnerabilityAssessment> {
   const client = createVulnerabilitiesApiClient()
   const [overview, packageFindings, trend] = await Promise.all([
     client.overview(),
     client.packageFindings(),
-    client.openFindingTrend(),
+    deviceGroupScoped ? Promise.resolve(null) : client.openFindingTrend(),
   ])
   return { overview, packageFindings, trend }
 }
@@ -119,12 +121,14 @@ function exploitedText(item: PackageFinding): string {
 }
 
 export function VulnerabilitiesPage() {
-  const { hasCapability } = useCapabilities()
+  const capabilities = useCapabilities()
+  const { hasCapability, deviceGroupScoped } = capabilities
   const canReadFleet = hasCapability('fleet.read')
-  const canAcceptRisk = hasCapability('identity.manage')
+  const canOpenPackage = consoleLinkVisible('package-detail', capabilities)
+  const canAcceptRisk = hasCapability('identity.manage') && !deviceGroupScoped
   const assessment = useConsoleQuery<VulnerabilityAssessment>({
-    key: 'vulnerabilities',
-    load: loadAssessment,
+    key: deviceGroupScoped ? 'vulnerabilities:scoped' : 'vulnerabilities',
+    load: () => loadAssessment(deviceGroupScoped),
     missing: 'The latest vulnerability assessment',
   })
   const [parameters, setParameters] = useSearchParams()
@@ -394,6 +398,7 @@ export function VulnerabilitiesPage() {
               groups={groups}
               filtered={isFiltered(filters)}
               canReadFleet={canReadFleet}
+              canOpenPackage={canOpenPackage}
               onClearFilters={clearFilters}
               sort={packageSort}
               onSortChange={setPackageSort}
@@ -405,6 +410,7 @@ export function VulnerabilitiesPage() {
               draft={transitionDraft}
               search={transitionSearch}
               canReadFleet={canReadFleet}
+              canOpenPackage={canOpenPackage}
               onDraft={setTransitionDraft}
               onState={(next) =>
                 change({ changes: next === 'resolved' ? next : '' })
@@ -525,6 +531,7 @@ function AssessmentPanels({
   groups,
   filtered,
   canReadFleet,
+  canOpenPackage,
   onClearFilters,
   sort,
   onSortChange,
@@ -534,6 +541,7 @@ function AssessmentPanels({
   readonly groups: readonly VulnerabilityPackageGroup[]
   readonly filtered: boolean
   readonly canReadFleet: boolean
+  readonly canOpenPackage: boolean
   readonly onClearFilters: () => void
   readonly sort: TableSort<PackageSortKey>
   readonly onSortChange: (sort: TableSort<PackageSortKey>) => void
@@ -554,6 +562,7 @@ function AssessmentPanels({
           groups={groups}
           filtered={filtered}
           canReadFleet={canReadFleet}
+          canOpenPackage={canOpenPackage}
           onClearFilters={onClearFilters}
           sort={sort}
           onSortChange={onSortChange}
@@ -673,46 +682,53 @@ function AssessmentPanels({
           </div>
         </header>
         <VulnerabilityTrendCaveat />
-        <Table
-          caption="Vulnerability findings reported by each refresh"
-          columns={[
-            {
-              key: 'occurredAt',
-              header: 'Assessment completed',
-              primary: true,
-              render: (item) => (
-                <Timestamp
-                  value={{ kind: 'rfc3339', value: item.occurredAt }}
-                />
-              ),
-            },
-            {
-              key: 'openFindings',
-              header: 'Reported findings',
-              render: (item) => (
-                <span className="ui-machine-value">{item.openFindings}</span>
-              ),
-            },
-            {
-              key: 'completeness',
-              header: 'Open total',
-              render: (item) =>
-                item.completeness === 'complete'
-                  ? item.openFindings
-                  : 'Unknown',
-            },
-          ]}
-          rows={trend.items}
-          rowKey={(item) => item.occurredAt}
-          layout="cards"
-          empty={
-            <EmptyState
-              title="No available-provider trend yet"
-              description="Trend points begin with available advisory refreshes."
-              action={<Link to="/software">Review package inventory</Link>}
-            />
-          }
-        />
+        {trend === null ? (
+          <p>
+            Reported findings trend requires fleet-wide access and is
+            unavailable in a group-scoped session.
+          </p>
+        ) : (
+          <Table
+            caption="Vulnerability findings reported by each refresh"
+            columns={[
+              {
+                key: 'occurredAt',
+                header: 'Assessment completed',
+                primary: true,
+                render: (item) => (
+                  <Timestamp
+                    value={{ kind: 'rfc3339', value: item.occurredAt }}
+                  />
+                ),
+              },
+              {
+                key: 'openFindings',
+                header: 'Reported findings',
+                render: (item) => (
+                  <span className="ui-machine-value">{item.openFindings}</span>
+                ),
+              },
+              {
+                key: 'completeness',
+                header: 'Open total',
+                render: (item) =>
+                  item.completeness === 'complete'
+                    ? item.openFindings
+                    : 'Unknown',
+              },
+            ]}
+            rows={trend.items}
+            rowKey={(item) => item.occurredAt}
+            layout="cards"
+            empty={
+              <EmptyState
+                title="No available-provider trend yet"
+                description="Trend points begin with available advisory refreshes."
+                action={<Link to="/software">Review package inventory</Link>}
+              />
+            }
+          />
+        )}
       </Panel>
     </>
   )
@@ -738,6 +754,7 @@ export function RetainedFindings({
   groups,
   filtered,
   canReadFleet,
+  canOpenPackage,
   onClearFilters,
   sort,
   onSortChange,
@@ -749,6 +766,7 @@ export function RetainedFindings({
   readonly groups: readonly VulnerabilityPackageGroup[]
   readonly filtered: boolean
   readonly canReadFleet: boolean
+  readonly canOpenPackage: boolean
   readonly onClearFilters: () => void
   readonly sort: TableSort<PackageSortKey>
   readonly onSortChange: (sort: TableSort<PackageSortKey>) => void
@@ -893,6 +911,7 @@ export function RetainedFindings({
             group={selectedGroup}
             filtered={filtered}
             canReadFleet={canReadFleet}
+            canOpenPackage={canOpenPackage}
             refresh={refresh}
             onRiskSaved={onRiskSaved}
           />
@@ -907,12 +926,14 @@ export function PackageFindingEvidence({
   group,
   filtered,
   canReadFleet,
+  canOpenPackage,
   refresh,
   onRiskSaved,
 }: {
   readonly group: VulnerabilityPackageGroup
   readonly filtered: boolean
   readonly canReadFleet: boolean
+  readonly canOpenPackage: boolean
   readonly refresh: NonNullable<VulnerabilityOverview['refresh']>
   readonly onRiskSaved?: (() => void) | undefined
 }) {
@@ -1023,9 +1044,11 @@ export function PackageFindingEvidence({
             affected {group.affectedDevices === 1 ? 'device' : 'devices'} in
             Fleet
           </Link>
-          <Link to={packageRecordPath(group.kind, group.identity)}>
-            Open package
-          </Link>
+          {canOpenPackage ? (
+            <Link to={packageRecordPath(group.kind, group.identity)}>
+              Open package
+            </Link>
+          ) : null}
         </div>
       ) : null}
       {group.assessmentIncomplete ? (
@@ -1110,6 +1133,7 @@ function FindingChangesPanel({
   draft,
   search,
   canReadFleet,
+  canOpenPackage,
   onDraft,
   onState,
   onSubmit,
@@ -1123,6 +1147,7 @@ function FindingChangesPanel({
   readonly draft: string
   readonly search: string
   readonly canReadFleet: boolean
+  readonly canOpenPackage: boolean
   readonly onDraft: (value: string) => void
   readonly onState: (state: FindingTransitionState) => void
   readonly onSubmit: (event: FormEvent) => void
@@ -1141,7 +1166,7 @@ function FindingChangesPanel({
       key: 'identity',
       header: 'Package',
       render: (item) =>
-        canReadFleet ? (
+        canOpenPackage ? (
           <Link to={packageRecordPath(item.kind, item.identity)}>
             <span className="ui-machine-value">{item.identity}</span>
           </Link>

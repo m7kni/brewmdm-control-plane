@@ -54,7 +54,35 @@ const definitionLabelSQL = `COALESCE((SELECT v.settings->'definitions'->>'Canoni
 // A claim is policy evidence only. Select the live claim before history and
 // ignore old generations. A native handover wins over released history, but
 // does not hide a conflicting live claim or produce a second target row.
-func readTitlePatchCohort(ctx context.Context, tx pgx.Tx, item uuid.UUID, now time.Time) ([]titlePatchCohortTarget, error) {
+func readTitlePatchCohort(ctx context.Context, tx pgx.Tx, item uuid.UUID, now time.Time, scope *titlePatchAccessScope) ([]titlePatchCohortTarget, error) {
+	scopeCTE := ""
+	scopeFilter := ""
+	args := []any{item, now, thirdpartypatcher.InstallFailureReasons(), item.String()}
+	if scope != nil {
+		scopeCTE = `, access_scope AS MATERIALIZED (
+ SELECT fleet, group_id FROM public.access_rows($5::uuid, $6::uuid[], false, NULL::uuid[])
+)`
+		scopeFilter = ` WHERE (
+ EXISTS (SELECT 1 FROM access_scope WHERE fleet)
+ OR EXISTS (
+  SELECT 1 FROM access_scope AS sc
+  JOIN device_groups AS dg ON dg.id = sc.group_id
+  JOIN device_group_enrolment_memberships AS dm
+   ON dm.group_id = dg.id AND dm.revision = dg.current_revision
+  WHERE dm.enrolment_id = COALESCE(n.enrolment_id, c.enrolment_id)
+ )
+ OR EXISTS (
+  SELECT 1 FROM mdm_enrolments AS corr_e
+  JOIN mdm_agent_device_correlations AS corr ON corr.device_channel_id = corr_e.device_channel_id
+  JOIN access_scope AS sc ON NOT sc.fleet
+  JOIN device_groups AS dg ON dg.id = sc.group_id
+  JOIN device_group_memberships AS dm
+   ON dm.group_id = dg.id AND dm.revision = dg.current_revision
+  WHERE corr_e.id = COALESCE(n.enrolment_id, c.enrolment_id) AND corr.status = 'verified' AND dm.endpoint_id = corr.agent_device_id
+ )
+)`
+		args = append(args, scope.userID, scope.qualified)
+	}
 	rows, err := tx.Query(ctx, coveredSQL+`, native_targets AS (
  SELECT covered.enrolment_id, array_agg(covered.assignment_id ORDER BY covered.assignment_id) AS assignments,
  bool_or(a.version_policy='fixed') AS fixed, bool_or(a.version_policy='follow-approved') AS follow
@@ -85,12 +113,12 @@ func readTitlePatchCohort(ctx context.Context, tx pgx.Tx, item uuid.UUID, now ti
  UNION ALL SELECT f.enrolment_id,'not-started','update',f.reviewed_release,NULL,NULL,NULL,''
  FROM failed f WHERE NOT EXISTS (SELECT 1 FROM claims c WHERE c.enrolment_id=f.enrolment_id)
  AND NOT EXISTS (SELECT 1 FROM native_targets n WHERE n.enrolment_id=f.enrolment_id)
-)
+)`+scopeCTE+`
  SELECT COALESCE(n.enrolment_id,c.enrolment_id),n.assignments,COALESCE(n.fixed,false),COALESCE(n.follow,false),
  c.state,c.install_mode,c.catalogue_release,c.expected_target_version,c.claimed_at,c.epoch,c.label,f.refusal_code
  FROM native_targets n FULL JOIN patcher c USING (enrolment_id)
- LEFT JOIN failed f ON f.enrolment_id=c.enrolment_id
- ORDER BY 1`, item, now, thirdpartypatcher.InstallFailureReasons(), item.String())
+ LEFT JOIN failed f ON f.enrolment_id=c.enrolment_id`+scopeFilter+`
+ ORDER BY 1`, args...)
 	if err != nil {
 		return nil, err
 	}

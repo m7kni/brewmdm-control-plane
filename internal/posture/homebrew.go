@@ -412,6 +412,19 @@ type HomebrewResult struct {
 // not read. It reads a limits-file page of devices at a time and checks no
 // session: a report or export authorises itself first.
 func HomebrewResults(ctx context.Context, tx pgx.Tx, limits adminapi.PostureLimits) ([]HomebrewResult, error) {
+	return homebrewResults(ctx, tx, limits, nil)
+}
+
+// HomebrewResultsForScope evaluates the Homebrew health rules only for Macs
+// visible under the caller's qualifying assignments.
+func HomebrewResultsForScope(ctx context.Context, tx pgx.Tx, limits adminapi.PostureLimits, userID uuid.UUID, qualified []uuid.UUID) ([]HomebrewResult, error) {
+	if userID == uuid.Nil || len(qualified) == 0 {
+		return []HomebrewResult{}, nil
+	}
+	return homebrewResults(ctx, tx, limits, &accessScope{userID: userID, qualified: qualified})
+}
+
+func homebrewResults(ctx context.Context, tx pgx.Tx, limits adminapi.PostureLimits, scope *accessScope) ([]HomebrewResult, error) {
 	if limits.FleetDevices == 0 || limits.FleetDevices >= math.MaxInt32 || limits.FactMaxAge <= 0 || limits.OfflineNonCompliant <= 0 || limits.CatalogueMaxAge <= 0 {
 		return nil, ErrUnavailable
 	}
@@ -431,7 +444,13 @@ func HomebrewResults(ctx context.Context, tx pgx.Tx, limits adminapi.PostureLimi
 	page := int64(limits.FleetDevices) // #nosec G115 -- bounded below MaxInt32 above.
 	result, after := []HomebrewResult{}, uuid.Nil
 	for {
-		query, err := tx.Query(ctx, deviceColumns+` AND enrolment.id > $2 ORDER BY enrolment.id LIMIT $3`, []string{MacOSPolicy.Platform}, after, page)
+		var query pgx.Rows
+		if scope == nil {
+			query, err = tx.Query(ctx, deviceColumns+` AND enrolment.id > $2 ORDER BY enrolment.id LIMIT $3`, []string{MacOSPolicy.Platform}, after, page)
+		} else {
+			query, err = tx.Query(ctx, accessScopeCTE("$4", "$5")+deviceColumns+enrolmentScopeFilter("enrolment.id", "enrolment.device_channel_id")+` AND enrolment.id > $2 ORDER BY enrolment.id LIMIT $3`,
+				[]string{MacOSPolicy.Platform}, after, page, scope.userID, scope.qualified)
+		}
 		if err != nil {
 			return nil, err
 		}

@@ -1,4 +1,5 @@
-import { consoleRoutes } from '../app/route-manifest'
+import { consoleRoutes, consoleRouteVisible } from '../app/route-manifest'
+import type { CapabilityContextValue } from '../auth/CapabilityContext'
 
 type ConsoleRoute = (typeof consoleRoutes)[number]
 
@@ -33,9 +34,21 @@ type HrefArguments<Id extends ConsoleRouteId> = [
   ? [params?: undefined, query?: ConsoleLinkQuery]
   : [params: ConsoleRouteParams<Id>, query?: ConsoleLinkQuery]
 
-const routePaths: ReadonlyMap<string, string> = new Map(
-  consoleRoutes.map((route) => [route.id, route.path]),
+const routesById = new Map<string, ConsoleRoute>(
+  consoleRoutes.map((route) => [route.id, route]),
 )
+
+/** Check a drill-through destination against the same rules as navigation. */
+export function consoleLinkVisible(
+  id: ConsoleRouteId,
+  session: Pick<CapabilityContextValue, 'hasCapability' | 'deviceGroupScoped'>,
+): boolean {
+  const route = routesById.get(id)
+  return (
+    route !== undefined &&
+    consoleRouteVisible(route, session.hasCapability, session.deviceGroupScoped)
+  )
+}
 
 /**
  * The canonical console path for a manifest route. Parameter values are
@@ -47,7 +60,7 @@ export function consoleHref<Id extends ConsoleRouteId>(
   routeId: Id,
   ...[params, query]: HrefArguments<Id>
 ): string {
-  const pattern = routePaths.get(routeId)
+  const pattern = routesById.get(routeId)?.path
   if (pattern === undefined)
     throw new Error(`Unknown console route "${routeId}".`)
   const values: Readonly<Record<string, string | undefined>> = params ?? {}

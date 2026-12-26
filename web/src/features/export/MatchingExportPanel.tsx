@@ -135,8 +135,13 @@ export function MatchingExportAction(props: MatchingExportProps) {
   )
 }
 
+const scopedMatchingExportModels: ReadonlySet<MatchingExportModel> = new Set([
+  'devices',
+  'groups',
+])
+
 function MatchingExportPanel({ api, initial, expired }: MatchingExportProps) {
-  const { hasCapability } = useCapabilities()
+  const { hasCapability, deviceGroupScoped } = useCapabilities()
   const [needsFilters, setNeedsFilters] = useState(expired)
   const [model, setModel] = useState<MatchingExportModel>(
     initial?.model ?? 'devices',
@@ -152,7 +157,9 @@ function MatchingExportPanel({ api, initial, expired }: MatchingExportProps) {
   const [message, setMessage] = useState('')
   const controller = useRef<AbortController | null>(null)
   useLayoutEffect(() => () => controller.current?.abort(), [])
-  const allowed = hasCapability(matchingExportModels[model].capability)
+  const allowed =
+    hasCapability(matchingExportModels[model].capability) &&
+    (!deviceGroupScoped || scopedMatchingExportModels.has(model))
   const includeHiddenDevices =
     useListView && new URLSearchParams(initial?.query).get('showHidden') === '1'
 
@@ -252,8 +259,11 @@ function MatchingExportPanel({ api, initial, expired }: MatchingExportProps) {
               }}
             >
               {modelKeys
-                .filter((value) =>
-                  hasCapability(matchingExportModels[value].capability),
+                .filter(
+                  (value) =>
+                    hasCapability(matchingExportModels[value].capability) &&
+                    (!deviceGroupScoped ||
+                      scopedMatchingExportModels.has(value)),
                 )
                 .map((value) => (
                   <option key={value} value={value}>

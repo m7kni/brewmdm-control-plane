@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue/flatpkg"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/pkgcatalogue/titles"
@@ -47,6 +48,24 @@ type TitlePatchTarget struct {
 // The caller must authorise the report and validate the optional title UUID
 // before calling this read-only function. An empty title ID reads all titles.
 func ReadTitlePatchEvidence(ctx context.Context, tx pgx.Tx, titleID string, now time.Time) ([]TitlePatchEvidence, error) {
+	return readTitlePatchEvidence(ctx, tx, titleID, now, nil)
+}
+
+type titlePatchAccessScope struct {
+	userID    uuid.UUID
+	qualified []uuid.UUID
+}
+
+// ReadTitlePatchEvidenceForScope reads catalogue assignments and rollout claims
+// only for enrolments visible under the caller's qualifying assignments.
+func ReadTitlePatchEvidenceForScope(ctx context.Context, tx pgx.Tx, titleID string, now time.Time, userID uuid.UUID, qualified []uuid.UUID) ([]TitlePatchEvidence, error) {
+	if userID == uuid.Nil || len(qualified) == 0 {
+		return []TitlePatchEvidence{}, nil
+	}
+	return readTitlePatchEvidence(ctx, tx, titleID, now, &titlePatchAccessScope{userID: userID, qualified: qualified})
+}
+
+func readTitlePatchEvidence(ctx context.Context, tx pgx.Tx, titleID string, now time.Time, scope *titlePatchAccessScope) ([]TitlePatchEvidence, error) {
 	limits, err := LimitsV1()
 	if err != nil {
 		return nil, err
@@ -89,7 +108,7 @@ func ReadTitlePatchEvidence(ctx context.Context, tx pgx.Tx, titleID string, now 
 		if err := readUpstreamRelease(ctx, tx, shipped, t.target, &t.evidence); err != nil {
 			return nil, err
 		}
-		targets, err := readTitlePatchCohort(ctx, tx, t.item.id, now)
+		targets, err := readTitlePatchCohort(ctx, tx, t.item.id, now, scope)
 		if err != nil {
 			return nil, err
 		}

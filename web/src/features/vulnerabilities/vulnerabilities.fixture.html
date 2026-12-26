@@ -29,6 +29,9 @@
             CapabilityProvider,
             {
               role: 'auditor',
+              deviceGroupScoped: new URLSearchParams(location.search).has(
+                'scoped',
+              ),
               ownerAuthority: false,
               sessionIdentity: {},
               capabilities: ['vulnerabilities.read', 'fleet.read'],

@@ -212,7 +212,8 @@ export function ExportWorkspace({
   >
 }) {
   const location = useLocation()
-  const { hasCapability, sessionIdentity } = useCapabilities()
+  const { hasCapability, deviceGroupScoped, sessionIdentity } =
+    useCapabilities()
   const incoming = (location.state as { matchingExport?: unknown } | null)
     ?.matchingExport
   const handoff =
@@ -317,7 +318,7 @@ export function ExportWorkspace({
     {
       value: 'licences',
       label: 'Licences',
-      allowed: hasCapability('fleet.read'),
+      allowed: hasCapability('fleet.read') && !deviceGroupScoped,
     },
     {
       value: 'operations-outcomes',
@@ -327,7 +328,7 @@ export function ExportWorkspace({
     {
       value: 'policy-revisions',
       label: 'Policy revisions',
-      allowed: hasCapability('policy.read'),
+      allowed: hasCapability('policy.read') && !deviceGroupScoped,
     },
     {
       value: 'vulnerability-findings',
@@ -353,9 +354,15 @@ export function ExportWorkspace({
             the model has one. Artifacts expire seven days after creation.
           </p>
           <p>
-            The latest 100 durable jobs remain visible after navigation. Expired
-            artifacts cannot be downloaded.
+            History shows the latest 100 jobs you can access. You cannot
+            download expired exports.
           </p>
+          {deviceGroupScoped ? (
+            <p>
+              Each download checks that you still have access to every device in
+              the saved export.
+            </p>
+          ) : null}
         </>
       }
       filters={
@@ -453,6 +460,12 @@ export function ExportWorkspace({
       ) : null}
       <Panel>
         <h2>Export history</h2>
+        {deviceGroupScoped ? (
+          <p>
+            Exports cover your permitted groups. Licences and Policy revisions
+            require fleet-wide access.
+          </p>
+        ) : null}
         {populatedHistory === null ? (
           <QueryBoundary
             state={historyState}

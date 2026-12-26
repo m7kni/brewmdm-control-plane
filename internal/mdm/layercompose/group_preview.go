@@ -106,41 +106,33 @@ func (a *Authoring) PreviewGroupProfile(ctx context.Context, session auth.Sessio
 		if uint64(len(members)) > limits.Targets {
 			return ErrConflict
 		}
-		valid := make(map[schema.Target]bool)
+		ids := make([]uuid.UUID, 0, len(members))
 		for _, id := range members {
-			if id == nil {
-				result.Unlinked++
-				continue
+			if id != nil {
+				ids = append(ids, *id)
 			}
-			input, found, err := profiles.ReadLayerRouteInputsTx(ctx, tx, *id, a.routing)
-			if err != nil {
-				return err
-			}
-			if !found {
+		}
+		audience, err := a.readProfilePreviewAudience(ctx, tx, ids)
+		if err != nil {
+			return err
+		}
+		result.Unlinked = len(members) - len(ids)
+		valid := make(map[schema.Target]bool)
+		for _, id := range ids {
+			member := audience[id]
+			if member.platform == "" || !member.persistable {
 				result.Ineligible++
 				continue
 			}
-			decision, err := profiles.SelectRoute(input)
-			if err != nil {
-				return err
+			if _, ok := valid[member.target]; !ok {
+				_, err := a.validator.Validate(raw, member.target)
+				valid[member.target] = err == nil
 			}
-			platform, err := profiles.StandingProfilePlatformTx(ctx, tx, *id, input, decision)
-			if err != nil {
-				return err
-			}
-			if platform == "" || !decision.Persistable {
+			if !valid[member.target] {
 				result.Ineligible++
 				continue
 			}
-			if _, ok := valid[input.Target]; !ok {
-				_, err := a.validator.Validate(raw, input.Target)
-				valid[input.Target] = err == nil
-			}
-			if !valid[input.Target] {
-				result.Ineligible++
-				continue
-			}
-			switch input.Target.ModelFamily {
+			switch member.target.ModelFamily {
 			case "Mac":
 				result.MacOS++
 			case "iPhone":
