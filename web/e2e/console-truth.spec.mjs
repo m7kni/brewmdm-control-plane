@@ -1261,7 +1261,21 @@ test('scoped auditor uses reports, exports, vulnerabilities and conformance whil
   await expect(nav).not.toContainText('Settings')
   await expect(nav).not.toContainText('Library')
 
-  await page.locator('a[href="/activity/reports"]').first().click()
+  // The auditor can read operations, so Activity opens there first.
+  await page.route(
+    (url) => url.pathname === '/api/v1/operations',
+    (route) =>
+      route.fulfill({
+        json: { schemaVersion: 1, items: [], nextCursor: null },
+      }),
+  )
+  await page.getByRole('link', { name: 'Activity', exact: true }).click()
+  await expect(page).toHaveURL(/\/activity$/u)
+  await page
+    .getByRole('navigation', { name: 'Activity navigation' })
+    .getByRole('link', { name: 'Reports', exact: true })
+    .click()
+  await expect(page).toHaveURL(/\/activity\/reports$/u)
   await expect(page.locator('body')).toContainText(
     'Report schedules, recipients and external delivery require fleet-wide access',
   )
@@ -1610,4 +1624,124 @@ test('limited operator opens static editor forms and builder types with zero vis
   await expect(
     page.getByRole('button', { name: 'Save as a new item for my groups' }),
   ).toBeVisible()
+})
+
+test('scoped operator sees only permitted operation results and hidden targets stay absent', async ({
+  page,
+}) => {
+  const visibleOperationId = '55555555-5555-4555-8555-555555555551'
+  const hiddenOperationId = '55555555-5555-4555-8555-555555555552'
+  const visibleEndpointId = '55555555-5555-4555-8555-555555555553'
+
+  await page.route('**/api/v1/session', (route) =>
+    route.fulfill({
+      headers: {
+        'Set-Cookie':
+          '__Host-brewmdm-csrf=synthetic; Path=/; Secure; SameSite=Strict',
+      },
+      json: {
+        authenticated: true,
+        userId: '33333333-3333-4333-8333-333333333333',
+        displayName: 'Scoped operator',
+        role: 'operator',
+        ownerAuthority: false,
+        deviceGroupScoped: true,
+        scope: 'general',
+        capabilities: roles.operator,
+        idleExpiresAt: '2099-12-10T12:00:00Z',
+        absoluteExpiresAt: '2099-12-10T12:00:00Z',
+      },
+    }),
+  )
+  const visibleOp = {
+    schemaVersion: 1,
+    operationId: visibleOperationId,
+    operation: {
+      kind: 'homebrew-install',
+      target: { kind: 'formula', identity: 'homebrew/core/tree' },
+    },
+    createdAt: 1786183200,
+    creator: {
+      kind: 'console-user',
+      userId: '33333333-3333-4333-8333-333333333333',
+    },
+    targetSnapshotDigest: 'a'.repeat(43),
+    state: 'active',
+    targetCounts: {
+      queued: 1,
+      offered: 0,
+      acknowledged: 0,
+      running: 0,
+      succeeded: 0,
+      failed: 0,
+      cancelled: 0,
+      expired: 0,
+      targetAuthorityRevoked: 0,
+    },
+  }
+  await page.route(
+    (url) => url.pathname === '/api/v1/operations',
+    (route) =>
+      route.fulfill({
+        json: { schemaVersion: 1, items: [visibleOp], nextCursor: null },
+      }),
+  )
+  await page.route(`**/api/v1/operations/${visibleOperationId}*`, (route) =>
+    route.fulfill({
+      json: {
+        operation: {
+          ...visibleOp,
+          targets: [
+            {
+              endpointId: visibleEndpointId,
+              state: 'queued',
+              attemptCount: 0,
+              terminalDisposition: null,
+              outputManifest: null,
+              outputSummary: null,
+            },
+          ],
+          nextCursor: null,
+        },
+      },
+    }),
+  )
+  await page.route(`**/api/v1/operations/${hiddenOperationId}*`, (route) =>
+    route.fulfill({
+      status: 404,
+      json: {
+        error: 'not-found',
+        cause: 'operation was not found',
+        retryable: false,
+        requestId: 'req-hidden-operation',
+      },
+    }),
+  )
+  await page.route('**/api/v1/operation-campaigns*', (route) =>
+    route.fulfill({ json: { items: [], nextCursor: null } }),
+  )
+  await page.route('**/api/v1/operation-schedules*', (route) =>
+    route.fulfill({ json: { items: [], nextCursor: null } }),
+  )
+
+  await page.goto('/devices')
+  await page
+    .getByRole('link', { name: 'Activity', exact: true })
+    .first()
+    .click()
+  const operation = page.locator(
+    `a[href="/activity/operations/${visibleOperationId}"]`,
+  )
+  await expect(operation).toContainText('homebrew/core/tree')
+  await expect(page.locator(`a[href*="${hiddenOperationId}"]`)).toHaveCount(0)
+  await operation.click()
+  await expect(
+    page.locator(`a[href*="${visibleEndpointId}"]`).first(),
+  ).toBeVisible()
+
+  await page.goto(`/activity/operations/${hiddenOperationId}`)
+  await expect(
+    page.getByText('Operation not found', { exact: true }),
+  ).toBeVisible()
+  await expect(page.locator(`a[href*="${visibleEndpointId}"]`)).toHaveCount(0)
 })

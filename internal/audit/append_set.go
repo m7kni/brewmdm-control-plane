@@ -25,7 +25,7 @@ func (appender *PostgresAppender) AppendSet(ctx context.Context, tx pgx.Tx, entr
 	times, data := make([]*time.Time, len(entries)), make([]string, len(entries))
 	for i, entry := range entries {
 		switch entry.(type) {
-		case mdmRemoteOperationEntry, mdmDeclarationAssignmentEntry, mdmProfileRemovalRequestedEntry, mdmProfileRoutingEntry, operationTargetTerminalEntry, postureDeviceNonCompliantEntry, postureRecoveryEntry:
+		case accessDeliveryDecisionEntry, mdmRemoteOperationEntry, mdmDeclarationAssignmentEntry, mdmProfileRemovalRequestedEntry, mdmProfileRoutingEntry, operationTargetTerminalEntry, postureDeviceNonCompliantEntry, postureRecoveryEntry:
 		default:
 			return errors.New("audit entry cannot be appended in a set")
 		}

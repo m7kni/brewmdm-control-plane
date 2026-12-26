@@ -728,15 +728,17 @@ func assertSerializableOperationAuthorityRace(ctx context.Context, t *testing.T,
 		FROM audit_events WHERE event_type='operation.target.terminal' AND subject_id=$1 AND data->>'operationId'=$2`, running.binding.EndpointID, running.offer.OperationID).Scan(&terminalAudits, &auditState, &auditDisposition); err != nil {
 		t.Fatalf("read raced terminal audit: %v", err)
 	}
-	var audits, outbox, linkedOutbox int
+	var audits, deliveries, outbox, linkedOutbox int
 	if err := harness.ApplicationPool().QueryRow(ctx, `SELECT
 		(SELECT count(*) FROM audit_events),
+		(SELECT count(*) FROM audit_events a JOIN outbox_events o ON (o.payload->>'auditEventId')::uuid=a.id
+		 WHERE a.event_type='access.delivery.decision' AND a.subject_id=$1 AND a.data->>'target'=$2 AND a.data->>'reason'='allowed'),
 		(SELECT count(*) FROM outbox_events),
-		(SELECT count(*) FROM outbox_events event JOIN audit_events audit_record ON audit_record.id=(event.payload->>'auditEventId')::uuid)`).Scan(&audits, &outbox, &linkedOutbox); err != nil {
+		(SELECT count(*) FROM outbox_events event JOIN audit_events audit_record ON audit_record.id=(event.payload->>'auditEventId')::uuid)`, running.offer.OperationID, running.binding.EndpointID).Scan(&audits, &deliveries, &outbox, &linkedOutbox); err != nil {
 		t.Fatalf("read raced audit/outbox evidence: %v", err)
 	}
-	if terminalAudits != 1 || audits != 3 || outbox != audits || linkedOutbox != outbox {
-		t.Fatalf("raced audit/outbox terminal=%d audits=%d outbox=%d linked=%d", terminalAudits, audits, outbox, linkedOutbox)
+	if terminalAudits != 1 || deliveries != 1 || audits != 4 || outbox != audits || linkedOutbox != outbox {
+		t.Fatalf("raced audit/outbox terminal=%d delivery=%d audits=%d outbox=%d linked=%d", terminalAudits, deliveries, audits, outbox, linkedOutbox)
 	}
 
 	if ingressErr == nil {

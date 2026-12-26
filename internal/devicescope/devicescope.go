@@ -123,6 +123,24 @@ var scopedLists = map[string]bool{
 	"GET /api/v1/mdm/profile-editors/filevault/{documentId}/revisions/{revisionId}/mobileconfig": true,
 	"GET /api/v1/mdm/profile-editors/sysext/{documentId}/revisions/{revisionId}/mobileconfig":    true,
 	"POST /api/v1/mdm/profiles/library/{profileId}/form-revisions":                               true,
+	"GET /api/v1/operations":                                                                     true,
+	"GET /api/v1/operation-campaigns":                                                            true,
+	"GET /api/v1/operation-schedules":                                                            true,
+}
+
+// scopedStoredTargetRoutes resolve a stored operation, campaign or schedule to
+// its targets inside the service transaction. Reads return only permitted
+// results (404 when no target is permitted); mutations require every affected
+// device before changing the parent object.
+var scopedStoredTargetRoutes = map[string]bool{
+	"GET /api/v1/operations/{operationId}":                               true,
+	"POST /api/v1/operations/{operationId}/cancel":                       true,
+	"GET /api/v1/operation-campaigns/{campaignId}":                       true,
+	"POST /api/v1/operation-campaigns/{campaignId}/cancel":               true,
+	"POST /api/v1/operation-campaigns/{campaignId}/promote":              true,
+	"GET /api/v1/operation-schedules/{scheduleId}":                       true,
+	"POST /api/v1/operation-schedules/{scheduleId}/cancel":               true,
+	"POST /api/v1/operation-schedules/{scheduleId}/maintenance-override": true,
 }
 
 // scopedGroupReads are read-only group summary routes keyed by {groupId}.
@@ -214,7 +232,7 @@ func PlanRoute(route Route) Plan {
 	if !route.Governed {
 		return Plan{Outcome: Pass}
 	}
-	if scopedLists[route.Key] {
+	if scopedLists[route.Key] || scopedStoredTargetRoutes[route.Key] {
 		if route.Key == "GET /api/v1/reports/{type}" && route.Param != nil && route.Param("type") == "patch-compliance" {
 			return Plan{Outcome: Refuse}
 		}

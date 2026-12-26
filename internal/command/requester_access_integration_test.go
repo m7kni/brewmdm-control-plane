@@ -11,7 +11,7 @@ import (
 )
 
 func TestPackageDeliveryFollowsRequesterAccess(t *testing.T) {
-	for _, change := range []string{"disabled", "role", "scope", "software", "lease"} {
+	for _, change := range []string{"disabled", "role", "scope", "software", "scoped-software", "lease"} {
 		t.Run(change, func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
@@ -29,17 +29,19 @@ func TestPackageDeliveryFollowsRequesterAccess(t *testing.T) {
 				}
 			}
 			group := uuid.New()
-			if change == "scope" {
+			if change == "scope" || change == "scoped-software" {
 				exec(`WITH g AS (INSERT INTO device_groups(id,name,current_revision,created_by_user_id,created_at,updated_at)
  VALUES($1,'Delivery',1,$2,now(),now()) RETURNING id)
  INSERT INTO device_group_revisions(group_id,revision,name_snapshot,membership_digest,created_by_user_id,created_at)
  SELECT id,1,'Delivery',sha256('first'),$2,now() FROM g`, group, admin)
 				exec(`INSERT INTO device_group_membership_spans(group_id,added_revision,endpoint_id) VALUES($1,1,$2)`, group, endpoint.endpointID)
-				exec(`INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,now())`, actor, admin)
-				exec(`INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, actor, group)
+				if change == "scope" {
+					exec(`INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,now())`, actor, admin)
+					exec(`INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, actor, group)
+				}
 			}
 			input := operationCreateInput(actor, session, []string{endpoint.endpointID}, change)
-			if change == "software" {
+			if change == "software" || change == "scoped-software" {
 				input.Target.Identity = "owner/tools/sl"
 			}
 			created, err := s.Create(ctx, input)
@@ -54,6 +56,10 @@ func TestPackageDeliveryFollowsRequesterAccess(t *testing.T) {
 				}
 				exec(`UPDATE operation_delivery_attempts SET offered_at=now()-interval '3 minutes',lease_expires_at=now()-interval '1 second' WHERE id=$1`, offer.DeliveryAttemptID)
 				exec(`UPDATE users SET role='auditor' WHERE id=$1`, actor)
+			case "scoped-software":
+				// The Mac stays in reach, but adding a tap requires fleet authority.
+				exec(`INSERT INTO user_device_group_scopes(user_id,set_by_user_id,set_at) VALUES($1,$2,now())`, actor, admin)
+				exec(`INSERT INTO user_device_group_scope_groups(user_id,group_id) VALUES($1,$2)`, actor, group)
 			case "software":
 				exec(`UPDATE users SET role='operator' WHERE id=$1`, actor)
 			case "disabled":
@@ -124,7 +130,7 @@ func TestCommandDeliveryReadsRequesterInSelection(t *testing.T) {
 	}
 }
 
-func TestScheduledOperationUsesScheduleAuthority(t *testing.T) {
+func TestPersonalScheduleRechecksCreatorAfterMaterialisation(t *testing.T) {
 	ctx := t.Context()
 	h := startOperationSchema(t)
 	s, binding, created := prepareQueuedOperation(ctx, t, h, "scheduled")
@@ -135,8 +141,12 @@ func TestScheduledOperationUsesScheduleAuthority(t *testing.T) {
  UPDATE users SET role='auditor' FROM scheduled WHERE id=scheduled.creator_user_id`, created.Request.OperationID); err != nil {
 		t.Fatal(err)
 	}
-	if offer, err := s.NextOffer(ctx, binding); err != nil || offer.OperationID != created.Request.OperationID {
-		t.Fatalf("scheduled delivery: %v", err)
+	if _, err := s.NextOffer(ctx, binding); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("scheduled delivery after creator lost access: %v, want no offer", err)
+	}
+	var disposition string
+	if err := h.AdminPool().QueryRow(ctx, `SELECT terminal_disposition FROM operation_targets WHERE operation_id=$1`, created.Request.OperationID).Scan(&disposition); err != nil || disposition != "requester-ended" {
+		t.Fatalf("scheduled target disposition = %q, %v", disposition, err)
 	}
 }
 

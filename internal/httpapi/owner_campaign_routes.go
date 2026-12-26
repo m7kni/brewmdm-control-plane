@@ -122,6 +122,7 @@ type OwnerCampaignTargetCounts struct {
 }
 
 type OwnerCampaignDetail struct {
+	filtered      bool                           // A stage can have no visible targets in a scoped read.
 	SchemaVersion int                            `json:"schemaVersion"`
 	CampaignID    string                         `json:"campaignId"`
 	State         string                         `json:"state"`
@@ -437,7 +438,7 @@ func (routes ownerCampaignRoutes) validDetail(value OwnerCampaignDetail) bool {
 	}
 	for index, stage := range value.Stages {
 		if stage.Number != uint64(index+1) || stage.CumulativeBasisPoints == 0 || stage.CumulativeBasisPoints > protocol.OperationCampaignV1StagedRatioBasisPointsDenominator ||
-			stage.StartTarget >= stage.EndTarget || index > 0 && stage.StartTarget != value.Stages[index-1].EndTarget {
+			stage.StartTarget > stage.EndTarget || (!value.filtered && stage.StartTarget == stage.EndTarget) || index > 0 && stage.StartTarget != value.Stages[index-1].EndTarget {
 			return false
 		}
 	}

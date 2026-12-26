@@ -15,7 +15,7 @@ import (
 const busyDevices = 32
 
 func TestCampaignCompletesWithEveryDeviceAtWorkAtOnce(t *testing.T) {
-	t.Parallel()
+	expectFleetDeferrals(t, 0)
 	ctx := context.Background()
 	const targets = busyDevices + 1
 	harness, commands, fleet := startFleet(ctx, t, targets)
@@ -39,7 +39,7 @@ func TestCampaignCompletesWithEveryDeviceAtWorkAtOnce(t *testing.T) {
 	// The first pass is offer-only and concurrent: every device is at work
 	// before any of them finishes.
 	offers := fleet.Drive(ctx, commands, func(int) fleetsim.Behaviour { return fleetsim.BehaviourSilent })
-	assertAllOffered(t, offers)
+	assertAllOffered(ctx, t, harness, created.CampaignID, offers)
 	assertCampaignTargets(ctx, t, harness, created, targets, 0)
 
 	finished := fleet.Drive(ctx, commands, func(int) fleetsim.Behaviour { return fleetsim.BehaviourSuccess })
@@ -226,7 +226,7 @@ func TestCampaignCancellationLeavesADirectTargetAtWork(t *testing.T) {
 }
 
 func TestCampaignCompletesAcrossGeneratedChildOperationBoundary(t *testing.T) {
-	t.Parallel()
+	expectFleetDeferrals(t, 0)
 	ctx := context.Background()
 	childTargetLimit := int(protocol.OperationCommandOperationTargets)
 	if childTargetLimit < 1 {
@@ -255,7 +255,7 @@ func TestCampaignCompletesAcrossGeneratedChildOperationBoundary(t *testing.T) {
 	assertBoundedCampaignChildren(ctx, t, harness, created, uint64(wantChildren), uint64(targetCount))
 
 	offers := fleet.Drive(ctx, commands, func(int) fleetsim.Behaviour { return fleetsim.BehaviourSilent })
-	assertAllOffered(t, offers)
+	assertAllOffered(ctx, t, harness, created.CampaignID, offers)
 	assertCampaignTargets(ctx, t, harness, created, uint64(targetCount), 0)
 	finished := fleet.Drive(ctx, commands, func(int) fleetsim.Behaviour { return fleetsim.BehaviourSuccess })
 	assertAllTerminal(t, finished)
@@ -271,11 +271,24 @@ func TestCampaignCompletesAcrossGeneratedChildOperationBoundary(t *testing.T) {
 	assertExactlyOnceCampaignTargets(ctx, t, harness, created, fleet.EndpointIDs())
 }
 
-func assertAllOffered(t *testing.T, outcomes []fleetsim.Outcome) {
+func assertAllOffered(ctx context.Context, t *testing.T, harness *testdb.Harness, campaignID string, outcomes []fleetsim.Outcome) {
 	t.Helper()
 	for _, outcome := range outcomes {
 		if !outcome.Offered || outcome.Err != nil {
-			t.Fatalf("endpoint outcome = %#v, want an offer", outcome)
+			var queued, attempts, allowed, closed int
+			err := harness.AdminPool().QueryRow(ctx, `WITH children AS (
+				SELECT operation_id FROM operation_campaign_children WHERE campaign_id=$1
+			) SELECT
+				(SELECT count(*) FROM operation_targets JOIN children USING(operation_id) WHERE state='queued'),
+				(SELECT count(*) FROM operation_delivery_attempts JOIN children USING(operation_id)),
+				count(*) FILTER (WHERE data->>'reason'='allowed'),
+				count(*) FILTER (WHERE data->>'reason'<>'allowed')
+				FROM audit_events a JOIN children c ON a.subject_id=c.operation_id WHERE event_type='access.delivery.decision'`, campaignID).
+				Scan(&queued, &attempts, &allowed, &closed)
+			if err != nil {
+				t.Fatalf("endpoint outcome = %#v (%v), want an offer; read campaign evidence: %v", outcome, outcome.Err, err)
+			}
+			t.Fatalf("endpoint outcome = %#v (%v), want an offer; campaign queued=%d attempts=%d allowed=%d closed=%d", outcome, outcome.Err, queued, attempts, allowed, closed)
 		}
 	}
 }

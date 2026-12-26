@@ -25,9 +25,12 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/campaign"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/command"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/groups"
 	"github.com/m7kni/brewmdm-control-plane/internal/maintenancewindow"
+	"github.com/m7kni/brewmdm-control-plane/internal/obs"
 	"github.com/m7kni/brewmdm-control-plane/internal/policy"
+	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/scheduledb"
 	"github.com/m7kni/brewmdm-control-plane/internal/targetplatform"
@@ -235,6 +238,9 @@ func (service *Service) Create(ctx context.Context, input CreateInput) (Schedule
 	agent := scheduleAgent(input.Session)
 	var result Schedule
 	err = storepkg.WithTx(ctx, service.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		if err := secrettarget.LockGroupDelivery(ctx, tx); err != nil {
+			return ErrUnavailable
+		}
 		now, err := storepkg.DatabaseNow(ctx, tx)
 		if err != nil {
 			return ErrUnavailable
@@ -255,7 +261,11 @@ func (service *Service) Create(ctx context.Context, input CreateInput) (Schedule
 			if !bytes.Equal(prior, fingerprint[:]) {
 				return ErrConflict
 			}
-			result, err = loadSchedule(ctx, tx, existing)
+			project, err := requireStoredScheduleScope(ctx, tx, agent, userID, sessionID, now, existing, auth.OperationFor("operation-schedules.create", authz.OperationsCreate))
+			if err != nil {
+				return err
+			}
+			result, err = loadScheduleForView(ctx, tx, existing, project)
 			if err == nil {
 				result.Replayed = true
 			}
@@ -284,6 +294,9 @@ func (service *Service) Create(ctx context.Context, input CreateInput) (Schedule
 		endpoints, err := endpointUUIDs(ids)
 		if err != nil {
 			return ErrUnavailable
+		}
+		if err := requireScheduleCreateTargetScope(ctx, tx, agent, userID, sessionID, now, provenance, endpoints); err != nil {
+			return err
 		}
 		if err := targetplatform.RequireNoLinux(ctx, tx, endpoints); errors.Is(err, targetplatform.ErrLinux) {
 			return fmt.Errorf("%w: %w", ErrConflict, err)
@@ -422,6 +435,9 @@ func (service *Service) Cancel(ctx context.Context, session auth.Session, schedu
 	}
 	var result Schedule
 	err = storepkg.WithTx(ctx, service.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		if err := secrettarget.LockGroupDelivery(ctx, tx); err != nil {
+			return ErrUnavailable
+		}
 		now, err := storepkg.DatabaseNow(ctx, tx)
 		if err != nil {
 			return ErrUnavailable
@@ -441,14 +457,18 @@ func (service *Service) Cancel(ctx context.Context, session auth.Session, schedu
 			if !bytes.Equal(prior, fp[:]) {
 				return ErrConflict
 			}
-			result, err = loadSchedule(ctx, tx, parsed)
-			if err == nil {
-				result.Replayed = true
-			}
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return ErrUnavailable
+		}
+		replayed := err == nil
+		project, err := requireStoredScheduleScope(ctx, tx, agent, userID, sessionID, now, parsed, auth.OperationFor("operation-schedules.cancel", authz.OperationsCancel))
+		if err != nil {
 			return err
 		}
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return ErrUnavailable
+		if replayed {
+			result, err = loadScheduleForView(ctx, tx, parsed, project)
+			result.Replayed = err == nil
+			return err
 		}
 		var state string
 		if err := tx.QueryRow(ctx, `SELECT state FROM operation_schedules WHERE id=$1 FOR UPDATE`, parsed).Scan(&state); errors.Is(err, pgx.ErrNoRows) {
@@ -473,7 +493,7 @@ func (service *Service) Cancel(ctx context.Context, session auth.Session, schedu
 		if err := auth.RecordAgentResource(ctx, tx, parsed.String()); err != nil {
 			return ErrUnavailable
 		}
-		result, err = loadSchedule(ctx, tx, parsed)
+		result, err = loadScheduleForView(ctx, tx, parsed, project)
 		return err
 	})
 	if err != nil {
@@ -486,23 +506,54 @@ func (service *Service) RunNextDue(ctx context.Context) (bool, error) {
 	if service == nil || ctx == nil {
 		return false, ErrInvalid
 	}
+	// Scan only schedules due at the start of this poll. A deferral advances
+	// a local cursor, never the stored window. End each transaction before
+	// taking another schedule lock, including after late tap checks.
+	var cursor scheduledb.LockNextDueOperationScheduleParams
+	var deferredErr error
+	for {
+		worked, reason, err := service.runDueAfter(ctx, &cursor)
+		if err != nil {
+			return false, err
+		}
+		if reason == "" {
+			return worked, deferredErr
+		}
+		// A recovered storage fault must still reach the supervisor, even
+		// when an unrelated schedule can commit in its own transaction.
+		if reason == obs.DeliveryDeferredUnavailable {
+			deferredErr = ErrUnavailable
+		}
+	}
+}
+
+func (service *Service) runDueAfter(ctx context.Context, cursor *scheduledb.LockNextDueOperationScheduleParams) (bool, obs.DeliveryDeferralReason, error) {
 	worked := false
+	var deferred obs.DeliveryDeferralReason
 	err := storepkg.WithTx(ctx, service.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		now, err := storepkg.DatabaseNow(ctx, tx)
 		if err != nil {
 			return errors.Join(ErrUnavailable, err)
 		}
+		if !cursor.Now.Valid {
+			cursor.Now = pgtype.Timestamptz{Time: now, Valid: true}
+		}
 		// The supervisor needs the underlying database error to distinguish
 		// a demoted primary from a hard failure. Even an empty poll locks rows.
-		next, err := scheduledb.New(tx).LockNextDueOperationSchedule(ctx, pgtype.Timestamptz{Time: now, Valid: true})
+		next, err := scheduledb.New(tx).LockNextDueOperationSchedule(ctx, *cursor)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
 		if err != nil {
 			return errors.Join(ErrUnavailable, err)
 		}
-		if !next.ID.Valid || !next.CreatorUserID.Valid || !next.NotAfter.Valid {
+		if !next.ID.Valid || !next.CreatorUserID.Valid || !next.NotBefore.Valid || !next.NotAfter.Valid {
 			return ErrUnavailable
+		}
+		deferDispatch := func(decision auth.Delivery) {
+			worked = false
+			deferred = obs.DeliveryDeferralReason(decision.Reason)
+			cursor.AfterTime, cursor.AfterID = next.NotBefore, next.ID
 		}
 		id := uuid.UUID(next.ID.Bytes)
 		creator := uuid.UUID(next.CreatorUserID.Bytes)
@@ -510,15 +561,6 @@ func (service *Service) RunNextDue(ctx context.Context) (bool, error) {
 		policyText := scheduleTextPointer(next.CaskUpgradePolicy)
 		notAfter := next.NotAfter.Time
 		worked = true
-		if !now.Before(notAfter) {
-			return service.terminalize(ctx, tx, id, now, "expired", "window-expired")
-		}
-		if err := auth.RequireActiveUserCapability(ctx, tx, creator, authz.OperationsCreate); err != nil {
-			if errors.Is(err, auth.ErrSessionUnavailable) {
-				return service.terminalize(ctx, tx, id, now, "failed", "creator-authority-unavailable")
-			}
-			return ErrUnavailable
-		}
 		rows, err := tx.Query(ctx, `SELECT endpoint_id::text FROM operation_schedule_targets WHERE schedule_id=$1 ORDER BY endpoint_id`, id)
 		if err != nil {
 			return ErrUnavailable
@@ -533,8 +575,89 @@ func (service *Service) RunNextDue(ctx context.Context) (bool, error) {
 			ids = append(ids, value)
 		}
 		rows.Close()
-		if rows.Err() != nil || len(ids) == 0 {
+		if rows.Err() != nil {
+			return ErrUnavailable
+		}
+		var tokenUse uuid.NullUUID
+		if err := tx.QueryRow(ctx, `SELECT e.id FROM api_agent_resource_effects r
+			JOIN api_token_audit_events e ON e.id = r.use_event_id
+			WHERE r.resource_id = $1 AND e.operation = 'use' AND e.request_operation = 'POST /api/v1/operation-schedules'
+			ORDER BY e.occurred_at DESC, e.id DESC LIMIT 1`, id).Scan(&tokenUse); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return ErrUnavailable
+		}
+		if !now.Before(notAfter) {
+			if err := service.terminalize(ctx, tx, id, now, "expired", "window-expired"); err != nil {
+				return err
+			}
+			if len(ids) > 0 {
+				if firstEndpoint, err := canonicalUUID(ids[0]); err == nil {
+					expiredPending := auth.Pending{
+						RequestID: id,
+						UserID:    creator,
+						TokenUse:  tokenUse,
+						Target:    devicescope.Target{Kind: devicescope.TargetEndpoint, ID: firstEndpoint},
+						ExpiresAt: notAfter,
+					}
+					expiredDecision := auth.Delivery{
+						Result:   auth.Close,
+						Reason:   string(audit.AccessDeliveryExpired),
+						Evidence: auth.Evidence{Target: expiredPending.Target, TokenUse: tokenUse},
+					}
+					if entry, err := auth.DeliveryAuditEntry(expiredPending, expiredDecision, now); err != nil || service.appender.Append(ctx, tx, entry) != nil {
+						return ErrUnavailable
+					}
+				}
+			}
+			return nil
+		}
+		if len(ids) == 0 {
 			return service.terminalize(ctx, tx, id, now, "failed", "materialization-conflict")
+		}
+		endpoints, err := endpointUUIDs(ids)
+		if err != nil {
+			return ErrUnavailable
+		}
+		fetchDeadline, _ := ctx.Deadline()
+		dispatchOp := auth.OperationFor("operation-schedules.dispatch", authz.OperationsCreate)
+		// One schedule is one dispatch. Check every frozen endpoint under
+		// the same requester locks, group lease and delivery budget.
+		allowedPending := auth.Pending{
+			RequestID: id,
+			UserID:    creator,
+			TokenUse:  tokenUse,
+			Operation: dispatchOp,
+			// Saved checks require FOR UPDATE on the creator. Take it before
+			// the materialisation advisory lock, never upgrade behind it.
+			LockRequesterForUpdate: service.savedChecks != nil,
+			Target:                 devicescope.Target{Kind: devicescope.TargetEndpoint, ID: endpoints[0]},
+			AdditionalEndpoints:    endpoints[1:],
+			ExpiresAt:              notAfter,
+		}
+		allowedDecision, err := auth.CheckDelivery(ctx, tx, allowedPending, fetchDeadline)
+		if err != nil {
+			return ErrUnavailable
+		}
+		switch allowedDecision.Result {
+		case auth.Defer:
+			deferDispatch(allowedDecision)
+			return nil
+		case auth.Close:
+			if allowedDecision.Reason == string(audit.AccessDeliveryExpired) {
+				if err := service.terminalize(ctx, tx, id, now, "expired", "window-expired"); err != nil {
+					return err
+				}
+			} else {
+				if err := service.terminalize(ctx, tx, id, now, "failed", "creator-authority-unavailable"); err != nil {
+					return err
+				}
+			}
+			if entry, err := auth.DeliveryAuditEntry(allowedPending, allowedDecision, now); err != nil || service.appender.Append(ctx, tx, entry) != nil {
+				return ErrUnavailable
+			}
+			return nil
+		case auth.Allow:
+		default:
+			return ErrUnavailable
 		}
 		if service.windowGate != nil {
 			var overridden bool
@@ -567,7 +690,7 @@ func (service *Service) RunNextDue(ctx context.Context) (bool, error) {
 				}
 			}
 		}
-		group, err := loadGroupProvenance(ctx, tx, id)
+		group, err := loadGroupProvenance(ctx, tx, id, targetplatform.FullGroup)
 		if err != nil {
 			return err
 		}
@@ -587,19 +710,46 @@ func (service *Service) RunNextDue(ctx context.Context) (bool, error) {
 		}
 		// A tap that was there at creation can be gone now, so the creator must
 		// still be able to add it.
-		endpoints, err := endpointUUIDs(ids)
-		if err != nil {
-			return ErrUnavailable
-		}
 		adds, err := command.InstallAddsTap(ctx, tx, op, target, endpoints)
 		if err != nil {
 			return ErrUnavailable
 		}
 		if adds {
-			if err := auth.RequireFleetActiveUserCapability(ctx, tx, creator, authz.SoftwareManage); errors.Is(err, auth.ErrSessionUnavailable) {
-				return service.terminalize(ctx, tx, id, now, "failed", "creator-authority-unavailable")
-			} else if err != nil {
+			tapPending := auth.Pending{
+				RequestID:              id,
+				UserID:                 creator,
+				TokenUse:               tokenUse,
+				Operation:              dispatchOp,
+				FleetCapability:        authz.SoftwareManage,
+				LockRequesterForUpdate: service.savedChecks != nil,
+				Target:                 devicescope.Target{Kind: devicescope.TargetEndpoint, ID: endpoints[0]},
+				ExpiresAt:              notAfter,
+			}
+			tapDecision, err := auth.CheckDelivery(ctx, tx, tapPending, fetchDeadline)
+			if err != nil {
 				return ErrUnavailable
+			}
+			switch tapDecision.Result {
+			case auth.Defer:
+				deferDispatch(tapDecision)
+				return nil
+			case auth.Close:
+				if tapDecision.Reason == string(audit.AccessDeliveryExpired) {
+					if err := service.terminalize(ctx, tx, id, now, "expired", "window-expired"); err != nil {
+						return err
+					}
+				} else {
+					if err := service.terminalize(ctx, tx, id, now, "failed", "creator-authority-unavailable"); err != nil {
+						return err
+					}
+				}
+				if entry, err := auth.DeliveryAuditEntry(tapPending, tapDecision, now); err != nil || service.appender.Append(ctx, tx, entry) != nil {
+					return ErrUnavailable
+				}
+				return nil
+			case auth.Allow:
+				allowedPending = tapPending
+				allowedDecision = tapDecision
 			}
 		}
 		var persistChecks func() ([]vettedcommand.Run, error)
@@ -640,12 +790,12 @@ func (service *Service) RunNextDue(ctx context.Context) (bool, error) {
 		if err != nil || service.appender.Append(ctx, tx, entry) != nil {
 			return ErrUnavailable
 		}
+		if deliveryEntry, err := auth.DeliveryAuditEntry(allowedPending, allowedDecision, now); err != nil || service.appender.Append(ctx, tx, deliveryEntry) != nil {
+			return ErrUnavailable
+		}
 		return nil
 	})
-	if err != nil {
-		return false, err
-	}
-	return worked, nil
+	return worked, deferred, err
 }
 
 type dueWork struct {
@@ -778,6 +928,10 @@ func scheduleTerminalAuditCoordinates(state, reason string) (audit.OperationSche
 }
 
 func loadSchedule(ctx context.Context, tx pgx.Tx, id uuid.UUID) (Schedule, error) {
+	return loadScheduleForView(ctx, tx, id, targetplatform.FullGroup)
+}
+
+func loadScheduleForView(ctx context.Context, tx pgx.Tx, id uuid.UUID, project targetplatform.GroupProjection) (Schedule, error) {
 	stored, err := scheduledb.New(tx).GetOperationSchedule(ctx, pgtype.UUID{Bytes: id, Valid: true})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Schedule{}, ErrNotFound
@@ -849,7 +1003,7 @@ func loadSchedule(ctx context.Context, tx pgx.Tx, id uuid.UUID) (Schedule, error
 	if rows.Err() != nil {
 		return Schedule{}, ErrUnavailable
 	}
-	result.Group, err = loadGroupProvenance(ctx, tx, id)
+	result.Group, err = loadGroupProvenance(ctx, tx, id, project)
 	if err != nil {
 		return Schedule{}, err
 	}
@@ -871,7 +1025,7 @@ func scheduleTextPointer(value pgtype.Text) *string {
 	return &result
 }
 
-func loadGroupProvenance(ctx context.Context, tx pgx.Tx, scheduleID uuid.UUID) (*GroupProvenance, error) {
+func loadGroupProvenance(ctx context.Context, tx pgx.Tx, scheduleID uuid.UUID, project targetplatform.GroupProjection) (*GroupProvenance, error) {
 	var groupID uuid.UUID
 	var revision int64
 	var name string
@@ -883,9 +1037,12 @@ func loadGroupProvenance(ctx context.Context, tx pgx.Tx, scheduleID uuid.UUID) (
 	if err != nil || revision <= 0 || len(digest) != sha256.Size {
 		return nil, ErrUnavailable
 	}
-	skipped, err := targetplatform.SkippedInGroup(ctx, tx, groupID.String(), uint64(revision))
+	skipped, visible, err := project(ctx, tx, groupID.String(), uint64(revision))
 	if err != nil {
 		return nil, ErrUnavailable
+	}
+	if !visible {
+		return nil, nil
 	}
 	return &GroupProvenance{GroupID: groupID.String(), Revision: uint64(revision), Name: name, MembershipDigest: base64.RawURLEncoding.EncodeToString(digest), Skipped: skipped}, nil
 }
@@ -976,6 +1133,94 @@ func requireSession(ctx context.Context, tx pgx.Tx, agent *auth.Session, user, s
 		return ErrUnavailable
 	}
 	return nil
+}
+
+func resolveScheduleActor(ctx context.Context, tx pgx.Tx, agent *auth.Session, owner, session uuid.UUID, now time.Time) (auth.Actor, error) {
+	if agent != nil {
+		principal, err := auth.ResolveActiveUserPrincipal(ctx, tx, owner, auth.LockNone)
+		if err != nil {
+			if errors.Is(err, auth.ErrSessionUnavailable) {
+				return auth.Actor{}, ErrForbidden
+			}
+			return auth.Actor{}, ErrUnavailable
+		}
+		return auth.Actor{Principal: principal, TokenUse: agent.AgentUseID()}, nil
+	}
+	principal, err := auth.ResolveSessionPrincipal(ctx, tx, owner, session, now, auth.LockNone)
+	if err != nil {
+		if errors.Is(err, auth.ErrSessionUnavailable) {
+			return auth.Actor{}, ErrForbidden
+		}
+		return auth.Actor{}, ErrUnavailable
+	}
+	return auth.Actor{Principal: principal}, nil
+}
+
+func requireScheduleCreateTargetScope(ctx context.Context, tx pgx.Tx, agent *auth.Session, owner, session uuid.UUID, now time.Time, provenance *GroupProvenance, endpoints []uuid.UUID) error {
+	actor, err := resolveScheduleActor(ctx, tx, agent, owner, session, now)
+	if err != nil {
+		return err
+	}
+	var targets []devicescope.Target
+	if provenance != nil {
+		groupID, err := canonicalUUID(provenance.GroupID)
+		if err != nil {
+			return ErrInvalid
+		}
+		targets = []devicescope.Target{{Kind: devicescope.TargetGroupRevision, ID: groupID, Revision: provenance.Revision}}
+	} else {
+		targets = make([]devicescope.Target, len(endpoints))
+		for i, id := range endpoints {
+			targets[i] = devicescope.Target{Kind: devicescope.TargetEndpoint, ID: id}
+		}
+	}
+	decision, err := auth.Decide(ctx, tx, actor, auth.OperationFor("operation-schedules.create", authz.OperationsCreate), targets...)
+	if err != nil {
+		return ErrUnavailable
+	}
+	if decision.Result != auth.Permit {
+		return ErrForbidden
+	}
+	return nil
+}
+
+// requireStoredScheduleScope resolves scheduleID to every affected target and
+// requires op to cover all of them before mutating the schedule. A schedule
+// with zero readable targets hides as ErrNotFound.
+func requireStoredScheduleScope(ctx context.Context, tx pgx.Tx, agent *auth.Session, owner, session uuid.UUID, now time.Time, scheduleID uuid.UUID, op auth.Operation) (targetplatform.GroupProjection, error) {
+	actor, err := resolveScheduleActor(ctx, tx, agent, owner, session, now)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := tx.Query(ctx, `SELECT endpoint_id FROM operation_schedule_targets WHERE schedule_id=$1 ORDER BY endpoint_id`, scheduleID)
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	endpoints, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	// Erasure can leave a terminal receipt with no surviving targets. With
+	// no targets Decide requires fleet authority; scoped replays stay hidden.
+	targets := make([]devicescope.Target, len(endpoints))
+	for i, id := range endpoints {
+		targets[i] = devicescope.Target{Kind: devicescope.TargetEndpoint, ID: id}
+	}
+	decision, err := auth.Decide(ctx, tx, actor, op, targets...)
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	if decision.Result == auth.Permit {
+		return targetplatform.VisibleGroup(owner, decision.Qualified), nil
+	}
+	anyVisible, err := auth.AnyReadableTargets(ctx, tx, actor, targets...)
+	if err != nil {
+		return nil, ErrUnavailable
+	}
+	if !anyVisible {
+		return nil, ErrNotFound
+	}
+	return nil, ErrForbidden
 }
 func decodeDigest(value string) ([]byte, error) {
 	decoded, err := base64.RawURLEncoding.DecodeString(value)

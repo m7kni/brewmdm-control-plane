@@ -2142,21 +2142,24 @@ func TestOperationLifecyclePostgres(t *testing.T) {
 			t.Fatalf("changed failure replay = %v", err)
 		}
 		var targetState, targetDisposition, attemptState, attemptDisposition string
-		var failures, acknowledgements, starts, results, audits, outbox int
+		var failures, acknowledgements, starts, results, audits, deliveries, outbox int
 		if err := harness.ApplicationPool().QueryRow(ctx, `SELECT target.state,target.terminal_disposition,attempt.state,attempt.terminal_disposition,
 			(SELECT count(*) FROM operation_failure_receipts),
 			(SELECT count(*) FROM operation_acknowledgements),
 			(SELECT count(*) FROM operation_starts),
 			(SELECT count(*) FROM operation_result_receipts),
 			(SELECT count(*) FROM audit_events WHERE event_type='operation.target.terminal'),
+			(SELECT count(*) FROM audit_events a JOIN outbox_events o ON (o.payload->>'auditEventId')::uuid=a.id
+			 WHERE a.event_type='access.delivery.decision' AND a.subject_id=target.operation_id
+			 AND a.data->>'target'=target.endpoint_id::text AND a.data->>'reason'='allowed'),
 			(SELECT count(*) FROM outbox_events)
 			FROM operation_targets target JOIN operation_delivery_attempts attempt ON attempt.id=target.current_delivery_attempt_id
 			WHERE target.operation_id=$1 AND target.endpoint_id=$2`, created.Request.OperationID, binding.EndpointID).Scan(
-			&targetState, &targetDisposition, &attemptState, &attemptDisposition, &failures, &acknowledgements, &starts, &results, &audits, &outbox); err != nil {
+			&targetState, &targetDisposition, &attemptState, &attemptDisposition, &failures, &acknowledgements, &starts, &results, &audits, &deliveries, &outbox); err != nil {
 			t.Fatal(err)
 		}
-		if targetState != "failed" || targetDisposition != "policy-changed" || attemptState != "completed" || attemptDisposition != "policy-changed" || failures != 1 || acknowledgements != 0 || starts != 0 || results != 0 || audits != 1 || outbox != 2 {
-			t.Fatalf("failure effects target=%s/%s attempt=%s/%s evidence=%d/%d/%d/%d audit/outbox=%d/%d", targetState, targetDisposition, attemptState, attemptDisposition, failures, acknowledgements, starts, results, audits, outbox)
+		if targetState != "failed" || targetDisposition != "policy-changed" || attemptState != "completed" || attemptDisposition != "policy-changed" || failures != 1 || acknowledgements != 0 || starts != 0 || results != 0 || audits != 1 || deliveries != 1 || outbox != 3 {
+			t.Fatalf("failure effects target=%s/%s attempt=%s/%s evidence=%d/%d/%d/%d terminal/delivery/outbox=%d/%d/%d", targetState, targetDisposition, attemptState, attemptDisposition, failures, acknowledgements, starts, results, audits, deliveries, outbox)
 		}
 		wrong := binding
 		wrong.KeyID = uuid.NewString()

@@ -23,7 +23,7 @@ import (
 const fleetSize = 12
 
 func TestFleetFansOutToEveryTargetExactlyOnce(t *testing.T) {
-	t.Parallel()
+	expectFleetDeferrals(t, 0)
 	ctx := context.Background()
 	harness, store, fleet := startFleet(ctx, t, fleetSize)
 
@@ -33,8 +33,25 @@ func TestFleetFansOutToEveryTargetExactlyOnce(t *testing.T) {
 	}
 
 	outcomes := fleet.Drive(ctx, store, func(int) fleetsim.Behaviour { return fleetsim.BehaviourFail })
+	// A poll can see no offer because work was deferred, closed or never
+	// queued. Compare the durable attempts with the authority decisions, not
+	// just the number of responses observed by the simulated endpoints.
+	var attempts, allowed, distinctAllowed, queued, closed int
+	if err := harness.AdminPool().QueryRow(ctx, `SELECT
+		(SELECT count(*) FROM operation_delivery_attempts WHERE operation_id=$1),
+		count(*) FILTER (WHERE data->>'reason'='allowed'),
+		count(DISTINCT data->>'target') FILTER (WHERE data->>'reason'='allowed'),
+		(SELECT count(*) FROM operation_targets WHERE operation_id=$1 AND state='queued'),
+		count(*) FILTER (WHERE data->>'reason'<>'allowed')
+		FROM audit_events WHERE event_type='access.delivery.decision' AND subject_id=$1`, created.Request.OperationID).
+		Scan(&attempts, &allowed, &distinctAllowed, &queued, &closed); err != nil {
+		t.Fatal(err)
+	}
 	if err := fleetsim.FirstError(outcomes); err != nil {
-		t.Fatalf("drive fleet: %v", err)
+		t.Fatalf("drive fleet: %v (attempts=%d allowed=%d distinct=%d queued=%d closed=%d)", err, attempts, allowed, distinctAllowed, queued, closed)
+	}
+	if attempts != fleetSize || allowed != fleetSize || distinctAllowed != fleetSize || queued != 0 || closed != 0 {
+		t.Fatalf("want one authorised attempt per endpoint: attempts=%d allowed=%d distinct=%d queued=%d closed=%d", attempts, allowed, distinctAllowed, queued, closed)
 	}
 
 	offered := fleetsim.OfferedEndpointIDs(outcomes)
@@ -58,7 +75,6 @@ func TestFleetFansOutToEveryTargetExactlyOnce(t *testing.T) {
 	if counts.Failed != fleetSize {
 		t.Fatalf("failed targets = %d, want %d (counts %+v)", counts.Failed, fleetSize, counts)
 	}
-	_ = harness
 }
 
 func TestFleetRollsUpMixedTerminalOutcomes(t *testing.T) {

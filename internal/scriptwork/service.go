@@ -16,6 +16,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/deviceauthority"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
+	"github.com/m7kni/brewmdm-control-plane/internal/managedscript"
 	"github.com/m7kni/brewmdm-control-plane/internal/policy"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-protocol/go/protocol"
@@ -187,14 +188,21 @@ func (s *Service) Work(ctx context.Context, token endpoint.SessionTokenDigest, a
 		case !errors.Is(err, pgx.ErrNoRows):
 			return ErrUnavailable
 		}
+		// Evaluate pending candidates once per fetch so delivery rechecks,
+		// deferral counters and handoff audit events never double-run when a
+		// cached document needs withdrawal renewal.
+		candidates, err := s.candidates(ctx, tx, mac.id)
+		if err != nil {
+			return err
+		}
 		due := held == nil || mac.now.Sub(held.signedAt) >= signingPeriod
 		if !due {
-			if due, err = s.withdrawn(ctx, tx, mac.id, held.id); err != nil {
+			if due, err = s.withdrawnCandidates(ctx, tx, held.id, candidates); err != nil {
 				return err
 			}
 		}
 		if due {
-			next, err := s.renew(ctx, tx, mac, held, floor)
+			next, err := s.renewWithCandidates(ctx, tx, mac, held, floor, candidates)
 			if err != nil {
 				return err
 			}
@@ -208,6 +216,16 @@ func (s *Service) Work(ctx context.Context, token endpoint.SessionTokenDigest, a
 		document, err := held.document()
 		if err != nil {
 			return err
+		}
+		// The selected document may predate a request or have left it out.
+		pending := make(map[string]managedscript.Handoff)
+		for _, item := range candidates {
+			if len(item.handoff) != 0 {
+				pending[item.entry.EntryID] = item.handoff
+			}
+		}
+		if err := managedscript.RecordHandoffs(ctx, tx, held.id, pending); err != nil {
+			return ErrUnavailable
 		}
 		answer = &document
 		return nil

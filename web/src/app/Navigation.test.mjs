@@ -1349,8 +1349,7 @@ test('a device-group scoped session hides fleet-wide sections, tabs, settings an
   )
   const allGranted = () => true
   // Even with every capability, the server-issued deviceGroupScoped flag hides
-  // fleet-wide sections (Overview, Library, Settings) and leaves only Devices
-  // plus the scoped Software, Compliance and Activity views (#95).
+  // every fleet-wide section. Activity opens the filtered operations list.
   const scopedNav = shellNavigation('/devices', allGranted, true)
   assert.deepEqual(
     scopedNav.map(({ label, href }) => [label, href]),
@@ -1358,8 +1357,14 @@ test('a device-group scoped session hides fleet-wide sections, tabs, settings an
       ['Devices', '/devices'],
       ['Software', '/software/vulnerabilities'],
       ['Compliance', '/compliance/conformance'],
-      ['Activity', '/activity/reports'],
+      ['Activity', '/activity'],
     ],
+  )
+  assert.equal(
+    shellNavigation('/devices', (cap) => cap === 'reports.read', true).find(
+      (item) => item.label === 'Activity',
+    )?.href,
+    '/activity/reports',
   )
   // An unscoped session with the same capabilities keeps all seven sections.
   assert.equal(shellNavigation('/devices', allGranted, false).length, 7)
@@ -1418,6 +1423,7 @@ test('a device-group scoped session hides fleet-wide sections, tabs, settings an
   // prop were set.
   globalThis.window = { localStorage: storage(), sessionStorage: storage() }
   let scopedShell
+  let scopedExportsShell
   let ownerShell
   try {
     scopedShell = renderInRouter(
@@ -1429,6 +1435,21 @@ test('a device-group scoped session hides fleet-wide sections, tabs, settings an
           deviceGroupScoped: true,
           sessionIdentity: {},
           capabilities: richCapabilities,
+        },
+        createElement(AppShell),
+      ),
+      '/devices',
+    )
+    // With no operations or report read, Activity opens saved exports.
+    scopedExportsShell = renderInRouter(
+      createElement(
+        CapabilityProvider,
+        {
+          role: 'auditor',
+          ownerAuthority: false,
+          deviceGroupScoped: true,
+          sessionIdentity: {},
+          capabilities: ['fleet.read'],
         },
         createElement(AppShell),
       ),
@@ -1452,7 +1473,10 @@ test('a device-group scoped session hides fleet-wide sections, tabs, settings an
     delete globalThis.window
   }
   assert.match(scopedShell, /href="\/devices"/u)
-  assert.match(scopedShell, /href="\/activity\/exports"/u)
+  assert.match(scopedShell, /href="\/activity"/u)
+  assert.match(ownerShell, /href="\/activity"/u)
+  assert.doesNotMatch(scopedShell, /href="\/activity\/audit-export"/u)
+  assert.match(scopedExportsShell, /href="\/activity\/exports"/u)
   for (const hidden of [
     'href="/settings"',
     'href="/settings/system"',

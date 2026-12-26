@@ -50,14 +50,16 @@ type Querier interface {
 	//LockNextDueOperationSchedule
 	//
 	//  SELECT id, creator_user_id, command_kind, package_kind, package_identity,
-	//         cask_upgrade_policy, not_after
+	//         cask_upgrade_policy, not_before, not_after
 	//  FROM operation_schedules
 	//  WHERE state = 'pending'
 	//    AND (not_before <= $1 OR not_after <= $1)
+	//    AND ($2::timestamptz IS NULL OR
+	//         (not_before, id) > ($2::timestamptz, $3::uuid))
 	//  ORDER BY not_before, id
 	//  FOR UPDATE SKIP LOCKED
 	//  LIMIT 1
-	LockNextDueOperationSchedule(ctx context.Context, now pgtype.Timestamptz) (LockNextDueOperationScheduleRow, error)
+	LockNextDueOperationSchedule(ctx context.Context, arg LockNextDueOperationScheduleParams) (LockNextDueOperationScheduleRow, error)
 }
 
 var _ Querier = (*Queries)(nil)

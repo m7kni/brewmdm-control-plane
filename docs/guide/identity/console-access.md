@@ -107,6 +107,21 @@ A request for an unreadable device can return 404; a readable device on which th
 return 403. When every target in a refused batch is readable, the response can
 identify the targets outside the action scope.
 
+Stored operations, campaigns and schedules resolve to their targets on read and
+cancellation. A limited caller sees only permitted targets, counts and results,
+and hidden group names stay absent. Cancelling, promoting or overriding a parent
+operation, campaign or schedule requires current access to every affected
+device.
+
+Queued personal requests are rechecked against the requester, any agent
+credential use and current published group membership before dispatch and retry.
+Waiting requests close permanently if the requester loses access, the device
+leaves their reach, the required approval ends or the request expires before
+release. Restoring access later does not restart a closed request; submit a new
+request instead. Work already released to a device keeps its receipt and runs to
+completion, while a standing assignment follows its current published group
+membership.
+
 For a group-limited API caller, `GET /api/v1/custom-attributes` requires the
 sole query parameter `deviceId` with a canonical device UUID. The unfiltered
 collection remains fleet-wide.
