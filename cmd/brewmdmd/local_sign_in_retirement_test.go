@@ -84,7 +84,7 @@ func TestLocalSignInRetirementUpgradeAndRestore(t *testing.T) {
 	// invitation run and a spent mail quota, all under an applied binding.
 	predecessor, retired := localSignInSchemas(t)
 	h := testdb.StartWithSchema(t, predecessor)
-	fingerprinttest.SeedCustodyAndBindings(ctx, t, h)
+	fixture := fingerprinttest.SeedCustodyAndBindings(ctx, t, h)
 	ordinary := seedOrdinaryOIDCOwner(ctx, t, h, idp)
 	seedOIDCOnlyPast(ctx, t, h, oidcOnlyEnvironment(idp.server.URL))
 	trustConfig, err := config.LoadOIDCStartupTrust(environmentLookup(values))
@@ -136,8 +136,8 @@ func TestLocalSignInRetirementUpgradeAndRestore(t *testing.T) {
 		return response.Code, items
 	}
 	status, devices := readDevices(console, minted.Secret)
-	if status != http.StatusOK || !strings.Contains(devices, `"items":[{`) {
-		t.Fatalf("devices before the upgrade = %d %s, want at least one", status, devices)
+	if status != http.StatusOK || !strings.Contains(devices, `"items":[{`) || !strings.Contains(devices, fixture.EndpointID.String()) {
+		t.Fatalf("devices before the upgrade = %d %s, want the retained endpoint %s", status, devices, fixture.EndpointID)
 	}
 
 	backup := h.RestoredCopy(t)
