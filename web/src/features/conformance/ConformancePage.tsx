@@ -56,10 +56,11 @@ interface CreatedUninstall {
 }
 
 export function ConformancePage() {
-  const { hasCapability } = useCapabilities()
+  const { hasCapability, deviceGroupScoped } = useCapabilities()
   const canRemediate = hasCapability('operations.create')
   const canReadFleet = hasCapability('fleet.read')
-  const canReadOperations = hasCapability('operations.read')
+  const canReadOperations =
+    hasCapability('operations.read') && !deviceGroupScoped
   const api = useMemo(() => createConformanceApi(), [])
   const query = useConsoleQuery<ConformanceResult>({
     key: 'conformance',
@@ -273,7 +274,7 @@ export function ConformancePage() {
                               value={item.identity}
                               label="package identity"
                             >
-                              {canReadFleet ? (
+                              {canReadFleet && !deviceGroupScoped ? (
                                 <Link
                                   to={consoleHref('package-detail', {
                                     packageId: `${item.kind}~${item.identity}`,

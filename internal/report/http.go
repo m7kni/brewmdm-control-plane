@@ -21,6 +21,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/csvtext"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-protocol/go/browserauth"
 )
 
@@ -343,10 +344,35 @@ func (routes httpRoutes) metadata(writer http.ResponseWriter, request *http.Requ
 		return
 	}
 	value, _ := ReportMetadata(routes.config.Limits)
-	if session.AgentGrant == nil {
-		if _, err := routes.config.Sessions.AuthorizeReportRequest(request, authz.CustomAttributesRead); err != nil {
-			value.Types = slices.DeleteFunc(value.Types, func(kind Type) bool { return kind == CustomAttributes })
+	if discoverer, ok := routes.config.Generator.(interface {
+		AvailableTypes(context.Context, auth.Session) ([]Type, error)
+	}); ok {
+		available, err := discoverer.AvailableTypes(request.Context(), session)
+		if err != nil {
+			writeSessionError(writer, err, http.StatusForbidden)
+			return
 		}
+		value.Types = available
+	} else if session.AgentGrant == nil {
+		narrowed := devicescope.Narrowed(request.Context())
+		value.Types = slices.DeleteFunc(value.Types, func(kind Type) bool {
+			access, ok := AccessFor(kind)
+			if !ok {
+				return true
+			}
+			if narrowed {
+				if access.Scope == ScopeFleetWide {
+					return true
+				}
+				_, err := routes.config.Sessions.AuthorizeReportRequest(request, access.SecondaryCapability)
+				return err != nil
+			}
+			if kind == CustomAttributes {
+				_, err := routes.config.Sessions.AuthorizeReportRequest(request, authz.CustomAttributesRead)
+				return err != nil
+			}
+			return false
+		})
 	}
 	writeReportJSON(writer, http.StatusOK, value)
 }
@@ -395,7 +421,7 @@ func (routes httpRoutes) generate(writer http.ResponseWriter, request *http.Requ
 		writeReportHTTPError(writer, http.StatusBadRequest)
 		return
 	}
-	ctx := request.Context()
+	ctx := WithReportSession(request.Context(), session)
 	if kind == CompliancePosture && format == "json" && cursor == "" {
 		ctx = context.WithValue(ctx, devicePostureSessionKey{}, session)
 	}

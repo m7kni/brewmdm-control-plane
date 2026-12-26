@@ -212,7 +212,8 @@ export function ExportWorkspace({
   >
 }) {
   const location = useLocation()
-  const { hasCapability, sessionIdentity } = useCapabilities()
+  const { hasCapability, deviceGroupScoped, sessionIdentity } =
+    useCapabilities()
   const incoming = (location.state as { matchingExport?: unknown } | null)
     ?.matchingExport
   const handoff =
@@ -317,7 +318,7 @@ export function ExportWorkspace({
     {
       value: 'licences',
       label: 'Licences',
-      allowed: hasCapability('fleet.read'),
+      allowed: hasCapability('fleet.read') && !deviceGroupScoped,
     },
     {
       value: 'operations-outcomes',
@@ -327,7 +328,7 @@ export function ExportWorkspace({
     {
       value: 'policy-revisions',
       label: 'Policy revisions',
-      allowed: hasCapability('policy.read'),
+      allowed: hasCapability('policy.read') && !deviceGroupScoped,
     },
     {
       value: 'vulnerability-findings',
@@ -356,6 +357,13 @@ export function ExportWorkspace({
             The latest 100 durable jobs remain visible after navigation. Expired
             artifacts cannot be downloaded.
           </p>
+          {deviceGroupScoped ? (
+            <p>
+              Exports include only devices in your permitted groups. Licences
+              and Policy revisions require fleet-wide access. Saved downloads
+              are rechecked against your current group scope.
+            </p>
+          ) : null}
         </>
       }
       filters={

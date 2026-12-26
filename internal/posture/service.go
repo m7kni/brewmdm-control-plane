@@ -1243,6 +1243,42 @@ func (service *Service) visitEnrolments(ctx context.Context, tx pgx.Tx, now time
 	return service.visitMatchingEnrolments(ctx, tx, now, switches, limits, nil, visit)
 }
 
+func (service *Service) visitEnrolmentsForScope(ctx context.Context, tx pgx.Tx, now time.Time, switches switchSet, limits Limits, scope *accessScope, visit func(Device) error) error {
+	if scope == nil {
+		return service.visitMatchingEnrolments(ctx, tx, now, switches, limits, nil, visit)
+	}
+	if _, err := tx.Exec(ctx, `DECLARE posture_enrolments NO SCROLL CURSOR FOR `+accessScopeCTE("$2", "$3")+deviceColumns+enrolmentScopeFilter("enrolment.id", "enrolment.device_channel_id")+` ORDER BY enrolment.id`,
+		policyPlatforms(), scope.userID, scope.qualified); err != nil {
+		return err
+	}
+	fetch := `FETCH FORWARD ` + strconv.FormatUint(service.limits.FleetDevices, 10) + ` FROM posture_enrolments`
+	for {
+		rows, err := tx.Query(ctx, fetch)
+		if err != nil {
+			return err
+		}
+		page, err := scanDevices(rows)
+		if err != nil {
+			return err
+		}
+		if len(page) > 0 {
+			devices, err := service.evaluate(ctx, tx, now, page, switches, limits)
+			if err != nil {
+				return err
+			}
+			for _, device := range devices {
+				if err := visit(device); err != nil {
+					return err
+				}
+			}
+		}
+		if uint64(len(page)) < service.limits.FleetDevices {
+			_, err = tx.Exec(ctx, `CLOSE posture_enrolments`)
+			return err
+		}
+	}
+}
+
 func (service *Service) visitMatchingEnrolments(ctx context.Context, tx pgx.Tx, now time.Time, switches switchSet, limits Limits, selection *FleetSelection, visit func(Device) error) error {
 	// A full visit needs every enrolment. Keep one ordered scan open so the
 	// joins for contact, OS and agent evidence run once across all batches.

@@ -81,15 +81,17 @@ const defaultPackageSort: TableSort<PackageSortKey> = {
 interface VulnerabilityAssessment {
   readonly overview: VulnerabilityOverview
   readonly packageFindings: PackageFindingPage
-  readonly trend: OpenFindingTrend
+  readonly trend: OpenFindingTrend | null
 }
 
-async function loadAssessment(): Promise<VulnerabilityAssessment> {
+async function loadAssessment(
+  deviceGroupScoped: boolean,
+): Promise<VulnerabilityAssessment> {
   const client = createVulnerabilitiesApiClient()
   const [overview, packageFindings, trend] = await Promise.all([
     client.overview(),
     client.packageFindings(),
-    client.openFindingTrend(),
+    deviceGroupScoped ? Promise.resolve(null) : client.openFindingTrend(),
   ])
   return { overview, packageFindings, trend }
 }
@@ -119,12 +121,12 @@ function exploitedText(item: PackageFinding): string {
 }
 
 export function VulnerabilitiesPage() {
-  const { hasCapability } = useCapabilities()
+  const { hasCapability, deviceGroupScoped } = useCapabilities()
   const canReadFleet = hasCapability('fleet.read')
-  const canAcceptRisk = hasCapability('identity.manage')
+  const canAcceptRisk = hasCapability('identity.manage') && !deviceGroupScoped
   const assessment = useConsoleQuery<VulnerabilityAssessment>({
-    key: 'vulnerabilities',
-    load: loadAssessment,
+    key: deviceGroupScoped ? 'vulnerabilities:scoped' : 'vulnerabilities',
+    load: () => loadAssessment(deviceGroupScoped),
     missing: 'The latest vulnerability assessment',
   })
   const [parameters, setParameters] = useSearchParams()
@@ -673,46 +675,53 @@ function AssessmentPanels({
           </div>
         </header>
         <VulnerabilityTrendCaveat />
-        <Table
-          caption="Vulnerability findings reported by each refresh"
-          columns={[
-            {
-              key: 'occurredAt',
-              header: 'Assessment completed',
-              primary: true,
-              render: (item) => (
-                <Timestamp
-                  value={{ kind: 'rfc3339', value: item.occurredAt }}
-                />
-              ),
-            },
-            {
-              key: 'openFindings',
-              header: 'Reported findings',
-              render: (item) => (
-                <span className="ui-machine-value">{item.openFindings}</span>
-              ),
-            },
-            {
-              key: 'completeness',
-              header: 'Open total',
-              render: (item) =>
-                item.completeness === 'complete'
-                  ? item.openFindings
-                  : 'Unknown',
-            },
-          ]}
-          rows={trend.items}
-          rowKey={(item) => item.occurredAt}
-          layout="cards"
-          empty={
-            <EmptyState
-              title="No available-provider trend yet"
-              description="Trend points begin with available advisory refreshes."
-              action={<Link to="/software">Review package inventory</Link>}
-            />
-          }
-        />
+        {trend === null ? (
+          <p>
+            Reported findings trend requires fleet-wide access and is
+            unavailable in a group-scoped session.
+          </p>
+        ) : (
+          <Table
+            caption="Vulnerability findings reported by each refresh"
+            columns={[
+              {
+                key: 'occurredAt',
+                header: 'Assessment completed',
+                primary: true,
+                render: (item) => (
+                  <Timestamp
+                    value={{ kind: 'rfc3339', value: item.occurredAt }}
+                  />
+                ),
+              },
+              {
+                key: 'openFindings',
+                header: 'Reported findings',
+                render: (item) => (
+                  <span className="ui-machine-value">{item.openFindings}</span>
+                ),
+              },
+              {
+                key: 'completeness',
+                header: 'Open total',
+                render: (item) =>
+                  item.completeness === 'complete'
+                    ? item.openFindings
+                    : 'Unknown',
+              },
+            ]}
+            rows={trend.items}
+            rowKey={(item) => item.occurredAt}
+            layout="cards"
+            empty={
+              <EmptyState
+                title="No available-provider trend yet"
+                description="Trend points begin with available advisory refreshes."
+                action={<Link to="/software">Review package inventory</Link>}
+              />
+            }
+          />
+        )}
       </Panel>
     </>
   )

@@ -99,6 +99,14 @@ dialog because a device can change what it reports. Editing any fact, link,
 rule or group that decides access requires fleet-wide access, while fleet-wide
 administrators keep unrestricted editing.
 
+Group-limited readers can open device-backed reports, saved exports,
+vulnerability views and conformance summaries calculated from their current
+authorised devices without duplicate rows. Patch compliance, the vulnerability
+trend, licences and policy revision exports, report recipients, report
+schedules, external delivery, fleet audit and connections remain fleet-wide.
+Saved export downloads recheck current group membership on access and refuse
+snapshots that include devices outside the reader's current scope.
+
 ## SCIM provisions people and groups
 
 The directory uses its own SCIM bearer credential, not an agent credential or

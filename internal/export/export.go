@@ -23,6 +23,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/export/retained"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/declarative"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/schema"
@@ -148,19 +149,23 @@ func (service *Service) Create(ctx context.Context, actorID, idempotencyKey stri
 		if _, err := tx.Exec(ctx, `LOCK TABLE materialized_export_artifacts IN ROW EXCLUSIVE MODE`); err != nil {
 			return err
 		}
-		if model == CompliancePostureDevices {
-			if err := requireComplianceExport(ctx, tx, actorID, true); err != nil {
-				return err
-			}
-		} else if err := requireAgentExport(ctx, tx, actorID, model); err != nil {
+		scope, err := resolveExportModelScope(ctx, tx, actorID, model, true)
+		if err != nil {
 			return err
 		}
-		var id uuid.UUID
-		err := tx.QueryRow(ctx, `SELECT id, model, source_at, row_count, created_at, expires_at
-			FROM materialized_export_jobs WHERE created_by_user_id = $1::uuid AND idempotency_digest = $2`, actorID, digest[:]).Scan(&id, &job.Model, &job.SourceAt, &job.RowCount, &job.CreatedAt, &job.ExpiresAt)
+		var id, createdBy uuid.UUID
+		err = tx.QueryRow(ctx, `SELECT id, created_by_user_id, model, source_at, row_count, created_at, expires_at
+			FROM materialized_export_jobs WHERE created_by_user_id = $1::uuid AND idempotency_digest = $2`, actorID, digest[:]).Scan(&id, &createdBy, &job.Model, &job.SourceAt, &job.RowCount, &job.CreatedAt, &job.ExpiresAt)
 		if err == nil {
 			if job.Model != model {
 				return ErrInvalidInput
+			}
+			admitted, err := exportJobAdmitted(ctx, tx, id, createdBy, job.Model, job.RowCount, scope)
+			if err != nil {
+				return err
+			}
+			if !admitted {
+				return auth.ErrSessionUnavailable
 			}
 			job.ID = id.String()
 			return auth.RecordAgentResource(ctx, tx, job.ID)
@@ -179,7 +184,7 @@ func (service *Service) Create(ctx context.Context, actorID, idempotencyKey stri
 			VALUES ($1, $2::uuid, $3, $4, $5, 0, $6, $7)`, id, actorID, digest[:], model, job.SourceAt, job.CreatedAt, job.ExpiresAt); err != nil {
 			return err
 		}
-		if job.RowCount, err = service.materialize(ctx, tx, id, job.SourceAt, model); err != nil {
+		if job.RowCount, err = service.materializeScoped(ctx, tx, id, job.SourceAt, model, scope); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE materialized_export_jobs SET row_count = $2 WHERE id = $1`, id, job.RowCount); err != nil {
@@ -224,16 +229,25 @@ func (service *Service) Describe(ctx context.Context, id string) (Job, error) {
 				return err
 			}
 		}
-		visible, err := complianceExportVisible(ctx, tx, "", false)
+		var exportID, createdBy uuid.UUID
+		var err error
+		job, exportID, createdBy, err = describeJob(ctx, tx, id)
 		if err != nil {
 			return err
 		}
-		job, err = describeJob(ctx, tx, id, visible)
+		scope, err := resolveExportModelScope(ctx, tx, "", job.Model, false)
+		if err != nil {
+			if errors.Is(err, auth.ErrSessionUnavailable) && job.Model == CompliancePostureDevices {
+				return ErrNotFound
+			}
+			return err
+		}
+		admitted, err := exportJobAdmitted(ctx, tx, exportID, createdBy, job.Model, job.RowCount, scope)
 		if err != nil {
 			return err
 		}
-		if delegated && job.Model != CompliancePostureDevices {
-			return auth.RequireAgentGrant(ctx, tx, actor, authz.FleetRead, false, modelCapability(job.Model))
+		if !admitted {
+			return auth.ErrSessionUnavailable
 		}
 		return nil
 	})
@@ -248,40 +262,107 @@ type jobReader interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 }
 
-func describeJob(ctx context.Context, reader jobReader, id string, complianceVisible bool) (Job, error) {
+func describeJob(ctx context.Context, reader jobReader, id string) (Job, uuid.UUID, uuid.UUID, error) {
 	var job Job
-	var exportID uuid.UUID
-	err := reader.QueryRow(ctx, `SELECT id, model, source_at, row_count, created_at, expires_at
-		FROM materialized_export_jobs WHERE id = $1::uuid AND expires_at > clock_timestamp()
-		AND ($2::boolean OR model <> $3)`, id, complianceVisible, CompliancePostureDevices).Scan(&exportID, &job.Model, &job.SourceAt, &job.RowCount, &job.CreatedAt, &job.ExpiresAt)
+	var exportID, createdBy uuid.UUID
+	err := reader.QueryRow(ctx, `SELECT id, created_by_user_id, model, source_at, row_count, created_at, expires_at
+		FROM materialized_export_jobs WHERE id = $1::uuid AND expires_at > clock_timestamp()`, id).Scan(&exportID, &createdBy, &job.Model, &job.SourceAt, &job.RowCount, &job.CreatedAt, &job.ExpiresAt)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return Job{}, ErrNotFound
+		return Job{}, uuid.Nil, uuid.Nil, ErrNotFound
 	}
 	if err != nil || !validModel(job.Model) {
-		return Job{}, ErrUnavailable
+		return Job{}, uuid.Nil, uuid.Nil, ErrUnavailable
 	}
 	job.ID = exportID.String()
-	return job, nil
+	return job, exportID, createdBy, nil
 }
 
 func (service *Service) List(ctx context.Context) ([]HistoryItem, error) {
 	if service == nil || service.pool == nil || ctx == nil {
 		return nil, ErrInvalidInput
 	}
-	actor, delegated := auth.AdmittedAgent(ctx)
+	_, delegated := auth.AdmittedAgent(ctx)
 	var items []HistoryItem
 	err := withTx(ctx, service.pool, func(tx pgx.Tx) error {
-		if delegated {
-			if err := auth.RequireAgentGrant(ctx, tx, actor, authz.FleetRead, false); err != nil {
-				return err
-			}
-		}
-		visible, err := complianceExportVisible(ctx, tx, "", false)
-		if err != nil {
+		principal, hasSession, err := resolveExportPrincipal(ctx, tx, "", auth.LockNone)
+		if err != nil && (delegated || !errors.Is(err, auth.ErrSessionUnavailable)) {
 			return err
 		}
-		items, err = listJobs(ctx, tx, visible)
-		return err
+		visible := false
+		if hasSession && err == nil {
+			if _, compErr := scopeForPrincipalModel(ctx, tx, principal, CompliancePostureDevices); compErr == nil {
+				visible = true
+			} else if !errors.Is(compErr, auth.ErrSessionUnavailable) {
+				return compErr
+			}
+		}
+		all, listErr := listJobs(ctx, tx, visible)
+		if listErr != nil {
+			return listErr
+		}
+		if !hasSession || err != nil {
+			if devicescope.Narrowed(ctx) {
+				return auth.ErrSessionUnavailable
+			}
+			items = all
+			return nil
+		}
+		// Preserve legacy direct-service calls (not narrowed by the HTTP route
+		// boundary) when fleet.read is absent: compliance jobs are already
+		// hidden above while HTTP callers enforce fleet.read before List.
+		if !devicescope.Narrowed(ctx) {
+			if _, fleetErr := auth.QualifyForList(ctx, tx, auth.Actor{Principal: principal}, auth.OperationFor("export.list", authz.FleetRead)); errors.Is(fleetErr, auth.ErrSessionUnavailable) {
+				items = all
+				return nil
+			} else if fleetErr != nil {
+				return fleetErr
+			}
+		}
+		type modelAccess struct {
+			allowed bool
+			scope   exportScope
+		}
+		checked := make(map[Model]modelAccess)
+		filtered := make([]HistoryItem, 0, len(all))
+		for _, item := range all {
+			access, ok := checked[item.Model]
+			if !ok {
+				scope, scopeErr := scopeForPrincipalModel(ctx, tx, principal, item.Model)
+				if scopeErr != nil {
+					if errors.Is(scopeErr, auth.ErrSessionUnavailable) {
+						access = modelAccess{allowed: false}
+					} else {
+						return scopeErr
+					}
+				} else {
+					access = modelAccess{allowed: true, scope: scope}
+				}
+				checked[item.Model] = access
+			}
+			if !access.allowed {
+				continue
+			}
+			if access.scope.restricted {
+				exportID, err := uuid.Parse(item.ID)
+				if err != nil {
+					return ErrUnavailable
+				}
+				createdBy, err := uuid.Parse(item.RequesterUserID)
+				if err != nil {
+					return ErrUnavailable
+				}
+				admitted, err := exportJobAdmitted(ctx, tx, exportID, createdBy, item.Model, item.RowCount, access.scope)
+				if err != nil {
+					return err
+				}
+				if !admitted {
+					continue
+				}
+			}
+			filtered = append(filtered, item)
+		}
+		items = filtered
+		return nil
 	})
 	if err != nil {
 		return nil, err
@@ -321,22 +402,28 @@ func (service *Service) Open(ctx context.Context, actorID, id, format string) (A
 	var parts int
 	var retryAuthority bool
 	open := func(tx pgx.Tx) error {
-		visible, err := complianceExportVisible(ctx, tx, actorID, true)
+		retryAuthority = false
+		var createdBy uuid.UUID
+		if err := tx.QueryRow(ctx, `SELECT id, created_by_user_id, model, source_at, row_count, created_at, expires_at
+			FROM materialized_export_jobs WHERE id = $1::uuid AND expires_at > clock_timestamp()`, id).Scan(
+			&exportID, &createdBy, &artifact.Job.Model, &artifact.Job.SourceAt, &artifact.Job.RowCount, &artifact.Job.CreatedAt, &artifact.Job.ExpiresAt); err != nil {
+			return err
+		}
+		scope, err := resolveExportModelScope(ctx, tx, actorID, artifact.Job.Model, true)
 		if err != nil {
 			var pgErr *pgconn.PgError
 			retryAuthority = ctx.Value(scopedDownloadKey{}) == id && errors.As(err, &pgErr) && pgErr.Code == "40001"
-			return err
-		}
-		if err := tx.QueryRow(ctx, `SELECT id, model, source_at, row_count, created_at, expires_at
-			FROM materialized_export_jobs WHERE id = $1::uuid AND expires_at > clock_timestamp()
-			AND ($2::boolean OR model <> $3)`, id, visible, CompliancePostureDevices).Scan(
-			&exportID, &artifact.Job.Model, &artifact.Job.SourceAt, &artifact.Job.RowCount, &artifact.Job.CreatedAt, &artifact.Job.ExpiresAt); err != nil {
-			return err
-		}
-		if artifact.Job.Model != CompliancePostureDevices {
-			if err := requireAgentExport(ctx, tx, actorID, artifact.Job.Model); err != nil {
-				return err
+			if errors.Is(err, auth.ErrSessionUnavailable) && artifact.Job.Model == CompliancePostureDevices {
+				return ErrNotFound
 			}
+			return err
+		}
+		admitted, err := exportJobAdmitted(ctx, tx, exportID, createdBy, artifact.Job.Model, artifact.Job.RowCount, scope)
+		if err != nil {
+			return err
+		}
+		if !admitted {
+			return auth.ErrSessionUnavailable
 		}
 		// Check every part here, before any of the file is sent.
 		var last int
@@ -473,9 +560,22 @@ func (devices *exportDevices) add(ctx context.Context, tx pgx.Tx, model Model, r
 		return nil
 	}
 	value, exists := row[devices.member]
-	// An MDM-only compliance row has no agent device.
+	// An MDM-only compliance row has no agent device; track its enrolment ID so
+	// download scope rechecks cover MDM-only rows too.
 	if exists && value == nil && model == CompliancePostureDevices {
-		return nil
+		enrolmentText, _ := row["enrolmentId"].(string)
+		if enrolmentText == "" {
+			return ErrUnavailable
+		}
+		id, err := uuid.Parse(enrolmentText)
+		if err != nil {
+			return ErrUnavailable
+		}
+		devices.pending[id] = true
+		if len(devices.pending) < exportCursorRows {
+			return nil
+		}
+		return devices.flush(ctx, tx)
 	}
 	text, _ := value.(string)
 	id, err := uuid.Parse(text)
@@ -502,6 +602,10 @@ func (devices *exportDevices) flush(ctx context.Context, tx pgx.Tx) error {
 // materialize writes both formats of an export into the job's parts and records
 // the devices they name. It returns the number of rows.
 func (service *Service) materialize(ctx context.Context, tx pgx.Tx, id uuid.UUID, sourceAt time.Time, model Model) (int64, error) {
+	return service.materializeScoped(ctx, tx, id, sourceAt, model, exportScope{})
+}
+
+func (service *Service) materializeScoped(ctx context.Context, tx pgx.Tx, id uuid.UUID, sourceAt time.Time, model Model, scope exportScope) (int64, error) {
 	query, ok := modelQueries[model]
 	if !ok && model != CompliancePostureDevices {
 		return 0, ErrInvalidInput
@@ -540,7 +644,7 @@ func (service *Service) materialize(ctx context.Context, tx pgx.Tx, id uuid.UUID
 
 	var health map[string]*homebrewHealth
 	if model == Devices {
-		if health, err = readHomebrewHealth(ctx, tx); err != nil {
+		if health, err = readHomebrewHealth(ctx, tx, scope); err != nil {
 			return 0, err
 		}
 	}
@@ -599,16 +703,22 @@ func (service *Service) materialize(ctx context.Context, tx pgx.Tx, id uuid.UUID
 	}
 	switch model {
 	case Devices:
-		if err := writeDeviceExportPages(ctx, tx, query, writeRow); err != nil {
+		if err := writeDeviceExportPages(ctx, tx, query, scope, writeRow); err != nil {
 			return 0, err
 		}
 	case CompliancePostureDevices:
-		if err := writeComplianceExport(ctx, tx, sourceAt, func(raw []byte) error { return writeRow(raw, nil) }); err != nil {
+		if err := writeComplianceExport(ctx, tx, sourceAt, scope, func(raw []byte) error { return writeRow(raw, nil) }); err != nil {
 			return 0, err
 		}
 	default:
-		if err := writeCursorRows(ctx, tx, query, writeRow); err != nil {
+		cursorQuery := scopedModelQuery(model, query, scope)
+		if err := writeCursorRows(ctx, tx, cursorQuery, scope, writeRow); err != nil {
 			return 0, err
+		}
+		if model == PackageRollups {
+			if err := recordPackageRollupDevices(ctx, tx, id, scope); err != nil {
+				return 0, err
+			}
 		}
 	}
 	if _, err := io.WriteString(jsonArtifact, `]}`); err != nil {
@@ -623,8 +733,16 @@ func (service *Service) materialize(ctx context.Context, tx pgx.Tx, id uuid.UUID
 }
 
 // writeCursorRows reads a model through a cursor, so that no result is open
-// while a part is stored.
-func writeCursorRows(ctx context.Context, tx pgx.Tx, query string, writeRow func([]byte, *statusfacts.EnrolmentFacts) error) error {
+// while a part is stored. PostgreSQL DECLARE is a utility statement and does
+// not accept $1/$2 bind parameters, so scoped cursors bind the caller's scope
+// through transaction-local settings before declaring the cursor.
+func writeCursorRows(ctx context.Context, tx pgx.Tx, query string, scope exportScope, writeRow func([]byte, *statusfacts.EnrolmentFacts) error) error {
+	if scope.restricted {
+		if _, err := tx.Exec(ctx, `SELECT set_config('brewmdm.export_scope_user', $1::uuid::text, true),
+			set_config('brewmdm.export_scope_qualified', $2::uuid[]::text, true)`, scope.userID, scope.qualified); err != nil {
+			return err
+		}
+	}
 	if _, err := tx.Exec(ctx, `DECLARE export_rows NO SCROLL CURSOR FOR `+query); err != nil {
 		return err
 	}
@@ -647,6 +765,99 @@ func writeCursorRows(ctx context.Context, tx pgx.Tx, query string, writeRow func
 			return err
 		}
 	}
+}
+
+func scopedModelQuery(model Model, base string, scope exportScope) string {
+	if !scope.restricted {
+		return base
+	}
+	const (
+		userExpr      = "current_setting('brewmdm.export_scope_user')"
+		qualifiedExpr = "current_setting('brewmdm.export_scope_qualified')"
+	)
+	switch model {
+	case InstalledPackages:
+		return scope.cte(userExpr, qualifiedExpr) + `SELECT jsonb_build_object('deviceId',endpoint.id::text,'deviceName',endpoint.name,'sourceObservationId',package.observation_id::text,'kind',package.kind,'tapKey',package.tap_key,'token',package.token,'firstObservedAt',package.first_observed_at,'facts',package.facts)
+			FROM device_homebrew_inventory_current_packages package
+			JOIN managed_endpoints endpoint ON endpoint.id=package.device_id
+			WHERE endpoint.status='active' AND ` + scope.endpointPredicate("endpoint.id") + `
+			ORDER BY endpoint.name,endpoint.id,package.kind,package.tap_key,package.token`
+	case PackageRollups:
+		return scope.cte(userExpr, qualifiedExpr) + `, scoped_packages AS (
+			SELECT package.device_id, package.kind, package.tap_key, package.token, package.facts, observation.accepted_at,
+				(
+					package.kind = 'cask' OR EXISTS (
+						SELECT 1
+						FROM jsonb_array_elements(COALESCE(package.facts->'installed', '[]'::jsonb)) AS installed(version)
+						WHERE (installed.version->>'installedOnRequest')::boolean
+					)
+				) AS is_explicit
+			FROM device_homebrew_inventory_current_packages package
+			JOIN managed_endpoints endpoint ON endpoint.id = package.device_id
+			JOIN homebrew_inventory_observations observation
+				ON observation.device_id = package.device_id AND observation.observation_id = package.observation_id
+			WHERE endpoint.status = 'active' AND ` + scope.endpointPredicate("endpoint.id") + `
+		)
+		SELECT jsonb_build_object(
+			'kind', kind,
+			'tapKey', tap_key,
+			'token', token,
+			'devicesInstalled', count(DISTINCT device_id),
+			'outdatedDevices', count(DISTINCT device_id) FILTER (WHERE COALESCE((facts->>'outdated')::boolean, false)),
+			'installation', CASE WHEN bool_or(is_explicit) THEN 'explicit' ELSE 'transitive' END,
+			'asOf', max(accepted_at)
+		)
+		FROM scoped_packages
+		GROUP BY kind, tap_key, token
+		ORDER BY kind, tap_key, token`
+	case OperationsOutcomes:
+		return scope.cte(userExpr, qualifiedExpr) + `SELECT jsonb_build_object('operationId',operation.id::text,'createdAt',operation.created_at,'expiresAt',operation.expires_at,'commandKind',operation.command_kind,'packageKind',operation.package_kind,'packageIdentity',operation.package_identity,'endpointId',target.endpoint_id::text,'state',target.state,'terminalAt',target.terminal_at,'terminalDisposition',target.terminal_disposition)
+			FROM operations operation
+			JOIN operation_targets target ON target.operation_id=operation.id
+			WHERE ` + scope.endpointPredicate("target.endpoint_id") + `
+			ORDER BY operation.created_at,operation.id,target.endpoint_id`
+	case VulnerabilityFindings:
+		return openfindings.Evidence + `, access_scope AS MATERIALIZED (
+			SELECT fleet, group_id FROM public.access_rows(` + userExpr + `::uuid, ` + qualifiedExpr + `::uuid[], false, NULL::uuid[])
+		), export_findings AS (
+			SELECT device_id,observation_id,kind,tap_key,token,installed_version,advisory_id,severity,
+			       affected_range,fixed_version,source,mapping_confidence,incomplete
+			FROM open_findings
+			WHERE ` + scope.endpointPredicate("device_id") + `
+			UNION ALL
+			SELECT f.device_id,f.observation_id,f.kind,f.tap_key,f.token,f.installed_version,f.advisory_id,f.severity,
+			       f.affected_range,f.fixed_version,f.source,f.mapping_confidence,a.assessment_state <> 'findings'
+			FROM advisory_findings f JOIN latest ON latest.id=f.refresh_id
+			JOIN advisory_package_assessments a USING (refresh_id,device_id,observation_id,kind,tap_key,token,installed_version)
+			WHERE f.kind='mdm-app' AND ` + scope.enrolmentIDPredicate("f.device_id") + `
+		)
+		SELECT jsonb_build_object('deviceId',device_id::text,'sourceObservationId',observation_id::text,
+			'kind',kind,'tapKey',tap_key,'token',token,'installedVersion',installed_version,
+			'advisoryId',advisory_id,'severity',severity,'affectedRange',affected_range,'fixedVersion',fixed_version,
+			'source',source,'mappingConfidence',mapping_confidence,'assessmentIncomplete',incomplete)
+		FROM export_findings ORDER BY severity DESC,advisory_id,device_id,kind,tap_key,token,installed_version`
+	default:
+		return base
+	}
+}
+
+func recordPackageRollupDevices(ctx context.Context, tx pgx.Tx, exportID uuid.UUID, scope exportScope) error {
+	if !scope.restricted {
+		_, err := tx.Exec(ctx, `INSERT INTO materialized_export_devices (export_id, device_id)
+			SELECT DISTINCT $1::uuid, package.device_id
+			FROM device_homebrew_inventory_current_packages package
+			JOIN managed_endpoints endpoint ON endpoint.id = package.device_id
+			WHERE endpoint.status = 'active'
+			ON CONFLICT DO NOTHING`, exportID)
+		return err
+	}
+	_, err := tx.Exec(ctx, scope.cte("$2", "$3")+`INSERT INTO materialized_export_devices (export_id, device_id)
+		SELECT DISTINCT $1::uuid, package.device_id
+		FROM device_homebrew_inventory_current_packages package
+		JOIN managed_endpoints endpoint ON endpoint.id = package.device_id
+		WHERE endpoint.status = 'active' AND `+scope.endpointPredicate("endpoint.id")+`
+		ON CONFLICT DO NOTHING`, exportID, scope.userID, scope.qualified)
+	return err
 }
 
 // Fact states for the Devices model. A reader must be able to tell a fact that
@@ -703,12 +914,17 @@ type homebrewHealthRule struct {
 // keyed by agent endpoint. It reads none of the paged typed facts. An endpoint
 // that is the agent of more than one posture device is left out: nothing says
 // which of them it is.
-func readHomebrewHealth(ctx context.Context, tx pgx.Tx) (map[string]*homebrewHealth, error) {
+func readHomebrewHealth(ctx context.Context, tx pgx.Tx, scope exportScope) (map[string]*homebrewHealth, error) {
 	limits, err := adminapi.PostureLimitsV1()
 	if err != nil {
 		return nil, err
 	}
-	devices, err := posture.HomebrewResults(ctx, tx, limits)
+	var devices []posture.HomebrewResult
+	if scope.restricted {
+		devices, err = posture.HomebrewResultsForScope(ctx, tx, limits, scope.userID, scope.qualified)
+	} else {
+		devices, err = posture.HomebrewResults(ctx, tx, limits)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -744,13 +960,13 @@ type deviceExportRow struct {
 	raw []byte
 }
 
-func writeDeviceExportPages(ctx context.Context, tx pgx.Tx, query string, writeRow func([]byte, *statusfacts.EnrolmentFacts) error) error {
+func writeDeviceExportPages(ctx context.Context, tx pgx.Tx, query string, scope exportScope, writeRow func([]byte, *statusfacts.EnrolmentFacts) error) error {
 	// A correlated endpoint is a Mac. Keep the same platform view and use the
 	// same repeatable-read transaction for every endpoint and typed-fact read.
 	macItems := declarative.StatusItemsForTarget(schema.Target{OS: "macOS", Platform: "macos"})
 	var after *deviceExportKey
 	for {
-		page, err := readDeviceExportPage(ctx, tx, query, after)
+		page, err := readDeviceExportPage(ctx, tx, query, after, scope)
 		if err != nil || len(page) == 0 {
 			return err
 		}
@@ -781,9 +997,16 @@ func writeDeviceExportPages(ctx context.Context, tx pgx.Tx, query string, writeR
 	}
 }
 
-func readDeviceExportPage(ctx context.Context, tx pgx.Tx, query string, after *deviceExportKey) ([]deviceExportRow, error) {
+func readDeviceExportPage(ctx context.Context, tx pgx.Tx, query string, after *deviceExportKey, scope exportScope) ([]deviceExportRow, error) {
 	args := []any{deviceExportPageSize}
-	if after != nil {
+	if scope.restricted {
+		query = scope.cte("$2", "$3") + query + ` WHERE ` + scope.endpointPredicate("endpoint.id")
+		args = append(args, scope.userID, scope.qualified)
+		if after != nil {
+			query += ` AND (endpoint.name,endpoint.id) > ($4::text,$5::uuid)`
+			args = append(args, after.name, after.id)
+		}
+	} else if after != nil {
 		query += ` WHERE (endpoint.name,endpoint.id) > ($2::text,$3::uuid)`
 		args = append(args, after.name, after.id)
 	}
@@ -850,14 +1073,3 @@ func withTx(ctx context.Context, pool *pgxpool.Pool, operation func(pgx.Tx) erro
 }
 
 func validUUID(value string) bool { return canonicalid.Valid(value) }
-
-func requireAgentExport(ctx context.Context, tx pgx.Tx, userID string, model Model) error {
-	actor, delegated := auth.AdmittedAgent(ctx)
-	if !delegated {
-		return nil
-	}
-	if actor.UserID != userID || !validModel(model) {
-		return auth.ErrSessionUnavailable
-	}
-	return auth.RequireAgentGrant(ctx, tx, actor, authz.FleetRead, true, modelCapability(model))
-}

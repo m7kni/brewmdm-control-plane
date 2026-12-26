@@ -82,14 +82,23 @@ type Plan struct {
 	Target  Target
 }
 
-// scopedLists are the device and permitted-group collections whose queries
-// filter to the scope themselves, so search and export through them are
-// filtered too.
+// scopedLists are the device, permitted-group, report, export, conformance and
+// vulnerability collections whose queries filter to the scope themselves, so
+// search, pagination, totals and exports through them are filtered too.
 var scopedLists = map[string]bool{
 	"GET /api/v1/devices":                                 true,
 	"GET /api/v1/mdm/enrolments":                          true,
 	"GET /api/v1/mdm/apps-catalogue/removals/{removalId}": true,
 	"GET /api/v1/device-groups":                           true,
+	"GET /api/v1/conformance":                             true,
+	"GET /api/v1/exports":                                 true,
+	"POST /api/v1/exports":                                true,
+	"GET /api/v1/exports/{exportID}/{format}":             true,
+	"GET /api/v1/reports":                                 true,
+	"GET /api/v1/reports/{type}":                          true,
+	"GET /api/v1/vulnerabilities":                         true,
+	"GET /api/v1/vulnerabilities/changes":                 true,
+	"GET /api/v1/vulnerabilities/packages":                true,
 }
 
 // scopedGroupReads are read-only group summary routes keyed by {groupId}.
@@ -177,6 +186,9 @@ func PlanRoute(route Route) Plan {
 		return Plan{Outcome: Pass}
 	}
 	if scopedLists[route.Key] {
+		if route.Key == "GET /api/v1/reports/{type}" && route.Param != nil && route.Param("type") == "patch-compliance" {
+			return Plan{Outcome: Refuse}
+		}
 		return Plan{Outcome: Narrow}
 	}
 	// GET /api/v1/custom-attributes?deviceId=<uuid> reads one device's
