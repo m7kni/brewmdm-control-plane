@@ -38,9 +38,8 @@ func BenchmarkAssignmentListScaleDevices(b *testing.B) {
 	}
 	b.Cleanup(pool.Close)
 	service := NewService(pool, 50, 1<<20)
-	var samples []time.Duration
 	cursor := ""
-	read := func(page int) time.Duration {
+	read := func(b *testing.B, page int) time.Duration {
 		query := ListQuery{Cursor: cursor, Sort: "createdAt", Direction: "asc"}
 		start := time.Now()
 		result, err := service.ListDevicesQuery(ctx, actor, query)
@@ -63,9 +62,20 @@ func BenchmarkAssignmentListScaleDevices(b *testing.B) {
 		return elapsed
 	}
 	for page := range 20 {
-		read(page)
+		read(b, page)
 	}
-	trace.explain(b, h.ApplicationPool())
+	b.Run("Service", func(b *testing.B) {
+		trace.explain(b, h.ApplicationPool())
+		cursor = ""
+		measureAssignmentPages(b, func(page int) time.Duration { return read(b, page) })
+	})
+	b.Run("ListSQL", func(b *testing.B) {
+		trace.replay(b, h.ApplicationPool())
+	})
+}
+
+func measureAssignmentPages(b *testing.B, read func(int) time.Duration) {
+	var samples []time.Duration
 	for b.Loop() {
 		samples = append(samples, read(len(samples)%20))
 	}
@@ -121,18 +131,61 @@ func seedAssignmentList(b *testing.B, h *testdb.Harness) auth.Session {
 
 // Capture a real page, including the qualified assignment IDs. Re-plan on a
 // separate application connection so EXPLAIN is outside the timed requests.
-type assignmentListTrace struct{ query pgx.TraceQueryStartData }
+type assignmentListTrace struct{ pages []pgx.TraceQueryStartData }
 
 func (t *assignmentListTrace) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
-	if t.query.SQL == "" && strings.Contains(data.SQL, "WITH access_scope AS MATERIALIZED") {
-		t.query = data
-		t.query.Args = slices.Clone(data.Args)
+	if len(t.pages) < 20 && strings.Contains(data.SQL, "WITH access_scope AS MATERIALIZED") {
+		data.Args = slices.Clone(data.Args)
+		t.pages = append(t.pages, data)
 	}
 	return ctx
 }
 func (*assignmentListTrace) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
 
+// Replay the service's SQL separately to measure the coverage join without
+// requiring a multiple-role session. Include the lookahead row before paging.
+func (t *assignmentListTrace) replay(b *testing.B, pool *pgxpool.Pool) {
+	t.explain(b, pool)
+	read := func(page int) time.Duration {
+		q := t.pages[page]
+		start := time.Now()
+		rows, err := pool.Query(b.Context(), q.SQL, q.Args...)
+		if err != nil {
+			b.Fatal(err)
+		}
+		defer rows.Close()
+		var ids [51]uuid.UUID
+		fields := make([]any, len(rows.FieldDescriptions()))
+		count := 0
+		for rows.Next() {
+			fields[0] = &ids[count]
+			if err := rows.Scan(fields...); err != nil {
+				b.Fatal(err)
+			}
+			count++
+		}
+		elapsed := time.Since(start)
+		if rows.Err() != nil || count != min(51, 1000-page*50) {
+			b.Fatalf("SQL page %d: rows=%d err=%v", page, count, rows.Err())
+		}
+		for i, id := range ids[:count] {
+			index := page*50 + i
+			if id.String() != fmt.Sprintf("10000000-0000-4000-8000-%012d", index/20*200+index%20+1) {
+				b.Fatalf("SQL row %d: unexpected ID %s", index, id)
+			}
+		}
+		return elapsed
+	}
+	for page := range 20 {
+		read(page)
+	}
+	measureAssignmentPages(b, read)
+}
+
 func (t *assignmentListTrace) explain(b *testing.B, pool *pgxpool.Pool) {
+	if len(t.pages) != 20 {
+		b.Fatalf("captured %d pages, want 20", len(t.pages))
+	}
 	type node struct {
 		Name     string `json:"Subplan Name"`
 		Relation string `json:"Relation Name"`
@@ -141,7 +194,7 @@ func (t *assignmentListTrace) explain(b *testing.B, pool *pgxpool.Pool) {
 		Plans    []node
 	}
 	var plans []struct{ Plan node }
-	if err := pool.QueryRow(b.Context(), "EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) "+t.query.SQL, t.query.Args...).Scan(&plans); err != nil {
+	if err := pool.QueryRow(b.Context(), "EXPLAIN (ANALYZE, TIMING OFF, FORMAT JSON) "+t.pages[0].SQL, t.pages[0].Args...).Scan(&plans); err != nil {
 		b.Fatal(err)
 	}
 	var scope bool
