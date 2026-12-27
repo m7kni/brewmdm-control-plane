@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"maps"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -18,10 +19,13 @@ import (
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
+	metricnoop "go.opentelemetry.io/otel/metric/noop"
 	"go.opentelemetry.io/otel/propagation"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
+	tracenoop "go.opentelemetry.io/otel/trace/noop"
 	logspb "go.opentelemetry.io/proto/otlp/collector/logs/v1"
 	metricspb "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
 	tracespb "go.opentelemetry.io/proto/otlp/collector/trace/v1"
@@ -265,6 +269,78 @@ func TestTelemetryExportsMetricsAndTracesAsCompressedOTLPHTTP(t *testing.T) {
 	if !foundLog || !foundSpan || !foundMetric || !foundRuntime || !foundGateway || !foundRequests {
 		t.Fatalf("OTLP delivery: logs=%v traces=%v metrics=%v runtime=%v gateway=%v requests=%v", foundLog, foundSpan, foundMetric, foundRuntime, foundGateway, foundRequests)
 	}
+}
+
+func TestServingDeliveryDeferralCountersStartAtZero(t *testing.T) {
+	reader := sdkmetric.NewManualReader(sdkmetric.WithTemporalitySelector(sdkmetric.CumulativeTemporalitySelector))
+	provider := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	t.Cleanup(func() { _ = provider.Shutdown(context.Background()) })
+	// A different global provider catches accidental use or replacement of it
+	// while constructing an HTTP gateway with an explicit meter provider.
+	previous := otel.GetMeterProvider()
+	isolated := metricnoop.NewMeterProvider()
+	otel.SetMeterProvider(&isolated)
+	t.Cleanup(func() { otel.SetMeterProvider(previous) })
+
+	assertCounts := func(want map[string]int64) {
+		t.Helper()
+		var data metricdata.ResourceMetrics
+		if err := reader.Collect(t.Context(), &data); err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]int64{}
+		for _, scope := range data.ScopeMetrics {
+			for _, instrument := range scope.Metrics {
+				if instrument.Name != "brewmdm.delivery.deferred" {
+					continue
+				}
+				sum, ok := instrument.Data.(metricdata.Sum[int64])
+				if scope.Scope.Name != "brewmdm-control-plane/obs" || instrument.Unit != "" || !ok || !sum.IsMonotonic || sum.Temporality != metricdata.CumulativeTemporality {
+					t.Fatalf("delivery deferrals must keep their original scope and unit and export a cumulative monotonic integer sum: %+v", instrument)
+				}
+				for _, point := range sum.DataPoints {
+					reason, ok := point.Attributes.Value("reason")
+					if !ok || reason.Type() != attribute.STRING || point.Attributes.Len() != 1 {
+						t.Fatalf("delivery deferral labels = %v, want only a string reason", point.Attributes)
+					}
+					if _, duplicate := got[reason.AsString()]; duplicate {
+						t.Fatalf("duplicate delivery deferral series for %q", reason.AsString())
+					}
+					got[reason.AsString()] = point.Value
+				}
+			}
+		}
+		if !maps.Equal(got, want) {
+			t.Fatalf("brewmdm.delivery.deferred counts = %v, want %v", got, want)
+		}
+	}
+
+	logger := slog.New(slog.DiscardHandler)
+	resource := Resource{Service: ServiceMDMAssets, ReleaseVersion: "test", DeploymentEnvironment: EnvironmentTest, RuntimeName: RuntimeGo}
+	if _, err := NewGatewayWithProviders(logger, resource, provider, tracenoop.NewTracerProvider()); err != nil {
+		t.Fatal(err)
+	}
+	assertCounts(nil) // the assets sidecar never serves queued delivery
+
+	resource.Service = ServiceControlPlane
+	if _, err := NewGatewayWithProviders(logger, resource, provider, tracenoop.NewTracerProvider()); err != nil {
+		t.Fatal(err)
+	}
+	if otel.GetMeterProvider() != &isolated {
+		t.Fatal("explicit gateway registration replaced the global provider")
+	}
+	zero := map[string]int64{"busy": 0, "timeout": 0, "unavailable": 0}
+	assertCounts(zero)
+	assertCounts(zero) // the next export is still a sample, not missing data
+
+	otel.SetMeterProvider(provider) // serving telemetry publishes the same provider globally
+	if !RecordDeliveryDeferred(t.Context(), DeliveryDeferredTimeout) {
+		t.Fatal("timeout deferral was not recorded")
+	}
+	if RecordDeliveryDeferred(t.Context(), DeliveryDeferralReason("unknown")) {
+		t.Fatal("invalid deferral reason was recorded")
+	}
+	assertCounts(map[string]int64{"busy": 0, "timeout": 1, "unavailable": 0})
 }
 
 func TestRegisteredPropagatorCarriesNoBaggage(t *testing.T) {
