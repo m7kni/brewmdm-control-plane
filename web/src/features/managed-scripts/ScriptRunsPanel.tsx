@@ -72,7 +72,7 @@ function closureReason(reason: string) {
     case 'requester-ended':
       return 'The requester lost permission to run this script on this Mac.'
     case 'expired':
-      return 'The request expired before delivery.'
+      return 'The request expired.'
     case 'scope-ended':
       return 'This Mac left the groups covered by the request.'
     case 'approval-ended':

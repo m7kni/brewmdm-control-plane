@@ -68,7 +68,7 @@ func QueueForCatalogue(ctx context.Context, tx pgx.Tx, device, script uuid.UUID,
 // CloseCatalogueRequest ends a request that a catalogue package made, because the
 // Mac answered it or because the package no longer needs it.
 func CloseCatalogueRequest(ctx context.Context, tx pgx.Tx, request uuid.UUID, now time.Time, reason string) error {
-	if _, err := tx.Exec(ctx, `UPDATE managed_script_run_requests SET completed_at=$2,closed_reason=NULLIF($3,'') WHERE id=$1 AND origin='catalogue' AND completed_at IS NULL`, request, now, reason); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE managed_script_run_requests SET completed_at=$2,closed_reason=$3 WHERE id=$1 AND origin='catalogue' AND completed_at IS NULL`, request, now, reason); err != nil {
 		return ErrUnavailable
 	}
 	return nil

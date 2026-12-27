@@ -212,7 +212,9 @@ from the revision that failed; the dialog identifies a change in revision.
 The current approval and permission rules still apply.
 
 If you have a receipt but no result, check **Withdrawn Run now requests** for
-a reason the request ended. If it is still pending, check **Script readiness** on the Mac's record.
+the reason the request ended. This includes scheduled requests that expired.
+A Mac that already had the script can still report a result after expiry.
+If the request is still pending, check **Script readiness** on the Mac's record.
 A request can wait for an agent update or for someone to sign in. A receipt alone
 cannot tell you whether running the script again would repeat a change.
 
