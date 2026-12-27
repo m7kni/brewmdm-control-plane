@@ -39,6 +39,15 @@ func TestOperatorManagedAppRequiresOneSource(t *testing.T) {
 	requirePayloadRefusal(t, err, PayloadRefusal{Cause: schema.PayloadCondition, KeyPath: "ManifestURL"})
 	_, err = save("", phone, "blank", `{"AppStoreID":"  ","InstallBehavior":{"Install":"Optional","License":{"Assignment":"Device"}}}`, "managed-source-blank")
 	requirePayloadRefusal(t, err, PayloadRefusal{Cause: schema.PayloadCondition, KeyPath: "AppStoreID"})
+	// Apple needs the licence type to install or update any Store app, even
+	// when the user chooses when to install it and no version is pinned.
+	for _, app := range []struct{ name, payload string }{
+		{"optional-unlicensed", `{"AppStoreID":"123456","InstallBehavior":{"Install":"Optional"}}`},
+		{"required-unlicensed", `{"BundleID":"com.example.app","InstallBehavior":{"Install":"Required","License":{}}}`},
+	} {
+		_, err = save("", phone, app.name, app.payload, "managed-source-"+app.name)
+		requirePayloadRefusal(t, err, PayloadRefusal{Cause: schema.PayloadCondition, KeyPath: "InstallBehavior.License.Assignment"})
+	}
 	requireOperatorEffectsUnchanged(t, f, before)
 
 	var storeID string
