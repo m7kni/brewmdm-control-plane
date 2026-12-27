@@ -1151,6 +1151,79 @@ func (l *statementLog) take() []string {
 	return names
 }
 
+// This pool serves one synchronous upload at a time. Measure client query
+// time and direct DML counts, not server CPU or writes inside triggers.
+type uploadTrace struct {
+	statementLog
+	start   time.Time
+	elapsed time.Duration
+	writes  int64
+}
+
+func (l *uploadTrace) TraceQueryStart(ctx context.Context, conn *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	l.start = time.Now()
+	return l.statementLog.TraceQueryStart(ctx, conn, data)
+}
+
+func (l *uploadTrace) TraceQueryEnd(_ context.Context, _ *pgx.Conn, data pgx.TraceQueryEndData) {
+	l.elapsed += time.Since(l.start)
+	if tag := data.CommandTag; tag.Insert() || tag.Update() || tag.Delete() {
+		l.writes += tag.RowsAffected()
+	}
+}
+
+func TestInventoryPackageComparisonStatements(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	h := startInventorySchema(t)
+	token := endpoint.SessionTokenDigest(seedInventoryAuthority(ctx, t, h))
+	cfg := h.ApplicationPool().Config()
+	trace := &uploadTrace{}
+	cfg.MaxConns = 1
+	cfg.ConnConfig.Tracer = trace
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	service := NewService(pool, audit.NewPostgresAppender())
+	base := time.Now().UTC().Add(-time.Hour).Truncate(time.Millisecond)
+	packages := make([]rollupPackage, 128)
+	for i := range packages {
+		packages[i] = rollupPackage{kind: rollupFormula, tap: coreTap, token: fmt.Sprintf("tool-%03d", i), version: "1"}
+	}
+	for step, tc := range []struct {
+		name        string
+		version     string
+		changed     bool
+		comparisons int
+	}{
+		{"baseline", "1", true, 0},
+		{"unchanged", "1", false, 0},
+		{"one upgrade", "2", true, 1},
+	} {
+		packages[0].version = tc.version
+		raw := rollupSnapshot(t, base.Add(time.Duration(step)*time.Minute), packages...)
+		trace.take()
+		trace.elapsed, trace.writes = 0, 0
+		result, err := service.Accept(ctx, token, raw)
+		if err != nil || result.Status() != "committed" || !result.Receipt().BecameCurrent() || result.Receipt().PackagesChanged() != tc.changed {
+			t.Fatalf("%s: accept = %#v, %v", tc.name, result, err)
+		}
+		statements := trace.take()
+		comparisons := 0
+		for _, name := range statements {
+			if name == "InventoryPackagesChanged" {
+				comparisons++
+			}
+		}
+		t.Logf("%s: %d statements, %d direct row writes, %s query time", tc.name, len(statements), trace.writes, trace.elapsed)
+		if comparisons != tc.comparisons {
+			t.Errorf("%s: %d package comparisons, want %d", tc.name, comparisons, tc.comparisons)
+		}
+	}
+}
+
 func TestChangedSnapshotStatementsDoNotScaleWithFleetSize(t *testing.T) {
 	t.Parallel()
 	harness := startInventorySchema(t)
