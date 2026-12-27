@@ -119,7 +119,7 @@ Then install and enrol the agent:
 | The token was used but the machine is missing | Run `sudo brewmdm status` and check **All devices** again. If the server ended enrolment, check the clocks before trying again. If neither side has an enrolment, issue a fresh token. |
 | The machine already has an enrolment | Run `sudo brewmdm status`. Reinstalling the package preserves the identity. A second enrolment cannot replace it. |
 | The machine is leaving the fleet | In **All devices**, select only that machine, choose **Retire**, check the name and device ID, then choose **Retire exact selection**. Open **Filters** and select **Retired only** to find the record. **Actions > Revoke device** on the record ends access without marking the machine retired. Both leave local status showing the stored enrolment. |
-| The operating system was reinstalled and the key was lost | Retire the old device, then issue a new token. Expect a new device record even if the host name is unchanged. For a damaged binding, follow **Start again** in the Linux agent guide **Enrol a Linux machine**. Never clone an enrolled identity. |
+| The operating system was reinstalled and the key was lost | Retire the old device, then issue a new token. Expect a new device record even if the host name is unchanged. For a damaged binding, follow [Start again](https://github.com/m7kni/brewmdm-linux-agent/blob/main/docs/enrol.md#start-again) in the Linux agent guide **Enrol a Linux machine**. Never clone an enrolled identity. |
 
 #### Remove the Linux agent
 
