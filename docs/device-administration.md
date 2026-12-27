@@ -352,9 +352,11 @@ Select one or more together. Each catalogue entry needs the matching label,
 bundle and publisher. Preview other titles separately for planning.
 
 New assignments use one shared definitions package. A Mac receives it only
-after its agent reports that it can read the shared files. If the agent stops
-reporting support, delivery stops. An existing Audacity assignment keeps its
-original package until you review and assign it again.
+after its paired BrewMDM agent reports that it can read the shared files. The
+declaration must be from the current pairing and no more than an hour old. If it
+expires or the agent withdraws support, delivery stops and BrewMDM begins
+withdrawal. An existing Audacity assignment keeps its original package until
+you review and assign it again.
 
 ### Roll out App Auto-Patch
 
@@ -451,10 +453,10 @@ Auto-Patch by its build. An entry added earlier that compares the short version 
 package again.
 
 Once the Mac runs the reviewed App Auto-Patch and has confirmed the files within the last hour, BrewMDM replaces the
-preferences with ones that let the assigned title be updated. App Auto-Patch updates it only where the app is installed
-and out of date, and never installs it. The title needs an approved, active version in the catalogue. When you make another
-version active, the Mac ignores every title for a short time, then the title starts for the new version. An assignment
-recorded before titles could be updated needs a new review.
+preferences with ones that let the assigned titles be updated. App Auto-Patch updates each only where the app is installed
+and out of date, and never installs it. Every assigned title needs an approved, active version in the catalogue before any
+can start. When you make another version active, the Mac ignores every title for a short time, then the titles start for the
+active versions. An assignment recorded before titles could be updated needs a new review.
 
 ### Check rollout and progress
 
