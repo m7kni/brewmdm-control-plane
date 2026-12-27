@@ -135,7 +135,7 @@ erases or locks a device when it stops checking in.
 Apple starts the move on a device only after the new service has assigned it an
 ADE profile, and that profile must hold the device in Setup Assistant.
 
-1. On **Devices > Enrolment > Automated**, create an enrolment profile for
+1. On **Devices > Automated**, create an enrolment profile for
    each platform. Answer **Yes** to **Does Setup Assistant wait for the first
    settings?**. The profile list then shows **Waits for settings**.
 2. Use **Make default** to make it the platform default, or **Assign profile**
@@ -238,7 +238,7 @@ have asked about is left out of further requests until it has been read again.
 
 ### Schedule one device
 
-On **Devices > Enrolment > Automated**, use **Find Apple Business device**,
+On **Devices > Automated**, use **Find Apple Business device**,
 enter the serial number, then **Schedule migration**, **Change deadline** or
 **Cancel migration**.
 
@@ -344,7 +344,7 @@ read. BrewMDM does not send it again by itself.
 
 Failed. Apple refused to assign the ADE profile, so the device cannot start to move.
 Check in Apple Business that the device is still in your organisation and assigned
-to BrewMDM. Then on **Devices > Enrolment > Automated**, use **Assign profile** for
+to BrewMDM. Then on **Devices > Automated**, use **Assign profile** for
 the device again.
 
 ### The deadline passed

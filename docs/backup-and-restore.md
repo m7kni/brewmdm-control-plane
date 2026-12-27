@@ -131,12 +131,12 @@ server holds that key.
    without the new key has stopped.
 4. Keep the previous key on every server until the envelope shows the new version:
 
-   ```sql
-   SELECT wrapping_key_version FROM instance_dek_envelopes;
-   ```
+    ```sql
+    SELECT wrapping_key_version FROM instance_dek_envelopes;
+    ```
 
-   Then remove `BREWMDM_DEK_PREVIOUS_*` on a later restart. Keep the old key in escrow for as long as
-   you keep backups taken under it.
+    Then remove `BREWMDM_DEK_PREVIOUS_*` on a later restart. Keep the old key in escrow for as long as
+    you keep backups taken under it.
 
 A server that holds only the old key does not start once the envelope has moved. Operator commands
 that open the envelope follow the same rule as a starting server.

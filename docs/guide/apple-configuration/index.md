@@ -210,7 +210,7 @@ programme on an enrolled device leaves the choice of OS build separate.
 BrewMDM stores the programme token for you. Keep it out of ordinary declarations.
 See [Apple beta support](../../apple-beta-support.md) for the supported schemas.
 
-1. As an Owner, open **Devices > Enrolment > Automated** and choose
+1. As an Owner, open **Devices > Automated** and choose
    **Sync ADE devices**. After a successful sync BrewMDM checks which
    programmes Apple offers your organisation. A failed lookup keeps the
    last list. An empty list or disabled access retires the programmes.
