@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.8](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.7...v0.1.8) (2026-12-27)
+
+
+### Features
+
+* **access:** give Admins full feature access and saved Homebrew check management ([#259](https://github.com/m7kni/brewmdm-control-plane/issues/259)) ([28777ce](https://github.com/m7kni/brewmdm-control-plane/commit/28777ce6435913ee863a1328a4ff157888ded551))
+
 ## [0.1.7](https://github.com/m7kni/brewmdm-control-plane/compare/v0.1.6...v0.1.7) (2026-12-26)
 
 
