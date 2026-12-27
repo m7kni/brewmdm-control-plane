@@ -53,10 +53,10 @@ func (store *PostgresStore) releasePredecessorTx(ctx context.Context, tx pgx.Tx,
 		if ownership == ProfileListDDMSource {
 			route = "declarative"
 		}
-	} else if owned.declarationID != uuid.Nil {
-		// The absent UUID belongs to the attempted declaration, not necessarily
-		// the installed layer. Keep the observation about that UUID as absent.
-		// Only the same fresh list can confirm the earlier command effect.
+	} else {
+		// Neither an attempted install nor a declaration proves that the
+		// earlier layer was replaced. Record the attempted UUID as absent,
+		// but check the same fresh list for the earlier command effect.
 		var previous uuid.UUID
 		var payloadUUID string
 		err := tx.QueryRow(ctx, `SELECT p.id,p.profile_uuid::text FROM mdm_profile_assignments a
