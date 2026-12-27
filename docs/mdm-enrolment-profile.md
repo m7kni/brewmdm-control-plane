@@ -67,22 +67,23 @@ as a required app. Leave the setting empty to leave the key out.
 ### On a personal iPhone or iPad
 
 Under User Enrollment, Apple installs an App Store app only from a licence
-assigned to the person. BrewMDM does that for the management app and no other:
+assigned to the person. This applies to [other assigned apps](guide/software-delivery/index.md#who-gets-the-licence)
+as well as the management app. To deploy the management app:
 
 1. Enter its bundle identifier and App Store ID under Settings, Management app.
 2. In the Apps and Books library, assign the app as **Required** to a group that
-   holds the devices, with **Allocate device licences for these groups** selected.
+   holds the devices, with **Allocate licences for these groups** selected.
 
 BrewMDM registers the enrolment's Managed Apple Account with your Apps and Books
 location, waits for Apple to associate it, assigns the licence and installs the
 app. The account is sent to Apple with an opaque identifier; no invitation is
-sent. One person uses one licence, however many devices they enrol. The licence is
-released when the last of them leaves the assignment.
+sent. One person uses one licence per app at that location, however many devices
+they enrol. BrewMDM releases a licence it allocated when no assignment needs it.
 
 The app then signs itself in from its managed configuration, as it does on any
 other iPhone or iPad. It shows only what Apple lets a personal device report, so
-it has no serial number. Other library apps and your own app configurations are
-not sent to a personal device.
+it has no serial number. BrewMDM does not send your own app configurations
+to a personal device.
 
 **Remove when unassigned** works as it does on any other iPhone or iPad. Apple
 always removes the app when the person removes the enrolment, whether or not

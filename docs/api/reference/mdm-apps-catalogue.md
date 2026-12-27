@@ -24,7 +24,7 @@ FleetRead reauthorized in one read-only repeatable-read snapshot. Authored apps 
 
 Read the groups each Apps and Books asset is assigned to, with ledger counts
 
-FleetRead reauthorized in one read-only repeatable-read snapshot. Counts are licence assignments per serial; deployed is an Apple-confirmed licence, never an installation.
+FleetRead reauthorized in one read-only repeatable-read snapshot. Counts are licence assignments per device serial or Managed Apple Account. Devices under User Enrolment share one licence per app and account in the same library. Deployed is an Apple-confirmed licence, never an installation.
 
 - Agent credential: `fleet.read`.
 - Parameters:

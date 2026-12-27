@@ -884,7 +884,11 @@ test('the detail edits the assignment and never claims an installation', () => {
     }),
   )
   assert.match(markup, /3 deployed, 4 pending, 1 failed/u)
-  assert.match(markup, /an installation is not observed/u)
+  assert.match(markup, /licences per device or Managed Apple Account/u)
+  assert.match(
+    markup,
+    /Apple confirmed the licence assignment, not that the app is installed/u,
+  )
   assert.match(markup, /does not\s+grant a licence|does not grant a licence/u)
   assert.match(markup, /Install mode for selected groups/u)
   assert.match(markup, /value="optional">Optional/u)
