@@ -427,7 +427,7 @@ func TestPolicyNeverHoldsAScript(t *testing.T) {
 	t.Parallel()
 	f := newRootScriptFixture(t)
 	f.assign(t, 1, "recurring", 600, 0, http.StatusOK)
-	f.runScript(t, 1, http.StatusCreated)
+	requestID := f.runScript(t, 1, http.StatusCreated).ID
 	definition := customattribute.Definition{DefinitionID: uuid.NewString(), Name: "Cycle count", ValueType: "integer", Script: &customattribute.Script{RunAs: "root", Interpreter: "zsh", Body: "echo 17"}}
 	if _, err := customattribute.NewService(f.h.ApplicationPool()).Create(t.Context(), f.owner, 0, []customattribute.Definition{definition}); err != nil {
 		t.Fatal(err)
@@ -442,22 +442,67 @@ func TestPolicyNeverHoldsAScript(t *testing.T) {
 	token := f.session(t, "policy-v9", deviceauthv2.ReaderCapabilityCandidateSchemaIDV9, readers)
 	raw := f.send(t, http.MethodGet, "/agent/v1/policy/effective", token, nil, http.StatusOK).Body.Bytes()
 	bundle, err := protocol.DecodeEffectivePolicyTransportV11(raw, readers)
-	if err != nil || len(bundle.Payload.ManagedScripts) != 0 || !slices.Equal(bundle.Payload.Formulae.Required, []string{"homebrew/core/git"}) {
-		t.Fatalf("policy = %+v, %v; want the package terms and no script", bundle.Payload, err)
+	if err != nil {
+		t.Fatal("newer policy did not decode")
+	}
+	if len(bundle.Payload.ManagedScripts) != 0 {
+		t.Fatalf("newer policy carries %d scripts", len(bundle.Payload.ManagedScripts))
+	}
+	if !slices.Equal(bundle.Payload.Formulae.Required, []string{"homebrew/core/git"}) {
+		t.Fatal("newer policy does not carry the expected package terms")
 	}
 	legacyReaders := []string{readers[0], deviceauthv2.ManagedScriptsReaderCapabilityV2}
 	legacy := f.session(t, "policy-v6", deviceauthv2.ReaderCapabilityCandidateSchemaIDV6, legacyReaders)
 	raw = f.send(t, http.MethodGet, "/agent/v1/policy/effective", legacy, nil, http.StatusOK).Body.Bytes()
-	if old, err := protocol.DecodeEffectivePolicyTransportV9(raw, legacyReaders); err != nil || len(old.Payload.ManagedScripts) != 0 {
-		t.Fatalf("older policy carries %d scripts: %v", len(old.Payload.ManagedScripts), err)
+	old, err := protocol.DecodeEffectivePolicyTransportV9(raw, legacyReaders)
+	if err != nil {
+		t.Fatal("older policy did not decode")
+	}
+	if len(old.Payload.ManagedScripts) != 0 {
+		t.Fatalf("older policy carries %d scripts", len(old.Payload.ManagedScripts))
 	}
 	if permits := f.count(t, `SELECT (SELECT count(*) FROM managed_script_permits)+(SELECT count(*) FROM managed_script_issuances)`); permits != 0 {
 		t.Fatalf("policy issued %d scripts", permits)
 	}
-	// The same scripts are signed as script work, so the empty policy is no accident.
+
+	// Only the two standing entries may arrive while Run now is deferred.
+	// Match the approved work, but report only fixture labels, never payloads.
+	hasRunNow := func(payload protocol.ScriptWorkPayloadV1) bool {
+		t.Helper()
+		var kinds []string
+		for _, entry := range payload.Entries {
+			if entry.Revision != 1 || entry.RunAs != managedscript.ContextRoot {
+				t.Fatal("script work carries the wrong revision or execution context")
+			}
+			switch {
+			case entry.Purpose == "library" && entry.ScriptID == f.script && entry.EntryID == f.script && entry.Trigger == "assignment":
+				kinds = append(kinds, "assignment")
+			case entry.Purpose == "attribute" && entry.Attribute != nil && entry.Attribute.DefinitionID == definition.DefinitionID && entry.Attribute.ValueType == definition.ValueType && entry.Trigger == "assignment":
+				kinds = append(kinds, "attribute")
+			case entry.Purpose == "library" && entry.ScriptID == f.script && entry.EntryID == requestID && entry.Trigger == "run-now":
+				kinds = append(kinds, "run-now")
+			default:
+				t.Fatal("script work carries an unexpected entry")
+			}
+		}
+		slices.Sort(kinds)
+		if slices.Equal(kinds, []string{"assignment", "attribute"}) {
+			return false
+		}
+		if !slices.Equal(kinds, []string{"assignment", "attribute", "run-now"}) {
+			t.Fatalf("script work entry kinds = %v, want assignment, attribute and run-now", kinds)
+		}
+		return true
+	}
 	f.reportRunner(t, f.mac)
-	if payload := f.next(t); len(payload.Entries) != 3 {
-		t.Fatalf("script work carries %d entries, want 3", len(payload.Entries))
+	var payload protocol.ScriptWorkPayloadV1
+	f.together(t, func(exec func(string, ...any)) {
+		// Keep only this request busy during the first device poll.
+		exec(`SELECT id FROM managed_script_run_requests WHERE id=$1 FOR UPDATE`, requestID)
+		payload = f.next(t)
+	})
+	if !hasRunNow(payload) {
+		t.Fatal("script work carries 2 entries: missing Run now")
 	}
 }
 
