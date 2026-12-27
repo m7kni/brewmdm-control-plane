@@ -18,7 +18,9 @@ const {
   consoleRouteForPath,
   complianceDeviceRedirect,
 } = await server.ssrLoadModule('/src/app/route-manifest.ts')
-const { consoleHref } = await server.ssrLoadModule('/src/lib/console-links.ts')
+const { consoleHref, consoleLinkVisible } = await server.ssrLoadModule(
+  '/src/lib/console-links.ts',
+)
 
 test.after(async () => {
   await server.close()
@@ -276,6 +278,110 @@ test('no console source links to a legacy path', () => {
     [],
     'these exceptions no longer match a literal; delete them',
   )
+})
+
+test('scoped navigation keeps signed package searches inside readable sources', async () => {
+  const { SoftwareSourceLinks } = await server.ssrLoadModule(
+    '/src/features/packages/SoftwareSourceLinks.tsx',
+  )
+  const { CapabilityProvider } = await server.ssrLoadModule(
+    '/src/auth/CapabilityContext.tsx',
+  )
+  const render = (limited) =>
+    renderToStaticMarkup(
+      createElement(
+        MemoryRouter,
+        null,
+        createElement(
+          CapabilityProvider,
+          {
+            role: 'member',
+            ownerAuthority: false,
+            sessionIdentity: {},
+            capabilities: ['fleet.read', 'policy.read'],
+            assignments: [
+              { limited, capabilities: ['fleet.read'] },
+              { limited: false, capabilities: ['policy.read'] },
+            ],
+          },
+          createElement(SoftwareSourceLinks, {
+            source: 'mdm-package-catalogue',
+            search: 'editor',
+          }),
+        ),
+      ),
+    )
+  const mixed = render(true)
+  assert.doesNotMatch(
+    mixed,
+    /href="\/(?:software|library\/apps)/u,
+    'limited fleet read must not offer fleet software sources',
+  )
+  assert.match(mixed, /href="\/devices"/u)
+  assert.doesNotMatch(mixed, /·/u)
+  const fleet = render(false)
+  assert.match(fleet, /href="\/software\?search=editor"/u)
+  assert.match(fleet, /href="\/library\/apps\?search=editor"/u)
+})
+
+test('scoped navigation respects the grant for each destination', async () => {
+  const { visibleEnrolmentHubTabs, enrolmentHubFallback } =
+    await server.ssrLoadModule('/src/features/enrolment-hub/enrolment-hub.ts')
+  const { editorEntries, readableEntries, changeable } =
+    await server.ssrLoadModule(
+      '/src/features/settings-directory/settings-directory.ts',
+    )
+  const grants = [
+    'fleet.read',
+    'governance.read',
+    'governance.mutate',
+    'diagnostics.manage',
+    'device-groups.read',
+  ]
+  for (const fleet of [[], ['diagnostics.manage'], grants]) {
+    const hasCapability = (key, scope) =>
+      (scope === 'fleet' ? fleet : grants).includes(key)
+    const session = { hasCapability, deviceGroupScoped: fleet.length === 0 }
+    const full = fleet === grants
+    assert.equal(consoleLinkVisible('fleet', session), true)
+    assert.equal(
+      consoleLinkVisible('diagnostics-level', session),
+      fleet.length > 0,
+    )
+    for (const route of [
+      'package-detail',
+      'mdm-enrolments',
+      'fleet-group-assigned',
+      'fleet-group-history',
+    ])
+      assert.equal(consoleLinkVisible(route, session), full, route)
+    assert.deepEqual(
+      visibleEnrolmentHubTabs(hasCapability).map((tab) => tab.id),
+      full ? ['profiles', 'automated', 'migration'] : [],
+    )
+    assert.equal(
+      enrolmentHubFallback('claims', hasCapability),
+      full ? '/devices/enrolment/mdm' : undefined,
+    )
+    const readable = readableEntries(editorEntries, hasCapability)
+    assert.equal(
+      readable.some((row) => row.href === '/settings/governance'),
+      full,
+    )
+    assert.equal(
+      readable.some((row) => row.href === '/settings/diagnostics'),
+      fleet.length > 0,
+    )
+    assert.equal(
+      changeable(
+        editorEntries.find(
+          (row) => row.writeCapability === 'governance.mutate',
+        ),
+        hasCapability,
+      ),
+      full,
+    )
+  }
 })
 
 test('consoleHref builds every manifest route from its parameters', () => {
