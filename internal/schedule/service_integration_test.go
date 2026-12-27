@@ -1247,7 +1247,8 @@ func TestRunNextDueCarriesFrozenGroupProvenanceIntoOperation(t *testing.T) {
 	seedScheduleEndpointAuthority(ctx, t, harness, endpointID)
 	seedScheduleEffectivePolicy(ctx, t, harness, owner.UserID, endpointID)
 	forceScheduleDue(ctx, t, harness, created.ID)
-	if worked, err := service.RunNextDue(ctx); err != nil || !worked {
+	dispatchCtx := auth.NewDeliveryFixture(t)(ctx)
+	if worked, err := service.RunNextDue(dispatchCtx); err != nil || !worked {
 		t.Fatalf("RunNextDue() = (%t, %v)", worked, err)
 	}
 	materialized, err := loadScheduleByID(ctx, harness, created.ID)
@@ -1742,7 +1743,8 @@ func TestRunNextDueKeepsFleetDueAfterDeliveryTimeout(t *testing.T) {
 		t.Fatalf("timeout started %d campaigns, %d operations and %d targets", campaigns, operations, targets)
 	}
 	// Keep the same delay on the poll which proves materialisation.
-	if worked, err := service.RunNextDue(ctx); err != nil || !worked {
+	dispatchCtx := auth.NewDeliveryFixture(t)(ctx)
+	if worked, err := service.RunNextDue(dispatchCtx); err != nil || !worked {
 		t.Fatalf("dispatch after timeout = (%t, %v), want materialisation", worked, err)
 	}
 	if campaigns, operations, targets := startedByFleet(ctx, t, harness); campaigns != 1 || operations != 3 || targets != fleetTargets {

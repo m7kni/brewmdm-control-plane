@@ -225,7 +225,9 @@ func TestScheduleReachesAWholeFleetOnce(t *testing.T) {
 
 	checks := &dispatchTrace{}
 	pool := tracedDispatchPool(ctx, t, harness, checks)
-	worked := testdb.RaceTwoNodes(ctx, t, harness, pool, "operation_schedule_materialization_receipts", func(ctx context.Context, _ int, pool *pgxpool.Pool) (bool, error) {
+	// Both nodes share the check count: only the node that locks the schedule dispatches.
+	dispatchCtx := auth.NewDeliveryFixture(t)(ctx)
+	worked := testdb.RaceTwoNodes(dispatchCtx, t, harness, pool, "operation_schedule_materialization_receipts", func(ctx context.Context, _ int, pool *pgxpool.Pool) (bool, error) {
 		node, _, err := newFleetScheduleService(pool)
 		if err != nil {
 			return false, err
