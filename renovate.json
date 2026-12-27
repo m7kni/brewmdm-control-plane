@@ -76,6 +76,12 @@
       "rebaseWhen": "behind-base-branch"
     },
     {
+      "description": "Change GitHub-hosted Ubuntu runner labels by hand only after both the workflow policy and pinned actionlint support them. The policy currently allows Ubuntu 24.04 labels only.",
+      "matchDatasources": ["github-runners"],
+      "matchPackageNames": ["ubuntu"],
+      "enabled": false
+    },
+    {
       "matchDatasources": ["docker"],
       "matchPackageNames": ["postgres"],
       "groupName": "postgres"
