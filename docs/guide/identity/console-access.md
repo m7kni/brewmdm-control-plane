@@ -312,6 +312,10 @@ describes `actions` and `scope`, which replace `scopes` for this token type. The
 A script approval covers the exact revision, independently of which Macs the token
 can reach. An approval for one group can support a run in another. The token still
 needs access to the target and cannot give one-off approval to an unapproved revision.
+A retained **Not started** result for an expired request is visible to the token
+that requested the run, provided the script revision remains approved and the
+device is in scope. Another token from the same issuer cannot read that result
+unless it also requested the run.
 
 ### Review, rotate or revoke a selected token
 
