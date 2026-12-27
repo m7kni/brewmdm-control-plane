@@ -1,5 +1,5 @@
+import { apiJSONRequest } from '../../lib/api-request'
 import { ConsoleAPIError } from '../../lib/console-api-error'
-import { readCSRFCookie } from '../../lib/csrf-cookie'
 import {
   parseSkippedTargets,
   type SkippedTarget,
@@ -25,29 +25,6 @@ export interface SetEndpointSecretInput {
   readonly environmentVariableName: string
   readonly value: string
   readonly targets: EndpointSecretTargets
-}
-
-function csrf(): string {
-  const value = readCSRFCookie(document.cookie)
-  if (!value) throw ConsoleAPIError.fromHTTPStatus(401)
-  return value
-}
-
-async function request(
-  path: string,
-  init: RequestInit = {},
-): Promise<Response> {
-  const headers = new Headers(init.headers)
-  headers.set('Accept', 'application/json')
-  headers.set('X-CSRF-Token', csrf())
-  const response = await fetch(path, {
-    credentials: 'same-origin',
-    redirect: 'error',
-    ...init,
-    headers,
-  })
-  if (!response.ok) throw await ConsoleAPIError.fromHTTPResponse(response)
-  return response
 }
 
 function record(
@@ -114,7 +91,7 @@ export async function listEndpointSecrets(): Promise<
   readonly EndpointSecretView[]
 > {
   const envelope = record(
-    await (await request('/api/v1/endpoint-secrets')).json(),
+    await (await apiJSONRequest('/api/v1/endpoint-secrets')).json(),
     ['items'],
   )
   if (!Array.isArray(envelope.items)) throw ConsoleAPIError.invalidResponse()
@@ -124,7 +101,7 @@ export async function listEndpointSecrets(): Promise<
 export async function setEndpointSecret(
   input: SetEndpointSecretInput,
 ): Promise<EndpointSecretView> {
-  const response = await request('/api/v1/endpoint-secrets', {
+  const response = await apiJSONRequest('/api/v1/endpoint-secrets', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(input),
@@ -136,7 +113,7 @@ export async function rotateEndpointSecret(
   id: string,
   value: string,
 ): Promise<EndpointSecretView> {
-  const response = await request(
+  const response = await apiJSONRequest(
     `/api/v1/endpoint-secrets/${encodeURIComponent(id)}/rotate`,
     {
       method: 'POST',
@@ -148,7 +125,7 @@ export async function rotateEndpointSecret(
 }
 
 export async function deleteEndpointSecret(id: string): Promise<void> {
-  await request(`/api/v1/endpoint-secrets/${encodeURIComponent(id)}`, {
+  await apiJSONRequest(`/api/v1/endpoint-secrets/${encodeURIComponent(id)}`, {
     method: 'DELETE',
   })
 }
