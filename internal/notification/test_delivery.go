@@ -14,6 +14,8 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
+const testEventType = "notification.test"
+
 // TestSink performs one synchronous delivery through the shipping adapters so
 // the console result describes the destination that was actually contacted.
 func (dispatcher *Dispatcher) TestSink(ctx context.Context, sinkID uuid.UUID) error {
@@ -105,7 +107,7 @@ func (dispatcher *Dispatcher) TestSink(ctx context.Context, sinkID uuid.UUID) er
 		}
 		defer clear(key)
 	}
-	body, err := notificationPayload(kind, "notification.test", recordID, dispatcher.publicOrigin)
+	body, err := notificationPayload(kind, testEventType, recordID, dispatcher.publicOrigin)
 	if err != nil {
 		return ErrUnavailable
 	}
@@ -119,8 +121,16 @@ func (dispatcher *Dispatcher) TestSink(ctx context.Context, sinkID uuid.UUID) er
 	return sender.Send(ctx, Webhook{URL: string(endpoint), Key: key, AllowQuery: kind == "teams"}, body)
 }
 
+func deliveryConsoleLink(publicOrigin, eventType, recordID string) string {
+	// A test ID is generated for the message only, not stored as an event.
+	if eventType == testEventType {
+		return consoleLink(publicOrigin, routeNotifications) + "?testId=" + url.QueryEscape(recordID)
+	}
+	return recordConsoleLink(publicOrigin, recordID)
+}
+
 func testEmailMessage(to []string, from email.Address, publicOrigin, recordID string) email.Message {
-	link := consoleLink(publicOrigin, routeNotifications) + "?testId=" + url.QueryEscape(recordID)
+	link := deliveryConsoleLink(publicOrigin, testEventType, recordID)
 	text := fmt.Sprintf("BrewMDM test notification\nTest: %s\nView: %s", recordID, link)
 	return email.Message{
 		To: to, From: from, Subject: "BrewMDM test notification", Text: text,

@@ -311,7 +311,7 @@ func webhookPayload(eventType, recordID, publicOrigin string, record *EventRecor
 		"occurredAt":    fallbackOccurredAt.UTC().Format(time.RFC3339Nano),
 		"subject":       nil,
 		"related":       nil,
-		"consoleUrl":    recordConsoleLink(publicOrigin, recordID),
+		"consoleUrl":    deliveryConsoleLink(publicOrigin, eventType, recordID),
 	}
 	if record != nil {
 		payload["occurredAt"] = record.OccurredAt.UTC().Format(time.RFC3339Nano)
