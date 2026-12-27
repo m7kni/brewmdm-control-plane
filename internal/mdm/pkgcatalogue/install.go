@@ -15,6 +15,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/appinstall"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -84,7 +85,7 @@ func (s *Service) installOnMacTx(ctx context.Context, tx pgx.Tx, session auth.Se
 		if err != nil {
 			return appinstall.CatalogueSelection{}, err
 		}
-		asked := macRequest{id: uuid.New(), item: item, revision: resolved, enrolment: enrolment, generation: generation, user: hostedUUID(person.user), agentUse: hostedUUID(session.TokenUseID().UUID)}
+		asked := macRequest{id: uuid.New(), item: item, revision: resolved, enrolment: enrolment, generation: generation, user: pgconv.ZeroToNullUUID(person.user), agentUse: pgconv.ZeroToNullUUID(session.TokenUseID().UUID)}
 		if scripts.pre == nil {
 			selected.Sent = func(delivery appinstall.Delivery) error {
 				if asked.id, err = canonicalid.Read(delivery.ID); err != nil {

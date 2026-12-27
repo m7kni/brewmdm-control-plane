@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/deviceauthority"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/policydb"
 )
@@ -100,7 +101,7 @@ func (service *Service) RecordEnrollmentPolicyBootstrap(ctx context.Context, tx 
 		return endpoint.EnrollmentPolicyCommitment{}, ErrPolicyUnavailable
 	}
 	locked, err := queries.LockPolicyEnrollmentAuthority(ctx, policydb.LockPolicyEnrollmentAuthorityParams{
-		EnrollmentSessionID: pgUUID(session), DeviceID: pgUUID(device), KeyID: pgUUID(key),
+		EnrollmentSessionID: pgconv.UUID(session), DeviceID: pgconv.UUID(device), KeyID: pgconv.UUID(key),
 	})
 	if err != nil || !locked.EnrollmentSessionID.Valid || !locked.DeviceID.Valid || !locked.KeyID.Valid ||
 		locked.EnrollmentSessionID.Bytes != session || locked.DeviceID.Bytes != device || locked.KeyID.Bytes != key ||

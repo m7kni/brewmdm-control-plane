@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/m7kni/brewmdm-control-plane/internal/obs"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/authdb"
 )
 
@@ -176,7 +177,7 @@ func storedEndReason(idle, absolute pgtype.Timestamptz) SessionEndReason {
 // expiry columns agrees. It only ever lowers them.
 func endGeneralSession(ctx context.Context, tx pgx.Tx, sessionID pgtype.UUID, bounds generalSessionBounds) error {
 	rows, err := authdb.New(tx).EndGeneralSession(ctx, authdb.EndGeneralSessionParams{
-		ID: sessionID, IdleExpiresAt: pgAuthTimestamp(bounds.idle), AbsoluteExpiresAt: pgAuthTimestamp(bounds.absolute),
+		ID: sessionID, IdleExpiresAt: pgconv.Timestamptz(bounds.idle.UTC()), AbsoluteExpiresAt: pgconv.Timestamptz(bounds.absolute.UTC()),
 	})
 	if err != nil {
 		return fmt.Errorf("end general session: %w", err)
@@ -233,7 +234,7 @@ func BoundGeneralSessionExpiry(ctx context.Context, tx pgx.Tx, stored GeneralSes
 		return GeneralSessionExpiry{}, ErrSessionUnavailable
 	}
 	bounds := boundGeneralSession(lifetimes, stored.CreatedAt.Time, stored.LastSeenAt.Time, stored.Idle, stored.Absolute)
-	stored.Idle, stored.Absolute = pgAuthTimestamp(bounds.idle), pgAuthTimestamp(bounds.absolute)
+	stored.Idle, stored.Absolute = pgconv.Timestamptz(bounds.idle.UTC()), pgconv.Timestamptz(bounds.absolute.UTC())
 	return stored, nil
 }
 

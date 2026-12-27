@@ -214,5 +214,3 @@ func closeRotation(ctx context.Context, tx pgx.Tx, device string, rotation uuid.
 	}
 	return refreshStatus(ctx, tx, device, now)
 }
-
-func toPGUUID(id uuid.UUID) pgtype.UUID { return pgtype.UUID{Bytes: id, Valid: true} }

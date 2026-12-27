@@ -16,6 +16,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/deviceliveness"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/setupbinding"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/policy/baseline"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/policydb"
@@ -115,7 +116,7 @@ func (service *Service) EffectiveForDelivery(ctx context.Context, sessionToken e
 		if _, err := deviceliveness.RecordAuthoritativeActivity(ctx, tx, deviceID.String()); err != nil {
 			return store.QueryFailure(err, ErrPolicyUnavailable)
 		}
-		binding, eligibility, err := setupbinding.Probe(ctx, tx, pgUUID(deviceID))
+		binding, eligibility, err := setupbinding.Probe(ctx, tx, pgconv.UUID(deviceID))
 		if err != nil {
 			return fmt.Errorf("attribute policy delivery: %w", err)
 		}
@@ -352,7 +353,7 @@ func selectPolicyBaseline(ctx context.Context, tx pgx.Tx, queries *policydb.Quer
 	if err != nil {
 		return selectedPolicyBaseline{}, err
 	}
-	current.SigningEpoch, err = queries.GetPolicyDeviceSigningEpoch(ctx, pgUUID(deviceID))
+	current.SigningEpoch, err = queries.GetPolicyDeviceSigningEpoch(ctx, pgconv.UUID(deviceID))
 	return selectedPolicyBaseline{baseline: current, kind: selected.Kind, groupID: selected.GroupID, groupRevision: selected.GroupRevision}, err
 }
 

@@ -19,6 +19,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/retentiondb"
 )
@@ -443,7 +444,7 @@ func (service *RuntimePolicyService) Update(ctx context.Context, request Runtime
 			HistoryRetentionDays:      int64(selection.HistoryRetentionDays),      // #nosec G115 -- Update revalidates the bounded selection before this transaction.
 			MaintenanceCadenceSeconds: int64(selection.MaintenanceCadenceSeconds), // #nosec G115 -- Update revalidates the bounded selection before this transaction.
 			MaintenanceBatchSize:      int64(selection.MaintenanceBatchSize),      // #nosec G115 -- Update revalidates the bounded selection before this transaction.
-			ActorOwnerUserID:          runtimePolicyPGUUID(request.ownerUserID), UpdatedAt: runtimePolicyPGTime(now),
+			ActorOwnerUserID:          pgconv.UUID(request.ownerUserID), UpdatedAt: pgconv.Timestamptz(now.UTC()),
 			ExpectedRevision: int64(request.expectedRevision), // #nosec G115 -- request construction and Update bound the revision to MaxInt64.
 		})
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -462,10 +463,10 @@ func (service *RuntimePolicyService) Update(ctx context.Context, request Runtime
 			return ErrUnavailable
 		}
 		if err := queries.InsertRetentionRuntimePolicyReceipt(ctx, retentiondb.InsertRetentionRuntimePolicyReceiptParams{
-			IdempotencyDigest: idempotencyDigest, RequestFingerprint: fingerprint, ActorOwnerUserID: runtimePolicyPGUUID(request.ownerUserID),
+			IdempotencyDigest: idempotencyDigest, RequestFingerprint: fingerprint, ActorOwnerUserID: pgconv.UUID(request.ownerUserID),
 			RawEvidenceRetentionDays: advanced.RawEvidenceRetentionDays, HistoryRetentionDays: advanced.HistoryRetentionDays,
 			MaintenanceCadenceSeconds: advanced.MaintenanceCadenceSeconds, MaintenanceBatchSize: advanced.MaintenanceBatchSize,
-			Revision: advanced.Revision, UpdatedAt: runtimePolicyPGTime(now),
+			Revision: advanced.Revision, UpdatedAt: pgconv.Timestamptz(now.UTC()),
 		}); err != nil {
 			return ErrUnavailable
 		}
@@ -552,14 +553,6 @@ func runtimePolicyRequestFingerprint(expectedRevision uint64, selection RuntimeP
 	}
 	digest := sha256.Sum256(preimage)
 	return digest[:]
-}
-
-func runtimePolicyPGUUID(value uuid.UUID) pgtype.UUID {
-	return pgtype.UUID{Bytes: value, Valid: true}
-}
-
-func runtimePolicyPGTime(value time.Time) pgtype.Timestamptz {
-	return pgtype.Timestamptz{Time: value.UTC(), Valid: true}
 }
 
 func requireRuntimePolicySessionCapability(ctx context.Context, tx pgx.Tx, userID, sessionID uuid.UUID, now time.Time, capability authz.Capability) error {

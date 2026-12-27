@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/quotadb"
 )
@@ -143,7 +144,7 @@ func admitGlobalBucket(ctx context.Context, tx pgx.Tx, bucket BucketName, policy
 		state := initialState(policy, now)
 		if err := queries.CreateGlobalAdmissionQuota(ctx, quotadb.CreateGlobalAdmissionQuotaParams{
 			BucketName: string(bucket), AvailableTokens: state.available,
-			RefilledAt: pgTime(state.refilledAt), CooldownUntil: pgTime(state.cooldownUntil),
+			RefilledAt: pgconv.Timestamptz(state.refilledAt.UTC()), CooldownUntil: pgconv.Timestamptz(state.cooldownUntil.UTC()),
 		}); err != nil {
 			return Result{}, ErrUnavailable
 		}
@@ -158,7 +159,7 @@ func admitGlobalBucket(ctx context.Context, tx pgx.Tx, bucket BucketName, policy
 		state = appliedState(policy, state, now)
 		if err := queries.UpdateGlobalAdmissionQuota(ctx, quotadb.UpdateGlobalAdmissionQuotaParams{
 			BucketName: string(bucket), AvailableTokens: state.available,
-			RefilledAt: pgTime(state.refilledAt), CooldownUntil: pgTime(state.cooldownUntil),
+			RefilledAt: pgconv.Timestamptz(state.refilledAt.UTC()), CooldownUntil: pgconv.Timestamptz(state.cooldownUntil.UTC()),
 		}); err != nil {
 			return Result{}, ErrUnavailable
 		}
@@ -174,7 +175,7 @@ func (controller *Controller) PruneResolvedIdentity(ctx context.Context, tx pgx.
 	if controller == nil || tx == nil || identityID == uuid.Nil || !ok {
 		return false, ErrInvalidAdmission
 	}
-	identity := pgUUID(identityID)
+	identity := pgconv.UUID(identityID)
 	queries := quotadb.New(tx)
 	lockName := "brewmdm.admission-quota.v1:" + string(bucket) + ":" + string(class) + ":" + identityID.String()
 	if err := queries.LockAdmissionQuota(ctx, lockName); err != nil {
@@ -203,7 +204,7 @@ func (controller *Controller) PruneResolvedIdentity(ctx context.Context, tx pgx.
 			if state.available != row.AvailableTokens || !state.refilledAt.Equal(row.RefilledAt.Time) {
 				if err := queries.UpdateResolvedIdentityAdmissionQuota(ctx, quotadb.UpdateResolvedIdentityAdmissionQuotaParams{
 					BucketName: string(bucket), IdentityClass: string(class), IdentityID: identity,
-					AvailableTokens: state.available, RefilledAt: pgTime(state.refilledAt), CooldownUntil: pgTime(state.cooldownUntil),
+					AvailableTokens: state.available, RefilledAt: pgconv.Timestamptz(state.refilledAt.UTC()), CooldownUntil: pgconv.Timestamptz(state.cooldownUntil.UTC()),
 				}); err != nil {
 					return false, ErrUnavailable
 				}
@@ -239,7 +240,7 @@ func (controller *Controller) RunResolvedIdentityPruning(ctx context.Context, po
 		if err := queries.LockAdmissionQuota(ctx, "brewmdm.admission-quota-maintenance.v1:resolved-identity-pruning"); err != nil {
 			return ErrUnavailable
 		}
-		existing, err := queries.GetQuotaMaintenanceReceipt(ctx, pgUUID(runID))
+		existing, err := queries.GetQuotaMaintenanceReceipt(ctx, pgconv.UUID(runID))
 		if err == nil {
 			if existing.MaintenanceClass != resolvedIdentityPruningMaintenanceClass || !existing.CompletedAt.Valid {
 				return ErrUnavailable
@@ -277,8 +278,8 @@ func (controller *Controller) RunResolvedIdentityPruning(ctx context.Context, po
 			return ErrUnavailable
 		}
 		if _, err := queries.InsertQuotaMaintenanceReceipt(ctx, quotadb.InsertQuotaMaintenanceReceiptParams{
-			RunID: pgUUID(runID), MaintenanceClass: resolvedIdentityPruningMaintenanceClass,
-			AffectedCount: affected, CompletedAt: pgTime(completedAt),
+			RunID: pgconv.UUID(runID), MaintenanceClass: resolvedIdentityPruningMaintenanceClass,
+			AffectedCount: affected, CompletedAt: pgconv.Timestamptz(completedAt.UTC()),
 		}); err != nil {
 			return ErrUnavailable
 		}
@@ -323,7 +324,7 @@ func setQuotaMaintenanceCursor(ctx context.Context, queries *quotadb.Queries, cu
 	if cursor != nil {
 		params.BucketName = pgtype.Text{String: string(cursor.BucketName), Valid: true}
 		params.IdentityClass = pgtype.Text{String: string(cursor.IdentityClass), Valid: true}
-		params.IdentityID = pgUUID(cursor.IdentityID)
+		params.IdentityID = pgconv.UUID(cursor.IdentityID)
 	}
 	if err := queries.SetQuotaMaintenanceCursor(ctx, params); err != nil {
 		return ErrUnavailable
@@ -460,12 +461,4 @@ func identityBucket(class IdentityClass) (BucketName, bool) {
 func validResolvedIdentityQuotaKey(key ResolvedIdentityQuotaKey) bool {
 	bucket, ok := identityBucket(key.IdentityClass)
 	return ok && key.BucketName == bucket && key.IdentityID != uuid.Nil
-}
-
-func pgUUID(value uuid.UUID) pgtype.UUID {
-	return pgtype.UUID{Bytes: value, Valid: true}
-}
-
-func pgTime(value time.Time) pgtype.Timestamptz {
-	return pgtype.Timestamptz{Time: value.UTC(), Valid: true}
 }

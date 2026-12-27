@@ -22,6 +22,7 @@ import (
 
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/commandanalytics"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/retentioncontract"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/retentiondb"
@@ -239,7 +240,7 @@ func (service *Service) BindMaintenanceRun(ctx context.Context, tx pgx.Tx, runID
 		return ErrInvalidInput
 	}
 	queries := retentiondb.New(tx)
-	bound, err := queries.LockMaintenanceRetentionRun(ctx, toPGUUID(runID))
+	bound, err := queries.LockMaintenanceRetentionRun(ctx, pgconv.UUID(runID))
 	if err != nil || bound.Domain != "retention" {
 		return ErrUnavailable
 	}
@@ -279,7 +280,7 @@ func (service *Service) BindMaintenanceRun(ctx context.Context, tx pgx.Tx, runID
 		RetentionCadenceSeconds:    policyInt8(policy.MaintenanceCadenceSeconds),
 		RetentionBatchSize:         policyInt8(policy.MaintenanceBatchSize),
 		RetentionPolicyFingerprint: authority.fingerprint[:],
-		RunID:                      toPGUUID(runID),
+		RunID:                      pgconv.UUID(runID),
 	})
 	if err != nil {
 		return ErrUnavailable
@@ -308,7 +309,7 @@ func (service *Service) MaintenanceRunPolicy(ctx context.Context, runIDValue str
 	if err != nil {
 		return RuntimePolicy{}, PolicyAuthority{}, ErrInvalidInput
 	}
-	row, err := retentiondb.New(service.pool).GetMaintenanceRetentionRunPolicy(ctx, toPGUUID(runID))
+	row, err := retentiondb.New(service.pool).GetMaintenanceRetentionRunPolicy(ctx, pgconv.UUID(runID))
 	if err != nil {
 		return RuntimePolicy{}, PolicyAuthority{}, ErrUnavailable
 	}
@@ -337,7 +338,7 @@ func (service *Service) Lookup(ctx context.Context, runIDValue string) (Result, 
 	if err != nil {
 		return Result{}, false, ErrInvalidInput
 	}
-	receipt, err := retentiondb.New(service.pool).GetRetentionMaintenanceReceipt(ctx, toPGUUID(runID))
+	receipt, err := retentiondb.New(service.pool).GetRetentionMaintenanceReceipt(ctx, pgconv.UUID(runID))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Result{}, false, nil
 	}
@@ -402,7 +403,7 @@ func (service *Service) Run(ctx context.Context, input RunInput) (Result, error)
 		if err := queries.LockRetentionRun(ctx, runID.String()); err != nil {
 			return fmt.Errorf("lock retention run: %w", ErrUnavailable)
 		}
-		existing, err := queries.GetRetentionMaintenanceReceipt(ctx, toPGUUID(runID))
+		existing, err := queries.GetRetentionMaintenanceReceipt(ctx, pgconv.UUID(runID))
 		if err == nil {
 			existingResult, err := resultFromReceipt(existing)
 			if err != nil {
@@ -448,7 +449,7 @@ func (service *Service) Run(ctx context.Context, input RunInput) (Result, error)
 		if input.Class == TransientAuthDeviceState {
 			previous = service.transient.Load()
 			next = &transientBacklog{}
-			affectedCount, err = deleteTransientState(ctx, tx, queries, toPGTimestamp(cutoff), toPGTimestamp(now.Add(-deviceSessionReceiptRetentionWindow)), now, batchSize32, previous, next)
+			affectedCount, err = deleteTransientState(ctx, tx, queries, pgconv.Timestamptz(cutoff.UTC()), pgconv.Timestamptz(now.Add(-deviceSessionReceiptRetentionWindow).UTC()), now, batchSize32, previous, next)
 		} else if !input.TransitionsOnly {
 			affectedCount, err = deleteClass(ctx, tx, queries, input.Class, cutoff, batchSize32)
 		}
@@ -517,13 +518,13 @@ func (service *Service) Run(ctx context.Context, input RunInput) (Result, error)
 			}
 		}
 		if _, err := queries.InsertRetentionMaintenanceReceipt(ctx, retentiondb.InsertRetentionMaintenanceReceiptParams{
-			RunID:                      toPGUUID(runID),
+			RunID:                      pgconv.UUID(runID),
 			RetentionClass:             string(input.Class),
 			PolicyAuthorityRevision:    int64(authority.revision), // #nosec G115 -- revisioned authorities originate from a validated MaxInt64 runtime policy.
 			PolicyAuthorityFingerprint: authority.fingerprint[:],
-			CutoffAt:                   toPGTimestamp(candidate.cutoffAt),
+			CutoffAt:                   pgconv.Timestamptz(candidate.cutoffAt.UTC()),
 			AffectedCount:              candidate.affectedCount,
-			CompletedAt:                toPGTimestamp(candidate.completedAt),
+			CompletedAt:                pgconv.Timestamptz(candidate.completedAt.UTC()),
 		}); err != nil {
 			return fmt.Errorf("record retention receipt: %w", ErrUnavailable)
 		}
@@ -764,7 +765,7 @@ func implementedClass(class Class) bool {
 
 func deleteClass(ctx context.Context, tx pgx.Tx, queries *retentiondb.Queries, class Class, cutoff time.Time, batchSize int32) (int64, error) {
 	var affectedCount int64
-	cutoffAt := toPGTimestamp(cutoff)
+	cutoffAt := pgconv.Timestamptz(cutoff.UTC())
 	switch class {
 	case ADEMinimumRefusals:
 		command, err := tx.Exec(ctx, `DELETE FROM mdm_ade_minimum_refusal_slots WHERE reason IN (SELECT reason FROM mdm_ade_minimum_refusal_slots WHERE received_at <= $1 ORDER BY received_at, reason LIMIT $2)`, cutoff.UTC(), batchSize)
@@ -902,14 +903,6 @@ func retentionBatchSize(value int) (int32, bool) {
 		return 0, false
 	}
 	return int32(value), true // #nosec G115 -- value is bounded by MaxInt32 above.
-}
-
-func toPGUUID(value uuid.UUID) pgtype.UUID {
-	return pgtype.UUID{Bytes: value, Valid: true}
-}
-
-func toPGTimestamp(value time.Time) pgtype.Timestamptz {
-	return pgtype.Timestamptz{Time: value.UTC(), Valid: true}
 }
 
 func fromPGTimestamp(value pgtype.Timestamptz) (time.Time, error) {

@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/m7kni/brewmdm-control-plane/internal/obs"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/endpointdb"
 	"github.com/m7kni/brewmdm-protocol/go/deviceauthv2"
@@ -148,7 +149,7 @@ func (service *ClaimConsumptionChallengeService) Issue(ctx context.Context, requ
 			return ErrClaimUnavailable
 		}
 		if _, err := queries.SupersedePendingDeviceAuthenticationChallenges(ctx, endpointdb.SupersedePendingDeviceAuthenticationChallengesParams{
-			DeviceID: locked.ReservedDeviceID, KeyID: locked.ReservedKeyID, Now: pgTime(now),
+			DeviceID: locked.ReservedDeviceID, KeyID: locked.ReservedKeyID, Now: pgconv.Timestamptz(now.UTC()),
 		}); err != nil {
 			return claimFailure(err)
 		}
@@ -184,7 +185,7 @@ func (service *ClaimConsumptionChallengeService) Issue(ctx context.Context, requ
 				purpose, status, issued_at, expires_at
 			) VALUES ($1, $2, $3, $4, $5, $6, $7, 'claim-consumption', 'pending', $8, $9)`,
 			challengePG, locked.ReservedDeviceID, locked.ReservedKeyID, challengeDigest[:], bodyDigest[:],
-			proposal.platform, proposal.homebrewPrefix, pgTime(now), pgTime(expiresAt)); err != nil {
+			proposal.platform, proposal.homebrewPrefix, pgconv.Timestamptz(now.UTC()), pgconv.Timestamptz(expiresAt.UTC())); err != nil {
 			return claimFailure(err)
 		}
 		result = ClaimConsumptionChallenge{

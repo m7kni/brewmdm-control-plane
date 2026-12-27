@@ -20,6 +20,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/command"
 	"github.com/m7kni/brewmdm-control-plane/internal/deviceliveness"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/devicedb"
 	"github.com/m7kni/brewmdm-control-plane/internal/targetplatform"
@@ -158,10 +159,10 @@ func (s *RotationService) IssueChallenges(ctx context.Context, request RotationC
 			return ErrDeviceRotationUnavailable
 		}
 		expires := now.Add(time.Duration(devicelifecycle.DeviceLifecycleV1ChallengeLifetimeSeconds) * time.Second)
-		if err := q.ReplacePendingRotations(ctx, devicedb.ReplacePendingRotationsParams{Now: pgTime(now), DeviceID: candidate.DeviceID}); err != nil {
+		if err := q.ReplacePendingRotations(ctx, devicedb.ReplacePendingRotationsParams{Now: pgconv.Timestamptz(now.UTC()), DeviceID: candidate.DeviceID}); err != nil {
 			return ErrDeviceRotationUnavailable
 		}
-		if err := q.CreateRotationOperation(ctx, devicedb.CreateRotationOperationParams{ID: pgUUID(opID), DeviceID: candidate.DeviceID, CurrentKeyID: candidate.KeyID, NewKeyID: pgUUID(newKeyID), InitiatingSessionID: candidate.ID, ProposedPublicKey: publicKey, ProposedKeyFingerprint: fingerprint[:], InitiationBodyDigest: bodyDigest[:], ExpectedAuthorityVersion: device.AuthorityVersion, ExpectedGeneration: current.Generation, CreatedAt: pgTime(now), ExpiresAt: pgTime(expires)}); err != nil {
+		if err := q.CreateRotationOperation(ctx, devicedb.CreateRotationOperationParams{ID: pgconv.UUID(opID), DeviceID: candidate.DeviceID, CurrentKeyID: candidate.KeyID, NewKeyID: pgconv.UUID(newKeyID), InitiatingSessionID: candidate.ID, ProposedPublicKey: publicKey, ProposedKeyFingerprint: fingerprint[:], InitiationBodyDigest: bodyDigest[:], ExpectedAuthorityVersion: device.AuthorityVersion, ExpectedGeneration: current.Generation, CreatedAt: pgconv.Timestamptz(now.UTC()), ExpiresAt: pgconv.Timestamptz(expires.UTC())}); err != nil {
 			return ErrDeviceRotationConflict
 		}
 		for _, value := range []struct {
@@ -170,7 +171,7 @@ func (s *RotationService) IssueChallenges(ctx context.Context, request RotationC
 			challenge []byte
 		}{{authID, "device-key-rotation-authorize", authChallenge}, {possessionID, "device-key-rotation-possession", possessionChallenge}} {
 			digest := sha256.Sum256(value.challenge)
-			if err := q.CreateRotationChallenge(ctx, devicedb.CreateRotationChallengeParams{ID: pgUUID(value.id), OperationID: pgUUID(opID), ProofKind: value.kind, Challenge: value.challenge, ChallengeDigest: digest[:], IssuedAt: pgTime(now), ExpiresAt: pgTime(expires)}); err != nil {
+			if err := q.CreateRotationChallenge(ctx, devicedb.CreateRotationChallengeParams{ID: pgconv.UUID(value.id), OperationID: pgconv.UUID(opID), ProofKind: value.kind, Challenge: value.challenge, ChallengeDigest: digest[:], IssuedAt: pgconv.Timestamptz(now.UTC()), ExpiresAt: pgconv.Timestamptz(expires.UTC())}); err != nil {
 				return ErrDeviceRotationUnavailable
 			}
 		}
@@ -229,7 +230,7 @@ func (s *RotationService) Complete(ctx context.Context, request RotationCompleti
 			if !terminal.ExpiresAt.Time.After(now) {
 				return ErrDeviceRotationUnauthorized
 			}
-			if terminal.OperationKind != "key-rotation" || terminal.OperationID != pgUUID(opID) || !bytes.Equal(terminal.IdempotencyDigest, request.IdempotencyDigest) || !bytes.Equal(terminal.RequestFingerprint, fingerprint[:]) || terminal.State != "completed" {
+			if terminal.OperationKind != "key-rotation" || terminal.OperationID != pgconv.UUID(opID) || !bytes.Equal(terminal.IdempotencyDigest, request.IdempotencyDigest) || !bytes.Equal(terminal.RequestFingerprint, fingerprint[:]) || terminal.State != "completed" {
 				return ErrDeviceRotationConflict
 			}
 			if json.Unmarshal(terminal.Receipt, &result.Receipt) != nil {
@@ -270,7 +271,7 @@ func (s *RotationService) Complete(ctx context.Context, request RotationCompleti
 		if !allowed {
 			return ErrDeviceAdmissionExceeded
 		}
-		op, err := q.LockRotationOperation(ctx, pgUUID(opID))
+		op, err := q.LockRotationOperation(ctx, pgconv.UUID(opID))
 		if err != nil {
 			return ErrDeviceRotationUnauthorized
 		}
@@ -416,21 +417,21 @@ func (s *RotationService) Complete(ctx context.Context, request RotationCompleti
 			return ErrDeviceRotationUnavailable
 		}
 		newGeneration := op.ExpectedGeneration + 1
-		if err := q.RevokeRotationCurrentAuthority(ctx, devicedb.RevokeRotationCurrentAuthorityParams{Now: pgTime(now), DeviceID: op.DeviceID}); err != nil {
+		if err := q.RevokeRotationCurrentAuthority(ctx, devicedb.RevokeRotationCurrentAuthorityParams{Now: pgconv.Timestamptz(now.UTC()), DeviceID: op.DeviceID}); err != nil {
 			return ErrDeviceRotationUnavailable
 		}
-		if err := q.RevokeRotationSessions(ctx, devicedb.RevokeRotationSessionsParams{Now: pgTime(now), DeviceID: op.DeviceID}); err != nil {
+		if err := q.RevokeRotationSessions(ctx, devicedb.RevokeRotationSessionsParams{Now: pgconv.Timestamptz(now.UTC()), DeviceID: op.DeviceID}); err != nil {
 			return ErrDeviceRotationUnavailable
 		}
-		if err := q.ReplaceRotationAuthenticationChallenges(ctx, devicedb.ReplaceRotationAuthenticationChallengesParams{Now: pgTime(now), DeviceID: op.DeviceID}); err != nil {
+		if err := q.ReplaceRotationAuthenticationChallenges(ctx, devicedb.ReplaceRotationAuthenticationChallengesParams{Now: pgconv.Timestamptz(now.UTC()), DeviceID: op.DeviceID}); err != nil {
 			return ErrDeviceRotationUnavailable
 		}
 		for _, proofKind := range []string{"device-key-rotation-authorize", "device-key-rotation-possession"} {
-			if rows, err := q.ConsumeRotationChallenge(ctx, devicedb.ConsumeRotationChallengeParams{Now: pgTime(now), OperationID: op.ID, ProofKind: proofKind}); err != nil || rows == 0 {
+			if rows, err := q.ConsumeRotationChallenge(ctx, devicedb.ConsumeRotationChallengeParams{Now: pgconv.Timestamptz(now.UTC()), OperationID: op.ID, ProofKind: proofKind}); err != nil || rows == 0 {
 				return ErrDeviceRotationUnavailable
 			}
 		}
-		if err := q.CreateRotatedKey(ctx, devicedb.CreateRotatedKeyParams{ID: op.NewKeyID, DeviceID: op.DeviceID, Generation: newGeneration, PublicKey: op.ProposedPublicKey, CreatedAt: pgTime(now)}); err != nil {
+		if err := q.CreateRotatedKey(ctx, devicedb.CreateRotatedKeyParams{ID: op.NewKeyID, DeviceID: op.DeviceID, Generation: newGeneration, PublicKey: op.ProposedPublicKey, CreatedAt: pgconv.Timestamptz(now.UTC())}); err != nil {
 			return ErrDeviceRotationConflict
 		}
 		authorityVersion, err := q.BumpRotationAuthority(ctx, devicedb.BumpRotationAuthorityParams{ID: op.DeviceID, ExpectedAuthorityVersion: op.ExpectedAuthorityVersion})
@@ -448,7 +449,7 @@ func (s *RotationService) Complete(ctx context.Context, request RotationCompleti
 		tokenDigest := sha256.Sum256(token)
 		idle := now.Add(time.Duration(deviceauthv2.DeviceAuthenticationV2DeviceSessionIdleLifetimeSeconds) * time.Second)
 		absolute := now.Add(time.Duration(deviceauthv2.DeviceAuthenticationV2DeviceSessionAbsoluteLifetimeSeconds) * time.Second)
-		if err := q.CreateRotationSession(ctx, devicedb.CreateRotationSessionParams{ID: pgUUID(sessionID), DeviceID: op.DeviceID, KeyID: op.NewKeyID, LifecycleOperationID: op.ID, TokenDigest: tokenDigest[:], CreatedAt: pgTime(now), IdleExpiresAt: pgTime(idle), AbsoluteExpiresAt: pgTime(absolute)}); err != nil {
+		if err := q.CreateRotationSession(ctx, devicedb.CreateRotationSessionParams{ID: pgconv.UUID(sessionID), DeviceID: op.DeviceID, KeyID: op.NewKeyID, LifecycleOperationID: op.ID, TokenDigest: tokenDigest[:], CreatedAt: pgconv.Timestamptz(now.UTC()), IdleExpiresAt: pgconv.Timestamptz(idle.UTC()), AbsoluteExpiresAt: pgconv.Timestamptz(absolute.UTC())}); err != nil {
 			return ErrDeviceRotationUnavailable
 		}
 		result = RotationResult{Receipt: RotationReceipt{SchemaVersion: devicelifecycle.DeviceLifecycleV1ProtocolVersion, DeviceID: uuid.UUID(op.DeviceID.Bytes).String(), OldKeyID: uuid.UUID(op.CurrentKeyID.Bytes).String(), NewKeyID: uuid.UUID(op.NewKeyID.Bytes).String(), Generation: newGeneration, AuthorityVersion: authorityVersion, CommittedAt: now.UTC(), PublicState: "active"}, CredentialState: endpoint.CredentialIssued, SessionToken: base64.RawURLEncoding.EncodeToString(token), SessionIssuedAt: now.UTC(), SessionIdleExpiresAt: idle.UTC(), SessionAbsoluteExpiresAt: absolute.UTC()}
@@ -456,14 +457,14 @@ func (s *RotationService) Complete(ctx context.Context, request RotationCompleti
 		if err != nil {
 			return ErrDeviceRotationUnavailable
 		}
-		if rows, err := q.CompleteRotationOperation(ctx, devicedb.CompleteRotationOperationParams{Now: pgTime(now), RequestFingerprint: fingerprint[:], Receipt: receipt, ReplacementSessionID: pgUUID(sessionID), ID: op.ID}); err != nil || rows != 1 {
+		if rows, err := q.CompleteRotationOperation(ctx, devicedb.CompleteRotationOperationParams{Now: pgconv.Timestamptz(now.UTC()), RequestFingerprint: fingerprint[:], Receipt: receipt, ReplacementSessionID: pgconv.UUID(sessionID), ID: op.ID}); err != nil || rows != 1 {
 			return ErrDeviceRotationUnavailable
 		}
-		if err := q.StoreAuthorityReceipt(ctx, devicedb.StoreAuthorityReceiptParams{IdempotencyDigest: request.IdempotencyDigest, Operation: "key-rotation", DeviceID: op.DeviceID, KeyID: op.NewKeyID, SessionID: pgUUID(sessionID), RequestFingerprint: fingerprint[:], Receipt: receipt, CreatedAt: pgTime(now)}); err != nil {
+		if err := q.StoreAuthorityReceipt(ctx, devicedb.StoreAuthorityReceiptParams{IdempotencyDigest: request.IdempotencyDigest, Operation: "key-rotation", DeviceID: op.DeviceID, KeyID: op.NewKeyID, SessionID: pgconv.UUID(sessionID), RequestFingerprint: fingerprint[:], Receipt: receipt, CreatedAt: pgconv.Timestamptz(now.UTC())}); err != nil {
 			return ErrDeviceRotationConflict
 		}
 		terminalExpires := now.Add(time.Duration(devicelifecycle.DeviceLifecycleV1TerminalReplayRetentionSeconds) * time.Second)
-		if err := q.CreateRotationTerminalReplay(ctx, devicedb.CreateRotationTerminalReplayParams{LocatorDigest: request.TerminalReplayDigest, OperationID: op.ID, IdempotencyDigest: request.IdempotencyDigest, RequestFingerprint: fingerprint[:], Receipt: receipt, CommittedAt: pgTime(now), ExpiresAt: pgTime(terminalExpires)}); err != nil {
+		if err := q.CreateRotationTerminalReplay(ctx, devicedb.CreateRotationTerminalReplayParams{LocatorDigest: request.TerminalReplayDigest, OperationID: op.ID, IdempotencyDigest: request.IdempotencyDigest, RequestFingerprint: fingerprint[:], Receipt: receipt, CommittedAt: pgconv.Timestamptz(now.UTC()), ExpiresAt: pgconv.Timestamptz(terminalExpires.UTC())}); err != nil {
 			return ErrDeviceRotationConflict
 		}
 		entry, err := audit.NewDeviceKeyRotated(result.Receipt.DeviceID)

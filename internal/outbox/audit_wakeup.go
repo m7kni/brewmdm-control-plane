@@ -7,11 +7,11 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	brewcrypto "github.com/m7kni/brewmdm-control-plane/internal/crypto"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/outboxdb"
 )
@@ -59,7 +59,7 @@ func (sink *PostgresAuditWakeupSink) Publish(ctx context.Context, tx pgx.Tx, del
 	}
 	queries := outboxdb.New(tx)
 	identity := outboxdb.LockAuditOutboxDeliveryParams{
-		DeliveryID: pgAuditWakeupUUID(deliveryID), AuditEventID: pgAuditWakeupUUID(auditEventID),
+		DeliveryID: pgconv.UUID(deliveryID), AuditEventID: pgconv.UUID(auditEventID),
 	}
 	if _, err := queries.LockAuditOutboxDelivery(ctx, identity); err != nil {
 		return fmt.Errorf("%w: validate durable source", ErrAuditWakeupUnavailable)
@@ -69,7 +69,7 @@ func (sink *PostgresAuditWakeupSink) Publish(ctx context.Context, tx pgx.Tx, del
 		return fmt.Errorf("%w: read database time", ErrAuditWakeupUnavailable)
 	}
 	_, err = queries.InsertOutboxDeliveryReceipt(ctx, outboxdb.InsertOutboxDeliveryReceiptParams{
-		DeliveryID: identity.DeliveryID, AuditEventID: identity.AuditEventID, NotifiedAt: pgTimestamp(now),
+		DeliveryID: identity.DeliveryID, AuditEventID: identity.AuditEventID, NotifiedAt: pgconv.Timestamptz(now.UTC()),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		receipt, readErr := queries.GetOutboxDeliveryReceipt(ctx, identity.DeliveryID)
@@ -93,8 +93,4 @@ func canonicalAuditWakeupID(value string) (uuid.UUID, bool) {
 	}
 	parsed, err := canonicalid.Read(value)
 	return parsed, err == nil
-}
-
-func pgAuditWakeupUUID(value uuid.UUID) pgtype.UUID {
-	return pgtype.UUID{Bytes: value, Valid: true}
 }

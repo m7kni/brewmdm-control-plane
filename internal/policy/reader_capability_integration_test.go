@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/devicedb"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
@@ -309,10 +310,10 @@ func mintPolicyReaderSession(t *testing.T, h *testdb.Harness, device policyDevic
 			return err
 		}
 		rows, err := devicedb.New(tx).CreateDeviceSessionFromAuthenticationChallenge(ctx, devicedb.CreateDeviceSessionFromAuthenticationChallengeParams{
-			ID: pgUUID(sessionID), DeviceID: pgUUID(uuid.MustParse(device.deviceID)), KeyID: pgUUID(uuid.MustParse(device.keyID)),
-			AuthenticationChallengeID: pgUUID(challengeID), TokenDigest: digest[:], CreatedAt: pgTime(now),
-			IdleExpiresAt:     pgTime(now.Add(time.Second * time.Duration(deviceauthv2.DeviceAuthenticationV2DeviceSessionIdleLifetimeSeconds))),
-			AbsoluteExpiresAt: pgTime(now.Add(time.Second * time.Duration(deviceauthv2.DeviceAuthenticationV2DeviceSessionAbsoluteLifetimeSeconds))),
+			ID: pgconv.UUID(sessionID), DeviceID: pgconv.UUID(uuid.MustParse(device.deviceID)), KeyID: pgconv.UUID(uuid.MustParse(device.keyID)),
+			AuthenticationChallengeID: pgconv.UUID(challengeID), TokenDigest: digest[:], CreatedAt: pgconv.Timestamptz(now.UTC()),
+			IdleExpiresAt:     pgconv.Timestamptz(now.Add(time.Second * time.Duration(deviceauthv2.DeviceAuthenticationV2DeviceSessionIdleLifetimeSeconds)).UTC()),
+			AbsoluteExpiresAt: pgconv.Timestamptz(now.Add(time.Second * time.Duration(deviceauthv2.DeviceAuthenticationV2DeviceSessionAbsoluteLifetimeSeconds)).UTC()),
 		})
 		if err == nil && rows != 1 {
 			return pgx.ErrNoRows

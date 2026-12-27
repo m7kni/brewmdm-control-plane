@@ -19,6 +19,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/validationtarget"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 )
@@ -310,7 +311,7 @@ func (store *PostgresStore) editorTarget(ctx context.Context, session auth.Sessi
 				return ErrNotFound
 			}
 		}
-		target, err = editorTargetTx(ctx, tx, toPGUUID(parsed))
+		target, err = editorTargetTx(ctx, tx, pgconv.UUID(parsed))
 		return err
 	})
 	return target, err

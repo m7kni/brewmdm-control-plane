@@ -19,6 +19,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/command"
 	"github.com/m7kni/brewmdm-control-plane/internal/deviceassignment"
 	"github.com/m7kni/brewmdm-control-plane/internal/endpoint"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/devicedb"
 )
@@ -119,17 +120,17 @@ func (service *OwnerRetirementService) Retire(ctx context.Context, request Owner
 			if err := service.terminalizer.TerminalizeAuthorityTx(ctx, tx, command.AuthorityTerminalization{EndpointID: target.id.String(), At: now}); err != nil {
 				return ErrDeviceRetirementUnavailable
 			}
-			keys, err := queries.LockActiveDeviceKeysForRevocation(ctx, pgUUID(target.id))
+			keys, err := queries.LockActiveDeviceKeysForRevocation(ctx, pgconv.UUID(target.id))
 			if err != nil || len(keys) != 1 || !keys[0].ID.Valid {
 				return ErrDeviceRetirementUnavailable
 			}
-			if _, err := queries.LockPendingDeviceChallengesForRevocation(ctx, pgUUID(target.id)); err != nil {
+			if _, err := queries.LockPendingDeviceChallengesForRevocation(ctx, pgconv.UUID(target.id)); err != nil {
 				return ErrDeviceRetirementUnavailable
 			}
-			if _, err := queries.LockActiveDeviceSessionsForRevocation(ctx, pgUUID(target.id)); err != nil {
+			if _, err := queries.LockActiveDeviceSessionsForRevocation(ctx, pgconv.UUID(target.id)); err != nil {
 				return ErrDeviceRetirementUnavailable
 			}
-			authorityVersion, err := queries.RevokeLockedDeviceAuthority(ctx, devicedb.RevokeLockedDeviceAuthorityParams{DeviceID: pgUUID(target.id), Now: pgTime(now)})
+			authorityVersion, err := queries.RevokeLockedDeviceAuthority(ctx, devicedb.RevokeLockedDeviceAuthorityParams{DeviceID: pgconv.UUID(target.id), Now: pgconv.Timestamptz(now.UTC())})
 			if err != nil || authorityVersion != target.authorityVersion+1 {
 				return ErrDeviceRetirementUnavailable
 			}

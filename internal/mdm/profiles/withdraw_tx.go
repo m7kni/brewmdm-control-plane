@@ -21,6 +21,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/userenrollment"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/validationtarget"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	storepkg "github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
@@ -337,7 +338,7 @@ func queueWithdrawalCommands(ctx context.Context, tx pgx.Tx, actor uuid.UUID, de
 		var payload []byte
 		if device.declaration != uuid.Nil {
 			requestTypes[i], actionNames[i] = "ProfileList", "withdrawal_observation"
-			owners[i], observers[i] = toPGUUID(device.declaration), toPGUUID(device.queue)
+			owners[i], observers[i] = pgconv.UUID(device.declaration), pgconv.UUID(device.queue)
 			var found bool
 			if device.named, found = declared[device.declaration]; !found {
 				return ErrInvalidDelivery

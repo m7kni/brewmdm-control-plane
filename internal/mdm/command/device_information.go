@@ -11,6 +11,7 @@ import (
 	mdmboundary "github.com/m7kni/brewmdm-control-plane/internal/mdm"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/platform"
 	"github.com/m7kni/brewmdm-control-plane/internal/mdm/validationtarget"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmdb"
 	"github.com/micromdm/plist"
 )
@@ -58,7 +59,7 @@ func recordDeviceInformationTarget(ctx context.Context, tx pgx.Tx, queries *mdmd
 		if err != nil {
 			return err
 		}
-		params := mdmdb.RecordMDMDeviceInformationTargetParams{DeviceChannelID: deviceChannelID, Platform: physical.Platform, ModelFamily: physical.ModelFamily, ModelIdentifier: physical.ModelIdentifier, OperatingSystem: physical.OperatingSystem, UpdatedAt: toPGTime(now)}
+		params := mdmdb.RecordMDMDeviceInformationTargetParams{DeviceChannelID: deviceChannelID, Platform: physical.Platform, ModelFamily: physical.ModelFamily, ModelIdentifier: physical.ModelIdentifier, OperatingSystem: physical.OperatingSystem, UpdatedAt: pgconv.Timestamptz(now.UTC())}
 		p, family, known := platform.ClassifyModelFamily(physical.ModelFamily.String)
 		known = known && physical.Platform.Valid && physical.Platform.String == p
 		osName := platform.OperatingSystem(p)
@@ -122,7 +123,7 @@ func recordDeviceInformationTarget(ctx context.Context, tx pgx.Tx, queries *mdmd
 		if err := queries.RecordMDMDeviceInformationAppleSilicon(ctx, mdmdb.RecordMDMDeviceInformationAppleSiliconParams{
 			DeviceChannelID: deviceChannelID,
 			AppleSilicon:    pgtype.Bool{Bool: appleSilicon, Valid: true},
-			UpdatedAt:       toPGTime(now),
+			UpdatedAt:       pgconv.Timestamptz(now.UTC()),
 		}); err != nil {
 			return err
 		}

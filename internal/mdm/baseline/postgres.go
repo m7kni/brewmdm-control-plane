@@ -15,6 +15,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/mdmbaselinedb"
 )
@@ -40,8 +41,6 @@ func NewPostgresRepository(pool *pgxpool.Pool) *PostgresRepository {
 var _ Repository = (*PostgresRepository)(nil)
 
 func (p *PostgresRepository) usable() bool { return p != nil && p.pool != nil }
-
-func pgUUID(value uuid.UUID) pgtype.UUID { return pgtype.UUID{Bytes: value, Valid: true} }
 
 // authorize resolves the session's database-held capability inside tx. Only
 // row identities participate; nothing browser-projected does.
@@ -202,10 +201,10 @@ func (p *PostgresRepository) insertBinding(ctx context.Context, session auth.Ses
 			return errRevisionMoved
 		}
 		row, err := queries.InsertBaselineBindingRevision(ctx, mdmbaselinedb.InsertBaselineBindingRevisionParams{
-			ID: pgUUID(id), Revision: revision, DekGeneration: int32(sealed.DEKGeneration), AadVersion: int16(sealed.AADVersion), // #nosec G115 -- the table checks both equal 1.
+			ID: pgconv.UUID(id), Revision: revision, DekGeneration: int32(sealed.DEKGeneration), AadVersion: int16(sealed.AADVersion), // #nosec G115 -- the table checks both equal 1.
 			Nonce: sealed.Nonce, Ciphertext: sealed.Ciphertext, Tag: sealed.Tag,
 			ValueCount: int32(values), GrantCount: int32(grants), // #nosec G115 -- bounded by MaxBindingValues and MaxBindingGrants.
-			CreatedByUserID: pgUUID(actor), CreatedAt: pgtype.Timestamptz{Time: now, Valid: true},
+			CreatedByUserID: pgconv.UUID(actor), CreatedAt: pgtype.Timestamptz{Time: now, Valid: true},
 		})
 		if err != nil || !row.CreatedAt.Valid {
 			return ErrUnavailable

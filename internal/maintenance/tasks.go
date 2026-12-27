@@ -14,6 +14,7 @@ import (
 
 	"github.com/m7kni/brewmdm-control-plane/internal/canonicalid"
 	"github.com/m7kni/brewmdm-control-plane/internal/obs"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/quota"
 	"github.com/m7kni/brewmdm-control-plane/internal/retention"
 	"github.com/m7kni/brewmdm-control-plane/internal/retentionpolicy"
@@ -82,7 +83,7 @@ func bindTransientBatch(ctx context.Context, pool *pgxpool.Pool, runID uuid.UUID
 	var bound pgtype.Int8
 	txCtx := obs.WithTransactionOperation(ctx, obs.TransactionMaintenanceTransientBindBatch)
 	err := store.WithTx(txCtx, pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
-		id := pgUUID(runID)
+		id := pgconv.UUID(runID)
 		if err := tx.QueryRow(ctx, `SELECT transient_batch_size FROM maintenance_domain_runs
 WHERE run_id = $1 AND domain = 'transient' FOR UPDATE`, id).Scan(&bound); err != nil {
 			return ErrUnavailable

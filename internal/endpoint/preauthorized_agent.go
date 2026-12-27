@@ -17,6 +17,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/obs"
+	"github.com/m7kni/brewmdm-control-plane/internal/pgconv"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/store/endpointdb"
 )
@@ -73,7 +74,7 @@ func (service *PreauthorizedEnrollmentService) mintAsAgent(ctx context.Context, 
 			return ErrPreauthorizedEnrollmentForbidden
 		}
 		var lockedGroup pgtype.UUID
-		if err := tx.QueryRow(ctx, `SELECT id FROM device_groups WHERE id = $1 FOR UPDATE`, pgUUID(grant.TargetGroupID)).Scan(&lockedGroup); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT id FROM device_groups WHERE id = $1 FOR UPDATE`, pgconv.UUID(grant.TargetGroupID)).Scan(&lockedGroup); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
 				refusal, _ = audit.NewPreauthorizedEnrollmentMintRefused(userID.String(), audit.PreauthorizedEnrollmentMintRefusalTargetGroupNotFound, now)
 				refusalCtx = useCtx
@@ -224,9 +225,9 @@ RETURNING id, mint_batch_id, instance_id, lookup_key_version, lookup_mac,
           endpoint_update_variant, placement, target_group_id, expires_at, generation,
           maximum_uses, use_count, state, bound_device_key_fingerprint, bound_at,
           reserved_at, consumed_at, revoked_at, revoked_by_user_id, expired_at, created_at, user_sign_in_id, agent_use_id`,
-		pgUUID(params.id), pgUUID(params.batchID), params.instanceID, params.lookupKeyVersion, params.lookupMAC,
-		pgUUID(params.mintedByUserID), pgUUID(params.agentUseID), params.endpointUpdateVariant, pgNullableText(params.placement),
-		pgUUID(params.targetGroupID), pgTime(params.expiresAt), pgTime(params.createdAt),
+		pgconv.UUID(params.id), pgconv.UUID(params.batchID), params.instanceID, params.lookupKeyVersion, params.lookupMAC,
+		pgconv.UUID(params.mintedByUserID), pgconv.UUID(params.agentUseID), params.endpointUpdateVariant, pgconv.OptionalText(params.placement),
+		pgconv.UUID(params.targetGroupID), pgconv.Timestamptz(params.expiresAt.UTC()), pgconv.Timestamptz(params.createdAt.UTC()),
 	).Scan(
 		&row.ID, &row.MintBatchID, &row.InstanceID, &row.LookupKeyVersion, &row.LookupMac,
 		&row.MintedByUserID, &row.MintedBySessionID, &row.Platform, &row.DeviceIdentityCustody,
