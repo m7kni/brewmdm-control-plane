@@ -247,7 +247,7 @@ RETURNING id`, "subject-"+user.String(), user).Scan(&identity); err != nil {
 	return user
 }
 
-const ownerSession, adminSession = byte(0x41), byte(0x51)
+const ownerSession, adminSession, operatorSession = byte(0x41), byte(0x51), byte(0x61)
 
 func newConsole(t *testing.T, devices ...string) *console {
 	t.Helper()
@@ -290,6 +290,7 @@ func newUnsyncedConsoleAtOrigin(t *testing.T, configure func(*console, *httpapi.
 	}
 	c.owner = c.user(ownerSession, "owner")
 	c.user(adminSession, "admin")
+	c.user(operatorSession, "operator")
 	// The connector below uses a fixture transport and never opens the custody
 	// blob. Give the coordinate an inert row so the real custody guard applies.
 	c.seed(`INSERT INTO mdm_ade_token_custody(custody_id,dek_generation,aad_version,nonce,ciphertext,tag)
@@ -513,8 +514,8 @@ func TestConsoleADEDefaultAssignsNewDevicesOnce(t *testing.T) {
 		decode[map[string]any](c, c.request(ownerSession, http.MethodPost, path, body), http.StatusOK)
 	}
 	first := `{"profileId":"` + aderead.RecordID("PROFILE-ONE") + `"}`
-	set(first)
-	if refused := c.request(adminSession, http.MethodPost, path, first); refused.Code != http.StatusForbidden {
+	decode[adeprofile.DefaultSelection](c, c.request(adminSession, http.MethodPost, path, first), http.StatusOK)
+	if refused := c.request(operatorSession, http.MethodPost, path, first); refused.Code != http.StatusForbidden {
 		t.Fatalf("unauthorised default = %d, want 403", refused.Code)
 	}
 	if wrong := c.request(ownerSession, http.MethodPost, "/api/v1/mdm/ade-profile-defaults/ios", first); wrong.Code != http.StatusNotFound {
@@ -775,7 +776,7 @@ func TestConsoleContactDefaultsRespectAuthorityAndRecordedRequests(t *testing.T)
 
 	const private = "synthetic contact settings failure"
 	c.contactErr = errors.New(private)
-	if got := c.request(adminSession, http.MethodPost, path, definition(uuid.New(), nil)); got.Code != http.StatusForbidden {
+	if got := c.request(operatorSession, http.MethodPost, path, definition(uuid.New(), nil)); got.Code != http.StatusForbidden {
 		t.Errorf("a session without write authority with contact settings unavailable = %d, want 403", got.Code)
 	}
 	if got := c.request(ownerSession, http.MethodPost, path, request); got.Code != http.StatusAccepted {
@@ -822,7 +823,7 @@ func TestConsoleRefusesAnInvalidDefinitionBeforeAnythingIsRecorded(t *testing.T)
 			t.Errorf("%s = %d %s", name, w.Code, w.Body)
 		}
 	}
-	if w := c.request(adminSession, http.MethodPost, "/api/v1/mdm/ade-profiles", definition(uuid.New(), nil)); w.Code != http.StatusForbidden {
+	if w := c.request(operatorSession, http.MethodPost, "/api/v1/mdm/ade-profiles", definition(uuid.New(), nil)); w.Code != http.StatusForbidden {
 		t.Errorf("a session without the authority = %d", w.Code)
 	}
 	if w := c.request(adminSession, http.MethodGet, "/api/v1/mdm/ade-profiles", ""); w.Code != http.StatusOK {
@@ -925,7 +926,7 @@ func TestConsoleRefusesDevicesAndProfilesItDoesNotHold(t *testing.T) {
 			t.Errorf("%s = %d %s", name, w.Code, w.Body)
 		}
 	}
-	if w := c.request(adminSession, http.MethodPost, c.assignmentsPath(), assignment(uuid.New(), "SERIAL-A")); w.Code != http.StatusForbidden {
+	if w := c.request(operatorSession, http.MethodPost, c.assignmentsPath(), assignment(uuid.New(), "SERIAL-A")); w.Code != http.StatusForbidden {
 		t.Errorf("a session without the authority = %d", w.Code)
 	}
 	c.run(false)
@@ -990,7 +991,7 @@ func TestAChangeIsNotCarriedOutAfterItsAuthorityOrAccountIsGone(t *testing.T) {
 	calls := c.apple.calls
 	demoted := uuid.New()
 	decode[adeprofile.Change](c, c.request(ownerSession, http.MethodPost, "/api/v1/mdm/ade-profiles", definition(demoted, nil)), http.StatusAccepted)
-	c.seed(`UPDATE access_assignments SET role='admin' WHERE user_id=$1`, c.owner)
+	c.seed(`UPDATE access_assignments SET role='operator' WHERE user_id=$1`, c.owner)
 	c.run(true)
 	c.seed(`UPDATE access_assignments SET role='owner' WHERE user_id=$1`, c.owner)
 	if got := c.change(demoted); got.Outcome != adeprofile.OutcomeRefused || cause(got.Change) != adeprofile.CauseAuthorityLost {

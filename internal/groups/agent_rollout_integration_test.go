@@ -41,7 +41,7 @@ func admitRolloutAgent(ctx context.Context, t *testing.T, h *testdb.Harness, own
 	return session, audit.WithAgentUse(auth.WithAdmittedAgent(ctx, session), admitted.UseID)
 }
 
-func TestAgentRolloutSettingIsAnOwnerDecisionWithARevision(t *testing.T) {
+func TestAgentRolloutSettingIsAnAdministrativeDecisionWithARevision(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	h := startGroupSchema(t)
@@ -88,9 +88,8 @@ func TestAgentRolloutSettingIsAnOwnerDecisionWithARevision(t *testing.T) {
 		t.Fatalf("setting never saved = %+v, want off at revision 0 with no installer approved", view)
 	}
 
-	// Group management alone is not enough: an Admin, and an Owner who has not
-	// just confirmed their sign-in, are refused and store nothing.
-	for name, session := range map[string]auth.Session{"admin": admin, "unconfirmed owner": unconfirmed} {
+	// Group management alone and stale proof are both insufficient.
+	for name, session := range map[string]auth.Session{"group manager": seedGroupManager(ctx, t, h, owner), "unconfirmed owner": unconfirmed} {
 		if _, err := service.SaveAgentRollout(ctx, session, source, true, &target, 0); !errors.Is(err, ErrForbidden) {
 			t.Fatalf("%s saves the setting = %v, want forbidden", name, err)
 		}
@@ -123,10 +122,10 @@ func TestAgentRolloutSettingIsAnOwnerDecisionWithARevision(t *testing.T) {
 		t.Fatal("a refused save recorded a change")
 	}
 
-	// A confirmed Owner turns it on.
-	saved, err := service.SaveAgentRollout(ctx, owner, source, true, &target, 0)
+	// A confirmed Admin turns it on.
+	saved, err := service.SaveAgentRollout(ctx, admin, source, true, &target, 0)
 	if err != nil {
-		t.Fatalf("owner turns the rollout on: %v", err)
+		t.Fatalf("Admin turns the rollout on: %v", err)
 	}
 	if !saved.Changed || !saved.Enabled || saved.Revision != 1 || saved.TargetGroupID == nil || *saved.TargetGroupID != target || saved.TargetGroupName == nil || *saved.TargetGroupName != "Rollout target" || saved.UpdatedAt == nil {
 		t.Fatalf("first save = %+v, want on at revision 1 with the target named", saved)
@@ -158,13 +157,13 @@ func TestAgentRolloutSettingIsAnOwnerDecisionWithARevision(t *testing.T) {
 	}
 
 	// A credential admitted for another operation's authority is refused. One
-	// admitted for this save acts with its issuing Owner's authority and skips
+	// admitted for this save acts with its issuing Admin's authority and skips
 	// only the confirmation.
 	groupAgent, groupAgentCtx := admitGroupAgent(ctx, t, h, owner)
 	if _, err := service.SaveAgentRollout(groupAgentCtx, groupAgent, source, true, &other, 1); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("credential admitted for group management saves the setting = %v, want forbidden", err)
 	}
-	agent, agentCtx := admitRolloutAgent(ctx, t, h, owner)
+	agent, agentCtx := admitRolloutAgent(ctx, t, h, admin)
 	moved, err := service.SaveAgentRollout(agentCtx, agent, source, true, &other, 1)
 	if err != nil || !moved.Changed || moved.Revision != 2 || moved.TargetGroupID == nil || *moved.TargetGroupID != other {
 		t.Fatalf("agent credential changes the target = %+v, %v, want revision 2 on the other group", moved, err)

@@ -286,8 +286,12 @@ AND a.data->>'payloadIdentifier'='app.brewmdm.enrollment'`, f.user, grant.Token.
 		t.Fatalf("revoked grant replay = %d; want 401", w.Code)
 	}
 	oidcExec(t, f.h, `UPDATE access_assignments SET role='admin' WHERE user_id=$1`, f.user)
+	if w := postOperationFixture(router, other.Secret, path, request, uuid.NewString()); w.Code != http.StatusConflict {
+		t.Fatalf("Admin credential = %d; want pending-command conflict", w.Code)
+	}
+	oidcExec(t, f.h, `UPDATE access_assignments SET role='operator' WHERE user_id=$1`, f.user)
 	if w := postOperationFixture(router, other.Secret, path, request, key); w.Code != http.StatusForbidden {
-		t.Fatalf("grant whose maker is no longer Owner = %d; want 403", w.Code)
+		t.Fatalf("grant whose issuer lost both administrative roles = %d; want 403", w.Code)
 	}
 	assertRemoveManagementEffects(t, f.h, 1)
 }

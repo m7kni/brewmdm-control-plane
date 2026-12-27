@@ -194,7 +194,7 @@ func requireActiveGlobalOwner(ctx context.Context, tx pgx.Tx, ownerID, sessionID
 	}
 	// Device revocation is routine (owner decision P4): it needs a live OIDC
 	// Owner session, with no step-up window.
-	err := auth.RequireOwnerSession(ctx, tx, ownerID.String(), sessionID.String())
+	err := auth.RequireAdministrativeSession(ctx, tx, ownerID.String(), sessionID.String())
 	if errors.Is(err, auth.ErrOwnerSessionUnavailable) || errors.Is(err, auth.ErrOwnerSessionForbidden) {
 		return ErrDeviceRevocationForbidden
 	}

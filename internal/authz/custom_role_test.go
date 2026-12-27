@@ -45,6 +45,31 @@ func TestCustomRoleSetIsTheStoredSetWithinGrantable(t *testing.T) {
 	}
 }
 
+func TestSavedCheckRequiresBothRunRightsAndCommandRead(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		stored                 []authz.Capability
+		valid, ordinary, saved bool
+	}{
+		{[]authz.Capability{authz.CommandsRead, authz.CommandsRun}, true, true, false},
+		{[]authz.Capability{authz.CommandsRead, authz.VettedCommandsRun}, false, false, false},
+		{[]authz.Capability{authz.CommandsRun, authz.VettedCommandsRun}, false, false, false},
+		{[]authz.Capability{authz.CommandsRead, authz.CommandsRun, authz.VettedCommandsRun}, true, true, true},
+	} {
+		if err := authz.CheckImplications(tc.stored); (err == nil) != tc.valid {
+			t.Errorf("saving %v: %v, want valid = %t", tc.stored, err, tc.valid)
+		}
+		var names []string
+		for _, c := range tc.stored {
+			names = append(names, string(c))
+		}
+		got := authz.EffectiveCustomRoleSet(names)
+		if got.Has(authz.CommandsRun) != tc.ordinary || got.Has(authz.VettedCommandsRun) != tc.saved || got.Has(authz.VettedCommandsManage) {
+			t.Errorf("stored %v: effective rights %v", tc.stored, got.Values())
+		}
+	}
+}
+
 func TestEffectiveCustomRoleSetDropsMissingPrerequisites(t *testing.T) {
 	// Issue #84 AC1/AC4: incomplete roles missing read prerequisites convey no
 	// newly delegated capability, including transitive scripts.manage chains.

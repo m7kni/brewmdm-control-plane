@@ -211,8 +211,8 @@ func exerciseServiceSCEP(t *testing.T, installResult string) {
 		if before.InstalledAt != nil || before.InstalledRevision != 0 || before.RevokedAt != nil {
 			t.Fatalf("issuance inferred installation or revocation: %+v", before)
 		}
-		if _, err := f.service.Revoke(f.ctx, f.session(t, authz.Admin), "lab-network", mac.String()); !errors.Is(err, servicecert.ErrForbidden) {
-			t.Fatalf("Admin revocation = %v", err)
+		if _, err := f.service.Revoke(f.ctx, f.session(t, authz.Operator), "lab-network", mac.String()); !errors.Is(err, servicecert.ErrForbidden) {
+			t.Fatalf("Operator revocation = %v", err)
 		}
 		if _, err := ca.CRL(f.ctx, id); err != nil {
 			t.Fatal(err)

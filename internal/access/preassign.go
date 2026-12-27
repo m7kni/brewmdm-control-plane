@@ -20,11 +20,11 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 )
 
-// maxPreassignSubjectBytes bounds the provider subject an Owner may name. It
+// maxPreassignSubjectBytes bounds the provider subject a caller may name. It
 // is the OpenID Connect Core limit on a subject identifier.
 const maxPreassignSubjectBytes = 255
 
-// RoleSourceLocal marks a role an Owner set explicitly through Access.
+// RoleSourceLocal marks a role set explicitly through Access.
 const RoleSourceLocal = "local"
 
 // PreassignRequest names a person by exact provider subject or email and
@@ -75,13 +75,12 @@ func (service *Service) SetEmailAssignmentCustody(cipher *brewcrypto.TxCipherFac
 	service.emailAssignments = cipher
 }
 
-// Preassign lets an elevated structural Owner assign an ordinary user Admin,
-// Operator, Auditor or a custom role within their grants, and an elevated Admin
-// assign Operator, Auditor or a custom role within their own grants, in the
+// Preassign lets a confirmed Owner or Admin assign Admin, Operator,
+// Auditor or a custom role within their grants in the
 // active identity-provider namespace. A subject binds immediately; an email
 // remains pending until verified sign-in. Neither mints a session or sends mail.
-// An agent credential an Owner issued carries that Owner's authority here
-// (owner ruling 2026-12-10, #3336): the grant is rechecked in the transaction,
+// An agent credential carries its issuer's authority here:
+// the grant is rechecked in the transaction,
 // there is no browser step-up, and the new user and its audit fact are linked
 // to the credential use.
 func (service *Service) Preassign(ctx context.Context, session auth.Session, request PreassignRequest) (PreassignResult, error) {
@@ -141,8 +140,6 @@ func (service *Service) preassign(ctx context.Context, tx pgx.Tx, session auth.S
 	} else if err != nil {
 		return PreassignResult{}, ErrUnavailable
 	}
-	// Owner assigns Admin, Operator, Auditor or a custom role within their
-	// grants; Admin assigns Operator, Auditor or a custom role within their grants.
 	actorRole, actorCaps, err := requireGlobalAccessMutate(ctx, tx, session, principal)
 	if err != nil {
 		return PreassignResult{}, err
@@ -295,7 +292,7 @@ func validateSessionActor(session auth.Session) (uuid.UUID, uuid.UUID, bool, boo
 }
 
 // resolveAccessPrincipal resolves the acting principal. A browser session locks
-// its user and session. An agent credential use rechecks the live, Owner-issued
+// its user and session. An agent credential use rechecks the live
 // grant for access.mutate and holds the credential and its issuer through
 // commit, then resolves the issuer's current authority under the same share
 // lock; it has no browser session to make fresh.

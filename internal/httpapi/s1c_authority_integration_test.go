@@ -102,7 +102,7 @@ func TestS1cMountedPresetAuthorityAndFieldFiltering(t *testing.T) {
 				}
 				canEditTerms = canEditTerms || capability == authz.PolicyActivate
 			}
-			if canEditTerms != (tc.role == "owner") {
+			if canEditTerms != (tc.role == "owner" || tc.role == "admin") {
 				t.Fatalf("%s terms edit visibility drifted", tc.role)
 			}
 			for _, path := range []string{"/api/v1/reports", "/api/v1/report-schedules", "/api/v1/report-schedules/next-run?scheduleKind=weekly&localTime=09:00&localWeekday=1&timeZone=Europe/London"} {

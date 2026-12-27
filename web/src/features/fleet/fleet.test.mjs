@@ -129,12 +129,10 @@ const { mayReviewLinks } = await server.ssrLoadModule(
 )
 
 test('Mac link review uses server Owner authority or the Admin preset', () => {
-  assert.equal(mayReviewLinks('owner', true, false, false), false)
-  assert.equal(mayReviewLinks('owner', true, false, true), true)
-  assert.equal(mayReviewLinks('admin', true, false, false), true)
-  assert.equal(mayReviewLinks('admin', false, false, false), false)
-  assert.equal(mayReviewLinks('admin', true, true, false), false)
-  assert.equal(mayReviewLinks('custom', true, false, false), false)
+  assert.equal(mayReviewLinks(true, false, false), false)
+  assert.equal(mayReviewLinks(true, false, true), true)
+  assert.equal(mayReviewLinks(false, false, true), false)
+  assert.equal(mayReviewLinks(true, true, true), false)
 })
 
 const { CapabilityProvider } = await server.ssrLoadModule(
@@ -2831,6 +2829,8 @@ function mountReadPage(
   contexts.set(CapabilityContext, {
     role,
     ownerAuthority,
+    administrativeAuthority:
+      ownerAuthority || (role === 'admin' && !deviceGroupScoped),
     deviceGroupScoped,
     capabilities,
     hasCapability: (capability) => capabilities.includes(capability),
@@ -10877,7 +10877,7 @@ for (const [name, role, isOwner, grants, expectedControls] of [
         checkedMenu.render(checked.props),
         (node) => node.props?.children === 'Set device name',
       )
-      assert.equal(rename !== null, isOwner)
+      assert.equal(rename !== null, isOwner || role === 'admin')
       const sync = findElement(
         checkedMenu.render(checked.props),
         (node) => node.props?.children === 'Request declarative sync',

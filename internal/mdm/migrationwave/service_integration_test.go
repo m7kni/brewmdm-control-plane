@@ -600,7 +600,7 @@ func TestAccessGroupMigrationWaveRoster(t *testing.T) {
 	wave := f.wave(t, owner, "Pilot", "SYN1")
 	other := f.wave(t, owner, "Other")
 	// Admin assignments are fleet-wide; a limited custom role can still manage waves.
-	testdb.AssignCustomRole(t, f.h, owner.UserID, manager.UserID, "device-groups.read", "device-groups.manage")
+	testdb.AssignCustomRole(t, f.h, owner.UserID, manager.UserID, "device-groups.read", "device-groups.manage", "fleet.read")
 	group := testdb.DeviceAccessGroup(t, f.h, owner.UserID, manager.UserID, "")
 	testdb.SetAccessRule(t, f.h, owner.UserID, group, `{"predicate":{"fact":"migration_wave","op":"not_equals","value":"`+wave.ID+`"}}`)
 	ctx := t.Context()

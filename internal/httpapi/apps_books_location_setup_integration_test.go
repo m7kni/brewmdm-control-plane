@@ -280,7 +280,7 @@ VALUES($1,'Fixture Policy Reader',1,$2,now(),$2,now())`, policyRole, policyOnlyU
 	capture("locations-none.json", http.MethodGet, locations, readAs(owner))
 	// A restricted session reads the state and cannot change it: nothing
 	// reaches Apple and nothing is recorded.
-	for label, as := range map[string]byte{"admin": admin, "auditor": auditor} {
+	for label, as := range map[string]byte{"auditor": auditor} {
 		if response := readAs(as); response.Code != http.StatusOK {
 			t.Fatalf("%s read = %d %s", label, response.Code, response.Body)
 		}
@@ -300,7 +300,7 @@ VALUES($1,'Fixture Policy Reader',1,$2,now(),$2,now())`, policyRole, policyOnlyU
 		t.Fatalf("a refused registration made %d Apple calls", apple.calls)
 	}
 	t.Run("derives_identity_before_sealing", func(t *testing.T) {
-		response := preview(owner, token)
+		response := preview(admin, token)
 		var got struct {
 			LibraryUID   string    `json:"libraryUid"`
 			LocationName string    `json:"locationName"`
@@ -435,7 +435,7 @@ VALUES ($1,'321654','STDQ','FIXTURE-SERIAL',true,$2,clock_timestamp())`, locatio
 	refused("renew without this server's existing claim", renew(owner), http.StatusConflict, "invalid-state", "existing claim")
 	apple.claim = claim
 	priorCalls := apple.calls
-	refused("renew as admin", renew(admin), http.StatusForbidden, "forbidden", "")
+	refused("renew as auditor", renew(auditor), http.StatusForbidden, "forbidden", "")
 	refused("renew without CSRF", renew(owner, func(req *http.Request) { req.Header.Del("X-CSRF-Token") }), http.StatusUnauthorized, "unauthorized", "")
 	refused("renew across origins", renew(owner, func(req *http.Request) { req.Header.Set("Origin", "https://other.example.test") }), http.StatusBadRequest, "invalid-request", "")
 	refused("renew with a bearer", renew(owner, func(req *http.Request) { req.Header.Set("Authorization", "Bearer inert-agent-fixture") }), http.StatusBadRequest, "invalid-request", "")

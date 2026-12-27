@@ -151,7 +151,7 @@ func TestSharedIPadRequestsNeedASharedIPadAndTheirIPadOSVersion(t *testing.T) {
 		}
 	}
 	if IsSettingsItem(CommandLogOutUser) || IsSettingsItem(CommandDeleteUser) || !IsSettingsItem(ItemSharedDeviceConfiguration) {
-		t.Error("LogOutUser and DeleteUser must stay Owner-only commands, the configuration a Settings item")
+		t.Error("LogOutUser and DeleteUser must stay administrative commands, the configuration a Settings item")
 	}
 }
 

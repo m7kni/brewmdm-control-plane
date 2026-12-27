@@ -55,6 +55,7 @@ export function createVettedCommandsApiClient(
     method: 'GET' | 'POST' | 'PUT',
     body?: unknown,
     signal?: AbortSignal,
+    noContent = false,
   ): Promise<T> {
     const csrf = readCSRFCookie(cookies())
     if (csrf === null) throw ConsoleAPIError.fromHTTPStatus(401)
@@ -77,6 +78,7 @@ export function createVettedCommandsApiClient(
       throw error
     }
     if (!response.ok) throw await ConsoleAPIError.fromHTTPResponse(response)
+    if (noContent && response.status === 204) return undefined as T
     try {
       return (await response.json()) as T
     } catch {
@@ -119,6 +121,8 @@ export function createVettedCommandsApiClient(
         `/api/v1/vetted-commands/${encodeURIComponent(checkID)}/schedules/${encodeURIComponent(scheduleID)}`,
         'POST',
         {},
+        undefined,
+        true,
       )
     },
   }

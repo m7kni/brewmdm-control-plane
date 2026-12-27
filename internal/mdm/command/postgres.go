@@ -146,7 +146,7 @@ const liveQueuePrioritySQL = `
 const liveQueueHeadSQL = `SELECT q.id, q.state, q.created_at ` + liveQueueCandidatesSQL + liveQueuePrioritySQL
 
 // Earlier MDM writers already stored the admitted use for some commands.
-// Its issuer must still be an Owner. Missing use evidence grants nothing.
+// Its issuer must still be an Owner or Admin. Missing use evidence grants nothing.
 const lockNextCommandSQL = `SELECT q.id,q.enrolment_id,q.state,q.attempts,c.id,c.command_uuid,c.request_type,c.raw_payload,c.expires_at,
  COALESCE(c.request_authority,CASE WHEN c.agent_use_id IS NOT NULL THEN 'native_owner' END),
  ` + auth.DeliveryPrincipalSQL + " " + liveQueueTablesSQL + `

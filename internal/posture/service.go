@@ -310,8 +310,7 @@ func (service *Service) read(ctx context.Context, session auth.Session, operatio
 	})
 }
 
-// write runs one mutation as a fresh, native Owner session. identity.manage is
-// held by the Owner role alone; the native step-up makes the Owner structural.
+// write requires an Owner or Admin with identity.manage, or their admitted grant.
 func (service *Service) write(ctx context.Context, session auth.Session, operation func(context.Context, pgx.Tx, uuid.UUID, time.Time) error) error {
 	actor, sid, err := auth.OperationIdentity(session)
 	if err != nil {
@@ -334,7 +333,7 @@ func (service *Service) write(ctx context.Context, session auth.Session, operati
 		if err := auth.RequireRoutineSessionCapability(ctx, tx, actor, sid, now, authz.IdentityManage); err != nil {
 			return ErrForbidden
 		}
-		if err := auth.RequireNativeOwnerSession(ctx, tx, actor, sid, now); err != nil {
+		if err := auth.RequireNativeAdministrativeSession(ctx, tx, actor, sid, now); err != nil {
 			return ErrForbidden
 		}
 		return operation(ctx, tx, actor, now)

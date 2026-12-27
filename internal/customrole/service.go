@@ -1,4 +1,4 @@
-// Package customrole manages custom role definitions for the OIDC Owner.
+// Package customrole manages custom role definitions for Owners and Admins.
 // It does not assign roles or change how their authority is resolved.
 package customrole
 
@@ -69,7 +69,7 @@ type EnsureResult struct {
 // capability set, or creates it at revision 1 inside tx. A live role sharing
 // the case-folded name with a different name or capability set returns
 // ErrNameInUse; a full catalogue returns ErrLimit. The caller holds
-// auth.AcquireOwnerInvariantLock and has already authorised the Owner actor.
+// auth.AcquireOwnerInvariantLock and has already authorised the actor.
 func EnsureInTx(ctx context.Context, tx pgx.Tx, appender audit.Appender, session auth.Session, actor uuid.UUID, now time.Time, definition Definition) (EnsureResult, error) {
 	if tx == nil || appender == nil || actor == uuid.Nil || now.IsZero() {
 		return EnsureResult{}, ErrUnavailable
@@ -265,7 +265,7 @@ func (s *Service) write(ctx context.Context, session auth.Session, operation fun
 				}
 				return now, nil
 			}
-			if err := auth.RequireFreshOIDCOwnerSession(ctx, tx, actor, sessionID, now); err != nil {
+			if err := auth.RequireFleetAdministrativeCapability(ctx, tx, actor, sessionID, now, true, authz.AccessMutate); err != nil {
 				return time.Time{}, ErrForbidden
 			}
 			return now, nil

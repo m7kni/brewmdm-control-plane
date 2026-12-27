@@ -537,7 +537,7 @@ test('non-owner policy editors explain the disabled activation while auditors re
     createElement(PolicyReadOnly, { policy: samplePolicy() }),
   )
 
-  assert.match(adminMarkup, /Owner approval required/)
+  assert.match(adminMarkup, /Owner or Admin approval required/)
   assert.match(adminMarkup, /disabled=""/)
   assert.match(auditorMarkup, /Administrator contact/)
   assert.doesNotMatch(auditorMarkup, /<(?:select|textarea)\b/)
@@ -674,7 +674,7 @@ test('the read-only policy view says why it is locked and who can change it', ()
     createElement(PolicyReadOnly, { policy: samplePolicy() }),
   )
   assert.match(markup, /This role can review policy but cannot change it/)
-  assert.match(markup, /Only an Owner can activate a policy change/)
+  assert.match(markup, /Only an Owner or Admin can activate a policy change/)
 })
 
 function sampleCatalogueEntry() {

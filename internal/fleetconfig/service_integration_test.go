@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	dbschema "github.com/m7kni/brewmdm-control-plane/db/schema"
+	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/schema"
 	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 )
@@ -97,6 +98,35 @@ func TestFleetSnapshotExportAndPlan(t *testing.T) {
 	if len(plan.Entries) != 3 {
 		t.Fatalf("entries=%d", len(plan.Entries))
 	}
+	t.Run("browser rechecks the live administrative assignment", func(t *testing.T) {
+		actor := auth.Session{UserID: uuid.NewString(), ID: uuid.NewString(), Scope: auth.GeneralSession}
+		if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id)
+			INSERT INTO access_assignments(user_id,role,limited) SELECT id,r,false FROM person CROSS JOIN (VALUES ('auditor'),('admin')) roles(r)`, actor.UserID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, `INSERT INTO sessions(id,user_id,scope,token_digest,csrf_digest,fresh_at,last_seen_at,idle_expires_at,absolute_expires_at)
+			VALUES ($1,$2,'general',sha256('export session'),sha256('export csrf'),now(),now(),'infinity','infinity')`, actor.ID, actor.UserID); err != nil {
+			t.Fatal(err)
+		}
+		testdb.SignIn(ctx, t, pool, actor.ID)
+		got, err := service.ExportBrowser(ctx, actor, req)
+		if err != nil || got.BundleDigest != exported.BundleDigest {
+			t.Fatalf("Admin export: digest=%s, want %s, err=%v", got.BundleDigest, exported.BundleDigest, err)
+		}
+		input := PlanRequest{Root: got.Root, Files: got.Files}
+		if result, err := service.PlanBrowser(ctx, actor, input); err != nil || result.ObservedStateDigest != plan.ObservedStateDigest {
+			t.Fatalf("Admin plan: observed=%s, want %s, err=%v", result.ObservedStateDigest, plan.ObservedStateDigest, err)
+		}
+		if _, err := pool.Exec(ctx, `DELETE FROM access_assignments WHERE user_id=$1 AND role='admin'`, actor.UserID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := service.ExportBrowser(ctx, actor, req); !errors.Is(err, ErrForbidden) {
+			t.Fatalf("Auditor export after Admin removal: %v", err)
+		}
+		if _, err := service.PlanBrowser(ctx, actor, input); !errors.Is(err, ErrForbidden) {
+			t.Fatalf("Auditor plan after Admin removal: %v", err)
+		}
+	})
 	for _, e := range plan.Entries {
 		if e.Action != "noop" || e.ObservedRevision == nil || *e.ObservedRevision != 1 || !bytes.Equal(e.Before, e.After) {
 			t.Fatalf("not exact noop: %+v", e)

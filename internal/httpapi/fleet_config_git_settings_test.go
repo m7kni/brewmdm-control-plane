@@ -237,8 +237,8 @@ func TestGitConnectionPlanSetsConsoleSettings(t *testing.T) {
 	}
 	source.files["base/settings.json"] = good
 
-	// A suspension hands the setting back to the console until an Owner's
-	// credential applies again. An Admin's apply of the unchanged file must not.
+	// A suspension hands the setting back to the console until an active Owner
+	// or Admin credential applies again. A demoted issuer's apply must fail.
 	admin := seedAPITokenBrowserSession(f.ctx, t, f.h, authz.Admin)
 	minted, err := f.tokens.Mint(f.ctx, admin, apitoken.MintInput{Name: "admin apply", Scopes: []apitoken.Scope{apitoken.FleetConfigApply}, ExpiresAt: time.Now().Add(time.Hour)})
 	if err != nil {
@@ -252,12 +252,29 @@ func TestGitConnectionPlanSetsConsoleSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = client(minted.Secret).Apply(f.ctx, third, third.Plan.PlanDigest, "git-settings-apply-0002")
-	var refused fleetclient.APIError
-	if !errors.As(err, &refused) || refused.Code != "owner-required" || !strings.HasPrefix(refused.Cause, "Setting homebrew.allowLocalWrites: an Owner suspended") || read("homebrew.allowLocalWrites").Ownership.State != "suspended" {
-		t.Fatalf("Admin apply over a suspended setting = %v, want the reason and still suspended", err)
+	if _, err := client(minted.Secret).Apply(f.ctx, third, third.Plan.PlanDigest, "git-settings-apply-0002"); err != nil {
+		t.Fatalf("Admin apply over a suspended setting = %v, want success", err)
 	}
-	if _, err := applier.Apply(f.ctx, third, third.Plan.PlanDigest, "git-settings-apply-0003"); err != nil {
+	if state := read("homebrew.allowLocalWrites").Ownership.State; state != "code-owned" {
+		t.Fatalf("ownership after an Admin's apply = %q", state)
+	}
+	if _, err := codeownership.NewService(pool).Suspend(f.ctx, codeownership.SuspendInput{UserID: admin.UserID, SessionID: admin.ID, Class: runtimesettings.SettingResourceClass,
+		ResourceID: runtimesettings.SettingResourceID("homebrew.allowLocalWrites").String(), Reason: "fixture"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(f.ctx, `UPDATE access_assignments SET role='operator' WHERE user_id=$1`, admin.UserID); err != nil {
+		t.Fatal(err)
+	}
+	thirdDemoted, err := planner.PlanGit(f.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = client(minted.Secret).Apply(f.ctx, thirdDemoted, thirdDemoted.Plan.PlanDigest, "git-settings-apply-0002b")
+	var refused fleetclient.APIError
+	if !errors.As(err, &refused) || refused.Status != http.StatusForbidden || read("homebrew.allowLocalWrites").Ownership.State != "suspended" {
+		t.Fatalf("demoted issuer apply over a suspended setting = %v, want 403 and still suspended", err)
+	}
+	if _, err := applier.Apply(f.ctx, thirdDemoted, thirdDemoted.Plan.PlanDigest, "git-settings-apply-0003"); err != nil {
 		t.Fatal(err)
 	}
 	if state := read("homebrew.allowLocalWrites").Ownership.State; state != "code-owned" {

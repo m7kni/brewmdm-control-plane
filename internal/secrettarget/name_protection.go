@@ -88,7 +88,7 @@ func (p NameProtection) permitsRename(ctx context.Context, tx pgx.Tx, principal 
 	if os != "iOS" {
 		op = auth.Operation{
 			Key:   "mdm.settings.rename.owner",
-			AnyOf: []auth.Requirement{{Presets: authz.StructuralOwnerPresets()}},
+			AnyOf: []auth.Requirement{{Presets: authz.AdministrativePresets()}},
 		}
 	}
 	decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, op, devicescope.Target{Kind: devicescope.TargetEnrolment, ID: enrolment})

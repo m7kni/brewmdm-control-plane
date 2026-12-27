@@ -29,30 +29,34 @@ import (
 
 func TestOwnerEnrollmentServiceAuthorizesFreshOIDCOwnerForBothDecisions(t *testing.T) {
 	t.Parallel()
-	harness := startLedgerSchemaHarness(t)
-	ctx := context.Background()
-	session, _, _ := seedOwnerEnrollmentOIDCSession(ctx, t, harness, "owner")
-	service := NewOwnerEnrollmentService(harness.ApplicationPool(), audit.NewPostgresAppender())
+	for _, role := range []string{"owner", "admin"} {
+		t.Run(role, func(t *testing.T) {
+			harness := startLedgerSchemaHarness(t)
+			ctx := context.Background()
+			session, _, _ := seedOwnerEnrollmentOIDCSession(ctx, t, harness, role)
+			service := NewOwnerEnrollmentService(harness.ApplicationPool(), audit.NewPostgresAppender())
 
-	for index, decision := range []string{"approved", "rejected"} {
-		code := []string{"89ABCDEF", "89ABCDE0"}[index]
-		claimID := seedProofVerifiedOwnerEnrollmentClaim(ctx, t, harness, code)
-		projection, err := service.Lookup(ctx, session, ownerEnrollmentLocator(code))
-		if err != nil || projection.ClaimID != claimID || projection.Status != "proof_verified" {
-			t.Fatalf("Lookup() fresh OIDC Owner = %#v, %v; want target proof_verified claim %s", projection, err, claimID)
-		}
-		receipt, err := service.Decide(ctx, session, OwnerEnrollmentDecision{
-			ClaimID:            claimID,
-			Decision:           decision,
-			IdempotencyDigest:  endpoint.IdempotencyDigest([]byte("oidc-owner-" + decision)),
-			RequestFingerprint: endpoint.RequestFingerprint([]byte("oidc-owner-" + decision + "-request")),
+			for index, decision := range []string{"approved", "rejected"} {
+				code := []string{"89ABCDEF", "89ABCDE0"}[index]
+				claimID := seedProofVerifiedOwnerEnrollmentClaim(ctx, t, harness, code)
+				projection, err := service.Lookup(ctx, session, ownerEnrollmentLocator(code))
+				if err != nil || projection.ClaimID != claimID || projection.Status != "proof_verified" {
+					t.Fatalf("Lookup() fresh OIDC %s = %#v, %v; want target proof_verified claim %s", role, projection, err, claimID)
+				}
+				receipt, err := service.Decide(ctx, session, OwnerEnrollmentDecision{
+					ClaimID:            claimID,
+					Decision:           decision,
+					IdempotencyDigest:  endpoint.IdempotencyDigest([]byte("oidc-owner-" + decision)),
+					RequestFingerprint: endpoint.RequestFingerprint([]byte("oidc-owner-" + decision + "-request")),
+				})
+				if err != nil {
+					t.Fatalf("Decide(%s) fresh OIDC %s error = %v", decision, role, err)
+				}
+				if receipt.ClaimID != claimID || receipt.Decision != decision {
+					t.Fatalf("Decide(%s) receipt = %#v, want claim %s status %s", decision, receipt, claimID, decision)
+				}
+			}
 		})
-		if err != nil {
-			t.Fatalf("Decide(%s) fresh OIDC Owner error = %v", decision, err)
-		}
-		if receipt.ClaimID != claimID || receipt.Decision != decision {
-			t.Fatalf("Decide(%s) receipt = %#v, want claim %s status %s", decision, receipt, claimID, decision)
-		}
 	}
 }
 
@@ -74,7 +78,7 @@ func TestOwnerEnrollmentServiceRefusesIneligibleOIDCStepUpBranches(t *testing.T)
 				}
 			},
 		},
-		{name: "non-owner", role: "admin"},
+		{name: "operator", role: "operator"},
 		{
 			name: "disabled exact identity",
 			role: "owner",
@@ -161,8 +165,12 @@ func TestEnrollmentClaimQueueUsesDeviceApproveAuthorityAndProjectsNoSecrets(t *t
 			t.Fatalf("queue page omitted claim %s: %#v", id, seen)
 		}
 	}
-	if _, err := service.ListEnrollmentClaims(ctx, admin, ""); !errors.Is(err, ErrEnrollmentClaimQueueForbidden) {
-		t.Fatalf("admin queue error = %v, want forbidden", err)
+	if page, err := service.ListEnrollmentClaims(ctx, admin, ""); err != nil || len(page.Items) == 0 {
+		t.Fatalf("admin queue = %+v, error = %v", page, err)
+	}
+	operator, _ := seedOwnerEnrollmentSession(ctx, t, harness, "operator")
+	if _, err := service.ListEnrollmentClaims(ctx, operator, ""); !errors.Is(err, ErrEnrollmentClaimQueueForbidden) {
+		t.Fatalf("operator queue error = %v, want forbidden", err)
 	}
 }
 
@@ -468,8 +476,8 @@ func TestOwnerEnrollmentServiceClassifiesOwnerLookupFailures(t *testing.T) {
 	ctx := context.Background()
 	service := NewOwnerEnrollmentService(harness.ApplicationPool(), audit.NewPostgresAppender())
 
-	t.Run("non-owner is forbidden", func(t *testing.T) {
-		session, _ := seedOwnerEnrollmentSession(ctx, t, harness, "admin")
+	t.Run("operator is forbidden", func(t *testing.T) {
+		session, _ := seedOwnerEnrollmentSession(ctx, t, harness, "operator")
 		if err := service.AuthorizeOwner(ctx, session); !errors.Is(err, ErrOwnerEnrollmentForbidden) {
 			t.Fatalf("AuthorizeOwner() error = %v, want owner forbidden", err)
 		}

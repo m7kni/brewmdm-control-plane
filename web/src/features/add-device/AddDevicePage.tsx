@@ -424,7 +424,7 @@ function AppleEnrolmentScope({
   )
 }
 
-// Issuing a profile is Owner-only and fresh-session-only on the server; the
+// Issuing a profile requires an Owner or Admin with a fresh session on the server; the
 // download component offers it only to a session that holds the capability.
 function ProfileMethod({ platform }: { readonly platform: ApplePlatform }) {
   const mayIssue = useCapability('identity.manage')

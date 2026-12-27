@@ -134,7 +134,7 @@ func TestAgentDirectRemovalRefusals(t *testing.T) {
 		if _, err := f.h.MigrationPool().Exec(t.Context(), `UPDATE mdm_profiles SET source='editor_filevault' WHERE id=$1`, delivered.ProfileID); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := f.h.MigrationPool().Exec(t.Context(), `UPDATE access_assignments SET role='admin' WHERE user_id=$1`, f.owner.UserID); err != nil {
+		if _, err := f.h.MigrationPool().Exec(t.Context(), `UPDATE access_assignments SET role='operator' WHERE user_id=$1`, f.owner.UserID); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := f.service.Remove(ctx, session, f.target.String(), agentDirectRemovalIdentifier, "agent-direct-filevault-key"); !errors.Is(err, profiles.ErrForbidden) {

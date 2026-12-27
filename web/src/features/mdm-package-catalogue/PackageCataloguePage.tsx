@@ -410,8 +410,12 @@ export function PackageCataloguePage({
   readonly api: PackageCatalogueAPI
   readonly scriptLibrary?: ScriptLibrary
 }) {
-  const { hasCapability, ownerAuthority, hasFleetCapability, sessionIdentity } =
-    useCapabilities()
+  const {
+    hasCapability,
+    administrativeAuthority,
+    hasFleetCapability,
+    sessionIdentity,
+  } = useCapabilities()
   const canRead = hasCapability('fleet.read')
   const deviceGroupScoped = !hasFleetCapability('fleet.read')
   // Catalogue edits, new assignments, new offers and fleet reconciliation stay
@@ -777,7 +781,7 @@ export function PackageCataloguePage({
           canAssign={canAssign}
           canRetry={canRetry}
           scoped={deviceGroupScoped}
-          canSetCuratedPolicy={canAssign && ownerAuthority}
+          canSetCuratedPolicy={canAssign && administrativeAuthority}
           notice={message}
           refreshes={refreshes}
           releaseCheck={releaseCheck}

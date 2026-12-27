@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/m7kni/brewmdm-control-plane/internal/access"
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
@@ -33,6 +34,11 @@ func TestSCIMConsoleRoutes(t *testing.T) {
 	owner, member, _, identity := seedSCIMRouteIdentities(ctx, t, h)
 	pool := h.ApplicationPool()
 	operator := seedSCIMRouteSession(ctx, t, h, member)
+	adminID := uuid.New()
+	if _, err := pool.Exec(ctx, `WITH person AS (INSERT INTO users(id,state) VALUES($1,'active') RETURNING id) INSERT INTO access_assignments(user_id,limited,role) SELECT id,false,'admin' FROM person`, adminID); err != nil {
+		t.Fatal(err)
+	}
+	admin := seedSCIMRouteSession(ctx, t, h, adminID)
 	service, err := scim.NewService(pool)
 	if err != nil {
 		t.Fatal(err)
@@ -119,6 +125,7 @@ func TestSCIMConsoleRoutes(t *testing.T) {
 		`{"externalGroupId":"fixture-group","role":"auditor","customRoleId":"44444444-4444-4444-8444-444444444444","scope":{"kind":"fleet"}}`,
 	} {
 		status(browser(http.MethodPost, previewPath, bad, &owner, nil), http.StatusBadRequest)
+		status(browser(http.MethodPost, previewPath, bad, &admin, nil), http.StatusBadRequest)
 	}
 	status(browser(http.MethodPut, groupPath, `{"role":"operator","scope":{"kind":"fleet"}}`, &owner, nil), http.StatusBadRequest)
 	for _, change := range []struct{ path, role string }{{groupPath, "admin"}, {"/api/v1/scim/group-mappings/overlap", "operator"}, {"/api/v1/scim/group-mappings/awaiting-push", "auditor"}} {
@@ -130,14 +137,14 @@ func TestSCIMConsoleRoutes(t *testing.T) {
 		if id == "overlap" {
 			scope = `{"kind":"groups","deviceGroupIds":[]}`
 		}
-		preview := browser(http.MethodPost, previewPath, `{"externalGroupId":"`+id+`","role":"`+change.role+`","scope":`+scope+`}`, &owner, nil)
+		preview := browser(http.MethodPost, previewPath, `{"externalGroupId":"`+id+`","role":"`+change.role+`","scope":`+scope+`}`, &admin, nil)
 		status(preview, http.StatusOK)
 		var projected struct{ Version string }
 		if err := json.Unmarshal(preview.Body.Bytes(), &projected); err != nil || len(projected.Version) != 64 {
 			t.Fatalf("mapping version: %v", err)
 		}
 		save := `{"role":"` + change.role + `","scope":` + scope + `,"expectedVersion":"` + projected.Version + `"}`
-		status(browser(http.MethodPut, change.path, save, &owner, nil), http.StatusNoContent)
+		status(browser(http.MethodPut, change.path, save, &admin, nil), http.StatusNoContent)
 		status(browser(http.MethodPut, change.path, save, &owner, nil), http.StatusConflict)
 	}
 	for _, id := range []string{groupID, "overlap"} {
@@ -225,7 +232,7 @@ func TestSCIMConsoleRoutes(t *testing.T) {
 	if _, err := pool.Exec(ctx, `UPDATE sessions SET fresh_at=clock_timestamp() WHERE id=$1`, owner.session.ID); err != nil {
 		t.Fatal(err)
 	}
-	status(browser(http.MethodPut, groupPath, save, &owner, nil), http.StatusNoContent)
+	status(browser(http.MethodPut, groupPath, save, &admin, nil), http.StatusNoContent)
 	checkStored("auditor")
 
 	roles := customrole.NewService(pool, audit.NewPostgresAppender())

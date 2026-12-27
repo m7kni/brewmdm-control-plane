@@ -32,10 +32,16 @@ func TestDelegatedDeliveryRequiresCurrentIssuer(t *testing.T) {
 	if !adminAccess.allowed() {
 		t.Fatal("admin delegated access refused for MDMRemoteOperations")
 	}
-	nativeOwner := "native_owner"
-	adminOwnerOnly := deliveryAccess{authority: &nativeOwner, person: adminAccess.person}
-	if adminOwnerOnly.allowed() {
-		t.Fatal("admin delegated access allowed for Owner-only native_owner delivery")
+	for _, right := range []string{"native_owner", "secret-owner"} {
+		access := deliveryAccess{authority: &right, person: adminAccess.person}
+		if !access.allowed() {
+			t.Fatalf("Admin issuer refused for %s", right)
+		}
+		access.person = deliveryPerson(authz.Operator)
+		access.person.Delegated = true
+		if access.allowed() {
+			t.Fatalf("demoted issuer allowed for %s", right)
+		}
 	}
 	operatorAccess := deliveryAccess{authority: &right, person: deliveryPerson(authz.Operator)}
 	if !operatorAccess.allowed() {

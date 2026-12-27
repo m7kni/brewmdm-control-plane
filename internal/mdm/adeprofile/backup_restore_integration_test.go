@@ -81,7 +81,7 @@ func TestADEBackupRequiresExplicitDefinitionsOnlyAndPreservesDestination(t *test
 	if review.Status != "assignment-restore-blocked" || review.AssignmentCount != 2 || review.Digest == "" {
 		t.Fatalf("wrong review: %+v", review)
 	}
-	for actor, want := range map[byte]int{0: http.StatusUnauthorized, adminSession: http.StatusForbidden} {
+	for actor, want := range map[byte]int{0: http.StatusUnauthorized, operatorSession: http.StatusForbidden} {
 		if got := c.request(actor, http.MethodPost, path, reviewBody).Code; got != want {
 			t.Fatalf("review authority = %d, want %d", got, want)
 		}

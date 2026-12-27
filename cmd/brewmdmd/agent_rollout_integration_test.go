@@ -496,7 +496,7 @@ const (
 )
 
 // TestAgentRolloutDoesNotReplaceARemovedAgent keeps a removal: once the agent a
-// delivery enrolled is revoked or retired, only an Owner starts another.
+// delivery enrolled is revoked or retired, only an Owner or Admin starts another.
 func TestAgentRolloutDoesNotReplaceARemovedAgent(t *testing.T) {
 	f := newRolloutFixture(t)
 	for name, remove := range map[string]string{"revoked": revokeAgentSQL, "retired": retireAgentSQL} {
@@ -704,10 +704,7 @@ func TestAgentRolloutExplainsAnUnusedToken(t *testing.T) {
 	expect("a newer delivery replaced it", "", "")
 }
 
-// TestAgentRolloutRetryNeedsAConfirmedOwner is the authority of a retry: an
-// Admin who manages groups and an Owner whose sign-in confirmation has aged out
-// are refused and start nothing.
-func TestAgentRolloutRetryNeedsAConfirmedOwner(t *testing.T) {
+func TestAgentRolloutRetryNeedsConfirmedAdministrativeAccess(t *testing.T) {
 	t.Parallel()
 	f := newRolloutFixture(t)
 	mac := f.seedMac(t, true, true)
@@ -724,8 +721,11 @@ func TestAgentRolloutRetryNeedsAConfirmedOwner(t *testing.T) {
 	}
 	adminID := uuid.New()
 	f.exec(t, insertFixtureAssignment, adminID, "admin")
+	operatorID := uuid.New()
+	f.exec(t, insertFixtureAssignment, operatorID, "operator")
 	stale := session(f.userID, authz.FreshnessWindow+time.Minute)
-	for name, caller := range map[string]auth.Session{"Admin": session(adminID, 0), "Owner with an old confirmation": stale} {
+	admin := session(adminID, authz.FreshnessWindow+time.Minute)
+	for name, caller := range map[string]auth.Session{"Operator": session(operatorID, 0), "Admin with an old confirmation": admin, "Owner with an old confirmation": stale} {
 		if _, err := f.service.Retry(f.ctx, caller, mac.enrolment.String()); !errors.Is(err, groups.ErrForbidden) {
 			t.Errorf("retry by an %s: %v, want forbidden", name, err)
 		}
@@ -734,9 +734,16 @@ func TestAgentRolloutRetryNeedsAConfirmedOwner(t *testing.T) {
 		t.Fatalf("a refused retry started %+v", found)
 	}
 
-	// The confirmation is all the second session lacked.
-	f.exec(t, `UPDATE sessions SET fresh_at=clock_timestamp() WHERE id=$1`, stale.ID)
-	if view, err := f.service.Retry(f.ctx, stale, mac.enrolment.String()); err != nil || view.Attempt != 1 || view.State != "queued" {
-		t.Fatalf("retry after confirming = %+v, %v", view, err)
+	// Confirmation is all either administrative session lacked.
+	other := f.seedMac(t, true, true)
+	f.installAgent(t, other)
+	for _, retry := range []struct {
+		caller auth.Session
+		target enrolledMac
+	}{{stale, mac}, {admin, other}} {
+		f.exec(t, `UPDATE sessions SET fresh_at=clock_timestamp() WHERE id=$1`, retry.caller.ID)
+		if view, err := f.service.Retry(f.ctx, retry.caller, retry.target.enrolment.String()); err != nil || view.Attempt != 1 || view.State != "queued" || !view.OwnerRequested {
+			t.Fatalf("retry after confirming = %+v, %v", view, err)
+		}
 	}
 }

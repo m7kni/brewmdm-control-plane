@@ -33,7 +33,7 @@ type DirectoryRead = {
 
 export function assignmentErrorMessage(
   error: unknown,
-  canAssignPresets: boolean,
+  ownerAuthority: boolean,
 ): string {
   if (error instanceof ConsoleAPIError && error.cause.kind === 'http-status') {
     if (error.cause.status === 409)
@@ -41,9 +41,9 @@ export function assignmentErrorMessage(
     if (error.cause.status === 403) {
       if (error.cause.code === 'step-up-required')
         return 'Choose Assign person again and confirm with your identity provider when asked. Nothing was changed.'
-      return canAssignPresets
+      return ownerAuthority
         ? 'This assignment was refused. Check your access and the selected role. Nothing was changed.'
-        : 'This assignment was refused. An Admin can assign only Operator, Auditor, or a custom role whose capabilities they all hold. Nothing was changed.'
+        : 'This assignment was refused. An Admin can assign Admin, Operator, Auditor, or a custom role whose capabilities they all hold. Nothing was changed.'
     }
     if (error.cause.status === 400)
       return 'The address, subject or role is not valid. Nothing was changed.'
@@ -53,28 +53,24 @@ export function assignmentErrorMessage(
 
 /** Why the picker offers only presets to an Admin once custom roles have loaded. */
 export function noAssignableRoleNote(
-  canAssignPresets: boolean,
+  ownerAuthority: boolean,
   rolesLoaded: boolean,
   assignableCount: number,
 ): string | null {
-  if (canAssignPresets || !rolesLoaded || assignableCount > 0) return null
-  return 'No custom role is available to you to assign. You can still choose Operator or Auditor.'
+  if (ownerAuthority || !rolesLoaded || assignableCount > 0) return null
+  return 'No custom role is available to you to assign. You can still choose Admin, Operator or Auditor.'
 }
 
-/**
- * Preset roles an Admin may assign: Operator and Auditor are within an Admin's
- * grants; Admin and Owner stay with the structural Owner.
- */
+/** No preassignment may grant Owner. */
 export function AssignUserPanel({
   canAssign,
-  canAssignPresets,
+  ownerAuthority,
   api,
   onAssigned,
 }: {
   /** An Owner or Admin: may preassign a person. */
   readonly canAssign: boolean
-  /** Owner may assign Admin, Operator and Auditor; Admin may assign Operator, Auditor and held custom roles. */
-  readonly canAssignPresets: boolean
+  readonly ownerAuthority: boolean
   readonly api: Pick<
     AccessApiClient,
     'assignUser' | 'listUsers' | 'listCustomRoles'
@@ -84,7 +80,7 @@ export function AssignUserPanel({
   const [open, setOpen] = useState(false)
   const [mode, setMode] = useState<AssignMode>('email')
   const [identifier, setIdentifier] = useState('')
-  const defaultChoice = canAssignPresets ? 'auditor' : ''
+  const defaultChoice = ownerAuthority ? 'auditor' : ''
   const [choice, setChoice] = useState(defaultChoice)
   const [draftScope, setDraftScope] = useState<AssignmentScope>(fleetScope)
   const [customRoles, setCustomRoles] = useState<readonly AccessCustomRole[]>(
@@ -156,7 +152,7 @@ export function AssignUserPanel({
     mode !== 'directory' && identifier.trim() !== '' && choice !== ''
   const busy = state === 'submitting'
   const roleNote = noAssignableRoleNote(
-    canAssignPresets,
+    ownerAuthority,
     rolesLoaded,
     customRoles.length,
   )
@@ -205,7 +201,7 @@ export function AssignUserPanel({
       await onAssigned().catch(() => false)
     } catch (error) {
       setState('failed')
-      setMessage(assignmentErrorMessage(error, canAssignPresets))
+      setMessage(assignmentErrorMessage(error, ownerAuthority))
     }
   }
 
@@ -396,14 +392,12 @@ export function AssignUserPanel({
                   onChange={(event) => setChoice(event.target.value)}
                   value={choice}
                 >
-                  {canAssignPresets ? null : (
+                  {ownerAuthority ? null : (
                     <NativeSelectOption value="">
                       Choose a role
                     </NativeSelectOption>
                   )}
-                  {canAssignPresets ? (
-                    <NativeSelectOption value="admin">Admin</NativeSelectOption>
-                  ) : null}
+                  <NativeSelectOption value="admin">Admin</NativeSelectOption>
                   <NativeSelectOption value="operator">
                     Operator
                   </NativeSelectOption>

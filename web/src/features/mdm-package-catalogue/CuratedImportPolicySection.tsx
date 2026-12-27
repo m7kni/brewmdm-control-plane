@@ -189,7 +189,7 @@ export function CuratedImportPolicySection({
           status === 409
             ? 'The change conflicted with the current item or policy. Review the current policy before choosing again.'
             : status === 403
-              ? 'The server refused this change. Only an Owner with fresh operations.create authority can change the policy.'
+              ? 'The server refused this change. Only an Owner or Admin with fresh operations.create authority can change the policy.'
               : 'The save could not be confirmed. Review the current policy before choosing again.',
       })
       setRetry((n) => n + 1)

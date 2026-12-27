@@ -680,7 +680,7 @@ test('Owner edits just the lab Operator scope from People and roles and keeps th
   ])
 })
 
-test('Owner navigates People and roles > Release gains read-only while Admin cannot see or request the projection', async ({
+test('Owner and Admin read both recorded releases in People and roles while Auditor cannot request gains', async ({
   page,
 }) => {
   const groupId = '11111111-1111-4111-8111-111111111111'
@@ -714,7 +714,7 @@ test('Owner navigates People and roles > Release gains read-only while Admin can
           },
           {
             release: '10',
-            recordedAt: null,
+            recordedAt: '2026-12-26T09:00:00Z',
             gains: [
               {
                 userId: '55555555-5555-4555-8555-555555555555',
@@ -753,7 +753,7 @@ test('Owner navigates People and roles > Release gains read-only while Admin can
     page.getByRole('heading', { name: 'Release 09: recorded' }),
   ).toBeVisible()
   await expect(
-    page.getByRole('heading', { name: 'Release 10: projected' }),
+    page.getByRole('heading', { name: 'Release 10: recorded' }),
   ).toBeVisible()
   await expect(page.getByText('identity.manage', { exact: true })).toBeVisible()
   await expect(
@@ -783,18 +783,46 @@ test('Owner navigates People and roles > Release gains read-only while Admin can
       },
     }),
   )
+  await expect(page).toHaveURL(/tab=release-gains/)
+  await page.reload()
+  await expect(
+    page.getByRole('heading', { name: 'Release 10: recorded' }),
+  ).toBeVisible()
+  await expect(
+    page.getByText('approve_device_enrollment', { exact: true }),
+  ).toBeVisible()
+  expect(writes).toEqual([])
+  await page.route('**/api/v1/session', (route) =>
+    route.fulfill({
+      headers: {
+        'Set-Cookie':
+          '__Host-brewmdm-csrf=synthetic; Path=/; Secure; SameSite=Strict',
+      },
+      json: {
+        authenticated: true,
+        userId: '33333333-3333-4333-8333-333333333339',
+        displayName: 'Console Auditor',
+        role: 'auditor',
+        ownerAuthority: false,
+        scope: 'general',
+        capabilities: ['access.read', 'fleet.read'],
+        idleExpiresAt: '2099-12-10T12:00:00Z',
+        absoluteExpiresAt: '2099-12-10T12:00:00Z',
+      },
+    }),
+  )
   await page.route('**/api/v1/access/release-gains', (route) => {
     gainsRequests++
     return route.fulfill({ status: 403, json: { error: 'forbidden' } })
   })
-  const requestsBeforeAdmin = gainsRequests
+  const requestsBeforeAuditor = gainsRequests
   await page.goto('/settings/people?tab=release-gains')
   await expect(
     page.getByRole('tab', { name: 'People', exact: true }),
   ).toBeVisible()
   await expect(page.getByRole('tab', { name: 'Release gains' })).toHaveCount(0)
   await expect(page.getByText(groupId, { exact: false })).toHaveCount(0)
-  expect(gainsRequests).toBe(requestsBeforeAdmin)
+  expect(gainsRequests).toBe(requestsBeforeAuditor)
   const directStatus = await page.evaluate(async () => {
     const res = await fetch('/api/v1/access/release-gains', {
       credentials: 'same-origin',
@@ -803,6 +831,90 @@ test('Owner navigates People and roles > Release gains read-only while Admin can
     return res.status
   })
   expect(directStatus).toBe(403)
+})
+
+test('a limited saved check runner needs one complete assignment to launch a pinned check', async ({
+  page,
+}) => {
+  const id = '11111111-1111-4111-8111-111111111111'
+  const run = ['commands.run', 'vetted-commands.run']
+  let complete = false
+  await page.route('**/api/v1/session', (route) =>
+    route.fulfill({
+      headers: {
+        'Set-Cookie':
+          '__Host-brewmdm-csrf=synthetic; Path=/; Secure; SameSite=Strict',
+      },
+      json: {
+        authenticated: true,
+        userId: '22222222-2222-4222-8222-222222222222',
+        displayName: 'Scoped runner',
+        role: 'auditor',
+        ownerAuthority: false,
+        deviceGroupScoped: true,
+        scope: 'general',
+        capabilities: ['commands.read', ...run],
+        assignments: [
+          {
+            id,
+            role: 'auditor',
+            limited: false,
+            capabilities: ['commands.read'],
+          },
+          {
+            id: '33333333-3333-4333-8333-333333333333',
+            customRoleId: '44444444-4444-4444-8444-444444444444',
+            limited: true,
+            capabilities: complete ? [...run, 'commands.read'] : run,
+          },
+        ],
+        idleExpiresAt: '2099-12-10T12:00:00Z',
+        absoluteExpiresAt: '2099-12-10T12:00:00Z',
+      },
+    }),
+  )
+  await page.route('**/api/v1/vetted-commands', (route) =>
+    route.fulfill({
+      json: {
+        items: [
+          {
+            id,
+            name: 'Scoped diagnosis',
+            description: '',
+            subcommand: 'doctor',
+            createdAt: at,
+            groups: [
+              { groupId: '55555555-5555-4555-8555-555555555555', revision: 3 },
+            ],
+            runs: [],
+            scheduleIds: [],
+          },
+        ],
+      },
+    }),
+  )
+  const detail = page.getByRole('dialog', { name: 'Scoped diagnosis' })
+  const launch = detail.getByRole('button', { name: 'Run now' })
+  for (complete of [false, true]) {
+    await page.goto('/library/commands')
+    await page
+      .getByRole('button', { name: 'Scoped diagnosis', exact: true })
+      .click()
+    await expect(detail).toContainText('revision 3')
+    await expect(
+      detail.getByRole('button', { name: 'Associate schedule' }),
+    ).toHaveCount(0)
+    await expect(
+      page.getByRole('button', { name: 'Save a vetted command' }),
+    ).toHaveCount(0)
+    if (!complete) await expect(launch).toHaveCount(0)
+    else {
+      await launch.click()
+      await expect(
+        page.getByRole('dialog', { name: 'Run vetted command' }),
+      ).toBeVisible()
+    }
+  }
 })
 
 test('fleet Auditor navigation keeps Operator and diagnostics writes group-limited', async ({
@@ -1008,7 +1120,7 @@ test('minimal diagnostics.manage custom role without endpoint.update.read reache
   expect(fleetReadAttempts).toBe(0)
 })
 
-test('API tokens navigation offers agent credentials to Admin without Owner-only opt-ins and refuses Auditor', async ({
+test('API tokens navigation offers optional agent grants to Admin unchecked and refuses Auditor', async ({
   page,
 }) => {
   let currentRole = 'admin'
@@ -1049,8 +1161,17 @@ test('API tokens navigation offers agent credentials to Admin without Owner-only
   const drawer = page.getByRole('dialog', { name: 'New agent credential' })
   await expect(drawer).toContainText('agent:operations')
   await expect(drawer).toContainText('agent:device-secrets')
-  await expect(drawer).not.toContainText('agent:enrolment-profiles')
-  await expect(drawer).not.toContainText('agent:enrolment-preauthorizations')
+  for (const scope of [
+    'agent:enrolment-profiles',
+    'agent:enrolment-preauthorizations',
+  ]) {
+    const choice = drawer
+      .locator('label')
+      .filter({ hasText: scope })
+      .getByRole('checkbox')
+    await expect(choice).toBeVisible()
+    await expect(choice).not.toBeChecked()
+  }
 
   currentRole = 'auditor'
   const beforeAuditor = tokenListRequests

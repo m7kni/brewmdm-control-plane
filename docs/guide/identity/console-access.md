@@ -22,21 +22,24 @@ BrewMDM identifies the person by the provider's issuer and subject in the
 active connection, not by email or display name. Just-in-time admission is off
 by default. Assign the provider subject in **People and roles** or provision
 the person through the directory (SCIM) with a mapped group. If the provider
-already restricts who can use the application, an Owner can enable just-in-time
-admission so an eligible new subject gets the Auditor role on first verified
-sign-in. This does not give a role to a directory user with **No role** or
-reinstate a disabled identity.
+already restricts who can use the application, an Owner or Admin signed in to
+**Settings > Authentication** can enable just-in-time admission. An eligible new
+subject gets the Auditor role on first verified sign-in. This does not give a
+role to a directory user with **No role** or reinstate a disabled identity.
 
 ## Give people a role at the right source
 
-Use a preset for the job: Owner for custody and account administration, Admin
-for broader administration, Operator for day-to-day fleet operations, and
-Auditor for read-only oversight. For example, Admins write and approve
-scripts, and Operators run only approved ones: see
-[managed scripts](../../device-administration.md#managed-scripts). These labels are not
-substitutes for the server's checks. A route can require a capability, the actual Owner or Admin role, and
-fresh proof. Custom roles use explicitly granted capabilities; a capability
-with the same name as one held by an Owner or Admin does not make the holder an Owner or Admin.
+Owners and Admins have fleet-wide access to every feature, including access
+management, policy activation, enrolment, certificates, device administration,
+settings and exports. Only an Owner can grant Owner or administer an Owner's
+account. Binding the emergency Owner or the sign-in provider requires an Owner
+acting in person. Actions can still require recent identity confirmation.
+
+Use Operator for day-to-day fleet operations and Auditor for read-only
+oversight. For example, Admins write and approve scripts, and Operators run
+only approved ones. See [managed scripts](../../device-administration.md#managed-scripts).
+Custom roles use explicitly granted capabilities. They do not confer the
+actual Owner or Admin role even when they include the same capability.
 
 Custom roles can delegate script execution (`scripts.run`, which requires
 `fleet.read`), fleet-wide script management (`scripts.manage`, which requires
@@ -74,9 +77,10 @@ mapping instead. Local and directory roles never combine.
 When editing a locally managed person's assignments, set the scope for each
 role separately: **All devices (fleet-wide)** or **Selected device groups**.
 Owners and Admins are always fleet-wide. For a limited assignment, choose an
-Operator, Auditor or custom role. Confirm the change with your identity provider.
-You cannot change your own roles. Only an Owner can grant or change Owner, and
-there must always be an active Owner. The emergency Owner is managed separately.
+Operator, Auditor or custom role. An Admin can assign, change or remove Admin
+and lower roles for other people, and disable, reinstate or remove non-Owners.
+Confirm the change with your identity provider. You cannot change your own
+access or remove the last active Owner. The emergency Owner is managed separately.
 
 Current published group membership decides every device list, count, filter,
 search result, attachment, detail view and action. History follows the device
@@ -84,9 +88,10 @@ when it moves between groups, and pagination cursors recheck current membership
 on every page. Group selectors and group summaries show only permitted groups
 and their current members, while creating, changing or deleting group rules and
 rosters stays fleet-wide. Navigation reflects the person's effective access for
-each feature, not the scope of any one role. A read or fleet-configuration token
-ends if the person no longer has the fleet-wide access it requires. Restoring
-that access does not revive it.
+each feature, not the scope of any one role. A fleet-configuration token needs
+an active fleet-wide Owner or Admin issuer and remains limited to its own
+scopes. Read-only API tokens still require the issuer's matching capabilities
+and scope. Restoring access does not revive a revoked token.
 
 If all selected groups are deleted, the assignment remains limited and covers no
 devices until you add another group or make it fleet-wide. Unverified links between
@@ -172,25 +177,44 @@ dialog because a device can change what it reports. Editing any fact, link,
 rule or group that decides access requires fleet-wide access, while fleet-wide
 administrators keep unrestricted editing.
 
-## Review projected access before the next upgrade
+## Use saved Homebrew checks
 
-As an Owner, open **Settings > People and roles > Release gains**. Review the
-additional directory access recorded when multiple roles took effect. This is
-an upgrade record, not a live list of assignments. The same page projects the
-feature access that Admins and their existing agent credentials would gain in
-the separate Admin expansion release. The projection changes nothing and does
-not issue credentials. See [enable multiple role assignments](../self-hosting/upgrade-backup-restore.md#enable-multiple-role-assignments)
-for the stopped upgrade.
+As an Owner or Admin, open **Library > Commands** and choose **Save a vetted
+command**. Choose the default devices for the `doctor` check. Open the saved
+check to assign groups or choose **Associate schedule** to link an existing
+schedule. A group assignment pins its published revision; update the assignment
+to use a newer revision.
+
+A custom role needs `vetted-commands.run`, `commands.run` and `commands.read`
+on one qualifying assignment for each target. Every default device and every
+member of a pinned group must still be within scope when the check runs. The
+server refuses the run if any target is outside that scope. Results, history
+and skipped targets show only permitted devices. Operators can still run
+ordinary commands from **Activity > Homebrew commands**.
+
+## Review recorded access gains
+
+As an Owner, open **Settings > People and roles > Release gains**. The page
+shows two upgrade records: the additional directory roles from the multiple-role
+release and the additional rights for local and directory Admins and their
+existing full agent credentials from the Admin expansion. The Admin projection
+on the preceding release was a preview. These are historical records, not a
+live list of assignments. Check current roles and scopes in **People**.
+
+The expanded rights take effect at startup with no setting, activation request
+or separate approval. See the [stopped Admin access upgrade](../self-hosting/upgrade-backup-restore.md#expand-admin-access).
 
 ## SCIM provisions people and groups
 
 The directory uses its own SCIM bearer credential, not an agent credential or
 a browser session. The bearer and group mappings belong to the active identity
 provider connection. Rotating the bearer requires a browser session with the
-`identity.manage` capability and recent confirmation from the provider. A person
-changes a mapping in the same way. An Owner's agent credential can also change a
-mapping, and the audit log names the credential. Keep the bearer in the directory integration's secret store.
-A SCIM credential does not sign anybody in to the console.
+`identity.manage` capability and recent confirmation from the provider. Keep
+the bearer in the directory integration's secret store. It does not sign
+anybody in to the console.
+
+An Owner or Admin can change a mapping with recent confirmation or use a full
+agent credential. The audit log names the credential and its actual issuer.
 
 In **Settings > Authentication**, open **SCIM provisioning** to map a directory
 group to Admin, Operator, Auditor or an active custom role. Choose which devices

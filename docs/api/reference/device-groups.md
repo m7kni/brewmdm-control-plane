@@ -67,7 +67,7 @@ Read a device group's automatic agent rollout setting. A group that never saved 
 
 ## `PUT /api/v1/device-groups/{groupId}/agent-rollout`
 
-Turn a device group's automatic agent rollout on with a target group, change its target, or turn it off. A person must be an Owner and confirms their sign-in in place when the server asks for it; an agent credential needs its issuing Owner's enrolment approval and group management authority. Asking for the setting the group already has succeeds with changed false whatever expectedRevision says. Any other change must name the current revision (0 for a setting never saved).
+Turn a device group's automatic agent rollout on with a target group, change its target, or turn it off. A person must be an Owner or Admin and confirms their sign-in in place when the server asks for it; an agent credential needs its issuer's enrolment approval and group management authority. Asking for the setting the group already has succeeds with changed false whatever expectedRevision says. Any other change must name the current revision (0 for a setting never saved).
 
 - Agent credential: `approve_device_enrollment`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `groupId` (path, required).

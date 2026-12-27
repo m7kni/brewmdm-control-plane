@@ -25,7 +25,7 @@ func CustomRoleSet(stored []string) CapabilitySet {
 }
 
 // EffectiveCustomRoleSet resolves a custom role's stored capabilities to the
-// grantable set with every read prerequisite in impliedReads satisfied. An
+// grantable set with every read and run prerequisite in impliedReads satisfied. An
 // incomplete stored role never conveys a capability whose prerequisite is
 // missing, including transitive chains such as scripts.manage -> scripts.run ->
 // fleet.read.

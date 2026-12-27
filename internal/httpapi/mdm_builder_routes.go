@@ -24,7 +24,7 @@ import (
 type MDMBuilderRoutesConfig struct {
 	Pool           *pgxpool.Pool
 	ExpectedOrigin string
-	// ResponseBytes bounds the Owner-only diff-with-values body. Zero reads
+	// ResponseBytes bounds the administrative diff-with-values body. Zero reads
 	// responseBytes from api/admin-api-limits.v1.json.
 	ResponseBytes uint64
 }

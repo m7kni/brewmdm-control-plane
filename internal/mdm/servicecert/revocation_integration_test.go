@@ -32,14 +32,14 @@ func TestRevocationIsRecordedAndStopsRenewal(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Only an Owner records a revocation.
-	if _, err := f.service.Revoke(f.ctx, f.session(t, authz.Admin), "lab-network", mac.String()); !errors.Is(err, servicecert.ErrForbidden) {
-		t.Fatalf("Admin revocation = %v", err)
+	// An Admin may record a revocation, but an Operator cannot.
+	if _, err := f.service.Revoke(f.ctx, f.session(t, authz.Operator), "lab-network", mac.String()); !errors.Is(err, servicecert.ErrForbidden) {
+		t.Fatalf("Operator revocation = %v", err)
 	}
 	if _, err := f.service.Revoke(f.ctx, f.owner, "missing", mac.String()); !errors.Is(err, servicecert.ErrNotFound) {
 		t.Fatalf("unknown configuration = %v", err)
 	}
-	revoked, err := f.service.Revoke(f.ctx, f.owner, "lab-network", mac.String())
+	revoked, err := f.service.Revoke(f.ctx, f.session(t, authz.Admin), "lab-network", mac.String())
 	if err != nil || revoked.State != servicecert.StateRevoked || revoked.RevokedAt == nil || revoked.RenewalDueAt != nil || revoked.InstalledAt == nil {
 		t.Fatalf("revocation = %+v, %v", revoked, err)
 	}

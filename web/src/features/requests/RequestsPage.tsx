@@ -96,7 +96,7 @@ function useFilterDraft<
 }
 
 export function RequestsPage() {
-  const { role, ownerAuthority, hasCapability, deviceGroupScoped } =
+  const { role, administrativeAuthority, hasCapability, deviceGroupScoped } =
     useCapabilities()
   const api = useMemo(() => createCatalogueRequestsApiClient(), [])
   const mayRead =
@@ -107,8 +107,8 @@ export function RequestsPage() {
     mayReadPolicy &&
     policyActivationMode(
       role,
-      hasCapability('policy.activate'),
-      ownerAuthority,
+      hasCapability('policy.activate', 'fleet'),
+      administrativeAuthority,
     ) === 'editable'
   const mayManage = mayManageRequests((key) => hasCapability(key, 'fleet'))
   const [state, setState] = useState<LoadState>('loading')

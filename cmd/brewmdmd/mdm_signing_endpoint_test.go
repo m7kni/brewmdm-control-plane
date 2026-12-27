@@ -22,6 +22,13 @@ import (
 	"github.com/micromdm/plist"
 )
 
+func (console *firstOwnerConsole) endStepUp(account consoleAccount) {
+	console.t.Helper()
+	if status := console.call(account, http.MethodPost, "/api/v1/session/step-up/end", "{}", nil); status != http.StatusOK {
+		console.t.Fatalf("end step-up = %d", status)
+	}
+}
+
 func TestMDMPushSigningEndpoint(t *testing.T) {
 	ctx := t.Context()
 	h := startLedgerSchemaHarness(t)
@@ -148,14 +155,8 @@ func TestMDMPushSigningEndpoint(t *testing.T) {
 			}
 		}
 	}
-	endStepUp := func() {
-		t.Helper()
-		if status := console.call(owner, http.MethodPost, "/api/v1/session/step-up/end", "{}", nil); status != http.StatusOK {
-			t.Fatalf("end step-up = %d", status)
-		}
-	}
 	const save = `{"expectedRevision":0,"value":"` + customURL + `"}`
-	endStepUp()
+	console.endStepUp(owner)
 	assertResponse(console.browserRequest(owner, http.MethodPut, settingsPath, save), http.StatusForbidden, "step-up-required")
 	console.confirmIdentityProvider(owner, oidcOnlySubject)
 	if status := console.call(owner, http.MethodPut, "/api/v1/oidc/admission", `{"jitEnabled":true,"expectedRevision":1,"providerAssignmentRestricted":true}`, nil); status != http.StatusOK {
@@ -172,8 +173,13 @@ func TestMDMPushSigningEndpoint(t *testing.T) {
 	if tag, err := h.AdminPool().Exec(ctx, `UPDATE access_assignments SET role='admin',role_source='local',current_role_event_id=NULL WHERE user_id=$1 AND role='auditor'`, adminSession.UserID); err != nil || tag.RowsAffected() != 1 {
 		t.Fatal("could not prepare the fixture's ordinary Admin")
 	}
+	const reader = "synthetic-auditor"
+	auditor := console.signIn(reader)
+	console.confirmIdentityProvider(auditor, reader)
+	assertResponse(console.browserRequest(auditor, http.MethodPut, settingsPath, save), http.StatusForbidden, "forbidden")
+	console.endStepUp(admin)
+	assertResponse(console.browserRequest(admin, http.MethodPut, settingsPath, save), http.StatusForbidden, "step-up-required")
 	console.confirmIdentityProvider(admin, adminSubject)
-	assertResponse(console.browserRequest(admin, http.MethodPut, settingsPath, save), http.StatusForbidden, "forbidden")
 
 	for _, value := range []string{
 		"http://signer.example.test/sign", "https://:8443/sign", "https://signer.example.test/sign/",
@@ -212,7 +218,7 @@ func TestMDMPushSigningEndpoint(t *testing.T) {
 	if status := console.call(owner, http.MethodPut, settingsPath, save, nil); status != http.StatusOK {
 		t.Fatalf("step-up Owner setting save = %d", status)
 	}
-	assertResponse(console.browserRequest(admin, http.MethodPut, settingsPath, `{"expectedRevision":1,"reset":true}`), http.StatusForbidden, "forbidden")
+	assertResponse(console.browserRequest(auditor, http.MethodPut, settingsPath, `{"expectedRevision":1,"reset":true}`), http.StatusForbidden, "forbidden")
 	assertResponse(console.browserRequest(owner, http.MethodPost, recoverPath, "{}"), http.StatusServiceUnavailable, "mdm-push-signing-credential-refused")
 	for range 2 {
 		assertResponse(console.browserRequest(owner, http.MethodPost, recoverPath, "{}"), http.StatusServiceUnavailable, "mdm-push-signing-response-invalid")
@@ -226,7 +232,7 @@ func TestMDMPushSigningEndpoint(t *testing.T) {
 		t.Fatalf("onboarding retry did not use the saved endpoint: %d", replay.Code)
 	}
 	const reset = `{"expectedRevision":1,"reset":true}`
-	endStepUp()
+	console.endStepUp(owner)
 	assertResponse(console.browserRequest(owner, http.MethodPut, settingsPath, reset), http.StatusForbidden, "step-up-required")
 	console.confirmIdentityProvider(owner, oidcOnlySubject)
 	if status := console.call(owner, http.MethodPut, settingsPath, reset, nil); status != http.StatusOK {
@@ -244,6 +250,11 @@ func TestMDMPushSigningEndpoint(t *testing.T) {
 	if err := os.WriteFile(reference, []byte(bearer), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	for _, change := range []string{`{"expectedRevision":2,"value":"` + customURL + `"}`, `{"expectedRevision":3,"reset":true}`} {
+		if status := console.call(admin, http.MethodPut, settingsPath, change, nil); status != http.StatusOK {
+			t.Fatalf("confirmed Admin setting change = %d", status)
+		}
+	}
 	// A corrupt saved value is not permission to send the bearer to the default.
 	if _, err := pool.Exec(ctx, `UPDATE runtime_settings SET value=to_jsonb($2::text) WHERE key=$1`, key, "http://signer.example.test/sign"); err != nil {
 		t.Fatal(err)
@@ -253,13 +264,18 @@ func TestMDMPushSigningEndpoint(t *testing.T) {
 		t.Fatal("unavailable credential or corrupt setting reached the signer")
 	}
 	var history runtimesettings.SettingHistory
-	if status := console.call(owner, http.MethodGet, settingsPath+"/history", "", &history); status != http.StatusOK || len(history.Entries) != 2 {
-		t.Fatalf("HTTP %d with %d history entries, want two accepted changes only", status, len(history.Entries))
+	if status := console.call(owner, http.MethodGet, settingsPath+"/history", "", &history); status != http.StatusOK || len(history.Entries) != 4 {
+		t.Fatalf("HTTP %d with %d history entries, want four accepted changes only", status, len(history.Entries))
 	}
-	resetFact, saveFact := history.Entries[0], history.Entries[1]
+	adminReset, adminSave := history.Entries[0], history.Entries[1]
+	if adminReset.Revision != 4 || !adminReset.AfterFollowsDefault || string(adminReset.After) != `"`+defaultURL+`"` ||
+		adminSave.Revision != 3 || string(adminSave.After) != `"`+customURL+`"` || adminSave.ActorUserID != adminSession.UserID || adminReset.ActorUserID != adminSession.UserID {
+		t.Fatal("history did not record the setting's save and reset by the Admin")
+	}
+	resetFact, saveFact := history.Entries[2], history.Entries[3]
 	if resetFact.Revision != 2 || !resetFact.AfterFollowsDefault || string(resetFact.Before) != `"`+customURL+`"` || string(resetFact.After) != `"`+defaultURL+`"` ||
 		saveFact.Revision != 1 || !saveFact.BeforeFollowsDefault || string(saveFact.Before) != `"`+defaultURL+`"` || string(saveFact.After) != `"`+customURL+`"` ||
-		saveFact.ActorUserID == "" || resetFact.ActorUserID != saveFact.ActorUserID {
+		saveFact.ActorUserID == "" || saveFact.ActorUserID == adminSession.UserID || resetFact.ActorUserID != saveFact.ActorUserID {
 		t.Fatal("history did not record the setting's save and reset by the Owner")
 	}
 }

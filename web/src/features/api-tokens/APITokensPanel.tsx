@@ -277,7 +277,7 @@ export function sortAPITokens(
   return [...tokens].sort((left, right) => direction * compare(left, right))
 }
 
-/** The full Owner grant, with separate opt-ins for the named permissions. */
+/** The issuer’s full grant, with separate opt-ins for the named permissions. */
 export function agentCredentialScopes(
   enrolmentProfiles: boolean,
   deviceSecrets = false,
@@ -390,7 +390,7 @@ export function AgentEnrolmentProfilesChoice({
       </label>
       <p className="m-0 text-sm text-ink-soft">
         Anyone holding this credential can enrol a device into your fleet.
-        Profiles stay single use and expire as they do for an Owner. Revoke the
+        Profiles stay single use and expire as they do for a person. Revoke the
         credential to withdraw this and any profile it issued that no device has
         used.
       </p>
@@ -666,12 +666,8 @@ export function APITokensPanel() {
 }
 
 function APITokensView() {
-  const {
-    administrativeAuthority,
-    hasCapability,
-    ownerAuthority,
-    hasFleetCapability,
-  } = useCapabilities()
+  const { administrativeAuthority, hasCapability, hasFleetCapability } =
+    useCapabilities()
   // Listing is the one read here; a failed mint or revoke keeps its own error.
   const { state: tokens, reload } = useConsoleQuery({
     key: 'api-tokens',
@@ -732,7 +728,7 @@ function APITokensView() {
   const canIssueAgent =
     hasFleetCapability('access.mutate') && administrativeAuthority
   const canGrantEnrolmentProfiles =
-    ownerAuthority && hasCapability('identity.manage')
+    administrativeAuthority && hasFleetCapability('identity.manage')
   const canGrantPreauthorizations = hasCapability('device.approve')
   const canGrantDeviceSecrets = hasCapability('device-secrets.reveal')
   const availableReadScopes = readScopeOptions

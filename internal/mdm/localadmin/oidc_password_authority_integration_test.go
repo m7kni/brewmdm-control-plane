@@ -106,7 +106,7 @@ func TestOIDCLocalAdminPasswordAuthority(t *testing.T) {
 				profile := x.profile(t, "macos", true)
 				body := fmt.Sprintf(`{"serverId":%q,"profileUuid":%q,"adminShortName":"fleetadmin","adminFullName":null,"adminHidden":true,"primaryAccount":"standard","rotationIntervalDays":30,"expectedRevision":0}`, server, profile)
 				w := post("/api/v1/mdm/ade-local-admin-policies", body, "")
-				if role != "owner" {
+				if !canUsePasswords {
 					assertLocalAdminRefusal(t, w, http.StatusForbidden, false)
 				} else if w.Code != http.StatusOK {
 					t.Fatalf("policy save = HTTP %d; want 200", w.Code)

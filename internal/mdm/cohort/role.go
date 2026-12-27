@@ -109,7 +109,7 @@ func agentUseColumn(session auth.Session) any {
 // requireAgentWriter rechecks the exact admitted use and its live issuer in
 // the write transaction, holding their locks through commit. It is the bar of a
 // preview or a publication, which a browser session needs only
-// operations.create for; requireOwnerOrAgent adds the Owner role.
+// operations.create for; requireOwnerOrAgent adds the administrative role check.
 func requireAgentWriter(ctx context.Context, tx pgx.Tx, session auth.Session) (time.Time, error) {
 	if err := auth.RequireAgentGrant(ctx, tx, session, authz.OperationsCreate, true); err != nil {
 		if errors.Is(err, auth.ErrSessionUnavailable) {
@@ -124,8 +124,8 @@ func requireAgentWriter(ctx context.Context, tx pgx.Tx, session auth.Session) (t
 	return now, nil
 }
 
-// requireOwnerOrAgent admits the writes a browser session needs the Owner role
-// for. A delegated write meets the same bar: the grant's issuer must be an Owner
+// requireOwnerOrAgent admits the writes a browser session needs administrative access
+// for. A delegated write meets the same bar: the grant's issuer must be an Owner or Admin
 // now, whoever may issue a grant.
 func requireOwnerOrAgent(ctx context.Context, tx pgx.Tx, session auth.Session, actor, sid uuid.UUID) (time.Time, error) {
 	if session.AgentGrant == nil {
@@ -141,12 +141,12 @@ func requireOwnerOrAgent(ctx context.Context, tx pgx.Tx, session auth.Session, a
 	return now, nil
 }
 
-// requireOwnerRole refuses an actor whose current role is not Owner. The caller
+// requireOwnerRole refuses an actor without a current fleet-wide Owner or Admin assignment. The caller
 // holds the actor's user row.
 func requireOwnerRole(ctx context.Context, tx pgx.Tx, actor uuid.UUID) error {
 	var owner bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM access_assignments a WHERE a.user_id=u.id AND a.role='owner') FROM users u
- WHERE u.id=$1 AND u.state='active' AND u.removed_at IS NULL`, actor).Scan(&owner); err != nil || !owner {
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM access_assignments a WHERE a.user_id=u.id AND a.role IN ($2,$3) AND NOT a.limited) FROM users u
+ WHERE u.id=$1 AND u.state='active' AND u.removed_at IS NULL`, actor, authz.Owner, authz.Admin).Scan(&owner); err != nil || !owner {
 		return ErrForbidden
 	}
 	return nil

@@ -3,7 +3,6 @@ package endpoint
 import (
 	"context"
 	"errors"
-	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -73,17 +72,13 @@ const readerCandidates = `WITH candidates AS (
  AND NOT EXISTS(SELECT 1 FROM mdm_agent_device_correlations c WHERE c.device_channel_id=e.device_channel_id AND c.status='verified')
  ), choices AS (SELECT *,encode(sha256(convert_to((to_jsonb(pin)-ARRAY['occurrence_id','key_sha256','approval_receipt_id'])::text,'UTF8')),'hex') AS selection FROM candidates) `
 
-// readerQueueOwner reports whether user may see MDM suggestions and prior
-// confirmations. Delegated queue readers never do.
-func readerQueueOwner(ctx context.Context, tx pgx.Tx, user string) (bool, error) {
-	var roles []authz.Role
-	var available bool
-	if err := tx.QueryRow(ctx, `SELECT ARRAY(SELECT a.role FROM access_assignments a WHERE a.user_id=u.id),
- EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid='device_enrollment_approvals'::regclass AND attname='reader_occurrence_id')
- FROM users u WHERE u.id=$1 AND u.state='active' AND u.removed_at IS NULL`, user).Scan(&roles, &available); err != nil || !available || !slices.ContainsFunc(roles, authz.IsStructuralOwner) {
-		return false, err
-	}
-	return true, nil
+// canManageReaders checks all assignments for a fleet-wide administrative preset.
+func canManageReaders(ctx context.Context, tx pgx.Tx, user string) (bool, error) {
+	var allowed bool
+	err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid='device_enrollment_approvals'::regclass AND attname='reader_occurrence_id')
+ AND EXISTS(SELECT 1 FROM users u JOIN access_assignments a ON a.user_id=u.id
+ WHERE u.id=$1 AND u.state='active' AND u.removed_at IS NULL AND NOT a.limited AND a.role=ANY($2::text[]))`, user, authz.AdministrativePresets()).Scan(&allowed)
+	return allowed, err
 }
 
 // ReaderChoiceCursor is the keyset position of the last choice on a page.
@@ -102,7 +97,7 @@ func ReadReaderChoices(ctx context.Context, tx pgx.Tx, user string, after *Reade
 	if limit <= 0 {
 		return nil, nil, ErrApprovalUnavailable
 	}
-	if owner, err := readerQueueOwner(ctx, tx, user); err != nil || !owner {
+	if allowed, err := canManageReaders(ctx, tx, user); err != nil || !allowed {
 		return nil, nil, err
 	}
 	var name, serial, profile, selection pgtype.Text
@@ -136,7 +131,7 @@ func ReadReaderConfirmations(ctx context.Context, tx pgx.Tx, user string, after 
 	if limit <= 0 {
 		return nil, nil, ErrApprovalUnavailable
 	}
-	if owner, err := readerQueueOwner(ctx, tx, user); err != nil || !owner {
+	if allowed, err := canManageReaders(ctx, tx, user); err != nil || !allowed {
 		return nil, nil, err
 	}
 	var at pgtype.Timestamptz

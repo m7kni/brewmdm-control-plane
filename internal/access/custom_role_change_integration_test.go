@@ -43,10 +43,12 @@ func TestCustomAssignmentEnforcesActorAndSubjectCeilings(t *testing.T) {
 	t.Run("an Admin changing an Admin or Owner", func(t *testing.T) {
 		admin := seedLifecycleSession(f.ctx, t, f.h, authz.Admin)
 		otherAdmin := seedLifecycleSession(f.ctx, t, f.h, authz.Admin)
-		if err := assignChoice(f.ctx, t, f.service, admin, otherAdmin.UserID, RoleChoice{CustomRoleID: roleID, Scope: Scope{Kind: "fleet"}}); !errors.Is(err, ErrForbidden) {
-			t.Fatalf("Admin change of Admin = %v, want forbidden", err)
+		if err := assignChoice(f.ctx, t, f.service, admin, otherAdmin.UserID, RoleChoice{CustomRoleID: roleID, Scope: Scope{Kind: "fleet"}}); err != nil {
+			t.Fatalf("Admin change of Admin = %v", err)
 		}
-		unchanged("other admin", otherAdmin.UserID, "admin")
+		if got := displayed(f.ctx, t, f.service, otherAdmin.UserID); len(got.Assignments) != 1 || got.Assignments[0].CustomRoleID != roleID {
+			t.Fatalf("replacement custom role: %+v", got)
+		}
 		if err := assignChoice(f.ctx, t, f.service, admin, f.owner.UserID, RoleChoice{CustomRoleID: roleID, Scope: Scope{Kind: "fleet"}}); !errors.Is(err, ErrForbidden) {
 			t.Fatalf("Admin change of Owner = %v, want forbidden", err)
 		}

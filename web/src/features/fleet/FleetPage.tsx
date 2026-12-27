@@ -913,20 +913,18 @@ function agentFleetQueryKey(
 
 export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
   const {
-    role,
+    administrativeAuthority,
     hasFleetCapability,
     hasOperation,
     hasCapability,
     appleMDMDisabled,
-    ownerAuthority,
     sessionIdentity,
   } = useCapabilities()
   const deviceGroupScoped = !hasFleetCapability('fleet.read')
   const canReview = mayReviewLinks(
-    role,
     hasFleetCapability('device-groups.manage'),
     deviceGroupScoped,
-    ownerAuthority,
+    administrativeAuthority,
   )
   const canBulkRestart = hasCapability('mdm.remote-operations')
   const canBulkShutdown = hasOperation(
@@ -2497,7 +2495,7 @@ export function FleetPage({ views }: { readonly views?: ReactNode } = {}) {
             hasCapability={hasCapability}
             deviceGroupScoped={deviceGroupScoped}
             tagsLocked={deviceResult?.readOnlyFields.includes('tags') === true}
-            offerRename={ownerAuthority}
+            offerRename={administrativeAuthority}
             api={scopedReadAPI}
             groupsAPI={deviceGroupsAPI}
             groups={shownSecondary.groupList}

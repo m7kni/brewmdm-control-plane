@@ -33,7 +33,7 @@ const AgentOperations Scope = "agent:operations"
 
 // AgentEnrolmentProfiles lets an agent credential issue MDM enrolment profiles.
 // It is an explicit addition to agent:operations, never minted on its own and
-// absent unless the Owner asks for it.
+// absent unless the issuer asks for it.
 const AgentEnrolmentProfiles Scope = auth.AgentEnrolmentProfilesScope
 
 // AgentDeviceSecrets is an explicit opt-in to the device secret routes.
@@ -307,19 +307,15 @@ func (service *Service) authorizeMint(ctx context.Context, tx pgx.Tx, session au
 	// A person gives an agent credential each optional permission, on a
 	// confirmed session. A credential keeps its own when it rotates itself, and
 	// cannot pass one on.
+	if _, delegated := auth.AdmittedAgent(ctx); delegated && session.AgentGrant == nil {
+		return issuer{}, ErrForbidden
+	}
 	if session.AgentGrant != nil && session.AgentGrant.TokenID != replaces && slices.ContainsFunc(scopes, isAgentAddon) {
 		return issuer{}, ErrForbidden
 	}
-	by, err := authorizeMutation(ctx, tx, session, slices.Contains(scopes, AgentOperations), auth.StepUp)
+	by, err := authorizeMutation(ctx, tx, session, !hasReadScope(scopes), auth.StepUp)
 	if err != nil {
 		return issuer{}, err
-	}
-	// Delegating enrolment profile issuance needs the same native Owner
-	// authority (OIDC Owner authority under that mode) as issuing one.
-	if slices.Contains(scopes, AgentEnrolmentProfiles) {
-		if err := auth.RequireActorOwner(ctx, tx, session, by.now, auth.StepUp); err != nil {
-			return issuer{}, ErrForbidden
-		}
 	}
 	if err := authorizeScopeCapabilities(ctx, tx, session, by.now, scopes); err != nil {
 		return issuer{}, err
@@ -551,8 +547,8 @@ func (service *Service) Revoke(ctx context.Context, session auth.Session, tokenI
 	// Lifecycle operations lock tokens before users, including self-revocation.
 	scopes, lookupErr := tokenScopesForID(ctx, tx, id, true)
 	// Revocation on the signed-in OIDC session needs no step-up. The token's
-	// scope still decides whether the session must belong to an Owner.
-	by, err := authorizeMutation(ctx, tx, session, slices.Contains(scopes, AgentOperations), auth.SignedIn)
+	// scope still decides whether an administrative preset is required.
+	by, err := authorizeMutation(ctx, tx, session, !hasReadScope(scopes), auth.SignedIn)
 	if err != nil {
 		return err
 	}
@@ -766,7 +762,7 @@ func (service *Service) authorizeUseInTx(ctx context.Context, tx pgx.Tx, present
 		return Actor{}, tokenUseFailure(err)
 	}
 	var selected Scope
-	// The two read-only fleet routes can also admit an explicit Owner grant.
+	// The two read-only fleet routes can also admit an explicit agent grant.
 	// Other operations retain their original exact-scope requirement.
 	allowGrant := operation != "" && (required == FleetConfigExport || required == FleetConfigPlan || IsReadScope(required))
 	err := tx.QueryRow(ctx, `SELECT scope FROM api_token_scopes
@@ -898,7 +894,13 @@ func requireApplyMinter(ctx context.Context, tx pgx.Tx, tokenID uuid.UUID, requi
 		}
 		return minter.String(), nil
 	}
-	decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, auth.OperationFor("api-tokens.use", capability))
+	requirement := auth.Requirement{All: []authz.Capability{capability}}
+	if !IsReadScope(required) {
+		requirement.Presets = authz.AdministrativePresets()
+	}
+	decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, auth.Operation{
+		Key: "api-tokens.use", AnyOf: []auth.Requirement{requirement},
+	})
 	if err != nil {
 		return "", tokenUseFailure(err)
 	}
@@ -947,33 +949,8 @@ func requireGrantedScope(ctx context.Context, tx pgx.Tx, tokenID uuid.UUID, mint
 	if !ok {
 		return ErrForbidden
 	}
-	switch grant {
-	case AgentEnrolmentProfiles:
-		decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, auth.Operation{
-			Key:   "api-tokens.grant.enrolment-profiles",
-			AnyOf: []auth.Requirement{{All: []authz.Capability{capability}, Presets: authz.StructuralOwnerPresets()}},
-		})
-		if err != nil {
-			return tokenUseFailure(err)
-		}
-		if decision.Result != auth.Permit {
-			return ErrForbidden
-		}
-	case AgentEnrolmentPreauthorizations:
-		decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, auth.Operation{
-			Key:   "api-tokens.grant.enrolment-preauthorizations",
-			AnyOf: []auth.Requirement{{All: []authz.Capability{capability}, Presets: authz.AdministrativePresets()}},
-		})
-		if err != nil {
-			return tokenUseFailure(err)
-		}
-		if decision.Result != auth.Permit {
-			return ErrForbidden
-		}
-	default:
-		if !principal.HasPreset(authz.AdministrativePresets(), capability) {
-			return ErrForbidden
-		}
+	if !principal.HasPreset(authz.AdministrativePresets(), capability) {
+		return ErrForbidden
 	}
 	return nil
 }
@@ -1147,29 +1124,12 @@ func revokeTokensUnless(ctx context.Context, tx pgx.Tx, by revoker, ids []uuid.U
 
 // principalRetainsScopesInTx evaluates whether the issuer's live assignments
 // in tx still satisfy every scope on a token (including device-group limits),
-// keeping agent, fleet-configuration and legacy read eligibility distinct.
+// keeping legacy read eligibility distinct from administrative authority.
 func principalRetainsScopesInTx(ctx context.Context, tx pgx.Tx, principal auth.Principal, scopes []Scope) (bool, error) {
 	if len(principal.Assignments) == 0 || len(scopes) == 0 {
 		return false, nil
 	}
 	actor := auth.Actor{Principal: principal}
-	if slices.Contains(scopes, AgentOperations) {
-		caps := make([]authz.Capability, 0, len(scopes))
-		for _, scope := range scopes {
-			capability, ok := CapabilityForScope(scope)
-			if !ok {
-				return false, nil
-			}
-			caps = append(caps, capability)
-		}
-		presets := authz.AdministrativePresets()
-		if slices.Contains(scopes, AgentEnrolmentProfiles) {
-			presets = authz.StructuralOwnerPresets()
-		}
-		// The eligible presets are fleet-wide. Losing either an optional
-		// capability or eligibility itself ends the entire credential.
-		return principal.HasPreset(presets, caps...), nil
-	}
 	if hasReadScope(scopes) {
 		for _, scope := range scopes {
 			capability, ok := CapabilityForScope(scope)
@@ -1194,11 +1154,10 @@ func principalRetainsScopesInTx(ctx context.Context, tx pgx.Tx, principal auth.P
 		}
 		caps = append(caps, capability)
 	}
-	decision, err := auth.Decide(ctx, tx, actor, auth.OperationFor("api-tokens.retain.fleet-config", caps...))
-	if err != nil {
-		return false, err
-	}
-	return decision.Result == auth.Permit, nil
+	// Both full agents and fleet configuration require an administrative
+	// assignment. These presets cannot be limited. Loss of any opt-in ends
+	// the entire credential, not just the affected scope.
+	return principal.HasPreset(authz.AdministrativePresets(), caps...), nil
 }
 
 // roleRetainsScopes checks the proposed preset, not the current role. The
@@ -1210,7 +1169,7 @@ func roleRetainsScopes(role authz.Role, scopes []Scope) bool {
 	if slices.Contains(scopes, AgentOperations) && !authz.CanIssueAgentGrant(role) {
 		return false
 	}
-	if slices.Contains(scopes, AgentEnrolmentProfiles) && !authz.IsStructuralOwner(role) {
+	if !hasReadScope(scopes) && !slices.Contains(authz.AdministrativePresets(), role) {
 		return false
 	}
 	held := authz.Preset(role)
@@ -1590,7 +1549,7 @@ func (service *Service) consumeRate(ctx context.Context, tx pgx.Tx, tokenID uuid
 	return nil
 }
 
-func requireAgentGrantIssuer(ctx context.Context, tx pgx.Tx, session auth.Session, now time.Time) error {
+func requireAdministrativeIssuer(ctx context.Context, tx pgx.Tx, session auth.Session, now time.Time) error {
 	userID, sessionID, err := sessionIDs(session)
 	if err != nil {
 		return ErrForbidden
@@ -1603,7 +1562,7 @@ func requireAgentGrantIssuer(ctx context.Context, tx pgx.Tx, session auth.Sessio
 		return ErrUnavailable
 	}
 	decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, auth.Operation{
-		Key:   "api-tokens.issue-agent",
+		Key:   "api-tokens.administrative-issuer",
 		AnyOf: []auth.Requirement{{Presets: authz.AdministrativePresets()}},
 	})
 	if err != nil {
@@ -1624,7 +1583,7 @@ func withGlobalTokenOperation(ctx context.Context, key string, capabilities ...a
 
 // authorizeMutation admits a browser session or an admitted agent credential to
 // one token change. The caller has already locked the token it changes.
-func authorizeMutation(ctx context.Context, tx pgx.Tx, session auth.Session, agentGrant bool, proof auth.Proof) (issuer, error) {
+func authorizeMutation(ctx context.Context, tx pgx.Tx, session auth.Session, administrative bool, proof auth.Proof) (issuer, error) {
 	userID, _, err := auth.OperationIdentity(session)
 	if err != nil {
 		if session.AgentGrant != nil {
@@ -1657,8 +1616,8 @@ func authorizeMutation(ctx context.Context, tx pgx.Tx, session auth.Session, age
 		}
 		return by, nil
 	}
-	if agentGrant {
-		return by, requireAgentGrantIssuer(manageCtx, tx, session, now)
+	if administrative {
+		return by, requireAdministrativeIssuer(manageCtx, tx, session, now)
 	}
 	return by, nil
 }
@@ -1795,7 +1754,7 @@ func validMintInput(input MintInput, now time.Time) error {
 func hasReadScope(scopes []Scope) bool { return slices.ContainsFunc(scopes, IsReadScope) }
 
 func validMintShape(input MintInput) bool {
-	// The Owner grant can carry optional permissions, never a scoped-token permission.
+	// An agent grant can carry optional permissions, never a scoped-token permission.
 	if slices.Contains(input.Scopes, AgentOperations) && slices.ContainsFunc(input.Scopes, func(scope Scope) bool {
 		return scope != AgentOperations && !isAgentAddon(scope)
 	}) {
@@ -1955,7 +1914,7 @@ func (service *Service) AdmitGrantedAgent(ctx context.Context, presentation, ope
 }
 
 // AdmitRead admits a bearer on one named read route. The token must carry the
-// route's exact read scope; a live Owner agent credential is also accepted, as
+// route's exact read scope; a live agent credential is also accepted, as
 // on every other agent operation, and the returned Actor.Scope says which. A
 // token with another scope, or whose minter no longer holds the mapped
 // capability, gets ErrForbidden before any rate budget is spent. A service
@@ -1983,7 +1942,7 @@ func (service *Service) admitRead(ctx context.Context, presentation string, scop
 	return actor, err
 }
 
-// AdmitFleetRead accepts the original scoped token or an Owner-issued agent
+// AdmitFleetRead accepts the original scoped token or an administrative agent
 // grant for the two read-only fleet configuration operations.
 func (service *Service) AdmitFleetRead(ctx context.Context, presentation string, scope Scope) (Actor, error) {
 	if service == nil || service.pool == nil {

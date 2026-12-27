@@ -347,8 +347,8 @@ func TestPreauthorizedEnrollmentServiceRefusalsUseLiveAuthority(t *testing.T) {
 		name   string
 		mutate func(context.Context, *testdb.Harness, *preauthorizedEnrollmentFixture) error
 	}{
-		{name: "admin lacks approval capability", mutate: func(ctx context.Context, harness *testdb.Harness, fixture *preauthorizedEnrollmentFixture) error {
-			_, err := harness.ApplicationPool().Exec(ctx, `UPDATE access_assignments SET role = 'admin' WHERE user_id = $1`, fixture.session.UserID)
+		{name: "operator lacks approval capability", mutate: func(ctx context.Context, harness *testdb.Harness, fixture *preauthorizedEnrollmentFixture) error {
+			_, err := harness.ApplicationPool().Exec(ctx, `UPDATE access_assignments SET role = 'operator' WHERE user_id = $1`, fixture.session.UserID)
 			return err
 		}},
 		// Mint, List and Revoke are routine (#1550), so the one session every
@@ -432,6 +432,9 @@ func TestPreauthorizedEnrollmentMintAndRevokeAreRoutine(t *testing.T) {
 	if err != nil || len(minted.Authorizations) != 1 || auth.StepUpRequired(mint) {
 		t.Fatalf("day-old proof Mint() = %#v, %v, marked=%t; want routine success", minted, err, auth.StepUpRequired(mint))
 	}
+	if _, err := fixture.harness.ApplicationPool().Exec(ctx, `UPDATE access_assignments SET role='admin' WHERE user_id=$1`, fixture.session.UserID); err != nil {
+		t.Fatal(err)
+	}
 	revoke := auth.WithStepUpSignal(ctx)
 	if _, err := service.Revoke(revoke, fixture.session, minted.Authorizations[0].ID); err != nil || auth.StepUpRequired(revoke) {
 		t.Fatalf("day-old proof Revoke() = %v, marked=%t; want routine success", err, auth.StepUpRequired(revoke))
@@ -484,7 +487,7 @@ func TestPreauthorizedEnrollmentRefusalAuditFailureTakesPrecedence(t *testing.T)
 	t.Parallel()
 	fixture := newPreauthorizedEnrollmentFixture(t)
 	ctx := context.Background()
-	if _, err := fixture.harness.ApplicationPool().Exec(ctx, `UPDATE access_assignments SET role = 'admin' WHERE user_id = $1`, fixture.session.UserID); err != nil {
+	if _, err := fixture.harness.ApplicationPool().Exec(ctx, `UPDATE access_assignments SET role = 'operator' WHERE user_id = $1`, fixture.session.UserID); err != nil {
 		t.Fatal(err)
 	}
 	service, err := endpoint.NewPreauthorizedEnrollmentService(fixture.harness.ApplicationPool(), preauthorizedFailingAppender{}, 7, fixture.lookupKey)

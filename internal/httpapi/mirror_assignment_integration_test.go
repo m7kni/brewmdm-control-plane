@@ -90,11 +90,11 @@ func TestMirrorAssignmentEndpointWithoutAssignmentGetsNoContent(t *testing.T) {
 	}
 }
 
-func TestMirrorAssignmentPublicationRefusesAdmin(t *testing.T) {
+func TestMirrorAssignmentPublicationRequiresAdministrativeAccess(t *testing.T) {
 	t.Parallel()
 	proof := newMirrorAssignmentProof(t, nil)
-	if _, err := proof.harness.ApplicationPool().Exec(context.Background(), `UPDATE access_assignments SET role='admin' WHERE user_id=$1`, proof.ownerUserID); err != nil {
-		t.Fatalf("make publication actor Admin: %v", err)
+	if _, err := proof.harness.ApplicationPool().Exec(context.Background(), `UPDATE access_assignments SET role='operator' WHERE user_id=$1`, proof.ownerUserID); err != nil {
+		t.Fatalf("make publication actor Operator: %v", err)
 	}
 	proof.publish(t, proof.assignment(7, "dddddddd-dddd-4ddd-8ddd-dddddddddddd"), http.StatusUnauthorized)
 	var assignments, targets int
@@ -102,8 +102,12 @@ func TestMirrorAssignmentPublicationRefusesAdmin(t *testing.T) {
 		t.Fatalf("read refused publication effects: %v", err)
 	}
 	if assignments != 0 || targets != 0 {
-		t.Fatalf("refused Admin publication effects = assignments:%d targets:%d, want zero", assignments, targets)
+		t.Fatalf("refused Operator publication effects = assignments:%d targets:%d, want zero", assignments, targets)
 	}
+	if _, err := proof.harness.ApplicationPool().Exec(t.Context(), `UPDATE access_assignments SET role='admin' WHERE user_id=$1`, proof.ownerUserID); err != nil {
+		t.Fatal(err)
+	}
+	proof.publish(t, proof.assignment(7, "dddddddd-dddd-4ddd-8ddd-dddddddddddd"), http.StatusCreated)
 }
 
 func TestMirrorAssignmentPublicationIsIdempotentAndAudited(t *testing.T) {

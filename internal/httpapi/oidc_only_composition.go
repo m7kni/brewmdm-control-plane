@@ -140,7 +140,7 @@ func describeFileVaultRevealBearer(paths map[string]any) {
 	if _, admitsAgent := operation["x-agent-credential-grant"]; !admitsAgent {
 		return
 	}
-	operation["description"] = operation["description"].(string) + " A live Owner-issued agent credential with the explicit Device secrets grant can instead submit only approvalId, from the same Owner's one-use approval for this device and escrow generation. Do not send cookies, CSRF, Origin or Fetch Metadata headers with the bearer. The server rechecks and consumes the approval in the reveal transaction."
+	operation["description"] = operation["description"].(string) + " A live Owner- or Admin-issued agent credential with the explicit Device secrets grant can instead submit only approvalId, from the same issuer's one-use approval for this device and escrow generation. Do not send cookies, CSRF, Origin or Fetch Metadata headers with the bearer. The server rechecks and consumes the approval in the reveal transaction."
 	browserBody := operation["requestBody"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"]
 	bearerBody := closedOpenAPIObject([]string{"approvalId"}, map[string]any{"approvalId": map[string]any{"type": "string", "format": "uuid"}})
 	operation["requestBody"] = jsonRequest(map[string]any{"oneOf": []any{browserBody, bearerBody}})
@@ -149,10 +149,10 @@ func describeFileVaultRevealBearer(paths map[string]any) {
 	responses["403"].(map[string]any)["description"] = "Device-secrets reveal and current step-up for a browser session, or a live Device secrets agent grant with an eligible one-use approval. Only a browser session can receive step-up-required."
 }
 
-const mdmFreshNativeOwnerOpenAPI = "Owner only: requires a fresh native Owner session"
+const mdmFreshNativeOwnerOpenAPI = "Requires a fresh native Owner or Admin session"
 
 func describeOIDCMDMRecoveryAuthority(paths map[string]any) {
-	const ownerProof = "Owner only: requires a live Owner browser session with recent confirmation from the identity provider"
+	const ownerProof = "Requires a live Owner or Admin browser session with recent confirmation from the identity provider"
 	for _, path := range []string{mdmRecoveryLockChangesPath, mdmRecoveryLockRevealPath, mdmLocalAdminPoliciesPath} {
 		item, _ := paths[path].(map[string]any)
 		operation, ok := item["post"].(map[string]any)
@@ -160,13 +160,13 @@ func describeOIDCMDMRecoveryAuthority(paths map[string]any) {
 			continue
 		}
 		operation["description"] = strings.Replace(operation["description"].(string), mdmFreshNativeOwnerOpenAPI, ownerProof, 1)
-		operation["responses"].(map[string]any)["403"].(map[string]any)["description"] = "Owner role and recent identity-provider confirmation required. If only the confirmation is missing or too old, returns step-up-required; confirm in place before retrying."
+		operation["responses"].(map[string]any)["403"].(map[string]any)["description"] = "Owner or Admin role and recent identity-provider confirmation required. If only the confirmation is missing or too old, returns step-up-required; confirm in place before retrying."
 	}
 
 	item, _ := paths[mdmLockReadinessPath].(map[string]any)
 	readiness, _ := item["get"].(map[string]any)
 	if _, admitsAgent := readiness["x-agent-credential-capability"]; admitsAgent {
-		readiness["description"] = readiness["description"].(string) + " For a direct read, use a live Owner-issued agent credential admitted for this operation as a bearer instead of a browser session. Do not send cookies, CSRF, Origin or Fetch Metadata headers. The server rechecks the agent grant in the read transaction."
+		readiness["description"] = readiness["description"].(string) + " For a direct read, use a live Owner- or Admin-issued agent credential admitted for this operation as a bearer instead of a browser session. Do not send cookies, CSRF, Origin or Fetch Metadata headers. The server rechecks the agent grant in the read transaction."
 		responses := readiness["responses"].(map[string]any)
 		responses["401"].(map[string]any)["description"] = "Invalid browser session, CSRF or agent credential"
 		responses["403"].(map[string]any)["description"] = "fleet.read required for browser sessions; a live grant for this operation required for agent credentials"

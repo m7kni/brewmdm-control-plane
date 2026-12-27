@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/m7kni/brewmdm-control-plane/internal/access"
@@ -120,7 +121,7 @@ func validRoleChoice(choice access.RoleChoice) bool {
 	if scope.Kind == "fleet" {
 		return scope.DeviceGroupIDs == nil
 	}
-	if scope.Kind != "groups" || scope.DeviceGroupIDs == nil {
+	if scope.Kind != "groups" || scope.DeviceGroupIDs == nil || slices.Contains(authz.AdministrativePresets(), choice.Role) {
 		return false
 	}
 	seen := make(map[string]bool, len(scope.DeviceGroupIDs))

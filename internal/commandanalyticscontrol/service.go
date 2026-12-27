@@ -1,4 +1,4 @@
-// Package commandanalyticscontrol owns the atomic exact-Owner control mutation.
+// Package commandanalyticscontrol owns the atomic administrative control mutation.
 package commandanalyticscontrol
 
 import (
@@ -62,7 +62,7 @@ func (s *Service) SetUserOriginEnabled(ctx context.Context, enabled bool, userID
 		if actor, ok := auth.AdmittedAgent(ctx); ok {
 			auditCtx = audit.WithAgentUse(ctx, actor.AgentGrant.UseID)
 		}
-		// The authority check above validated the Owner and, for a browser,
+		// The authority check above validated the issuer and, for a browser,
 		// its session. A bearer writes no session UUID.
 		owner, _ := canonicalid.Read(userID)
 		session, _ := canonicalid.Read(sessionID)
@@ -75,7 +75,7 @@ func (s *Service) SetUserOriginEnabled(ctx context.Context, enabled bool, userID
 }
 
 // ReadCapability names an agent grant's authority to read the structural
-// Owner control. The write remains an exact Owner operation.
+// administrative control. The write requires an Owner or Admin.
 const ReadCapability = authz.CommandsRead
 
 func delegated(ctx context.Context) bool {
@@ -83,14 +83,13 @@ func delegated(ctx context.Context) bool {
 	return ok
 }
 
-// requireOwner admits the Owner's browser session, or an admitted agent grant
-// issued by that Owner (no session ID), rechecked in this transaction.
+// Recheck the Owner or Admin's session or admitted grant in this transaction.
 func requireOwner(ctx context.Context, tx pgx.Tx, userID, sessionID string, capability authz.Capability, mutation bool) error {
 	if actor, ok := auth.AdmittedAgent(ctx); ok {
-		if sessionID != "" || actor.UserID != userID || auth.RequireAgentOwnerGrant(ctx, tx, actor, capability, mutation) != nil {
+		if sessionID != "" || actor.UserID != userID || auth.RequireAgentGrant(ctx, tx, actor, capability, mutation) != nil {
 			return auth.ErrOwnerSessionForbidden
 		}
 		return nil
 	}
-	return auth.RequireOwnerSession(ctx, tx, userID, sessionID)
+	return auth.RequireAdministrativeSession(ctx, tx, userID, sessionID)
 }

@@ -15,7 +15,7 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/scim"
 )
 
-func TestAccessReleaseGainsAreAnOwnerOnlyProjection(t *testing.T) {
+func TestAccessReleaseGainsAreRecordedForOwnersAndAdmins(t *testing.T) {
 	t.Parallel()
 	ctx := t.Context()
 	h := startSCIMRouteHarness(t)
@@ -73,31 +73,37 @@ func TestAccessReleaseGainsAreAnOwnerOnlyProjection(t *testing.T) {
 		caller     *scimRouteSessions
 		path, body string
 		status     int
-	}{{nil, gains, "", 401}, {&admin, gains, "", 403}, {&owner, gains, "{}", 400}, {&owner, gains + "?apply=true", "", 400}} {
+	}{{nil, gains, "", 401}, {&owner, gains, "{}", 400}, {&owner, gains + "?apply=true", "", 400}} {
 		if got := call(http.MethodGet, tc.path, tc.body, tc.caller); got.Code != tc.status || strings.Contains(got.Body.String(), member.String()) {
 			t.Fatalf("gains refusal = %d, want %d with no person", got.Code, tc.status)
 		}
 	}
-	for range 2 {
-		got := call(http.MethodGet, gains, "", &owner)
+	for _, caller := range []*scimRouteSessions{&owner, &admin} {
+		got := call(http.MethodGet, gains, "", caller)
 		var view access.ReleaseGainsView
 		if got.Code != http.StatusOK || got.Header().Get("Cache-Control") != "no-store" || json.Unmarshal(got.Body.Bytes(), &view) != nil || len(view.Releases) != 2 {
 			t.Fatalf("release gains = %d %s", got.Code, got.Body)
 		}
-		release, projected := view.Releases[0], view.Releases[1]
-		if projected.Release == "09" {
-			release, projected = projected, release
+		release, expansion := view.Releases[0], view.Releases[1]
+		if expansion.Release == "09" {
+			release, expansion = expansion, release
 		}
-		if release.Release != "09" || release.RecordedAt == nil || release.RecordedAt.IsZero() || len(release.Gains) != 1 || release.Gains[0].UserID != member.String() || len(release.Gains[0].Assignments) != 1 || release.Gains[0].Assignments[0].Role != "auditor" || !strings.Contains(got.Body.String(), `"deviceGroupIds":[]`) || !strings.Contains(got.Body.String(), `"recordedAt":null`) {
+		if release.Release != "09" || release.RecordedAt == nil || release.RecordedAt.IsZero() || len(release.Gains) != 1 || release.Gains[0].UserID != member.String() || len(release.Gains[0].Assignments) != 1 || release.Gains[0].Assignments[0].Role != "auditor" || !strings.Contains(got.Body.String(), `"deviceGroupIds":[]`) || strings.Contains(got.Body.String(), `"recordedAt":null`) {
 			t.Fatalf("wrong recorded gains: %s", got.Body)
 		}
-		if projected.Release != "10" || projected.RecordedAt != nil || len(projected.Gains) != 1 || projected.Gains[0].UserID != adminID.String() || !strings.Contains(got.Body.String(), `"policy.activate"`) {
-			t.Fatalf("wrong projected Admin gains: %s", got.Body)
+		if expansion.Release != "10" || expansion.RecordedAt == nil || expansion.RecordedAt.IsZero() || len(expansion.Gains) != 1 || expansion.Gains[0].UserID != adminID.String() || !strings.Contains(got.Body.String(), `"policy.activate"`) {
+			t.Fatalf("wrong recorded Admin gains: %s", got.Body)
 		}
 	}
 	var untouched bool
-	if err := pool.QueryRow(ctx, `SELECT (SELECT array_agg(release) FROM access_release_gains)=ARRAY['09'] AND (SELECT array_agg(role ORDER BY role) FROM access_assignments WHERE user_id=$1)=ARRAY['auditor','operator'] AND (SELECT count(*) FROM audit_events WHERE event_type='access.release.gains')=1`, member).Scan(&untouched); err != nil || !untouched {
+	if err := pool.QueryRow(ctx, `SELECT (SELECT array_agg(release ORDER BY release) FROM access_release_gains)=ARRAY['09','10'] AND (SELECT array_agg(role ORDER BY role) FROM access_assignments WHERE user_id=$1)=ARRAY['auditor','operator'] AND (SELECT count(*) FROM audit_events WHERE event_type='access.release.gains')=2`, member).Scan(&untouched); err != nil || !untouched {
 		t.Fatalf("projection changed live access: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE access_assignments SET role='operator' WHERE user_id=$1`, adminID); err != nil {
+		t.Fatal(err)
+	}
+	if got := call(http.MethodGet, gains, "", &admin); got.Code != http.StatusForbidden || strings.Contains(got.Body.String(), member.String()) {
+		t.Fatalf("former Admin gains = %d, want 403 without identities", got.Code)
 	}
 	for _, retired := range []struct{ method, path string }{{"GET", "/api/v1/access/upgrade-plan"}, {"PUT", "/api/v1/access/upgrade-plan"}, {"POST", "/api/v1/access/upgrade-plan/replacements"}, {"PATCH", "/api/v1/access/users/" + member.String()}, {"PUT", "/api/v1/access/users/" + member.String() + "/device-group-scope"}} {
 		if got := call(retired.method, retired.path, "", &owner); got.Code != http.StatusNotFound {

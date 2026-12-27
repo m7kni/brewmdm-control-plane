@@ -39,7 +39,8 @@ export function EnrolmentIdentityReplacement({
   readonly setBusy: (busy: boolean) => void
   readonly onRefresh: () => Promise<boolean>
 }) {
-  const { ownerAuthority, hasCapability, sessionIdentity } = useCapabilities()
+  const { administrativeAuthority, hasCapability, sessionIdentity } =
+    useCapabilities()
   const [choice, setChoice] = useState<Choice | null>(null)
   const [result, setResult] = useState<Result | null>(null)
   const [blockedDetail, setBlockedDetail] =
@@ -47,7 +48,7 @@ export function EnrolmentIdentityReplacement({
   const inFlight = useRef(false)
   const { enrolment } = detail
   if (
-    !ownerAuthority ||
+    !administrativeAuthority ||
     !hasCapability('identity.manage') ||
     enrolment.ade ||
     enrolment.enrolmentType !== 'device' ||

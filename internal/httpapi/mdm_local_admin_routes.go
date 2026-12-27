@@ -29,7 +29,7 @@ const (
 // MountMDMLocalAdminRoutes registers the value-free ADE managed administrator
 // policy read, the Owner policy save, the value-free per-enrolment custody
 // status, and the password rotation and reveal routes. Password actions use
-// the device-secrets tier and fresh browser proof, or the existing Owner agent
+// the device-secrets tier and fresh browser proof, or the existing Owner or Admin agent
 // grant. Authority is rechecked in the transaction; reveal is never cached.
 func MountMDMLocalAdminRoutes(router chi.Router, config MDMLocalAdminRoutesConfig) error {
 	if router == nil || config.Sessions == nil || config.Service == nil || !validHTTPSOrigin(config.ExpectedOrigin) {
@@ -299,12 +299,12 @@ func addMDMLocalAdminOpenAPI(document map[string]any) {
 		},
 		"post": map[string]any{
 			"summary":     "Save one macOS ADE profile's managed local administrator policy",
-			"description": mdmFreshNativeOwnerOpenAPI + ", double-submit CSRF and canonical same-origin JSON. No field has a default: the operator names the account. The profile must be a macOS profile with await_device_configured. expectedRevision is the revision the Owner's read showed (0 when the profile had no policy); if the stored revision differs, another save came first and this one is refused with 409 and changes nothing. A saved policy has the next revision and applies to AccountConfiguration commands queued afterwards; a queued command keeps the account it was created with. One mdm.local-admin.policy-saved audit event (profile, primary account role, hidden, interval; never the account name) is appended. Idempotency-Key is refused: saving is a replace.",
+			"description": mdmFreshNativeOwnerOpenAPI + ", double-submit CSRF and canonical same-origin JSON. No field has a default: the operator names the account. The profile must be a macOS profile with await_device_configured. expectedRevision is the revision the administrator's read showed (0 when the profile had no policy); if the stored revision differs, another save came first and this one is refused with 409 and changes nothing. A saved policy has the next revision and applies to AccountConfiguration commands queued afterwards; a queued command keeps the account it was created with. One mdm.local-admin.policy-saved audit event (profile, primary account role, hidden, interval; never the account name) is appended. Idempotency-Key is refused: saving is a replace.",
 			"requestBody": map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"serverId", "profileUuid", "adminShortName", "adminFullName", "adminHidden", "primaryAccount", "rotationIntervalDays", "expectedRevision"}, "properties": map[string]any{
 				"serverId": map[string]any{"type": "string"}, "profileUuid": map[string]any{"type": "string"}, "adminShortName": shortName, "adminFullName": nullableName,
 				"adminHidden": map[string]any{"type": "boolean"}, "primaryAccount": primary, "rotationIntervalDays": days, "expectedRevision": revision,
 			}}}}},
-			"responses": errorsFor(map[string]any{"200": map[string]any{"description": "Saved policy", "content": map[string]any{"application/json": map[string]any{"schema": profile}}}, "403": map[string]any{"description": "Fresh native Owner session required"}, "409": map[string]any{"description": "Unknown profile, or expectedRevision is not the stored revision"}}),
+			"responses": errorsFor(map[string]any{"200": map[string]any{"description": "Saved policy", "content": map[string]any{"application/json": map[string]any{"schema": profile}}}, "403": map[string]any{"description": "Fresh native Owner or Admin session required"}, "409": map[string]any{"description": "Unknown profile, or expectedRevision is not the stored revision"}}),
 		},
 	}
 	paths[mdmLocalAdminPath] = map[string]any{"get": map[string]any{

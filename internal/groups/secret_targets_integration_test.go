@@ -113,7 +113,7 @@ func TestSecretTargetedGroupFollowsGroupManagementAuthority(t *testing.T) {
 	}
 
 	// Choosing the group a secret goes to still needs a fresh
-	// endpoint-secrets.manage session. An Admin, who manages groups, and an
+	// endpoint-secrets.manage session. A group manager and an
 	// Owner whose sign-in is stale are refused and record no target.
 	stale := seedFreshOwner(ctx, t, h)
 	if _, err := h.ApplicationPool().Exec(ctx, `UPDATE sessions SET fresh_at=clock_timestamp()-($2::double precision * interval '1 second') WHERE id=$1`, stale.ID, (authz.FreshnessWindow + time.Minute).Seconds()); err != nil {
@@ -127,7 +127,8 @@ func TestSecretTargetedGroupFollowsGroupManagementAuthority(t *testing.T) {
 		}
 		return n
 	}
-	for name, session := range map[string]auth.Session{"admin": admin, "stale owner": stale} {
+	manager := seedGroupManager(ctx, t, h, owner)
+	for name, session := range map[string]auth.Session{"group manager": manager, "stale owner": stale} {
 		if _, err := secrets.Set(ctx, session, endpointsecret.SetInput{DisplayName: "Refused", EnvironmentVariableName: "REFUSED", Value: "synthetic-value", Targets: endpointsecret.Target{GroupIDs: []string{static}}}); !errors.Is(err, endpointsecret.ErrForbidden) {
 			t.Fatalf("%s targets a secret at a group = %v, want forbidden", name, err)
 		}
@@ -135,9 +136,9 @@ func TestSecretTargetedGroupFollowsGroupManagementAuthority(t *testing.T) {
 	if targets := count(`SELECT count(*) FROM endpoint_secret_group_targets`); targets != 0 {
 		t.Fatalf("refused targeting left %d targets", targets)
 	}
-	secretID := targetSecretAt(ctx, t, secrets, owner, "SECRET_TARGET", static, dynamic)
+	secretID := targetSecretAt(ctx, t, secrets, admin, "SECRET_TARGET", static, dynamic)
 	// The targeting is recorded against the endpoint-secrets.manage actor.
-	if recorded := count(`SELECT count(*) FROM endpoint_secret_audit_events e JOIN endpoint_secret_group_targets g ON g.secret_id=e.secret_id WHERE e.action='set' AND e.secret_id=$1 AND e.actor_user_id=$2`, secretID, owner.UserID); recorded != 2 {
+	if recorded := count(`SELECT count(*) FROM endpoint_secret_audit_events e JOIN endpoint_secret_group_targets g ON g.secret_id=e.secret_id WHERE e.action='set' AND e.secret_id=$1 AND e.actor_user_id=$2`, secretID, admin.UserID); recorded != 2 {
 		t.Fatalf("targeting audit for the two groups = %d, want 2", recorded)
 	}
 
@@ -168,31 +169,31 @@ func TestSecretTargetedGroupFollowsGroupManagementAuthority(t *testing.T) {
 		t.Fatal("operator refusal changed group rows")
 	}
 
-	// An Admin holds device-groups.manage and not endpoint-secrets.manage.
-	if err := revise(admin, static, "admin-static", first, second); err != nil {
-		t.Fatalf("admin revise of a secret-targeted group: %v", err)
+	// A group manager need not hold endpoint-secrets.manage to change membership.
+	if err := revise(manager, static, "manager-static", first, second); err != nil {
+		t.Fatalf("manager revise of a secret-targeted group: %v", err)
 	}
 	if got := currentMembers(ctx, t, h, static); !reflect.DeepEqual(got, sortedStrings([]string{first, second})) {
-		t.Fatalf("static members after admin revise = %v", got)
+		t.Fatalf("static members after manager revise = %v", got)
 	}
-	if err := setRule(admin, "pool-b"); err != nil {
-		t.Fatalf("admin set rule of a secret-targeted group: %v", err)
+	if err := setRule(manager, "pool-b"); err != nil {
+		t.Fatalf("manager set rule of a secret-targeted group: %v", err)
 	}
-	if err := evaluate(admin); err != nil {
-		t.Fatalf("admin evaluate of a secret-targeted group: %v", err)
+	if err := evaluate(manager); err != nil {
+		t.Fatalf("manager evaluate of a secret-targeted group: %v", err)
 	}
 	if got := currentMembers(ctx, t, h, dynamic); !reflect.DeepEqual(got, []string{second}) {
-		t.Fatalf("dynamic members after admin evaluate = %v, want [%s]", got, second)
+		t.Fatalf("dynamic members after manager evaluate = %v, want [%s]", got, second)
 	}
-	// The membership changes are recorded against the Admin who made them.
-	if recorded := count(`SELECT count(*) FROM device_groups g JOIN device_group_revisions r ON r.group_id=g.id AND r.revision=g.current_revision WHERE g.id=ANY($1::uuid[]) AND r.revision>1 AND r.created_by_user_id=$2`, []string{static, dynamic}, admin.UserID); recorded != 2 {
-		t.Fatalf("revisions recorded against the admin = %d, want 2", recorded)
+	// The membership changes are recorded against the manager who made them.
+	if recorded := count(`SELECT count(*) FROM device_groups g JOIN device_group_revisions r ON r.group_id=g.id AND r.revision=g.current_revision WHERE g.id=ANY($1::uuid[]) AND r.revision>1 AND r.created_by_user_id=$2`, []string{static, dynamic}, manager.UserID); recorded != 2 {
+		t.Fatalf("revisions recorded against the manager = %d, want 2", recorded)
 	}
-	if recorded := count(`SELECT count(*) FROM device_group_rule_evaluations WHERE group_id=$1 AND trigger_kind='on-demand' AND triggered_by_user_id=$2 AND resulting_revision IS NOT NULL`, dynamic, admin.UserID); recorded != 1 {
-		t.Fatalf("evaluations recorded against the admin = %d, want 1", recorded)
+	if recorded := count(`SELECT count(*) FROM device_group_rule_evaluations WHERE group_id=$1 AND trigger_kind='on-demand' AND triggered_by_user_id=$2 AND resulting_revision IS NOT NULL`, dynamic, manager.UserID); recorded != 1 {
+		t.Fatalf("evaluations recorded against the manager = %d, want 1", recorded)
 	}
-	if recorded := count(`SELECT count(*) FROM device_group_rule_evaluations WHERE group_id=$1 AND triggered_by_user_id=$2 AND resulting_revision IS NULL`, dynamic, admin.UserID); recorded != 1 {
-		t.Fatalf("rule edits recorded against the admin = %d, want 1", recorded)
+	if recorded := count(`SELECT count(*) FROM device_group_rule_evaluations WHERE group_id=$1 AND triggered_by_user_id=$2 AND resulting_revision IS NULL`, dynamic, manager.UserID); recorded != 1 {
+		t.Fatalf("rule edits recorded against the manager = %d, want 1", recorded)
 	}
 
 	// A stale Owner sign-in is an ordinary device-groups.manage session.
@@ -551,7 +552,7 @@ func TestConcurrentSecretTargetAddCannotRaceGroupChanges(t *testing.T) {
 	}
 }
 
-// A check-policy-targeted group still needs a fresh native Owner. One whose
+// A check-policy-targeted group still needs a fresh Owner or Admin. One whose
 // sign-in goes stale while the revise waits, for the group row or for an
 // endpoint row it is adding, is refused: freshness is judged after every wait,
 // not when the request began.

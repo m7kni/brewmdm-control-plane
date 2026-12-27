@@ -17,7 +17,7 @@ export function admissionErrorMessage(error: unknown): string {
     if (error.cause.status === 409)
       return 'The setting changed since this page was read. The current setting is shown; review it and try again.'
     if (error.cause.status === 403)
-      return 'This session is not permitted to change this setting. Only an Owner who has recently confirmed their identity can.'
+      return 'This session is not permitted to change this setting. Only an Owner or Admin who has recently confirmed their identity can.'
     if (error.cause.status === 400)
       return 'Just-in-time access cannot be enabled without confirming the provider-side assignment restriction.'
   }
@@ -121,7 +121,7 @@ export function AdmissionForm({
         </form>
       ) : (
         <p className={accessCopyClassName}>
-          Only an Owner can change this setting.
+          Only an Owner or Admin can change this setting.
         </p>
       )}
       {message === null ? null : (

@@ -43,7 +43,7 @@ List pre-authorized enrollment capabilities
 
 Mint pre-authorized enrollment capabilities
 
-An Owner browser session may mint one-use or reusable pre-authorized enrollment capabilities. An agent credential may call this route only when its Owner gave it the agent:enrolment-preauthorizations scope at mint; each agent call must request count 1, maximumUses 1 and platform macos, matching the credential's fixed target group, endpoint update variant and placement, and expiring within both the grant's maximum lifetime and the credential's expiry.
+An Owner or Admin browser session may mint one-use or reusable pre-authorized enrollment capabilities. An agent credential may call this route only when its issuer gave it the agent:enrolment-preauthorizations scope at mint; each agent call must request count 1, maximumUses 1 and platform macos, matching the credential's fixed target group, endpoint update variant and placement, and expiring within both the grant's maximum lifetime and the credential's expiry.
 
 - Agent credential: `approve_device_enrollment`.
 - Parameters: `Content-Encoding` (header), `Content-Type` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).

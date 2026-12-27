@@ -86,7 +86,7 @@ export type LifecycleMutation = {
 export type ReleaseGains = {
   readonly releases: readonly {
     readonly release: '09' | '10'
-    readonly recordedAt: string | null
+    readonly recordedAt: string
     readonly gains: readonly {
       readonly userId: string
       readonly assignments: readonly RoleAssignment[]
@@ -385,9 +385,8 @@ export function createAccessApiClient(
           'gains',
         ])
         if (
-          (index === 0
-            ? projection.release !== '09' || !isTimestamp(projection.recordedAt)
-            : projection.release !== '10' || projection.recordedAt !== null) ||
+          projection.release !== (index === 0 ? '09' : '10') ||
+          !isTimestamp(projection.recordedAt) ||
           !Array.isArray(projection.gains)
         )
           throw ConsoleAPIError.invalidResponse()
@@ -410,7 +409,8 @@ export function createAccessApiClient(
             !validAssignments(gain.assignments) ||
             gain.assignments.length === 0 ||
             (index === 1 &&
-              (!Array.isArray(gain.addedCapabilities) ||
+              (!gain.assignments.some((a) => a.role === 'admin') ||
+                !Array.isArray(gain.addedCapabilities) ||
                 !gain.addedCapabilities.every(isCatalogueCapability) ||
                 typeof gain.agentCredentialCount !== 'number' ||
                 !Number.isSafeInteger(gain.agentCredentialCount) ||
@@ -899,7 +899,7 @@ function exactRecord(
   return record
 }
 
-function isAssignableRole(value: unknown): value is AssignableRole {
+export function isAssignableRole(value: unknown): value is AssignableRole {
   return isHumanRole(value) && value !== 'owner'
 }
 

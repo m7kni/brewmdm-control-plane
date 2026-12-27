@@ -90,9 +90,7 @@ func TestMintAuthorityRefusesScopeWithoutMappedCapability(t *testing.T) {
 }
 
 func TestAgentScopeIsExclusiveAndEndsOnLossOfAdminOrOwnerRole(t *testing.T) {
-	// Issue #89 (07-credential-lifecycle.md): active Owners and Admins may hold
-	// full agent credentials; moving between Owner and Admin preserves them,
-	// while Owner-only opt-ins still require Owner until Admin parity.
+	// Moving between Owner and Admin preserves the credential and its opt-ins.
 	scope := Scope("agent:operations")
 	input := MintInput{Name: "inventory agent", Scopes: []Scope{scope}, ExpiresAt: time.Now().Add(time.Hour)}
 	if !validMintShape(input) || !roleRetainsScopes(authz.Owner, input.Scopes) || !roleRetainsScopes(authz.Admin, input.Scopes) {
@@ -113,10 +111,10 @@ func TestAgentScopeIsExclusiveAndEndsOnLossOfAdminOrOwnerRole(t *testing.T) {
 		}
 	}
 	granted := []Scope{scope, AgentEnrolmentProfiles}
-	if !roleRetainsScopes(authz.Owner, granted) {
-		t.Fatal("Owner must keep a credential that issues enrolment profiles")
+	if !roleRetainsScopes(authz.Owner, granted) || !roleRetainsScopes(authz.Admin, granted) {
+		t.Fatal("Owner and Admin must keep a credential that issues enrolment profiles")
 	}
-	for _, role := range []authz.Role{authz.Admin, authz.Operator, authz.Auditor} {
+	for _, role := range []authz.Role{authz.Operator, authz.Auditor} {
 		if roleRetainsScopes(role, granted) {
 			t.Fatalf("%s retained an enrolment profile credential", role)
 		}
@@ -145,10 +143,10 @@ func TestPreauthorizationGrantMintShapeAndBounds(t *testing.T) {
 	if !validMintShape(base) {
 		t.Fatal("valid agent preauthorisation mint input was rejected")
 	}
-	if !roleRetainsScopes(authz.Owner, base.Scopes) {
-		t.Fatal("Owner must retain agent:enrolment-preauthorizations")
+	if !roleRetainsScopes(authz.Owner, base.Scopes) || !roleRetainsScopes(authz.Admin, base.Scopes) {
+		t.Fatal("Owner and Admin must retain agent:enrolment-preauthorizations")
 	}
-	for _, role := range []authz.Role{authz.Admin, authz.Operator, authz.Auditor} {
+	for _, role := range []authz.Role{authz.Operator, authz.Auditor} {
 		if roleRetainsScopes(role, base.Scopes) {
 			t.Fatalf("%s retained agent:enrolment-preauthorizations", role)
 		}

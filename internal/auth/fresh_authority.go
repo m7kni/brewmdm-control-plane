@@ -41,6 +41,36 @@ func RequireFreshOIDCDeviceErasureSession(ctx context.Context, tx pgx.Tx, userID
 	return nil
 }
 
+// RequireNativeAdministrativeSession locks a live Owner or Admin browser session.
+func RequireNativeAdministrativeSession(ctx context.Context, tx pgx.Tx, userID, sessionID uuid.UUID, now time.Time) error {
+	return requireAdministrativeSession(ctx, tx, userID, sessionID, now, false, LockUpdate)
+}
+
+// RequireFreshNativeAdministrativeSession also requires fresh provider proof.
+func RequireFreshNativeAdministrativeSession(ctx context.Context, tx pgx.Tx, userID, sessionID uuid.UUID, now time.Time) error {
+	return RequireFreshOIDCAdministrativeSession(ctx, tx, userID, sessionID, now)
+}
+
+// RequireFreshOIDCAdministrativeSession locks an Owner or Admin and their confirmed session.
+func RequireFreshOIDCAdministrativeSession(ctx context.Context, tx pgx.Tx, userID, sessionID uuid.UUID, now time.Time) error {
+	return requireAdministrativeSession(ctx, tx, userID, sessionID, now, true, LockUpdate)
+}
+
+// RequireOIDCAdministrativeSessionRead checks a live Owner or Admin in a read snapshot.
+func RequireOIDCAdministrativeSessionRead(ctx context.Context, tx pgx.Tx, userID, sessionID uuid.UUID, now time.Time) error {
+	return requireAdministrativeSession(ctx, tx, userID, sessionID, now, false, LockNone)
+}
+
+func requireAdministrativeSession(ctx context.Context, tx pgx.Tx, userID, sessionID uuid.UUID, now time.Time, fresh bool, mode LockMode) error {
+	if ctx == nil || tx == nil || userID == uuid.Nil || sessionID == uuid.Nil || now.IsZero() {
+		return ErrSessionUnavailable
+	}
+	if _, delegated := AdmittedAgent(ctx); delegated {
+		return ErrSessionUnavailable
+	}
+	return requirePresetSession(ctx, tx, userID, sessionID, now, fresh, mode, authz.AdministrativePresets())
+}
+
 // RequireFreshNativeOwnerSession is the Owner step-up check (#1550): a live
 // general session of an active Owner whose identity-provider proof is inside
 // authz.FreshnessWindow. The user and session rows stay locked in the caller's
@@ -84,11 +114,15 @@ func RequireOIDCOwnerSessionRead(ctx context.Context, tx pgx.Tx, userID, session
 // locked unless mode is LockNone, and for a step-up its identity-provider proof
 // inside the window.
 func requireOIDCOwnerSession(ctx context.Context, tx pgx.Tx, userID, sessionID uuid.UUID, now time.Time, fresh bool, mode LockMode) error {
+	return requirePresetSession(ctx, tx, userID, sessionID, now, fresh, mode, []authz.Role{authz.Owner})
+}
+
+func requirePresetSession(ctx context.Context, tx pgx.Tx, userID, sessionID uuid.UUID, now time.Time, fresh bool, mode LockMode, presets []authz.Role) error {
 	principal, err := ResolveSessionPrincipal(ctx, tx, userID, sessionID, now, mode)
 	switch {
 	case err != nil:
 		return freshSessionRefusal(ctx, obs.CauseSessionFreshnessPrincipalUnresolved)
-	case !principal.HasPreset([]authz.Role{authz.Owner}):
+	case !principal.HasPreset(presets):
 		return freshSessionRefusal(ctx, obs.CauseSessionFreshnessRoleNotOwner)
 	case !freshEnough(ctx, fresh, principal.oidc.provedAt, principal.observedAt):
 		return freshSessionRefusal(ctx, obs.CauseSessionFreshnessOutsideWindow)

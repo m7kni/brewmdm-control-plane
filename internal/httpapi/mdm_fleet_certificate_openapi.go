@@ -32,7 +32,7 @@ func addFleetCertificateOpenAPI(document map[string]any, limits adminapi.Limits)
 	responses := map[string]any{"200": map[string]any{"description": "Current fleet certificates, earliest expiry first", "content": map[string]any{"application/json": map[string]any{"schema": map[string]any{"$ref": "#/components/schemas/FleetCertificatePage"}}}}}
 	operation := map[string]any{
 		"summary":     "Read the fleet certificate expiry report",
-		"description": "Requires fleet.read through a live browser session or a full-access Owner agent credential. Narrow fleet read tokens are not accepted. Issuer and profile references remain masked grouping keys. Certificate common names are limited to device enrolments readable in detail; full distinguished names and certificate bytes are not returned.",
+		"description": "Requires fleet.read through a live browser session or a full-access Owner or Admin agent credential. Narrow fleet read tokens are not accepted. Issuer and profile references remain masked grouping keys. Certificate common names are limited to device enrolments readable in detail; full distinguished names and certificate bytes are not returned.",
 		"security":    []map[string]any{{"BrowserSessionCookie": []string{}, "BrowserCSRFCookie": []string{}}},
 		"parameters": []map[string]any{
 			{"name": "X-CSRF-Token", "in": "header", "required": true, "schema": map[string]any{"type": "string"}},

@@ -181,7 +181,7 @@ func (rotationReadiness) Ready(context.Context) error { return nil }
 func (x *harness) requestElevatedRotation() (uuid.UUID, *httptest.ResponseRecorder) {
 	x.t.Helper()
 	owner, session := x.session("owner", 30*time.Minute)
-	_, adminSession := x.session("admin", 0)
+	_, operatorSession := x.session("operator", 0)
 	pool := x.h.ApplicationPool()
 	const origin = "https://control.example.test"
 	const uploadBytes = 4096
@@ -221,7 +221,7 @@ func (x *harness) requestElevatedRotation() (uuid.UUID, *httptest.ResponseRecord
 	for _, denied := range []struct {
 		sid  uuid.UUID
 		code string
-	}{{adminSession, "forbidden"}, {session, "step-up-required"}} {
+	}{{operatorSession, "forbidden"}, {session, "step-up-required"}} {
 		res := post(denied.sid)
 		var body struct {
 			Error string `json:"error"`
@@ -595,6 +595,7 @@ func TestRotationRefusalsWriteNothing(t *testing.T) {
 	x.enrol(8191)
 	x.effectivePolicy()
 	owner, session := x.session("owner", 0)
+	operator, operatorSession := x.session("operator", 0)
 	admin, adminSession := x.session("admin", 0)
 	staleOwner, staleSession := x.session("owner", 2*time.Hour)
 	// A device whose key was never escrowed has nothing Apple could unlock with.
@@ -615,8 +616,8 @@ func TestRotationRefusalsWriteNothing(t *testing.T) {
 			t.Fatalf("%s wrote rows", name)
 		}
 	}
-	_, err := x.request(admin, adminSession, true)
-	expect("admin", rotation.ErrForbidden, err)
+	_, err := x.request(operator, operatorSession, true)
+	expect("operator", rotation.ErrForbidden, err)
 	_, err = x.request(staleOwner, staleSession, true)
 	expect("stale owner", rotation.ErrForbidden, err)
 	_, err = x.request(owner, adminSession, true)
@@ -634,8 +635,8 @@ func TestRotationRefusalsWriteNothing(t *testing.T) {
 	expect("no DeviceLockAndRemovePasscode", rotation.ErrIneligible, err)
 	x.exec(`UPDATE mdm_issued_access_rights SET rights_mask=8191 WHERE enrolment_id=$1`, x.enrolment)
 
-	// The preconditions all hold again: the same Owner may now rotate.
-	if _, err = x.request(owner, session, true); err != nil {
+	// The preconditions all hold again: an Admin may now rotate.
+	if _, err = x.request(admin, adminSession, true); err != nil {
 		t.Fatalf("eligible request after refusals: %v", err)
 	}
 }

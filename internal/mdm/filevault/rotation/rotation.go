@@ -298,7 +298,7 @@ func requireOwner(ctx context.Context, tx pgx.Tx, owner, session uuid.UUID) erro
 	if err != nil {
 		return err
 	}
-	if err = auth.RequireFreshNativeOwnerSession(ctx, tx, owner, session, now); err != nil {
+	if err = auth.RequireFreshNativeAdministrativeSession(ctx, tx, owner, session, now); err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return ctxErr
 		}

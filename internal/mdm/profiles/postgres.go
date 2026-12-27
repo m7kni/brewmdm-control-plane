@@ -670,8 +670,8 @@ WHERE e.id = $1 AND e.enabled AND NOT e.checked_out
 		if reservedUnassignedProfileRemovalIdentifier(payloadIdentifier) {
 			return ErrForbidden
 		}
-		// An unassigned profile removal is routine but remains Owner-only.
-		if err := auth.RequireActorOwner(ctx, tx, session, now, auth.SignedIn); err != nil {
+		// An unassigned profile removal is routine but requires an Owner or Admin.
+		if err := auth.RequireActorAdministrative(ctx, tx, session, now, auth.SignedIn); err != nil {
 			return ErrForbidden
 		}
 		row := tx.QueryRow(ctx, `SELECT receipt.request_fingerprint, receipt.enrolment_id, command.command_uuid,

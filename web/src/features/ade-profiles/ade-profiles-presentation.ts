@@ -304,7 +304,7 @@ export function submissionFailure(failure: ConsoleAPIError | null): string {
       )
     case 401:
     case 403:
-      return 'Only an Owner can change enrolment profiles. Nothing was recorded.'
+      return 'Only an Owner or Admin can change enrolment profiles. Nothing was recorded.'
     case 404:
       return 'This profile is no longer recorded here. Nothing was recorded.'
     case 409:

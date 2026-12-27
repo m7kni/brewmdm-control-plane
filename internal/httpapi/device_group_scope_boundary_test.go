@@ -101,7 +101,7 @@ func scopedTestRouter(t *testing.T, resolver DeviceGroupScopeResolver) http.Hand
 		"PUT /api/v1/devices/{deviceId}/update-ring":               needs(authz.FleetRingManage),
 		"GET /api/v1/mdm/enrolments":                               needs(authz.FleetRead),
 		"POST /api/v1/mdm/enrolments/{enrolmentId}/lost-mode":      needs(authz.MDMLostModeManage),
-		"POST /api/v1/devices/{deviceId}/revoke":                   ownerOnly(),
+		"POST /api/v1/devices/{deviceId}/revoke":                   administrative(),
 		"GET /api/v1/policy":                                       needs(authz.PolicyRead),
 		"GET /api/v1/device-groups":                                needs(authz.DeviceGroupsRead),
 		"GET /api/v1/device-groups/{groupId}":                      needs(authz.DeviceGroupsRead),

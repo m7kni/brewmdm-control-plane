@@ -50,6 +50,21 @@ func TestAgentMappingLinksDirectoryAssignmentAndRechecksIssuer(t *testing.T) {
 		t.Fatal("mapping edit lost its issuing Owner or agent use")
 	}
 
+	// The same credential follows the issuer to Admin without assuming Owner.
+	d.exec(`UPDATE access_assignments SET role='admin' WHERE user_id=$1`, d.owner)
+	ctx, agent = admit()
+	if err := setFleetMapping(ctx, d.svc, agent, group, RoleAdmin); err != nil {
+		t.Fatalf("Admin issuer mapping: %v", err)
+	}
+	d.wantRole(user, "admin")
+	if d.count(`SELECT count(*) FROM audit_events e JOIN api_agent_domain_events l ON l.event_id=e.id
+ WHERE l.use_event_id=$1 AND e.actor_user_id=$2 AND e.event_type='scim.group-mapping.set' AND e.data->>'role'='admin'`, agent.AgentGrant.UseID, d.owner) != 1 {
+		t.Fatal("mapping edit lost its issuing Admin or agent use")
+	}
+	if _, err := d.svc.RotateBearer(ctx, agent); !errors.Is(err, ErrInvalidRequest) {
+		t.Fatalf("agent rotation: %v", err)
+	}
+
 	// Lose the administrative role after admission and preview. The token
 	// is still live, so the service must check current issuer authority.
 	ctx, agent = admit()
@@ -62,8 +77,8 @@ func TestAgentMappingLinksDirectoryAssignmentAndRechecksIssuer(t *testing.T) {
 	if err := d.svc.SetGroupMapping(ctx, agent, group, choice, preview.Version); !errors.Is(err, ErrForbidden) {
 		t.Fatalf("ineligible agent mapping: %v, want forbidden", err)
 	}
-	d.wantRole(user, "operator")
-	if d.tokenRevoked(token) || d.count(`SELECT count(*) FROM scim_group_role_mappings WHERE connection_id=$1 AND external_group_id=$2 AND role='operator'`, d.connection, group) != 1 || d.count(`SELECT count(*) FROM api_agent_domain_events WHERE use_event_id=$1`, agent.AgentGrant.UseID) != 0 {
+	d.wantRole(user, "admin")
+	if d.tokenRevoked(token) || d.count(`SELECT count(*) FROM scim_group_role_mappings WHERE connection_id=$1 AND external_group_id=$2 AND role='admin'`, d.connection, group) != 1 || d.count(`SELECT count(*) FROM api_agent_domain_events WHERE use_event_id=$1`, agent.AgentGrant.UseID) != 0 {
 		t.Fatal("issuer loss did not refuse the live token without effects")
 	}
 }

@@ -30,8 +30,9 @@ If several nodes share the database, stop them all for a coherent backup.
    Compare the releases' configuration, the [PostgreSQL prerequisites](requirements.md#postgresql)
    and the numbered SQL files in `db/migrations` between those revisions. Check for
    [steps that require preparation](../../server-operations.md#before-crossing-migrations-306-and-307).
-   Follow the stopped procedure if you are [crossing migration 323](#convert-to-role-assignments)
-   or [moving from release B to multiple roles](#enable-multiple-role-assignments).
+   Follow the stopped procedure if you are [crossing migration 323](#convert-to-role-assignments),
+   [moving from release B to multiple roles](#enable-multiple-role-assignments) or
+   [expanding Admin access](#expand-admin-access).
    Start the isolated copy with the **old** image and verify it first. Keep real devices
    and outbound delivery away from the copy. Time the backup, upgrade, checks and restore
    separately. Allow time for a restore in the maintenance window.
@@ -122,7 +123,8 @@ recovery checks. Verify readiness, Owner sign-in and the saved records before re
 traffic. Account for writes and device actions since the backup first. Replacing the image
 alone cannot undo those changes. The [access conversion](#convert-to-role-assignments)
 limits when you can restore the old state. After the
-[multiple-role upgrade commits](#enable-multiple-role-assignments), repair forward.
+[multiple-role upgrade](#enable-multiple-role-assignments) or the
+[Admin access expansion](#expand-admin-access) commits, repair forward.
 
 ## Convert to role assignments
 
@@ -231,6 +233,52 @@ assignments. Keep B stopped. Back up the committed state and verify a corrected
 multiple-role image on an isolated restore before resuming delivery. Do not remove
 the record or replace the image with B to try to undo the change.
 
+## Expand Admin access
+
+Complete the multiple-role upgrade first. The Admin expansion is a separate
+stopped upgrade. It changes access without changing the schema. Do not use a
+rolling upgrade.
+
+1. **Review the preview on the multiple-role release.** As an Owner, open
+   **Settings > People and roles > Release gains**. Review the projected rights
+   for local and directory Admins and their existing full agent credentials.
+   If anyone should not have fleet-wide administration, change their local role
+   or directory mapping before upgrading. The preview is read-only.
+2. **Stop every old server and worker.** Pause directory synchronisation,
+   writes and delivery. Disable automatic restarts. Take a fresh
+   [whole recovery point](#back-up-the-whole-recovery-point) and verify its
+   restore on an isolated copy with the multiple-role image.
+3. **Start one node on the Admin expansion release.** Before serving or starting
+   workers, startup records the gains and the completion record together with
+   the audit event. Local and directory Admins and their existing full agent
+   credentials get the added rights immediately. No sync, new credential,
+   setting or approval is needed. Restarting does not record the gains again,
+   even if retention removes the audit event.
+4. **Verify access before reopening.** Compare the recorded **Release gains**
+   with the preview. In **People**, check that existing directory assignments
+   and their scopes are unchanged and that Admin is fleet-wide. On the
+   rehearsal installation, sign in as an Admin and use
+   [Library > Commands](../identity/console-access.md#use-saved-homebrew-checks)
+   to verify the saved-check controls. Check that an existing full Admin agent
+   credential can use its issuer's expanded rights but cannot change an Owner
+   or take a person-only action. Start the remaining nodes on the same image
+   before restoring synchronisation, traffic and delivery.
+
+**If startup fails:** Keep traffic and delivery fenced. After the startup
+transaction ends, check the completion record with the migration login in the
+application database:
+
+```sql
+SELECT applied_at FROM public.access_release_gains WHERE release = '10';
+```
+
+No row means the Admin expansion did not commit. Correct the cause and retry
+the target image. A row means the expansion committed. The preceding image
+now refuses to start with `access upgrade requires a newer server`, even if
+the schema digest is unchanged. Keep older nodes stopped. Back up the committed
+state and verify the corrected image on an isolated restore. Do not remove the
+completion record to try to undo the change.
+
 ## Retired enrolment records
 
 Two releases retire signed enrolment preparation, repair and response signing. Check these
@@ -266,8 +314,9 @@ authorisations, usage and audit records.
 ## Upgrade several nodes
 
 Use this rolling procedure only when the target release does not require a stopped upgrade.
-Stop every node when you [cross migration 323](#convert-to-role-assignments) or
-[move from release B to multiple roles](#enable-multiple-role-assignments).
+Stop every node when you [cross migration 323](#convert-to-role-assignments),
+[move from release B to multiple roles](#enable-multiple-role-assignments) or
+[expand Admin access](#expand-admin-access).
 
 For a rolling upgrade, a newer node takes over from the older ones, and the older ones stop themselves.
 There is a short window in which some requests can fail.

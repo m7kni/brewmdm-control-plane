@@ -50,7 +50,7 @@ func addFileVaultApprovalOpenAPI(paths map[string]any, reason, generation map[st
 	}
 	paths[mdmFileVaultRevealApprovalPath] = map[string]any{"post": map[string]any{
 		"summary":     "Review or confirm one agent FileVault reveal",
-		"description": "Browser only. The elevated issuing Owner reviews one device and key generation, then confirms the draft in the same session. No custody is opened. The approval expires and may be used only once by the reviewed credential.",
+		"description": "Browser only. The credential's issuer, an Owner or Admin with recent confirmation, reviews one device and key generation, then confirms the draft in the same session. No custody is opened. The approval expires and may be used only once by the reviewed credential.",
 		"parameters":  browserSessionParameters([]any{map[string]any{"name": "enrolmentId", "in": "path", "required": true, "schema": id}}, true),
 		"security":    []map[string]any{{"BrowserSessionCookie": []string{}, "BrowserCSRFCookie": []string{}}},
 		"requestBody": jsonRequest(map[string]any{"oneOf": []any{review, approve}}),
@@ -61,7 +61,7 @@ func addFileVaultApprovalOpenAPI(paths map[string]any, reason, generation map[st
 			})),
 			"201": result("Uncached one-use reference", closedOpenAPIObject([]string{"approvalId", "expiresAt"}, map[string]any{"approvalId": id, "expiresAt": stamp})),
 			"400": map[string]any{"description": "Invalid request"}, "401": map[string]any{"description": "Invalid browser session or CSRF"},
-			"403": map[string]any{"description": "Refused; step-up-required when only the Owner confirmation has aged"},
+			"403": map[string]any{"description": "Refused; step-up-required when only the Owner or Admin confirmation has aged"},
 			"503": map[string]any{"description": "Unavailable or unknown commit outcome; not retryable"},
 		},
 	}}

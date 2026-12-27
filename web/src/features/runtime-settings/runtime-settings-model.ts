@@ -11,7 +11,7 @@ export const pushSigningEndpointKey = 'mdm.push.signingEndpoint'
 export const localHomebrewWritesKey = 'homebrew.allowLocalWrites'
 export const appAutoPatchRolloutKey = 'mdm.appAutoPatch.rolloutOptIn'
 
-/** The signing endpoint is Owner-only; device.approve is reserved to that preset. */
+/** The signing endpoint requires device.approve, reserved to Owners and Admins. */
 export function runtimeSettingWriteCapability(
   key: string,
 ): 'device.approve' | 'governance.mutate' {

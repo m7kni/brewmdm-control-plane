@@ -184,7 +184,7 @@ func (routes browserSessionRoutes) session(writer http.ResponseWriter, request *
 				writeFailure(writer, FailureSet{Dependency: err})
 				return
 			}
-			response.DeviceGroupScoped = (response.DeviceGroupScoped || verdict.Restricted) && !response.OwnerAuthority
+			response.DeviceGroupScoped = (response.DeviceGroupScoped || verdict.Restricted) && !hasAdministrativeAssignment(response.Assignments)
 		}
 	}
 	writeNoStoreJSON(writer, http.StatusOK, routes.project(response))
@@ -260,7 +260,7 @@ func (routes browserSessionRoutes) refresh(writer http.ResponseWriter, request *
 				writeFailure(writer, FailureSet{Dependency: err})
 				return
 			}
-			projection.DeviceGroupScoped = (projection.DeviceGroupScoped || verdict.Restricted) && !projection.OwnerAuthority
+			projection.DeviceGroupScoped = (projection.DeviceGroupScoped || verdict.Restricted) && !hasAdministrativeAssignment(projection.Assignments)
 		}
 	}
 	credentials := auth.SessionCredentials{SessionToken: sessionToken, CSRFToken: csrfToken}
@@ -450,6 +450,12 @@ func requiredBrowserCredentials(request *http.Request) ([]byte, []byte, bool) {
 	return sessionToken, csrfToken, true
 }
 
+func hasAdministrativeAssignment(assignments []sessionAssignment) bool {
+	return slices.ContainsFunc(assignments, func(a sessionAssignment) bool {
+		return !a.Limited && slices.Contains(authz.AdministrativePresets(), a.Role)
+	})
+}
+
 func (routes browserSessionRoutes) browserSessionProjection(view auth.BrowserSessionView) (browserSessionResponse, bool) {
 	if !view.Authenticated {
 		response := browserSessionResponse{Capabilities: []authz.Capability{}}
@@ -481,6 +487,9 @@ func (routes browserSessionRoutes) browserSessionProjection(view auth.BrowserSes
 			item.CustomRoleID = a.CustomRoleID.UUID.String()
 			item.Capabilities = (auth.Principal{Assignments: []auth.Assignment{a}}).NavigationCapabilities()
 		case authz.ValidRole(a.Role) && !a.CustomRoleID.Valid:
+			if a.Limited && slices.Contains(authz.AdministrativePresets(), a.Role) {
+				return browserSessionResponse{}, false
+			}
 			item.Role = a.Role
 			item.Capabilities = authz.Capabilities(a.Role)
 			owner = owner || (!a.Limited && authz.IsStructuralOwner(a.Role))
@@ -511,7 +520,7 @@ func (routes browserSessionRoutes) browserSessionProjection(view auth.BrowserSes
 	return browserSessionResponse{
 		Assignments: assignments, Authenticated: true, UserID: &userID, DisplayName: displayName, Role: &role, Capabilities: capabilities, Scope: &scope,
 		OwnerAuthority:             owner,
-		DeviceGroupScoped:          limited && !owner,
+		DeviceGroupScoped:          limited && !hasAdministrativeAssignment(assignments),
 		AppleMDMDisabled:           routes.appleMDMDisabled && canReadApple,
 		LinuxEnrolmentDisabled:     routes.linuxEnrolmentDisabled && canApprove,
 		DeviceDataErasureAuthority: routes.oidcOnly && routes.deviceErasureMounted && erasure,

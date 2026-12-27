@@ -50,7 +50,7 @@ Read the keys that sign policy and how many devices depend on each. Whoever may 
 
 ## `POST /api/v1/policy/signing-key/change`
 
-Create a new policy signing key and make it active. The old key keeps signing for the Macs that hold it. Needs an Owner who has recently confirmed with the identity provider. An Owner's full-access agent credential needs no confirmation. Idempotency-Key is rejected: a repeat is refused with 409.
+Create a new policy signing key and make it active. The old key keeps signing for the Macs that hold it. Needs an Owner or Admin who has recently confirmed with the identity provider. An issuer's full-access agent credential needs no confirmation. Idempotency-Key is rejected: a repeat is refused with 409.
 
 - Agent credential: `policy.activate`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).
@@ -67,7 +67,7 @@ Download the profile that tells the agent which server and policy signing key to
 
 ## `POST /api/v1/policy/signing-key/{epoch}/retire`
 
-Stop using an old key and erase its private key. Refused while an enrolled device still holds the key, in its agent or in its script runner, because that part accepts no other. The key need not open. A device that holds it in both counts once, and a revoked device does not count. An agent takes the new key only when it is uninstalled and the Mac is enrolled again; then revoke the old record. A script runner takes it from the current trust profile or pin file, or after `brewmdm-script-runner reset-trust` is run as root on the Mac. Needs an Owner who has recently confirmed with the identity provider. An Owner's full-access agent credential needs no confirmation. Idempotency-Key is rejected: a repeat is refused with 409.
+Stop using an old key and erase its private key. Refused while an enrolled device still holds the key, in its agent or in its script runner, because that part accepts no other. The key need not open. A device that holds it in both counts once, and a revoked device does not count. An agent takes the new key only when it is uninstalled and the Mac is enrolled again; then revoke the old record. A script runner takes it from the current trust profile or pin file, or after `brewmdm-script-runner reset-trust` is run as root on the Mac. Needs an Owner or Admin who has recently confirmed with the identity provider. An issuer's full-access agent credential needs no confirmation. Idempotency-Key is rejected: a repeat is refused with 409.
 
 - Agent credential: `policy.activate`.
 - Parameters: `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header), `epoch` (path, required).
@@ -76,7 +76,7 @@ Stop using an old key and erase its private key. Refused while an enrolled devic
 
 ## `POST /api/v1/policy/terms/activate`
 
-The upgrade-safety form requires recent proof on the same Owner browser session. It keeps all other policy terms unchanged. A refused tap remote answers 400: parameter gives its position in the list that was sent, such as tapTrustTerms.2.remote, and cause gives the reason.
+The upgrade-safety form requires recent proof on the same Owner or Admin browser session. It keeps all other policy terms unchanged. A refused tap remote answers 400: parameter gives its position in the list that was sent, such as tapTrustTerms.2.remote, and cause gives the reason.
 
 - Agent credential: `policy.activate`.
 - Parameters: `Idempotency-Key` (header, required), `Origin` (header), `Sec-Fetch-Mode` (header), `Sec-Fetch-Site` (header), `X-CSRF-Token` (header).

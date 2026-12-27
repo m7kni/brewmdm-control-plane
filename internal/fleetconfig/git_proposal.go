@@ -396,7 +396,7 @@ func (s *Service) authorizeProposal(ctx context.Context, tx pgx.Tx, session auth
 	if session.AgentGrant != nil {
 		err = auth.RequireAgentGrant(ctx, tx, session, authz.FleetConfigApply, true)
 	} else {
-		err = auth.RequireRoutineSessionCapability(ctx, tx, user, sid, now, authz.FleetConfigApply)
+		err = auth.RequireFleetAdministrativeCapability(ctx, tx, user, sid, now, false, authz.FleetConfigApply)
 	}
 	if errors.Is(err, auth.ErrSessionUnavailable) {
 		return "", ErrForbidden

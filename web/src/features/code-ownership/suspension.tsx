@@ -60,13 +60,13 @@ export function OwnershipSuspension({
   readonly ownership: CodeOwnership | null
   readonly onSuspended: (ownership: CodeOwnership) => void | Promise<void>
 }) {
-  const { ownerAuthority } = useCapabilities()
+  const { administrativeAuthority } = useCapabilities()
   const id = useId()
   const [open, setOpen] = useState(false)
   const [reason, setReason] = useState('')
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
-  if (!ownerAuthority || ownership?.state !== 'code-owned') return null
+  if (!administrativeAuthority || ownership?.state !== 'code-owned') return null
   return open ? (
     <form
       onSubmit={(event) => {
@@ -90,7 +90,7 @@ export function OwnershipSuspension({
       }}
     >
       <p>
-        Suspension allows console edits. An Owner session with a recent
+        Suspension allows console edits. An Owner or Admin session with a recent
         identity-provider confirmation is required. A fresh successful apply
         restores code ownership.
       </p>
@@ -105,7 +105,7 @@ export function OwnershipSuspension({
       {failed ? (
         <p role="alert">
           Suspension could not be confirmed. Refresh this view and confirm your
-          Owner session with your identity provider before retrying.
+          Owner or Admin session with your identity provider before retrying.
         </p>
       ) : null}
       <Button

@@ -13,6 +13,7 @@ import (
 	adminapi "github.com/m7kni/brewmdm-control-plane/api"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/httpapi"
+	"github.com/m7kni/brewmdm-control-plane/internal/testdb"
 )
 
 func TestMountedProfileReturnChoices(t *testing.T) {
@@ -120,10 +121,15 @@ func TestMountedProfileReturnChoices(t *testing.T) {
 			}
 			exec(`UPDATE access_assignments SET role='admin',current_role_event_id=NULL WHERE user_id=$1`, owner.UserID)
 			a = read(true)
+			if !a.On || a.Reason != "" || !choicesMatch(a.Profile) || (scenario.ade && !choicesMatch(a.ADE)) {
+				t.Fatal("Admin did not receive profile Return to Service parity")
+			}
+			testdb.AssignCustomRole(t, f.h, owner.UserID, owner.UserID, "fleet.read", "device.destructive")
+			a = read(true)
 			if a.Profile != nil || a.On != scenario.ade || scenario.ade && !choicesMatch(a.ADE) || !scenario.ade && !strings.Contains(a.Reason, "profile issuance permission") {
 				t.Fatal("destructive authority alone offered profile choices or lost the eligible ADE choice")
 			}
-			exec(`UPDATE access_assignments SET role='auditor',current_role_event_id=NULL WHERE user_id=$1`, owner.UserID)
+			exec(`UPDATE access_assignments SET role='auditor',custom_role_id=NULL,current_role_event_id=NULL WHERE user_id=$1`, owner.UserID)
 			refused := func(reason string) {
 				t.Helper()
 				if a := read(true); a.On || a.ADE != nil || a.Profile != nil || !strings.Contains(a.Reason, reason) {

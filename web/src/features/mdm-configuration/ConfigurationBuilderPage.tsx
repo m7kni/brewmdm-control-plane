@@ -997,7 +997,6 @@ function BuilderWorkspace({
 }) {
   const navigate = useNavigate()
   const {
-    ownerAuthority,
     administrativeAuthority,
     deviceGroupScoped,
     hasCapability,
@@ -2018,7 +2017,7 @@ function BuilderWorkspace({
         onDraftChange={setTargetDraft}
         pending={saved !== null && saved.fingerprint !== fingerprint}
         busy={busy}
-        owner={ownerAuthority}
+        owner={administrativeAuthority}
         directOnly={relayDraft !== null || saved?.protectedRelay === true}
         relayProblem={relayProblem}
         failure={failure}

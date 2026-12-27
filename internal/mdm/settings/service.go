@@ -357,7 +357,7 @@ func (s *Service) Enqueue(ctx context.Context, session auth.Session, enrolment u
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	// Apple Settings items are delegated by capability, and only for iPhone and
-	// iPad. Non-Settings commands keep the Owner gate.
+	// iPad. Non-Settings commands require administrative access.
 	useCapability := r.Command == CommandSettings && r.ExpectedDeviceID == ""
 	requireAuthority := func() error {
 		if session.AgentGrant != nil {
@@ -372,7 +372,7 @@ func (s *Service) Enqueue(ctx context.Context, session auth.Session, enrolment u
 			return e
 		}
 		if !useCapability {
-			if e = auth.RequireNativeOwnerSession(ctx, tx, actor, sessionID, now); e != nil {
+			if e = auth.RequireNativeAdministrativeSession(ctx, tx, actor, sessionID, now); e != nil {
 				return ErrForbidden
 			}
 			return nil
@@ -397,7 +397,7 @@ func (s *Service) Enqueue(ctx context.Context, session auth.Session, enrolment u
 		case useCapability:
 			err = auth.RequireActorCapabilityRead(ctx, tx, session, now, authz.MDMRemoteOperations)
 		default:
-			err = auth.RequireOIDCOwnerSessionRead(ctx, tx, actor, sessionID, now)
+			err = auth.RequireOIDCAdministrativeSessionRead(ctx, tx, actor, sessionID, now)
 		}
 		if err != nil {
 			return Receipt{}, ErrForbidden
@@ -461,7 +461,7 @@ func (s *Service) Enqueue(ctx context.Context, session auth.Session, enrolment u
 			} else {
 				op = auth.Operation{
 					Key:   "mdm.settings.rename.owner",
-					AnyOf: []auth.Requirement{{Presets: authz.StructuralOwnerPresets()}},
+					AnyOf: []auth.Requirement{{Presets: authz.AdministrativePresets()}},
 				}
 			}
 			decision, err := auth.Decide(ctx, tx, auth.Actor{Principal: principal, TokenUse: session.AgentUseID()}, op, devicescope.Target{Kind: devicescope.TargetEnrolment, ID: enrolment})
@@ -484,7 +484,7 @@ func (s *Service) Enqueue(ctx context.Context, session auth.Session, enrolment u
 		}
 		if useCapability && target.OS != "iOS" {
 			// The same Settings union includes Mac rename. Once we have the
-			// persisted target under lock, use the original Owner predicate
+			// persisted target under lock, use the administrative predicate
 			// here and at all remaining authority checks for that target.
 			useCapability = false
 			return requireAuthority()

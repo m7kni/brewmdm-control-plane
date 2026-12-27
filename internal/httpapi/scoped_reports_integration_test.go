@@ -226,7 +226,7 @@ func TestScopedReportsExportsAndGlobalBoundariesThroughHTTP(t *testing.T) {
 		}
 		if _, hasAgentOp := r.leaf.(registeredAgentOperation); !hasAgentOp {
 			decl.agentCapability = ""
-			decl.agentOwnerOnly = false
+			decl.agentStructural = false
 			decl.agentGrant = ""
 			if len(decl.capabilities) > 1 && decl.personOnly == "" {
 				decl.personOnly = "browser-only test"

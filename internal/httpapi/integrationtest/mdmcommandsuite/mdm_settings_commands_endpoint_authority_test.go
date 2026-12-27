@@ -90,15 +90,17 @@ WHERE a.event_type='mdm.settings-command.requested' AND a.subject_id=$1 AND a.da
 	}
 	queued("bound OIDC Owner rename", browserPost(mac, bound), mac, settings.ItemDeviceName)
 
-	// Use the same browser and unchanged targets. A live Admin still has ordinary
-	// mobile Settings authority, but that must not confer Mac rename authority.
+	// Use the same browser and unchanged targets. Admin can rename a Mac,
+	// while ordinary mobile Settings authority alone remains insufficient.
 	oidcExec(t, h, `UPDATE access_assignments SET role='admin' WHERE user_id=$1`, owner)
 	queued("Admin mobile Settings", browserPost(settingsTestEnrolment, settingsTestBody), settingsTestEnrolment, settings.ItemDataRoaming)
-	assertSettingsEffects(t, h, 4)
+	queued("Admin Mac rename", browserPost(mac, bound), mac, settings.ItemDeviceName)
+	assertSettingsEffects(t, h, 5)
+	oidcExec(t, h, `UPDATE access_assignments SET role='operator' WHERE user_id=$1`, owner)
 	for _, tc := range []struct{ label, body string }{{"bound", bound}, {"native", native}} {
 		if code, cause := refusal(browserPost(mac, tc.body)); code != http.StatusForbidden || cause == stepUpRequired {
-			t.Fatalf("%s Admin rename: HTTP %d, want 403 without step-up (step-up=%t)", tc.label, code, cause == stepUpRequired)
+			t.Fatalf("%s Operator rename: HTTP %d, want 403 without step-up (step-up=%t)", tc.label, code, cause == stepUpRequired)
 		}
-		assertSettingsEffects(t, h, 4)
+		assertSettingsEffects(t, h, 5)
 	}
 }

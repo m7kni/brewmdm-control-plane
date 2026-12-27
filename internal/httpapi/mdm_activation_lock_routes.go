@@ -32,7 +32,7 @@ const (
 // bypass-code reveal and the user Activation Lock policy command. A reveal needs
 // device-secrets.reveal (Owner and Admin presets) and the session's
 // shared step-up window; the server lock needs the authority of the
-// mdm.ade.activationLock setting; the policy needs fresh native Owner step-up. Each re-proves its authority inside its own
+// mdm.ade.activationLock setting; the policy needs fresh native Owner or Admin step-up. Each re-proves its authority inside its own
 // transaction, and the reveal response is never cached.
 func MountMDMActivationLockRoutes(router chi.Router, config MDMActivationLockRoutesConfig) error {
 	if router == nil || config.Sessions == nil || config.Service == nil || !validHTTPSOrigin(config.ExpectedOrigin) {
@@ -270,9 +270,9 @@ func addMDMActivationLockOpenAPI(document map[string]any) {
 	}}
 	paths[mdmActivationLockPolicyPath] = map[string]any{"post": map[string]any{
 		"summary":     "Queue whether user-linked Activation Lock is allowed on a supervised device",
-		"description": "Owner only: requires a fresh native Owner session, double-submit CSRF and canonical same-origin JSON. Queues Settings with the MDMOptions item carrying only ActivationLockAllowedWhileSupervised, for a supervised iOS, iPadOS or macOS device channel whose issued rights include AllowSettings. allowedWhileSupervised true is refused with 409 until a bypass code is escrowed. 202 means queued, never executed. Idempotency-Key is actor-scoped; equal replay returns the original receipt, a different request conflicts.",
+		"description": "Requires a fresh native Owner or Admin session, double-submit CSRF and canonical same-origin JSON. Queues Settings with the MDMOptions item carrying only ActivationLockAllowedWhileSupervised, for a supervised iOS, iPadOS or macOS device channel whose issued rights include AllowSettings. allowedWhileSupervised true is refused with 409 until a bypass code is escrowed. 202 means queued, never executed. Idempotency-Key is actor-scoped; equal replay returns the original receipt, a different request conflicts.",
 		"parameters":  []any{enrolment, map[string]any{"name": "Idempotency-Key", "in": "header", "required": true, "schema": mdmIdempotencyKeySchema()}},
 		"requestBody": map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"allowedWhileSupervised"}, "properties": map[string]any{"allowedWhileSupervised": map[string]any{"type": "boolean"}}}}}},
-		"responses":   map[string]any{"202": map[string]any{"description": "Queued receipt (enrolmentId, commandUuid, allowedWhileSupervised, state, requestedAt)"}, "400": map[string]any{"description": "Invalid request or ineligible target"}, "401": map[string]any{"description": "Invalid browser session or CSRF"}, "403": map[string]any{"description": "Fresh native Owner step-up required"}, "409": map[string]any{"description": "Inactive target, no escrowed code for allow, or idempotency conflict"}, "503": map[string]any{"description": "Unavailable"}},
+		"responses":   map[string]any{"202": map[string]any{"description": "Queued receipt (enrolmentId, commandUuid, allowedWhileSupervised, state, requestedAt)"}, "400": map[string]any{"description": "Invalid request or ineligible target"}, "401": map[string]any{"description": "Invalid browser session or CSRF"}, "403": map[string]any{"description": "Fresh native Owner or Admin step-up required"}, "409": map[string]any{"description": "Inactive target, no escrowed code for allow, or idempotency conflict"}, "503": map[string]any{"description": "Unavailable"}},
 	}}
 }

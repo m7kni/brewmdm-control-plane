@@ -32,7 +32,7 @@ func addCustomRoleOpenAPI(document map[string]any) {
 		responses := map[string]any{
 			code:  map[string]any{"description": "Custom-role result", "headers": noStoreOpenAPIHeader(), "content": map[string]any{"application/json": map[string]any{"schema": response}}},
 			"400": map[string]any{"description": "Invalid transport, name or capability set"}, "401": map[string]any{"description": "Invalid session or CSRF proof"},
-			"403": map[string]any{"description": "OIDC Owner session required; writes require recent identity-provider confirmation"}, "503": map[string]any{"description": "Unavailable"},
+			"403": map[string]any{"description": "OIDC Owner or Admin session required; writes require recent identity-provider confirmation"}, "503": map[string]any{"description": "Unavailable"},
 		}
 		op := map[string]any{"description": description, "parameters": parameters, "security": []map[string]any{{"BrowserSessionCookie": []string{}, "BrowserCSRFCookie": []string{}}}, "responses": responses}
 		addOpenAPIErrorSchemas(op, map[string]string{"400": "invalid-request", "401": "unauthorized", "403": "forbidden", "503": "unavailable"})
@@ -51,7 +51,7 @@ func addCustomRoleOpenAPI(document map[string]any) {
 		return op
 	}
 	paths[customRolesPath] = map[string]any{
-		"get":  operation("List live custom roles and grantable capabilities for an OIDC Owner", "200", catalogue, nil, false),
+		"get":  operation("List live custom roles and grantable capabilities for an OIDC Owner or Admin", "200", catalogue, nil, false),
 		"post": operation("Create a custom role after identity-provider confirmation", "201", version, closedOpenAPIObject([]string{"name", "capabilities"}, map[string]any{"name": name, "capabilities": selected}), false),
 	}
 	paths[customRoleRevisePath] = map[string]any{"post": operation("Revise a role at the expected revision; permissions cannot change while the role is in use", "200", version, closedOpenAPIObject([]string{"name", "capabilities", "expectedRevision"}, map[string]any{"name": name, "capabilities": selected, "expectedRevision": revision}), true)}

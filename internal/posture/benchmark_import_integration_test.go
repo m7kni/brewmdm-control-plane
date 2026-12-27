@@ -235,21 +235,24 @@ func TestBenchmarkCataloguePagesTiedImportsAndKeepsLiveState(t *testing.T) {
 	}
 }
 
-// Only an Owner session imports; every read needs fleet.read.
-func TestBenchmarkImportIsOwnerOnlyAndReadsNeedFleetRead(t *testing.T) {
+// Only an administrative session imports; every read needs fleet.read.
+func TestBenchmarkImportIsAdministrativeAndReadsNeedFleetRead(t *testing.T) {
 	t.Parallel()
 	p := posture.StartHarness(t)
 	ctx := t.Context()
 	release := publishedRelease(t)
 	service := benchmarkService(t, p, release)
 	id := release.Revision.ID()
-	for name, session := range map[string]auth.Session{"an operator": p.Operator(), "an admin": p.Browser("admin"), "an owner who never signed in": p.Unsigned("owner")} {
+	for name, session := range map[string]auth.Session{"an operator": p.Operator(), "an unsigned admin": p.Unsigned("admin"), "an owner who never signed in": p.Unsigned("owner")} {
 		if _, err := service.Import(ctx, session, id, "Refused"); !errors.Is(err, posture.ErrForbidden) {
 			t.Errorf("%s imported: %v", name, err)
 		}
 	}
 	if n := p.Count(`SELECT count(*) FROM compliance_check_policies`) + p.Count(`SELECT count(*) FROM compliance_benchmark_imports`); n != 0 {
 		t.Fatalf("a refused import wrote %d rows", n)
+	}
+	if _, err := service.Import(ctx, p.Browser("admin"), id, "Approved"); err != nil {
+		t.Fatalf("Admin import: %v", err)
 	}
 	ended := p.Browser("operator")
 	p.Exec(`UPDATE sessions SET revoked_at = clock_timestamp() WHERE id = $1`, uuid.MustParse(ended.ID))

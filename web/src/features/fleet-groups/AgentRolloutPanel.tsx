@@ -71,7 +71,7 @@ export function AgentRolloutPanel({
   readonly groupId: string
   readonly linuxOnly: boolean
 }) {
-  const { ownerAuthority, hasCapability } = useCapabilities()
+  const { administrativeAuthority, hasCapability } = useCapabilities()
   const canApproveInstaller =
     hasCapability('governance.read') &&
     hasCapability(runtimeSettingWriteCapability(homebrewInstallerSetting))
@@ -152,7 +152,7 @@ export function AgentRolloutPanel({
                 },
               ]}
             />
-            {ownerAuthority ? (
+            {administrativeAuthority ? (
               <Button
                 variant="outline"
                 size="sm"
@@ -161,7 +161,7 @@ export function AgentRolloutPanel({
                 Change automatic agent rollout
               </Button>
             ) : (
-              <p>Only an Owner can change automatic agent rollout.</p>
+              <p>Only an Owner or Admin can change automatic agent rollout.</p>
             )}
             {editing ? (
               <AgentRolloutDialog
@@ -176,7 +176,7 @@ export function AgentRolloutPanel({
             <AgentRolloutDeliveries
               key={groupId}
               groupId={groupId}
-              canRetry={ownerAuthority && rollout.enabled}
+              canRetry={administrativeAuthority && rollout.enabled}
             />
           </>
         )}

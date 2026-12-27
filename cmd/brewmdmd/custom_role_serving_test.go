@@ -76,14 +76,14 @@ func TestServingOIDCCustomRoleLifecycle(t *testing.T) {
 	var gains struct {
 		Releases []struct {
 			Release    string
-			RecordedAt json.RawMessage
+			RecordedAt time.Time
 			Gains      []json.RawMessage
 		}
 	}
 	decode(preview, &gains)
-	if len(gains.Releases) != 2 || gains.Releases[0].Release != "09" || string(gains.Releases[0].RecordedAt) == "null" || gains.Releases[0].Gains == nil || len(gains.Releases[0].Gains) != 0 ||
-		gains.Releases[1].Release != "10" || string(gains.Releases[1].RecordedAt) != "null" || gains.Releases[1].Gains == nil || len(gains.Releases[1].Gains) != 0 {
-		t.Fatal("fresh console did not expose recorded and projected release gains")
+	if len(gains.Releases) != 2 || gains.Releases[0].Release != "09" || gains.Releases[0].RecordedAt.IsZero() || gains.Releases[0].Gains == nil || len(gains.Releases[0].Gains) != 0 ||
+		gains.Releases[1].Release != "10" || gains.Releases[1].RecordedAt.IsZero() || gains.Releases[1].Gains == nil || len(gains.Releases[1].Gains) != 0 {
+		t.Fatal("fresh console did not expose both recorded releases")
 	}
 
 	const path = "/api/v1/access/custom-roles"

@@ -538,8 +538,9 @@ func TestServiceCertificateAuthorityTargetsAndRefusals(t *testing.T) {
 	input := servicecert.Input{Settings: settings(), Challenge: []byte(canary), RecoveryBoundaryAcknowledged: true}
 
 	admin := f.session(t, authz.Admin)
-	if _, err := f.service.Save(f.ctx, admin, "lab-network", input); !errors.Is(err, servicecert.ErrForbidden) {
-		t.Fatalf("admin save = %v", err)
+	operator := f.session(t, authz.Operator)
+	if _, err := f.service.Save(f.ctx, operator, "lab-network", input); !errors.Is(err, servicecert.ErrForbidden) {
+		t.Fatalf("operator save = %v", err)
 	}
 	unacknowledged := input
 	unacknowledged.RecoveryBoundaryAcknowledged = false
@@ -557,11 +558,11 @@ func TestServiceCertificateAuthorityTargetsAndRefusals(t *testing.T) {
 		t.Fatalf("first revision without a challenge = %v", err)
 	}
 	input.Challenge = []byte(canary)
-	if _, err := f.service.Save(f.ctx, f.owner, "lab-network", input); err != nil {
+	if _, err := f.service.Save(f.ctx, admin, "lab-network", input); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.service.Deliver(f.ctx, admin, "lab-network", mac.String(), false); !errors.Is(err, servicecert.ErrForbidden) {
-		t.Fatalf("admin deliver = %v", err)
+	if _, err := f.service.Deliver(f.ctx, operator, "lab-network", mac.String(), false); !errors.Is(err, servicecert.ErrForbidden) {
+		t.Fatalf("operator deliver = %v", err)
 	}
 	if _, err := f.service.Deliver(f.ctx, f.owner, "lab-network", unknown.String(), false); !errors.Is(err, servicecert.ErrTarget) {
 		t.Fatalf("unknown-platform deliver = %v", err)

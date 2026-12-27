@@ -351,7 +351,7 @@ func (x *harness) durableSecretFree(t *testing.T, password string, hash []byte) 
 	}
 }
 
-func TestPolicyOffersAllFourRoleCombinationsToOwnersOnly(t *testing.T) {
+func TestPolicyOffersAllFourRoleCombinationsToAdministrators(t *testing.T) {
 	t.Parallel()
 	x := newHarness(t)
 	owner := x.session(t, "owner")

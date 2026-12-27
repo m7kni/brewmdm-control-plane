@@ -68,10 +68,11 @@ export function ProductivityBuilder({
   // read is also reported to the page so it is not hidden behind the drawer.
   readonly onCatalogueError?: (message: string) => void
 }) {
-  const { ownerAuthority, hasCapability, sessionIdentity } = useCapabilities()
+  const { administrativeAuthority, hasCapability, sessionIdentity } =
+    useCapabilities()
   const canEdit = hasCapability('operations.create')
   // Reopening reads a saved payload, unlike inspecting a schema or a new draft.
-  const canReopen = canEdit && ownerAuthority
+  const canReopen = canEdit && administrativeAuthority
   // A changed browser session unmounts all editor state and in-flight handlers.
   const scope = useMemo(
     () => ({ identity: sessionIdentity, key: crypto.randomUUID() }),
@@ -325,7 +326,7 @@ function Workspace({
           configurations.
         </p>
       ) : !canReopen ? (
-        <p>Only an Owner can reopen saved declarations.</p>
+        <p>Only an Owner or Admin can reopen saved declarations.</p>
       ) : null}
       {[
         'AI controls',

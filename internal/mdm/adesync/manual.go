@@ -46,11 +46,11 @@ func (r *ManualSyncRunner) Run(ctx context.Context, session auth.Session, servic
 	return service.Sync(ctx)
 }
 
-// RequireManualSyncOwner checks the original browser Owner gate or the exact
+// RequireManualSyncOwner checks the browser Owner or Admin session or the exact
 // live structural Owner grant. Use it at admission and before provider exchanges.
 func RequireManualSyncOwner(ctx context.Context, tx pgx.Tx, session auth.Session) error {
 	if session.AgentGrant == nil {
-		return auth.RequireOwnerSession(ctx, tx, session.UserID, session.ID)
+		return auth.RequireAdministrativeSession(ctx, tx, session.UserID, session.ID)
 	}
 	err := auth.RequireAgentGrant(ctx, tx, session, "", true)
 	if errors.Is(err, auth.ErrSessionUnavailable) {

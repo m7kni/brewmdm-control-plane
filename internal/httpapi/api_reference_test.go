@@ -76,7 +76,7 @@ func TestAPIReferenceAgentCredentialPresets(t *testing.T) {
 	document := map[string]any{"paths": paths}
 	addDeviceErasureOpenAPI(document)
 	agent := map[string]any{"POST " + deviceErasurePath: "", "POST " + revoke: ""}
-	for path, want := range map[string]string{deviceErasurePath: "Owner or Admin", revoke: "Owner"} {
+	for path, want := range map[string]string{deviceErasurePath: "Owner or Admin", revoke: "Owner or Admin"} {
 		var page strings.Builder
 		body := apiReferenceMap(apiReferenceMap(paths[path])["post"])
 		renderAPIReferenceOperation(&page, document, agent, apiReferenceOperation{"POST", path, body})

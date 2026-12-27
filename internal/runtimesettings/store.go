@@ -568,27 +568,14 @@ func (s *Store) write(ctx context.Context, session auth.Session, key string, val
 				return err
 			}
 		}
-		if definition == MDMPushSigningEndpoint.Definition() {
-			// Governance mutation alone also admits Admins. Only a confirmed
-			// Owner (or an Owner's agent credential) may change where the
-			// deployment sends its signing bearer.
-			if session.AgentGrant != nil {
-				if err := auth.RequireAgentOwnerGrant(ctx, tx, session, WriteCapability, true); err != nil {
-					if errors.Is(err, auth.ErrSessionUnavailable) {
-						return ErrForbidden
-					}
-					return ErrUnavailable
-				}
-			} else {
-				if err := auth.RequireOwnerSession(ctx, tx, session.UserID, session.ID); err != nil {
-					if errors.Is(err, auth.ErrOwnerSessionForbidden) || errors.Is(err, auth.ErrOwnerSessionUnavailable) {
-						return ErrForbidden
-					}
-					return ErrUnavailable
-				}
-				if err := auth.RequireFreshGeneralSession(ctx, tx, userID, sessionID, now); err != nil {
+		if definition == MDMPushSigningEndpoint.Definition() && session.AgentGrant == nil {
+			// The credential check above already locks the administrative issuer.
+			// People must confirm where the deployment sends its signing bearer.
+			if err := auth.RequireFreshNativeAdministrativeSession(ctx, tx, userID, sessionID, now); err != nil {
+				if errors.Is(err, auth.ErrSessionUnavailable) {
 					return ErrForbidden
 				}
+				return ErrUnavailable
 			}
 		}
 		if err := codeownership.RequireBrowserMutableTx(ctx, tx, SettingResourceClass, SettingResourceID(key)); err != nil {

@@ -575,12 +575,22 @@ func TestApprovalRejectsStaleAndInvalidAuthority(t *testing.T) {
 	}
 	assertClaimStatus(ctx, t, harness, claimID, "approved")
 
+	if _, err := harness.ApplicationPool().Exec(ctx, `UPDATE access_assignments SET role='admin' WHERE user_id=$1`, ownerID); err != nil {
+		t.Fatal(err)
+	}
+	request.ClaimID, _, _ = seedProofVerifiedClaim(ctx, t, harness)
+	request.IdempotencyDigest, request.RequestFingerprint = []byte("admin-approval"), []byte("admin-request")
+	if _, err := runApproval(ctx, harness, request); err != nil {
+		t.Fatalf("Admin approval: %v", err)
+	}
+	assertClaimStatus(ctx, t, harness, request.ClaimID, "approved")
+
 	tests := []struct {
 		name   string
 		mutate string
 	}{
 		{name: "recovery scope", mutate: `UPDATE sessions SET scope = 'recovery', oidc_identity_id = NULL WHERE id = $1`},
-		{name: "wrong role", mutate: `UPDATE access_assignments SET role = 'admin' WHERE user_id = $1`},
+		{name: "wrong role", mutate: `UPDATE access_assignments SET role = 'operator' WHERE user_id = $1`},
 		{name: "idle expired", mutate: `UPDATE sessions SET idle_expires_at = clock_timestamp() - interval '1 second' WHERE id = $1`},
 		{name: "absolute expired", mutate: `UPDATE sessions SET idle_expires_at = clock_timestamp() - interval '2 seconds', absolute_expires_at = clock_timestamp() - interval '1 second' WHERE id = $1`},
 	}

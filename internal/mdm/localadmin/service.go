@@ -119,7 +119,7 @@ func requireOwner(ctx context.Context, tx pgx.Tx, actor, sessionID uuid.UUID) er
 	if err != nil {
 		return err
 	}
-	if err = auth.RequireFreshNativeOwnerSession(ctx, tx, actor, sessionID, now); err != nil {
+	if err = auth.RequireFreshNativeAdministrativeSession(ctx, tx, actor, sessionID, now); err != nil {
 		return ErrForbidden
 	}
 	return nil

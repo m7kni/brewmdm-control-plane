@@ -68,7 +68,7 @@ func (service *Service) AcceptRisk(ctx context.Context, session auth.Session, in
 				return ErrUnavailable
 			}
 			credential = session.AgentGrant.TokenID
-		} else if err := auth.RequireOwnerSession(ctx, tx, session.UserID, session.ID); err != nil {
+		} else if err := auth.RequireAdministrativeSession(ctx, tx, session.UserID, session.ID); err != nil {
 			if errors.Is(err, auth.ErrOwnerSessionForbidden) || errors.Is(err, auth.ErrOwnerSessionUnavailable) {
 				return ErrForbidden
 			}

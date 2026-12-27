@@ -36,7 +36,7 @@ export const provisionalCopy = {
   impactNotUndone:
     'There is no restore. Nothing is sent to the device, so installed profiles and keys may remain on it.',
   freshSession:
-    'This needs the Owner role on a current session. If the server refuses it, sign in again with your organisation account and retry.',
+    'This needs the Owner or Admin role on a current session. If the server refuses it, sign in again with your organisation account and retry.',
 } as const
 
 // The exclusion editor. Only the field label and the hint are new wording;
@@ -125,7 +125,7 @@ export function inactiveRetirementRefusal(
   if (status === 401)
     return `${what} because this browser session is no longer active. Sign in again with your organisation account, then retry.`
   if (status === 403)
-    return `Not authorised. ${what}: this needs the Owner role on a current session. Sign in again with your organisation account, then retry.`
+    return `Not authorised. ${what}: this needs the Owner or Admin role on a current session. Sign in again with your organisation account, then retry.`
   if (status === 409)
     return action === 'save'
       ? 'The settings changed since this page loaded. They have been reloaded; check them and save again.'

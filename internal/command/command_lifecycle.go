@@ -15,7 +15,9 @@ import (
 	"github.com/m7kni/brewmdm-control-plane/internal/audit"
 	"github.com/m7kni/brewmdm-control-plane/internal/auth"
 	"github.com/m7kni/brewmdm-control-plane/internal/authz"
+	"github.com/m7kni/brewmdm-control-plane/internal/devicescope"
 	policyservice "github.com/m7kni/brewmdm-control-plane/internal/policy"
+	"github.com/m7kni/brewmdm-control-plane/internal/secrettarget"
 	"github.com/m7kni/brewmdm-control-plane/internal/store"
 	"github.com/m7kni/brewmdm-control-plane/internal/targetplatform"
 	protocol "github.com/m7kni/brewmdm-protocol/go/protocol"
@@ -75,7 +77,9 @@ func (s *Store) ListCommands(ctx context.Context, session auth.Session, before s
 			return nil, ErrInvalid
 		}
 	}
-	actor := auth.ReadActor(ctx, session.UserID, session.ID)
+	if session.ReadGrant == nil && session.AgentGrant == nil {
+		session = auth.ReadActor(ctx, session.UserID, session.ID)
+	}
 	var values []CommandInvocation
 	var nextCursor string
 	// Erasure can remove both targets and results between queries.
@@ -84,14 +88,24 @@ func (s *Store) ListCommands(ctx context.Context, session auth.Session, before s
 		if e != nil || now.Unix() < 0 {
 			return ErrUnavailable
 		}
-		if e = auth.RequireActorCapabilityRead(ctx, tx, actor, now, authz.CommandsRead); e != nil {
+		actor, e := auth.ResolveActorForSession(ctx, tx, session, now, authz.CommandsRead, auth.LockNone)
+		if e != nil {
 			return ErrForbidden
+		}
+		qualified, e := auth.QualifyForList(ctx, tx, actor, auth.OperationFor("commands.list", authz.CommandsRead))
+		if e != nil {
+			return ErrForbidden
+		}
+		restricted, e := auth.AccessRestricted(ctx, tx, actor, qualified)
+		if e != nil {
+			return ErrUnavailable
 		}
 		// The first page starts beyond every row.
 		cursorAt := pgtype.Timestamptz{InfinityModifier: pgtype.Infinity, Valid: true}
 		if before != "" {
 			// Another actor's invocation is as unknown as a missing one.
-			e = tx.QueryRow(ctx, `SELECT created_at FROM command_invocations WHERE id=$1 AND actor_user_id=$2`, cursorID, user).Scan(&cursorAt)
+			e = tx.QueryRow(ctx, `SELECT created_at FROM command_invocations i WHERE id=$1 AND actor_user_id=$2
+			AND (NOT $3::boolean OR EXISTS (SELECT FROM command_targets t WHERE t.invocation_id=i.id AND public.access_endpoint($2,$4,false,NULL::uuid[],t.endpoint_id)))`, cursorID, user, restricted, qualified).Scan(&cursorAt)
 			if errors.Is(e, pgx.ErrNoRows) {
 				return ErrInvalid
 			}
@@ -100,9 +114,10 @@ func (s *Store) ListCommands(ctx context.Context, session auth.Session, before s
 			}
 		}
 		rows, e := tx.Query(ctx, `SELECT i.id::text,i.subcommand,i.target_snapshot_json,i.request_json,
-			ARRAY(SELECT t.endpoint_id::text FROM command_targets t WHERE t.invocation_id=i.id)
+			ARRAY(SELECT t.endpoint_id::text FROM command_targets t WHERE t.invocation_id=i.id AND (NOT $5::boolean OR public.access_endpoint($1,$6,false,NULL::uuid[],t.endpoint_id)))
 			FROM command_invocations i WHERE i.actor_user_id=$1 AND (i.created_at,i.id)<($2::timestamptz,$3::uuid)
-			ORDER BY i.created_at DESC,i.id DESC LIMIT $4`, user, cursorAt, cursorID, pageItems+1)
+			AND (NOT $5::boolean OR EXISTS (SELECT FROM command_targets t WHERE t.invocation_id=i.id AND public.access_endpoint($1,$6,false,NULL::uuid[],t.endpoint_id)))
+			ORDER BY i.created_at DESC,i.id DESC LIMIT $4`, user, cursorAt, cursorID, pageItems+1, restricted, qualified)
 		if e != nil {
 			return ErrUnavailable
 		}
@@ -145,16 +160,16 @@ func (s *Store) ListCommands(ctx context.Context, session auth.Session, before s
 			nextCursor = values[len(values)-1].ID
 		}
 		// Finish reading invocations before reusing the transaction connection.
-		if err := loadCommandResults(ctx, tx, values); err != nil {
+		if err := loadCommandResults(ctx, tx, values, user, qualified); err != nil {
 			return err
 		}
-		return loadCommandFailures(ctx, tx, values)
+		return loadCommandFailures(ctx, tx, values, user, qualified)
 	})
 	return OwnerCommandListResponse(values, nextCursor), err
 }
 
 // loadCommandResults reads the results of a whole page in one query.
-func loadCommandResults(ctx context.Context, tx pgx.Tx, values []CommandInvocation) error {
+func loadCommandResults(ctx context.Context, tx pgx.Tx, values []CommandInvocation, user uuid.UUID, qualified []uuid.UUID) error {
 	if len(values) == 0 {
 		return nil
 	}
@@ -164,7 +179,7 @@ func loadCommandResults(ctx context.Context, tx pgx.Tx, values []CommandInvocati
 		ids[i] = values[i].ID
 		positions[values[i].ID] = i
 	}
-	rows, err := tx.Query(ctx, `SELECT result.invocation_id::text,result.endpoint_id::text,result.exit_status,result.target_state,result.output_manifest_digest,result.output_truncated,result.completed_at,(SELECT chunk.payload FROM command_output_chunks chunk WHERE chunk.invocation_id=result.invocation_id AND chunk.endpoint_id=result.endpoint_id ORDER BY chunk.ordinal LIMIT 1) FROM command_results result WHERE result.invocation_id=ANY($1::uuid[]) ORDER BY result.invocation_id,result.endpoint_id`, ids)
+	rows, err := tx.Query(ctx, `SELECT result.invocation_id::text,result.endpoint_id::text,result.exit_status,result.target_state,result.output_manifest_digest,result.output_truncated,result.completed_at,(SELECT chunk.payload FROM command_output_chunks chunk WHERE chunk.invocation_id=result.invocation_id AND chunk.endpoint_id=result.endpoint_id ORDER BY chunk.ordinal LIMIT 1) FROM command_results result WHERE result.invocation_id=ANY($1::uuid[]) AND public.access_endpoint($2,$3,false,NULL::uuid[],result.endpoint_id) ORDER BY result.invocation_id,result.endpoint_id`, ids, user, qualified)
 	if err != nil {
 		return ErrUnavailable
 	}
@@ -200,7 +215,7 @@ func loadCommandResults(ctx context.Context, tx pgx.Tx, values []CommandInvocati
 // loadCommandFailures reads the failed targets of a page that have no result.
 // A target that failed with no completed attempt was ended by the server. One
 // whose report retention has since removed is left out.
-func loadCommandFailures(ctx context.Context, tx pgx.Tx, values []CommandInvocation) error {
+func loadCommandFailures(ctx context.Context, tx pgx.Tx, values []CommandInvocation, user uuid.UUID, qualified []uuid.UUID) error {
 	if len(values) == 0 {
 		return nil
 	}
@@ -210,7 +225,7 @@ func loadCommandFailures(ctx context.Context, tx pgx.Tx, values []CommandInvocat
 		ids[i] = values[i].ID
 		positions[values[i].ID] = i
 	}
-	rows, err := tx.Query(ctx, `SELECT target.invocation_id::text,target.endpoint_id::text,target.closed_reason,failure.failure_json,EXISTS(SELECT 1 FROM command_delivery_attempts attempt WHERE attempt.invocation_id=target.invocation_id AND attempt.endpoint_id=target.endpoint_id AND attempt.state='completed') FROM command_targets target LEFT JOIN command_failure_receipts failure ON failure.invocation_id=target.invocation_id AND failure.endpoint_id=target.endpoint_id WHERE target.invocation_id=ANY($1::uuid[]) AND target.state='failed' AND NOT EXISTS(SELECT 1 FROM command_results result WHERE result.invocation_id=target.invocation_id AND result.endpoint_id=target.endpoint_id) ORDER BY target.invocation_id,target.endpoint_id`, ids)
+	rows, err := tx.Query(ctx, `SELECT target.invocation_id::text,target.endpoint_id::text,target.closed_reason,failure.failure_json,EXISTS(SELECT 1 FROM command_delivery_attempts attempt WHERE attempt.invocation_id=target.invocation_id AND attempt.endpoint_id=target.endpoint_id AND attempt.state='completed') FROM command_targets target LEFT JOIN command_failure_receipts failure ON failure.invocation_id=target.invocation_id AND failure.endpoint_id=target.endpoint_id WHERE target.invocation_id=ANY($1::uuid[]) AND public.access_endpoint($2,$3,false,NULL::uuid[],target.endpoint_id) AND target.state='failed' AND NOT EXISTS(SELECT 1 FROM command_results result WHERE result.invocation_id=target.invocation_id AND result.endpoint_id=target.endpoint_id) ORDER BY target.invocation_id,target.endpoint_id`, ids, user, qualified)
 	if err != nil {
 		return ErrUnavailable
 	}
@@ -276,20 +291,34 @@ func sortEndpointIDs(ids []uuid.UUID) {
 }
 
 func (s *Store) CreateCommand(ctx context.Context, session auth.Session, subcommand ReadOnlySubcommand, target *protocol.HomebrewPackageReferenceV1, targets []string) (CommandInvocation, error) {
-	return s.createCommand(ctx, session, subcommand, target, targets, false)
+	return s.createCommand(ctx, nil, session, subcommand, target, targets, false)
 }
 
 // CreateGroupCommand is CreateCommand for a group's members: the Linux ones are
 // left out, and the invocation names them.
 func (s *Store) CreateGroupCommand(ctx context.Context, session auth.Session, subcommand ReadOnlySubcommand, target *protocol.HomebrewPackageReferenceV1, members []string) (CommandInvocation, error) {
-	return s.createCommand(ctx, session, subcommand, target, members, true)
+	return s.createCommand(ctx, nil, session, subcommand, target, members, true)
 }
 
-func (s *Store) createCommand(ctx context.Context, session auth.Session, subcommand ReadOnlySubcommand, target *protocol.HomebrewPackageReferenceV1, targets []string, group bool) (CommandInvocation, error) {
+// SavedCheckOperation requires one complete assignment for each target.
+func SavedCheckOperation() auth.Operation {
+	return auth.OperationFor("vetted-commands.run", authz.VettedCommandsRun, authz.CommandsRun, authz.CommandsRead)
+}
+
+// CreateSavedCommandInTx queues a check in the transaction that locked and
+// authorised its stored targets and will write its receipt.
+func (s *Store) CreateSavedCommandInTx(ctx context.Context, tx pgx.Tx, session auth.Session, subcommand ReadOnlySubcommand, target *protocol.HomebrewPackageReferenceV1, targets []string) (CommandInvocation, error) {
+	if tx == nil {
+		return CommandInvocation{}, ErrInvalid
+	}
+	return s.createCommand(ctx, tx, session, subcommand, target, targets, false)
+}
+
+func (s *Store) createCommand(ctx context.Context, savedTx pgx.Tx, session auth.Session, subcommand ReadOnlySubcommand, target *protocol.HomebrewPackageReferenceV1, targets []string, group bool) (CommandInvocation, error) {
 	if s == nil || s.pool == nil || s.appender == nil || !subcommand.Valid() || len(targets) == 0 {
 		return CommandInvocation{}, ErrInvalid
 	}
-	user, sid, err := auth.OperationIdentity(session)
+	user, _, err := auth.OperationIdentity(session)
 	if err != nil {
 		return CommandInvocation{}, ErrForbidden
 	}
@@ -297,13 +326,28 @@ func (s *Store) createCommand(ctx context.Context, session auth.Session, subcomm
 		return CommandInvocation{}, ErrInvalid
 	}
 	result := CommandInvocation{ID: uuid.NewString(), Subcommand: subcommand, TargetEndpointIDs: append([]string(nil), targets...), Target: target, Results: []CommandResultProjection{}}
-	err = store.WithTx(ctx, s.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+	write := func(tx pgx.Tx) error {
 		now, e := store.DatabaseNow(ctx, tx)
 		if e != nil || now.Unix() < 0 {
 			return ErrUnavailable
 		}
-		if e = requireCommandRun(ctx, tx, session, user, sid, now); e != nil {
+		if savedTx == nil {
+			if e := secrettarget.LockGroupDelivery(ctx, tx); e != nil {
+				return ErrUnavailable
+			}
+		}
+		primary := authz.CommandsRun
+		op := auth.OperationFor("commands.run", authz.CommandsRun, authz.CommandsRead)
+		if savedTx != nil {
+			primary = authz.VettedCommandsRun
+			op = SavedCheckOperation()
+		}
+		actor, e := auth.ResolveActorForSession(ctx, tx, session, now, primary, auth.LockUpdate)
+		if e != nil {
 			return ErrForbidden
+		}
+		if e := requireCommandTargets(ctx, tx, actor, op, targets); e != nil {
+			return e
 		}
 		members := targets
 		if group {
@@ -383,12 +427,20 @@ func (s *Store) createCommand(ctx context.Context, session auth.Session, subcomm
 		if e != nil || s.appender.Append(ctx, tx, entry) != nil {
 			return ErrUnavailable
 		}
-		if session.AgentGrant != nil && requireCommandRun(ctx, tx, session, user, sid, now) != nil {
+		if session.AgentGrant != nil && auth.RequireAgentGrant(ctx, tx, session, primary, true, op.AnyOf[0].All...) != nil {
 			return ErrForbidden
 		}
 		return nil
-	})
-	return result, err
+	}
+	if savedTx != nil {
+		err = write(savedTx)
+	} else {
+		err = store.WithTx(ctx, s.pool, pgx.TxOptions{}, write)
+	}
+	if err != nil {
+		return CommandInvocation{}, err
+	}
+	return result, nil
 }
 
 func endpointStrings(ids []uuid.UUID) []string {
@@ -399,14 +451,34 @@ func endpointStrings(ids []uuid.UUID) []string {
 	return values
 }
 
-func requireCommandRun(ctx context.Context, tx pgx.Tx, session auth.Session, user, sid uuid.UUID, now time.Time) error {
-	if session.AgentGrant == nil {
-		return auth.RequireRoutineSessionCapability(ctx, tx, user, sid, now, authz.CommandsRun)
+func requireCommandTargets(ctx context.Context, tx pgx.Tx, actor auth.Actor, op auth.Operation, targets []string) error {
+	qualified, err := auth.QualifyForList(ctx, tx, actor, op)
+	if err != nil {
+		return ErrForbidden
 	}
-	if session.AgentGrant.Capability == authz.VettedCommandsRun {
-		return auth.RequireAgentGrant(ctx, tx, session, authz.VettedCommandsRun, true, authz.CommandsRun)
+	restricted, err := auth.AccessRestricted(ctx, tx, actor, qualified)
+	if err != nil {
+		return ErrUnavailable
 	}
-	return auth.RequireAgentGrant(ctx, tx, session, authz.CommandsRun, true)
+	if !restricted {
+		return nil
+	}
+	requested := make([]devicescope.Target, 0, len(targets))
+	for _, target := range targets {
+		id, err := canonicalUUID(target)
+		if err != nil {
+			return ErrInvalid
+		}
+		requested = append(requested, devicescope.Target{Kind: devicescope.TargetEndpoint, ID: id})
+	}
+	decision, err := auth.Decide(ctx, tx, actor, op, requested...)
+	if err != nil {
+		return ErrUnavailable
+	}
+	if decision.Result != auth.Permit {
+		return ErrForbidden
+	}
+	return nil
 }
 
 // CreateScheduledReadOnlyCommandInTx materializes the same immutable,
@@ -432,11 +504,18 @@ func (s *Store) PrepareScheduledReadOnlyCommandInTx(ctx context.Context, tx pgx.
 	if err != nil {
 		return nil, ErrForbidden
 	}
-	if err := auth.RequireActiveUserCapability(ctx, tx, user, authz.CommandsRun); err != nil {
+	if err := secrettarget.LockGroupDelivery(ctx, tx); err != nil {
+		return nil, ErrUnavailable
+	}
+	principal, err := auth.ResolveActiveUserPrincipal(ctx, tx, user, auth.LockShare)
+	if err != nil {
 		if errors.Is(err, auth.ErrSessionUnavailable) {
 			return nil, ErrForbidden
 		}
 		return nil, ErrUnavailable
+	}
+	if err := requireCommandTargets(ctx, tx, auth.Actor{Principal: principal}, SavedCheckOperation(), targets); err != nil {
+		return nil, err
 	}
 	ids := make([]uuid.UUID, 0, len(targets))
 	seen := map[uuid.UUID]struct{}{}

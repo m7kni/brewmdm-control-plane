@@ -171,10 +171,42 @@ func TestBrowserSessionRouteReturnsCapabilitiesForEveryRole(t *testing.T) {
 				}
 				canEditTerms = canEditTerms || capability == authz.PolicyActivate
 			}
-			if canEditTerms != (role == authz.Owner) {
+			if canEditTerms != (role == authz.Owner || role == authz.Admin) {
 				t.Fatalf("%s policy terms edit visibility drifted", role)
 			}
 		})
+	}
+}
+
+func TestBrowserSessionAdminAssignmentProjectsFleetAccessWithoutOwnership(t *testing.T) {
+	t.Parallel()
+	grants := fixtureSessionAssignments(authz.Operator)
+	grants[0].Limited = true
+	grants = append(grants, fixtureSessionAssignments(authz.Admin)...)
+	grants[1].ID = uuid.New()
+	idle := time.Now().UTC().Add(time.Hour)
+	view := auth.BrowserSessionView{Authenticated: true, UserID: uuid.NewString(), Role: authz.Operator, Assignments: grants, Scope: auth.GeneralSession, IdleExpiresAt: idle, AbsoluteExpiresAt: idle.Add(time.Hour)}
+	for _, oidcOnly := range []bool{false, true} {
+		router := chi.NewRouter()
+		store := browserSessionStoreStub{get: func(context.Context, []byte, []byte) (auth.BrowserSessionView, error) { return view, nil }}
+		if err := mountBrowserSessionRoutesForTest(router, browserSessionRoutesTestConfig{Store: store, ExpectedOrigin: browserSessionTestOrigin, OIDCOnly: oidcOnly, DeviceGroupScopes: &deviceGroupScopeFake{restricted: true}}); err != nil {
+			t.Fatal(err)
+		}
+		token, csrf := browserSessionTestCredentials()
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, browserSessionGET("/api/v1/session", token, csrf))
+		var got browserSessionResponse
+		if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &got) != nil || got.OwnerAuthority || got.DeviceGroupScoped || len(got.Assignments) != 2 || !got.Assignments[0].Limited || got.Assignments[1].Limited {
+			t.Fatalf("oidc=%t mixed Admin session: %d %s", oidcOnly, response.Code, response.Body)
+		}
+		for _, capability := range []authz.Capability{"policy.activate", "device.approve", "device.revoke", "endpoint-secrets.manage", "mdm.ade.manage", "vetted-commands.manage", "notifications.manage", "brewfiles.manage", "identity.manage", "remediation.manage", "audit.export", "sbom.export", "sbom.verifier-metadata.export"} {
+			if !slices.Contains(got.Capabilities, capability) || !slices.Contains(got.Assignments[1].Capabilities, capability) || slices.Contains(got.Assignments[0].Capabilities, capability) {
+				t.Errorf("oidc=%t: %s not confined to the Admin assignment", oidcOnly, capability)
+			}
+		}
+		if slices.Contains(got.Capabilities, authz.ApproveDeviceEnrollment) {
+			t.Fatal("server enrolment approval leaked into the browser capability list")
+		}
 	}
 }
 

@@ -95,7 +95,7 @@ export function NoConfigurationPermission() {
       <p>
         You can&apos;t view MDM configuration. It needs the{' '}
         <span className="font-mono">{configurationReadCapability}</span>{' '}
-        capability. Ask an Owner to grant it on the Access page.
+        capability. Ask an Owner or Admin to grant it on the Access page.
       </p>
       <div>
         <Button variant="secondary" href="/">

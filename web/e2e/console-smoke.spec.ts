@@ -2255,6 +2255,144 @@ test('Apps catalogue opens both authoring actions in the initial 1440 × 900 vie
   )
 })
 
+for (const role of ['owner', 'admin'] as const) {
+  test(`${role} saves, schedules and runs a Homebrew check from Library`, async ({
+    page,
+  }) => {
+    await installConsole(page, { signedInOwner: true })
+    const capabilities = roleCapabilities[role]
+    const check = {
+      id: '11111111-1111-4111-8111-111111111111',
+      name: 'Workstation diagnosis',
+      description: '',
+      subcommand: 'doctor',
+      target: null,
+      createdAt: '2026-11-27T09:00:00Z',
+      groups: [] as { groupId: string; revision: number }[],
+      runs: [] as unknown[],
+      scheduleIds: [] as string[],
+    }
+    const schedule = '22222222-2222-4222-8222-222222222222'
+    const group = {
+      id: '66666666-6666-4666-8666-666666666666',
+      name: 'Pilot devices',
+      description: null,
+      kind: 'static',
+      ownership: null,
+      currentRevision: 3,
+      memberCount: 1,
+      endpointCount: 1,
+      createdAt: activationAt,
+      updatedAt: activationAt,
+    }
+    await page.route(
+      (url) => url.pathname === '/api/v1/device-groups',
+      (route) => route.fulfill({ json: { items: [group], nextCursor: null } }),
+    )
+    const session = {
+      ...owner,
+      role,
+      displayName: role,
+      ownerAuthority: role === 'owner',
+      capabilities,
+      assignments: [
+        {
+          id: '44444444-4444-4444-8444-444444444444',
+          role,
+          limited: false,
+          capabilities,
+        },
+      ],
+    }
+    await page.route('**/api/v1/session', (route) =>
+      route.fulfill({ headers: { 'Set-Cookie': csrfCookie }, json: session }),
+    )
+    let saved = false
+    const base = '/api/v1/vetted-commands'
+    await page.route(
+      (url) => url.pathname === base || url.pathname.startsWith(`${base}/`),
+      (route) => {
+        const request = route.request()
+        const path = new URL(request.url()).pathname
+        if (request.method() === 'GET' && path === base)
+          return route.fulfill({ json: { items: saved ? [check] : [] } })
+        expect(request.headers()['x-csrf-token']).toBe(csrf)
+        if (path === `${base}/${check.id}/groups`) {
+          expect(request.method()).toBe('PUT')
+          expect(request.postDataJSON()).toEqual({ groupIds: [group.id] })
+          check.groups = [{ groupId: group.id, revision: 3 }]
+          return route.fulfill({ json: { groups: check.groups } })
+        }
+        expect(request.method()).toBe('POST')
+        if (path === base) {
+          expect(request.postDataJSON()).toEqual({
+            name: check.name,
+            description: '',
+            subcommand: 'doctor',
+            target: null,
+            targetEndpointIds: [device.id],
+          })
+          saved = true
+          return route.fulfill({ status: 201, json: check })
+        }
+        expect(request.postDataJSON()).toEqual({})
+        if (path === `${base}/${check.id}/schedules/${schedule}`) {
+          check.scheduleIds = [schedule]
+          return route.fulfill({ status: 204 })
+        }
+        expect(path).toBe(`${base}/${check.id}/runs`)
+        const run = {
+          id: '55555555-5555-4555-8555-555555555555',
+          checkId: check.id,
+          actorUserId: session.userId,
+          trigger: 'on_demand',
+          scheduleId: null,
+          createdAt: check.createdAt,
+          results: [
+            {
+              endpointId: device.id,
+              outcome: 'passed',
+              exitStatus: 0,
+              change: 'no_previous_result',
+            },
+          ],
+        }
+        check.runs = [run]
+        return route.fulfill({ status: 201, json: run })
+      },
+    )
+    await page.goto('/')
+    await openConsoleTab(page, 'Library', 'Commands')
+    await expect(page).toHaveURL(/\/library\/commands$/u)
+    await page.getByRole('button', { name: 'Save a vetted command' }).click()
+    const create = page.getByRole('dialog', { name: 'Save a vetted command' })
+    await create.getByLabel('Name', { exact: true }).fill(check.name)
+    const devices = create.getByRole('group', { name: 'Target devices' })
+    await devices.getByText('Paste identifiers').click()
+    await devices.getByRole('textbox').fill(device.id)
+    await devices.getByRole('button', { name: 'Validate and add' }).click()
+    await create.getByRole('button', { name: 'Save check' }).click()
+    await page.getByRole('button', { name: check.name, exact: true }).click()
+    const detail = page.getByRole('dialog', { name: check.name })
+    await detail.getByRole('checkbox', { name: group.name }).check()
+    await detail.getByRole('button', { name: 'Save assignment' }).click()
+    await expect(detail).toContainText('revision 3')
+    await detail.getByLabel('Existing schedule ID').fill(schedule)
+    await detail.getByRole('button', { name: 'Associate schedule' }).click()
+    await expect(
+      detail.getByRole('button', { name: 'Copy schedule ID' }),
+    ).toBeVisible()
+    await detail.getByRole('button', { name: 'Run now' }).click()
+    await page
+      .getByRole('dialog', { name: 'Run vetted command' })
+      .getByRole('button', { name: 'Run now' })
+      .click()
+    await expect(
+      detail.getByRole('row').filter({ hasText: 'Outcome: passed' }),
+    ).toContainText('no previous result')
+  })
+}
+
 test('Homebrew commands keeps large runs compact and preserves their results', async ({
   page,
 }) => {

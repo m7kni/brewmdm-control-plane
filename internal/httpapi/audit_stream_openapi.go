@@ -40,7 +40,7 @@ func addAuditStreamOpenAPI(paths map[string]any, security, csrf, readHeaders []m
 	notFound := map[string]any{"description": "No destination is configured"}
 	proof := "step-up-required: the session must be freshly proved with the native Owner passkey before a secret is sealed"
 	if oidcOnly {
-		proof = "step-up-required: the signed-in Owner must recently confirm with the identity provider before the destination can be saved"
+		proof = "step-up-required: the signed-in Owner or Admin must recently confirm with the identity provider before the destination can be saved"
 	}
 	paths[auditStreamPath] = map[string]any{
 		"get": map[string]any{"summary": "Read the continuous audit log destination and its delivery status", "security": security, "parameters": readHeaders,

@@ -34,27 +34,33 @@ func ApplyReleaseGains(ctx context.Context, pool *pgxpool.Pool) error {
 			return err
 		}
 		// Use a new statement snapshot after any competing upgrader commits.
-		var latest string
-		if err := tx.QueryRow(ctx, `SELECT coalesce(max(release COLLATE "C"),'') FROM access_release_gains`).Scan(&latest); err != nil {
+		var applied []string
+		if err := tx.QueryRow(ctx, `SELECT ARRAY(SELECT release FROM access_release_gains ORDER BY release COLLATE "C")`).Scan(&applied); err != nil {
 			return err
 		}
-		switch latest {
-		case "":
-			return applyMultipleRoles(ctx, tx)
-		case "09":
+		// Accept only complete prefixes. Never infer a missing 09 from a 10 marker.
+		switch {
+		case len(applied) == 0:
+			if err := applyMultipleRoles(ctx, tx); err != nil {
+				return err
+			}
+		case slices.Equal(applied, []string{"09"}):
+			// Keep the assignments and gains committed by the preceding release.
+		case slices.Equal(applied, []string{"09", "10"}):
 			return nil
 		default:
 			return ErrNewerAccessRelease
 		}
+		return applyAdminAccess(ctx, tx)
 	})
 }
 
-// ReleaseGainsView contains the additions visible to an Owner.
+// ReleaseGainsView contains the additions visible to Owners and Admins.
 type ReleaseGainsView struct {
 	Releases []ReleaseGain `json:"releases"`
 }
 
-// ReleaseGain has a nil recorded time for a projection, not a committed upgrade.
+// ReleaseGain records one committed upgrade.
 type ReleaseGain struct {
 	Release    string     `json:"release"`
 	RecordedAt *time.Time `json:"recordedAt"`
@@ -65,45 +71,56 @@ type ReleaseGain struct {
 type UserGain struct {
 	UserID      string       `json:"userId"`
 	Assignments []Assignment `json:"assignments"`
-	// In the Admin projection, assignments identify the existing grants
-	// that will expand, not new roles. Never disclose token identifiers.
+	// For Admins, assignments identify the grants that expanded, not new roles.
+	// Never disclose token identifiers.
 	AddedCapabilities    []authz.Capability `json:"addedCapabilities,omitempty"`
 	AgentCredentialCount *int               `json:"agentCredentialCount,omitempty"`
 }
 
-// ReleaseGains reads recorded and projected gains from the same snapshot as
-// the live Owner check. It never creates assignments or records a transition.
+// ReleaseGains reads both recorded upgrades in the same snapshot as the
+// live administrative check. Later changes to assignments never rewrite gains.
 func (service *Service) ReleaseGains(ctx context.Context, session auth.Session) (ReleaseGainsView, error) {
 	if service == nil || service.pool == nil || ctx == nil {
 		return ReleaseGainsView{}, ErrUnavailable
 	}
 	actorID, sessionID, agent, ok := validateSessionActor(session)
-	if _, delegated := auth.AdmittedAgent(ctx); !ok || delegated && !agent {
+	if admitted, delegated := auth.AdmittedAgent(ctx); !ok || delegated && (!agent || admitted.UserID != session.UserID || *admitted.AgentGrant != *session.AgentGrant) {
 		return ReleaseGainsView{}, ErrForbidden
 	}
-	actual, projected := ReleaseGain{Release: "09"}, ReleaseGain{Release: "10"}
+	releases := []ReleaseGain{{Release: "09"}, {Release: "10"}}
 	err := store.WithTx(ctx, service.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-		var err error
 		if agent {
-			err = auth.RequireAgentOwnerGrant(ctx, tx, session, "", false)
+			if err := auth.RequireAgentGrant(ctx, tx, session, "", false); err != nil {
+				return err
+			}
 		} else {
 			now, clockErr := store.DatabaseNow(ctx, tx)
 			if clockErr != nil {
 				return clockErr
 			}
-			err = auth.RequireOIDCOwnerSessionRead(ctx, tx, actorID, sessionID, now)
+			principal, resolveErr := auth.ResolveSessionPrincipal(ctx, tx, actorID, sessionID, now, auth.LockNone)
+			if resolveErr != nil {
+				return resolveErr
+			}
+			decision, decideErr := auth.Decide(ctx, tx, auth.Actor{Principal: principal}, auth.Operation{
+				Key: "access.release-gains", AnyOf: []auth.Requirement{{Presets: authz.AdministrativePresets()}},
+			})
+			if decideErr != nil {
+				return decideErr
+			}
+			if decision.Result != auth.Permit {
+				return auth.ErrSessionUnavailable
+			}
 		}
-		if err != nil {
-			return err
+		for i := range releases {
+			var applied time.Time
+			if err := tx.QueryRow(ctx, `SELECT gains, applied_at FROM access_release_gains WHERE release=$1`, releases[i].Release).Scan(&releases[i].Gains, &applied); err != nil {
+				return err
+			}
+			recorded := applied.UTC()
+			releases[i].RecordedAt = &recorded
 		}
-		var applied time.Time
-		if err := tx.QueryRow(ctx, `SELECT gains, applied_at FROM access_release_gains WHERE release=$1`, actual.Release).Scan(&actual.Gains, &applied); err != nil {
-			return err
-		}
-		recorded := applied.UTC()
-		actual.RecordedAt = &recorded
-		projected.Gains, err = projectAdminAccess(ctx, tx)
-		return err
+		return nil
 	})
 	if errors.Is(err, auth.ErrSessionUnavailable) {
 		return ReleaseGainsView{}, ErrForbidden
@@ -111,7 +128,7 @@ func (service *Service) ReleaseGains(ctx context.Context, session auth.Session) 
 	if err != nil {
 		return ReleaseGainsView{}, ErrUnavailable
 	}
-	return ReleaseGainsView{Releases: []ReleaseGain{actual, projected}}, nil
+	return ReleaseGainsView{Releases: releases}, nil
 }
 
 func applyMultipleRoles(ctx context.Context, tx pgx.Tx) error {
@@ -144,18 +161,22 @@ func applyMultipleRoles(ctx context.Context, tx pgx.Tx) error {
 			facts[i].AddedRoles = append(facts[i].AddedRoles, cmp.Or(assignment.CustomRoleID, string(assignment.Role)))
 		}
 	}
+	return recordRelease(ctx, tx, "09", gains, facts)
+}
+
+func recordRelease(ctx context.Context, tx pgx.Tx, release string, gains []UserGain, facts []audit.AccessReleaseGain) error {
 	at, err := store.DatabaseNow(ctx, tx)
 	if err != nil {
 		return err
 	}
-	entry, err := audit.NewAccessReleaseGains("09", facts, at)
+	entry, err := audit.NewAccessReleaseGains(release, facts, at)
 	if err != nil {
 		return err
 	}
 	if err := audit.NewPostgresAppender().Append(ctx, tx, entry); err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO access_release_gains(release,gains,applied_at) VALUES ('09',$1,$2)`, gains, at)
+	_, err = tx.Exec(ctx, `INSERT INTO access_release_gains(release,gains,applied_at) VALUES ($1,$2,$3)`, release, gains, at)
 	return err
 }
 
@@ -198,22 +219,36 @@ func directoryAdditions(ctx context.Context, tx pgx.Tx, winners map[uuid.UUID]st
 	return gains, rows.Err()
 }
 
-func projectAdminAccess(ctx context.Context, tx pgx.Tx) ([]UserGain, error) {
+func applyAdminAccess(ctx context.Context, tx pgx.Tx) error {
+	gains, err := adminAdditions(ctx, tx)
+	if err != nil {
+		return err
+	}
+	facts := make([]audit.AccessReleaseGain, len(gains))
+	for i, gain := range gains {
+		facts[i].UserID = uuid.MustParse(gain.UserID)
+		for _, capability := range gain.AddedCapabilities {
+			facts[i].AddedCapabilities = append(facts[i].AddedCapabilities, string(capability))
+		}
+	}
+	return recordRelease(ctx, tx, "10", gains, facts)
+}
+
+func adminAdditions(ctx context.Context, tx pgx.Tx) ([]UserGain, error) {
 	// Owners already have these rights. Only full, unexpired agent grants
 	// follow the issuer's expansion. Fixed-scope tokens do not.
 	rows, err := tx.Query(ctx, `SELECT a.user_id::text,a.id::text,a.role_source,a.role,
 		(SELECT count(*) FROM api_tokens t JOIN api_token_scopes s ON s.token_id=t.id
-		 WHERE t.created_by_user_id=a.user_id AND t.revoked_at IS NULL AND t.expires_at>now() AND s.scope=$3)
+		 WHERE t.created_by_user_id=a.user_id AND t.revoked_at IS NULL AND t.expires_at>statement_timestamp() AND s.scope=$3)
 		FROM access_assignments a JOIN users u ON u.id=a.user_id
 		WHERE u.state='active' AND u.removed_at IS NULL AND a.role=ANY($1::text[])
 		AND NOT EXISTS (SELECT FROM access_assignments own WHERE own.user_id=a.user_id AND own.role=ANY($2::text[]))
-		ORDER BY a.user_id`, authz.AdministrativePresets(), authz.StructuralOwnerPresets(), apitoken.AgentOperations)
+		ORDER BY a.user_id,a.id`, authz.AdministrativePresets(), authz.StructuralOwnerPresets(), apitoken.AgentOperations)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	added := append(authz.OwnerReserved().Values(), authz.ApproveDeviceEnrollment)
-	slices.Sort(added)
+	added := authz.AdminCapabilityGains().Values()
 	gains := []UserGain{}
 	for rows.Next() {
 		var gain UserGain
@@ -222,9 +257,12 @@ func projectAdminAccess(ctx context.Context, tx pgx.Tx) ([]UserGain, error) {
 			return nil, err
 		}
 		a.Scope.Kind = "fleet"
-		gain.Assignments = []Assignment{a}
-		gain.AddedCapabilities = added
-		gains = append(gains, gain)
+		if len(gains) == 0 || gains[len(gains)-1].UserID != gain.UserID {
+			gain.AddedCapabilities = added
+			gains = append(gains, gain)
+		}
+		person := &gains[len(gains)-1]
+		person.Assignments = append(person.Assignments, a)
 	}
 	return gains, rows.Err()
 }

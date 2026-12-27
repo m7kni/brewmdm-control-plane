@@ -59,7 +59,7 @@ WHERE target.enrolment_id = $1
 // without device-secrets.reveal, and for an enrolment that is not the
 // channel's one current Mac device enrolment.
 func enrolmentFileVaultReveal(ctx context.Context, tx pgx.Tx, session auth.Session, id uuid.UUID, runtime EnrolmentRuntime) (*EnrolmentFileVaultReveal, error) {
-	if !runtime.FileVaultReveal || session.AgentGrant != nil || session.Scope != auth.GeneralSession {
+	if !runtime.FileVaultReveal || session.ReadGrant != nil || session.AgentGrant != nil || session.Scope != auth.GeneralSession {
 		return nil, nil
 	}
 	user, userErr := canonicalid.Read(session.UserID)
@@ -100,7 +100,7 @@ func enrolmentFileVaultReveal(ctx context.Context, tx pgx.Tx, session auth.Sessi
 	locator := &EnrolmentFileVaultReveal{DeviceChannelID: channel}
 	var ownerAssignment uuid.UUID
 	for _, assignment := range principal.Assignments {
-		if assignment.ID != uuid.Nil && authz.IsStructuralOwner(assignment.Role) && assignment.Capabilities.Has(authz.DeviceSecretsReveal) {
+		if assignment.ID != uuid.Nil && authz.CanIssueAgentGrant(assignment.Role) && assignment.Capabilities.Has(authz.DeviceSecretsReveal) {
 			ownerAssignment = assignment.ID
 			break
 		}

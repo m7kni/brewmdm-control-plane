@@ -127,13 +127,15 @@ func TestPolicyTermsAcceptUpgradeSafety(t *testing.T) {
 	publish(4, "mixed-terms", rule(`0`)+`,"allowedTaps":[]`, http.StatusBadRequest)
 	publish(1, "null", rule(`null`), http.StatusOK) // replay after step-up, no second publication
 	exec(`UPDATE access_assignments SET role='admin' WHERE user_id=$1`, f.owner.UserID)
+	exec(`UPDATE sessions SET fresh_at=clock_timestamp()-interval '30 minutes' WHERE id=$1`, f.owner.ID)
 	refusal = publish(4, "admin", rule(`0`), http.StatusForbidden)
-	if strings.Contains(refusal.Body.String(), "step-up-required") {
-		t.Fatalf("an Admin was offered Owner step-up: %s", refusal.Body.String())
+	if !strings.Contains(refusal.Body.String(), "step-up-required") {
+		t.Fatalf("an Admin was not offered step-up: %s", refusal.Body.String())
 	}
+	exec(`UPDATE sessions SET fresh_at=clock_timestamp() WHERE id=$1`, f.owner.ID)
 	read := call(http.MethodGet, "/api/v1/policy", "", "")
-	if read.Code != http.StatusOK || strings.Contains(read.Body.String(), "upgradeSafety") {
-		t.Fatalf("ordinary policy read exposed the upgrade editor's settings: %d %s", read.Code, read.Body.String())
+	if read.Code != http.StatusOK || !strings.Contains(read.Body.String(), "upgradeSafety") {
+		t.Fatalf("Admin policy read omitted the upgrade editor's settings: %d %s", read.Code, read.Body.String())
 	}
 	if want := `"tapTrustTerms":[{"identity":"example/tools","remote":"https://git.example/example/tools.git"}]`; !strings.Contains(read.Body.String(), want) {
 		t.Fatalf("policy read did not return the explicit tap remote: %s", read.Body.String())
@@ -171,7 +173,16 @@ func TestPolicyTermsAcceptUpgradeSafety(t *testing.T) {
 	if err := f.h.ApplicationPool().QueryRow(f.ctx, `SELECT current_baseline_revision,(SELECT count(*) FROM operations),(SELECT count(*) FROM policy_upgrade_requirements) FROM policy_state`).Scan(&revision, &operations, &anchors); err != nil || revision != 4 || operations != 0 || anchors != 0 {
 		t.Fatalf("authoring produced revision=%d operations=%d anchors=%d err=%v", revision, operations, anchors, err)
 	}
-	exec(`UPDATE access_assignments SET role='owner' WHERE user_id=$1`, f.owner.UserID)
+	exec(`UPDATE access_assignments SET role='operator' WHERE user_id=$1`, f.owner.UserID)
+	refusal = publish(4, "operator", rule(`0`), http.StatusForbidden)
+	if strings.Contains(refusal.Body.String(), "step-up-required") {
+		t.Fatalf("an Operator was offered step-up: %s", refusal.Body.String())
+	}
+	if read := call(http.MethodGet, "/api/v1/policy", "", ""); read.Code != http.StatusOK || strings.Contains(read.Body.String(), "upgradeSafety") {
+		t.Fatalf("ordinary policy read exposed the editor settings: %d %s", read.Code, read.Body.String())
+	}
+	// A freshly confirmed Admin can publish the next revision.
+	exec(`UPDATE access_assignments SET role='admin' WHERE user_id=$1`, f.owner.UserID)
 	if response := call(http.MethodPost, path, "clear-policy-tap-terms", terms(4, `[]`)); response.Code != http.StatusOK {
 		t.Fatalf("clear policy remotes: %d %s", response.Code, response.Body.String())
 	}

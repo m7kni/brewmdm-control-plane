@@ -26,7 +26,7 @@ const builder = {
 }
 
 test(
-  'Declarations offers new authoring by capability while reopening stays Owner-only',
+  'Declarations offers new authoring by capability while reopening requires Owner or Admin',
   { timeout: 60_000 },
   async () => {
     const server = await createServer({
@@ -153,6 +153,12 @@ test(
       await expect(identifier).toBeDisabled()
       await expect(save).toBeDisabled()
       await expect(reopen).toHaveCount(0)
+
+      role = 'admin'
+      capabilities = presetCapabilities.admin
+      await page.reload()
+      await openBuilder()
+      await expect(reopen).toBeVisible()
 
       role = 'owner'
       ownerAuthority = true

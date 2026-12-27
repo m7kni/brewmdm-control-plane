@@ -107,9 +107,9 @@ Continue with the [offline check, startup and first Owner sign-in](guide/self-ho
 
 ### Directory users and console roles
 
-An unknown identity cannot sign in by default. An Owner can assign a person
-explicitly, or allow just-in-time admission as Auditor after confirming the
-provider already restricts application assignment. A person the directory
+An unknown identity cannot sign in by default. An Owner or Admin can assign a
+person explicitly or allow just-in-time admission as Auditor after confirming
+the provider already restricts application assignment. A person the directory
 (SCIM) provisions without a mapped group has no role and cannot open a console
 session. See [console identity and access](guide/identity/console-access.md#scim-provisions-people-and-groups)
 for how group mappings determine their assignments and device scopes.
@@ -316,14 +316,14 @@ supported claim queue and decision requests. Do not recreate the agent's
 signed enrolment requests by hand.
 
 If a device must no longer be trusted, use
-`POST /api/v1/devices/{deviceId}/revoke` through the Owner surface. Revocation
+`POST /api/v1/devices/{deviceId}/revoke` as an Owner or Admin. Revocation
 invalidates its authority and is not reversible. Returning that Mac requires
 a new enrolment rather than direct edits to device, key, session, or policy
 rows.
 
 ## 4. Author and activate Homebrew policy
 
-The mounted Owner policy interface is:
+Owners and Admins use these policy operations:
 
 - `GET /api/v1/policy`
 - `POST /api/v1/policy/activate`
@@ -334,7 +334,7 @@ identities. It uses an expected current revision and an idempotency key. Read
 the current policy immediately before authoring, and use the live OpenAPI
 schema rather than copying an old request example.
 
-Activation re-establishes the required Owner authority inside the service; a
+Activation rechecks the required Owner or Admin authority inside the service; a
 stale or insufficient session is refused. A development-auth session exists
 only for an isolated development run and does not relax policy authority or
 make the configuration production-safe.

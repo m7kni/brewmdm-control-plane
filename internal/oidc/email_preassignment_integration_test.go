@@ -47,8 +47,19 @@ func TestEmailPreassignmentBindsOnlyVerifiedCurrentIssuerAndCannotReplay(t *test
 	}
 	adminRequest := request
 	adminRequest.Role = authz.Admin
-	if _, err := lifecycle.Preassign(h.ctx, admin.session, adminRequest); !errors.Is(err, access.ErrForbidden) {
-		t.Fatalf("Admin preassigning Admin = %v, want forbidden", err)
+	if _, err := lifecycle.Preassign(h.ctx, admin.session, adminRequest); !errors.Is(err, access.ErrConflict) {
+		t.Fatalf("Admin changing pending Operator preassignment to Admin = %v, want conflict", err)
+	}
+	newAdminRequest := adminRequest
+	newAdminRequest.Email = "pending.admin@fixture.example.test"
+	if peer, err := lifecycle.Preassign(h.ctx, admin.session, newAdminRequest); err != nil || !peer.Created || peer.Role != authz.Admin {
+		t.Fatalf("Admin preassigning peer Admin = %+v, %v", peer, err)
+	}
+	ownerRequest := newAdminRequest
+	ownerRequest.Email = "pending.owner@fixture.example.test"
+	ownerRequest.Role = authz.Owner
+	if _, err := lifecycle.Preassign(h.ctx, admin.session, ownerRequest); !errors.Is(err, access.ErrInvalidInput) {
+		t.Fatalf("Admin preassigning Owner = %v, want invalid input", err)
 	}
 	for _, actor := range []ownerSession{h.seedSession("operator", true), h.seedSession("admin", false), h.seedSession("owner", false)} {
 		if _, err := lifecycle.Preassign(h.ctx, actor.session, request); !errors.Is(err, access.ErrForbidden) {

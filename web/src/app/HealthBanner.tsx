@@ -667,7 +667,7 @@ function usePlatformHealthConditions(): PlatformHealthValue {
           health.reads[source] === 'failed' ||
           health.reads[source] === 'denied',
       ),
-    // device.approve is reserved to the immutable Owner preset, which is the
+    // device.approve is reserved to Owners and Admins, matching the
     // authority the server's push custody routes require.
     canReviewPush: hasCapability('device.approve'),
   }

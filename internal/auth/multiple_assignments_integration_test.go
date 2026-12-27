@@ -84,6 +84,60 @@ func TestDirectoryAssignmentsAtSessionRefreshAndHandoff(t *testing.T) {
 	}
 }
 
+func TestDirectoryAdminSessionAndDeliveryUseTheAdministrativeAssignment(t *testing.T) {
+	t.Parallel()
+	ctx := t.Context()
+	h := startOIDCAuthority(t)
+	store := NewStore(h.ApplicationPool())
+	owner := h.actor(authz.Owner)
+	_, endpoint := scopeFixtureGroup(ctx, t, h.Harness, owner.user)
+	person := h.actor(authz.Operator)
+	adminID := uuid.New()
+	h.admin(`UPDATE access_assignments SET limited=true,role_source='scim' WHERE user_id=$1`, person.user)
+	h.admin(`INSERT INTO access_assignments(id,user_id,role,limited,role_source) VALUES($1,$2,'admin',false,'scim')`, adminID, person.user)
+	credentials := person.minted.Credentials
+	session, view, err := store.RefreshBrowserSession(ctx, credentials.SessionToken, credentials.CSRFToken)
+	if err != nil || view.Role != authz.Admin || len(view.Assignments) != 2 || !view.CustomCapabilities.Has(authz.PolicyActivate) {
+		t.Fatalf("Admin refresh: %+v, %v", view, err)
+	}
+	gains := []authz.Capability{
+		authz.DeviceApprove, authz.DeviceRevoke, authz.PolicyActivate, authz.EndpointSecretsManage, authz.ManageADECredential,
+		authz.VettedCommandsManage, authz.NotificationsManage, authz.BrewfilesManage, authz.IdentityManage, authz.RemediationManage,
+		authz.AuditExport, authz.SBOMExport, authz.SBOMVerifierMetadata,
+	}
+	check := func(active bool) {
+		t.Helper()
+		tx, err := h.ApplicationPool().Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		if err := RequireAdministrativeSession(ctx, tx, session.UserID, session.ID); active && err != nil || !active && !errors.Is(err, ErrOwnerSessionForbidden) {
+			t.Fatalf("administrative session active=%t: %v", active, err)
+		}
+		if err := RequireActorAdministrative(ctx, tx, session, time.Now(), StepUp); active && err != nil || !active && !errors.Is(err, ErrSessionUnavailable) {
+			t.Fatalf("administrative actor active=%t: %v", active, err)
+		}
+		if err := RequireActorOwner(ctx, tx, session, time.Now(), StepUp); !errors.Is(err, ErrSessionUnavailable) {
+			t.Fatalf("structural Owner authority: %v", err)
+		}
+		if err := RequireFleetAdministrativeCapability(ctx, tx, person.user, person.session, time.Now(), true, gains...); active && err != nil || !active && !errors.Is(err, ErrSessionUnavailable) {
+			t.Fatalf("fleet gains active=%t: %v", active, err)
+		}
+		if _, err := RequireRoutineEnrollmentSessionCapability(ctx, tx, person.user, person.session, authz.ApproveDeviceEnrollment); active && err != nil || !active && !errors.Is(err, ErrSessionUnavailable) {
+			t.Fatalf("enrolment approval active=%t: %v", active, err)
+		}
+		pending := Pending{UserID: person.user, RequestID: uuid.New(), Target: devicescope.Target{Kind: devicescope.TargetEndpoint, ID: endpoint}, Operation: OperationFor("device.revoke", authz.DeviceRevoke)}
+		result, err := CheckDelivery(ctx, tx, pending, time.Now().Add(time.Second))
+		if err != nil || active && (result.Result != Allow || result.Evidence.Assignment.UUID != adminID) || !active && result.Result != Close {
+			t.Fatalf("handoff active=%t: %+v, %v", active, result, err)
+		}
+	}
+	check(true)
+	h.admin(`DELETE FROM access_assignments WHERE id=$1`, adminID)
+	check(false)
+}
+
 func TestDeliveryRequiresOneCompleteAssignment(t *testing.T) {
 	custom := func(right authz.Capability) DeliveryAssignment {
 		return DeliveryAssignment{Assignment: uuid.New(), Role: authz.Custom, Custom: uuid.New(), Revision: 1, Grants: []string{string(right)}}
@@ -97,7 +151,7 @@ func TestDeliveryRequiresOneCompleteAssignment(t *testing.T) {
 		t.Fatal("custom role admitted an agent")
 	}
 	d.Assignments = append(d.Assignments, DeliveryAssignment{Assignment: uuid.New(), Role: authz.Admin})
-	if !d.Has(authz.FleetRead) || d.IsOwner() {
+	if !d.HasFleetWide(authz.FleetRead, authz.PolicyActivate, authz.IdentityManage) || d.IsOwner() {
 		t.Fatal("agent did not retain only Admin rights")
 	}
 }

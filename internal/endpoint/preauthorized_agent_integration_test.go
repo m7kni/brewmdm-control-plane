@@ -245,7 +245,7 @@ func TestAgentPreauthorizedInactiveOrDemotedIssuerRefusedAtMintAndConsumption(t 
 		sql  string
 	}{
 		{name: "disabled issuer", sql: `UPDATE users SET state='disabled' WHERE id=$1`},
-		{name: "demoted issuer", sql: `UPDATE access_assignments SET role='admin' WHERE user_id=$1`},
+		{name: "demoted issuer", sql: `UPDATE access_assignments SET role='operator' WHERE user_id=$1`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newAgentPreauthConsumerFixture(t)

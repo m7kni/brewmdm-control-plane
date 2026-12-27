@@ -216,7 +216,7 @@ func TestOIDCRemoteOperationsRoleAndProofMatrix(t *testing.T) {
 			if tc.restart {
 				send(t, "RestartDevice", "routine-missing-target", "/api/v1/mdm/enrolments/"+uuid.NewString()+"/remote-operations", http.StatusConflict, false)
 			}
-			if tc.role != "owner" {
+			if tc.role != "owner" && tc.role != "admin" {
 				send(t, "DeviceConfigured", "release-reserved-0001", "", http.StatusForbidden, false)
 			}
 			if tc.restart {
@@ -492,7 +492,7 @@ func TestOIDCMobileSettingsRoleAndIssuedRights(t *testing.T) {
 				if code := browser.signIn(provider, subject, nil); code != http.StatusSeeOther {
 					t.Fatalf("sign-in = %d, want 303", code)
 				}
-				if view := browser.session(h, false, false); view["role"] != tc.role || view["userId"] != actor {
+				if view := browser.session(h, tc.role == "admin", tc.role == "admin"); view["role"] != tc.role || view["userId"] != actor {
 					t.Fatalf("session did not identify the %s actor", tc.role)
 				}
 			}
@@ -556,7 +556,7 @@ func TestOIDCMobileSettingsRoleAndIssuedRights(t *testing.T) {
 					if item.Action == "data-roaming" {
 						roaming = &item
 					}
-					if tc.role != "owner" && (item.Action == "refresh-cellular-plans" || item.Action == "clear-restrictions-password") {
+					if tc.role != "owner" && tc.role != "admin" && (item.Action == "refresh-cellular-plans" || item.Action == "clear-restrictions-password") {
 						t.Fatalf("reserved command offered: %v", item)
 					}
 				}
@@ -579,7 +579,7 @@ func TestOIDCMobileSettingsRoleAndIssuedRights(t *testing.T) {
 				send(settingsTestBody, key, http.StatusBadRequest)
 			}
 			oidcExec(t, h, `UPDATE mdm_issued_access_rights SET rights_mask=8191`)
-			if tc.role != "owner" {
+			if tc.role != "owner" && tc.role != "admin" {
 				send(`{"command":"ClearRestrictionsPassword","confirmation":"`+settings.ConfirmationPhrase(receipt.EnrolmentID)+`"}`, uuid.NewString(), http.StatusForbidden)
 				send(`{"command":"RefreshCellularPlans","esimServerUrl":"https://carrier.example.test"}`, uuid.NewString(), http.StatusForbidden)
 				oidcExec(t, h, `UPDATE mdm_devices SET platform='macos',model_family='Mac',operating_system='macOS'`)
@@ -597,7 +597,7 @@ func TestOIDCMobileSettingsRoleAndIssuedRights(t *testing.T) {
 }
 
 // Device revocation through its real route is routine (owner decision P4): a
-// live OIDC Owner revokes at any proof age, its terminal state and audit in
+// live OIDC Owner or Admin revokes at any proof age, its terminal state and audit in
 // one transaction. Every other actor changes nothing.
 func TestOIDCOwnerRevokesADeviceAtAnyProofAge(t *testing.T) {
 	t.Parallel()
@@ -668,7 +668,13 @@ func TestOIDCOwnerRevokesADeviceAtAnyProofAge(t *testing.T) {
 	}
 	local, localToken, localCSRF := actor("owner")
 	refused("unproved Owner", local, localToken, localCSRF)
-	for _, role := range []string{"admin", "operator", "auditor"} {
+	admin, token, csrf := actor("admin")
+	oidcSessions(t, h, admin, 30*time.Minute)
+	id := endpoint()
+	if code, cause := revoke(token, csrf, id); code != http.StatusOK || status(id) != "revoked" || audits(admin, id) != 1 {
+		t.Fatalf("Admin = %d %q, status=%s audits=%d", code, cause, status(id), audits(admin, id))
+	}
+	for _, role := range []string{"operator", "auditor"} {
 		user, token, csrf := actor(role)
 		oidcSessions(t, h, user, 0)
 		refused(role, user, token, csrf)
