@@ -172,10 +172,10 @@ func (s *Service) readerDefinitionScope(ctx context.Context, tx pgx.Tx, d observ
 	if err != nil || binding == nil {
 		return definitionScope{}, nil, err
 	}
-	if !found.reviewed.SameSource(s.legacyDefinitionReader) && !(shared && found.reviewed.SameSource(s.sharedDefinitionReader)) {
-		return definitionScope{}, nil, nil
+	if found.reviewed.SameSource(s.legacyDefinitionReader) || (shared && found.reviewed.SameSource(s.sharedDefinitionReader)) {
+		return found, binding, nil
 	}
-	return found, binding, nil
+	return definitionScope{}, nil, nil
 }
 
 // DefinitionFileScopePage lists a bounded page for the authenticated Mac alone.
